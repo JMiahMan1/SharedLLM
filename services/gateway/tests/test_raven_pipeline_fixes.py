@@ -6,6 +6,7 @@ of those helpers inside AgentLoop.
 """
 from __future__ import annotations
 
+import copy
 import inspect
 import json
 
@@ -716,3 +717,67 @@ class TestReadOnlyBatchKeyAndFairShare:
             assert f"MARKER_{i}" in m["message"], (
                 f"Member {i} missing its unique marker"
             )
+
+    def test_cap_batch_members_caps_formatted_content_and_results_list(self):
+        """WebSearchRequest members carry ``detail.formatted_content`` (str)
+        and ``detail.results`` (list of dicts). Both must be capped: the
+        string truncated to the head, and the list pruned from the front with
+        a truncation marker appended when items were dropped."""
+        from services.gateway.agent_loop import _cap_batch_members
+
+        long_formatted = "F" * 30_000
+        results = [{"q": f"item_{i}", "snippet": "S" * 500} for i in range(200)]
+
+        members = [
+            {
+                "action": "websearchrequest",
+                "message": "ok",
+                "detail": {
+                    "formatted_content": long_formatted,
+                    "results": results,
+                },
+            }
+        ]
+        detail = {"batch_results": members}
+        result = _cap_batch_members(detail, 12000)
+
+        returned = result["batch_results"][0]
+        fc = returned["detail"]["formatted_content"]
+        assert isinstance(fc, str)
+        assert len(fc) <= 12000 + 20, (
+            f"formatted_content too long: {len(fc)}"
+        )
+        assert "...[TRUNCATED]..." in fc
+
+        r = returned["detail"]["results"]
+        assert isinstance(r, list)
+        dumped = json.dumps(r)
+        assert len(dumped) <= 12000 + 100, (
+            f"results JSON too large: {len(dumped)}"
+        )
+        assert any(
+            isinstance(x, str) and "more results truncated" in x for x in r
+        ), f"No truncation marker in results; got {r[-1]!r}"
+
+    def test_cap_batch_members_does_not_mutate_input(self):
+        """_cap_batch_members must return a NEW dict and never mutate the
+        input. A deepcopy taken before the call must equal the original
+        afterwards."""
+        from services.gateway.agent_loop import _cap_batch_members
+
+        members = [
+            {
+                "action": "websearchrequest",
+                "message": "x" * 5000,
+                "detail": {
+                    "formatted_content": "F" * 20_000,
+                    "results": [{"k": f"v{i}"} for i in range(50)],
+                },
+            }
+        ]
+        detail = {"batch_results": members}
+        before = copy.deepcopy(detail)
+
+        _cap_batch_members(detail, 12000)
+
+        assert detail == before, "Input was mutated by _cap_batch_members"

@@ -1574,10 +1574,13 @@ def _cap_batch_members(detail: dict, total_cap: int) -> dict:
     Web/read results keep the HEAD (the useful part is at the front); other
     results keep the TAIL, matching the existing per-field cap behaviour for
     things like pytest output.
+
+    Returns a NEW dict; the input *detail* is never mutated.
     """
+    import copy as _copy
     members = detail.get(_BATCH_RESULTS_KEY)
     if not isinstance(members, list) or not members:
-        return detail
+        return _copy.deepcopy(detail)
 
     per_member_cap = max(1500, (total_cap - 1000) // len(members))
 
@@ -1591,22 +1594,39 @@ def _cap_batch_members(detail: dict, total_cap: int) -> dict:
     _web_read_actions = frozenset({
         "websearchrequest", "webreadrequest", "webscraperequest", "webscraperrequest",
     })
-    for m in members:
+    safe_detail = _copy.deepcopy(detail)
+    safe_members = safe_detail.get(_BATCH_RESULTS_KEY)
+    for m in safe_members:
         if not isinstance(m, dict):
             continue
-        is_web_read = m.get("action", "").lower() in _web_read_actions
+        is_web_read = str(m.get("action") or "").lower() in _web_read_actions
         # message field
         msg = m.get("message")
         if msg and isinstance(msg, str) and len(msg) > per_member_cap:
             m["message"] = _truncate(msg, prefer_head=is_web_read)
-        # detail sub-fields
+        # detail sub-fields: cap every string value, and handle list values
         member_detail = m.get("detail")
         if isinstance(member_detail, dict):
-            for key in ("content", "stdout", "stderr", "text", "results"):
-                val = member_detail.get(key)
-                if val and isinstance(val, str) and len(val) > per_member_cap:
+            for key in list(member_detail.keys()):
+                val = member_detail[key]
+                if isinstance(val, str) and len(val) > per_member_cap:
                     member_detail[key] = _truncate(val, prefer_head=is_web_read)
-    return detail
+                elif isinstance(val, list):
+                    # Keep items from the front while budget stays within cap
+                    kept: list = []
+                    for item in val:
+                        candidate = [*kept, item]
+                        if len(json.dumps(candidate)) <= per_member_cap:
+                            kept.append(item)
+                        else:
+                            break
+                    dropped = len(val) - len(kept)
+                    if dropped > 0:
+                        kept.append(
+                            f"...[{dropped} more results truncated]..."
+                        )
+                    member_detail[key] = kept
+    return safe_detail
 
 
 def _no_consecutive_user(messages: list[dict]) -> list[dict]:
