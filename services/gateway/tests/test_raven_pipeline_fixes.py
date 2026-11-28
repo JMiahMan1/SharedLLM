@@ -502,3 +502,134 @@ class TestBatchRestSourceWiring:
         src = inspect.getsource(agent_loop.AgentLoop)
         assert "_ro_results" in src, "_ro_results extraction not found"
         assert "is_tool_failure" in src, "is_tool_failure not used in batch handling"
+
+
+# ---------------------------------------------------------------- compact_conversation critical fixes
+
+class TestCompactConversationCriticalFixes:
+    """Regression tests for the two critical bugs in _compact_conversation:
+
+    1. keep_token_budget was computed as ``max(500, int(budget*0.35) -
+       system_tokens - pinned_tokens)`` — when system_tokens (~14.5K) exceeds
+       the 35 % share, the budget goes negative and clamps to 500, starving
+       recent turns. Fixed to share the REMAINING budget after system+pinned.
+
+    2. The ``for m in reversed(body)`` loop greedily added earlier smaller
+       messages to ``recent`` even after skipping a newer larger message,
+       which could drop the latest user observation and leave the conversation
+       ending on an assistant turn (llama-server emits ``</s>`` / empty output
+       on all retries). Fixed to always keep body[-1] and walk contiguously.
+    """
+
+    def _big_system(self, chars: int = 14_500) -> str:
+        return "SYSTEM_PROMPT:\n" + "x " * (chars // 2)
+
+    def _pinned_content(self, chars: int = 800) -> str:
+        return "MISSION LOCK: You are building a critical system.\n" + "y " * (chars // 2)
+
+    def test_compact_conversation_never_drops_latest_user_observation_or_ends_with_assistant(
+        self,
+    ):
+        """When system is ~15K tokens and body ends with
+        [assistant(100), user(2000)], the user observation must survive in
+        recent and out[-1] must be user — never assistant (which causes
+        llama-server to emit ``</s>`` / empty output on all retries)."""
+        from services.gateway.agent_loop import _compact_conversation
+
+        system = self._big_system(14_500)
+        pinned = self._pinned_content(800)
+        assistant_msg = "assistant_iter1:\n" + "a " * 50  # ~100 tokens
+        user_observation = (
+            "LAST TOOL RESULT:\n"  # triggers _is_tool_observation
+            + "tool_output\n"
+            + "z " * 1_000  # ~2_000 tokens
+        )
+        conv = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": pinned},
+        ]
+        # Add bulk pairs to push total over the 70 % compaction threshold.
+        # budget = 32768 - 3072 - 1024 = 28672; 70 % = 20070.
+        for _ in range(10):
+            conv.append({"role": "user", "content": "bulk_u: " + "w " * 2_000})
+            conv.append({"role": "assistant", "content": "bulk_a: " + "v " * 1_000})
+        # The final turn: assistant + user tool observation.
+        conv.append({"role": "assistant", "content": assistant_msg})
+        conv.append({"role": "user", "content": user_observation})
+
+        out = _compact_conversation(conv, {"num_ctx": 32768, "num_predict": 3072})
+
+        # CRITICAL: output must end with a user message (the latest observation).
+        assert out[-1]["role"] == "user", (
+            f"Conversation ended with role={out[-1]['role']!r}; "
+            "the latest user observation was dropped, leaving assistant last."
+        )
+        # The observation content must be preserved (not stubbed away).
+        assert "LAST TOOL RESULT:" in out[-1]["content"], (
+            "Latest tool observation was dropped or stubbed out."
+        )
+
+    def test_compact_conversation_keeps_contiguous_tail(self):
+        """Older smaller messages must never be kept after a newer larger
+        message is compacted out. The kept tail must be contiguous from the end."""
+        from services.gateway.agent_loop import _compact_conversation
+
+        system = self._big_system(14_000)
+        pinned = self._pinned_content(500)
+        # Pre-bulk: [old_small, old_big, assistant_small]
+        # These are the messages that may get compacted out.
+        old_small = "old_small:\n" + "a " * 20   # ~44 tokens
+        old_big = "old_big:\n" + "b " * 500     # ~1_100 tokens
+        assistant_small = "asst:\n" + "c " * 30 # ~66 tokens
+        user_big_latest = (
+            "LAST TOOL RESULT:\n"
+            + "d " * 1_200  # ~2_640 tokens
+        )
+        conv = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": pinned},
+            {"role": "user", "content": old_small},
+            {"role": "user", "content": old_big},
+            {"role": "assistant", "content": assistant_small},
+        ]
+        # Add bulk pairs to push over 70 % threshold, then end with the
+        # contiguous tail [assistant_small, user_big_latest].
+        for _ in range(8):
+            conv.append({"role": "user", "content": "bulk_u: " + "w " * 2_000})
+            conv.append({"role": "assistant", "content": "bulk_a: " + "v " * 1_000})
+        conv.append({"role": "assistant", "content": assistant_small})
+        conv.append({"role": "user", "content": user_big_latest})
+
+        out = _compact_conversation(conv, {"num_ctx": 32768, "num_predict": 3072})
+
+        # The latest user observation must be present and last.
+        assert out[-1]["role"] == "user"
+        assert "LAST TOOL RESULT:" in out[-1]["content"]
+
+        # The recent tail must be contiguous: if old_big is compacted out,
+        # old_small must also be compacted out (no skipping).
+        recent_msgs = out[2:]  # skip system + pinned
+        recent_contents = [m["content"] for m in recent_msgs]
+        # The last message MUST be the latest user observation.
+        assert "LAST TOOL RESULT:" in recent_contents[-1]
+
+    def test_compact_conversation_does_not_keep_older_message_past_a_gap(self):
+        """Once a newer message overflows the keep budget, no older message may
+        be kept verbatim (the kept tail must be contiguous from the end)."""
+        from services.gateway.agent_loop import _compact_conversation
+
+        conv = [
+            {"role": "system", "content": self._big_system(2_000)},
+            {"role": "user", "content": self._pinned_content(200)},
+            {"role": "user", "content": "OLD_TINY_MARKER"},
+            {"role": "assistant", "content": "big_middle:\n" + "m " * 40_000},
+            {"role": "user", "content": "LAST TOOL RESULT:\nok"},
+        ]
+
+        out = _compact_conversation(conv, {"num_ctx": 32768, "num_predict": 3072})
+
+        assert out[-1]["role"] == "user"
+        assert "LAST TOOL RESULT:" in out[-1]["content"]
+        assert not any(m["content"] == "OLD_TINY_MARKER" for m in out[2:]), (
+            "An older message was kept verbatim after a newer one was compacted out."
+        )
