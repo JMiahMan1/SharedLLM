@@ -934,6 +934,15 @@ export default function WorkspaceIDE({
     [activeTab],
   );
 
+  // Stable per active document: an inline handler here would be recreated on
+  // every render, which used to reset the rich Markdown editor mid-keystroke.
+  const onMarkdownDirtyChange = useCallback(
+    (dirty: boolean) => {
+      setTabs((prev) => prev.map((t) => (t.path === activeTab ? { ...t, dirty } : t)));
+    },
+    [activeTab],
+  );
+
   // Save a rich-text document tab (docx/odf) via its editor handle.
   const saveDocumentTab = useCallback(async () => {
     if (!active) return;
@@ -2948,9 +2957,7 @@ export default function WorkspaceIDE({
                         workspaceId={workspace.id}
                         path={active.path}
                         initialMarkdown={active.content}
-                        onDirtyChange={(dirty) => {
-                          setTabs((prev) => prev.map((t) => (t.path === active.path ? { ...t, dirty } : t)));
-                        }}
+                        onDirtyChange={onMarkdownDirtyChange}
                       />
                     ) : (
                       <MarkdownViewer value={active.content} onChange={onEditorChange} height="100%" />

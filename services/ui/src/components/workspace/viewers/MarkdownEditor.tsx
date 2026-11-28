@@ -211,19 +211,33 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const dirtyRef = useRef(false);
+  const loadedPathRef = useRef<string | null>(null);
+
+  // The parent typically passes an inline handler (a new function every
+  // render). Keep the latest one in a ref so markDirty itself stays stable and
+  // never retriggers the content-loading effect.
+  const onDirtyChangeRef = useRef(onDirtyChange);
+  onDirtyChangeRef.current = onDirtyChange;
 
   const markDirty = useCallback((value: boolean) => {
+    if (dirtyRef.current === value) return;
     dirtyRef.current = value;
     setDirty(value);
-    onDirtyChange?.(value);
-  }, [onDirtyChange]);
+    onDirtyChangeRef.current?.(value);
+  }, []);
 
   useEffect(() => {
-    if (editorRef.current) {
-      editorRef.current.innerHTML = markdownToHtml(initialMarkdown);
-      markDirty(false);
+    if (!editorRef.current) return;
+    // Never clobber unsaved edits by reloading the same document.
+    if (loadedPathRef.current === path && dirtyRef.current) return;
+    editorRef.current.innerHTML = markdownToHtml(initialMarkdown);
+    loadedPathRef.current = path;
+    if (dirtyRef.current) {
+      dirtyRef.current = false;
+      setDirty(false);
+      onDirtyChangeRef.current?.(false);
     }
-  }, [initialMarkdown, markDirty]);
+  }, [initialMarkdown, path]);
 
   const exec = useCallback((command: string, value?: string) => {
     editorRef.current?.focus();
