@@ -18,6 +18,7 @@ import redis.asyncio as redis
 
 from services.common.backend_health import BackendUnavailable, is_unreachable
 from services.gateway import local_ai
+from services.gateway import reasoning_effort as reff
 from services.gateway.artifacts import create_artifact as create_artifact_record
 from services.gateway.config import (
     CONTROL_PLANE_URL,
@@ -411,6 +412,7 @@ class OllamaProvider(BaseLLMProvider):
         chunk_callback: Callable[[str], Awaitable[None]] | None = None
     ) -> str:
         opts = dict(options or {})
+        effort = opts.pop("reasoning_effort", None)
         raw_priority = opts.pop("priority", None)
         request_source = str(opts.pop("request_source", None) or "shared-llm/app")
         headers = {"X-Request-Source": request_source}
@@ -425,6 +427,7 @@ class OllamaProvider(BaseLLMProvider):
             "stream": True,  # Hardened: Always stream
             "options": opts
         }
+        reff.attach_chat_template_effort(payload, effort)
         if not show_thinking:
             payload["think"] = False
             payload["enable_thinking"] = False
@@ -3851,7 +3854,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             "enable_thinking": is_thinking_capable and show_thinking,
             "include_reasoning": is_thinking_capable and show_thinking,
             "show_thinking": show_thinking,
-            "temperature": 0.0
+            "temperature": 0.0,
+            "reasoning_effort": reff.for_harness("raven"),
         },
     }
 
@@ -4360,7 +4364,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     # P2: reuse the per-mission cached VRAM params (computed once
                     # above) rather than re-querying the LLM every retry.
                     vram_params = mission_vram_params
-                    ollama_payload["options"] = vram_params
+                    # Autonomous missions get the deepest thinking budget; keep
+                    # the level constant for every turn to preserve the prefix.
+                    ollama_payload["options"] = {**vram_params, "reasoning_effort": reff.for_harness("raven")}
                     log.info(f"[AgentLoop] Inference options: {vram_params}")
                     log.info(f"[AgentLoop] Executing inference (Attempt {retry_count + 1}/{MAX_INFERENCE_RETRIES}) for {model_to_use}")
 
