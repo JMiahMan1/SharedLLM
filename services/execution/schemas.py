@@ -190,7 +190,7 @@ class IdentityManageRequest(BaseRequest):
 
 class ExecutionResult(BaseModel):
     model_config = {"extra": "ignore"}
-    status: Literal["SUCCESS", "FAILURE", "PARTIAL"]
+    status: Literal["SUCCESS", "FAILURE", "PARTIAL", "ERROR"]
     message: str
     service: str
     detail: dict[str, Any] | None = None
