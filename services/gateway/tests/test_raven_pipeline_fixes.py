@@ -572,6 +572,113 @@ class TestReadOnlyRepeatDetection:
         assert result["all_repeated"] is False
 
     @pytest.mark.asyncio
+    async def test_workspace_file_read_is_never_deduped(self, monkeypatch):
+        """A code mission may read a file, edit it, and read it again."""
+        ctx = _MockHttpClientCtx({"status": "SUCCESS", "message": "file body"})
+        monkeypatch.setattr(agent_loop, "shared_http_client", lambda: ctx)
+        call = {"@type": "WorkspaceFileReadRequest", "file_path": "src/app.py"}
+        signatures: dict[str, int] = {}
+
+        first = await agent_loop._execute_read_only_group(
+            [call],
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+            iteration=1,
+            executed_signatures=signatures,
+            dead_urls=set(),
+        )
+        second = await agent_loop._execute_read_only_group(
+            [call],
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+            iteration=2,
+            executed_signatures=signatures,
+            dead_urls=set(),
+        )
+
+        assert ctx._client.post.await_count == 2
+        assert first["detail"]["batch_results"][0]["status"] == "SUCCESS"
+        assert second["detail"]["batch_results"][0]["status"] == "SUCCESS"
+        assert "Already fetched" not in second["detail"]["batch_results"][0]["message"]
+        assert signatures == {}
+
+    @pytest.mark.asyncio
+    async def test_successful_web_call_is_remembered_for_the_next_batch(self, monkeypatch):
+        ctx = _MockHttpClientCtx({"status": "SUCCESS", "message": "found"})
+        monkeypatch.setattr(agent_loop, "shared_http_client", lambda: ctx)
+        call = self._search("remember me")
+        signatures: dict[str, int] = {}
+
+        first = await agent_loop._execute_read_only_group(
+            [call],
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+            iteration=3,
+            executed_signatures=signatures,
+            dead_urls=set(),
+        )
+        second = await agent_loop._execute_read_only_group(
+            [call],
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+            iteration=4,
+            executed_signatures=signatures,
+            dead_urls=set(),
+        )
+
+        assert ctx._client.post.await_count == 1
+        assert first["detail"]["batch_results"][0]["status"] == "SUCCESS"
+        assert signatures[agent_loop.read_only_signature(call)] == 3
+        assert "Already fetched at iteration 3" in second["detail"]["batch_results"][0]["message"]
+
+    @pytest.mark.asyncio
+    async def test_transient_web_failure_can_be_retried_next_batch(self, monkeypatch):
+        """A timeout/5xx is not a successful fetch, so its signature is not kept."""
+        from unittest.mock import AsyncMock
+
+        ctx = _MockHttpClientCtx({"status": "SUCCESS", "message": "found"})
+        temporary = AsyncMock(status=503)
+        temporary.json = AsyncMock(
+            return_value={
+                "status": "FAILURE",
+                "message": "Temporary error (HTTP 503); you may retry later.",
+            }
+        )
+        temporary.text = AsyncMock(return_value="temporary")
+        success = AsyncMock(status=200)
+        success.json = AsyncMock(return_value={"status": "SUCCESS", "message": "found"})
+        success.text = AsyncMock(return_value="ok")
+        ctx._client.post.side_effect = [temporary, success]
+        monkeypatch.setattr(agent_loop, "shared_http_client", lambda: ctx)
+        call = self._search("flaky")
+        signatures: dict[str, int] = {}
+
+        first = await agent_loop._execute_read_only_group(
+            [call],
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+            iteration=5,
+            executed_signatures=signatures,
+            dead_urls=set(),
+        )
+
+        assert first["detail"]["batch_results"][0]["status"] == "FAILURE"
+        assert signatures.get(agent_loop.read_only_signature(call)) is None
+
+        second = await agent_loop._execute_read_only_group(
+            [call],
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+            iteration=6,
+            executed_signatures=signatures,
+            dead_urls=set(),
+        )
+
+        assert ctx._client.post.await_count == 2
+        assert second["detail"]["batch_results"][0]["status"] == "SUCCESS"
+        assert signatures[agent_loop.read_only_signature(call)] == 6
+
+    @pytest.mark.asyncio
     async def test_repeat_of_a_dead_url_says_it_is_dead(self, monkeypatch):
         self._boom_client(monkeypatch)
         url = "https://github.com/Sendspin-Protocol/aiosendspin/blob/main/src/sendspin/server.py"

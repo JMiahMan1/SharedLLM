@@ -94,6 +94,82 @@ async def test_origin_http_404_is_an_error_not_a_success(monkeypatch):
     assert result.detail["dead_page"] is True
 
 
+async def test_origin_http_410_is_a_dead_error(monkeypatch):
+    url = "https://example.test/gone.pdf"
+    _patch_fetch(monkeypatch, browser.FetchedDocument(url, 410, "text/html", b"gone", "gone.pdf"))
+
+    result = await browser.handle_web_read(_req(url))
+
+    assert result.status == "ERROR"
+    assert result.message == EXPECTED.format(url=url).replace("(404)", "(410)")
+    assert result.detail["http_status"] == 410
+    assert result.detail["dead_page"] is True
+
+
+async def test_origin_http_403_is_access_denied_not_dead(monkeypatch):
+    url = "https://example.test/private.pdf"
+    _patch_fetch(monkeypatch, browser.FetchedDocument(url, 403, "text/html", b"denied", "private.pdf"))
+
+    result = await browser.handle_web_read(_req(url))
+
+    assert result.status == "ERROR"
+    assert result.message == f"Access denied (HTTP 403) for {url}"
+    assert result.detail["dead_page"] is False
+    assert "Do not retry" not in result.message
+
+
+async def test_origin_http_429_is_a_temporary_failure(monkeypatch):
+    url = "https://example.test/throttled.pdf"
+    _patch_fetch(monkeypatch, browser.FetchedDocument(url, 429, "text/html", b"slow down", "throttled.pdf"))
+
+    result = await browser.handle_web_read(_req(url))
+
+    assert result.status == "FAILURE"
+    assert result.message == "Temporary error (HTTP 429); you may retry later."
+    assert result.detail["dead_page"] is False
+
+
+async def test_origin_http_503_is_a_temporary_failure(monkeypatch):
+    url = "https://example.test/unavailable.pdf"
+    _patch_fetch(monkeypatch, browser.FetchedDocument(url, 503, "text/html", b"later", "unavailable.pdf"))
+
+    result = await browser.handle_web_read(_req(url))
+
+    assert result.status == "FAILURE"
+    assert result.message == "Temporary error (HTTP 503); you may retry later."
+    assert result.detail["dead_page"] is False
+
+
+async def test_short_raw_python_file_containing_not_found_is_a_success(monkeypatch):
+    body = (
+        b'def load(path):\n'
+        b'    raise FileNotFoundError("not found")\n'
+        b"# a short source file, not an error page\n" * 6
+    )
+    _patch_fetch(
+        monkeypatch,
+        browser.FetchedDocument(RAW_URL, 200, "text/plain; charset=utf-8", body, "server.py"),
+    )
+
+    result = await browser.handle_web_read(_req(BLOB_URL))
+
+    assert result.status == "SUCCESS"
+    assert result.detail["content"].startswith("    1| def load(path):")
+    assert 'FileNotFoundError("not found")' in result.detail["content"]
+
+
+async def test_plain_text_document_with_not_found_content_is_a_success():
+    url = "https://example.test/notes.txt"
+    doc = browser.FetchedDocument(
+        url, 200, "text/plain; charset=utf-8", b'raise FileNotFoundError("not found")', "notes.txt"
+    )
+
+    result = await browser._document_result(_req(url), doc)
+
+    assert result.status == "SUCCESS"
+    assert 'FileNotFoundError("not found")' in result.detail["content"]
+
+
 async def test_github_file_not_found_title_is_an_error(monkeypatch):
     url = BLOB_URL
     _patch_page(

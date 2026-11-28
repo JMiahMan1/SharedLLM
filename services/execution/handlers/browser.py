@@ -488,31 +488,64 @@ def _numbered(text: str) -> str:
     return "\n".join(f"{number:>5}| {line}" for number, line in enumerate(lines, 1))
 
 
-def _dead_page_message(url: str) -> str:
+def _dead_page_message(url: str, http_status: int) -> str:
     return (
-        f"URL not found (404): {url}. Do not retry it; find the correct path "
+        f"URL not found ({http_status}): {url}. Do not retry it; find the correct path "
         "(e.g. search the repo, or use raw.githubusercontent.com/"
         "<owner>/<repo>/<ref>/<path>)."
     )
 
 
-def _dead_page_result(req: WebReadRequest, http_status: int | None = None) -> ExecutionResult:
+def _dead_page_result(req: WebReadRequest, http_status: int = 404) -> ExecutionResult:
     return ExecutionResult(
         status="ERROR",
-        message=_dead_page_message(req.url),
+        message=_dead_page_message(req.url, http_status),
         service="web_read",
         detail={
             "url": req.url,
-            "http_status": http_status or 404,
+            "http_status": http_status,
             "dead_page": True,
         },
     )
 
 
-def _looks_like_dead_page(title: str | None, text: str, http_status: int | None) -> bool:
-    """True when a fetch actually produced an error page rather than content."""
-    if http_status is not None and http_status >= 400:
-        return True
+def _http_status_result(req: WebReadRequest, http_status: int) -> ExecutionResult:
+    """Map an origin HTTP error to the status the mission model should see.
+
+    Only 404/410 mean the resource is gone. Auth errors are not retried by the
+    model; throttling and server errors are transient and may be retried.
+    """
+    if http_status in (404, 410):
+        return _dead_page_result(req, http_status)
+    if http_status in (401, 403):
+        return ExecutionResult(
+            status="ERROR",
+            message=f"Access denied (HTTP {http_status}) for {req.url}",
+            service="web_read",
+            detail={"url": req.url, "http_status": http_status, "dead_page": False},
+        )
+    if http_status == 429 or 500 <= http_status <= 599:
+        return ExecutionResult(
+            status="FAILURE",
+            message=f"Temporary error (HTTP {http_status}); you may retry later.",
+            service="web_read",
+            detail={"url": req.url, "http_status": http_status, "dead_page": False},
+        )
+    return ExecutionResult(
+        status="ERROR",
+        message=f"HTTP {http_status} for {req.url}",
+        service="web_read",
+        detail={"url": req.url, "http_status": http_status, "dead_page": False},
+    )
+
+
+def _looks_like_dead_page(title: str | None, text: str) -> bool:
+    """True when an HTML page is a 404 rendered with HTTP 200.
+
+    This heuristic is only for browser-rendered pages. Raw files and plain text
+    are judged by their HTTP status: a source file may legitimately contain the
+    words "not found".
+    """
     title_text = (title or "").strip().lower()
     if "file not found" in title_text or "page not found" in title_text:
         return True
@@ -534,12 +567,9 @@ async def _read_github_blob(req: WebReadRequest, raw_url: str) -> ExecutionResul
             detail={"content_type": _mime(doc.content_type), "url": req.url},
         )
     if doc.status >= 400:
-        return _dead_page_result(req, doc.status)
+        return _http_status_result(req, doc.status)
 
     text = doc.data.decode(_charset(doc.content_type), errors="replace")
-    if _looks_like_dead_page("", text, doc.status):
-        return _dead_page_result(req, doc.status)
-
     numbered = _cap(_numbered(text))
     return ExecutionResult(
         status="SUCCESS",
@@ -568,7 +598,7 @@ async def _document_result(req: WebReadRequest, doc: FetchedDocument) -> Executi
             detail={"content_type": _mime(doc.content_type), "url": doc.url},
         )
     if doc.status >= 400:
-        return _dead_page_result(req, doc.status)
+        return _http_status_result(req, doc.status)
 
     try:
         from ..pdf_text import PdfReadError, extract_pdf_text, is_pdf
@@ -594,8 +624,6 @@ async def _document_result(req: WebReadRequest, doc: FetchedDocument) -> Executi
         return None
     elif mime.startswith("text/") or mime in ("application/json", "application/xml"):
         text = doc.data.decode(_charset(doc.content_type), errors="replace")
-        if _looks_like_dead_page("", text, doc.status):
-            return _dead_page_result(req, doc.status)
         detail = {"title": doc.filename, "content": _cap(text), "content_type": mime}
         message = f"Read text file: {doc.filename}"
     else:
@@ -716,9 +744,12 @@ async def handle_web_read(req: WebReadRequest) -> ExecutionResult:
 
         markdown, how = _html_to_markdown(content, req.url, title)
         markdown = _cap(markdown)
-        if _looks_like_dead_page(title, markdown, http_status):
+        if http_status is not None and http_status >= 400:
+            log.info(f"[browser/read] HTTP {http_status} for {req.url} (title={title!r})")
+            return _http_status_result(req, http_status)
+        if _looks_like_dead_page(title, markdown):
             log.info(f"[browser/read] dead page for {req.url} (title={title!r}, HTTP {http_status})")
-            return _dead_page_result(req, http_status)
+            return _dead_page_result(req, 404)
 
         detail = {"title": title, "content": markdown, "extraction": how}
         notes = []

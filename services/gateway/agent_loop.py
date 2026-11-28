@@ -184,6 +184,11 @@ def is_tool_failure(exec_data: object) -> bool:
 
 
 _WEB_READ_ACTIONS = frozenset({"webreadrequest", "webscraperequest", "webscraperrequest"})
+#: Only external web lookups are deduped. Workspace, git and shell reads must
+#: keep working: a code mission legitimately reads, edits, and re-reads a file.
+_REPEATABLE_WEB_ACTIONS = frozenset(
+    {"webreadrequest", "webscraperequest", "webscraperrequest", "websearchrequest"}
+)
 _SIGNATURE_KEYS = ("url", "urls", "query", "file_path", "relative_path", "path", "command")
 
 
@@ -261,10 +266,12 @@ def record_fetched_sources(
     message = str(exec_data.get("message") or "")
     status = str(exec_data.get("status") or "").strip().upper()
     http_status = detail.get("http_status")
+    lowered_message = message.lower()
     dead = (
-        http_status == 404
-        or detail.get("dead_page") is True
-        or "url not found (404)" in message.lower()
+        http_status in (404, 410)
+        or (detail.get("dead_page") is True and http_status is None)
+        or "url not found (404)" in lowered_message
+        or "url not found (410)" in lowered_message
     )
     if dead:
         for url in urls:
@@ -1604,18 +1611,31 @@ async def _execute_read_only_group(
     endpoint; the only difference is that independent reads overlap instead of
     paying their latency one after another.
 
-    When ``executed_signatures`` is supplied, a call whose normalized signature
-    already ran earlier this mission is not sent again: it gets a synthetic ERROR
-    telling the model to use the earlier result. This includes repeats inside the
-    same batch, so a batch of two identical reads only fetches once.
+    Only external web lookups are deduped. When ``executed_signatures`` is
+    supplied, a WebRead/WebScrape/WebSearch call whose normalized signature
+    already succeeded (or definitively 404'd) earlier this mission is not sent
+    again: it gets a synthetic ERROR telling the model to use the earlier
+    result. Workspace, git and shell reads are never deduped, because a code
+    mission reads, edits, and then re-reads the same file.
+
+    Within one batch, identical web calls still fetch once. A transient failure
+    is not remembered, so the next batch may retry it.
     """
 
     current_iteration = 0 if iteration is None else iteration
     planned: list[dict[str, Any] | None] = [None] * len(calls)
+    signatures_by_index: dict[int, str] = {}
+    claimed_this_batch: dict[str, int] = {}
 
     for index, call in enumerate(calls):
+        action = _normalized_action(call)
+        if executed_signatures is None or action not in _REPEATABLE_WEB_ACTIONS:
+            continue
         signature = read_only_signature(call)
-        prior = executed_signatures.get(signature) if executed_signatures is not None else None
+        signatures_by_index[index] = signature
+        prior = executed_signatures.get(signature)
+        if prior is None:
+            prior = claimed_this_batch.get(signature)
         if prior is not None:
             urls = _payload_urls(_call_payload(call))
             dead = bool(dead_urls) and any(normalize_url(url) in dead_urls for url in urls)
@@ -1626,7 +1646,7 @@ async def _execute_read_only_group(
             if dead:
                 message += " That URL returned 404; it is dead."
             planned[index] = {
-                "action": _normalized_action(call),
+                "action": action,
                 "http_status": 404 if dead else 0,
                 "status": "ERROR",
                 "message": message,
@@ -1636,9 +1656,8 @@ async def _execute_read_only_group(
                     "dead_page": dead,
                 },
             }
-        elif executed_signatures is not None:
-            # Record at plan time so duplicates within this same batch also match.
-            executed_signatures[signature] = current_iteration
+        else:
+            claimed_this_batch[signature] = current_iteration
 
     async def run_one(call: dict) -> dict[str, Any]:
         action = _normalized_action(call)
@@ -1712,6 +1731,22 @@ async def _execute_read_only_group(
             })
         else:
             clean.append(result)
+
+    if executed_signatures is not None:
+        for index, result in enumerate(clean):
+            signature = signatures_by_index.get(index)
+            if signature is None:
+                continue
+            detail = result.get("detail")
+            if isinstance(detail, dict) and detail.get("repeated"):
+                continue  # synthetic repeats do not refresh the first iteration
+            status = str(result.get("status") or "").upper()
+            http_status = detail.get("http_status") if isinstance(detail, dict) else None
+            # Remember only real success or a definitive dead page (404/410).
+            # Timeouts, 429s, 5xx and auth errors must remain retryable.
+            if status in ("SUCCESS", "OK") or http_status in (404, 410):
+                executed_signatures[signature] = current_iteration
+
     repeated_count = sum(
         1
         for result in clean
