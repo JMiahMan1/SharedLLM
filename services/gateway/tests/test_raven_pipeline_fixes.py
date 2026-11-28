@@ -314,6 +314,17 @@ class TestNonCodeVerifiedFiles:
         )
         assert "docs/readme.md" not in result
 
+    # -- a report with citations cannot be "verified" by cat/grep -------
+
+    def test_cited_report_not_verified_by_cat(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceShellRequest",
+            self._shell_payload("cat docs/readme.md"),
+            self.DOC_FILES,
+            {"docs/readme.md"},
+        )
+        assert result == set()
+
 
 # ---------------------------------------------------------------- is_completion_echo_command
 
@@ -478,6 +489,286 @@ class TestExecuteReadOnlyGroupFlatPayload:
         assert sent_payload["query"] == "nested"
         # action is NOT forwarded as a top-level payload key.
         assert "action" not in sent_payload
+
+
+class TestReadOnlyRepeatDetection:
+    """A read-only call that already ran this mission must not hit the service
+    again; it returns a synthetic ERROR pointing at the earlier result."""
+
+    def _search(self, query: str) -> dict:
+        return {"@type": "WebSearchRequest", "query": query}
+
+    def _boom_client(self, monkeypatch):
+        class _Boom:
+            async def __aenter__(self):
+                raise AssertionError("repeated read-only call reached the HTTP layer")
+
+            async def __aexit__(self, *_):
+                return False
+
+        monkeypatch.setattr(agent_loop, "shared_http_client", lambda: _Boom())
+
+    @pytest.mark.asyncio
+    async def test_repeated_signature_is_synthetic_without_http(self, monkeypatch):
+        self._boom_client(monkeypatch)
+        call = self._search("aiosendspin keepalive")
+        signature = agent_loop.read_only_signature(call)
+
+        result = await agent_loop._execute_read_only_group(
+            [call],
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+            iteration=9,
+            executed_signatures={signature: 4},
+            dead_urls=set(),
+        )
+
+        assert result["all_repeated"] is True
+        assert result["repeated_count"] == 1
+        member = result["detail"]["batch_results"][0]
+        assert member["status"] == "ERROR"
+        assert "Already fetched at iteration 4" in member["message"]
+        assert "use the earlier result; do not repeat this call" in member["message"]
+        assert member["detail"]["first_iteration"] == 4
+
+    @pytest.mark.asyncio
+    async def test_mixed_batch_runs_only_the_new_call(self, monkeypatch):
+        ctx = _MockHttpClientCtx({"status": "SUCCESS", "message": "found"})
+        monkeypatch.setattr(agent_loop, "shared_http_client", lambda: ctx)
+        old, new = self._search("old query"), self._search("new query")
+
+        result = await agent_loop._execute_read_only_group(
+            [old, new],
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+            iteration=6,
+            executed_signatures={agent_loop.read_only_signature(old): 2},
+            dead_urls=set(),
+        )
+
+        assert ctx._client.post.await_count == 1
+        assert ctx._client.post.call_args[1]["json"]["query"] == "new query"
+        assert result["repeated_count"] == 1
+        assert result["all_repeated"] is False
+        assert "Already fetched at iteration 2" in result["detail"]["batch_results"][0]["message"]
+
+    @pytest.mark.asyncio
+    async def test_duplicate_calls_inside_one_batch_fetch_once(self, monkeypatch):
+        ctx = _MockHttpClientCtx({"status": "SUCCESS", "message": "found"})
+        monkeypatch.setattr(agent_loop, "shared_http_client", lambda: ctx)
+        call = self._search("same query")
+
+        result = await agent_loop._execute_read_only_group(
+            [call, dict(call)],
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+            iteration=7,
+            executed_signatures={},
+            dead_urls=set(),
+        )
+
+        assert ctx._client.post.await_count == 1
+        assert result["repeated_count"] == 1
+        assert result["all_repeated"] is False
+
+    @pytest.mark.asyncio
+    async def test_workspace_file_read_is_never_deduped(self, monkeypatch):
+        """A code mission may read a file, edit it, and read it again."""
+        ctx = _MockHttpClientCtx({"status": "SUCCESS", "message": "file body"})
+        monkeypatch.setattr(agent_loop, "shared_http_client", lambda: ctx)
+        call = {"@type": "WorkspaceFileReadRequest", "file_path": "src/app.py"}
+        signatures: dict[str, int] = {}
+
+        first = await agent_loop._execute_read_only_group(
+            [call],
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+            iteration=1,
+            executed_signatures=signatures,
+            dead_urls=set(),
+        )
+        second = await agent_loop._execute_read_only_group(
+            [call],
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+            iteration=2,
+            executed_signatures=signatures,
+            dead_urls=set(),
+        )
+
+        assert ctx._client.post.await_count == 2
+        assert first["detail"]["batch_results"][0]["status"] == "SUCCESS"
+        assert second["detail"]["batch_results"][0]["status"] == "SUCCESS"
+        assert "Already fetched" not in second["detail"]["batch_results"][0]["message"]
+        assert signatures == {}
+
+    @pytest.mark.asyncio
+    async def test_successful_web_call_is_remembered_for_the_next_batch(self, monkeypatch):
+        ctx = _MockHttpClientCtx({"status": "SUCCESS", "message": "found"})
+        monkeypatch.setattr(agent_loop, "shared_http_client", lambda: ctx)
+        call = self._search("remember me")
+        signatures: dict[str, int] = {}
+
+        first = await agent_loop._execute_read_only_group(
+            [call],
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+            iteration=3,
+            executed_signatures=signatures,
+            dead_urls=set(),
+        )
+        second = await agent_loop._execute_read_only_group(
+            [call],
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+            iteration=4,
+            executed_signatures=signatures,
+            dead_urls=set(),
+        )
+
+        assert ctx._client.post.await_count == 1
+        assert first["detail"]["batch_results"][0]["status"] == "SUCCESS"
+        assert signatures[agent_loop.read_only_signature(call)] == 3
+        assert "Already fetched at iteration 3" in second["detail"]["batch_results"][0]["message"]
+
+    @pytest.mark.asyncio
+    async def test_transient_web_failure_can_be_retried_next_batch(self, monkeypatch):
+        """A timeout/5xx is not a successful fetch, so its signature is not kept."""
+        from unittest.mock import AsyncMock
+
+        ctx = _MockHttpClientCtx({"status": "SUCCESS", "message": "found"})
+        temporary = AsyncMock(status=503)
+        temporary.json = AsyncMock(
+            return_value={
+                "status": "FAILURE",
+                "message": "Temporary error (HTTP 503); you may retry later.",
+            }
+        )
+        temporary.text = AsyncMock(return_value="temporary")
+        success = AsyncMock(status=200)
+        success.json = AsyncMock(return_value={"status": "SUCCESS", "message": "found"})
+        success.text = AsyncMock(return_value="ok")
+        ctx._client.post.side_effect = [temporary, success]
+        monkeypatch.setattr(agent_loop, "shared_http_client", lambda: ctx)
+        call = self._search("flaky")
+        signatures: dict[str, int] = {}
+
+        first = await agent_loop._execute_read_only_group(
+            [call],
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+            iteration=5,
+            executed_signatures=signatures,
+            dead_urls=set(),
+        )
+
+        assert first["detail"]["batch_results"][0]["status"] == "FAILURE"
+        assert signatures.get(agent_loop.read_only_signature(call)) is None
+
+        second = await agent_loop._execute_read_only_group(
+            [call],
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+            iteration=6,
+            executed_signatures=signatures,
+            dead_urls=set(),
+        )
+
+        assert ctx._client.post.await_count == 2
+        assert second["detail"]["batch_results"][0]["status"] == "SUCCESS"
+        assert signatures[agent_loop.read_only_signature(call)] == 6
+
+    @pytest.mark.asyncio
+    async def test_repeat_of_a_dead_url_says_it_is_dead(self, monkeypatch):
+        self._boom_client(monkeypatch)
+        url = "https://github.com/Sendspin-Protocol/aiosendspin/blob/main/src/sendspin/server.py"
+        call = {"@type": "WebReadRequest", "url": url}
+
+        result = await agent_loop._execute_read_only_group(
+            [call],
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+            iteration=10,
+            executed_signatures={agent_loop.read_only_signature(call): 3},
+            dead_urls={agent_loop.normalize_url(url)},
+        )
+
+        member = result["detail"]["batch_results"][0]
+        assert member["status"] == "ERROR"
+        assert "Already fetched at iteration 3" in member["message"]
+        assert "404" in member["message"] and "dead" in member["message"]
+        assert member["detail"]["dead_page"] is True
+
+
+class TestRecordFetchedSources:
+    """Fetched web text is what the citation gate later checks a report against."""
+
+    BLOB = "https://github.com/acme/repo/blob/main/pkg/mod.py"
+    RAW = "https://raw.githubusercontent.com/acme/repo/main/pkg/mod.py"
+
+    def test_success_records_text_under_the_blob_and_raw_source(self):
+        sources: dict[str, str] = {}
+        agent_loop.record_fetched_sources(
+            {"status": "SUCCESS", "detail": {"content": "x = 1"}},
+            "WebReadRequest",
+            {"url": self.BLOB},
+            sources,
+        )
+        assert len(sources) == 1
+        assert sources[agent_loop.normalize_url(self.RAW)] == "x = 1"
+
+    def test_404_records_the_source_as_dead(self):
+        from services.gateway.citations import is_dead_source
+
+        sources: dict[str, str] = {}
+        dead: set[str] = set()
+        url = "https://example.test/gone"
+        agent_loop.record_fetched_sources(
+            {
+                "status": "ERROR",
+                "message": f"URL not found (404): {url}. Do not retry it.",
+                "detail": {"dead_page": True, "http_status": 404},
+            },
+            "WebReadRequest",
+            {"url": url},
+            sources,
+            dead,
+        )
+        key = agent_loop.normalize_url(url)
+        assert key in dead
+        assert is_dead_source(sources[key])
+
+    def test_non_web_action_is_ignored(self):
+        sources: dict[str, str] = {}
+        agent_loop.record_fetched_sources(
+            {"status": "SUCCESS", "detail": {"content": "file body"}},
+            "WorkspaceFileReadRequest",
+            {"file_path": "report.md"},
+            sources,
+        )
+        assert sources == {}
+
+
+class TestCompletionHoldWithCitations:
+    def test_citation_problem_holds_completion(self):
+        assert (
+            agent_loop.completion_hold_kind("Mission complete", [], [], citation_problems=2)
+            == "citations"
+        )
+
+    def test_objectives_still_outrank_citations(self):
+        assert (
+            agent_loop.completion_hold_kind(
+                "Mission complete", ["publish report"], [], citation_problems=2
+            )
+            == "objectives"
+        )
+
+    def test_no_citation_problems_falls_through_to_verification(self):
+        assert (
+            agent_loop.completion_hold_kind("Mission complete", [], ["report.md"])
+            == "verification"
+        )
 
 
 # ---------------------------------------------------------------- batch-rest source check

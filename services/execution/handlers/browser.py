@@ -29,6 +29,13 @@ WEB_READ_MAX_BYTES = int(os.getenv("WEB_READ_MAX_BYTES", str(25 * 1024 * 1024)))
 WEB_READ_MAX_CHARS = 15000
 #: Main-content extraction shorter than this is treated as a miss.
 MAIN_CONTENT_MIN_CHARS = 300
+#: A result shorter than this that says "not found" is an error page, not content.
+DEAD_PAGE_MAX_CHARS = 600
+
+_GITHUB_BLOB_RE = re.compile(
+    r"^https?://(?:www\.)?github\.com/([^/]+)/([^/]+)/blob/([^/?#]+)/([^?#]+)",
+    re.IGNORECASE,
+)
 _FETCH_TIMEOUT_S = 20
 _DESKTOP_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -464,6 +471,122 @@ async def _save_download(user_context, filename: str, data: bytes, content_type:
         return None, f"The file was not saved: {e}"
 
 
+def _github_blob_raw_url(url: str) -> str | None:
+    """The raw.githubusercontent.com file behind a github.com/.../blob/... URL."""
+    match = _GITHUB_BLOB_RE.match((url or "").strip())
+    if not match:
+        return None
+    owner, repo, ref, path = match.groups()
+    return f"https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{path}"
+
+
+def _numbered(text: str) -> str:
+    """Prefix every line with a fixed-width number so the model can cite it."""
+    lines = text.splitlines()
+    if not lines:
+        return ""
+    return "\n".join(f"{number:>5}| {line}" for number, line in enumerate(lines, 1))
+
+
+def _dead_page_message(url: str, http_status: int) -> str:
+    return (
+        f"URL not found ({http_status}): {url}. Do not retry it; find the correct path "
+        "(e.g. search the repo, or use raw.githubusercontent.com/"
+        "<owner>/<repo>/<ref>/<path>)."
+    )
+
+
+def _dead_page_result(req: WebReadRequest, http_status: int = 404) -> ExecutionResult:
+    return ExecutionResult(
+        status="ERROR",
+        message=_dead_page_message(req.url, http_status),
+        service="web_read",
+        detail={
+            "url": req.url,
+            "http_status": http_status,
+            "dead_page": True,
+        },
+    )
+
+
+def _http_status_result(req: WebReadRequest, http_status: int) -> ExecutionResult:
+    """Map an origin HTTP error to the status the mission model should see.
+
+    Only 404/410 mean the resource is gone. Auth errors are not retried by the
+    model; throttling and server errors are transient and may be retried.
+    """
+    if http_status in (404, 410):
+        return _dead_page_result(req, http_status)
+    if http_status in (401, 403):
+        return ExecutionResult(
+            status="ERROR",
+            message=f"Access denied (HTTP {http_status}) for {req.url}",
+            service="web_read",
+            detail={"url": req.url, "http_status": http_status, "dead_page": False},
+        )
+    if http_status == 429 or 500 <= http_status <= 599:
+        return ExecutionResult(
+            status="FAILURE",
+            message=f"Temporary error (HTTP {http_status}); you may retry later.",
+            service="web_read",
+            detail={"url": req.url, "http_status": http_status, "dead_page": False},
+        )
+    return ExecutionResult(
+        status="ERROR",
+        message=f"HTTP {http_status} for {req.url}",
+        service="web_read",
+        detail={"url": req.url, "http_status": http_status, "dead_page": False},
+    )
+
+
+def _looks_like_dead_page(title: str | None, text: str) -> bool:
+    """True when an HTML page is a 404 rendered with HTTP 200.
+
+    This heuristic is only for browser-rendered pages. Raw files and plain text
+    are judged by their HTTP status: a source file may legitimately contain the
+    words "not found".
+    """
+    title_text = (title or "").strip().lower()
+    if "file not found" in title_text or "page not found" in title_text:
+        return True
+    if title_text == "404" or title_text.startswith("404 "):
+        return True
+    normalized = re.sub(r"\s+", " ", text or "").strip().lower()
+    return len(normalized) < DEAD_PAGE_MAX_CHARS and "not found" in normalized
+
+
+async def _read_github_blob(req: WebReadRequest, raw_url: str) -> ExecutionResult:
+    """Read the raw file behind a GitHub blob URL and prefix its line numbers."""
+    doc = await _fetch_document(raw_url, cookies=_auth_cookies(req))
+    if doc.too_large:
+        limit_mb = WEB_READ_MAX_BYTES / (1024 * 1024)
+        return ExecutionResult(
+            status="FAILURE",
+            message=f"The file at {raw_url} is larger than the {limit_mb:g} MB read limit, so it was not downloaded.",
+            service="web_read",
+            detail={"content_type": _mime(doc.content_type), "url": req.url},
+        )
+    if doc.status >= 400:
+        return _http_status_result(req, doc.status)
+
+    text = doc.data.decode(_charset(doc.content_type), errors="replace")
+    numbered = _cap(_numbered(text))
+    return ExecutionResult(
+        status="SUCCESS",
+        message=f"Read GitHub file: {req.url}",
+        service="web_read",
+        detail={
+            "url": req.url,
+            "raw_url": raw_url,
+            "title": doc.filename,
+            "content": numbered,
+            "line_count": len(text.splitlines()),
+            "content_type": _mime(doc.content_type),
+            "extraction": "github_raw",
+        },
+    )
+
+
 async def _document_result(req: WebReadRequest, doc: FetchedDocument) -> ExecutionResult | None:
     """Read a fetched file. None means it is an HTML page (the browser should read it)."""
     if doc.too_large:
@@ -475,11 +598,7 @@ async def _document_result(req: WebReadRequest, doc: FetchedDocument) -> Executi
             detail={"content_type": _mime(doc.content_type), "url": doc.url},
         )
     if doc.status >= 400:
-        return ExecutionResult(
-            status="FAILURE",
-            message=f"Web read failed: the server answered HTTP {doc.status} for {req.url}.",
-            service="web_read",
-        )
+        return _http_status_result(req, doc.status)
 
     try:
         from ..pdf_text import PdfReadError, extract_pdf_text, is_pdf
@@ -558,6 +677,10 @@ async def handle_web_read(req: WebReadRequest) -> ExecutionResult:
     log.info(f"[browser/read] url='{req.url}'")
 
     try:
+        raw_blob_url = _github_blob_raw_url(req.url)
+        if raw_blob_url:
+            return await _read_github_blob(req, raw_blob_url)
+
         if urlparse(req.url).path.lower().endswith(".pdf"):
             result = await _read_document(req)
             if result is not None:
@@ -565,6 +688,7 @@ async def handle_web_read(req: WebReadRequest) -> ExecutionResult:
 
         is_download = False
         content = title = ""
+        http_status: int | None = None
         async with async_playwright() as p:
             browser = await p.chromium.launch(headless=True)
             try:
@@ -582,7 +706,8 @@ async def handle_web_read(req: WebReadRequest) -> ExecutionResult:
                         }])
 
                 try:
-                    await page.goto(req.url, wait_until="domcontentloaded", timeout=30000)
+                    response = await page.goto(req.url, wait_until="domcontentloaded", timeout=30000)
+                    http_status = getattr(response, "status", None) if response is not None else None
                     content = await page.content()
                     title = await page.title()
                 except Exception as e:
@@ -615,9 +740,16 @@ async def handle_web_read(req: WebReadRequest) -> ExecutionResult:
                 )
             title, content = retry
             used_anti_bot = True
+            http_status = None
 
         markdown, how = _html_to_markdown(content, req.url, title)
         markdown = _cap(markdown)
+        if http_status is not None and http_status >= 400:
+            log.info(f"[browser/read] HTTP {http_status} for {req.url} (title={title!r})")
+            return _http_status_result(req, http_status)
+        if _looks_like_dead_page(title, markdown):
+            log.info(f"[browser/read] dead page for {req.url} (title={title!r}, HTTP {http_status})")
+            return _dead_page_result(req, 404)
 
         detail = {"title": title, "content": markdown, "extraction": how}
         notes = []
