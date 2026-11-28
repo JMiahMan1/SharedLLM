@@ -84,9 +84,8 @@ PURPOSE_MAX_CHARS = 72
 MAP_HEADER = (
     "## Knowledge map\n"
     "Nothing listed here is in this conversation until you fetch it. When a question needs "
-    "information from one of these sources, call its tool first and answer from what it returns. "
-    "Never guess, and never say you do not know before looking. You can fetch the same "
-    "information again later in the conversation whenever you need it."
+    "one of these sources, call its tool first and answer from what it returns. Never guess "
+    "or say you do not know before looking; you can fetch it again later."
 )
 
 
@@ -150,13 +149,15 @@ def workspace_only_tools() -> frozenset[str]:
 
 def build_knowledge_map(
     tools: dict[str, str], *, is_admin: bool, documented: Iterable[str] = (),
-    names_only: Iterable[str] = (),
+    names_only: Iterable[str] = (), include_described: bool = True,
 ) -> str:
     """The map for one surface (``tools``), role and configuration.
 
     ``documented`` names tools the surrounding prompt already describes in full, and
     ``names_only`` tools described elsewhere when they apply (a workspace turn lists its
-    workspace tools in full): both are named, not described, so the map stays short.
+    workspace tools in full): both are named, not described, so the map stays short. With
+    ``include_described=False`` documented tools are omitted entirely (Raven's protocol
+    already documents them one per line); ``names_only`` tools are still named.
     """
     listed = _listed(tools, is_admin=is_admin)
     documented_set = {d.lower() for d in documented}
@@ -189,7 +190,7 @@ def build_knowledge_map(
         for name in names:
             if name.lower() not in documented_set and name.lower() not in workspace_set:
                 lines.append(f"- {name}: {short_purpose(listed[name])}")
-        if described:
+        if described and include_described:
             lines.append(f"- described above: {', '.join(described)}")
         if in_workspace:
             lines.append(f"- in an open workspace (described there): {', '.join(in_workspace)}")
@@ -202,7 +203,8 @@ def _cached_map(surface: str, is_admin: bool, hub: bool, documented: frozenset[s
         # A chat turn in a workspace is given its workspace tools in full (main._workspace_context).
         return build_knowledge_map(single_turn_tools(), is_admin=is_admin, documented=documented,
                                    names_only=workspace_only_tools())
-    return build_knowledge_map(raven_tools(), is_admin=is_admin, documented=documented)
+    return build_knowledge_map(raven_tools(), is_admin=is_admin, documented=documented,
+                               include_described=False)
 
 
 def knowledge_map_for(surface: str, *, is_admin: bool, guide: str = "") -> str:
@@ -214,7 +216,11 @@ def knowledge_map_for(surface: str, *, is_admin: bool, guide: str = "") -> str:
     if surface not in ("single_turn", "raven"):
         raise ValueError(f"unknown knowledge-map surface {surface!r}")
     headings = re.findall(r"(?m)^###? .*$", guide or "")
+    # The protocol's compact schema is one line per tool: ``- `NameRequest(fields)` — ...``.
+    # Recognize those too, so the map never lists a tool the prompt already documents.
+    compact = re.findall(r"(?m)^- `?([A-Za-z]+Request)\(", guide or "")
     documented = frozenset(
-        n.lower() for h in headings for n in re.findall(r"\b([A-Za-z]+Request|garden_[a-z_]+)\b", h)
+        [n.lower() for h in headings for n in re.findall(r"\b([A-Za-z]+Request|garden_[a-z_]+)\b", h)]
+        + [n.lower() for n in compact]
     )
     return _cached_map(surface, bool(is_admin), tr.hub_tools_offered(), documented)
