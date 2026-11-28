@@ -377,3 +377,23 @@ class TestSourceWiring:
     def test_mission_complete_request_in_idle_nudge(self):
         src = inspect.getsource(agent_loop.AgentLoop)
         assert "MissionCompleteRequest" in src
+
+
+# ---------------------------------------------------------------- in-process raven tools & heartbeat fix
+
+class TestAgentLoopSourceWiring:
+    """Verify the three new in-process Raven tools appear in action_map and
+    that the heartbeat loop uses wait_for/heartbeat_stop instead of a bare
+    asyncio.sleep(RAVEN_HEARTBEAT_INTERVAL)."""
+
+    def test_in_process_raven_tools_registered_in_action_map(self):
+        src = inspect.getsource(agent_loop.AgentLoop)
+        for tool in ("missionobjectivesrequest", "missioncompleterequest", "ravenrecallrequest"):
+            assert f'"{tool}": ("", "in-process")' in src, f"{tool!r} not registered in action_map"
+
+    def test_heartbeat_waits_on_stop_event_not_bare_sleep(self):
+        src = inspect.getsource(agent_loop.AgentLoop)
+        assert "heartbeat_stop.wait()" in src, "heartbeat_stop.wait() not found in AgentLoop source"
+        assert "await asyncio.sleep(RAVEN_HEARTBEAT_INTERVAL)" not in src, (
+            "bare asyncio.sleep(RAVEN_HEARTBEAT_INTERVAL) still present in heartbeat"
+        )
