@@ -22,6 +22,7 @@ import {
   CloudUpload,
   Loader2,
   ChevronRight,
+  ChevronLeft,
   ChevronUp,
   Wrench,
   Code2,
@@ -244,7 +245,9 @@ export default function WorkspaceIDE({
   const [tabs, setTabs] = useState<OpenTab[]>([]);
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const [showSecrets, setShowSecrets] = useState(false);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  // Phones show one full-width pane at a time. The desktop layout ignores this
+  // and keeps the rail, sidebar and editor side by side.
+  const [mobilePane, setMobilePane] = useState<'panel' | 'editor' | 'terminal'>('panel');
   const [saving, setSaving] = useState(false);
 
   const [gitStatus, setGitStatus] = useState<GitStatusResponse | null>(null);
@@ -521,6 +524,16 @@ export default function WorkspaceIDE({
 
   const active = useMemo(() => tabs.find((t) => t.path === activeTab) ?? null, [tabs, activeTab]);
   const language = active && active.kind === 'text' ? active.language : 'plaintext';
+
+  // Opening a file or chat tab is a request to look at it, so a phone switches
+  // straight to the editor pane. Navigating back to Files does not re-run this
+  // because the active tab has not changed.
+  useEffect(() => {
+    if (activeTab) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the pane follows the tab
+      setMobilePane('editor');
+    }
+  }, [activeTab]);
 
   // Open a file from the explorer. Directories recurse into the listing; files
   // open a (new) tab without re-fetching if already open.
@@ -1611,6 +1624,17 @@ export default function WorkspaceIDE({
       {/* Title bar */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-white/10 bg-[#0d1222]">
         <div className="flex items-center gap-2 min-w-0">
+          {mobilePane === 'editor' && active && (
+            <button
+              type="button"
+              onClick={() => setMobilePane('panel')}
+              aria-label="Back to Files"
+              className="md:hidden flex items-center gap-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 rounded-lg px-1.5 text-slate-300 hover:text-white hover:bg-white/10"
+            >
+              <ChevronLeft size={18} />
+              <span className="text-xs font-semibold">Files</span>
+            </button>
+          )}
           <Code2 size={16} className="text-indigo-400 shrink-0" />
           <span className="font-semibold text-white truncate">{workspace.display_name}</span>
           <span className="text-xs text-slate-500 truncate hidden sm:inline">
@@ -1618,6 +1642,18 @@ export default function WorkspaceIDE({
           </span>
         </div>
         <div className="flex items-center gap-1">
+          <button
+            onClick={() => {
+              setActiveView('tools');
+              setMobilePane('panel');
+            }}
+            className="md:hidden flex items-center gap-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 justify-center rounded-lg px-2 text-slate-300 hover:text-white hover:bg-white/10"
+            aria-label="Tools"
+            title="Tools"
+          >
+            <Wrench size={16} />
+            <span className="text-xs font-semibold">Tools</span>
+          </button>
           <button
             onClick={() => setShowSecrets(true)}
             className="flex items-center justify-center p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-slate-400 hover:text-white hover:bg-white/10 rounded-lg transition-all"
@@ -1637,19 +1673,11 @@ export default function WorkspaceIDE({
       </div>
 
       <div className="flex-1 min-h-0 flex">
-        {mobileSidebarOpen && (
-          <button
-            type="button"
-            aria-label="Close workspace sidebar"
-            onClick={() => setMobileSidebarOpen(false)}
-            className="md:hidden fixed inset-0 z-30 bg-black/60"
-          />
-        )}
         {/* Activity Bar */}
         {showSecrets && (
           <WorkspaceSecrets workspace={workspace} onClose={() => setShowSecrets(false)} />
         )}
-        <div className="w-12 shrink-0 bg-[#0b0f1a] border-r border-white/10 flex flex-col items-center py-2 gap-1">
+        <div className="hidden md:flex w-12 shrink-0 bg-[#0b0f1a] border-r border-white/10 flex-col items-center py-2 gap-1">
           {ACTIVITY.map((a) => {
             const Icon = a.icon;
             const isActive = a.id === 'terminal' && terminalPosition === 'bottom' ? terminalOpen : activeView === a.id;
@@ -1666,7 +1694,7 @@ export default function WorkspaceIDE({
                     }
                   } else {
                     setActiveView(a.id);
-                    setMobileSidebarOpen(true);
+                    setMobilePane('panel');
                   }
                 }}
                 className={cn(
@@ -1681,29 +1709,20 @@ export default function WorkspaceIDE({
           })}
         </div>
 
-        {/* Primary Side Bar (switches by view) */}
+        {/* Primary Side Bar (switches by view). On a phone it is a full-width
+            pane of its own rather than an overlay under the title bar. */}
         <div
           className={cn(
-            'w-80 max-w-[78vw] shrink-0 border-r border-white/10 bg-[#0c1120] flex-col min-h-0',
-            mobileSidebarOpen
-              ? 'fixed inset-y-0 left-12 z-40 flex shadow-2xl'
-              : 'hidden md:flex'
+            'border-r border-white/10 bg-[#0c1120] flex-col min-h-0 w-full md:w-80 md:max-w-[78vw] shrink-0',
+            mobilePane === 'panel' ? 'flex flex-1 md:flex-none' : 'hidden md:flex',
           )}
         >
-          <div className="md:hidden flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2">
+          <div className="md:hidden flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2 min-h-11">
             <span className="text-xs font-black uppercase tracking-widest text-slate-400">{activeView}</span>
-            <button
-              type="button"
-              onClick={() => setMobileSidebarOpen(false)}
-              aria-label="Close workspace sidebar"
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
-            >
-              <X size={18} />
-            </button>
           </div>
           {activeView === 'explorer' && (
             <>
-              <div className="flex items-center gap-1 px-2 py-1.5 text-xs text-slate-400 border-b border-white/5 overflow-x-auto whitespace-nowrap custom-scrollbar">
+              <div className="flex items-center gap-1 px-2 py-1.5 pointer-coarse:min-h-11 text-xs text-slate-400 border-b border-white/5 overflow-x-auto whitespace-nowrap custom-scrollbar">
                 {breadcrumbs.map((b, i) => (
                   <span key={i} className="flex items-center">
                     {i > 0 && <ChevronRight size={12} className="mx-0.5 text-slate-600" />}
@@ -1712,13 +1731,13 @@ export default function WorkspaceIDE({
                 ))}
               </div>
               <div className="flex items-center gap-1 px-2 py-1.5 border-b border-white/5">
-                <button onClick={() => loadDir(currentPath)} className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded" title="Refresh">
+                <button onClick={() => loadDir(currentPath)} className="p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 rounded" title="Refresh">
                   <RefreshCw size={15} className={loadingFiles ? 'animate-spin' : ''} />
                 </button>
-                <button onClick={() => createNew('file')} className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded" title="New file">
+                <button onClick={() => createNew('file')} className="p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 rounded" title="New file">
                   <FilePlus size={15} />
                 </button>
-                <button onClick={() => createNew('folder')} className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded" title="New folder">
+                <button onClick={() => createNew('folder')} className="p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 rounded" title="New folder">
                   <FolderPlus size={15} />
                 </button>
                 <button
@@ -1762,7 +1781,7 @@ export default function WorkspaceIDE({
                         : '.';
                       loadDir(parent);
                     }}
-                    className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded ml-auto"
+                    className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded ml-auto pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center"
                     title="Up one level"
                   >
                     <ChevronUp size={15} />
@@ -1813,7 +1832,7 @@ export default function WorkspaceIDE({
                     <div
                       key={entry.path}
                       className={cn(
-                        'group flex items-center gap-2 px-3 py-1.5 text-sm cursor-pointer hover:bg-white/5',
+                        'group flex items-center gap-2 px-3 py-1.5 pointer-coarse:min-h-11 text-sm cursor-pointer hover:bg-white/5',
                         activeTab === entry.path && 'bg-indigo-500/15',
                       )}
                       onClick={() => openFile(entry)}
@@ -2147,8 +2166,14 @@ export default function WorkspaceIDE({
           )}
         </div>
 
-        {/* Editor / Preview */}
-        <div className="flex-1 min-w-0 flex flex-col bg-[#0a0e1a]">
+        {/* Editor / Preview. On a phone this is the "editor" pane and the
+            sidebar is hidden; on desktop both stay side by side. */}
+        <div
+          className={cn(
+            'flex-1 min-w-0 flex-col bg-[#0a0e1a]',
+            mobilePane === 'editor' ? 'flex' : 'hidden md:flex',
+          )}
+        >
           <div className="flex-1 min-h-0 flex flex-col">
           {showDiff ? (
             <div className="flex-1 min-h-0 flex flex-col">
@@ -2183,7 +2208,7 @@ export default function WorkspaceIDE({
                     key={t.path}
                     onClick={() => setActiveTab(t.path)}
                     className={cn(
-                      'group flex items-center gap-1.5 pl-3 pr-2 py-2 text-xs cursor-pointer border-r border-white/10 whitespace-nowrap',
+                      'group flex items-center gap-1.5 pl-3 pr-2 py-2 pointer-coarse:min-h-11 text-xs cursor-pointer border-r border-white/10 whitespace-nowrap',
                       activeTab === t.path ? 'bg-[#0a0e1a] text-white' : 'text-slate-400 hover:bg-white/5',
                     )}
                     title={t.kind === 'chat' ? t.content : t.path}
@@ -2662,10 +2687,10 @@ export default function WorkspaceIDE({
               );
             })}
           </div>
-          {terminalOpen && terminalPosition === 'bottom' && (
+          {terminalOpen && terminalPosition === 'bottom' && mobilePane !== 'terminal' && (
             <div
               style={{ height: `${terminalHeight}px` }}
-              className="shrink-0 border-t border-white/10 bg-[#0b0f1a] flex flex-col relative"
+              className="hidden md:flex shrink-0 border-t border-white/10 bg-[#0b0f1a] flex-col relative"
             >
               {/* Drag resize handle */}
               <div
@@ -2707,10 +2732,120 @@ export default function WorkspaceIDE({
             </div>
           )}
         </div>
+
+        {/* Full-width terminal pane for phones. */}
+        {mobilePane === 'terminal' && (
+          <div className="md:hidden flex-1 min-w-0 min-h-0 flex flex-col bg-[#0b0f1a]">
+            <div className="flex items-center justify-between px-3 py-1.5 min-h-11 border-b border-white/5 bg-[#0d1222]">
+              <span className="text-[11px] uppercase tracking-wide text-slate-400 font-semibold">Terminal</span>
+            </div>
+            <div className="flex-1 min-h-0">
+              <TerminalPane workspace={workspace} />
+            </div>
+          </div>
+        )}
       </div>
 
+      {/* Phone navigation: every view is one tap away. Tabs use role="tab"
+          so they cannot be mistaken for the activity rail's buttons. */}
+      <nav
+        role="tablist"
+        aria-label="Workspace views"
+        className="md:hidden shrink-0 border-t border-white/10 bg-[#0d1222] flex items-stretch safe-area-bottom"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobilePane === 'panel' && activeView === 'explorer'}
+          onClick={() => {
+            setActiveView('explorer');
+            setMobilePane('panel');
+          }}
+          className={cn(
+            'relative flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
+            mobilePane === 'panel' && activeView === 'explorer' ? 'text-white bg-white/10' : 'text-slate-400',
+          )}
+        >
+          <FolderOpen size={18} />
+          <span>Files</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobilePane === 'editor'}
+          aria-label="Editor"
+          onClick={() => setMobilePane('editor')}
+          className={cn(
+            'relative flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
+            mobilePane === 'editor' ? 'text-white bg-white/10' : 'text-slate-400',
+          )}
+        >
+          <Code2 size={18} />
+          <span className="truncate max-w-full px-1">
+            {active
+              ? active.kind === 'chat'
+                ? active.content || 'Chat'
+                : active.path.split('/').pop()
+              : 'Editor'}
+          </span>
+          {tabs.length > 0 && (
+            <span
+              aria-hidden="true"
+              className="absolute top-1 right-2 min-w-4 h-4 px-1 rounded-full bg-indigo-500 text-white text-[9px] font-bold flex items-center justify-center"
+            >
+              {tabs.length}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobilePane === 'panel' && activeView === 'chat'}
+          onClick={() => {
+            setActiveView('chat');
+            setMobilePane('panel');
+          }}
+          className={cn(
+            'relative flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
+            mobilePane === 'panel' && activeView === 'chat' ? 'text-white bg-white/10' : 'text-slate-400',
+          )}
+        >
+          <MessageSquare size={18} />
+          <span>Chat</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobilePane === 'panel' && activeView === 'git'}
+          onClick={() => {
+            setActiveView('git');
+            setMobilePane('panel');
+          }}
+          className={cn(
+            'relative flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
+            mobilePane === 'panel' && activeView === 'git' ? 'text-white bg-white/10' : 'text-slate-400',
+          )}
+        >
+          <GitBranch size={18} />
+          <span>Git</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobilePane === 'terminal'}
+          onClick={() => setMobilePane('terminal')}
+          className={cn(
+            'relative flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
+            mobilePane === 'terminal' ? 'text-white bg-white/10' : 'text-slate-400',
+          )}
+        >
+          <Terminal size={18} />
+          <span>Terminal</span>
+        </button>
+      </nav>
+
       {/* Status bar */}
-      <div className="h-7 shrink-0 bg-[#0d1222] border-t border-white/10 flex items-center gap-4 px-3 text-[11px] text-slate-400">
+      <div className="hidden md:flex h-7 shrink-0 bg-[#0d1222] border-t border-white/10 items-center gap-4 px-3 text-[11px] text-slate-400">
         <span className="flex items-center gap-1">
           <GitBranch size={12} />
           {gitEnabled ? (
