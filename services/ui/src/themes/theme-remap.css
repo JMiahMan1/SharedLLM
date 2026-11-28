@@ -205,6 +205,7 @@
 [data-theme-scheme="light"] .bg-\[\#0c1120\] { background-color: var(--ht-surface) !important; }
 [data-theme-scheme="light"] .bg-\[\#0d1222\] { background-color: var(--ht-surface) !important; }
 [data-theme-scheme="light"] .bg-\[\#0d1322\] { background-color: var(--ht-surface) !important; }
+[data-theme-scheme="light"] .bg-\[\#182044\] { background-color: var(--ht-surface) !important; }
 [data-theme-scheme="light"] .bg-\[\#1a1f2e\] { background-color: var(--ht-surface) !important; }
 [data-theme-scheme="light"] .bg-\[\#1e293b\] { background-color: var(--ht-surface) !important; }
 [data-theme-scheme="light"] .bg-amber-950\/10 { background-color: color-mix(in srgb, oklch(96.2% 0.059 95.617) 60%, transparent) !important; }

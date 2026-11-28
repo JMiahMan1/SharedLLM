@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { CornerDownLeft, ListPlus, Send, Square, X } from 'lucide-react';
+import { Check, ChevronDown, CornerDownLeft, ListPlus, Send, SlidersHorizontal, Square, X } from 'lucide-react';
 import type { WorkspaceAskMode } from '../../../types/api';
 import { ASK_MODES, askModeMeta } from './askModes';
 import { isImeKey } from '../../../lib/keyboard';
+import { cn } from '../../../lib/utils';
+import BottomSheet from '../../ui/BottomSheet';
+import { PHONE_QUERY, useMediaQuery } from '../../../hooks/useMediaQuery';
 
 interface ChatComposerProps {
   onSend: (text: string, mode: WorkspaceAskMode) => void;
@@ -35,14 +38,22 @@ export default function ChatComposer({
 }: ChatComposerProps) {
   const [text, setText] = useState('');
   const [mode, setMode] = useState<WorkspaceAskMode>(initialMode);
+  const [modeSheet, setModeSheet] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const isPhone = useMediaQuery(PHONE_QUERY);
 
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
+    // On a phone the composer must never eat the conversation: the textarea
+    // grows only up to 40% of the visible viewport (the visual viewport, so the
+    // soft keyboard shrinks it), then scrolls internally.
+    const visible = window.visualViewport?.height ?? window.innerHeight;
+    const maxHeight = isPhone ? Math.max(96, Math.floor(visible * 0.4)) : MAX_HEIGHT_PX;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT_PX)}px`;
-  }, [text]);
+    el.style.height = `${Math.min(el.scrollHeight, maxHeight)}px`;
+    el.style.maxHeight = `${maxHeight}px`;
+  }, [text, isPhone]);
 
   const submit = () => {
     const value = text.trim();
@@ -70,25 +81,43 @@ export default function ChatComposer({
         </ul>
       )}
 
-      <div role="group" aria-label="Harness mode" className="flex gap-1 rounded-lg bg-black/40 p-0.5">
-        {ASK_MODES.map((m) => (
+      {isPhone ? (
+        <div className="flex items-center gap-2">
           <button
-            key={m.id}
             type="button"
-            onClick={() => setMode(m.id)}
-            aria-pressed={mode === m.id}
-            aria-label={`${m.label}: ${m.blurb}`}
-            title={m.hint}
-            data-testid={`ask-mode-${m.id}`}
-            className={`min-w-0 flex-1 rounded-md px-1.5 text-[11px] font-medium transition-colors sm:px-2 ${compact ? 'min-h-8' : 'min-h-9'} ${
-              mode === m.id ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:bg-white/10 hover:text-slate-200'
-            }`}
+            onClick={() => setModeSheet(true)}
+            aria-label={`Ask mode: ${askModeMeta(mode).label}`}
+            aria-haspopup="dialog"
+            data-testid="ask-mode-chip"
+            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-black/40 px-3 text-xs font-medium text-slate-200 hover:bg-white/10"
           >
-            <span className="sm:hidden">{m.shortLabel}</span>
-            <span className="hidden truncate sm:inline">{m.label}</span>
+            <SlidersHorizontal size={14} className="text-indigo-300" />
+            <span>{askModeMeta(mode).label}</span>
+            <ChevronDown size={14} className="text-slate-500" />
           </button>
-        ))}
-      </div>
+          <span className="min-w-0 truncate text-[10px] text-slate-500">{askModeMeta(mode).blurb}</span>
+        </div>
+      ) : (
+        <div role="group" aria-label="Harness mode" className="flex gap-1 rounded-lg bg-black/40 p-0.5">
+          {ASK_MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setMode(m.id)}
+              aria-pressed={mode === m.id}
+              aria-label={`${m.label}: ${m.blurb}`}
+              title={m.hint}
+              data-testid={`ask-mode-${m.id}`}
+              className={`min-w-0 flex-1 rounded-md px-1.5 text-[11px] font-medium transition-colors sm:px-2 ${compact ? 'min-h-8' : 'min-h-9'} ${
+                mode === m.id ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:bg-white/10 hover:text-slate-200'
+              }`}
+            >
+              <span className="sm:hidden">{m.shortLabel}</span>
+              <span className="hidden truncate sm:inline">{m.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {!compact && (
         <div
@@ -123,7 +152,7 @@ export default function ChatComposer({
           aria-label="Workspace prompt"
           rows={compact ? 2 : 1}
           placeholder={running ? 'Type to queue a follow-up…' : askModeMeta(mode).placeholder}
-          className="min-h-10 flex-1 resize-none rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-sm text-white placeholder-slate-600 outline-none focus:border-indigo-500"
+          className="min-h-12 md:min-h-10 max-h-[40dvh] flex-1 resize-none rounded-xl border border-white/10 bg-black/50 px-3 py-2.5 md:py-2 text-base md:text-sm text-white placeholder-slate-600 outline-none focus:border-indigo-500"
         />
         {running && onStop && (
           <button
@@ -131,9 +160,9 @@ export default function ChatComposer({
             onClick={onStop}
             aria-label="Stop"
             title="Stop (Esc)"
-            className="flex min-h-10 min-w-10 items-center justify-center rounded-xl bg-rose-600/80 text-white hover:bg-rose-500"
+            className="flex min-h-12 min-w-12 md:min-h-10 md:min-w-10 items-center justify-center rounded-xl bg-rose-600/80 text-white hover:bg-rose-500"
           >
-            <Square size={14} />
+            <Square size={isPhone ? 17 : 14} />
           </button>
         )}
         <button
@@ -141,16 +170,45 @@ export default function ChatComposer({
           onClick={submit}
           disabled={!text.trim()}
           aria-label={running ? 'Queue message' : `Send as ${askModeMeta(mode).label}`}
-          className="flex min-h-10 min-w-10 items-center justify-center rounded-xl bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-40"
+          className="flex min-h-12 min-w-12 md:min-h-10 md:min-w-10 items-center justify-center rounded-xl bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-40"
         >
-          {running ? <ListPlus size={15} /> : <Send size={15} />}
+          {running ? <ListPlus size={isPhone ? 19 : 15} /> : <Send size={isPhone ? 19 : 15} />}
         </button>
       </div>
       {!compact && (
-        <p className="flex items-center gap-1 text-[10px] text-slate-500">
+        <p className="hidden md:flex items-center gap-1 text-[10px] text-slate-500">
           <CornerDownLeft size={10} /> Enter to {running ? 'queue' : 'send'} · Shift+Enter for a new line{running ? ' · Esc to stop' : ''} · {askModeMeta(mode).blurb}
         </p>
       )}
+
+      <BottomSheet open={modeSheet} onClose={() => setModeSheet(false)} title="Ask mode" testId="ask-mode-sheet">
+        <div className="py-1">
+          {ASK_MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => {
+                setMode(m.id);
+                setModeSheet(false);
+              }}
+              aria-pressed={mode === m.id}
+              data-testid={`ask-mode-sheet-${m.id}`}
+              className={cn(
+                'flex w-full min-h-12 items-start gap-2 rounded-lg px-3 py-2 text-left hover:bg-white/10',
+                mode === m.id ? 'text-white' : 'text-slate-300',
+              )}
+            >
+              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center">
+                {mode === m.id && <Check size={15} className="text-indigo-300" />}
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">{m.label}</span>
+                <span className="block text-xs text-slate-400">{m.blurb}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </BottomSheet>
     </div>
   );
 }

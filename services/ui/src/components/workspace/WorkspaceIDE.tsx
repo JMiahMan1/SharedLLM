@@ -42,6 +42,9 @@ import {
   Zap,
   CheckCircle2,
   Cpu,
+  Home,
+  MoreHorizontal,
+  Plus,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
@@ -91,7 +94,9 @@ import {
 } from '../../lib/workspaceUpload';
 import type { WorkspaceSyncDirection } from '../../types/api';
 import { confirmDialog } from '../ui/confirmDialog';
+import BottomSheet from '../ui/BottomSheet';
 import WorkspaceStudio from './WorkspaceStudio';
+import { PHONE_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 
 interface WorkspaceIDEProps {
   workspace: Workspace;
@@ -127,6 +132,28 @@ function formatBytes(n?: number | null): string {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** A compact, locale-aware date for the secondary line on phone file rows. */
+function formatModified(mtime?: string): string {
+  if (!mtime) return '';
+  const date = new Date(mtime);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+/**
+ * Shortens a long name in the middle so the extension and the start of the
+ * name both survive. CSS ellipsis only trims the end, which on a phone can
+ * leave two files looking identical ("very-long-report-hop…" / "very-long-report-hq…").
+ */
+function middleTruncate(name: string, max = 30): string {
+  if (name.length <= max) return name;
+  const dot = name.lastIndexOf('.');
+  const ext = dot > 0 ? name.slice(dot) : '';
+  const head = Math.max(6, max - ext.length - 6);
+  const tailLength = Math.max(4, max - head - ext.length - 1);
+  return `${name.slice(0, head)}…${name.slice(-(tailLength + ext.length))}`;
+}
+
 function downloadBlob(url: string, filename: string) {
   const a = document.createElement('a');
   a.href = url;
@@ -157,9 +184,10 @@ interface FileCtxMenuItemProps {
   label: string;
   onClick: () => void;
   danger?: boolean;
+  className?: string;
 }
 
-function FileCtxMenuItem({ icon, label, onClick, danger }: FileCtxMenuItemProps) {
+function FileCtxMenuItem({ icon, label, onClick, danger, className }: FileCtxMenuItemProps) {
   return (
     <button
       type="button"
@@ -167,6 +195,7 @@ function FileCtxMenuItem({ icon, label, onClick, danger }: FileCtxMenuItemProps)
       className={cn(
         'w-full flex items-center gap-2 px-3 py-1.5 text-left hover:bg-white/10',
         danger ? 'text-red-400 hover:bg-red-500/10' : 'text-slate-200',
+        className,
       )}
     >
       <span className="shrink-0 opacity-70">{icon}</span>
@@ -240,6 +269,15 @@ export default function WorkspaceIDE({
   // Right-click context menu for the Explorer file pane. `entry` is null for
   // pane-level actions (new file/folder, upload, refresh) invoked on empty space.
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; entry: WorkspaceFileEntry | null } | null>(null);
+
+  // Phones have no right-click and no room for six toolbar icons, so the same
+  // actions live in bottom sheets: the folder's own actions, one row's actions,
+  // and the open file's overflow actions.
+  const isPhone = useMediaQuery(PHONE_QUERY);
+  const [phoneSheet, setPhoneSheet] = useState<'folder' | 'row' | 'editor' | null>(null);
+  const [sheetEntry, setSheetEntry] = useState<WorkspaceFileEntry | null>(null);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const breadcrumbRef = useRef<HTMLDivElement | null>(null);
 
   // Tabbed editors: many files can be open at once; `activeTab` is the focused path.
   const [tabs, setTabs] = useState<OpenTab[]>([]);
@@ -534,6 +572,29 @@ export default function WorkspaceIDE({
       setMobilePane('editor');
     }
   }, [activeTab]);
+
+  // The soft keyboard covers the bottom navigation; hiding it keeps the
+  // composer at the bottom of what is actually visible.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const update = () => setKeyboardOpen(viewport.height < window.innerHeight * 0.8);
+    update();
+    viewport.addEventListener('resize', update);
+    viewport.addEventListener('scroll', update);
+    return () => {
+      viewport.removeEventListener('resize', update);
+      viewport.removeEventListener('scroll', update);
+    };
+  }, []);
+
+  // Breadcrumbs are a path, so the interesting part is the end. On a phone the
+  // row scrolls to the current folder whenever it changes.
+  useEffect(() => {
+    if (!isPhone) return;
+    const el = breadcrumbRef.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, [currentPath, isPhone]);
 
   // Open a file from the explorer. Directories recurse into the listing; files
   // open a (new) tab without re-fetching if already open.
@@ -1619,22 +1680,237 @@ export default function WorkspaceIDE({
 
   const statusMission = missions[0];
 
+  const sheetItemClass = 'min-h-12 rounded-lg text-sm';
+
+  /** One row's actions, shared by the desktop context menu and the phone sheet. */
+  const renderEntryActions = (entry: WorkspaceFileEntry, close: () => void, phone = false) => (
+    <>
+      <FileCtxMenuItem
+        icon={entry.is_dir ? <Folder size={14} /> : <FileIcon size={14} />}
+        label="Open"
+        className={phone ? sheetItemClass : undefined}
+        onClick={() => {
+          close();
+          void openFile(entry);
+        }}
+      />
+      {!entry.is_dir && (
+        <FileCtxMenuItem
+          icon={<Download size={14} />}
+          label="Download"
+          className={phone ? sheetItemClass : undefined}
+          onClick={() => {
+            close();
+            void downloadEntry(entry);
+          }}
+        />
+      )}
+      <FileCtxMenuItem
+        icon={<Copy size={14} />}
+        label="Copy path"
+        className={phone ? sheetItemClass : undefined}
+        onClick={() => {
+          close();
+          copyPath(entry);
+        }}
+      />
+      <FileCtxMenuItem
+        icon={<Pencil size={14} />}
+        label="Rename"
+        className={phone ? sheetItemClass : undefined}
+        onClick={() => {
+          close();
+          void renameEntry(entry);
+        }}
+      />
+      <div className="my-1 h-px bg-white/10" />
+      <FileCtxMenuItem
+        icon={<Trash2 size={14} />}
+        label="Delete"
+        danger
+        className={phone ? sheetItemClass : undefined}
+        onClick={() => {
+          close();
+          void deleteEntry(entry);
+        }}
+      />
+    </>
+  );
+
+  /** The folder's actions, behind the phone's single "+" button. */
+  const renderFolderActions = (close: () => void, phone = false) => (
+    <>
+      <FileCtxMenuItem
+        icon={<FilePlus size={14} />}
+        label="New file here"
+        className={phone ? sheetItemClass : undefined}
+        onClick={() => {
+          close();
+          void createNew('file');
+        }}
+      />
+      <FileCtxMenuItem
+        icon={<FolderPlus size={14} />}
+        label="New folder here"
+        className={phone ? sheetItemClass : undefined}
+        onClick={() => {
+          close();
+          void createNew('folder');
+        }}
+      />
+      <FileCtxMenuItem
+        icon={<Upload size={14} />}
+        label="Upload files here"
+        className={phone ? sheetItemClass : undefined}
+        onClick={() => {
+          close();
+          fileInputRef.current?.click();
+        }}
+      />
+      {canPickFolders && (
+        <FileCtxMenuItem
+          icon={<FolderUp size={14} />}
+          label="Upload folder here"
+          className={phone ? sheetItemClass : undefined}
+          onClick={() => {
+            close();
+            folderInputRef.current?.click();
+          }}
+        />
+      )}
+      <div className="my-1 h-px bg-white/10" />
+      <FileCtxMenuItem
+        icon={<RefreshCw size={14} />}
+        label="Refresh"
+        className={phone ? sheetItemClass : undefined}
+        onClick={() => {
+          close();
+          void loadDir(currentPath);
+        }}
+      />
+    </>
+  );
+
+  /** The open file's secondary actions, so the phone header is Save + "⋯". */
+  const renderEditorActions = (close: () => void, phone = false) => {
+    if (!active) return null;
+    return (
+      <>
+        {active.kind === 'text' && (
+          <>
+            <FileCtxMenuItem
+              icon={<Code2 size={14} />}
+              label={vimMode ? 'Turn off Vim keys' : 'Turn on Vim keys'}
+              className={phone ? sheetItemClass : undefined}
+              onClick={() => {
+                close();
+                setVimMode((v) => !v);
+              }}
+            />
+            <FileCtxMenuItem
+              icon={<CheckCircle2 size={14} />}
+              label="Validate / lint"
+              className={phone ? sheetItemClass : undefined}
+              onClick={() => {
+                close();
+                validateFile();
+              }}
+            />
+            {(active.path.endsWith('.yaml') || active.path.endsWith('.yml')) && (
+              <>
+                <FileCtxMenuItem
+                  icon={<CheckCircle2 size={14} />}
+                  label="Test ESPHome config"
+                  className={phone ? sheetItemClass : undefined}
+                  onClick={() => {
+                    close();
+                    void testEsphomeConfig();
+                  }}
+                />
+                <FileCtxMenuItem
+                  icon={<MessageSquare size={14} />}
+                  label="Ask Jarvis"
+                  className={phone ? sheetItemClass : undefined}
+                  onClick={() => {
+                    close();
+                    askJarvisEsphome();
+                  }}
+                />
+              </>
+            )}
+            {isAdmin && (
+              <FileCtxMenuItem
+                icon={<Zap size={14} />}
+                label="Flash device"
+                className={phone ? sheetItemClass : undefined}
+                onClick={() => {
+                  close();
+                  if (active.path.endsWith('.bin')) setFlashPath(active.path);
+                  setShowFlashModal(true);
+                }}
+              />
+            )}
+            {gitEnabled && (
+              <FileCtxMenuItem
+                icon={<GitPullRequest size={14} />}
+                label="View diff"
+                className={phone ? sheetItemClass : undefined}
+                onClick={() => {
+                  close();
+                  gitDiffView();
+                }}
+              />
+            )}
+          </>
+        )}
+        {active.kind === 'markdown' && (
+          <FileCtxMenuItem
+            icon={<FileText size={14} />}
+            label={mdRichPaths[active.path] ? 'Switch to source view' : 'Switch to rich editor'}
+            className={phone ? sheetItemClass : undefined}
+            onClick={() => {
+              close();
+              setMdRichPaths((prev) => ({ ...prev, [active.path]: !(prev[active.path] ?? false) }));
+            }}
+          />
+        )}
+        {active.kind !== 'chat' && (
+          <FileCtxMenuItem
+            icon={<Download size={14} />}
+            label="Download"
+            className={phone ? sheetItemClass : undefined}
+            onClick={() => {
+              close();
+              if (active.kind === 'image') downloadImage();
+              else if (active.kind === 'audio' || active.kind === 'video' || active.kind === 'pdf' || active.kind === 'docx' || active.kind === 'xlsx' || active.kind === 'odf') {
+                if (active.blobUrl) downloadBlob(active.blobUrl, active.path);
+              } else {
+                downloadFile();
+              }
+            }}
+          />
+        )}
+      </>
+    );
+  };
+
+  const canSaveActive = active?.kind === 'text' || active?.kind === 'markdown' || active?.kind === 'docx' || active?.kind === 'odf';
+  const saveActive = () => {
+    if (!active) return;
+    if (active.kind === 'docx' || active.kind === 'odf') saveDocumentTab();
+    else saveFile();
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[#0a0e1a] text-slate-200 safe-area-top safe-area-bottom">
+    <div
+      className="fixed inset-0 z-50 flex flex-col bg-[#0a0e1a] text-slate-200 safe-area-top safe-area-bottom"
+      data-testid="workspace-ide"
+      data-mobile-pane={mobilePane}
+      data-active-view={activeView}
+    >
       {/* Title bar */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-white/10 bg-[#0d1222]">
         <div className="flex items-center gap-2 min-w-0">
-          {mobilePane === 'editor' && active && (
-            <button
-              type="button"
-              onClick={() => setMobilePane('panel')}
-              aria-label="Back to Files"
-              className="md:hidden flex items-center gap-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 rounded-lg px-1.5 text-slate-300 hover:text-white hover:bg-white/10"
-            >
-              <ChevronLeft size={18} />
-              <span className="text-xs font-semibold">Files</span>
-            </button>
-          )}
           <Code2 size={16} className="text-indigo-400 shrink-0" />
           <span className="font-semibold text-white truncate">{workspace.display_name}</span>
           <span className="text-xs text-slate-500 truncate hidden sm:inline">
@@ -1722,7 +1998,35 @@ export default function WorkspaceIDE({
           </div>
           {activeView === 'explorer' && (
             <>
-              <div className="flex items-center gap-1 px-2 py-1.5 pointer-coarse:min-h-11 text-xs text-slate-400 border-b border-white/5 overflow-x-auto whitespace-nowrap custom-scrollbar">
+              <div
+                ref={breadcrumbRef}
+                aria-label="Folder path"
+                data-testid="ws-phone-breadcrumbs"
+                className="md:hidden flex items-center gap-0.5 px-2 py-1 text-xs text-slate-400 border-b border-white/5 overflow-x-auto whitespace-nowrap custom-scrollbar"
+              >
+                {breadcrumbs.map((b, i) => {
+                  const path = i === 0 ? '.' : breadcrumbs.slice(1, i + 1).join('/');
+                  const last = i === breadcrumbs.length - 1;
+                  return (
+                    <span key={path} className="flex items-center shrink-0">
+                      {i > 0 && <ChevronRight size={12} className="mx-0.5 text-slate-600" />}
+                      <button
+                        type="button"
+                        onClick={() => void loadDir(path)}
+                        aria-label={i === 0 ? 'Workspace root' : `Open ${path}`}
+                        aria-current={last ? 'page' : undefined}
+                        className={cn(
+                          'inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs',
+                          last ? 'text-slate-100' : 'text-slate-400 hover:bg-white/10 hover:text-white',
+                        )}
+                      >
+                        {i === 0 ? <Home size={15} /> : b}
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+              <div className="hidden md:flex items-center gap-1 px-2 py-1.5 pointer-coarse:min-h-11 text-xs text-slate-400 border-b border-white/5 overflow-x-auto whitespace-nowrap custom-scrollbar">
                 {breadcrumbs.map((b, i) => (
                   <span key={i} className="flex items-center">
                     {i > 0 && <ChevronRight size={12} className="mx-0.5 text-slate-600" />}
@@ -1730,7 +2034,40 @@ export default function WorkspaceIDE({
                   </span>
                 ))}
               </div>
-              <div className="flex items-center gap-1 px-2 py-1.5 border-b border-white/5">
+              <div className="md:hidden flex items-center gap-1 px-2 py-1.5 border-b border-white/5">
+                {currentPath !== '.' && (
+                  <button
+                    onClick={() => {
+                      const parent = currentPath.includes('/')
+                        ? currentPath.slice(0, currentPath.lastIndexOf('/'))
+                        : '.';
+                      void loadDir(parent);
+                    }}
+                    className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center"
+                    title="Up one level"
+                    aria-label="Up one level"
+                  >
+                    <ChevronUp size={19} />
+                  </button>
+                )}
+                <button
+                  onClick={() => setPhoneSheet('folder')}
+                  className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center"
+                  title="New or upload"
+                  aria-label="New or upload"
+                >
+                  <Plus size={20} />
+                </button>
+                <button
+                  onClick={() => void loadDir(currentPath)}
+                  className="p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 rounded"
+                  title="Refresh"
+                  aria-label="Refresh folder"
+                >
+                  <RefreshCw size={18} className={loadingFiles ? 'animate-spin' : ''} />
+                </button>
+              </div>
+              <div className="hidden md:flex items-center gap-1 px-2 py-1.5 border-b border-white/5">
                 <button onClick={() => loadDir(currentPath)} className="p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 rounded" title="Refresh">
                   <RefreshCw size={15} className={loadingFiles ? 'animate-spin' : ''} />
                 </button>
@@ -1760,19 +2097,6 @@ export default function WorkspaceIDE({
                     <FolderUp size={15} />
                   </button>
                 )}
-                <input ref={fileInputRef} type="file" multiple className="hidden" onChange={onUpload} data-testid="ws-upload-files" />
-                <input
-                  ref={(el) => {
-                    folderInputRef.current = el;
-                    // React does not type webkitdirectory; set it on the element.
-                    if (el) el.setAttribute('webkitdirectory', '');
-                  }}
-                  type="file"
-                  multiple
-                  className="hidden"
-                  onChange={onUpload}
-                  data-testid="ws-upload-folder"
-                />
                 {currentPath !== '.' && (
                   <button
                     onClick={() => {
@@ -1788,6 +2112,19 @@ export default function WorkspaceIDE({
                   </button>
                 )}
               </div>
+              <input ref={fileInputRef} type="file" multiple className="hidden" onChange={onUpload} data-testid="ws-upload-files" />
+              <input
+                ref={(el) => {
+                  folderInputRef.current = el;
+                  // React does not type webkitdirectory; set it on the element.
+                  if (el) el.setAttribute('webkitdirectory', '');
+                }}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={onUpload}
+                data-testid="ws-upload-folder"
+              />
               {uploadProgress && (
                 <div className="px-2 py-1.5 border-b border-white/5 text-[11px] text-slate-400" role="status">
                   <div className="flex justify-between mb-1">
@@ -1828,49 +2165,82 @@ export default function WorkspaceIDE({
                 ) : entries.length === 0 ? (
                   <div className="px-3 py-8 text-center text-slate-600 text-xs">Empty folder</div>
                 ) : (
-                  entries.map((entry) => (
-                    <div
-                      key={entry.path}
-                      className={cn(
-                        'group flex items-center gap-2 px-3 py-1.5 pointer-coarse:min-h-11 text-sm cursor-pointer hover:bg-white/5',
-                        activeTab === entry.path && 'bg-indigo-500/15',
-                      )}
-                      onClick={() => openFile(entry)}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setCtxMenu({ x: e.clientX, y: e.clientY, entry });
-                      }}
-                    >
-                      {entry.is_dir ? (
-                        <Folder size={15} className="text-amber-400/80 shrink-0" />
-                      ) : (
-                        <FileIcon size={15} className="text-slate-400 shrink-0" />
-                      )}
-                      <span className="truncate flex-1">{entry.name}</span>
-                      {modifiedPaths.has(entry.path) && (
-                        <span
-                          className="shrink-0 text-[10px] font-bold px-1 rounded bg-amber-500/20 text-amber-300"
-                          title="Uncommitted changes"
-                        >
-                          {modifiedPaths.get(entry.path)}
-                        </span>
-                      )}
-                      {!entry.is_dir && entry.size != null && (
-                        <span className="text-[10px] text-slate-600">{formatBytes(entry.size)}</span>
-                      )}
-                      <button
-                        onClick={(e) => {
+                  entries.map((entry) => {
+                    const detail = [
+                      !entry.is_dir && entry.size != null ? formatBytes(entry.size) : '',
+                      formatModified(entry.mtime),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
+                    return (
+                      <div
+                        key={entry.path}
+                        className={cn(
+                          'group flex cursor-pointer hover:bg-white/5',
+                          isPhone ? 'min-h-12 items-center gap-3 px-3 py-2' : 'items-center gap-2 px-3 py-1.5 pointer-coarse:min-h-11 text-sm',
+                          activeTab === entry.path && 'bg-indigo-500/15',
+                        )}
+                        onClick={() => openFile(entry)}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
                           e.stopPropagation();
-                          deleteEntry(entry);
+                          setCtxMenu({ x: e.clientX, y: e.clientY, entry });
                         }}
-                        className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 p-1 pointer-coarse:min-h-9 pointer-coarse:min-w-9 flex items-center justify-center text-slate-500 hover:text-red-400 rounded"
-                        title="Delete"
                       >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  ))
+                        {entry.is_dir ? (
+                          <Folder size={isPhone ? 18 : 15} className="text-amber-400/80 shrink-0" />
+                        ) : (
+                          <FileIcon size={isPhone ? 18 : 15} className="text-slate-400 shrink-0" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className={cn('flex items-center gap-1.5', isPhone && 'text-[15px] leading-5 text-slate-100')}>
+                            <span className={cn('truncate', !isPhone && 'flex-1')} title={entry.name}>
+                              {isPhone ? middleTruncate(entry.name) : entry.name}
+                            </span>
+                            {modifiedPaths.has(entry.path) && (
+                              <span
+                                className="shrink-0 text-[10px] font-bold px-1 rounded bg-amber-500/20 text-amber-300"
+                                title="Uncommitted changes"
+                              >
+                                {modifiedPaths.get(entry.path)}
+                              </span>
+                            )}
+                          </div>
+                          {isPhone && detail && (
+                            <div className="truncate text-[11px] text-slate-500">{detail}</div>
+                          )}
+                        </div>
+                        {!isPhone && !entry.is_dir && entry.size != null && (
+                          <span className="text-[10px] text-slate-600">{formatBytes(entry.size)}</span>
+                        )}
+                        {isPhone ? (
+                          <button
+                            type="button"
+                            aria-label={`Actions for ${entry.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSheetEntry(entry);
+                              setPhoneSheet('row');
+                            }}
+                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"
+                          >
+                            <MoreHorizontal size={20} />
+                          </button>
+                        ) : (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              deleteEntry(entry);
+                            }}
+                            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 p-1 pointer-coarse:min-h-9 pointer-coarse:min-w-9 flex items-center justify-center text-slate-500 hover:text-red-400 rounded"
+                            title="Delete"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </>
@@ -2201,6 +2571,69 @@ export default function WorkspaceIDE({
             </div>
           ) : active ? (
             <>
+              {/* Phone header: a clear way back and the file name, with Save
+                  kept close and every other action folded into an overflow sheet. */}
+              {mobilePane === 'editor' && (
+                <div
+                  data-testid="ws-phone-editor-header"
+                  className="flex shrink-0 items-center gap-1 border-b border-white/10 bg-[#0c1120] px-1.5 py-1 md:hidden"
+                >
+                  {active.kind === 'chat' ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveView('chat');
+                        setMobilePane('panel');
+                      }}
+                      aria-label="Back to Chats"
+                      className="flex min-h-11 shrink-0 items-center gap-0.5 rounded-lg px-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
+                    >
+                      <ChevronLeft size={18} />
+                      <span className="text-xs font-semibold">Chats</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setMobilePane('panel')}
+                      aria-label="Back to Files"
+                      className="flex min-h-11 shrink-0 items-center gap-0.5 rounded-lg px-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
+                    >
+                      <ChevronLeft size={18} />
+                      <span className="text-xs font-semibold">Files</span>
+                    </button>
+                  )}
+                  {active.kind === 'chat' ? (
+                    <MessageSquare size={16} className="shrink-0 text-fuchsia-300" />
+                  ) : (
+                    <FileText size={16} className="shrink-0 text-indigo-400" />
+                  )}
+                  <span className="min-w-0 flex-1 truncate text-sm text-slate-200" title={active.kind === 'chat' ? active.content : active.path}>
+                    {active.kind === 'chat' ? active.content || 'Chat' : active.path.split('/').pop()}
+                  </span>
+                  {active.dirty && <span className="shrink-0 text-[10px] text-amber-400">●</span>}
+                  {canSaveActive && (
+                    <button
+                      type="button"
+                      onClick={saveActive}
+                      disabled={saving || ((active.kind === 'text' || active.kind === 'markdown') && !active.dirty)}
+                      className="flex min-h-11 shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 text-xs font-medium text-white disabled:opacity-40"
+                    >
+                      {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                      Save
+                    </button>
+                  )}
+                  {active.kind !== 'chat' && (
+                    <button
+                      type="button"
+                      onClick={() => setPhoneSheet('editor')}
+                      aria-label="File actions"
+                      className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white"
+                    >
+                      <MoreHorizontal size={20} />
+                    </button>
+                  )}
+                </div>
+              )}
               {/* Tab bar */}
               <div className="flex items-stretch bg-[#0c1120] border-b border-white/10 overflow-x-auto custom-scrollbar shrink-0">
                 {tabs.map((t) => (
@@ -2248,7 +2681,7 @@ export default function WorkspaceIDE({
 
               {active.kind === 'chat' ? null : active.kind === 'image' ? (
                 <>
-                  <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
+                  <div className="hidden md:flex items-center justify-between px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
                     <div className="flex items-center gap-2 min-w-0">
                       <ImageIcon size={14} className="text-indigo-400 shrink-0" />
                       <span className="text-sm text-slate-300 truncate">{active.path}</span>
@@ -2490,7 +2923,7 @@ export default function WorkspaceIDE({
                 </>
               ) : active.kind === 'markdown' ? (
                 <>
-                  <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
+                  <div className="hidden md:flex items-center justify-between px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
                     <div className="flex items-center gap-2 min-w-0">
                       <FileText size={14} className="text-indigo-400 shrink-0" />
                       <span className="text-sm text-slate-300 truncate">{active.path}</span>
@@ -2526,7 +2959,7 @@ export default function WorkspaceIDE({
                 </>
               ) : active.kind === 'audio' || active.kind === 'video' ? (
                 <>
-                  <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
+                  <div className="hidden md:flex items-center justify-between px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
                     <div className="flex items-center gap-2 min-w-0">
                       <Music size={14} className="text-indigo-400 shrink-0" />
                       <span className="text-sm text-slate-300 truncate">{active.path}</span>
@@ -2545,7 +2978,7 @@ export default function WorkspaceIDE({
                 </>
               ) : active.kind === 'pdf' || active.kind === 'docx' || active.kind === 'xlsx' || active.kind === 'odf' ? (
                 <>
-                  <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
+                  <div className="hidden md:flex items-center justify-between px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
                     <div className="flex items-center gap-2 min-w-0">
                       <FileText size={14} className="text-indigo-400 shrink-0" />
                       <span className="text-sm text-slate-300 truncate">{active.path}</span>
@@ -2569,7 +3002,7 @@ export default function WorkspaceIDE({
                 </>
               ) : (
                 <>
-                  <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
+                  <div className="hidden md:flex items-center justify-between px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
                     <div className="flex items-center gap-2 min-w-0">
                       <FileText size={14} className="text-indigo-400 shrink-0" />
                       <span className="text-sm text-slate-300 truncate">{active.path}</span>
@@ -2748,6 +3181,7 @@ export default function WorkspaceIDE({
 
       {/* Phone navigation: every view is one tap away. Tabs use role="tab"
           so they cannot be mistaken for the activity rail's buttons. */}
+      {!keyboardOpen && (
       <nav
         role="tablist"
         aria-label="Workspace views"
@@ -2772,20 +3206,18 @@ export default function WorkspaceIDE({
         <button
           type="button"
           role="tab"
-          aria-selected={mobilePane === 'editor'}
+          aria-selected={mobilePane === 'editor' && active?.kind !== 'chat'}
           aria-label="Editor"
           onClick={() => setMobilePane('editor')}
           className={cn(
             'relative flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
-            mobilePane === 'editor' ? 'text-white bg-white/10' : 'text-slate-400',
+            mobilePane === 'editor' && active?.kind !== 'chat' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
           <Code2 size={18} />
           <span className="truncate max-w-full px-1">
-            {active
-              ? active.kind === 'chat'
-                ? active.content || 'Chat'
-                : active.path.split('/').pop()
+            {active && active.kind !== 'chat'
+              ? active.path.split('/').pop()
               : 'Editor'}
           </span>
           {tabs.length > 0 && (
@@ -2800,18 +3232,33 @@ export default function WorkspaceIDE({
         <button
           type="button"
           role="tab"
-          aria-selected={mobilePane === 'panel' && activeView === 'chat'}
+          aria-selected={
+            (mobilePane === 'editor' && active?.kind === 'chat') ||
+            (mobilePane === 'panel' && activeView === 'chat')
+          }
+          aria-label="Chat"
           onClick={() => {
-            setActiveView('chat');
-            setMobilePane('panel');
+            if (active?.kind === 'chat') {
+              setMobilePane('editor');
+            } else {
+              setActiveView('chat');
+              setMobilePane('panel');
+            }
           }}
           className={cn(
             'relative flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
-            mobilePane === 'panel' && activeView === 'chat' ? 'text-white bg-white/10' : 'text-slate-400',
+            (mobilePane === 'editor' && active?.kind === 'chat') ||
+              (mobilePane === 'panel' && activeView === 'chat')
+              ? 'text-white bg-white/10'
+              : 'text-slate-400',
           )}
         >
           <MessageSquare size={18} />
-          <span>Chat</span>
+          <span className="truncate max-w-full px-1">
+            {isPhone && mobilePane === 'editor' && active?.kind === 'chat'
+              ? active.content || 'Chat'
+              : 'Chat'}
+          </span>
         </button>
         <button
           type="button"
@@ -2843,6 +3290,7 @@ export default function WorkspaceIDE({
           <span>Terminal</span>
         </button>
       </nav>
+      )}
 
       {/* Status bar */}
       <div className="hidden md:flex h-7 shrink-0 bg-[#0d1222] border-t border-white/10 items-center gap-4 px-3 text-[11px] text-slate-400">
@@ -2878,6 +3326,38 @@ export default function WorkspaceIDE({
         <span className="ml-auto">{workspace.display_name}</span>
       </div>
 
+      <BottomSheet
+        open={phoneSheet === 'folder'}
+        onClose={() => setPhoneSheet(null)}
+        title="New or upload"
+        testId="ws-folder-actions-sheet"
+      >
+        <div className="py-1 text-sm">{renderFolderActions(() => setPhoneSheet(null), true)}</div>
+      </BottomSheet>
+
+      <BottomSheet
+        open={phoneSheet === 'row' && sheetEntry !== null}
+        onClose={() => {
+          setPhoneSheet(null);
+          setSheetEntry(null);
+        }}
+        title={sheetEntry?.name ?? 'File actions'}
+        testId="ws-row-actions-sheet"
+      >
+        <div className="py-1 text-sm">
+          {sheetEntry ? renderEntryActions(sheetEntry, () => setPhoneSheet(null), true) : null}
+        </div>
+      </BottomSheet>
+
+      <BottomSheet
+        open={phoneSheet === 'editor'}
+        onClose={() => setPhoneSheet(null)}
+        title="File actions"
+        testId="ws-editor-actions-sheet"
+      >
+        <div className="py-1 text-sm">{renderEditorActions(() => setPhoneSheet(null), true)}</div>
+      </BottomSheet>
+
       {ctxMenu && (
         <>
           <div
@@ -2896,88 +3376,9 @@ export default function WorkspaceIDE({
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            {ctxMenu.entry ? (
-              <>
-                <FileCtxMenuItem
-                  icon={ctxMenu.entry.is_dir ? <Folder size={14} /> : <FileIcon size={14} />}
-                  label={ctxMenu.entry.is_dir ? 'Open' : 'Open'}
-                  onClick={() => {
-                    closeCtxMenu();
-                    void openFile(ctxMenu.entry!);
-                  }}
-                />
-                {!ctxMenu.entry.is_dir && (
-                  <FileCtxMenuItem
-                    icon={<Download size={14} />}
-                    label="Download"
-                    onClick={() => void downloadEntry(ctxMenu.entry!)}
-                  />
-                )}
-                <FileCtxMenuItem
-                  icon={<Copy size={14} />}
-                  label="Copy path"
-                  onClick={() => copyPath(ctxMenu.entry!)}
-                />
-                <FileCtxMenuItem
-                  icon={<Pencil size={14} />}
-                  label="Rename"
-                  onClick={() => void renameEntry(ctxMenu.entry!)}
-                />
-                <div className="my-1 h-px bg-white/10" />
-                <FileCtxMenuItem
-                  icon={<Trash2 size={14} />}
-                  label="Delete"
-                  danger
-                  onClick={() => void deleteEntry(ctxMenu.entry!)}
-                />
-              </>
-            ) : (
-              <>
-                <FileCtxMenuItem
-                  icon={<FilePlus size={14} />}
-                  label="New file here"
-                  onClick={() => {
-                    closeCtxMenu();
-                    void createNew('file');
-                  }}
-                />
-                <FileCtxMenuItem
-                  icon={<FolderPlus size={14} />}
-                  label="New folder here"
-                  onClick={() => {
-                    closeCtxMenu();
-                    void createNew('folder');
-                  }}
-                />
-                <FileCtxMenuItem
-                  icon={<Upload size={14} />}
-                  label="Upload files here"
-                  onClick={() => {
-                    closeCtxMenu();
-                    fileInputRef.current?.click();
-                  }}
-                />
-                {canPickFolders && (
-                  <FileCtxMenuItem
-                    icon={<FolderUp size={14} />}
-                    label="Upload folder here"
-                    onClick={() => {
-                      closeCtxMenu();
-                      folderInputRef.current?.click();
-                    }}
-                  />
-                )}
-                <div className="my-1 h-px bg-white/10" />
-                <FileCtxMenuItem
-                  icon={<RefreshCw size={14} />}
-                  label="Refresh"
-                  onClick={() => {
-                    closeCtxMenu();
-                    void loadDir(currentPath);
-                  }}
-                />
-              </>
-            )}
+            {ctxMenu.entry
+              ? renderEntryActions(ctxMenu.entry, closeCtxMenu)
+              : renderFolderActions(closeCtxMenu)}
           </div>
         </>
       )}

@@ -6,6 +6,7 @@ import type { RavenMission, WorkspaceChatMessage, WorkspaceChatPart } from '../.
 import { ASK_MODE_CHIPS, RESOLVED_MODE_LABEL } from './askModes';
 import { missionIdFromInput, missionIdFromOutput, toolPresentation, toolSummary, type LiveTurn } from './chatParts';
 import RavenMissionDetail from '../../settings/RavenMissionDetail';
+import { PHONE_QUERY, useMediaQuery } from '../../../hooks/useMediaQuery';
 
 const TERMINAL_MISSION = new Set(['completed', 'complete', 'failed', 'killed', 'cancelled', 'canceled', 'error']);
 
@@ -50,10 +51,17 @@ export default function ChatTranscript({
 }
 
 function UserMessage({ message }: { message: WorkspaceChatMessage }) {
+  const isPhone = useMediaQuery(PHONE_QUERY);
   const text = message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('\n');
   return (
     <div className="flex justify-end">
-      <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-indigo-600/80 px-3.5 py-2 text-sm text-white">{text}</div>
+      <div
+        className={`whitespace-pre-wrap rounded-2xl rounded-br-md bg-indigo-600/80 px-3.5 py-2 text-white ${
+          isPhone ? 'w-full max-w-full text-[15px] leading-relaxed' : 'max-w-[85%] text-sm'
+        }`}
+      >
+        {text}
+      </div>
     </div>
   );
 }
@@ -134,7 +142,10 @@ function Part({ part, active }: { part: WorkspaceChatPart; active: boolean }) {
 /** Thinking: open while it streams, folded to one readable line afterwards. */
 function ReasoningPart({ text, active }: { text: string; active: boolean }) {
   const [open, setOpen] = useState<boolean | null>(null);
-  const isOpen = open ?? active;
+  const isPhone = useMediaQuery(PHONE_QUERY);
+  // On a phone every step starts folded to one line so the answer stays in
+  // view; tapping a step opens it.
+  const isOpen = open ?? (active && !isPhone);
   const preview = text.trim().split('\n').find((line) => line.trim()) ?? '';
   return (
     <div className="rounded-lg border border-white/5 bg-white/[0.03]" data-testid="reasoning-part">
