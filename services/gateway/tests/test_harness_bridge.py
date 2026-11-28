@@ -362,6 +362,97 @@ def test_read_only_firewall_allows_reads_and_blocks_mutations():
     assert bridge.is_read_only_action("DelegateRavenRequest") is False
 
 
+@pytest.mark.parametrize(
+    ("action", "payload"),
+    [
+        ("BibleRequest", {"action": "votd"}),
+        ("BibleRequest", {"sub_action": "read"}),
+        ("BibleRequest", {"sub_action": "search"}),
+        ("BibleRequest", {}),
+        ("LocationRequest", {}),
+        ("garden_summary", {}),
+        ("GardenSummary", {}),
+        ("CalibreRequest", {"action": "list"}),
+        ("AICapabilitiesRequest", {}),
+        ("CalendarRequest", {"action": "read"}),
+        ("CalendarRequest", {"sub_action": "today"}),
+        ("ChoreRequest", {"action": "list"}),
+        ("TimerRequest", {"action": "list"}),
+        ("TodoListRequest", {"action": "list"}),
+        ("NoteRequest", {"action": "list"}),
+        ("NoteRequest", {"operation": "read"}),
+        ("MealPlanRequest", {"action": "read"}),
+        ("MealPlanRequest", {"sub_action": "week"}),
+    ],
+)
+def test_read_only_firewall_allows_household_lookups(action, payload):
+    assert bridge.is_read_only_action(action, payload) is True
+
+
+@pytest.mark.parametrize(
+    ("action", "payload"),
+    [
+        ("CalendarRequest", {"action": "create"}),
+        ("ChoreRequest", {"action": "complete"}),
+        ("TimerRequest", {"action": "set"}),
+        ("TodoListRequest", {"action": "add"}),
+        ("NoteRequest", {"action": "create"}),
+        ("MealPlanRequest", {"action": "add"}),
+        ("BibleRequest", {"action": "save"}),
+        ("CalendarRequest", {"action": "update"}),
+        ("ChoreRequest", {"action": "delete"}),
+        ("ChoreRequest", {"action": "cancel"}),
+        ("TimerRequest", {"action": "cancel"}),
+        ("TodoListRequest", {"action": "delete"}),
+        ("NoteRequest", {"action": "update"}),
+        ("MealPlanRequest", {"action": "delete"}),
+        ("LightControlRequest", {"action": "turn_on"}),
+        ("ClimateRequest", {"action": "set"}),
+        ("HAServiceRequest", {"action": "call"}),
+        ("WorkspaceFileWriteRequest", {}),
+        ("WorkspaceFilePatchRequest", {}),
+        ("WorkspaceShellRequest", {}),
+        ("GitOperationRequest", {"action": "commit"}),
+        ("GitOperationRequest", {"action": "push"}),
+        ("DelegateRavenRequest", {}),
+        ("DelegateLookupRequest", {}),
+        ("DelegateSubagentRequest", {}),
+        ("DelegateNotifyRequest", {}),
+        ("DelegateWorkspaceRequest", {}),
+    ],
+)
+def test_read_only_firewall_refuses_mutating_actions(action, payload):
+    assert bridge.is_read_only_action(action, payload) is False
+
+
+def test_read_only_firewall_handles_tool_extractor_payload_shape():
+    # Tool extraction echoes the tool name into `action`, so the helper must
+    # fall through to `sub_action` rather than treating the name as the verb.
+    assert bridge.is_read_only_action(
+        "CalendarRequest", {"action": "CalendarRequest", "sub_action": "read"}
+    ) is True
+    assert bridge.is_read_only_action(
+        "CalendarRequest", {"action": "CalendarRequest", "sub_action": "create"}
+    ) is False
+    assert bridge.is_read_only_action(
+        "GitOperationRequest", {"action": "GitOperationRequest", "sub_action": "diff"}
+    ) is True
+    assert bridge.is_read_only_action(
+        "GitOperationRequest", {"action": "GitOperationRequest", "sub_action": "commit"}
+    ) is False
+    assert bridge.is_read_only_action(
+        "BibleRequest", {"action": "BibleRequest", "device_action": "votd"}
+    ) is True
+
+
+def test_read_only_refusal_mentions_household_and_no_change():
+    lowered = bridge.READ_ONLY_REFUSAL.lower()
+    assert "read-only" in lowered
+    assert "household" in lowered
+    assert "knowledge" in lowered
+    assert "nothing was changed" in lowered
+
+
 async def test_read_only_turn_refuses_a_mutating_tool_before_dispatch(monkeypatch):
     async def forbidden(*_args, **_kwargs):
         raise AssertionError("a mutating tool must never be dispatched read-only")
