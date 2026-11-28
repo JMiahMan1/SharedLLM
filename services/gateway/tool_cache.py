@@ -92,8 +92,11 @@ CONVERSATION: contextvars.ContextVar[str] = contextvars.ContextVar("tool_cache_c
 
 _ERROR_PREFIXES = (
     "sorry, i couldn't", "sorry, i encountered", "i don't have a handler", "error", "nothing in ",
-    "collection_name is required",
+    "collection_name is required", "that tool is not available",
 )
+
+#: A structured packet says which way it went in its status, not in its text.
+_FAILED_STATUSES = frozenset({"error", "refused"})
 
 _client_override: Any = None
 
@@ -228,8 +231,23 @@ def _stat(tool: str, **fields: float) -> None:
 
 
 def _looks_failed(result: str) -> bool:
-    head = (result or "").strip().lower()
-    return not head or head.startswith(_ERROR_PREFIXES)
+    head = (result or "").strip()
+    if not head or head.lower().startswith(_ERROR_PREFIXES):
+        return True
+    # A structured packet can be a success or a refusal in the same shape; only
+    # its status says which. Caching a refusal would serve it to later turns as
+    # if it were the answer -- the live BibleRequest(votd) case in a read-only
+    # Explorer turn -- so an ERROR/REFUSED packet is never kept.
+    if head.startswith("{"):
+        try:
+            packet = json.loads(head)
+        except (ValueError, TypeError):
+            return False
+        if isinstance(packet, dict):
+            status = packet.get("status")
+            if isinstance(status, str) and status.strip().lower() in _FAILED_STATUSES:
+                return True
+    return False
 
 
 def annotate(result: str, fetched_at: float, cls: str, now: float | None = None) -> str:
