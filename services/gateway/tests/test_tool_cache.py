@@ -108,6 +108,36 @@ async def test_a_failed_result_is_never_kept(clock):
     assert source.calls == 2
 
 
+async def test_a_read_only_refusal_is_never_kept(clock, _tool_cache_store):
+    """The live `BibleRequest(votd)` bug: a read-only Explorer turn refused the
+    call, and the refusal was cached under the 24-hour household-public key, so
+    later turns were served the refusal instead of asking again."""
+    from services.gateway.harness_bridge import READ_ONLY_REFUSAL
+
+    source = _Source(READ_ONLY_REFUSAL)
+    await _call("BibleRequest", {"action": "votd"}, source)
+    await _call("BibleRequest", {"action": "votd"}, source)
+    assert source.calls == 2
+    assert not list(_tool_cache_store.scan_iter(f"{tc.PREFIX}:pub:*"))
+
+
+@pytest.mark.parametrize("status", ["REFUSED", "refused", "ERROR", "error"])
+async def test_a_structured_error_or_refusal_is_never_kept(clock, _tool_cache_store, status):
+    source = _Source(json.dumps({"status": status, "message": "not available"}))
+    await _call("BibleRequest", {"action": "votd"}, source)
+    await _call("BibleRequest", {"action": "votd"}, source)
+    assert source.calls == 2
+    assert not list(_tool_cache_store.scan_iter(f"{tc.PREFIX}:pub:*"))
+
+
+async def test_a_structured_success_is_still_kept(clock, _tool_cache_store):
+    source = _Source(json.dumps({"status": "SUCCESS", "value": "Psalm 23"}))
+    await _call("BibleRequest", {"action": "votd"}, source)
+    await _call("BibleRequest", {"action": "votd"}, source)
+    assert source.calls == 1
+    assert list(_tool_cache_store.scan_iter(f"{tc.PREFIX}:pub:*"))
+
+
 # --- scope -----------------------------------------------------------------------------------
 
 async def test_one_users_result_never_reaches_another(clock):
