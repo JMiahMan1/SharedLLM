@@ -3592,24 +3592,30 @@ def _compact_conversation(conv: list[dict], mission_vram_params: dict | None = N
     if len(body) < 2:
         return conv
 
-    # Keep recent turns within ~35% of budget, after the pinned system/context.
+    # Keep recent turns within ~50% of the REMAINING budget after system + pinned.
     system_tokens = _estimate_tokens(system_msg.get("content", "") or "") if system_msg else 0
     pinned_tokens = _estimate_tokens(pinned.get("content", "") or "") if pinned else 0
-    keep_token_budget = max(500, int(budget * 0.35) - system_tokens - pinned_tokens)
+    remaining_budget = max(1000, budget - system_tokens - pinned_tokens)
+    keep_token_budget = max(2000, int(remaining_budget * 0.50))
 
-    # Greedily keep recent turns until we hit the keep budget
-    kept_tokens = 0
-    recent = []
+    # Always keep the newest message in recent so a trailing user observation
+    # is never dropped (which would leave the conversation ending on assistant,
+    # causing llama-server to emit </s> / empty output on retry).
+    # Walk older messages contiguously: as soon as adding one would exceed the
+    # budget, break and put that message + all earlier ones into older.
+    recent = [body[-1]]
+    kept_tokens = _estimate_tokens(body[-1].get("content", "") or "")
     older = []
-    for m in reversed(body):
+    for i, m in enumerate(reversed(body[:-1])):
         t = _estimate_tokens(m.get("content", "") or "")
-        if kept_tokens + t <= keep_token_budget and len(recent) < len(body):
-            recent.append(m)
-            kept_tokens += t
-        else:
-            older.append(m)
+        if kept_tokens + t > keep_token_budget:
+            # Contiguous tail: this message and everything before it go to older.
+            older = list(reversed(body[: len(body) - 1 - i]))
+            break
+        recent.append(m)
+        kept_tokens += t
 
-    recent.reverse()  # restore original order
+    recent.reverse()  # restore original (ascending) order
     older.reverse()
 
     # Build bounded mission log note (cap ~1500 tokens)
