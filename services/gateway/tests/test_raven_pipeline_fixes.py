@@ -1,0 +1,379 @@
+"""Raven pipeline fixes: regression tests for the six code-review corrections.
+
+Covers is_tool_failure, build_adaptive_guidance, guidance_branch,
+non_code_verified_files, is_completion_echo_command, and the wiring
+of those helpers inside AgentLoop.
+"""
+from __future__ import annotations
+
+import inspect
+
+import pytest
+
+from services.gateway import agent_loop
+
+# ---------------------------------------------------------------- is_tool_failure
+
+class TestIsToolFailure:
+    """Return True for the five hard-stop statuses (case-insensitive) and for
+    non-zero return codes, but NOT for booleans or success / non-dict inputs."""
+
+    def _exec(self, status: str, returncode: int | None = None) -> dict:
+        obj: dict = {"status": status}
+        if returncode is not None:
+            obj["detail"] = {"returncode": returncode}
+        return obj
+
+    # -- failure statuses (case-insensitive) --------------------------------
+
+    def test_error_is_failure(self):
+        assert agent_loop.is_tool_failure(self._exec("ERROR")) is True
+
+    def test_failure_is_failure(self):
+        assert agent_loop.is_tool_failure(self._exec("FAILURE")) is True
+
+    def test_failed_is_failure(self):
+        assert agent_loop.is_tool_failure(self._exec("FAILED")) is True
+
+    def test_lint_errors_is_failure(self):
+        assert agent_loop.is_tool_failure(self._exec("LINT_ERRORS")) is True
+
+    def test_refused_is_failure(self):
+        assert agent_loop.is_tool_failure(self._exec("REFUSED")) is True
+
+    def test_case_insensitive_failure(self):
+        assert agent_loop.is_tool_failure(self._exec("error")) is True
+        assert agent_loop.is_tool_failure(self._exec("Failure")) is True
+        assert agent_loop.is_tool_failure(self._exec("refused")) is True
+
+    # -- return code branch -------------------------------------------------
+
+    def test_returncode_1_is_failure(self):
+        assert agent_loop.is_tool_failure(self._exec("SUCCESS", returncode=1)) is True
+
+    def test_returncode_0_is_not_failure(self):
+        assert agent_loop.is_tool_failure(self._exec("SUCCESS", returncode=0)) is False
+
+    def test_returncode_true_is_not_failure_bool_guard(self):
+        """Boolean `True` must NOT be treated as returncode 1."""
+        assert agent_loop.is_tool_failure(self._exec("SUCCESS", returncode=True)) is False
+
+    def test_returncode_false_is_not_failure(self):
+        """Boolean `False` must NOT be treated as returncode 0 (it's not int)."""
+        assert agent_loop.is_tool_failure(self._exec("SUCCESS", returncode=False)) is False
+
+    # -- non-dict and success -----------------------------------------------
+
+    def test_none_is_not_failure(self):
+        assert agent_loop.is_tool_failure(None) is False
+
+    def test_string_is_not_failure(self):
+        assert agent_loop.is_tool_failure("error") is False
+
+    def test_success_is_not_failure(self):
+        assert agent_loop.is_tool_failure(self._exec("SUCCESS")) is False
+
+
+# ---------------------------------------------------------------- build_adaptive_guidance
+
+class TestBuildAdaptiveGuidance:
+    """Failure statuses route to the fail branch; web-research convergence
+    pushes a synthesis nudge; otherwise normal batching guidance is used."""
+
+    def _guidance(self, last_status: str | None = None, *,
+                  web_research_calls: int = 0, files_written: int = 0) -> str:
+        return agent_loop.build_adaptive_guidance(
+            workspace_id="ws-1",
+            files_written=files_written,
+            last_status=last_status,
+            elapsed_frac=0.1,
+            repeating=False,
+            web_research_calls=web_research_calls,
+        )
+
+    def _branch(self, last_status: str | None = None) -> str:
+        return agent_loop.guidance_branch(
+            workspace_id="ws-1",
+            last_status=last_status,
+            elapsed_frac=0.1,
+            repeating=False,
+        )
+
+    # -- failure branch -----------------------------------------------------
+
+    def test_failure_status_triggers_fail_branch(self):
+        assert self._branch("FAILURE") == "fail"
+
+    def test_failed_status_triggers_fail_branch(self):
+        assert self._branch("FAILED") == "fail"
+
+    def test_refused_status_triggers_fail_branch(self):
+        assert self._branch("REFUSED") == "fail"
+
+    def test_error_status_triggers_fail_branch(self):
+        assert self._branch("ERROR") == "fail"
+
+    def test_failure_guidance_mentions_root_cause(self):
+        guidance = self._guidance("FAILURE")
+        assert "ROOT CAUSE" in guidance
+        assert "RavenRecallRequest" in guidance
+
+    def test_failed_guidance_mentions_root_cause(self):
+        guidance = self._guidance("FAILED")
+        assert "ROOT CAUSE" in guidance
+
+    # -- web-research convergence nudge -------------------------------------
+
+    def test_web_research_6_files_written_0_triggers_synthesis_nudge(self):
+        guidance = self._guidance(files_written=0, web_research_calls=6)
+        assert "MissionCompleteRequest" in guidance
+        assert "synthesize" in guidance.lower() or "stop browsing" in guidance.lower()
+
+    def test_web_research_6_files_written_0_no_json_array(self):
+        """The synthesis nudge replaces the normal batching JSON ARRAY message."""
+        guidance = self._guidance(files_written=0, web_research_calls=6)
+        assert "JSON ARRAY" not in guidance
+
+    def test_web_research_5_files_written_0_uses_normal_batching(self):
+        """Below the threshold, normal batching guidance applies."""
+        guidance = self._guidance(files_written=0, web_research_calls=5)
+        assert "JSON ARRAY" in guidance
+
+    def test_files_written_1_uses_normal_batching(self):
+        """Once a file is written, the synthesis nudge does not fire."""
+        guidance = self._guidance(files_written=1, web_research_calls=6)
+        assert "JSON ARRAY" in guidance
+        assert "MissionCompleteRequest" not in guidance
+
+    def test_no_failure_no_nudge_uses_normal_batching(self):
+        """Normal state yields batching guidance."""
+        guidance = self._guidance(last_status=None, files_written=0, web_research_calls=0)
+        assert "JSON ARRAY" in guidance
+
+
+# ---------------------------------------------------------------- non_code_verified_files
+
+class TestNonCodeVerifiedFiles:
+    """Non-code doc extensions (.md, .txt, .rst, .csv, .log) are verified by
+    WorkspaceFileReadRequest (full-path or basename match) and by
+    WorkspaceShellRequest with inspect commands (cat, head, tail, wc, grep,
+    ls, stat, test). Code extensions (.py, .js, .ts, .go) are NEVER verified
+    by either path."""
+
+    DOC_FILES = frozenset({"docs/readme.md", "docs/guide.TXT", "notes.rst", "data.csv", "logs/app.log"})
+    CODE_FILES = frozenset({"src/main.py", "src/index.js", "src/app.ts", "src/main.go"})
+
+    def _read_payload(self, file_path: str) -> dict:
+        return {"file_path": file_path}
+
+    def _shell_payload(self, command: str) -> dict:
+        return {"command": command}
+
+    # -- WorkspaceFileReadRequest: doc files --------------------------------
+
+    def test_md_verified_by_full_path_read(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceFileReadRequest", self._read_payload("docs/readme.md"), self.DOC_FILES
+        )
+        assert "docs/readme.md" in result
+
+    def test_txt_verified_by_basename_read(self):
+        """A read with just the basename should still verify the full-path file."""
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceFileReadRequest", self._read_payload("guide.TXT"), self.DOC_FILES
+        )
+        assert "docs/guide.TXT" in result
+
+    def test_rst_verified_by_read(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceFileReadRequest", self._read_payload("notes.rst"), self.DOC_FILES
+        )
+        assert "notes.rst" in result
+
+    def test_csv_verified_by_read(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceFileReadRequest", self._read_payload("data.csv"), self.DOC_FILES
+        )
+        assert "data.csv" in result
+
+    def test_log_verified_by_read(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceFileReadRequest", self._read_payload("logs/app.log"), self.DOC_FILES
+        )
+        assert "logs/app.log" in result
+
+    # -- WorkspaceFileReadRequest: code files NOT verified ------------------
+
+    def test_py_not_verified_by_read(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceFileReadRequest", self._read_payload("src/main.py"), self.CODE_FILES | self.DOC_FILES
+        )
+        assert "src/main.py" not in result
+
+    def test_js_not_verified_by_read(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceFileReadRequest", self._read_payload("src/index.js"), self.CODE_FILES | self.DOC_FILES
+        )
+        assert "src/index.js" not in result
+
+    def test_ts_not_verified_by_read(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceFileReadRequest", self._read_payload("src/app.ts"), self.CODE_FILES | self.DOC_FILES
+        )
+        assert "src/app.ts" not in result
+
+    def test_go_not_verified_by_read(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceFileReadRequest", self._read_payload("src/main.go"), self.CODE_FILES | self.DOC_FILES
+        )
+        assert "src/main.go" not in result
+
+    # -- WorkspaceShellRequest: doc files with inspect commands -------------
+
+    def test_md_verified_by_cat(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceShellRequest", self._shell_payload("cat docs/readme.md"), self.DOC_FILES
+        )
+        assert "docs/readme.md" in result
+
+    def test_txt_verified_by_head(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceShellRequest", self._shell_payload("head docs/guide.TXT"), self.DOC_FILES
+        )
+        assert "docs/guide.TXT" in result
+
+    def test_rst_verified_by_tail(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceShellRequest", self._shell_payload("tail notes.rst"), self.DOC_FILES
+        )
+        assert "notes.rst" in result
+
+    def test_csv_verified_by_wc(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceShellRequest", self._shell_payload("wc -l data.csv"), self.DOC_FILES
+        )
+        assert "data.csv" in result
+
+    def test_log_verified_by_grep(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceShellRequest", self._shell_payload("grep ERROR logs/app.log"), self.DOC_FILES
+        )
+        assert "logs/app.log" in result
+
+    def test_doc_verified_by_ls(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceShellRequest", self._shell_payload("ls -la docs/readme.md"), self.DOC_FILES
+        )
+        assert "docs/readme.md" in result
+
+    def test_doc_verified_by_stat(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceShellRequest", self._shell_payload("stat data.csv"), self.DOC_FILES
+        )
+        assert "data.csv" in result
+
+    def test_doc_verified_by_test_cmd(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceShellRequest", self._shell_payload("test -f logs/app.log"), self.DOC_FILES
+        )
+        assert "logs/app.log" in result
+
+    # -- WorkspaceShellRequest: code files NEVER verified by cat ------------
+
+    def test_py_not_verified_by_cat(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceShellRequest", self._shell_payload("cat src/main.py"), self.CODE_FILES | self.DOC_FILES
+        )
+        assert "src/main.py" not in result
+
+    def test_js_not_verified_by_cat(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceShellRequest", self._shell_payload("cat src/index.js"), self.CODE_FILES | self.DOC_FILES
+        )
+        assert "src/index.js" not in result
+
+    def test_ts_not_verified_by_cat(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceShellRequest", self._shell_payload("cat src/app.ts"), self.CODE_FILES | self.DOC_FILES
+        )
+        assert "src/app.ts" not in result
+
+    def test_go_not_verified_by_cat(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceShellRequest", self._shell_payload("cat src/main.go"), self.CODE_FILES | self.DOC_FILES
+        )
+        assert "src/main.go" not in result
+
+    # -- non-inspect shell commands don't verify docs -----------------------
+
+    def test_md_not_verified_by_write_cmd(self):
+        result = agent_loop.non_code_verified_files(
+            "WorkspaceShellRequest", self._shell_payload("echo hello > docs/readme.md"), self.DOC_FILES
+        )
+        assert "docs/readme.md" not in result
+
+
+# ---------------------------------------------------------------- is_completion_echo_command
+
+class TestIsCompletionEchoCommand:
+    """Bare echo/printf that only announces completion is flagged; commands
+    with redirects, pipes, or real work are not."""
+
+    def test_echo_mission_complete_with_file_true(self):
+        assert agent_loop.is_completion_echo_command('echo "Mission complete: test.txt created"') is True
+
+    def test_printf_task_complete_true(self):
+        assert agent_loop.is_completion_echo_command('printf "task complete\\n"') is True
+
+    def test_echo_redirect_to_file_false(self):
+        assert agent_loop.is_completion_echo_command('echo "Mission complete" > answer.md') is False
+
+    def test_echo_pipe_to_tee_false(self):
+        assert agent_loop.is_completion_echo_command('echo "Mission complete" | tee out.txt') is False
+
+    def test_echo_hello_false(self):
+        assert agent_loop.is_completion_echo_command('echo "hello"') is False
+
+    def test_pytest_false(self):
+        assert agent_loop.is_completion_echo_command('pytest -q') is False
+
+
+# ---------------------------------------------------------------- source wiring
+
+class TestSourceWiring:
+    """Verify the AgentLoop source contains the correct wiring for the six
+    fixes: verified_files checkpoint, is_tool_failure usage,
+    non_code_verified_files outside is_verification_action, and
+    MissionCompleteRequest in idle nudge."""
+
+    def test_checkpoint_contains_verified_files_sorted(self):
+        src = inspect.getsource(agent_loop.AgentLoop)
+        assert '"verified_files": sorted(_verified_files)' in src
+
+    def test_is_tool_failure_used_in_step_check(self):
+        src = inspect.getsource(agent_loop.AgentLoop)
+        assert "is_tool_failure(exec_data)" in src
+
+    def test_non_code_verified_files_called_outside_verification_action(self):
+        """non_code_verified_files must be called as a sibling statement after
+        the is_verification_action block, not nested inside it."""
+        src = inspect.getsource(agent_loop.AgentLoop)
+        # The call should exist.
+        assert "non_code_verified_files(lookup_action, payload, _written_files)" in src
+        # It must NOT be indented inside the `if is_verification_action` block.
+        # Find the line and check it's at the right indentation level.
+        for line in src.splitlines():
+            stripped = line.lstrip()
+            if "non_code_verified_files(lookup_action, payload, _written_files)" in stripped:
+                # Should not be deeply indented (more than 24 spaces / 6 levels).
+                assert len(line) - len(stripped) <= 24, (
+                    f"non_code_verified_files call appears nested inside "
+                    f"is_verification_action: {line!r}"
+                )
+                break
+        else:
+            pytest.fail("non_code_verified_files call not found in AgentLoop source")
+
+    def test_mission_complete_request_in_idle_nudge(self):
+        src = inspect.getsource(agent_loop.AgentLoop)
+        assert "MissionCompleteRequest" in src
