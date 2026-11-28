@@ -14412,21 +14412,57 @@ async def _warm_rag_lesson_cache() -> None:
         log.warning(f"[Raven] RAG warmup failed (non-fatal): {e}")
 
 
+_REPORT_ONLY_SIGNALS = (
+    "report only",
+    "report-only",
+    "research task",
+    "no code changes",
+    "no code change",
+    "write a report",
+    "research report",
+)
+
+
+def is_report_only_mission(query: str) -> bool:
+    """True when a mission is research/report-only and cannot need the code section.
+
+    Conservative by design: an unrecognized mission keeps the full protocol, because a
+    missing tool section is far worse than a few extra tokens. Decided once from the
+    mission query so every iteration of one mission sees the exact same prefix.
+    """
+    text = (query or "").lower()
+    return any(signal in text for signal in _REPORT_ONLY_SIGNALS)
+
+
+def protocol_for_mission(protocol: str, query: str) -> str:
+    """Select the protocol profile for a mission (core, or core + ``## Code missions``)."""
+    if not is_report_only_mission(query):
+        return protocol
+    marker = "\n## Code missions"
+    index = protocol.find(marker)
+    if index == -1:
+        return protocol
+    return protocol[:index].rstrip() + "\n"
+
+
 async def _build_raven_system_prompt(query: str) -> str:
     """Build the single, self-contained system prompt used for Raven missions.
 
     The prompt is ONE portable document: the Raven autonomous protocol (which
-    already embeds the workspace tool-call format, language-aware quality gates,
-    and the execution loop) plus the global autonomous protocols and the mission
-    itself. It depends on no test-harness scaffolding or runtime-injected context,
-    so the same prompt can be copied and run standalone against any capable model.
+    already embeds the workspace tool-call format and the execution loop, plus the
+    code-mission guidance unless the mission is report-only) plus the global
+    autonomous protocols and the mission itself. It depends on no test-harness
+    scaffolding or runtime-injected context, so the same prompt can be copied and
+    run standalone against any capable model.
 
     Relevant PAST LESSONS are injected (smart, relevance-ranked, capped) so Raven
     starts each mission informed by what worked/failed before, closing the
     learning loop. The model no longer has to remember to call RavenRecallRequest.
     """
     async with borrow_http_client() as client:
-        protocol = await load_prompt(client, PROMPT_RAVEN_AUTONOMOUS_PROTOCOL)
+        protocol = protocol_for_mission(
+            await load_prompt(client, PROMPT_RAVEN_AUTONOMOUS_PROTOCOL), query
+        )
         protocols = await fetch_autonomous_protocols()
         lessons_block = await _fetch_relevant_lessons(query)
     lesson_section = (
