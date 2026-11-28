@@ -21,6 +21,15 @@ from services.common.backend_health import BackendUnavailable, is_unreachable
 from services.gateway import local_ai
 from services.gateway import reasoning_effort as reff
 from services.gateway.artifacts import create_artifact as create_artifact_record
+from services.gateway.citations import (
+    UNVERIFIED_CITATIONS_HEADING,
+    citation_completion_decision,
+    normalize_url,
+    record_dead_source,
+    record_source,
+    unverified_citations_section,
+    verify_citations,
+)
 from services.gateway.config import (
     CONTROL_PLANE_URL,
     EXECUTION_SVC,
@@ -172,6 +181,112 @@ def is_tool_failure(exec_data: object) -> bool:
         if isinstance(rc, int) and not isinstance(rc, bool) and rc != 0:
             return True
     return False
+
+
+_WEB_READ_ACTIONS = frozenset({"webreadrequest", "webscraperequest", "webscraperrequest"})
+#: Only external web lookups are deduped. Workspace, git and shell reads must
+#: keep working: a code mission legitimately reads, edits, and re-reads a file.
+_REPEATABLE_WEB_ACTIONS = frozenset(
+    {"webreadrequest", "webscraperequest", "webscraperrequest", "websearchrequest"}
+)
+_SIGNATURE_KEYS = ("url", "urls", "query", "file_path", "relative_path", "path", "command")
+
+
+def _call_payload(call: object) -> dict:
+    """The payload of a batched call, whether nested or flattened."""
+    if not isinstance(call, dict):
+        return {}
+    payload = call.get("payload")
+    if isinstance(payload, dict):
+        return payload
+    return {key: value for key, value in call.items() if key not in ("action", "@type", "payload")}
+
+
+def read_only_signature(call: object) -> str:
+    """A normalized identity for a read-only call, used to stop repeat fetches.
+
+    Action plus the resource it addresses (URL, query, path, command), lowercased
+    and whitespace-collapsed, so the same read in a different wrapper matches.
+    """
+    payload = _call_payload(call)
+    action = _normalized_action(call) or "?"
+    bits: list[str] = []
+    for key in _SIGNATURE_KEYS:
+        value = payload.get(key)
+        if value is None or value == "" or value == []:
+            continue
+        if isinstance(value, (dict, list, tuple)):
+            value = json.dumps(value, sort_keys=True, default=str)
+        bits.append(f"{key}={value}")
+    if not bits:
+        bits.append(json.dumps(payload, sort_keys=True, default=str))
+    signature = " | ".join([action, *bits])
+    return re.sub(r"\s+", " ", signature).strip().lower()[:1000]
+
+
+def _payload_urls(payload: object) -> list[str]:
+    """Every http(s) URL a read-only payload asks to fetch."""
+    urls: list[str] = []
+
+    def add(value: object) -> None:
+        if isinstance(value, str):
+            candidate = value.strip()
+            if candidate.lower().startswith(("http://", "https://")):
+                urls.append(candidate)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                add(item)
+        elif isinstance(value, dict):
+            for item in value.values():
+                add(item)
+
+    if isinstance(payload, dict):
+        for key in ("url", "urls", "query", "source", "sources"):
+            add(payload.get(key))
+    return list(dict.fromkeys(urls))
+
+
+def record_fetched_sources(
+    exec_data: object,
+    action: object,
+    payload: object,
+    sources: dict[str, str],
+    dead_urls: set[str] | None = None,
+) -> None:
+    """Remember what a WebRead/WebScrape call actually fetched (or that it 404'd)."""
+    action_name = str(action or "").strip().lower()
+    if action_name not in _WEB_READ_ACTIONS:
+        return
+    urls = _payload_urls(payload)
+    if not urls or not isinstance(exec_data, dict):
+        return
+
+    detail = exec_data.get("detail")
+    detail = detail if isinstance(detail, dict) else {}
+    message = str(exec_data.get("message") or "")
+    status = str(exec_data.get("status") or "").strip().upper()
+    http_status = detail.get("http_status")
+    lowered_message = message.lower()
+    dead = (
+        http_status in (404, 410)
+        or (detail.get("dead_page") is True and http_status is None)
+        or "url not found (404)" in lowered_message
+        or "url not found (410)" in lowered_message
+    )
+    if dead:
+        for url in urls:
+            record_dead_source(sources, url)
+            if dead_urls is not None:
+                dead_urls.add(normalize_url(url))
+        return
+    if status not in ("SUCCESS", "OK", "PARTIAL") or is_tool_failure(exec_data):
+        return
+
+    text = detail.get("content") or detail.get("stdout")
+    if not isinstance(text, str) or not text:
+        text = json.dumps(detail, default=str) if detail else message
+    for url in urls:
+        record_source(sources, url, text)
 
 
 def build_adaptive_guidance(
@@ -1486,13 +1601,63 @@ async def _execute_read_only_group(
     *,
     user_context: dict | None,
     workspace_id: str | None,
+    iteration: int | None = None,
+    executed_signatures: dict[str, int] | None = None,
+    dead_urls: set[str] | None = None,
 ) -> dict[str, Any]:
     """Run a contiguous read-only batch concurrently and combine one observation.
 
     Mutating tools never reach here. Each call still goes to its normal service
     endpoint; the only difference is that independent reads overlap instead of
     paying their latency one after another.
+
+    Only external web lookups are deduped. When ``executed_signatures`` is
+    supplied, a WebRead/WebScrape/WebSearch call whose normalized signature
+    already succeeded (or definitively 404'd) earlier this mission is not sent
+    again: it gets a synthetic ERROR telling the model to use the earlier
+    result. Workspace, git and shell reads are never deduped, because a code
+    mission reads, edits, and then re-reads the same file.
+
+    Within one batch, identical web calls still fetch once. A transient failure
+    is not remembered, so the next batch may retry it.
     """
+
+    current_iteration = 0 if iteration is None else iteration
+    planned: list[dict[str, Any] | None] = [None] * len(calls)
+    signatures_by_index: dict[int, str] = {}
+    claimed_this_batch: dict[str, int] = {}
+
+    for index, call in enumerate(calls):
+        action = _normalized_action(call)
+        if executed_signatures is None or action not in _REPEATABLE_WEB_ACTIONS:
+            continue
+        signature = read_only_signature(call)
+        signatures_by_index[index] = signature
+        prior = executed_signatures.get(signature)
+        if prior is None:
+            prior = claimed_this_batch.get(signature)
+        if prior is not None:
+            urls = _payload_urls(_call_payload(call))
+            dead = bool(dead_urls) and any(normalize_url(url) in dead_urls for url in urls)
+            message = (
+                f"Already fetched at iteration {prior} — use the earlier result; "
+                "do not repeat this call."
+            )
+            if dead:
+                message += " That URL returned 404; it is dead."
+            planned[index] = {
+                "action": action,
+                "http_status": 404 if dead else 0,
+                "status": "ERROR",
+                "message": message,
+                "detail": {
+                    "repeated": True,
+                    "first_iteration": prior,
+                    "dead_page": dead,
+                },
+            }
+        else:
+            claimed_this_batch[signature] = current_iteration
 
     async def run_one(call: dict) -> dict[str, Any]:
         action = _normalized_action(call)
@@ -1547,7 +1712,15 @@ async def _execute_read_only_group(
                 "message": f"{action} failed: {exc}",
             }
 
-    results = await asyncio.gather(*(run_one(call) for call in calls), return_exceptions=True)
+    async def run_or_repeat(call: dict, prebuilt: dict[str, Any] | None) -> dict[str, Any]:
+        if prebuilt is not None:
+            return prebuilt
+        return await run_one(call)
+
+    results = await asyncio.gather(
+        *(run_or_repeat(call, planned[index]) for index, call in enumerate(calls)),
+        return_exceptions=True,
+    )
     clean: list[dict[str, Any]] = []
     for call, result in zip(calls, results, strict=False):
         if isinstance(result, BaseException):
@@ -1558,12 +1731,36 @@ async def _execute_read_only_group(
             })
         else:
             clean.append(result)
+
+    if executed_signatures is not None:
+        for index, result in enumerate(clean):
+            signature = signatures_by_index.get(index)
+            if signature is None:
+                continue
+            detail = result.get("detail")
+            if isinstance(detail, dict) and detail.get("repeated"):
+                continue  # synthetic repeats do not refresh the first iteration
+            status = str(result.get("status") or "").upper()
+            http_status = detail.get("http_status") if isinstance(detail, dict) else None
+            # Remember only real success or a definitive dead page (404/410).
+            # Timeouts, 429s, 5xx and auth errors must remain retryable.
+            if status in ("SUCCESS", "OK") or http_status in (404, 410):
+                executed_signatures[signature] = current_iteration
+
+    repeated_count = sum(
+        1
+        for result in clean
+        if isinstance(result.get("detail"), dict) and result["detail"].get("repeated")
+    )
+    all_repeated = bool(clean) and repeated_count == len(clean)
     failed = [r for r in clean if str(r.get("status", "")).upper() not in ("SUCCESS", "OK")]
     return {
         "status": "SUCCESS" if not failed else "FAILURE",
         "message": f"{len(clean)} read-only tool(s) ran in parallel"
         + (f"; {len(failed)} failed" if failed else ""),
         "detail": {_BATCH_RESULTS_KEY: clean},
+        "all_repeated": all_repeated,
+        "repeated_count": repeated_count,
     }
 
 
@@ -2338,9 +2535,19 @@ _NON_CODE_DOC_EXTS = frozenset({"md", "txt", "rst", "csv", "log"})
 _DOC_INSPECT_CMDS = ("cat", "head", "tail", "wc", "grep", "ls", "stat", "test")
 
 
-def non_code_verified_files(action_name: str, payload: dict | None, written_files: set[str]) -> set[str]:
+def non_code_verified_files(
+    action_name: str,
+    payload: dict | None,
+    written_files: set[str],
+    cited_reports: set[str] | None = None,
+) -> set[str]:
     """Return the subset of *written_files* that were verified by a non-code
-    doc inspection action (read/inspect of markdown, csv, log, etc.)."""
+    doc inspection action (read/inspect of markdown, csv, log, etc.).
+
+    A shell ``cat``/``grep`` of a report that cites sources proves only that the
+    text exists, not that its citations are real; those reports must go through
+    the citation gate instead.
+    """
     action_name = (action_name or "").lower()
     result: set[str] = set()
     for fp in written_files:
@@ -2354,6 +2561,8 @@ def non_code_verified_files(action_name: str, payload: dict | None, written_file
             if checked in (fp_lower, fp_base):
                 result.add(fp)
         elif action_name == "workspaceshellrequest" and isinstance(payload, dict):
+            if cited_reports and fp in cited_reports:
+                continue
             cmd_parts = str(payload.get("command") or payload.get("commands") or "").lower()
             words = cmd_parts.split()
             if not any(word in _DOC_INSPECT_CMDS for word in words):
@@ -2382,17 +2591,23 @@ def pending_verification(written: set[str], verified: set[str]) -> list[str]:
 
 
 def completion_hold_kind(
-    answer: str, open_objectives: list[str] | None, unverified: list[str] | None
+    answer: str,
+    open_objectives: list[str] | None,
+    unverified: list[str] | None,
+    citation_problems: int = 0,
 ) -> str | None:
     """Why a completion phrase must NOT end the mission yet (``None`` = it may).
 
-    The runtime decides completion, not the model's words: open objectives and
-    written-but-unverified files both outrank ``COMPLETION_INDICATORS``.
+    The runtime decides completion, not the model's words: open objectives,
+    unsupported citations, and written-but-unverified files all outrank
+    ``COMPLETION_INDICATORS``.
     """
     if not any(ind in str(answer or "").lower() for ind in COMPLETION_INDICATORS):
         return None
     if open_objectives:
         return "objectives"
+    if citation_problems:
+        return "citations"
     if unverified:
         return "verification"
     return None
@@ -4066,6 +4281,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     _shell_loop_nudge_sent = False
     _shell_loop_diversify_sent = False
     _consecutive_no_tool = 0
+    # Read-only calls already run this mission (normalized signature -> iteration),
+    # URLs known dead, and fetched text for citation verification.
+    _read_only_signatures: dict[str, int] = {}
+    _dead_urls: set[str] = set()
+    _mission_sources: dict[str, str] = {}
+    _repeat_batch_detected = False
+    _citation_holds = 0
+    _citation_section_appended = False
 
     # --- PLANNING PHASE ---
     try:
@@ -4147,6 +4370,138 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     # .env/env; the runtime only reads .env during seeding. Falls back to the
     # module default if the setting is absent. Mirrors `raven_max_iterations` above.
     raven_max_total = mission_time_limit(settings)
+
+    _citation_user_context = {
+        "user": creds.user,
+        "is_admin": creds.is_admin,
+        "api_key": creds.api_key,
+    }
+
+    def _is_report_only() -> bool:
+        """True when this mission's deliverables are documents, not code."""
+        try:
+            from services.gateway.main import is_report_only_mission as _report_only
+
+            if callable(_report_only):
+                return bool(_report_only(query))
+        except Exception:
+            pass
+        docs = {"md", "txt", "rst"}
+        written = {path for path in _written_files if path}
+        if not written:
+            return False
+        return all(
+            (path.rsplit(".", 1)[-1].lower() if "." in path else "") in docs
+            for path in written
+        )
+
+    async def _read_workspace_text(relative_path: str) -> str | None:
+        if not workspace_id:
+            return None
+        try:
+            async with shared_http_client() as client:
+                resp = await client.post(
+                    f"{WORKSPACE_RUNTIME_SVC}/files/read",
+                    json={
+                        "workspace_id": workspace_id,
+                        "relative_path": relative_path,
+                        "max_bytes": 200000,
+                        "user_context": _citation_user_context,
+                    },
+                    headers={"X-Internal-Secret": INTERNAL_SECRET},
+                    timeout=aiohttp.ClientTimeout(total=15.0),
+                )
+                if resp.status != 200:
+                    return None
+                body = await resp.json(content_type=None)
+                if isinstance(body, dict) and isinstance(body.get("content"), str):
+                    return body["content"]
+        except Exception as e:
+            log.warning(f"[AgentLoop] Could not read {relative_path} for citation check: {e}")
+        return None
+
+    async def _append_citation_section(relative_path: str, problems: list) -> bool:
+        """Append the Unverified citations appendix once the hold budget is spent."""
+        text = await _read_workspace_text(relative_path)
+        if text is None or UNVERIFIED_CITATIONS_HEADING in text or not workspace_id:
+            return False
+        section = unverified_citations_section(problems)
+        try:
+            async with shared_http_client() as client:
+                resp = await client.post(
+                    f"{WORKSPACE_RUNTIME_SVC}/files/write",
+                    json={
+                        "workspace_id": workspace_id,
+                        "relative_path": relative_path,
+                        "content": text.rstrip() + "\n\n" + section,
+                        "create_parents": True,
+                        "user_context": _citation_user_context,
+                    },
+                    headers={"X-Internal-Secret": INTERNAL_SECRET},
+                    timeout=aiohttp.ClientTimeout(total=30.0),
+                )
+                if resp.status == 200:
+                    action_log.append(
+                        f"ITERATION {iter_num}: appended '{UNVERIFIED_CITATIONS_HEADING}' "
+                        f"to {relative_path} ({len(problems)} unsupported claim(s))."
+                    )
+                    return True
+                log.warning(f"[AgentLoop] Could not append citations section to {relative_path}: HTTP {resp.status}")
+        except Exception as e:
+            log.warning(f"[AgentLoop] Could not append citations section to {relative_path}: {e}")
+        return False
+
+    async def _citation_review() -> int:
+        """Check written research reports against fetched sources.
+
+        Returns the number of unsupported claims that must hold completion. After
+        MAX_CITATION_HOLDS the mission may finish, with the remaining problems
+        appended to each report instead of holding forever.
+        """
+        nonlocal _citation_holds, _citation_section_appended
+
+        if not workspace_id or not _is_report_only():
+            return 0
+        reports = sorted(
+            path
+            for path in _written_files
+            if (path.rsplit(".", 1)[-1].lower() if "." in path else "") in {"md", "txt", "rst"}
+        )
+        problems_by_report: dict[str, list] = {}
+        for relative_path in reports:
+            text = await _read_workspace_text(relative_path)
+            if text is None:
+                continue
+            problems = verify_citations(text, _mission_sources)
+            if problems:
+                problems_by_report[relative_path] = problems
+        if not problems_by_report:
+            return 0
+
+        _citation_holds += 1
+        all_problems = [problem for problems in problems_by_report.values() for problem in problems]
+        may_complete, to_append = citation_completion_decision(_citation_holds, all_problems)
+        if may_complete:
+            if to_append and not _citation_section_appended:
+                for relative_path, problems in problems_by_report.items():
+                    await _append_citation_section(relative_path, problems)
+                _citation_section_appended = True
+            return 0
+
+        listed = 0
+        for relative_path, problems in problems_by_report.items():
+            for problem in problems:
+                if listed >= 10:
+                    break
+                action_log.append(f"CITATION {relative_path}: {problem}")
+                listed += 1
+        action_log.append(
+            f"ITERATION {iter_num}: CITATION CHECK FAILED ({len(all_problems)} unsupported claim(s)). "
+            "Do not claim completion. Fetch https://raw.githubusercontent.com/<owner>/<repo>/<ref>/<path> "
+            "and cite exact lines, or remove the claim."
+        )
+        return len(all_problems)
+
 
     async def _compress_context() -> tuple[str, str]:
         """Compress action_log into a summary + recent entries to prevent context bloat.
@@ -4478,6 +4833,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 _last_status = None
             _elapsed_frac = (elapsed_total / raven_max_total) if raven_max_total else 0.0
             _repeating = detect_no_progress(_recent_shell_runs, window=NO_PROGRESS_WINDOW)
+            _repeating = _repeating or _repeat_batch_detected
+            _repeat_batch_detected = False
             _guidance = build_adaptive_guidance(
                 workspace_id=workspace_id,
                 files_written=len(_written_files),
@@ -4702,19 +5059,36 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         "git_token": getattr(creds, "git_token", None),
                     }
                     _ro_combined = await _execute_read_only_group(
-                        _ro_group, user_context=_ro_ctx, workspace_id=workspace_id
+                        _ro_group,
+                        user_context=_ro_ctx,
+                        workspace_id=workspace_id,
+                        iteration=iter_num,
+                        executed_signatures=_read_only_signatures,
+                        dead_urls=_dead_urls,
                     )
                     exec_data = _ro_combined
                     _ro_results = (_ro_combined.get("detail") or {}).get(_BATCH_RESULTS_KEY) or []
                     _ro_successes = [r for r in _ro_results if not is_tool_failure(r)]
                     successful_tool_calls += len(_ro_successes)
+                    if _ro_combined.get("all_repeated"):
+                        _repeat_batch_detected = True
+                        action_log.append(
+                            f"ITERATION {iter_num}: all {len(_ro_group)} read-only calls in this batch "
+                            "were already executed earlier. Do not repeat them; use the earlier results."
+                        )
                     for _ro_act_call, _ro_res in zip(_ro_group, _ro_results, strict=False):
+                        _act = _normalized_action(_ro_act_call)
+                        _ro_payload = (
+                            _ro_act_call.get("payload")
+                            if isinstance(_ro_act_call.get("payload"), dict)
+                            else _ro_act_call
+                        )
+                        record_fetched_sources(_ro_res, _act, _ro_payload, _mission_sources, _dead_urls)
                         if is_tool_failure(_ro_res):
                             continue
-                        _act = _normalized_action(_ro_act_call)
                         if _act in ("websearchrequest", "webreadrequest", "webscraperequest", "webscraperrequest"):
                             _web_research_calls += 1
-                        _verified_files.update(non_code_verified_files(_act, _ro_act_call.get("payload") if isinstance(_ro_act_call.get("payload"), dict) else _ro_act_call, _written_files))
+                        _verified_files.update(non_code_verified_files(_act, _ro_payload, _written_files))
                     log.info(
                         f"[AgentLoop] Parallel read-only batch: {len(_ro_group)} call(s) "
                         f"executed concurrently ({len(_ro_successes)} succeeded)."
@@ -4841,7 +5215,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 _ans_l = ans.lower()
                 _still_open = _discipline.open_objectives()
                 _unverified_pending = pending_verification(_written_files, _verified_files)
+                _citation_problems = 0
+                if any(ind in _ans_l for ind in COMPLETION_INDICATORS):
+                    _citation_problems = await _citation_review()
                 _hold = completion_hold_kind(ans, _still_open, _unverified_pending)
+                if _citation_problems and _hold != "objectives":
+                    # Citation problems outrank verification: a report full of
+                    # unsupported claims is worse than one that was never linted.
+                    _hold = "citations"
                 if _hold == "objectives":
                     # Objectives were set and are not all done: words alone do not end it.
                     log.info(f"[AgentLoop] Completion phrase with open objectives {_still_open}; asking for the debrief.")
@@ -4850,6 +5231,12 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         f"done or dropped: {', '.join(_still_open)}. Finish them (or drop them with a note via "
                         f"MissionObjectivesRequest), then call MissionCompleteRequest."
                     )
+                elif _hold == "citations":
+                    log.warning(
+                        f"[AgentLoop] Completion phrase but {_citation_problems} citation problem(s); "
+                        "holding until sources are fetched or claims removed."
+                    )
+                    continue
                 elif _hold == "verification":
                     # Verification gate beats the completion phrase: files were
                     # written but never linted/tested, so the mission is not done.
@@ -6374,6 +6761,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
                     # Sanitize execution results before any downstream use
                     exec_data = sanitize_for_llm(exec_data)
+                    record_fetched_sources(exec_data, lookup_action, payload, _mission_sources, _dead_urls)
 
                     short_msg = exec_data.get("message", "Success")
                     await stream_event("result_error" if _step_failed else "result_success", short_msg)
@@ -6555,10 +6943,25 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
         # --- MISSION DISCIPLINE: an accepted debrief ends the mission with its summary ---
         if _debrief_answer is not None:
-            log.info(f"[AgentLoop] Debrief accepted after {successful_tool_calls} tool call(s); mission complete.")
-            ans = _debrief_answer
-            await _clear_checkpoint()
-            break
+            _citation_problems = await _citation_review()
+            if _citation_problems:
+                log.warning(
+                    f"[AgentLoop] Debrief rejected: {_citation_problems} citation problem(s) remain."
+                )
+                _debrief_answer = None
+                exec_data = {
+                    "status": "ERROR",
+                    "message": (
+                        f"MissionCompleteRequest held: {_citation_problems} citation problem(s). "
+                        "Fetch the cited sources (raw.githubusercontent.com for GitHub files) "
+                        "and cite exact lines, or remove the claims."
+                    ),
+                }
+            else:
+                log.info(f"[AgentLoop] Debrief accepted after {successful_tool_calls} tool call(s); mission complete.")
+                ans = _debrief_answer
+                await _clear_checkpoint()
+                break
 
         # --- STAGNATION ESCALATION (OpenCode: stop blind retries, re-plan/ASK) ---
         # If the same step keeps failing, nudge once to change approach; if it
