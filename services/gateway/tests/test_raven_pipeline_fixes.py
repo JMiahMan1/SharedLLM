@@ -7,6 +7,7 @@ of those helpers inside AgentLoop.
 from __future__ import annotations
 
 import inspect
+import json
 
 import pytest
 
@@ -633,3 +634,85 @@ class TestCompactConversationCriticalFixes:
         assert not any(m["content"] == "OLD_TINY_MARKER" for m in out[2:]), (
             "An older message was kept verbatim after a newer one was compacted out."
         )
+
+
+# ---------------------------------------------------------------- batch results key & member fair-share
+
+class TestReadOnlyBatchKeyAndFairShare:
+    """Regression: the caller must read ``_BATCH_RESULTS_KEY`` from detail
+    (not the stale ``"results"``), and the LAST TOOL RESULT builder must give
+    every batch member a fair share of the total cap."""
+
+    @pytest.mark.asyncio
+    async def test_read_only_group_success_count_uses_batch_results_key(self, monkeypatch):
+        """Three web calls returning SUCCESS must all be counted by the
+        caller-side expression that mirrors what agent_loop uses."""
+        from unittest.mock import AsyncMock, MagicMock
+
+        client = MagicMock()
+        resp = AsyncMock()
+        resp.status = 200
+        resp.json = AsyncMock(return_value={"status": "SUCCESS", "message": "found"})
+        resp.text = AsyncMock(return_value="ok")
+        client.post = AsyncMock(return_value=resp)
+
+        class _Ctx:
+            async def __aenter__(self):
+                return client
+            async def __aexit__(self, *_):
+                return False
+
+        monkeypatch.setattr(agent_loop, "shared_http_client", lambda: _Ctx())
+
+        calls = [
+            {"@type": "WebSearchRequest", "query": "url0"},
+            {"@type": "WebSearchRequest", "query": "url1"},
+            {"@type": "WebSearchRequest", "query": "url2"},
+        ]
+        result = await agent_loop._execute_read_only_group(
+            calls,
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+        )
+        assert result["status"] == "SUCCESS"
+
+        # Replicate the caller-side expression used inside AgentLoop.
+        _ro_results = (
+            result.get("detail") or {}
+        ).get(agent_loop._BATCH_RESULTS_KEY) or []
+        assert len(_ro_results) == 3
+        for r in _ro_results:
+            assert agent_loop.is_tool_failure(r) is False
+
+        # Source-level guard: the old buggy key must be absent next to
+        # ``_ro_combined``.
+        src = inspect.getsource(agent_loop)
+        assert '(_ro_combined.get("detail") or {}).get("results") or []' not in src, (
+            "Old buggy key 'results' still present in caller expression"
+        )
+
+    def test_cap_batch_members_gives_every_member_a_share(self):
+        """Five members each with a 20_000-char message; after capping,
+        every member must still have a non-empty message with its unique
+        marker, and the total JSON must stay within budget."""
+        from services.gateway.agent_loop import _cap_batch_members
+
+        members = [
+            {"message": f"MARKER_{i}" + "x" * 19996, "action": "websearchrequest"}
+            for i in range(5)
+        ]
+        detail = {"batch_results": members}
+        result = _cap_batch_members(detail, 12000)
+
+        total_json = json.dumps(result)
+        assert len(total_json) <= 12000 + 2000, (
+            f"Result too large ({len(total_json)}): {total_json[:200]}..."
+        )
+
+        returned = result["batch_results"]
+        assert len(returned) == 5
+        for i, m in enumerate(returned):
+            assert m["message"], f"Member {i} has empty message"
+            assert f"MARKER_{i}" in m["message"], (
+                f"Member {i} missing its unique marker"
+            )
