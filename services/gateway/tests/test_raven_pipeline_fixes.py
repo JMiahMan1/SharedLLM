@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import inspect
 import json
+from typing import ClassVar
 
 import pytest
 
@@ -1233,4 +1234,163 @@ class TestSlotBusyError:
         # And after BackendUnavailable.
         assert inner_except["slot_inner"] > inner_except["backend"], (
             "Inner SlotBusyError must come after BackendUnavailable"
+        )
+
+
+# ------------------------------------------------- stuck research escalation
+
+class TestResearchPhaseGuard:
+    """Consecutive all-repeat/dead research turns escalate, then close research."""
+
+    REPEAT_DEAD: ClassVar[dict] = {
+        "status": "ERROR",
+        "detail": {"repeated": True, "dead_page": True},
+    }
+    SUCCESS: ClassVar[dict] = {"status": "SUCCESS", "detail": {"content": "body"}}
+
+    def test_two_stuck_turns_do_not_close_but_nudge(self):
+        guard = agent_loop.ResearchPhaseGuard()
+        assert guard.observe([self.REPEAT_DEAD]) == 1
+        assert guard.should_nudge() is False
+        assert guard.observe([self.REPEAT_DEAD]) == 2
+        assert guard.should_nudge() is True
+        assert guard.closed is False
+
+    def test_four_stuck_turns_close_research(self):
+        guard = agent_loop.ResearchPhaseGuard()
+        for _ in range(4):
+            guard.observe([self.REPEAT_DEAD])
+        assert guard.consecutive_stuck == 4
+        assert guard.closed is True
+
+    def test_any_real_success_resets_the_counter(self):
+        guard = agent_loop.ResearchPhaseGuard()
+        guard.observe([self.REPEAT_DEAD])
+        guard.observe([self.REPEAT_DEAD])
+        assert guard.consecutive_stuck == 2
+        assert guard.observe([self.REPEAT_DEAD, self.SUCCESS]) == 0
+        assert guard.consecutive_stuck == 0
+        assert guard.observe([self.REPEAT_DEAD]) == 1
+        assert guard.closed is False
+
+    def test_closed_is_sticky(self):
+        guard = agent_loop.ResearchPhaseGuard(close_after=2)
+        guard.observe([self.REPEAT_DEAD])
+        guard.observe([self.REPEAT_DEAD])
+        assert guard.closed is True
+        guard.observe([self.SUCCESS])
+        assert guard.closed is True
+
+    def test_repeat_or_dead_detection(self):
+        assert agent_loop.is_repeat_or_dead_result(self.REPEAT_DEAD) is True
+        assert agent_loop.is_repeat_or_dead_result(
+            {"status": "ERROR", "detail": {"dead_page": True}}
+        ) is True
+        assert agent_loop.is_repeat_or_dead_result(self.SUCCESS) is False
+        assert agent_loop.is_repeat_or_dead_result({"status": "ERROR"}) is False
+
+    def test_redirect_message_lists_dead_suggestions_and_unread_urls(self):
+        guard = agent_loop.ResearchPhaseGuard()
+        guard.observe([self.REPEAT_DEAD])
+        guard.observe([self.REPEAT_DEAD])
+        dead = {
+            "https://github.com/Sendspin-Protocol/aiosendspin/blob/main/src/x.py": [
+                {
+                    "url": "https://github.com/Sendspin/aiosendspin/blob/main/src/x.py",
+                    "reason": "same path in Sendspin/aiosendspin",
+                }
+            ]
+        }
+        message = agent_loop.build_research_redirect_message(
+            dead, ["https://example.test/unread"], turns=guard.consecutive_stuck
+        )
+        assert "last 2 research turns" in message
+        assert "https://github.com/Sendspin-Protocol/aiosendspin" in message
+        assert "Did you mean: https://github.com/Sendspin/aiosendspin" in message
+        assert "https://example.test/unread" in message
+        assert (
+            "Stop re-requesting these. Either read one of the unread URLs above, "
+            "or write/finish the report now from the sources you already fetched."
+            in message
+        )
+
+    def test_unread_urls_skip_fetched_and_dead(self):
+        unread = agent_loop.unread_research_urls(
+            [
+                "https://a.test/fetched",
+                "https://a.test/dead",
+                "https://a.test/unread",
+                "https://a.test/unread",
+            ],
+            {"https://a.test/fetched": "body"},
+            {"https://a.test/dead"},
+        )
+        assert unread == ["https://a.test/unread"]
+
+    @pytest.mark.asyncio
+    async def test_closed_research_refuses_web_but_runs_workspace_reads(self, monkeypatch):
+        ctx = _MockHttpClientCtx({"status": "SUCCESS", "message": "file body"})
+        monkeypatch.setattr(agent_loop, "shared_http_client", lambda: ctx)
+        calls = [
+            {"@type": "WebReadRequest", "url": "https://example.test/x"},
+            {
+                "@type": "WorkspaceFileReadRequest",
+                "file_path": "report.md",
+                "workspace_id": "ws-test",
+            },
+        ]
+        result = await agent_loop._execute_read_only_group(
+            calls,
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+            executed_signatures={},
+            dead_urls=set(),
+            research_closed=True,
+        )
+        members = result["detail"]["batch_results"]
+        assert members[0]["message"] == agent_loop.RESEARCH_CLOSED_MESSAGE
+        assert members[0]["detail"]["research_closed"] is True
+        assert members[1]["status"] == "SUCCESS"
+        # Only the workspace read reached the execution service.
+        assert ctx._client.post.await_count == 1
+        assert ctx._client.post.call_args[1]["json"]["file_path"] == "report.md"
+
+    @pytest.mark.asyncio
+    async def test_known_dead_url_refused_without_http(self, monkeypatch):
+        ctx = _MockHttpClientCtx({"status": "SUCCESS", "message": "should not run"})
+        monkeypatch.setattr(agent_loop, "shared_http_client", lambda: ctx)
+        url = "https://github.com/Guessed/repo/blob/main/x.py"
+        result = await agent_loop._execute_read_only_group(
+            [{"@type": "WebReadRequest", "url": url}],
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+            executed_signatures={},
+            dead_urls={agent_loop.normalize_url(url)},
+        )
+        member = result["detail"]["batch_results"][0]
+        assert "dead" in member["message"].lower()
+        assert member["detail"]["dead_page"] is True
+        assert ctx._client.post.await_count == 0
+
+    def test_guidance_steers_to_writing_when_research_closed(self):
+        guidance = agent_loop.build_adaptive_guidance(
+            workspace_id="ws-1",
+            files_written=0,
+            last_status=None,
+            elapsed_frac=0.1,
+            repeating=False,
+            research_closed=True,
+        )
+        assert "RESEARCH PHASE CLOSED" in guidance
+        assert "WorkspaceFileWriteRequest" in guidance
+        assert "Do not call WebReadRequest" in guidance
+        assert (
+            agent_loop.guidance_branch(
+                workspace_id="ws-1",
+                last_status=None,
+                elapsed_frac=0.1,
+                repeating=False,
+                research_closed=True,
+            )
+            == "research_closed"
         )
