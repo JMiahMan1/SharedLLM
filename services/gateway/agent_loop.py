@@ -4338,9 +4338,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
         async def _heartbeat(iter_n: int, t0: float, heartbeat_stop: asyncio.Event = heartbeat_stop) -> None:
             while not heartbeat_stop.is_set():
-                await asyncio.sleep(RAVEN_HEARTBEAT_INTERVAL)
-                if heartbeat_stop.is_set():
+                try:
+                    await asyncio.wait_for(heartbeat_stop.wait(), timeout=RAVEN_HEARTBEAT_INTERVAL)
                     break
+                except TimeoutError:
+                    pass
                 elapsed = asyncio.get_event_loop().time() - t0
                 if elapsed > RAVEN_HUNG_THRESHOLD:
                     log.warning(f"[AgentLoop] ⚠ HUNG WARNING: iter {iter_n} waiting {elapsed:.0f}s for Ollama")
@@ -5257,6 +5259,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 # placeholder path only keeps svc_base/endpoint defined for the
                 # shared dispatch block.
                 **{name: ("", "in-process") for name in DELEGATION_ACTIONS},
+                "missionobjectivesrequest": ("", "in-process"),
+                "missioncompleterequest": ("", "in-process"),
+                "ravenrecallrequest": ("", "in-process"),
                 # Served in-process below (no HTTP): the path is for the logs.
                 **{name: ("", studio_tools.TOOL_PATHS[tool])
                    for tool in studio_tools.TOOL_ACTIONS
@@ -6347,7 +6352,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             )
                             if len(_recent_shell_runs) > 16:
                                 _recent_shell_runs = _recent_shell_runs[-16:]
-                        if lookup_action in ("websearchrequest", "webreadrequest", "webscraperequest"):
+                        if lookup_action in ("websearchrequest", "webreadrequest", "webscraperequest", "webscraperrequest"):
                             _web_research_calls += 1
                         if lookup_action in ("workspacefilewriterequest", "workspacefilepatchrequest") \
                                 and isinstance(payload, dict):
