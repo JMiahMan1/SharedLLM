@@ -16,6 +16,11 @@ from services.gateway.config import OLLAMA_SLOT_POLL_INTERVAL, OLLAMA_SLOT_POLL_
 log = logging.getLogger("gateway.providers")
 
 
+class SlotBusyError(RuntimeError):
+    """The local GPU slot could not be acquired within the allowed wait time."""
+    pass
+
+
 def _probe_timeout(total: float = 3.0) -> aiohttp.ClientTimeout:
     """A short status read whose connect phase fails on its own error type, so an
     unreachable host reads as "unreachable" (ConnectionTimeoutError), not as a slow answer."""
@@ -199,12 +204,14 @@ class OllamaProvider(BaseLLMProvider):
             await self._confirm_ready(e)
         return False
 
-    async def _wait_for_slot(self, client: aiohttp.ClientSession, model: str = "") -> bool:
+    async def _wait_for_slot(self, client: aiohttp.ClientSession, model: str = "", timeout: float | None = None) -> bool:
         """Poll /api/ps until a slot is available or timeout.
         If /api/ps has no slot info, returns immediately (no slot mgmt).
         If /api/ps is unreachable, returns True (graceful degradation).
-        If model name is provided, waits for model to be loaded first."""
+        If model name is provided, waits for model to be loaded first.
+        ``timeout`` overrides ``self.slot_wait_timeout`` for a single call."""
         loop = asyncio.get_running_loop()
+        wait_timeout = self.slot_wait_timeout if timeout is None else timeout
 
         # Wait for model to be loaded before checking slots
         if model:
@@ -224,7 +231,7 @@ class OllamaProvider(BaseLLMProvider):
             if slots.get("available", 0) > 0:
                 return True
             # Slots are busy; poll until one opens (capped exponential backoff)
-            deadline = loop.time() + self.slot_wait_timeout
+            deadline = loop.time() + wait_timeout
             poll_interval = OLLAMA_SLOT_POLL_INTERVAL
             while loop.time() < deadline:
                 await asyncio.sleep(poll_interval)
@@ -236,7 +243,7 @@ class OllamaProvider(BaseLLMProvider):
                     if s2.get("available", 0) > 0:
                         log.info("[OllamaProvider] Slot available after waiting")
                         return True
-            log.warning(f"[OllamaProvider] Timed out waiting for slot after {self.slot_wait_timeout}s")
+            log.warning(f"[OllamaProvider] Timed out waiting for slot after {wait_timeout}s")
             return False
         except Exception as e:
             if is_unreachable(e):
@@ -296,10 +303,14 @@ class OllamaProvider(BaseLLMProvider):
         # HIGH/CRITICAL requests (voice, home control, emergency SOS) skip the
         # client-side /api/ps sleep-poll and enter Alpaca's priority-FIFO queue
         # directly so they jump ahead of queued normal/low/trainer/coding traffic.
+        # Per-call slot_wait_timeout: pop BEFORE _wait_for_slot so it is not
+        # forwarded to the backend in ``options``.
+        slot_wait_timeout = opts.pop("slot_wait_timeout", None)
+
         if priority_int is None or priority_int < PRIORITY_HIGH:
             async with shared_http_client() as slot_client:
-                if not await self._wait_for_slot(slot_client, model=model):
-                    raise RuntimeError(f"No slots available within {self.slot_wait_timeout}s")
+                if not await self._wait_for_slot(slot_client, model=model, timeout=slot_wait_timeout):
+                    raise SlotBusyError(f"No slots available within {self.slot_wait_timeout}s")
 
         show_thinking = opts.get("show_thinking", False)
 
@@ -316,7 +327,6 @@ class OllamaProvider(BaseLLMProvider):
         if queue_timeout:
             payload["queue_timeout"] = float(queue_timeout)
         opts.pop("queue_timeout", None)
-        opts.pop("slot_wait_timeout", None)
         if not show_thinking:
             payload["think"] = False
             payload["enable_thinking"] = False
