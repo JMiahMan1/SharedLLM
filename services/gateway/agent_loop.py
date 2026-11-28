@@ -50,6 +50,7 @@ from services.gateway.tool_registry import hub_tool_prompt, hub_tool_withheld, p
 from services.shared.media_validation import MEDIA_EXTS, media_extension, rewrite_media_extension, validate_media_bytes
 
 _LESSON_MARKERS = ("RULE:", "ROOT CAUSE:", "OUTCOME:", "CONFIDENCE:", "SUPERSEDES:")
+_BATCH_RESULTS_KEY = "batch_results"
 
 
 def _parse_lesson_marker(text: str) -> dict:
@@ -1562,8 +1563,70 @@ async def _execute_read_only_group(
         "status": "SUCCESS" if not failed else "FAILURE",
         "message": f"{len(clean)} read-only tool(s) ran in parallel"
         + (f"; {len(failed)} failed" if failed else ""),
-        "detail": {"batch_results": clean},
+        "detail": {_BATCH_RESULTS_KEY: clean},
     }
+
+
+def _cap_batch_members(detail: dict, total_cap: int) -> dict:
+    """When *detail* contains a batch-results list, give each member a fair
+    share of *total_cap*.
+
+    Web/read results keep the HEAD (the useful part is at the front); other
+    results keep the TAIL, matching the existing per-field cap behaviour for
+    things like pytest output.
+
+    Returns a NEW dict; the input *detail* is never mutated.
+    """
+    import copy as _copy
+    members = detail.get(_BATCH_RESULTS_KEY)
+    if not isinstance(members, list) or not members:
+        return _copy.deepcopy(detail)
+
+    per_member_cap = max(1500, (total_cap - 1000) // len(members))
+
+    def _truncate(s: str, prefer_head: bool) -> str:
+        if len(s) <= per_member_cap:
+            return s
+        if prefer_head:
+            return s[:per_member_cap] + "...[TRUNCATED]..."
+        return "...[TRUNCATED HEAD]...\n" + s[-per_member_cap:]
+
+    _web_read_actions = frozenset({
+        "websearchrequest", "webreadrequest", "webscraperequest", "webscraperrequest",
+    })
+    safe_detail = _copy.deepcopy(detail)
+    safe_members = safe_detail.get(_BATCH_RESULTS_KEY)
+    for m in safe_members:
+        if not isinstance(m, dict):
+            continue
+        is_web_read = str(m.get("action") or "").lower() in _web_read_actions
+        # message field
+        msg = m.get("message")
+        if msg and isinstance(msg, str) and len(msg) > per_member_cap:
+            m["message"] = _truncate(msg, prefer_head=is_web_read)
+        # detail sub-fields: cap every string value, and handle list values
+        member_detail = m.get("detail")
+        if isinstance(member_detail, dict):
+            for key in list(member_detail.keys()):
+                val = member_detail[key]
+                if isinstance(val, str) and len(val) > per_member_cap:
+                    member_detail[key] = _truncate(val, prefer_head=is_web_read)
+                elif isinstance(val, list):
+                    # Keep items from the front while budget stays within cap
+                    kept: list = []
+                    for item in val:
+                        candidate = [*kept, item]
+                        if len(json.dumps(candidate)) <= per_member_cap:
+                            kept.append(item)
+                        else:
+                            break
+                    dropped = len(val) - len(kept)
+                    if dropped > 0:
+                        kept.append(
+                            f"...[{dropped} more results truncated]..."
+                        )
+                    member_detail[key] = kept
+    return safe_detail
 
 
 def _no_consecutive_user(messages: list[dict]) -> list[dict]:
@@ -4389,6 +4452,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             safe_exec_data["detail"][key] = (
                                 "...[TRUNCATED HEAD]...\n" + s[-_PER_FIELD_CAP:]
                             )
+                    # When the detail contains batch results, give every member
+                    # a fair share of the total cap so no page is silently cut off.
+                    safe_exec_data["detail"] = _cap_batch_members(
+                        safe_exec_data["detail"], _TOTAL_CAP,
+                    )
 
                 # Sanitize credentials from execution results before feeding to LLM
                 safe_exec_data = sanitize_for_llm(safe_exec_data)
@@ -4637,7 +4705,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         _ro_group, user_context=_ro_ctx, workspace_id=workspace_id
                     )
                     exec_data = _ro_combined
-                    _ro_results = (_ro_combined.get("detail") or {}).get("results") or []
+                    _ro_results = (_ro_combined.get("detail") or {}).get(_BATCH_RESULTS_KEY) or []
                     _ro_successes = [r for r in _ro_results if not is_tool_failure(r)]
                     successful_tool_calls += len(_ro_successes)
                     for _ro_act_call, _ro_res in zip(_ro_group, _ro_results, strict=False):
