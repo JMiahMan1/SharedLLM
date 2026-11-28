@@ -88,6 +88,12 @@ READ_ONLY_ACTIONS: frozenset[str] = frozenset({
     "mediastatusrequest",
     "llminforequest",
     "capabilityindexrequest",
+    # Unconditionally read-only household/knowledge lookups.
+    "locationrequest",
+    "gardensummary",
+    "garden_summary",
+    "calibrerequest",
+    "aicapabilitiesrequest",
     # Bare git read verbs are accepted by the dispatcher too.
     "gitstatus",
     "gitdiff",
@@ -106,29 +112,58 @@ READ_ONLY_GIT_ACTIONS: frozenset[str] = frozenset({
     "status", "diff", "log", "show", "blame", "branch", "remote",
 })
 
+#: Multi-action tools that are read-only only when their verb (``sub_action`` /
+#: ``device_action`` / ``operation`` / ``action``) is in the allowed set. Anything
+#: not listed here is refused: writes, creates, adds, deletes, sets, completes,
+#: cancels and updates all fall outside these verb sets.
+READ_ONLY_VERB_GATED_ACTIONS: dict[str, frozenset[str]] = {
+    "gitoperationrequest": READ_ONLY_GIT_ACTIONS,
+    "biblerequest": frozenset({
+        "", "votd", "read", "search", "lookup", "passage", "chapter", "verse",
+        "compare", "list", "get",
+    }),
+    "calendarrequest": frozenset({
+        "read", "list", "get", "search", "today", "upcoming", "events",
+    }),
+    "chorerequest": frozenset({"list", "read", "get", "status", "today"}),
+    "timerrequest": frozenset({"list", "read", "get", "status"}),
+    "todolistrequest": frozenset({"list", "lists", "read", "get"}),
+    "noterequest": frozenset({"list", "read", "get", "search"}),
+    "mealplanrequest": frozenset({"list", "read", "get", "today", "week"}),
+}
+
 READ_ONLY_REFUSAL = (
-    "That tool is not available in a read-only Explorer turn. Only file reads, "
-    "searches, listings, git status/diff/log/show/blame and knowledge lookups "
-    "are allowed; nothing was changed."
+    "That tool is not available in a read-only Explorer turn. Only read-only "
+    "file reads, searches, listings, git status/diff/log/show/blame and "
+    "household/knowledge lookups are allowed; nothing was changed."
 )
+
+
+def _normalize_tool_name(value: Any) -> str:
+    return re.sub(r"[\s_]+", "", str(value or "")).lower()
+
+
+def _action_verb(body: dict, tool_name: str) -> str:
+    """Extract the operative verb, skipping the tool's own name.
+
+    Tool extraction often shapes a payload as
+    ``{"action": "CalendarRequest", "sub_action": "read"}``, so ``action`` may
+    echo the tool name instead of naming the verb. Fall through to the explicit
+    verb fields in that case.
+    """
+    for key in ("sub_action", "device_action", "operation", "git_action", "action"):
+        verb = _normalize_tool_name(body.get(key))
+        if verb and verb != tool_name:
+            return verb.replace("-", "_")
+    return ""
 
 
 def is_read_only_action(action: str, payload: Any = None) -> bool:
     """Whether ``action`` may run inside the Explorer's read-only firewall."""
-    norm = re.sub(r"[\s_]+", "", str(action or "")).lower()
-    if norm == "gitoperationrequest":
+    norm = _normalize_tool_name(action)
+    if norm in READ_ONLY_VERB_GATED_ACTIONS:
         body = payload if isinstance(payload, dict) else {}
-        verb = str(
-            body.get("sub_action")
-            or body.get("operation")
-            or body.get("git_action")
-            or body.get("action")
-            or ""
-        ).strip().lower()
-        verb = re.sub(r"[\s_]+", "", verb)
-        if verb in ("gitoperationrequest", "gitoperation"):
-            verb = ""
-        return verb.replace("-", "_") in READ_ONLY_GIT_ACTIONS
+        return _action_verb(body, norm) in READ_ONLY_VERB_GATED_ACTIONS[norm]
     return norm in READ_ONLY_ACTIONS
 
 
