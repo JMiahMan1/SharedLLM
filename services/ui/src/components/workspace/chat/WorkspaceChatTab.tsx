@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2, MessageSquare } from 'lucide-react';
+import { ArrowDown, Loader2, MessageSquare } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
 import type { WorkspaceAskMode, WorkspaceChat, WorkspaceChatMessage } from '../../../types/api';
 import ChatComposer from './ChatComposer';
 import ChatTranscript from './ChatTranscript';
 import { emptyTurn, foldEvent, type LiveTurn } from './chatParts';
+import { PHONE_QUERY, useMediaQuery } from '../../../hooks/useMediaQuery';
 
 interface WorkspaceChatTabProps {
   workspaceId: string;
@@ -35,6 +36,8 @@ export default function WorkspaceChatTab({ workspaceId, chatId, initial, onIniti
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickRef = useRef(true);
   const initialSentRef = useRef(false);
+  const [hasNew, setHasNew] = useState(false);
+  const isPhone = useMediaQuery(PHONE_QUERY);
 
   const running = live !== null;
 
@@ -68,10 +71,27 @@ export default function WorkspaceChatTab({ workspaceId, chatId, initial, onIniti
   useEffect(() => () => abortRef.current?.abort(), []);
 
   // Follow the conversation while the reader is at the bottom; leave them be if they scrolled up.
+  // Read the latest length inside the effect so the "new messages" pill is not
+  // cleared by a re-render that did not change the transcript.
+  const messageCount = chat?.messages.length ?? 0;
   useEffect(() => {
     const el = scrollRef.current;
-    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
-  }, [chat?.messages.length, live]);
+    if (!el) return;
+    if (stickRef.current) {
+      el.scrollTop = el.scrollHeight;
+      setHasNew(false);
+    } else {
+      setHasNew(true);
+    }
+  }, [messageCount, live]);
+
+  const scrollToBottom = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    stickRef.current = true;
+    setHasNew(false);
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  };
 
   const runTurn = useCallback(
     async (message: string, mode: WorkspaceAskMode): Promise<'finished' | 'stopped'> => {
@@ -175,9 +195,11 @@ export default function WorkspaceChatTab({ workspaceId, chatId, initial, onIniti
         ref={scrollRef}
         onScroll={(e) => {
           const el = e.currentTarget;
-          stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+          const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+          stickRef.current = nearBottom;
+          if (nearBottom) setHasNew(false);
         }}
-        className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6"
+        className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-6 sm:py-4"
       >
         <div className="mx-auto max-w-3xl">
           {loadError ? (
@@ -197,7 +219,16 @@ export default function WorkspaceChatTab({ workspaceId, chatId, initial, onIniti
           )}
         </div>
       </div>
-      <div className="shrink-0 border-t border-white/10 bg-[#0c1120] px-4 py-3 sm:px-6">
+      <div className="relative shrink-0 border-t border-white/10 bg-[#0c1120] px-3 py-2 sm:px-6 sm:py-3">
+        {isPhone && hasNew && (
+          <button
+            type="button"
+            onClick={scrollToBottom}
+            className="absolute -top-11 left-1/2 z-10 flex min-h-9 -translate-x-1/2 items-center gap-1 rounded-full border border-indigo-400/40 bg-[#182044] px-3 text-xs font-medium text-indigo-100 shadow-lg"
+          >
+            <ArrowDown size={14} /> New messages
+          </button>
+        )}
         <div className="mx-auto max-w-3xl">
           <ChatComposer
             onSend={submit}
