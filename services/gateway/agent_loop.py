@@ -1495,10 +1495,15 @@ async def _execute_read_only_group(
 
     async def run_one(call: dict) -> dict[str, Any]:
         action = _normalized_action(call)
-        payload = call.get("payload")
-        if not isinstance(payload, dict):
-            payload = {}
-        payload = dict(payload)
+        raw_payload = call.get("payload")
+        if isinstance(raw_payload, dict):
+            payload = dict(raw_payload)
+        else:
+            payload = {
+                k: v
+                for k, v in call.items()
+                if k not in ("action", "@type", "type", "tool", "payload")
+            }
         if user_context:
             payload.setdefault("user_context", user_context)
         if workspace_id:
@@ -4626,10 +4631,19 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         _ro_group, user_context=_ro_ctx, workspace_id=workspace_id
                     )
                     exec_data = _ro_combined
-                    successful_tool_calls += len(_ro_group)
+                    _ro_results = (_ro_combined.get("detail") or {}).get("results") or []
+                    _ro_successes = [r for r in _ro_results if not is_tool_failure(r)]
+                    successful_tool_calls += len(_ro_successes)
+                    for _ro_act_call, _ro_res in zip(_ro_group, _ro_results, strict=False):
+                        if is_tool_failure(_ro_res):
+                            continue
+                        _act = _normalized_action(_ro_act_call)
+                        if _act in ("websearchrequest", "webreadrequest", "webscraperequest", "webscraperrequest"):
+                            _web_research_calls += 1
+                        _verified_files.update(non_code_verified_files(_act, _ro_act_call.get("payload") if isinstance(_ro_act_call.get("payload"), dict) else _ro_act_call, _written_files))
                     log.info(
                         f"[AgentLoop] Parallel read-only batch: {len(_ro_group)} call(s) "
-                        f"executed concurrently."
+                        f"executed concurrently ({len(_ro_successes)} succeeded)."
                     )
                     action_log.append(
                         f"ITERATION {iter_num}: Executed {len(_ro_group)} read-only tool calls "
@@ -4638,10 +4652,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     )
                     _batch_rest = batch[len(_ro_group):]
                     if _batch_rest:
-                        tool_data = _batch_rest.pop(0)
                         pending_batch.extend(_batch_rest)
-                    else:
-                        tool_data = None
+                    tool_data = None
                     continue
                 tool_data = batch.pop(0)
                 pending_batch.extend(batch)
