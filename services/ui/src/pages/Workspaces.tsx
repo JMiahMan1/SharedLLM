@@ -27,13 +27,16 @@ import {
   Download,
   Eye,
   Archive,
-  Cloud
+  Cloud,
+  Search,
+  ChevronDown
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { ARTIFACT_RE, artifactKind, downloadBlobUrl } from '../lib/artifactKinds';
 import { api, type Workspace } from '../services/api';
 import type { WorkspaceSyncMode } from '../types/api';
-import { formatDateTime } from '../lib/utils';
+import { cn, formatDateTime } from '../lib/utils';
+import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import Modal from '../components/ui/Modal';
 import Toggle from '../components/ui/Toggle';
 import { errorText } from '../lib/errorText';
@@ -62,6 +65,9 @@ function AllArtifacts({ workspaces, onOpenInIDE }: { workspaces: Workspace[]; on
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [zipping, setZipping] = useState(false);
+  // Collapse by default on narrow screens so artifacts don't bury the workspaces.
+  const isMobile = useMediaQuery(PHONE_QUERY);
+  const [collapsed, setCollapsed] = useState(isMobile);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -167,11 +173,17 @@ function AllArtifacts({ workspaces, onOpenInIDE }: { workspaces: Workspace[]; on
   return (
     <div className="glass-panel rounded-2xl border border-slate-700/50 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <button
+          type="button"
+          onClick={() => setCollapsed((c) => !c)}
+          aria-expanded={!collapsed}
+          className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-left pointer-coarse:min-h-11"
+        >
           <Package size={18} className="text-indigo-400 shrink-0" />
           <h3 className="text-lg font-bold text-white">All Mission Artifacts</h3>
           <span className="text-xs text-slate-400">({artifactCount} files across {Object.keys(entriesByWs).length} workspaces)</span>
-        </div>
+          <ChevronDown size={16} className={`text-slate-400 shrink-0 transition-transform ${collapsed ? '' : 'rotate-180'}`} />
+        </button>
         <div className="flex flex-wrap items-center gap-2">
         <button
           onClick={() => void loadAll()}
@@ -192,7 +204,8 @@ function AllArtifacts({ workspaces, onOpenInIDE }: { workspaces: Workspace[]; on
         </button>
         </div>
       </div>
-      {loading ? (
+
+      {!collapsed && (loading ? (
         <p className="mt-4 text-sm text-slate-400">Scanning workspaces for audio, video, image, PDF and document artifacts...</p>
       ) : artifactCount === 0 ? (
         <p className="mt-4 text-sm text-slate-400">No artifacts found yet. Run a Raven mission that produces files.</p>
@@ -277,7 +290,7 @@ function AllArtifacts({ workspaces, onOpenInIDE }: { workspaces: Workspace[]; on
             </div>
           ))}
         </div>
-      )}
+      ))}
     </div>
   );
 }
@@ -424,6 +437,11 @@ const Workspaces = () => {
   // Bulk actions used to be tappable twice, which fired every update twice.
   const [syncingAll, setSyncingAll] = useState(false);
   const [launchingScan, setLaunchingScan] = useState(false);
+
+  // Mobile niceties: a search box and a per-card "Details & Webhook" collapse.
+  const [searchQuery, setSearchQuery] = useState('');
+  const [detailsOpen, setDetailsOpen] = useState<Record<string, boolean>>({});
+  const toggleDetails = (id: string) => setDetailsOpen((prev) => ({ ...prev, [id]: !prev[id] }));
 
   // Deep-link from the dashboard Workspaces widget (?select=<id>)
   const [searchParams, setSearchParams] = useSearchParams();
@@ -600,6 +618,13 @@ const Workspaces = () => {
   const draftWebhookToken = form.webhook_token || '';
   const draftWebhookUrl = getWebhookUrl(draftWorkspaceId);
 
+  // Only run the search against what the card actually shows (name, path, id).
+  const filteredWorkspaces = searchQuery.trim().length === 0
+    ? workspaces
+    : workspaces.filter((ws) =>
+        [ws.display_name, ws.local_path, ws.id].some((v) => (v ?? '').toLowerCase().includes(searchQuery.trim().toLowerCase())),
+      );
+
   return (
     <div className="space-y-8 pb-12 animate-in fade-in duration-500">
       <header className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -629,6 +654,20 @@ const Workspaces = () => {
         )}
       </header>
 
+      {!isLoading && !workspacesError && workspaces.length > 0 && (
+        <div className="relative">
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label="Search workspaces"
+            placeholder="Search workspaces..."
+            className="glass-input w-full pl-10 pr-4 py-2.5 pointer-coarse:min-h-11 text-sm text-slate-100 placeholder:text-slate-500"
+          />
+        </div>
+      )}
+
       <AllArtifacts
         workspaces={workspaces}
         onOpenInIDE={(ws, path) => {
@@ -638,7 +677,7 @@ const Workspaces = () => {
       />
 
       {isAdmin && (
-        <div className="glass-card p-4 border-l-4 border-l-purple-500 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="glass-card p-3 sm:p-4 border-l-4 border-l-purple-500 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <div className="p-2 rounded-xl bg-purple-500/10">
               <Brain size={20} className="text-purple-400" />
@@ -717,8 +756,13 @@ const Workspaces = () => {
               </button>
             )}
           </div>
+        ) : filteredWorkspaces.length === 0 ? (
+          <div className="glass-panel p-8 text-center">
+            <Search size={40} className="mx-auto text-slate-700 mb-4" />
+            <p className="text-slate-400">No workspaces match your search.</p>
+          </div>
         ) : (
-          workspaces.map((ws) => {
+          filteredWorkspaces.map((ws) => {
             const isPulling = pullMutation.isPending && pullMutation.variables === ws.id;
             const isSyncing = syncMutation.isPending && syncMutation.variables === ws.id;
             // The star, share and delete buttons fired with no busy state, so a
@@ -763,11 +807,12 @@ const Workspaces = () => {
                     <div className="flex flex-wrap items-center gap-1 sm:gap-2">
                       <button
                         onClick={() => void openIde(ws)}
-                        className={`${ICON_BUTTON} text-slate-500 hover:text-emerald-400 hover:bg-white/5`}
-                        title="Open workspace files (IDE)"
                         aria-label={`Open ${ws.display_name}`}
+                        title="Open workspace files (IDE)"
+                        className="px-4 py-2.5 pointer-coarse:min-h-11 bg-indigo-600/90 hover:bg-indigo-600 text-white font-bold text-sm flex items-center gap-2 shrink-0 rounded-xl transition-colors"
                       >
-                        <FolderOpen size={18} />
+                        <FolderOpen size={16} />
+                        Open Workspace
                       </button>
                       {isAdmin && (
                         <>
@@ -832,83 +877,100 @@ const Workspaces = () => {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="space-y-1 min-w-0">
-                      <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Path</p>
-                      <div className="flex items-center gap-2 text-sm text-slate-300 min-w-0">
-                        <Folder size={14} className="text-slate-600 shrink-0" />
-                        <span className="font-mono truncate">{ws.local_path}</span>
-                      </div>
+                  {/* Storage summary: always visible so Pull/Sync stays one tap away on mobile. */}
+                  <div className="flex items-center justify-between gap-2 mt-1">
+                    <div className="flex items-center gap-2 text-sm text-slate-300 min-w-0">
+                      {usesGit(ws.sync_mode) ? (
+                        <>
+                          <GitPullRequest size={14} className="text-slate-600 shrink-0" />
+                          <span className="truncate">{ws.git_remote || 'origin'}/{ws.default_branch || 'main'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Cloud size={14} className="text-slate-600 shrink-0" />
+                          <span className="font-mono truncate">{ws.nextcloud_path}</span>
+                        </>
+                      )}
                     </div>
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">{storageLabel}</p>
-                        {usesGit(ws.sync_mode) ? (
-                          <button
-                            onClick={() => pullMutation.mutate(ws.id)}
-                            disabled={isPulling}
-                            className="pointer-coarse:min-h-11 px-1 text-[10px] font-black uppercase tracking-widest text-indigo-400 hover:text-indigo-300 transition-colors disabled:opacity-50"
-                          >
-                            {isPulling ? 'Pulling...' : 'Pull Now'}
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => syncMutation.mutate(ws.id)}
-                            disabled={isSyncing}
-                            className="pointer-coarse:min-h-11 px-1 text-[10px] font-black uppercase tracking-widest text-indigo-400 hover:text-indigo-300 transition-colors disabled:opacity-50"
-                          >
-                            {isSyncing ? 'Syncing...' : 'Sync Now'}
-                          </button>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 text-sm text-slate-300 min-w-0">
-                        {usesGit(ws.sync_mode) ? (
-                          <>
-                            <GitPullRequest size={14} className="text-slate-600 shrink-0" />
-                            <span className="truncate">{ws.git_remote || 'origin'}/{ws.default_branch || 'main'}</span>
-                          </>
-                        ) : (
-                          <>
-                            <Cloud size={14} className="text-slate-600 shrink-0" />
-                            <span className="font-mono truncate">{ws.nextcloud_path}</span>
-                          </>
-                        )}
-                      </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">{storageLabel}</span>
+                      {usesGit(ws.sync_mode) ? (
+                        <button
+                          onClick={() => pullMutation.mutate(ws.id)}
+                          disabled={isPulling}
+                          className="pointer-coarse:min-h-11 px-1 text-[10px] font-black uppercase tracking-widest text-indigo-400 hover:text-indigo-300 transition-colors disabled:opacity-50"
+                        >
+                          {isPulling ? 'Pulling...' : 'Pull Now'}
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => syncMutation.mutate(ws.id)}
+                          disabled={isSyncing}
+                          className="pointer-coarse:min-h-11 px-1 text-[10px] font-black uppercase tracking-widest text-indigo-400 hover:text-indigo-300 transition-colors disabled:opacity-50"
+                        >
+                          {isSyncing ? 'Syncing...' : 'Sync Now'}
+                        </button>
+                      )}
                     </div>
-                    <div className="space-y-1 min-w-0">
-                      <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Created</p>
-                      <div className="flex items-center gap-2 text-sm text-slate-300">
-                        <Calendar size={14} className="text-slate-600 shrink-0" />
-                        <span>{formatDateTime(ws.created_at) ?? 'Unknown'}</span>
-                      </div>
-                    </div>
-                    {ws.nextcloud_path && (
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => toggleDetails(ws.id)}
+                    aria-expanded={!!detailsOpen[ws.id]}
+                    className="md:hidden pointer-coarse:min-h-11 w-full mt-3 flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-slate-300"
+                  >
+                    <span>Details &amp; Webhook</span>
+                    <ChevronDown size={14} className={detailsOpen[ws.id] ? 'rotate-180 transition-transform' : 'transition-transform'} />
+                  </button>
+
+                  <div
+                    className={cn('mt-4', detailsOpen[ws.id] ? 'block' : 'hidden md:block')}
+                    data-testid={`workspace-details-${ws.id}`}
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div className="space-y-1 min-w-0">
-                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Nextcloud Sync</p>
-                        <NextcloudSyncStatus ws={ws} />
-                      </div>
-                    )}
-                    {ws.repo_url && usesGit(ws.sync_mode) && (
-                      <div className="space-y-1 sm:col-span-2 min-w-0">
-                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Source Repository</p>
+                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Path</p>
                         <div className="flex items-center gap-2 text-sm text-slate-300 min-w-0">
-                          <Globe size={14} className="text-slate-600 shrink-0" />
-                          <span className="truncate">{ws.repo_url}</span>
+                          <Folder size={14} className="text-slate-600 shrink-0" />
+                          <span className="font-mono truncate">{ws.local_path}</span>
                         </div>
                       </div>
-                    )}
-                    {Array.isArray(ws.excludes) && ws.excludes.length > 0 && (
-                      <div className="space-y-1 sm:col-span-2">
-                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Sync Exclusions</p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {ws.excludes.map((ex, idx) => (
-                            <span key={idx} className="bg-white/5 border border-white/10 px-1.5 py-0.5 rounded text-[10px] font-bold text-slate-400 break-all">
-                              {ex}
-                            </span>
-                          ))}
+                      <div className="space-y-1 min-w-0">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Created</p>
+                        <div className="flex items-center gap-2 text-sm text-slate-300">
+                          <Calendar size={14} className="text-slate-600 shrink-0" />
+                          <span>{formatDateTime(ws.created_at) ?? 'Unknown'}</span>
                         </div>
                       </div>
-                    )}
+                      {ws.nextcloud_path && (
+                        <div className="space-y-1 min-w-0">
+                          <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Nextcloud Sync</p>
+                          <NextcloudSyncStatus ws={ws} />
+                        </div>
+                      )}
+                      {ws.repo_url && usesGit(ws.sync_mode) && (
+                        <div className="space-y-1 sm:col-span-2 min-w-0">
+                          <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Source Repository</p>
+                          <div className="flex items-center gap-2 text-sm text-slate-300 min-w-0">
+                            <Globe size={14} className="text-slate-600 shrink-0" />
+                            <span className="truncate">{ws.repo_url}</span>
+                          </div>
+                        </div>
+                      )}
+                      {Array.isArray(ws.excludes) && ws.excludes.length > 0 && (
+                        <div className="space-y-1 sm:col-span-2">
+                          <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Sync Exclusions</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {ws.excludes.map((ex, idx) => (
+                              <span key={idx} className="bg-white/5 border border-white/10 px-1.5 py-0.5 rounded text-[10px] font-bold text-slate-400 break-all">
+                                {ex}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   {ws.quarantined && (
@@ -970,7 +1032,10 @@ const Workspaces = () => {
 
                 {/* Webhook Section: only a git workspace has anything to pull. */}
                 {usesGit(ws.sync_mode) && (
-                <div className="w-full xl:w-96 p-4 sm:p-6 bg-white/[0.01] min-w-0">
+                <div
+                  className={cn('w-full xl:w-96 p-4 sm:p-6 bg-white/[0.01] min-w-0', detailsOpen[ws.id] ? 'block' : 'hidden md:block')}
+                  data-testid={`workspace-webhook-${ws.id}`}
+                >
                    <div className="flex items-center justify-between mb-4">
                       <h4 className="text-xs font-black uppercase tracking-widest text-slate-400">Push Webhook</h4>
                       <div className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest ${ws.auto_pull_enabled && followsRemote(ws.sync_mode) ? 'bg-emerald-500/10 text-emerald-400' : 'bg-white/5 text-slate-500'}`}>
