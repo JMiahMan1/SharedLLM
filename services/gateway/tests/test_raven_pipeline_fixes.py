@@ -397,3 +397,108 @@ class TestAgentLoopSourceWiring:
         assert "await asyncio.sleep(RAVEN_HEARTBEAT_INTERVAL)" not in src, (
             "bare asyncio.sleep(RAVEN_HEARTBEAT_INTERVAL) still present in heartbeat"
         )
+
+
+# ---------------------------------------------------------------- flat-payload forwarding
+
+class _MockHttpClientCtx:
+    """A real async context manager that returns a mock client with a
+    ``post`` method, mirroring the shape of ``shared_http_client``."""
+
+    def __init__(self, body: dict):
+        from unittest.mock import AsyncMock, MagicMock
+        self._body = body
+        self._client = MagicMock()
+        resp = AsyncMock()
+        resp.status = 200
+        resp.json = AsyncMock(return_value=body)
+        resp.text = AsyncMock(return_value="ok")
+        self._client.post = AsyncMock(return_value=resp)
+
+    async def __aenter__(self):
+        return self._client
+
+    async def __aexit__(self, *_):
+        return False
+
+
+class TestExecuteReadOnlyGroupFlatPayload:
+    """Regression: flat tool-call shapes like {\"@type\": \"WebSearchRequest\",
+    \"query\": \"...\", \"max_results\": 5} must have their top-level fields
+    preserved (not swallowed by the ``payload`` extraction)."""
+
+    async def _run_batch(self, calls):
+        return await agent_loop._execute_read_only_group(
+            calls,
+            user_context={"user": "test"},
+            workspace_id="ws-test",
+        )
+
+    @pytest.mark.asyncio
+    async def test_flat_at_type_payload_preserves_query_and_max_results(self, monkeypatch):
+        """A flat call {\"@type\": \"WebSearchRequest\", \"query\": \"aiosendspin
+        keepalive\", \"max_results\": 5} must forward ``query`` and
+        ``max_results`` intact."""
+        ctx = _MockHttpClientCtx({"status": "SUCCESS", "message": "found"})
+        monkeypatch.setattr(agent_loop, "shared_http_client", lambda: ctx)
+
+        calls = [{
+            "@type": "WebSearchRequest",
+            "query": "aiosendspin keepalive",
+            "max_results": 5,
+        }]
+        result = await self._run_batch(calls)
+        assert result["status"] == "SUCCESS"
+        batch_results = result["detail"]["batch_results"]
+        assert len(batch_results) == 1
+        # The payload sent to the service must contain query and max_results.
+        sent_payload = ctx._client.post.call_args[1]["json"]
+        assert sent_payload["query"] == "aiosendspin keepalive"
+        assert sent_payload["max_results"] == 5
+        # user_context and workspace_id are setdefaults, not replacements.
+        assert sent_payload["user_context"] == {"user": "test"}
+        assert sent_payload["workspace_id"] == "ws-test"
+
+    @pytest.mark.asyncio
+    async def test_nested_payload_dict_preserved(self, monkeypatch):
+        """A nested call {\"action\": \"WebSearchRequest\", \"payload\":
+        {\"query\": \"nested\"}} must preserve the nested dict."""
+        ctx = _MockHttpClientCtx({"status": "SUCCESS", "message": "found"})
+        monkeypatch.setattr(agent_loop, "shared_http_client", lambda: ctx)
+
+        calls = [{
+            "action": "WebSearchRequest",
+            "payload": {"query": "nested"},
+        }]
+        result = await self._run_batch(calls)
+        assert result["status"] == "SUCCESS"
+        sent_payload = ctx._client.post.call_args[1]["json"]
+        assert sent_payload["query"] == "nested"
+        # action is NOT forwarded as a top-level payload key.
+        assert "action" not in sent_payload
+
+
+# ---------------------------------------------------------------- batch-rest source check
+
+class TestBatchRestSourceWiring:
+    """Source-level check: ``_batch_rest`` must be queued via
+    ``pending_batch.extend(_batch_rest)`` WITHOUT a ``.pop(0)`` before
+    ``continue`` that would drop the first remaining element."""
+
+    def test_batch_rest_queued_without_pop(self):
+        src = inspect.getsource(agent_loop.AgentLoop)
+        # The fix must use extend, not pop+extend.
+        assert "pending_batch.extend(_batch_rest)" in src, (
+            "pending_batch.extend(_batch_rest) not found in AgentLoop source"
+        )
+        # The old buggy pattern must be absent.
+        assert "_batch_rest.pop(0)" not in src, (
+            "_batch_rest.pop(0) still present - the dropped-step bug is unfixed"
+        )
+
+    def test_successful_tool_calls_counted_from_results(self):
+        """The parallel batch must count successes from ``_ro_results`` rather
+        than blindly adding ``len(_ro_group)``."""
+        src = inspect.getsource(agent_loop.AgentLoop)
+        assert "_ro_results" in src, "_ro_results extraction not found"
+        assert "is_tool_failure" in src, "is_tool_failure not used in batch handling"
