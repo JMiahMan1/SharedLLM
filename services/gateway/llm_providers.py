@@ -10,7 +10,7 @@ from typing import Any
 import aiohttp
 
 from services.common.backend_health import is_suspect, is_unreachable
-from services.gateway import local_ai
+from services.gateway import local_ai, reasoning_effort
 from services.gateway.config import OLLAMA_SLOT_POLL_INTERVAL, OLLAMA_SLOT_POLL_MAX
 
 log = logging.getLogger("gateway.providers")
@@ -280,6 +280,10 @@ class OllamaProvider(BaseLLMProvider):
         from services.gateway.messaging import PRIORITY_HIGH
 
         opts = dict(options or {})
+        # reasoning_effort is a template kwarg, not an Ollama option: pop it out
+        # so `options` stays exactly what the backend expects, then attach it to
+        # chat_template_kwargs below.
+        effort = opts.pop("reasoning_effort", None)
         raw_priority = opts.pop("priority", None)
         priority_int: int | None = None
         if raw_priority is not None:
@@ -305,6 +309,7 @@ class OllamaProvider(BaseLLMProvider):
             "stream": chunk_callback is not None,  # Only stream when caller expects chunks
             "options": opts
         }
+        reasoning_effort.attach_chat_template_effort(payload, effort)
         # Let Alpaca's shared slot queue absorb the wait instead of failing fast
         # when every slot is busy (background report runs set this explicitly).
         queue_timeout = opts.get("queue_timeout")

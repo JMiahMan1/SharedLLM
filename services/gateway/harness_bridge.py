@@ -31,6 +31,7 @@ from contextvars import ContextVar
 from typing import Any
 from urllib.parse import quote
 
+from services.gateway import reasoning_effort as reff
 from services.gateway.schemas import ResolvedCredentials
 
 log = logging.getLogger(__name__)
@@ -624,6 +625,8 @@ async def delegate_lookup(
                 budget_path="chat",
                 max_turns=1,
                 read_only=True,
+                # A household lookup is a quick factual answer, not reasoning.
+                reasoning_effort=reff.EFFORT_LOW,
             )
     except Exception as exc:
         log.warning("[harness_bridge] Lookup delegation failed: %s", exc)

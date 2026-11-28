@@ -117,8 +117,59 @@ def test_outbound_payload_drops_jarvis_identity_and_internal_modes():
         },
         selected_model="qwen3-6-35b",
     )
-    assert payload == {"model": "qwen3-6-35b", "messages": [], "tools": []}
+    assert payload == {
+        "model": "qwen3-6-35b",
+        "messages": [],
+        "tools": [],
+        "chat_template_kwargs": {"reasoning_effort": 0.2},
+    }
     assert pt.outbound_payload({"messages": []}, selected_model="qwen3-6-35b")["model"] == "qwen3-6-35b"
+
+
+def test_outbound_payload_gives_a_quick_ping_low_effort():
+    payload = pt.outbound_payload(
+        _body(messages=[{"role": "user", "content": "Reply OK"}]), selected_model="qwen3-6-35b"
+    )
+    assert payload["chat_template_kwargs"] == {"reasoning_effort": 0.2}
+    assert "reasoning_effort" not in payload
+
+
+def test_outbound_payload_gives_standard_coding_medium_effort():
+    payload = pt.outbound_payload(
+        _body(messages=[{"role": "user", "content": "Fix the failing test in auth.py and run lint"}]),
+        selected_model="qwen3-6-35b",
+    )
+    assert payload["chat_template_kwargs"]["reasoning_effort"] == 0.7
+
+
+def test_outbound_payload_gives_deep_engineering_high_effort():
+    payload = pt.outbound_payload(
+        _body(messages=[{"role": "user", "content": "Refactor the authentication architecture and audit the migration for race conditions"}]),
+        selected_model="qwen3-6-35b",
+    )
+    assert payload["chat_template_kwargs"]["reasoning_effort"] == 0.9
+
+
+def test_outbound_payload_effort_stays_stable_across_a_session():
+    first = "Investigate the deadlock in the queue worker and find the root cause"
+    opening = [{"role": "user", "content": first}]
+    follow_up = [
+        *opening,
+        {"role": "assistant", "content": "Reading the worker."},
+        {"role": "user", "content": "continue"},
+    ]
+    turn_one = pt.outbound_payload(_body(messages=opening), selected_model="qwen3-6-35b")
+    turn_n = pt.outbound_payload(_body(messages=follow_up), selected_model="qwen3-6-35b")
+    assert turn_one["chat_template_kwargs"]["reasoning_effort"] == 0.9
+    assert turn_n["chat_template_kwargs"] == turn_one["chat_template_kwargs"]
+
+
+def test_outbound_payload_preserves_an_explicit_caller_effort():
+    payload = pt.outbound_payload(
+        _body(chat_template_kwargs={"reasoning_effort": 0.3}),
+        selected_model="qwen3-6-35b",
+    )
+    assert payload["chat_template_kwargs"] == {"reasoning_effort": 0.3}
 
 
 class _Content:

@@ -30,6 +30,8 @@ import aiohttp
 from fastapi import Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from services.gateway import reasoning_effort
+
 log = logging.getLogger("gateway.openai_passthrough")
 
 #: Virtual household aliases are resolved by Jarvis before a model is chosen.
@@ -140,10 +142,19 @@ def completions_url(base_url: str) -> str:
 
 
 def outbound_payload(body: dict[str, Any], *, selected_model: str) -> dict[str, Any]:
-    """A clean OpenAI payload: no Jarvis identity, no internal-only keys."""
+    """A clean OpenAI payload: no Jarvis identity, no internal-only keys.
+
+    The client keeps its own prompting; Jarvis only adds a KV-cache-stable
+    ``reasoning_effort`` to ``chat_template_kwargs`` unless the caller already
+    set one. That is the whole reason OpenCode needs no changes to get dynamic
+    effort: the passthrough infers it from the session's first user message.
+    """
     payload = {key: value for key, value in (body or {}).items() if key not in _INTERNAL_BODY_KEYS}
     if not payload.get("model"):
         payload["model"] = selected_model
+    effort = reasoning_effort.for_openai_passthrough(body)
+    if effort is not None:
+        reasoning_effort.attach_chat_template_effort(payload, effort)
     return payload
 
 
@@ -169,6 +180,13 @@ async def forward_chat_completion(
             content={"error": {"message": "The local model server is not configured.", "type": "server_error"}},
         )
     payload = outbound_payload(body, selected_model=selected_model)
+    effort = (payload.get("chat_template_kwargs") or {}).get("reasoning_effort")
+    if effort is not None:
+        log.info(
+            "[openai-passthrough] model=%s reasoning_effort=%s",
+            payload.get("model") or selected_model,
+            effort,
+        )
     headers = {
         "Content-Type": "application/json",
         "X-Request-Source": source or request_source(request),

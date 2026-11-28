@@ -16,6 +16,7 @@ from services.common.backend_health import BackendUnavailable
 from services.common.circuit_breaker import CircuitOpenError, get_breaker
 from services.common.rag_collections import HOME_DEVICES, canonical_collection
 from services.gateway import context_router, library_names, prompt_budget, tool_cache, voice_outcomes
+from services.gateway import reasoning_effort as reff
 from services.gateway.config import (
     CHAPTER_PREFETCH_MAX_CHARS,
     CONTROL_PLANE_URL,
@@ -2782,7 +2783,7 @@ def _assistant_persona() -> str:
         return ""
 
 
-async def _single_turn_inference(query: str, model: str, system_prompt: str, rag_context: str, history: list[dict[str, str]], creds: ResolvedCredentials, chunk_callback: Callable[[str], Awaitable[None]] | None = None, show_thinking: bool = False, grounded: bool = False, workspace_id: str | None = None, workspace_context: str = "", event_callback: Callable[[dict], Awaitable[None]] | None = None, turn_note: str = "", speech_stream: bool = False, context_sections: dict[str, int] | None = None, budget_path: str = "chat", priority: int | None = None, persona: bool = False, book_chapter: str = "", harness: str = "satellite", read_only: bool = False, max_turns: int | None = None) -> str:
+async def _single_turn_inference(query: str, model: str, system_prompt: str, rag_context: str, history: list[dict[str, str]], creds: ResolvedCredentials, chunk_callback: Callable[[str], Awaitable[None]] | None = None, show_thinking: bool = False, grounded: bool = False, workspace_id: str | None = None, workspace_context: str = "", event_callback: Callable[[dict], Awaitable[None]] | None = None, turn_note: str = "", speech_stream: bool = False, context_sections: dict[str, int] | None = None, budget_path: str = "chat", priority: int | None = None, persona: bool = False, book_chapter: str = "", harness: str = "satellite", read_only: bool = False, max_turns: int | None = None, reasoning_effort: float | str | None = None) -> str:
     """Answer ``query`` in at most MAX_TURNS tool calls plus one closing turn.
 
     ``book_chapter`` is a chapter the gateway read for this question
@@ -2958,12 +2959,23 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
         req_source = "voice/assistant"
     else:
         req_source = "shared-llm/app"
+    effort = reff.for_harness(
+        harness,
+        budget_path=budget_path,
+        speech_stream=speech_stream,
+        read_only=read_only,
+        explicit=reasoning_effort,
+    )
     options = {
         "temperature": 0.0,
         "num_predict": 2048,
         "show_thinking": show_thinking,
         "priority": effective_priority,
         "request_source": req_source,
+        # Constant for this harness's whole conversation, so alpaca's KV prefix
+        # stays warm across turns; OllamaProvider moves it into
+        # chat_template_kwargs before the request leaves the gateway.
+        "reasoning_effort": effort,
     }
 
     def _step_stream(step: int | str):
