@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import mimetypes
+import os
 import re
 import shlex
 import time
@@ -152,6 +153,26 @@ _BATCH_EXAMPLE = (
 )
 
 
+# Statuses the pipeline treats as a failure: the model should diagnose, not retry.
+_FAILURE_STATUSES = ("ERROR", "FAILURE", "FAILED", "LINT_ERRORS", "REFUSED")
+
+
+def is_tool_failure(exec_data: object) -> bool:
+    """Return True when *exec_data* represents a failure the pipeline should
+    treat as a hard stop for the current step (diagnose, don't retry)."""
+    if not isinstance(exec_data, dict):
+        return False
+    status = str(exec_data.get("status") or "").strip().upper()
+    if status in _FAILURE_STATUSES:
+        return True
+    detail = exec_data.get("detail")
+    if isinstance(detail, dict):
+        rc = detail.get("returncode")
+        if isinstance(rc, int) and not isinstance(rc, bool) and rc != 0:
+            return True
+    return False
+
+
 def build_adaptive_guidance(
     *,
     workspace_id: object,
@@ -159,6 +180,7 @@ def build_adaptive_guidance(
     last_status: str | None,
     elapsed_frac: float,
     repeating: bool,
+    web_research_calls: int = 0,
 ) -> str:
     """Build the per-iteration guidance the PIPELINE injects to steer the LLM.
 
@@ -172,11 +194,12 @@ def build_adaptive_guidance(
         last_status: status of the previous tool result ("ERROR"/"LINT_ERRORS"/...).
         elapsed_frac: fraction of the time budget consumed (0.0-1.0+).
         repeating: True when the pipeline detected a no-progress repeat.
+        web_research_calls: how many web-research calls have been made this mission.
     """
     parts: list[str] = []
 
     # 1) A step just FAILED: highest priority: diagnose, don't blindly retry.
-    if last_status in ("ERROR", "LINT_ERRORS"):
+    if str(last_status or "").strip().upper() in _FAILURE_STATUSES:
         parts.append(
             "The previous step FAILED (see LAST TOOL RESULT). Read the actual "
             "error, fix the ROOT CAUSE, and do NOT re-run the same command "
@@ -200,7 +223,17 @@ def build_adaptive_guidance(
             "lesson. A working pushed repo beats an unfinished perfect one."
         )
 
-    # 4) Phase-based batching push (only when not failing/looping/out-of-time).
+    # 4) Web-research convergence nudge: if the model keeps searching but writes
+    # nothing, tell it to stop researching and start delivering.
+    if not parts and web_research_calls >= 6 and files_written == 0:
+        parts.append(
+            f"You have already gathered {web_research_calls} web research results "
+            "without writing your deliverable yet. Stop browsing and synthesize your "
+            "findings into the requested report/output file now with "
+            "WorkspaceFileWriteRequest, verify it, and call MissionCompleteRequest."
+        )
+
+    # 5) Phase-based batching push (only when not failing/looping/out-of-time).
     if not parts:
         if not (workspace_id and str(workspace_id).strip()):
             parts.append(
@@ -242,7 +275,7 @@ def guidance_branch(
     report what the pipeline told the model, making batching/convergence effects
     measurable instead of inferred. Pure + unit-testable.
     """
-    if last_status in ("ERROR", "LINT_ERRORS"):
+    if str(last_status or "").strip().upper() in _FAILURE_STATUSES:
         return "fail"
     if repeating:
         return "repeat"
@@ -2233,6 +2266,48 @@ def is_verification_action(action_name: str, payload: dict | None) -> bool:
     return False
 
 
+_NON_CODE_DOC_EXTS = frozenset({"md", "txt", "rst", "csv", "log"})
+_DOC_INSPECT_CMDS = ("cat", "head", "tail", "wc", "grep", "ls", "stat", "test")
+
+
+def non_code_verified_files(action_name: str, payload: dict | None, written_files: set[str]) -> set[str]:
+    """Return the subset of *written_files* that were verified by a non-code
+    doc inspection action (read/inspect of markdown, csv, log, etc.)."""
+    action_name = (action_name or "").lower()
+    result: set[str] = set()
+    for fp in written_files:
+        ext = fp.rsplit(".", 1)[-1].lower() if "." in fp else ""
+        if ext not in _NON_CODE_DOC_EXTS:
+            continue
+        fp_lower = fp.lower()
+        fp_base = os.path.basename(fp).lower()
+        if action_name == "workspacefilereadrequest" and isinstance(payload, dict):
+            checked = str(payload.get("file_path") or payload.get("path") or payload.get("relative_path") or "").lower()
+            if checked in (fp_lower, fp_base):
+                result.add(fp)
+        elif action_name == "workspaceshellrequest" and isinstance(payload, dict):
+            cmd_parts = str(payload.get("command") or payload.get("commands") or "").lower()
+            words = cmd_parts.split()
+            if not any(word in _DOC_INSPECT_CMDS for word in words):
+                continue
+            if fp_lower in cmd_parts or os.path.basename(fp).lower() in cmd_parts:
+                result.add(fp)
+    return result
+
+
+def is_completion_echo_command(command: str) -> bool:
+    """True when *command* is a bare echo/printf that only announces completion
+    without doing any real work (no pipes, redirects, or side effects)."""
+    cmd = command.strip().lower()
+    if not (cmd.startswith("echo ") or cmd.startswith("printf ")):
+        return False
+    if any(op in cmd for op in (">", "|", "&&", "||", ";")):
+        return False
+    return any(ind in cmd for ind in COMPLETION_INDICATORS) or any(
+        phrase in cmd for phrase in ("mission complete", "task complete", "all done")
+    )
+
+
 def pending_verification(written: set[str], verified: set[str]) -> list[str]:
     """Files that were written but never linted/tested before finishing."""
     return sorted(set(written) - set(verified))
@@ -3907,6 +3982,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     _discipline = Discipline()
     _debrief_answer: str | None = None
     _verified_files: set[str] = set()
+    _web_research_calls = 0
     _verification_nudge_sent = False
     _stagnation_nudge_sent = False
     _loop_nudge_sent = False
@@ -3968,6 +4044,12 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 _cp_files = cp.get("written_files")
                 if isinstance(_cp_files, list):
                     _written_files.update(_cp_files)
+                _cp_verified = cp.get("verified_files")
+                if isinstance(_cp_verified, list):
+                    _verified_files.update(_cp_verified)
+                _cp_web = cp.get("web_research_calls")
+                if isinstance(_cp_web, int):
+                    _web_research_calls = _cp_web
                 _discipline.restore(cp)
                 log.info(f"[AgentLoop] Resuming mission {mission_id} from iteration {start_iteration} (restored {len(action_log)} action log entries)")
             # NOTE: do NOT close r_cp; it is the module-level shared singleton
@@ -4046,6 +4128,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 # workspace_id could leak into payloads.
                 "workspace_id": workspace_id,
                 "written_files": sorted(_written_files),
+                "verified_files": sorted(_verified_files),
+                "web_research_calls": _web_research_calls,
                 **_discipline.to_checkpoint(),
                 "updated_at": asyncio.get_event_loop().time(),
             }
@@ -4319,6 +4403,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 last_status=_last_status,
                 elapsed_frac=_elapsed_frac,
                 repeating=_repeating,
+                web_research_calls=_web_research_calls,
             )
             _guidance_branch = guidance_branch(
                 workspace_id=workspace_id,
@@ -4851,7 +4936,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     f"WorkspaceFileWriteRequest to write files, then git add/commit/push). Emit "
                     f"the next concrete tool call now; do not stop at a description. "
                     f"If you have genuinely finished everything the mission asked for, "
-                    f"end your reply with exactly: Mission complete."
+                    f"call MissionCompleteRequest(summary=..., verification=...) "
+                    f"(or end your reply with: Mission complete.)."
                 )
                 continue
 
@@ -6193,11 +6279,13 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                 if "gh repo create" in _repo_cmd or "repo create" in _repo_cmd or "repo_create" in _repo_cmd:
                                     await _autowire_created_repo(workspace_id, creds, _repo_cmd, exec_data)
 
+                    _step_failed = is_tool_failure(exec_data)
+
                     # Sanitize execution results before any downstream use
                     exec_data = sanitize_for_llm(exec_data)
 
                     short_msg = exec_data.get("message", "Success")
-                    await stream_event("result_success", short_msg)
+                    await stream_event("result_error" if _step_failed else "result_success", short_msg)
                     # Build action log entry with detail for data-producing tools
                     detail = exec_data.get("detail", {}) if isinstance(exec_data, dict) else {}
                     if detail and not isinstance(detail, str):
@@ -6227,7 +6315,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     # Raven can push code that a static checker would have caught
                     # instantly. Treating LINT_ERRORS as a failure keeps the
                     # verification gate real.
-                    if isinstance(exec_data, dict) and exec_data.get("status") not in ("ERROR", "LINT_ERRORS"):
+                    if isinstance(exec_data, dict) and not _step_failed:
                         if _sim_pending_tool_error is not None:
                             try:
                                 from services.gateway.trainer import sim as sim_mem
@@ -6259,15 +6347,32 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             )
                             if len(_recent_shell_runs) > 16:
                                 _recent_shell_runs = _recent_shell_runs[-16:]
+                        if lookup_action in ("websearchrequest", "webreadrequest", "webscraperequest"):
+                            _web_research_calls += 1
                         if lookup_action in ("workspacefilewriterequest", "workspacefilepatchrequest") \
                                 and isinstance(payload, dict):
                             fp = payload.get("file_path") or payload.get("path", "")
                             if fp:
                                 _written_files.add(fp)
+                        # Completion-echo guard: a successful shell that just
+                        # parrots the user's command (e.g. `echo "hello"`) is not
+                        # real progress. The model may think it is done when it
+                        # has only echoed text.
+                        if lookup_action == "workspaceshellrequest" and isinstance(payload, dict):
+                            cmd = str(payload.get("command") or payload.get("commands") or "").strip().lower()
+                            if is_completion_echo_command(cmd):
+                                log.warning(
+                                    f"[AgentLoop] Completion-echo detected: {cmd!r} "
+                                    f"- nudging the model toward real tool calls."
+                                )
+                                action_log.append(
+                                    f"ITERATION {iter_num}: Do NOT announce completion using shell echo/printf. Call MissionCompleteRequest(summary=..., verification=...) now to finish the mission cleanly."
+                                )
                         if is_verification_action(lookup_action, payload):
                             # A verification run clears the "unverified" state for
                             # every written file (language-agnostic lint/test).
                             _verified_files.update(_written_files)
+                        _verified_files.update(non_code_verified_files(lookup_action, payload, _written_files))
 
                         # --- POST-WRITE LINT HOOK ---
                         # MUST be in the success branch: lint only makes sense when
