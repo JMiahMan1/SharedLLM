@@ -309,8 +309,9 @@ class OllamaProvider(BaseLLMProvider):
 
         if priority_int is None or priority_int < PRIORITY_HIGH:
             async with shared_http_client() as slot_client:
+                effective_timeout = slot_wait_timeout if slot_wait_timeout is not None else self.slot_wait_timeout
                 if not await self._wait_for_slot(slot_client, model=model, timeout=slot_wait_timeout):
-                    raise SlotBusyError(f"No slots available within {self.slot_wait_timeout}s")
+                    raise SlotBusyError(f"No slots available within {effective_timeout}s")
 
         show_thinking = opts.get("show_thinking", False)
 

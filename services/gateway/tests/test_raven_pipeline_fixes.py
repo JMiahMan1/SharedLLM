@@ -1120,7 +1120,7 @@ class TestSlotBusyError:
                 [{"role": "user", "content": "hi"}],
                 options={"slot_wait_timeout": 0.05},
             )
-        assert "No slots available" in str(exc_info.value)
+        assert "No slots available within 0.05s" in str(exc_info.value)
 
     @pytest.mark.asyncio
     async def test_slot_wait_option_not_forwarded_to_backend(self, monkeypatch):
