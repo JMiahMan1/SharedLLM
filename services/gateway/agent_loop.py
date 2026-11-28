@@ -46,6 +46,7 @@ from services.gateway.config import (
 from services.gateway.http_client import get_http_client, shared_http_client
 from services.gateway.llm_providers import (
     BaseLLMProvider,
+    SlotBusyError,
     StreamingThinkingFilter,
     get_provider,
     strip_thinking_blocks,
@@ -4879,101 +4880,145 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
             # --- RETRY LOGIC ---
             MAX_INFERENCE_RETRIES = 3
+            # Raven missions wait up to 30 minutes for a free GPU slot before
+            # giving up; this budget is separate from MAX_INFERENCE_RETRIES.
+            SLOT_BUSY_BUDGET = 30 * 60
 
-            for retry_count in range(MAX_INFERENCE_RETRIES):
-                try:
-                    # Stick to the requested model for all attempts
-                    model_to_use = selected_model
-                    # P2: reuse the per-mission cached VRAM params (computed once
-                    # above) rather than re-querying the LLM every retry.
-                    vram_params = mission_vram_params
-                    # Autonomous missions get the deepest thinking budget; keep
-                    # the level constant for every turn to preserve the prefix.
-                    ollama_payload["options"] = {**vram_params, "reasoning_effort": reff.for_harness("raven")}
-                    log.info(f"[AgentLoop] Inference options: {vram_params}")
-                    log.info(f"[AgentLoop] Executing inference (Attempt {retry_count + 1}/{MAX_INFERENCE_RETRIES}) for {model_to_use}")
-
-                    async def chunk_logger(chunk: Any):
-                        """Stream a token that just arrived from the provider.
-
-                        The provider's callback is annotated as taking ``str`` but
-                        streams content parts (``{"type": "thinking"|"content",
-                        "text": ...}``); ``stream_event`` flattens them. The
-                        annotation here says ``Any`` so the next reader is not
-                        told a shape the callers do not honour.
-                        """
-                        await stream_event("reasoning", chunk)
-
-                    inference_options = ollama_payload.get("options", {})
-                    if not isinstance(inference_options, dict):
-                        inference_options = {}
-                    if skip_inference:
-                        # Continue a batched command chain: the next step is already
-                        # dequeued into `tool_data`. No new LLM inference is performed.
-                        data = {"message": {"content": f"[batch] {tool_data.get('action')}"}}
-                    else:
-                        data = await execute_inference_with_kill(
-                            provider,
-                            selected_model,
-                            cast(list, ollama_payload["messages"]),
-                            inference_options,
-                            mission_id=mission_id,
-                            chunk_callback=chunk_logger
-                        )
-
-                    # Handle thinking-capable models: some models put their entire response
-                    # in the thinking/reasoning block when content is empty.
-                    msg = data.get("message", {})
-                    ans = (msg.get("content") or msg.get("thinking") or msg.get("reasoning") or "").strip()
-                    if not ans:
-                        log.warning(f"[AgentLoop] Empty output from model on attempt {retry_count + 1}; treating as failure.")
-                        raise Exception("Empty model output")
-                    # inference_success = True
-                    break  # Success!
-                except MissionKilledError:
-                    raise  # Never retry a user-requested cancel
-                except BackendUnavailable:
-                    raise  # the machine is off: retrying in 5 and 10 s cannot help
-                except Exception as e:
-                    error_str = str(e)
-                    # Overflow recovery: if context exceeded, do NOT retry identical
-                    # messages. Compact hard (to 50% of budget) and retry once.
-                    if _is_context_overflow_error(error_str) and retry_count == 0:
-                        log.warning(
-                            f"[AgentLoop] Context overflow detected on attempt 1: {error_str[:200]}. "
-                            "Hard-compacting conversation and retrying once."
-                        )
-                        # Hard compact: keep only the most recent turns within 50% of
-                        # budget. MISSION LOCK + the active plan is pinned and ALWAYS
-                        # survives; the static system message stays byte-identical.
-                        conversation = _hard_compact_conversation(conversation, query, fuel_budget)
-                        ollama_payload["messages"] = conversation
-                        # Record the hard-compact fuel event
-                        fuel_tokens = _conversation_token_budget(conversation)
-                        await stream_event("fuel", {"fuel_used": fuel_tokens, "fuel_budget": fuel_budget, "compacted": True})
-                        # Retry once with compacted context
-                        wait_time = 5
-                        log.info(f"[AgentLoop] Retrying after hard-compact in {wait_time}s...")
-                        await asyncio.sleep(wait_time)
-                        continue
-                    log.warning(f"[AgentLoop] Inference attempt {retry_count + 1} failed: {e}")
-                    if retry_count < MAX_INFERENCE_RETRIES - 1:
-                        # If this was an overflow error, do NOT retry again (already retried once)
-                        if _is_context_overflow_error(error_str) and retry_count >= 1:
-                            log.error(
-                                "[AgentLoop] Context overflow persists after hard-compact retry. "
-                                "Ending mission."
-                            )
-                            await stream_event("system", "MISSION FAILED: Context window exceeded even after compaction. The mission was too complex for the available context.")
+            # Outer while-loop waits for a free slot. SlotBusyError does NOT
+            # consume any of the MAX_INFERENCE_RETRIES below.
+            slot_busy_budget_start = asyncio.get_event_loop().time()
+            while True:
+                # Check kill flag on every wait cycle so a user cancel takes
+                # effect even while we're blocked on a busy GPU.
+                if mission_id:
+                    try:
+                        if await _is_kill_flag_set(mission_id):
                             heartbeat_stop.set()
                             await hb_task
+                            log.warning(f"[AgentLoop] Mission {mission_id} terminated by user during slot wait.")
+                            await stream_event("system", "Mission terminated by user.")
                             await _clear_checkpoint()
-                            return "MISSION FAILED: Context window exceeded. The mission requirements exceeded the model's context capacity."
-                        wait_time = 5 * (retry_count + 1)
-                        log.info(f"[AgentLoop] Retrying in {wait_time}s...")
-                        await asyncio.sleep(wait_time)
-                    else:
-                        raise e  # Re-raise on final failure
+                            return "MISSION TERMINATED: User requested cancellation via control plane."
+                    except Exception as e:
+                        log.error(f"[AgentLoop] Error checking mission kill flag: {e}")
+
+                # Hard budget: if the GPU stayed busy for 30 minutes, fail the
+                # mission with a clear message instead of looping forever.
+                if asyncio.get_event_loop().time() - slot_busy_budget_start >= SLOT_BUSY_BUDGET:
+                    heartbeat_stop.set()
+                    await hb_task
+                    await stream_event("system", "MISSION FAILED: local GPU stayed busy for 30 minutes")
+                    await _clear_checkpoint()
+                    return "MISSION FAILED: local GPU stayed busy for 30 minutes"
+
+                try:
+                    for retry_count in range(MAX_INFERENCE_RETRIES):
+                        try:
+                            # Stick to the requested model for all attempts
+                            model_to_use = selected_model
+                            # P2: reuse the per-mission cached VRAM params (computed once
+                            # above) rather than re-querying the LLM every retry.
+                            vram_params = mission_vram_params
+                            # Autonomous missions get the deepest thinking budget; keep
+                            # the level constant for every turn to preserve the prefix.
+                            ollama_payload["options"] = {
+                                **vram_params,
+                                "reasoning_effort": reff.for_harness("raven"),
+                                "slot_wait_timeout": 300,
+                            }
+                            log.info(f"[AgentLoop] Inference options: {vram_params}")
+                            log.info(f"[AgentLoop] Executing inference (Attempt {retry_count + 1}/{MAX_INFERENCE_RETRIES}) for {model_to_use}")
+
+                            async def chunk_logger(chunk: Any):
+                                """Stream a token that just arrived from the provider.
+
+                                The provider's callback is annotated as taking ``str`` but
+                                streams content parts (``{"type": "thinking"|"content",
+                                "text": ...}``); ``stream_event`` flattens them. The
+                                annotation here says ``Any`` so the next reader is not
+                                told a shape the callers do not honour.
+                                """
+                                await stream_event("reasoning", chunk)
+
+                            inference_options = ollama_payload.get("options", {})
+                            if not isinstance(inference_options, dict):
+                                inference_options = {}
+                            if skip_inference:
+                                # Continue a batched command chain: the next step is already
+                                # dequeued into `tool_data`. No new LLM inference is performed.
+                                data = {"message": {"content": f"[batch] {tool_data.get('action')}"}}
+                            else:
+                                data = await execute_inference_with_kill(
+                                    provider,
+                                    selected_model,
+                                    cast(list, ollama_payload["messages"]),
+                                    inference_options,
+                                    mission_id=mission_id,
+                                    chunk_callback=chunk_logger
+                                )
+
+                            # Handle thinking-capable models: some models put their entire response
+                            # in the thinking/reasoning block when content is empty.
+                            msg = data.get("message", {})
+                            ans = (msg.get("content") or msg.get("thinking") or msg.get("reasoning") or "").strip()
+                            if not ans:
+                                log.warning(f"[AgentLoop] Empty output from model on attempt {retry_count + 1}; treating as failure.")
+                                raise Exception("Empty model output")
+                            break  # Success!
+                        except MissionKilledError:
+                            raise  # Never retry a user-requested cancel
+                        except BackendUnavailable:
+                            raise  # the machine is off: retrying in 5 and 10 s cannot help
+                        except SlotBusyError:
+                            raise  # propagate to outer while-loop; does NOT consume a retry
+                        except Exception as e:
+                            error_str = str(e)
+                            # Overflow recovery: if context exceeded, do NOT retry identical
+                            # messages. Compact hard (to 50% of budget) and retry once.
+                            if _is_context_overflow_error(error_str) and retry_count == 0:
+                                log.warning(
+                                    f"[AgentLoop] Context overflow detected on attempt 1: {error_str[:200]}. "
+                                    "Hard-compacting conversation and retrying once."
+                                )
+                                # Hard compact: keep only the most recent turns within 50% of
+                                # budget. MISSION LOCK + the active plan is pinned and ALWAYS
+                                # survives; the static system message stays byte-identical.
+                                conversation = _hard_compact_conversation(conversation, query, fuel_budget)
+                                ollama_payload["messages"] = conversation
+                                # Record the hard-compact fuel event
+                                fuel_tokens = _conversation_token_budget(conversation)
+                                await stream_event("fuel", {"fuel_used": fuel_tokens, "fuel_budget": fuel_budget, "compacted": True})
+                                # Retry once with compacted context
+                                wait_time = 5
+                                log.info(f"[AgentLoop] Retrying after hard-compact in {wait_time}s...")
+                                await asyncio.sleep(wait_time)
+                                continue
+                            log.warning(f"[AgentLoop] Inference attempt {retry_count + 1} failed: {e}")
+                            if retry_count < MAX_INFERENCE_RETRIES - 1:
+                                # If this was an overflow error, do NOT retry again (already retried once)
+                                if _is_context_overflow_error(error_str) and retry_count >= 1:
+                                    log.error(
+                                        "[AgentLoop] Context overflow persists after hard-compact retry. "
+                                        "Ending mission."
+                                    )
+                                    await stream_event("system", "MISSION FAILED: Context window exceeded even after compaction. The mission was too complex for the available context.")
+                                    heartbeat_stop.set()
+                                    await hb_task
+                                    await _clear_checkpoint()
+                                    return "MISSION FAILED: Context window exceeded. The mission requirements exceeded the model's context capacity."
+                                wait_time = 5 * (retry_count + 1)
+                                log.info(f"[AgentLoop] Retrying in {wait_time}s...")
+                                await asyncio.sleep(wait_time)
+                            else:
+                                raise e  # Re-raise on final failure
+                    break  # inference succeeded - exit the outer while-loop
+                except SlotBusyError:
+                    # GPU is still busy; wait a beat and re-poll the slot without
+                    # consuming any of the MAX_INFERENCE_RETRIES.
+                    log.warning("[AgentLoop] GPU busy (another local job holds the slot); still waiting...")
+                    await stream_event("system", "GPU busy: another local job holds the slot; still waiting...")
+                    await asyncio.sleep(5)
+                    # loop back to top of while and re-check kill + budget
 
             heartbeat_stop.set()
             await hb_task
