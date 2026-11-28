@@ -48,15 +48,17 @@ const MarkdownViewer: React.FC<MarkdownViewerProps> = ({ markdown, onTestExample
                       )}
                     </button>
                   </div>
-                  <SyntaxHighlighter
-                    style={atomDark}
-                    language={match[1]}
-                    PreTag="div"
-                    className="!m-0 !bg-transparent !p-4 text-sm"
-                    {...props}
-                  >
-                    {codeContent}
-                  </SyntaxHighlighter>
+                  <div className="overflow-x-auto custom-scrollbar">
+                    <SyntaxHighlighter
+                      style={atomDark}
+                      language={match[1]}
+                      PreTag="div"
+                      className="!m-0 !bg-transparent !p-4 text-sm"
+                      {...props}
+                    >
+                      {codeContent}
+                    </SyntaxHighlighter>
+                  </div>
                 </div>
               );
             }
