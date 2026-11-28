@@ -1072,3 +1072,165 @@ class TestReadOnlyBatchKeyAndFairShare:
         _cap_batch_members(detail, 12000)
 
         assert detail == before, "Input was mutated by _cap_batch_members"
+
+
+# ---------------------------------------------------------------- slot-wait budget & SlotBusyError
+
+class TestSlotBusyError:
+    """Regression tests for the slot-wait budget and SlotBusyError handling."""
+
+    @pytest.mark.asyncio
+    async def test_wait_for_slot_honours_per_call_timeout(self, monkeypatch):
+        """_wait_for_slot with a short timeout must return False quickly when
+        slots are perpetually busy, and _generate must raise SlotBusyError."""
+        from services.gateway.llm_providers import OllamaProvider, SlotBusyError
+
+        # Always-return-busy mock for /api/ps
+        busy_data = {"slots": {"available": 0, "total": 1}}
+
+        class _BusyResp:
+            status = 200
+            async def json(self):
+                return busy_data
+
+        mock_client = type("MockClient", (), {})()
+        async def _get(*a, **k):
+            return _BusyResp()
+        mock_client.get = _get
+
+        provider = OllamaProvider("http://localhost:11434")
+        # Default slot_wait_timeout is 120s; we pass 0.05s via per-call timeout.
+        result = await provider._wait_for_slot(mock_client, timeout=0.05)
+        assert result is False
+
+        # _generate with a busy slot must raise SlotBusyError.
+        class _BusyCtx:
+            async def __aenter__(self):
+                return mock_client
+            async def __aexit__(self, *_):
+                return False
+
+        monkeypatch.setattr(
+            "services.gateway.main.shared_http_client",
+            lambda: _BusyCtx(),
+        )
+        with pytest.raises(SlotBusyError) as exc_info:
+            await provider._generate(
+                "llama3",
+                [{"role": "user", "content": "hi"}],
+                options={"slot_wait_timeout": 0.05},
+            )
+        assert "No slots available within 0.05s" in str(exc_info.value)
+
+    @pytest.mark.asyncio
+    async def test_slot_wait_option_not_forwarded_to_backend(self, monkeypatch):
+        """slot_wait_timeout must be popped before the POST to /api/chat so the
+        backend never sees it in the options payload."""
+        from unittest.mock import AsyncMock, MagicMock
+
+        from services.gateway.llm_providers import OllamaProvider
+
+        captured: list[dict] = []
+
+        resp = AsyncMock()
+        resp.status = 200
+        resp.text = AsyncMock(return_value='{"message":{"content":"ok"},"done":true}')
+        resp.raise_for_status = MagicMock()
+
+        mock_client = MagicMock()
+
+        async def _post(url, *, json=None, **kw):
+            captured.append(json)
+            return resp
+
+        mock_client.post = _post
+
+        class _OkCtx:
+            async def __aenter__(self):
+                return mock_client
+            async def __aexit__(self, *_):
+                return False
+
+        monkeypatch.setattr(
+            "services.gateway.main.shared_http_client",
+            lambda: _OkCtx(),
+        )
+        # Mock _wait_for_slot to return True so we get past the slot check.
+        async def _fake_wait(*a, **k):
+            return True
+        monkeypatch.setattr(
+            "services.gateway.llm_providers.OllamaProvider._wait_for_slot",
+            _fake_wait,
+        )
+
+        provider = OllamaProvider("http://localhost:11434")
+        await provider._generate(
+            "llama3",
+            [{"role": "user", "content": "hi"}],
+            options={"slot_wait_timeout": 300, "temperature": 0.7},
+        )
+
+        assert len(captured) == 1
+        payload = captured[0]
+        assert "slot_wait_timeout" not in payload.get("options", {}), (
+            "slot_wait_timeout leaked into backend options"
+        )
+        assert payload["options"]["temperature"] == 0.7
+
+    def test_slot_busy_error_does_not_consume_retries(self):
+        """Source-level: an inner SlotBusyError handler must sit between
+        BackendUnavailable and the generic Exception in the retry inner loop,
+        so it propagates without incrementing retry_count. The outer
+        while-loop also has its own SlotBusyError handler after the for-loop."""
+        src = inspect.getsource(agent_loop.AgentLoop)
+        lines = src.splitlines()
+
+        # Find the retry inner loop by locating the for-loop over
+        # MAX_INFERENCE_RETRIES, then check the except clauses inside it.
+        for_loop_idx = None
+        for i, line in enumerate(lines):
+            if "for retry_count in range(MAX_INFERENCE_RETRIES):" in line:
+                for_loop_idx = i
+                break
+        assert for_loop_idx is not None, "for retry_count loop not found"
+
+        # Scan forward from the for-loop to find the matching try/except block.
+        # The inner except clauses appear before the `break` that exits the
+        # for-loop, and before the outer `except SlotBusyError`.
+        inner_except: dict[str, int] = {}
+        outer_slot_idx: int | None = None
+        for i in range(for_loop_idx, len(lines)):
+            stripped = lines[i].strip()
+            if stripped.startswith("except MissionKilledError"):
+                inner_except["kill"] = i
+            elif stripped.startswith("except BackendUnavailable"):
+                inner_except["backend"] = i
+            elif stripped.startswith("except SlotBusyError"):
+                # Distinguish inner vs outer: the inner one is inside the
+                # for-loop indentation; the outer one is at the while-loop level.
+                if "outer" not in stripped and outer_slot_idx is None:
+                    inner_except["slot_inner"] = i
+                elif outer_slot_idx is None:
+                    outer_slot_idx = i
+            elif stripped.startswith("except Exception") and "slot_inner" in inner_except and "generic" not in inner_except:
+                inner_except["generic"] = i
+            if "break  # inference succeeded" in stripped:
+                break
+
+        assert "kill" in inner_except, "MissionKilledError handler not found in retry loop"
+        assert "backend" in inner_except, "BackendUnavailable handler not found in retry loop"
+        assert "slot_inner" in inner_except, (
+            "Inner SlotBusyError handler not found in retry loop"
+        )
+        assert "generic" in inner_except, "Exception handler not found in retry loop"
+
+        # Inner SlotBusyError must come BEFORE generic Exception so it
+        # propagates without incrementing retry_count.
+        assert inner_except["slot_inner"] < inner_except["generic"], (
+            "Inner SlotBusyError must be caught before generic Exception to avoid "
+            "consuming a retry"
+        )
+        # And after BackendUnavailable.
+        assert inner_except["slot_inner"] > inner_except["backend"], (
+            "Inner SlotBusyError must come after BackendUnavailable"
+        )
