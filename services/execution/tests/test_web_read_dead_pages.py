@@ -8,6 +8,10 @@ line numbers so a report can cite exact lines.
 
 from __future__ import annotations
 
+import json
+
+import pytest
+
 from services.execution.handlers import browser
 from services.execution.schemas import UserContext, WebReadRequest
 
@@ -81,6 +85,17 @@ EXPECTED = (
     "URL not found (404): {url}. Do not retry it; find the correct path "
     "(e.g. search the repo, or use raw.githubusercontent.com/<owner>/<repo>/<ref>/<path>)."
 )
+
+
+@pytest.fixture(autouse=True)
+def _offline_github(monkeypatch):
+    """Never let the dead-page suggestion lookup reach the network in tests."""
+    browser._github_suggestion_cache.clear()
+
+    async def offline(method, url, token, *, timeout=browser._GITHUB_LOOKUP_TIMEOUT_S):
+        raise RuntimeError("github lookup disabled in tests")
+
+    monkeypatch.setattr(browser, "_github_http", offline)
 
 
 async def test_origin_http_404_is_an_error_not_a_success(monkeypatch):
@@ -251,3 +266,153 @@ async def test_github_blob_raw_404_is_an_error(monkeypatch):
 
     assert result.status == "ERROR"
     assert result.message == EXPECTED.format(url=BLOB_URL)
+
+
+# --------------------------------------------- GitHub "did you mean" on 404
+
+GUESSED_URL = (
+    "https://github.com/Sendspin-Protocol/aiosendspin/blob/main/src/aiosendspin/server.py"
+)
+REAL_URL = "https://github.com/Sendspin/aiosendspin/blob/main/src/aiosendspin/server.py"
+REAL_RAW = (
+    "https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/aiosendspin/server.py"
+)
+
+
+class _FakeGithub:
+    """Stand-in for ``browser._github_http`` with canned API answers."""
+
+    def __init__(self, items, heads=None, code=None):
+        self.items = items
+        self.heads = heads or {}
+        self.code = code or []
+        self.calls: list[str] = []
+
+    async def __call__(self, method, url, token, *, timeout=browser._GITHUB_LOOKUP_TIMEOUT_S):
+        self.calls.append(url)
+        if url.startswith(f"{browser._GITHUB_API}/search/repositories"):
+            body = {"items": self.items}
+        elif url.startswith(f"{browser._GITHUB_API}/search/code"):
+            body = {"items": self.code}
+        elif method == "HEAD":
+            return self.heads.get(url, 404), b""
+        else:
+            return 404, b""
+        return 200, json.dumps(body).encode()
+
+
+def _repo_item(full_name: str, *, default_branch: str = "main", stars: int = 5) -> dict:
+    owner, name = full_name.split("/", 1)
+    return {
+        "name": name,
+        "full_name": full_name,
+        "default_branch": default_branch,
+        "stargazers_count": stars,
+        "owner": {"login": owner},
+    }
+
+
+async def test_guessed_org_suggests_the_real_owner_on_the_same_path(monkeypatch):
+    _patch_fetch(
+        monkeypatch,
+        browser.FetchedDocument(
+            "https://raw.githubusercontent.com/Sendspin-Protocol/aiosendspin/main/x",
+            404,
+            "text/plain",
+            b"not found",
+            None,
+        ),
+    )
+    fake = _FakeGithub(
+        [_repo_item("Sendspin/aiosendspin")],
+        heads={REAL_RAW: 200},
+    )
+    monkeypatch.setattr(browser, "_github_http", fake)
+
+    result = await browser.handle_web_read(_req(GUESSED_URL))
+
+    assert result.status == "ERROR"
+    assert result.detail["suggestions"] == [
+        {"url": REAL_URL, "reason": "same path in Sendspin/aiosendspin"}
+    ]
+    assert result.message.startswith(EXPECTED.format(url=GUESSED_URL))
+    assert f"Did you mean: {REAL_URL} (same path in Sendspin/aiosendspin)" in result.message
+
+
+async def test_moved_path_suggests_the_default_branch(monkeypatch):
+    moved = "https://github.com/Sendspin-Protocol/aiosendspin/blob/v9/src/sendspin/server.py"
+    default_url = "https://github.com/Sendspin/aiosendspin/blob/main/src/sendspin/server.py"
+    default_raw = (
+        "https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/server.py"
+    )
+    _patch_fetch(
+        monkeypatch,
+        browser.FetchedDocument(
+            "https://raw.githubusercontent.com/Sendspin-Protocol/aiosendspin/v9/x",
+            404,
+            "text/plain",
+            b"not found",
+            None,
+        ),
+    )
+    fake = _FakeGithub(
+        [_repo_item("Sendspin/aiosendspin")],
+        heads={default_raw: 200},  # same ref v9 is absent; default branch has it
+    )
+    monkeypatch.setattr(browser, "_github_http", fake)
+
+    result = await browser.handle_web_read(_req(moved))
+
+    assert result.detail["suggestions"] == [
+        {
+            "url": default_url,
+            "reason": "Sendspin/aiosendspin has this path on its default branch (main)",
+        }
+    ]
+    assert f"Did you mean: {default_url}" in result.message
+
+
+async def test_github_api_failure_returns_the_plain_404_message(monkeypatch):
+    _patch_fetch(
+        monkeypatch,
+        browser.FetchedDocument(
+            "https://raw.githubusercontent.com/Sendspin-Protocol/aiosendspin/main/x",
+            404,
+            "text/plain",
+            b"not found",
+            None,
+        ),
+    )
+
+    async def broken(method, url, token, *, timeout=browser._GITHUB_LOOKUP_TIMEOUT_S):
+        raise OSError("github is down")
+
+    monkeypatch.setattr(browser, "_github_http", broken)
+
+    result = await browser.handle_web_read(_req(GUESSED_URL))
+
+    assert result.status == "ERROR"
+    assert result.message == EXPECTED.format(url=GUESSED_URL)
+    assert "suggestions" not in result.detail
+
+
+async def test_suggestion_lookups_are_cached(monkeypatch):
+    _patch_fetch(
+        monkeypatch,
+        browser.FetchedDocument(
+            "https://raw.githubusercontent.com/Sendspin-Protocol/aiosendspin/main/x",
+            404,
+            "text/plain",
+            b"not found",
+            None,
+        ),
+    )
+    fake = _FakeGithub([_repo_item("Sendspin/aiosendspin")], heads={REAL_RAW: 200})
+    monkeypatch.setattr(browser, "_github_http", fake)
+
+    await browser.handle_web_read(_req(GUESSED_URL))
+    calls_after_first = len(fake.calls)
+    await browser.handle_web_read(_req(GUESSED_URL))
+
+    assert calls_after_first > 0
+    assert len(fake.calls) == calls_after_first

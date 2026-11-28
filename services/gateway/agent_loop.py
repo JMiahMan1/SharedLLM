@@ -10,7 +10,7 @@ import re
 import shlex
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from datetime import datetime
 from typing import Any, cast
 
@@ -253,6 +253,7 @@ def record_fetched_sources(
     payload: object,
     sources: dict[str, str],
     dead_urls: set[str] | None = None,
+    dead_originals: dict[str, str] | None = None,
 ) -> None:
     """Remember what a WebRead/WebScrape call actually fetched (or that it 404'd)."""
     action_name = str(action or "").strip().lower()
@@ -277,8 +278,11 @@ def record_fetched_sources(
     if dead:
         for url in urls:
             record_dead_source(sources, url)
+            key = normalize_url(url)
             if dead_urls is not None:
-                dead_urls.add(normalize_url(url))
+                dead_urls.add(key)
+            if dead_originals is not None and key:
+                dead_originals.setdefault(key, url)
         return
     if status not in ("SUCCESS", "OK", "PARTIAL") or is_tool_failure(exec_data):
         return
@@ -290,6 +294,234 @@ def record_fetched_sources(
         record_source(sources, url, text)
 
 
+# ---------------------------------------------------------------- stuck research
+#: After this many consecutive research turns where every call was a repeat or a
+#: known-dead URL, the pipeline tells the model what it has not read yet.
+RESEARCH_STUCK_NUDGE_AFTER = 2
+#: After this many, research is closed: only workspace work and writing remain.
+RESEARCH_CLOSED_AFTER = 4
+RESEARCH_CLOSED_MESSAGE = "Research phase closed: write the report from fetched sources"
+
+
+def is_repeat_or_dead_result(result: object) -> bool:
+    """True when a web call produced no new source: repeated or known-dead."""
+    if not isinstance(result, dict):
+        return False
+    detail = result.get("detail")
+    if not isinstance(detail, dict):
+        return False
+    return bool(detail.get("repeated") or detail.get("dead_page"))
+
+
+class ResearchPhaseGuard:
+    """Track consecutive research turns that only repeat dead/already-read URLs.
+
+    Pure state machine; the agent loop supplies each turn's web-call results and
+    asks :attr:`closed` before dispatching more web work.
+    """
+
+    def __init__(
+        self,
+        *,
+        nudge_after: int = RESEARCH_STUCK_NUDGE_AFTER,
+        close_after: int = RESEARCH_CLOSED_AFTER,
+    ) -> None:
+        self.nudge_after = nudge_after
+        self.close_after = close_after
+        self.consecutive_stuck = 0
+        self.closed = False
+
+    def observe(self, results: Iterable[object]) -> int:
+        """Record one turn of web-call results; return the new stuck count.
+
+        A turn is stuck when every result is a repeat or a known-dead page. Any
+        real success resets the counter (the model is making progress again).
+        """
+        clean = [result for result in results if isinstance(result, dict)]
+        if not clean:
+            return self.consecutive_stuck
+        if all(is_repeat_or_dead_result(result) for result in clean):
+            self.consecutive_stuck += 1
+        else:
+            self.consecutive_stuck = 0
+            return 0
+        if self.consecutive_stuck >= self.close_after:
+            self.closed = True
+        return self.consecutive_stuck
+
+    def should_nudge(self) -> bool:
+        return not self.closed and self.consecutive_stuck >= self.nudge_after
+
+
+def search_result_urls(exec_data: object) -> list[str]:
+    """Every result URL a WebSearch call surfaced (things the model could read)."""
+    if not isinstance(exec_data, dict):
+        return []
+    detail = exec_data.get("detail")
+    if not isinstance(detail, dict):
+        return []
+    results = detail.get("results")
+    if not isinstance(results, list):
+        return []
+    urls: list[str] = []
+    for item in results:
+        if isinstance(item, dict):
+            url = str(item.get("url") or "").strip()
+            if url.lower().startswith(("http://", "https://")) and url not in urls:
+                urls.append(url)
+    return urls
+
+
+def record_dead_suggestions(
+    exec_data: object,
+    payload: object,
+    suggestions: dict[str, list[dict]],
+) -> None:
+    """Keep the "did you mean" URLs a dead-page read returned, keyed by dead URL."""
+    if not isinstance(exec_data, dict):
+        return
+    detail = exec_data.get("detail")
+    if not isinstance(detail, dict) or not detail.get("dead_page"):
+        return
+    found = detail.get("suggestions")
+    if not isinstance(found, list) or not found:
+        return
+    clean = [
+        {"url": str(item.get("url")), "reason": str(item.get("reason") or "")}
+        for item in found
+        if isinstance(item, dict) and item.get("url")
+    ]
+    if not clean:
+        return
+    for url in _payload_urls(payload):
+        key = normalize_url(url)
+        if key:
+            suggestions.setdefault(key, clean)
+
+
+def unread_research_urls(
+    candidate_urls: Iterable[str],
+    fetched: Mapping[str, str],
+    dead_urls: set[str],
+    *,
+    limit: int = 5,
+) -> list[str]:
+    """URLs surfaced by search/suggestions that were never actually read."""
+    unread: list[str] = []
+    seen: set[str] = set()
+    for url in candidate_urls:
+        key = normalize_url(url)
+        if not key or key in fetched or key in dead_urls or key in seen:
+            continue
+        seen.add(key)
+        unread.append(url)
+        if len(unread) >= limit:
+            break
+    return unread
+
+
+def build_research_redirect_message(
+    dead_urls: Mapping[str, list[dict]] | Iterable[str],
+    unread_urls: Iterable[str],
+    *,
+    turns: int = RESEARCH_STUCK_NUDGE_AFTER,
+) -> str:
+    """The one-shot redirect pushed when research only repeats dead URLs."""
+    dead_items = (
+        list(dead_urls.items())
+        if isinstance(dead_urls, Mapping)
+        else [(url, []) for url in dead_urls]
+    )
+
+    lines = [
+        f"RESEARCH STALL: your last {turns} research turns re-requested URLs that "
+        "were already fetched or are dead, and produced NO new source."
+    ]
+    if dead_items:
+        lines.append("")
+        lines.append("Dead URLs:")
+        for url, suggestions in dead_items[:8]:
+            rendered = ""
+            clean = [
+                item for item in (suggestions or []) if isinstance(item, dict) and item.get("url")
+            ]
+            if clean:
+                rendered = " — Did you mean: " + "; ".join(
+                    f"{item['url']}" + (f" ({item['reason']})" if item.get("reason") else "")
+                    for item in clean[:3]
+                )
+            lines.append(f"- {url}{rendered}")
+    unread = list(unread_urls)[:5]
+    if unread:
+        lines.append("")
+        lines.append("Unread URLs you have NOT read yet:")
+        lines.extend(f"- {url}" for url in unread)
+    lines.append("")
+    lines.append(
+        "Stop re-requesting these. Either read one of the unread URLs above, or "
+        "write/finish the report now from the sources you already fetched."
+    )
+    return "\n".join(lines)
+
+
+def research_call_refusal(
+    call: object,
+    *,
+    executed_signatures: Mapping[str, int],
+    dead_urls: set[str],
+    research_closed: bool,
+    pending_signatures: Mapping[str, int] | None = None,
+) -> dict | None:
+    """The synthetic refusal for a web call, or None when it may run.
+
+    Shared by the parallel read-only batch and the single-call dispatch so both
+    paths stop identically: closed research, known-dead URLs, repeat signatures.
+    ``pending_signatures`` carries same-batch duplicates (claimed, not yet run).
+    """
+    action = _normalized_action(call) if isinstance(call, dict) else ""
+    if action not in _REPEATABLE_WEB_ACTIONS:
+        return None
+    if research_closed:
+        return {
+            "action": action,
+            "status": "ERROR",
+            "message": RESEARCH_CLOSED_MESSAGE,
+            "detail": {"research_closed": True},
+        }
+
+    urls = _payload_urls(_call_payload(call))
+    dead = [url for url in urls if normalize_url(url) in dead_urls] if dead_urls else []
+    signature = read_only_signature(call)
+    prior = executed_signatures.get(signature)
+    if prior is None and pending_signatures is not None:
+        prior = pending_signatures.get(signature)
+    if prior is not None:
+        message = (
+            f"Already fetched at iteration {prior} — use the earlier result; "
+            "do not repeat this call."
+        )
+        if dead:
+            message += " That URL returned 404; it is dead."
+        return {
+            "action": action,
+            "status": "ERROR",
+            "message": message,
+            "detail": {"repeated": True, "first_iteration": prior, "dead_page": bool(dead)},
+        }
+    if dead:
+        return {
+            "action": action,
+            "status": "ERROR",
+            "http_status": 404,
+            "message": (
+                f"This URL already returned 404 and is dead: {dead[0]}. "
+                "Do not request it again; read a different source."
+            ),
+            "detail": {"repeated": True, "dead_page": True},
+        }
+    return None
+
+
 def build_adaptive_guidance(
     *,
     workspace_id: object,
@@ -298,6 +530,7 @@ def build_adaptive_guidance(
     elapsed_frac: float,
     repeating: bool,
     web_research_calls: int = 0,
+    research_closed: bool = False,
 ) -> str:
     """Build the per-iteration guidance the PIPELINE injects to steer the LLM.
 
@@ -312,7 +545,20 @@ def build_adaptive_guidance(
         elapsed_frac: fraction of the time budget consumed (0.0-1.0+).
         repeating: True when the pipeline detected a no-progress repeat.
         web_research_calls: how many web-research calls have been made this mission.
+        research_closed: True when repeated dead-URL research closed the web phase.
     """
+    # 0) Research is closed: the only useful move left is writing from what was
+    # fetched. Web calls are refused at dispatch, so do not suggest more research.
+    if research_closed:
+        return (
+            "RESEARCH PHASE CLOSED: web read/search is disabled for this mission "
+            "because the last research turns only repeated dead or already-fetched "
+            "URLs. Write the final report NOW with WorkspaceFileWriteRequest from "
+            "the sources you already fetched, cite only those fetched sources, "
+            "verify the file, and call MissionCompleteRequest. Do not call "
+            "WebReadRequest or WebSearchRequest again."
+        )
+
     parts: list[str] = []
 
     # 1) A step just FAILED: highest priority: diagnose, don't blindly retry.
@@ -385,6 +631,7 @@ def guidance_branch(
     last_status: str | None,
     elapsed_frac: float,
     repeating: bool,
+    research_closed: bool = False,
 ) -> str:
     """Return a short tag naming which guidance branch is active this turn.
 
@@ -392,6 +639,8 @@ def guidance_branch(
     report what the pipeline told the model, making batching/convergence effects
     measurable instead of inferred. Pure + unit-testable.
     """
+    if research_closed:
+        return "research_closed"
     if str(last_status or "").strip().upper() in _FAILURE_STATUSES:
         return "fail"
     if repeating:
@@ -1605,6 +1854,7 @@ async def _execute_read_only_group(
     iteration: int | None = None,
     executed_signatures: dict[str, int] | None = None,
     dead_urls: set[str] | None = None,
+    research_closed: bool = False,
 ) -> dict[str, Any]:
     """Run a contiguous read-only batch concurrently and combine one observation.
 
@@ -1634,29 +1884,15 @@ async def _execute_read_only_group(
             continue
         signature = read_only_signature(call)
         signatures_by_index[index] = signature
-        prior = executed_signatures.get(signature)
-        if prior is None:
-            prior = claimed_this_batch.get(signature)
-        if prior is not None:
-            urls = _payload_urls(_call_payload(call))
-            dead = bool(dead_urls) and any(normalize_url(url) in dead_urls for url in urls)
-            message = (
-                f"Already fetched at iteration {prior} — use the earlier result; "
-                "do not repeat this call."
-            )
-            if dead:
-                message += " That URL returned 404; it is dead."
-            planned[index] = {
-                "action": action,
-                "http_status": 404 if dead else 0,
-                "status": "ERROR",
-                "message": message,
-                "detail": {
-                    "repeated": True,
-                    "first_iteration": prior,
-                    "dead_page": dead,
-                },
-            }
+        refusal = research_call_refusal(
+            call,
+            executed_signatures=executed_signatures,
+            dead_urls=dead_urls or set(),
+            research_closed=research_closed,
+            pending_signatures=claimed_this_batch,
+        )
+        if refusal is not None:
+            planned[index] = refusal
         else:
             claimed_this_batch[signature] = current_iteration
 
@@ -4286,7 +4522,15 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     # URLs known dead, and fetched text for citation verification.
     _read_only_signatures: dict[str, int] = {}
     _dead_urls: set[str] = set()
+    # dead URL -> the URL as requested, and -> its verified "did you mean" URLs.
+    _dead_url_originals: dict[str, str] = {}
+    _dead_url_suggestions: dict[str, list[dict]] = {}
     _mission_sources: dict[str, str] = {}
+    # URLs a WebSearch surfaced but the mission has not read: the fallback set a
+    # stuck-research redirect points the model at.
+    _search_result_urls: list[str] = []
+    _research_guard = ResearchPhaseGuard()
+    _pending_research_redirect: str | None = None
     _repeat_batch_detected = False
     _citation_holds = 0
     _citation_section_appended = False
@@ -4502,6 +4746,40 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             "and cite exact lines, or remove the claim."
         )
         return len(all_problems)
+
+
+    def _observe_research_turn(calls: list[dict], results: list[object]) -> None:
+        """Count a turn's web-call outcomes and escalate when research stalls.
+
+        Only web calls count. A turn where every call was a repeat or a known-dead
+        URL is a stall; any real success resets the streak. At two stalls the
+        model is redirected to unread URLs; at four, web research is closed.
+        """
+        nonlocal _pending_research_redirect
+        web_results = [
+            result
+            for call, result in zip(calls, results, strict=False)
+            if _normalized_action(call) in _REPEATABLE_WEB_ACTIONS
+        ]
+        if not web_results:
+            return
+        stuck = _research_guard.observe(web_results)
+        if stuck == RESEARCH_STUCK_NUDGE_AFTER:
+            unread = unread_research_urls(
+                _search_result_urls, _mission_sources, _dead_urls
+            )
+            dead_view = {
+                _dead_url_originals.get(key, key): _dead_url_suggestions.get(key, [])
+                for key in sorted(_dead_urls)
+            }
+            message = build_research_redirect_message(dead_view, unread, turns=stuck)
+            action_log.append(f"RESEARCH REDIRECT:\n{message}")
+            _pending_research_redirect = message
+        if _research_guard.closed and stuck >= RESEARCH_CLOSED_AFTER:
+            action_log.append(
+                f"RESEARCH CLOSED: {RESEARCH_CLOSED_MESSAGE}. Workspace reads, "
+                "workspace writes and shell remain allowed."
+            )
 
 
     async def _compress_context() -> tuple[str, str]:
@@ -4843,13 +5121,19 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 elapsed_frac=_elapsed_frac,
                 repeating=_repeating,
                 web_research_calls=_web_research_calls,
+                research_closed=_research_guard.closed,
             )
             _guidance_branch = guidance_branch(
                 workspace_id=workspace_id,
                 last_status=_last_status,
                 elapsed_frac=_elapsed_frac,
                 repeating=_repeating,
+                research_closed=_research_guard.closed,
             )
+            if _pending_research_redirect:
+                # One-shot, but action_log also keeps it for the compressed history.
+                user_content += "\n\n" + _pending_research_redirect
+                _pending_research_redirect = None
             if _guidance:
                 user_content += "\n\n" + _guidance
             _objectives_line = _discipline.line()
@@ -5110,6 +5394,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         iteration=iter_num,
                         executed_signatures=_read_only_signatures,
                         dead_urls=_dead_urls,
+                        research_closed=_research_guard.closed,
                     )
                     exec_data = _ro_combined
                     _ro_results = (_ro_combined.get("detail") or {}).get(_BATCH_RESULTS_KEY) or []
@@ -5128,12 +5413,21 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             if isinstance(_ro_act_call.get("payload"), dict)
                             else _ro_act_call
                         )
-                        record_fetched_sources(_ro_res, _act, _ro_payload, _mission_sources, _dead_urls)
+                        record_fetched_sources(
+                            _ro_res, _act, _ro_payload, _mission_sources, _dead_urls,
+                            _dead_url_originals,
+                        )
+                        record_dead_suggestions(_ro_res, _ro_payload, _dead_url_suggestions)
+                        _search_result_urls.extend(
+                            url for url in search_result_urls(_ro_res)
+                            if url not in _search_result_urls
+                        )
                         if is_tool_failure(_ro_res):
                             continue
                         if _act in ("websearchrequest", "webreadrequest", "webscraperequest", "webscraperrequest"):
                             _web_research_calls += 1
                         _verified_files.update(non_code_verified_files(_act, _ro_payload, _written_files))
+                    _observe_research_turn(_ro_group, _ro_results)
                     log.info(
                         f"[AgentLoop] Parallel read-only batch: {len(_ro_group)} call(s) "
                         f"executed concurrently ({len(_ro_successes)} succeeded)."
@@ -6616,6 +6910,20 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         }
                         _skip_post = True
 
+                if not _skip_post and lookup_action in _REPEATABLE_WEB_ACTIONS:
+                    _refusal = research_call_refusal(
+                        {"action": lookup_action, "payload": payload},
+                        executed_signatures=_read_only_signatures,
+                        dead_urls=_dead_urls,
+                        research_closed=_research_guard.closed,
+                    )
+                    if _refusal is not None:
+                        exec_data = _refusal
+                        _skip_post = True
+                        log.info(
+                            f"[AgentLoop] Refused {lookup_action}: {_refusal['message'][:120]}"
+                        )
+
                 if not _skip_post:
                     async with shared_http_client() as client:
                         # Secure Log Redaction
@@ -6806,7 +7114,36 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
                     # Sanitize execution results before any downstream use
                     exec_data = sanitize_for_llm(exec_data)
-                    record_fetched_sources(exec_data, lookup_action, payload, _mission_sources, _dead_urls)
+                    record_fetched_sources(
+                        exec_data, lookup_action, payload, _mission_sources, _dead_urls,
+                        _dead_url_originals,
+                    )
+                    if lookup_action in _REPEATABLE_WEB_ACTIONS and isinstance(exec_data, dict):
+                        _web_detail = exec_data.get("detail")
+                        _web_detail = _web_detail if isinstance(_web_detail, dict) else {}
+                        record_dead_suggestions(exec_data, payload, _dead_url_suggestions)
+                        _single_search_urls = search_result_urls(exec_data)
+                        _search_result_urls.extend(
+                            url for url in _single_search_urls if url not in _search_result_urls
+                        )
+                        # Remember this exact call so the next identical one is a
+                        # synthetic repeat, like the parallel batch already was.
+                        if not (
+                            _web_detail.get("repeated")
+                            or _web_detail.get("research_closed")
+                        ):
+                            _web_sig = read_only_signature(
+                                {"action": lookup_action, "payload": payload}
+                            )
+                            if (
+                                str(exec_data.get("status") or "").upper() in ("SUCCESS", "OK")
+                                or _web_detail.get("http_status") in (404, 410)
+                                or _web_detail.get("dead_page")
+                            ):
+                                _read_only_signatures[_web_sig] = iter_num
+                        _observe_research_turn(
+                            [{"action": lookup_action, "payload": payload}], [exec_data]
+                        )
 
                     short_msg = exec_data.get("message", "Success")
                     await stream_event("result_error" if _step_failed else "result_success", short_msg)
