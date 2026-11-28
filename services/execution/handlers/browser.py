@@ -1,12 +1,13 @@
 # services/execution/handlers/browser.py
 import asyncio
+import json
 import logging
 import os
 import re
 import sys
 import time
 from dataclasses import dataclass
-from urllib.parse import unquote, urlencode, urlparse
+from urllib.parse import quote, unquote, urlencode, urlparse
 
 import aiohttp
 import html2text
@@ -36,6 +37,19 @@ _GITHUB_BLOB_RE = re.compile(
     r"^https?://(?:www\.)?github\.com/([^/]+)/([^/]+)/blob/([^/?#]+)/([^?#]+)",
     re.IGNORECASE,
 )
+#: A GitHub file/tree URL we can look for elsewhere when it 404s.
+_GITHUB_FILE_URL_RE = re.compile(
+    r"^https?://(?:www\.)?github\.com/(?P<owner>[^/]+)/(?P<repo>[^/]+)/"
+    r"(?P<kind>blob|tree|raw)/(?P<ref>[^/?#]+)/(?P<path>[^?#]+)",
+    re.IGNORECASE,
+)
+_GITHUB_API = "https://api.github.com"
+#: One lookup call, and the whole "did you mean" attempt.
+_GITHUB_LOOKUP_TIMEOUT_S = 3.0
+_GITHUB_LOOKUP_TOTAL_S = 8.0
+_GITHUB_SUGGESTION_TTL_S = 600
+#: (owner, repo, kind, ref, path) -> (fetched_at, suggestions)
+_github_suggestion_cache: dict[tuple[str, str, str, str, str], tuple[float, list[dict]]] = {}
 _FETCH_TIMEOUT_S = 20
 _DESKTOP_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -496,27 +510,230 @@ def _dead_page_message(url: str, http_status: int) -> str:
     )
 
 
-def _dead_page_result(req: WebReadRequest, http_status: int = 404) -> ExecutionResult:
+def _dead_page_result(
+    req: WebReadRequest,
+    http_status: int = 404,
+    suggestions: list[dict] | None = None,
+) -> ExecutionResult:
+    message = _dead_page_message(req.url, http_status)
+    detail: dict = {
+        "url": req.url,
+        "http_status": http_status,
+        "dead_page": True,
+    }
+    if suggestions:
+        detail["suggestions"] = suggestions
+        rendered = "; ".join(
+            f"{item.get('url')} ({item.get('reason')})" for item in suggestions if item.get("url")
+        )
+        if rendered:
+            message += f" Did you mean: {rendered}"
     return ExecutionResult(
         status="ERROR",
-        message=_dead_page_message(req.url, http_status),
+        message=message,
         service="web_read",
-        detail={
-            "url": req.url,
-            "http_status": http_status,
-            "dead_page": True,
-        },
+        detail=detail,
     )
 
 
-def _http_status_result(req: WebReadRequest, http_status: int) -> ExecutionResult:
+def _github_token(req: WebReadRequest | None = None) -> str | None:
+    """The execution service's GitHub token, falling back to the caller's."""
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if not token and req is not None:
+        token = getattr(req.user_context, "github_token", None)
+    return token or None
+
+
+async def _github_http(
+    method: str,
+    url: str,
+    token: str | None,
+    *,
+    timeout: float = _GITHUB_LOOKUP_TIMEOUT_S,
+) -> tuple[int, bytes]:
+    """One GitHub HTTP call. A thin seam so tests can mock the network."""
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": _DESKTOP_UA,
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    async with (
+        aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as session,
+        session.request(method, url, headers=headers, allow_redirects=True) as resp,
+    ):
+        return resp.status, await resp.read()
+
+
+async def _github_api_json(path: str, token: str | None) -> dict | None:
+    """GET an api.github.com path; None on any failure (lookups are best-effort)."""
+    try:
+        status, body = await _github_http("GET", f"{_GITHUB_API}{path}", token)
+    except Exception:
+        return None
+    if not 200 <= status < 300:
+        return None
+    try:
+        data = json.loads(body)
+    except (ValueError, TypeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+async def _github_path_exists(
+    full_name: str,
+    ref: str,
+    path: str,
+    kind: str,
+    token: str | None,
+) -> bool:
+    """True when ``path`` exists at ``ref`` in ``full_name`` (HEAD or contents GET)."""
+    clean_path = path.strip("/")
+    if not clean_path:
+        return False
+    if kind == "tree":
+        data = await _github_api_json(
+            f"/repos/{full_name}/contents/{quote(clean_path)}?ref={quote(ref)}", token
+        )
+        return data is not None
+    raw_url = f"https://raw.githubusercontent.com/{full_name}/{ref}/{clean_path}"
+    try:
+        status, _ = await _github_http("HEAD", raw_url, token)
+    except Exception:
+        return False
+    return 200 <= status < 400
+
+
+async def _github_lookup(
+    owner: str,
+    repo: str,
+    kind: str,
+    ref: str,
+    path: str,
+    token: str | None,
+) -> list[dict]:
+    """Search for a repo with the same name and verify up to three real URLs."""
+    search = await _github_api_json(
+        f"/search/repositories?q={quote(repo)}+in:name&per_page=5", token
+    )
+    items = (search or {}).get("items")
+    if not isinstance(items, list):
+        return []
+
+    # Exact repo-name matches, most-starred first. A guessed org is exactly the
+    # case this exists for: the name is right, the owner is not.
+    candidates = [
+        item
+        for item in items
+        if isinstance(item, dict)
+        and str(item.get("name") or "").lower() == repo.lower()
+    ]
+    candidates.sort(key=lambda item: int(item.get("stargazers_count") or 0), reverse=True)
+
+    original_owner_repo = f"{owner}/{repo}".lower()
+    filename = path.strip("/").rsplit("/", 1)[-1]
+    suggestions: list[dict] = []
+    seen: set[str] = set()
+
+    def add(url: str, reason: str) -> None:
+        key = url.lower()
+        if key in seen or len(suggestions) >= 3:
+            return
+        seen.add(key)
+        suggestions.append({"url": url, "reason": reason})
+
+    for item in candidates:
+        full_name = str(item.get("full_name") or "").strip()
+        if not full_name:
+            login = (item.get("owner") or {}).get("login") if isinstance(item.get("owner"), dict) else ""
+            full_name = f"{login}/{item.get('name')}".strip("/")
+        if not full_name or full_name.lower() == original_owner_repo:
+            continue
+        default_branch = str(item.get("default_branch") or "main")
+
+        # 1) The same ref and path under the real owner.
+        if await _github_path_exists(full_name, ref, path, kind, token):
+            add(
+                f"https://github.com/{full_name}/{kind}/{ref}/{path.strip('/')}",
+                f"same path in {full_name}",
+            )
+            continue
+
+        # 2) The same path on the repo's default branch (the file moved).
+        if default_branch.lower() != ref.lower() and await _github_path_exists(
+            full_name, default_branch, path, kind, token
+        ):
+            add(
+                f"https://github.com/{full_name}/{kind}/{default_branch}/{path.strip('/')}",
+                f"{full_name} has this path on its default branch ({default_branch})",
+            )
+            continue
+
+        # 3) Code search for the file name (needs a token; best-effort).
+        if token and filename:
+            found = await _github_api_json(
+                f"/search/code?q=filename:{quote(filename)}+repo:{full_name}", token
+            )
+            hits = (found or {}).get("items")
+            if isinstance(hits, list):
+                for hit in hits:
+                    hit_path = str((hit or {}).get("path") or "").strip()
+                    if not hit_path:
+                        continue
+                    if await _github_path_exists(full_name, default_branch, hit_path, "blob", token):
+                        add(
+                            f"https://github.com/{full_name}/blob/{default_branch}/{hit_path.lstrip('/')}",
+                            f"file found by code search in {full_name}",
+                        )
+                    break
+
+    return suggestions[:3]
+
+
+async def _github_suggestions_for_url(url: str, req: WebReadRequest | None = None) -> list[dict]:
+    """"Did you mean" URLs for a dead GitHub file URL. Never raises, never blocks long."""
+    match = _GITHUB_FILE_URL_RE.match((url or "").strip())
+    if not match:
+        return []
+    owner = match.group("owner")
+    repo = match.group("repo")
+    kind = match.group("kind").lower()
+    ref = match.group("ref")
+    path = unquote(match.group("path")).strip("/")
+    key = (owner.lower(), repo.lower(), kind, ref.lower(), path.lower())
+    now = time.time()
+    cached = _github_suggestion_cache.get(key)
+    if cached and now - cached[0] < _GITHUB_SUGGESTION_TTL_S:
+        return list(cached[1])
+    token = _github_token(req)
+    try:
+        suggestions = await asyncio.wait_for(
+            _github_lookup(owner, repo, kind, ref, path, token),
+            timeout=_GITHUB_LOOKUP_TOTAL_S,
+        )
+    except Exception as e:
+        log.info(f"[browser/read] GitHub suggestion lookup failed for {url}: {e}")
+        suggestions = []
+    if not isinstance(suggestions, list):
+        suggestions = []
+    _github_suggestion_cache[key] = (now, suggestions)
+    return suggestions
+
+
+async def _http_status_result(req: WebReadRequest, http_status: int) -> ExecutionResult:
     """Map an origin HTTP error to the status the mission model should see.
 
     Only 404/410 mean the resource is gone. Auth errors are not retried by the
     model; throttling and server errors are transient and may be retried.
     """
     if http_status in (404, 410):
-        return _dead_page_result(req, http_status)
+        suggestions: list[dict] = []
+        try:
+            suggestions = await _github_suggestions_for_url(req.url, req)
+        except Exception as e:  # a failed lookup must never fail the read
+            log.info(f"[browser/read] suggestion lookup skipped: {e}")
+        return _dead_page_result(req, http_status, suggestions)
     if http_status in (401, 403):
         return ExecutionResult(
             status="ERROR",
@@ -567,7 +784,7 @@ async def _read_github_blob(req: WebReadRequest, raw_url: str) -> ExecutionResul
             detail={"content_type": _mime(doc.content_type), "url": req.url},
         )
     if doc.status >= 400:
-        return _http_status_result(req, doc.status)
+        return await _http_status_result(req, doc.status)
 
     text = doc.data.decode(_charset(doc.content_type), errors="replace")
     numbered = _cap(_numbered(text))
@@ -598,7 +815,7 @@ async def _document_result(req: WebReadRequest, doc: FetchedDocument) -> Executi
             detail={"content_type": _mime(doc.content_type), "url": doc.url},
         )
     if doc.status >= 400:
-        return _http_status_result(req, doc.status)
+        return await _http_status_result(req, doc.status)
 
     try:
         from ..pdf_text import PdfReadError, extract_pdf_text, is_pdf
@@ -746,10 +963,10 @@ async def handle_web_read(req: WebReadRequest) -> ExecutionResult:
         markdown = _cap(markdown)
         if http_status is not None and http_status >= 400:
             log.info(f"[browser/read] HTTP {http_status} for {req.url} (title={title!r})")
-            return _http_status_result(req, http_status)
+            return await _http_status_result(req, http_status)
         if _looks_like_dead_page(title, markdown):
             log.info(f"[browser/read] dead page for {req.url} (title={title!r}, HTTP {http_status})")
-            return _dead_page_result(req, 404)
+            return await _http_status_result(req, 404)
 
         detail = {"title": title, "content": markdown, "extraction": how}
         notes = []
