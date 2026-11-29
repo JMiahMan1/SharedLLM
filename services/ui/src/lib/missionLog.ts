@@ -353,6 +353,7 @@ export function missionLogText(events: MissionLogEvent[], result?: string | null
 }
 
 export function downloadMissionLog(missionId: number | string, events: MissionLogEvent[], result?: string | null) {
+  // No slicing: download the complete event array as provided.
   const url = URL.createObjectURL(new Blob([missionLogText(events, result)], { type: 'text/plain' }));
   downloadBlobUrl(url, `mission-${missionId}-logs.txt`);
   // The click has been dispatched; release the blob once the browser has it.

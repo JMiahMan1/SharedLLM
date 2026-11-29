@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { eventColor, summarizeMissionEvents, type MissionEventKind, type MissionEventStatus, type MissionLogEvent } from '../../lib/missionLog';
 
 interface MissionTimelineProps {
@@ -62,7 +64,36 @@ function statusLabel(kind: MissionEventKind, status: MissionEventStatus): string
   return '';
 }
 
-export function MissionTimeline({ events, showPayloads = false, limit = 500, emptyText = 'No execution events recorded.' }: MissionTimelineProps) {
+function CollapsiblePayload({ payload }: { payload: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const lines = payload.split('\n');
+  const shouldToggle = payload.length > 600 || lines.length > 10;
+  const kb = Math.max(1, Math.round(payload.length / 1024));
+
+  return (
+    <div className="mt-1.5">
+      <pre
+        className={`overflow-auto whitespace-pre-wrap break-words overflow-x-auto border-l-2 border-yellow-500/40 pl-3 text-[10px] text-yellow-200/70 ${
+          expanded ? '' : 'max-h-40'
+        }`}
+      >
+        {payload}
+      </pre>
+      {shouldToggle && (
+        <button
+          onClick={() => setExpanded(!expanded)}
+          className="flex items-center gap-1 min-h-11 sm:min-h-0 sm:py-1 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200 transition-colors w-full text-left border-l-2 border-yellow-500/40 pl-3 bg-yellow-500/5 rounded mt-1"
+          aria-expanded={expanded}
+        >
+          {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+          <span>{expanded ? 'Show less' : `Show all (${kb} KB)`}</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function MissionTimeline({ events, showPayloads = false, limit = Infinity, emptyText = 'No execution events recorded.' }: MissionTimelineProps) {
   const steps = summarizeMissionEvents(events)
     .filter((step) => showPayloads || !(step.kind === 'event' && step.type === 'action_payload'))
     .slice(-limit);
@@ -101,6 +132,20 @@ export function MissionTimeline({ events, showPayloads = false, limit = 500, emp
           );
         }
 
+        // Render tool_result events as detail lines with tap-to-expand.
+        if (step.kind === 'tool' && step.type === 'tool_result') {
+          return (
+            <div key={i} className="whitespace-pre-wrap break-words text-slate-300">
+              {step.time && <span className="opacity-50 select-none mr-2">[{step.time}]</span>}
+              {step.payload ? (
+                <CollapsiblePayload payload={step.payload} />
+              ) : (
+                <span className="block pl-4 text-slate-400">{step.detail || 'Tool result'}</span>
+              )}
+            </div>
+          );
+        }
+
         const status = statusLabel(step.kind, step.status);
         return (
           <div
@@ -126,9 +171,7 @@ export function MissionTimeline({ events, showPayloads = false, limit = 500, emp
               )}
             </div>
             {showPayloads && step.payload && (
-              <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words border-l-2 border-yellow-500/40 pl-3 text-[10px] text-yellow-200/70">
-                {step.payload}
-              </pre>
+              <CollapsiblePayload payload={step.payload} />
             )}
           </div>
         );
