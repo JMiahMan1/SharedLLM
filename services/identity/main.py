@@ -57,6 +57,7 @@ from services.identity import (
     battery_alerts,
     book_metadata_check,
     device_archive,
+    device_identity,
     hub_devices,
     music_assistant,
     nearby_settings,
@@ -127,7 +128,10 @@ from services.identity.schemas import (
     DeviceAssignmentCreate,
     DeviceAssignmentRead,
     DeviceClaim,
+    DeviceDuplicatePair,
+    DeviceDuplicates,
     DeviceEventRead,
+    DeviceMergeRequest,
     DeviceRead,
     DeviceSelfRegister,
     DiscoverResponse,
@@ -10263,6 +10267,10 @@ def _device_to_read(d: Device) -> DeviceRead:
         caps = json.loads(d.capabilities or "{}")
     except (TypeError, ValueError):
         caps = {}
+    try:
+        entity_ids = json.loads(d.entity_ids or "[]")
+    except (TypeError, ValueError):
+        entity_ids = []
     return DeviceRead(
         id=d.id,
         device_key=d.device_key,
@@ -10275,10 +10283,16 @@ def _device_to_read(d: Device) -> DeviceRead:
         model=d.model,
         manufacturer=d.manufacturer,
         os_version=d.os_version,
+        os_build=d.os_build,
         app_version=d.app_version,
         app_build=d.app_build,
         esphome_version=d.esphome_version,
         hardware=d.hardware,
+        hardware_id=d.hardware_id,
+        hub_device_id=d.hub_device_id,
+        entity_ids=[e for e in entity_ids if isinstance(e, str)] if isinstance(entity_ids, list) else [],
+        room=d.room,
+        hub_area=d.hub_area,
         capabilities=caps if isinstance(caps, dict) else {},
         last_ip_address=d.last_ip_address,
         last_seen_at=d.last_seen_at,
@@ -10332,16 +10346,115 @@ def _client_ip(request: Request) -> str | None:
     """The caller's address, from the request rather than the body.
 
     A client-supplied IP would let a caller write an arbitrary address into
-    someone else's device row, which then shows up in the panel as fact.
+    someone else's device row, which then shows up in the panel as fact. A
+    forwarded address is therefore only believed from our own gateway, which
+    presents the internal secret; anyone else's ``X-Forwarded-For`` is ignored
+    and their real socket address is used.
     """
-    fwd = request.headers.get("x-forwarded-for")
-    if fwd:
-        return fwd.split(",")[0].strip()
+    if _matches_internal_secret(request.headers.get("x-internal-secret")):
+        real = request.headers.get("x-real-ip")
+        if real and real.strip():
+            return real.strip()
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            # The gateway passes a single address it resolved from Caddy; take
+            # the first hop in case a chain reaches us.
+            hops = [part.strip() for part in forwarded.split(",") if part.strip()]
+            if hops:
+                return hops[0]
     return request.client.host if request.client else None
 
 
+#: Home Assistant states are shared by every registration arriving with the same
+#: LAN address, so one fetch serves them all for a short while.
+_HA_STATES_CACHE: dict[str, tuple[float, list]] = {}
+_HA_STATES_TTL_SECONDS = 30
+_HA_STATES_TIMEOUT_SECONDS = 2.0
+
+
+def _ha_access(session: Session) -> tuple[str, str] | None:
+    """A hub URL and token to read states with, or None when HA is not set up."""
+    if not _ha_enabled(session):
+        return None
+    ha_url = ha_token = None
+    admin = session.exec(select(User).where(User.is_admin == True)).first()  # noqa: E712
+    default_user = session.exec(select(User).where(User.username == "default")).first()
+    for user in (admin, default_user):
+        if user and user.ha_url and user.ha_token_enc:
+            ha_url = ha_url or user.ha_url
+            ha_token = ha_token or decrypt(user.ha_token_enc)
+    if not ha_url or not ha_token:
+        url_setting = session.exec(select(GlobalSetting).where(GlobalSetting.key == "ha_url")).first()
+        token_setting = session.exec(select(GlobalSetting).where(GlobalSetting.key == "ha_token")).first()
+        if url_setting and url_setting.value:
+            ha_url = ha_url or url_setting.value
+        if token_setting and token_setting.value:
+            value = token_setting.value
+            ha_token = ha_token or (decrypt(value) if value.startswith("gAAAAA") else value)
+    if not ha_url or not ha_token:
+        from services import config as _config
+
+        ha_url = ha_url or _config.HA_URL
+        ha_token = ha_token or _config.HA_TOKEN
+    if not ha_url or not ha_token:
+        from services.common.hub_login import hub_login
+
+        login = hub_login({})
+        if login is not None:
+            ha_url, ha_token = login
+    if not ha_url or not ha_token:
+        return None
+    return ha_redirect.redirect(ha_url), ha_token
+
+
+async def _ha_states(session: Session) -> list | None:
+    """Home Assistant's states, cached briefly; None if HA is off or unreachable."""
+    access = _ha_access(session)
+    if access is None:
+        return None
+    ha_url, ha_token = access
+    cached = _HA_STATES_CACHE.get(ha_url)
+    if cached and time.monotonic() - cached[0] < _HA_STATES_TTL_SECONDS:
+        return cached[1]
+    try:
+        async with get_client_insecure() as client:
+            resp = await client.get(
+                f"{ha_url.rstrip('/')}/api/states",
+                headers={"Authorization": f"Bearer {ha_token}"},
+                timeout=aiohttp.ClientTimeout(total=_HA_STATES_TIMEOUT_SECONDS),
+            )
+            if resp.status != 200:
+                log.debug("[devices] HA states lookup answered %s", resp.status)
+                return cached[1] if cached else None
+            states = await resp.json()
+    except Exception as exc:
+        log.debug("[devices] HA states lookup failed: %s", exc)
+        return cached[1] if cached else None
+    if not isinstance(states, list):
+        return cached[1] if cached else None
+    _HA_STATES_CACHE[ha_url] = (time.monotonic(), states)
+    return states
+
+
+async def _hardware_id_for_ip(session: Session, ip: str | None) -> str | None:
+    """Best-effort MAC for a private LAN address, from HA device_tracker entities.
+
+    Android randomises its Wi-Fi MAC per network unless the owner disables that,
+    so this is a hint that may help an admin spot a duplicate device, never an
+    identity we rely on. Skipped silently when HA is off, unreachable, or the
+    address is not a private LAN address.
+    """
+    if not ip or not device_identity.is_private_lan_ip(ip):
+        return None
+    states = await _ha_states(session)
+    mac = device_identity.mac_for_ip(states, ip)
+    if mac:
+        log.debug("[devices] resolved %s to %s from HA device trackers", ip, mac)
+    return mac
+
+
 @app.post("/api/user-panel/devices/register", response_model=DeviceRead)
-def register_device(
+async def register_device(
     body: DeviceSelfRegister,
     request: Request,
     session: Session = Depends(get_session),
@@ -10414,7 +10527,11 @@ def register_device(
     device.os_build = body.os_build or device.os_build
     device.app_version = body.app_version or device.app_version
     device.app_build = body.app_build or device.app_build
-    device.last_ip_address = _client_ip(request)
+    ip = _client_ip(request)
+    device.last_ip_address = ip
+    if not device.hardware_id:
+        # Best effort, and only from a private LAN address: see _hardware_id_for_ip.
+        device.hardware_id = await _hardware_id_for_ip(session, ip)
     device_archive.seen(session, device, now)  # a check-in; an archived device is back
     session.add(device)
     session.commit()
@@ -10468,9 +10585,72 @@ def _is_device_admin(user: User | None, session: Session | None = None) -> bool:
         or getattr(user, "family_role", "") == "father"
     ):
         return True
-    if session is not None and roles.has_permission(session, user, "devices.assign"):
-        return True
-    return False
+    return bool(session is not None and roles.has_permission(session, user, "devices.assign"))
+
+
+def _require_identity_admin(caller: User, authorization: str | None, session: Session) -> None:
+    """Admin only, and never a device's own agent key (which acts as its owner)."""
+    if _device_for_agent_key(session, authorization) is not None:
+        raise HTTPException(status_code=403, detail="A device agent key cannot manage devices")
+    if not _is_device_admin(caller, session):
+        raise HTTPException(status_code=403, detail="Admin only")
+
+
+@app.get("/api/admin/devices/duplicates", response_model=DeviceDuplicates)
+def admin_device_duplicates(
+    session: Session = Depends(get_session),
+    caller: User = Depends(require_api_key),
+    authorization: str = Header(None),
+):
+    """Suggested pairs that may be the same physical device. Never merges anything."""
+    _require_identity_admin(caller, authorization, session)
+    return DeviceDuplicates(pairs=[
+        DeviceDuplicatePair(
+            keep=_device_to_read(pair["keep"]),
+            merge=_device_to_read(pair["merge"]),
+            reason=pair["reason"],
+            confidence=pair["confidence"],
+            history_events=pair["history_events"],
+            moves=pair["moves"],
+        )
+        for pair in device_identity.duplicate_pairs(session)
+    ])
+
+
+@app.post("/api/admin/devices/merge", response_model=DeviceRead)
+def admin_device_merge(
+    body: DeviceMergeRequest,
+    session: Session = Depends(get_session),
+    caller: User = Depends(require_api_key),
+    authorization: str = Header(None),
+):
+    """Fold one device record into another, keeping the chosen row's identity."""
+    _require_identity_admin(caller, authorization, session)
+    try:
+        device = device_identity.merge_devices(
+            session, body.keep_key.strip(), body.merge_key.strip(), actor=caller.username,
+        )
+    except device_identity.DeviceIdentityError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from None
+    return _device_to_read(device)
+
+
+@app.delete("/api/admin/devices/{device_key}")
+def admin_device_delete(
+    device_key: str,
+    confirm: bool = False,
+    session: Session = Depends(get_session),
+    caller: User = Depends(require_api_key),
+    authorization: str = Header(None),
+):
+    """Hard-delete a device (archived or not) after an explicit confirmation."""
+    _require_identity_admin(caller, authorization, session)
+    if not confirm:
+        raise HTTPException(status_code=400, detail="Pass confirm=true to delete this device")
+    try:
+        return device_identity.delete_device(session, device_key, actor=caller.username, why="admin")
+    except device_identity.DeviceIdentityError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from None
 
 
 @app.get("/api/user-panel/device-manager")
@@ -10569,7 +10749,7 @@ def list_user_panel_devices(
     (device_archive.py) are left out unless ``include_archived``.
     """
     # HomeHub's satellites, speakers and TVs have their own admin list (hub_devices.py).
-    stmt = select(Device).where(Device.hardware_id.is_(None))  # type: ignore[union-attr]
+    stmt = select(Device).where(~Device.device_key.like("hub:%"))
     if not include_archived:
         stmt = stmt.where(Device.archived_at.is_(None))  # type: ignore[union-attr]
     if not _is_device_admin(caller, session):
@@ -10833,7 +11013,7 @@ def update_device(
 
 
 @app.post("/api/user-panel/devices/telemetry")
-def ingest_telemetry(
+async def ingest_telemetry(
     body: TelemetryIngest,
     request: Request,
     background: BackgroundTasks,
@@ -10891,7 +11071,10 @@ def ingest_telemetry(
             ))
 
     device_archive.seen(session, device, now)  # a check-in; an archived device is back
-    device.last_ip_address = _client_ip(request)
+    ip = _client_ip(request)
+    device.last_ip_address = ip
+    if not device.hardware_id:
+        device.hardware_id = await _hardware_id_for_ip(session, ip)
     if body.app_version:
         device.app_version = body.app_version.strip()
     session.add(device)

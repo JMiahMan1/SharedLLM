@@ -52,6 +52,7 @@ def _patch_identity(monkeypatch, status=200, payload=None):
                         "url": url,
                         "headers": kwargs.get("headers") or {},
                         "json": kwargs.get("json"),
+                        "params": kwargs.get("params"),
                     }
                 )
             return _Resp()
@@ -64,6 +65,12 @@ def _patch_identity(monkeypatch, status=200, payload=None):
 
         async def patch(self, url, **kw):
             return await self._record("patch", url, **kw)
+
+        async def put(self, url, **kw):
+            return await self._record("put", url, **kw)
+
+        async def delete(self, url, **kw):
+            return await self._record("delete", url, **kw)
 
         async def __aenter__(self):
             return self
@@ -239,3 +246,68 @@ class TestWindowsAgentKeyRoute:
         _patch_identity(monkeypatch, status=403, payload={"detail": "Admin only"})
         r = client.post("/api/user-panel/devices/windows-test-guid/agent-key")
         assert r.status_code == 403
+
+
+class TestAdminDeviceIdentityRoutes:
+    """Merge, delete and duplicate suggestions must reach identity through us."""
+
+    def test_duplicate_suggestions_are_not_a_404(self, client, monkeypatch):
+        cap = _patch_identity(monkeypatch, payload={"pairs": []})
+        r = client.get("/api/admin/devices/duplicates", headers={"Authorization": "Bearer parent-token"})
+        assert r.status_code == 200
+        assert r.json() == {"pairs": []}
+        assert cap["calls"][0]["verb"] == "get"
+        assert cap["calls"][0]["url"].endswith("/api/admin/devices/duplicates")
+        assert cap["calls"][0]["headers"].get("Authorization") == "Bearer parent-token"
+
+    def test_merge_forwards_both_keys(self, client, monkeypatch):
+        cap = _patch_identity(monkeypatch, payload=DEVICE)
+        r = client.post(
+            "/api/admin/devices/merge",
+            headers={"Authorization": "Bearer parent-token"},
+            json={"keep_key": "new-key", "merge_key": "old-key"},
+        )
+        assert r.status_code == 200
+        assert cap["calls"][0]["verb"] == "post"
+        assert cap["calls"][0]["url"].endswith("/api/admin/devices/merge")
+        assert cap["calls"][0]["json"] == {"keep_key": "new-key", "merge_key": "old-key"}
+
+    def test_delete_requires_and_forwards_confirmation(self, client, monkeypatch):
+        cap = _patch_identity(monkeypatch, payload={"status": "deleted"})
+        r = client.delete(
+            "/api/admin/devices/old-key?confirm=true", headers={"Authorization": "Bearer parent-token"}
+        )
+        assert r.status_code == 200
+        assert cap["calls"][0]["verb"] == "delete"
+        assert cap["calls"][0]["url"].endswith("/api/admin/devices/old-key")
+        assert cap["calls"][0]["params"] == {"confirm": "true"}
+
+
+class TestForwardedClientIp:
+    def test_registration_passes_the_origin_and_internal_secret(self, client, monkeypatch):
+        cap = _patch_identity(monkeypatch, payload=DEVICE)
+        client.post(
+            "/api/user-panel/devices/register",
+            json={"device_key": DEVICE["device_key"]},
+            headers={"X-Real-IP": "192.168.1.5", "X-Forwarded-For": "10.9.9.9"},
+        )
+        headers = cap["calls"][0]["headers"]
+        assert headers["X-Real-IP"] == "192.168.1.5"
+        assert headers["X-Forwarded-For"] == "192.168.1.5"
+        assert headers["X-Internal-Secret"] == gateway_main.INTERNAL_SECRET
+
+    def test_telemetry_passes_the_origin_too(self, client, monkeypatch):
+        cap = _patch_identity(monkeypatch, payload={"written": 0, "rejected": []})
+        client.post(
+            "/api/user-panel/devices/telemetry",
+            json={"device_key": DEVICE["device_key"], "events": []},
+            headers={"X-Forwarded-For": "172.16.0.8, 10.0.0.1"},
+        )
+        headers = cap["calls"][0]["headers"]
+        assert headers["X-Real-IP"] == "172.16.0.8"
+        assert headers["X-Internal-Secret"] == gateway_main.INTERNAL_SECRET
+
+    def test_other_device_routes_do_not_carry_the_internal_secret(self, client, monkeypatch):
+        cap = _patch_identity(monkeypatch, payload=[DEVICE])
+        client.get("/api/user-panel/devices")
+        assert "X-Internal-Secret" not in cap["calls"][0]["headers"]

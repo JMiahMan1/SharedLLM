@@ -724,10 +724,18 @@ class DeviceRead(BaseModel):
     model: str | None = None
     manufacturer: str | None = None
     os_version: str | None = None
+    os_build: str | None = None
     app_version: str | None = None
     app_build: str | None = None
     esphome_version: str | None = None
     hardware: str | None = None
+    #: ``mac:...`` when the device's own network identity is known (best effort).
+    hardware_id: str | None = None
+    hub_device_id: str | None = None
+    #: Home Assistant entities this device was assigned (hub_devices.py).
+    entity_ids: list[str] = Field(default_factory=list)
+    room: str | None = None
+    hub_area: str | None = None
     capabilities: dict = Field(default_factory=dict)
     last_ip_address: str | None = None
     last_seen_at: str | None = None
@@ -736,6 +744,28 @@ class DeviceRead(BaseModel):
     archived_at: str | None = None
     #: The device's latest battery report, when it sends them.
     battery: BatteryReading | None = None
+
+
+class DeviceMergeRequest(BaseModel):
+    """Which record keeps its identity, and which one folds into it."""
+
+    keep_key: str = Field(min_length=1, max_length=200)
+    merge_key: str = Field(min_length=1, max_length=200)
+
+
+class DeviceDuplicatePair(BaseModel):
+    """One suggested pair, with the evidence and what merging would move."""
+
+    keep: DeviceRead
+    merge: DeviceRead
+    reason: str
+    confidence: Literal["high", "medium"]
+    history_events: int = 0
+    moves: list[str] = Field(default_factory=list)
+
+
+class DeviceDuplicates(BaseModel):
+    pairs: list[DeviceDuplicatePair] = Field(default_factory=list)
 
 
 class DeviceEventRead(BaseModel):

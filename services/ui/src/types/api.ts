@@ -857,6 +857,37 @@ export interface MdmInventory {
   generated_at: string;
 }
 
+/** One device record in a duplicate suggestion (identity's DeviceRead, admin view). */
+export interface DeviceIdentityRecord {
+  device_key: string;
+  kind: string;
+  label: string;
+  owner_username?: string | null;
+  model?: string | null;
+  manufacturer?: string | null;
+  os_version?: string | null;
+  os_build?: string | null;
+  app_version?: string | null;
+  hardware_id?: string | null;
+  last_seen_at?: string | null;
+  first_seen_at?: string | null;
+  archived_at?: string | null;
+}
+
+/** A suggested pair that may be the same physical device. Never merged automatically. */
+export interface DeviceDuplicatePair {
+  keep: DeviceIdentityRecord;
+  merge: DeviceIdentityRecord;
+  reason: string;
+  confidence: 'high' | 'medium';
+  history_events: number;
+  moves: string[];
+}
+
+export interface DeviceDuplicates {
+  pairs: DeviceDuplicatePair[];
+}
+
 /** One file in a shared School or Library folder. */
 export interface MdmSharedFile {
   name: string;

@@ -217,6 +217,7 @@ import type {
   MdmFolder,
   MdmInventory,
   MdmSharedFile,
+  DeviceDuplicates,
   MdmLibraryListing,
   MdmAuditEvent,
   GuardianPrompt,
@@ -1658,6 +1659,26 @@ export const api = {
   /** Queue a remote wipe on a device-owner phone; the phone erases itself on its next check-in. */
   async wipeMdmDevice(deviceKey: string): Promise<{ status: string; delivery: string }> {
     const resp = await apiClient.post(`/api/mdm/devices/${encodeURIComponent(deviceKey)}/wipe`, { confirm: true });
+    return resp.data;
+  },
+
+  /** Devices that may be the same physical device, with the reason and confidence (admin). */
+  async getDeviceDuplicates(): Promise<DeviceDuplicates> {
+    const resp = await apiClient.get('/api/admin/devices/duplicates');
+    return resp.data;
+  },
+
+  /** Merge one device record into another, keeping the chosen record's identity (admin). */
+  async mergeDevices(body: { keep_key: string; merge_key: string }): Promise<unknown> {
+    const resp = await apiClient.post('/api/admin/devices/merge', body);
+    return resp.data;
+  },
+
+  /** Hard-delete a device record, its agent key and its per-device history (admin). */
+  async deleteManagedDevice(deviceKey: string): Promise<{ status: string }> {
+    const resp = await apiClient.delete(`/api/admin/devices/${encodeURIComponent(deviceKey)}`, {
+      params: { confirm: true },
+    });
     return resp.data;
   },
 

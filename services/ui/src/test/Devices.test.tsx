@@ -70,6 +70,8 @@ const folders = {
 
 let pushed: Array<Record<string, unknown>> = [];
 let wiped: string[] = [];
+let merged: Array<Record<string, unknown>> = [];
+let deleted: string[] = [];
 
 const libraryBooks = {
   configured: true,
@@ -90,11 +92,22 @@ const auditEvents = {
 beforeEach(() => {
   pushed = [];
   wiped = [];
+  merged = [];
+  deleted = [];
   vi.clearAllMocks();
   // These tests are about the family's devices: open the page on that tab, as an old link would.
   window.location.hash = '#devices-family';
   server.use(
     http.get('/api/mdm/devices', () => HttpResponse.json(inventory)),
+    http.get('/api/admin/devices/duplicates', () => HttpResponse.json({ pairs: [] })),
+    http.post('/api/admin/devices/merge', async ({ request }) => {
+      merged.push((await request.json()) as Record<string, unknown>);
+      return HttpResponse.json({ ...inventory.devices[0], device_key: 'kid-phone-0001' });
+    }),
+    http.delete('/api/admin/devices/:key', ({ params }) => {
+      deleted.push(String(params.key));
+      return HttpResponse.json({ status: 'deleted' });
+    }),
     http.get('/api/mdm/files', () => HttpResponse.json(folders)),
     http.get('/api/mdm/files/for-me', () => HttpResponse.json({ folders: [] })),
     http.get('/api/mdm/library/books', () => HttpResponse.json(libraryBooks)),
@@ -595,5 +608,56 @@ describe('Devices page for a child', () => {
     expect(screen.getByTestId('mdm-esphome-probe-esphome:watch')).toBeInTheDocument();
     expect(screen.queryByTestId('mdm-esphome-ota-box-esphome:watch')).not.toBeInTheDocument();
     expect(screen.queryByTestId('mdm-esphome-sync-esphome:watch')).not.toBeInTheDocument();
+  });
+});
+
+describe('Devices page admin identity tools', () => {
+  const duplicates = {
+    pairs: [{
+      keep: {
+        device_key: 'lineage-fire', kind: 'tablet', label: 'Fire tablet', manufacturer: 'AMAZO', model: 'KFTRWI',
+        os_version: '17', owner_username: 'kid', last_seen_at: '2026-11-25T12:00:00Z',
+      },
+      merge: {
+        device_key: 'fireos-tablet', kind: 'tablet', label: '', manufacturer: 'Amazon', model: 'KFTRWI',
+        os_version: '9', owner_username: 'kid', last_seen_at: '2026-11-25T10:00:00Z',
+      },
+      reason: 'same Amazon KFTRWI tablet; one record stopped checking in when the other appeared',
+      confidence: 'medium',
+      history_events: 4,
+      moves: ['4 history events', 'fills in: name'],
+    }],
+  };
+
+  it('shows a possible duplicate and lets the admin choose which record to keep', async () => {
+    server.use(http.get('/api/admin/devices/duplicates', () => HttpResponse.json(duplicates)));
+    renderWithProviders(<Devices />);
+    const pair = await screen.findByTestId('duplicate-pair');
+    expect(pair).toHaveTextContent('same Amazon KFTRWI tablet');
+    expect(screen.getByTestId('duplicate-confidence-medium')).toHaveTextContent('medium');
+
+    fireEvent.click(screen.getByTestId('duplicate-merge-lineage-fire-fireos-tablet'));
+    const dialog = await screen.findByRole('dialog', { name: 'Merge duplicate devices' });
+    // Modal is a bottom sheet on phones and a centred dialog on wider screens.
+    expect(dialog.className).toContain('rounded-t-2xl');
+    expect(screen.getByTestId('device-merge-moves')).toHaveTextContent('4 history events');
+
+    // The suggested record is kept by default; choose the other one.
+    fireEvent.click(screen.getByTestId('merge-keep-fireos-tablet'));
+    fireEvent.click(screen.getByTestId('device-merge-confirm'));
+    await waitFor(() => expect(merged).toEqual([{ keep_key: 'fireos-tablet', merge_key: 'lineage-fire' }]));
+    expect(toast.success).toHaveBeenCalledWith('Devices merged');
+  });
+
+  it('deletes a device only after confirming, naming it in the question', async () => {
+    renderWithProviders(<Devices />);
+    fireEvent.click(await screen.findByTestId('mdm-delete-kid-phone-0001'));
+    await waitFor(() => expect(deleted).toEqual(['kid-phone-0001']));
+    expect(confirmMock).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Delete this phone?",
+      body: expect.stringContaining("Kid's phone"),
+      danger: true,
+    }));
+    expect(toast.success).toHaveBeenCalledWith("Deleted Kid's phone");
   });
 });
