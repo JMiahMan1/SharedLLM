@@ -343,6 +343,54 @@ class CalibreClient:
         body["row"] = row
         return body
 
+    async def find(
+        self,
+        *,
+        book_id: Any = None,
+        path: str | None = None,
+        query: str | None = None,
+        text: str,
+        limit: int = 5,
+        max_chars: int = 6000,
+    ) -> dict[str, Any]:
+        """Words or a phrase inside one book: storage scans that book's own file on demand.
+
+        Nothing is indexed: each chapter is read only until ``limit`` passages are
+        found or storage's time limit is reached, and the reply says how many
+        chapters were scanned. Each match names its chapter and part, with a
+        passage around the hit, so the caller can fetch that part and quote it.
+        """
+        words = str(text or "").strip()
+        if not words:
+            raise CalibreLibraryError("action=find needs text: the words or phrase to look for inside the book.")
+        row = await self.resolve_book(book_id=book_id, path=path, query=query)
+        try:
+            ident = int(str(row.get("book_id")))
+        except ValueError as exc:
+            raise CalibreLibraryError(f"{row.get('title')} has no Calibre id to read by.") from exc
+        url = f"{self._storage_endpoint()}/calibre/books/{ident}/find"
+        resp = await http_client.request(
+            "POST",
+            url,
+            json={
+                "library_path": await self._library_path(),
+                "text": words,
+                "limit": max(min(int(limit), 20), 1),
+                "max_chars": max(int(max_chars), 500),
+            },
+            headers=self._headers(),
+            timeout=FETCH_TIMEOUT_SECONDS,
+        )
+        status = int(resp.get("status_code") or 0)
+        if status in (404, 422):
+            detail = (resp.get("text") or "").strip()
+            with contextlib.suppress(ValueError, AttributeError):
+                detail = str(json.loads(detail).get("detail") or detail)
+            raise CalibreLibraryError(detail or f"{row.get('title')}: nothing could be searched in it.")
+        body = _decode(resp, url)
+        body["row"] = row
+        return body
+
     async def fetch_text(
         self, *, book_id: Any = None, path: str | None = None, max_chars: int = 20000
     ) -> tuple[str, dict[str, Any]]:
@@ -643,6 +691,7 @@ def _book_row(entry: dict[str, Any]) -> dict[str, Any]:
     meta = entry.get("metadata") if isinstance(entry.get("metadata"), dict) else {}
     return {
         "book_id": meta.get("calibre_id"),
+        "id": meta.get("calibre_id"),
         "title": meta.get("title") or entry.get("name"),
         "author": meta.get("author"),
         "authors": meta.get("authors"),

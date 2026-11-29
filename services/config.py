@@ -276,9 +276,11 @@ CALIBRE_LIBRARY_PATH = os.getenv("CALIBRE_LIBRARY_PATH")
 # change storage indexes the new or edited books' catalogue cards by itself. 0
 # turns the automatic indexing off (a reindex is then only done on request).
 CALIBRE_INDEX_INTERVAL_S = float(os.getenv("CALIBRE_INDEX_INTERVAL_S") or 900)
-# Characters of one chapter returned by CalibreRequest fetch_text with a chapter;
-# a longer chapter comes back in numbered parts.
-CALIBRE_CHAPTER_MAX_CHARS = int(os.getenv("CALIBRE_CHAPTER_MAX_CHARS") or 60000)
+# Characters of one page of a chapter returned by CalibreRequest fetch_text with
+# a chapter; a longer chapter comes back in numbered parts. About 6,000 keeps a
+# page inside a chat turn's output, and a caller that can read more (Raven, a
+# workspace, a voice part) asks for it with max_chars.
+CALIBRE_CHAPTER_MAX_CHARS = int(os.getenv("CALIBRE_CHAPTER_MAX_CHARS") or 6000)
 # Characters of text read from one PDF when storage indexes it (a Calibre book or a
 # Nextcloud file). Pages are read in order and reading stops here, so one huge PDF
 # cannot hold the whole crawl's memory; 3,000,000 is about 1,500 printed pages.

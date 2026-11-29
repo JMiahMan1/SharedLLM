@@ -20,6 +20,7 @@ import logging
 import posixpath
 import re
 import threading
+import time
 import unicodedata
 import zipfile
 from dataclasses import dataclass, field
@@ -82,6 +83,12 @@ _WORD_PREFIX = re.compile(r"^\s*(?P<num>" + _NUMBER_WORD + r")\s*(?:[.:\-\u2013\
 
 #: Default size of one part of a long chapter.
 DEFAULT_PART_CHARS = 60000
+
+#: How much text around a word or phrase ``find_passages`` returns.
+PASSAGE_CHARS = 600
+
+#: How long ``find_passages`` scans one book before it stops and says so.
+FIND_TIMEOUT_SECONDS = 15.0
 
 
 class ChapterError(ValueError):
@@ -823,6 +830,145 @@ def split_parts(text: str, max_chars: int = DEFAULT_PART_CHARS) -> list[str]:
     if current:
         parts.append(current)
     return parts
+
+
+def _fold_with_map(text: str) -> tuple[str, list[int]]:
+    """``text`` folded for searching, and, for each folded character, its place in ``text``.
+
+    Case, accents and punctuation do not matter (``Café`` finds ``cafe``), and
+    runs of space and punctuation fold to one space. The map lets a hit in the
+    folded text be turned back into the passage in the original, with its
+    chapter's own spelling and line breaks.
+    """
+    folded: list[str] = []
+    where: list[int] = []
+    spaced = False
+    for i, character in enumerate(str(text or "")):
+        plain = unicodedata.normalize("NFKD", character).encode("ascii", "ignore").decode().lower()
+        for char in plain:
+            if char.isalnum():
+                folded.append(char)
+                where.append(i)
+                spaced = False
+            elif folded and not spaced:
+                folded.append(" ")
+                where.append(i)
+                spaced = True
+    while folded and folded[-1] == " ":
+        folded.pop()
+        where.pop()
+    return "".join(folded), where
+
+
+def _part_at(parts: list[str], offset: int) -> int:
+    """Which 1-based part of ``parts`` (joined by ``\\n\\n``) contains ``offset``."""
+    start = 0
+    for number, part in enumerate(parts, 1):
+        if offset <= start + len(part):
+            return number
+        start += len(part) + 2
+    return len(parts)
+
+
+def _passage(text: str, start: int, end: int, chars: int = PASSAGE_CHARS) -> str:
+    """About ``chars`` characters of ``text`` around ``start:end``, cut at word breaks."""
+    if end - start >= chars:
+        end = start + chars
+    room = max(chars - (end - start), 0)
+    left = max(0, start - room // 2)
+    right = min(len(text), end + (room - room // 2))
+    if left > 0:
+        cut = max(text.rfind("\n", left, start), text.rfind(" ", left, start))
+        if cut >= left:
+            left = cut + 1
+    if right < len(text):
+        cuts = [cut for cut in (text.find("\n", end, right), text.find(" ", end, right)) if cut >= 0]
+        if cuts:
+            right = min(cuts)
+    return ("…" if left > 0 else "") + text[left:right].strip() + ("…" if right < len(text) else "")
+
+
+def find_passages(
+    opened: OpenedBook,
+    query: str,
+    *,
+    limit: int = 5,
+    part_chars: int = DEFAULT_PART_CHARS,
+    timeout_s: float = FIND_TIMEOUT_SECONDS,
+    passage_chars: int = PASSAGE_CHARS,
+) -> dict:
+    """Passages in one opened book that contain ``query``, read chapter by chapter.
+
+    The book's own chapters are scanned in reading order and the scan stops at
+    ``limit`` hits or ``timeout_s``, whichever comes first: nothing is indexed
+    and no page beyond the hits (and the chapter each hit is in) is read. A
+    phrase is matched as a phrase; when it does not occur, a chapter containing
+    every word counts. Case, accents and punctuation are ignored. Each hit says
+    its chapter, which part of a long chapter it falls in, and a passage around
+    it, so the reader can fetch that part and quote it.
+    """
+    needle, _ = _fold_with_map(query)
+    needle = needle.strip()
+    if not needle:
+        raise ChapterError("find needs a word or phrase to look for.")
+    words = needle.split()
+    want = max(int(limit), 1)
+    matches: list[dict] = []
+    scanned = 0
+    timed_out = False
+    started = time.monotonic()
+
+    for index, chapter in enumerate(opened.chapters):
+        if len(matches) >= want:
+            break
+        if scanned and time.monotonic() - started >= timeout_s:
+            timed_out = True
+            break
+        text = opened.chapter_text(index)
+        scanned += 1
+        if not text.strip():
+            continue
+        folded, where = _fold_with_map(text)
+        positions: list[tuple[int, int]] = []
+        remaining = want - len(matches)
+        cursor = 0
+        while len(positions) < remaining:
+            hit = folded.find(needle, cursor)
+            if hit < 0:
+                break
+            positions.append((hit, hit + len(needle)))
+            cursor = hit + 1
+        if not positions and len(words) > 1 and all(word in folded for word in words):
+            # Every word is in this chapter but not as this phrase: one passage
+            # around the longest word still lets the reader see the context.
+            anchor = max(words, key=len)
+            hit = folded.find(anchor)
+            if hit >= 0:
+                positions.append((hit, hit + len(anchor)))
+        if not positions:
+            continue
+        parts = split_parts(text, part_chars)
+        for hit, end in positions:
+            if len(matches) >= want:
+                break
+            offset = where[hit]
+            matches.append({
+                **chapter.row(index),
+                "part": _part_at(parts, offset),
+                "parts": len(parts),
+                "passage": _passage(text, offset, where[min(end, len(where) - 1)] + 1, passage_chars),
+                "offset": offset,
+            })
+    if len(matches) >= want:
+        timed_out = False
+    return {
+        "query": str(query),
+        "matches": matches,
+        "scanned": scanned,
+        "total": len(opened.chapters),
+        "timed_out": timed_out,
+        "limit": want,
+    }
 
 
 def read_book_chapters(data: bytes, fmt: str) -> tuple[str, list[BookChapter]]:

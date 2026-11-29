@@ -111,7 +111,7 @@ _TEST_ENV_DEFAULTS = {
     # never a developer's tuning.
     "CALIBRE_BOOK_CACHE_MB": "256",
     "CALIBRE_CATALOG_CHECK_S": "30",
-    "CALIBRE_CHAPTER_MAX_CHARS": "60000",
+    "CALIBRE_CHAPTER_MAX_CHARS": "6000",
     "CALIBRE_INDEX_INTERVAL_S": "900",
     "STORAGE_PDF_MAX_CHARS": "3000000",
     # Identity's browser allowlist: deterministic, and never the developer's

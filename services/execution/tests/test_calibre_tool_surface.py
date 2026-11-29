@@ -2,14 +2,14 @@
 
 Pins three things that would otherwise rot silently:
 
-* the action ``Literal`` is exactly four reads -- no ``delete``, no write --
-  because this codebase has no approval gate anywhere in the tool path and a
-  Calibre removal cannot be undone;
+* the action ``Literal`` is reads plus one reversible tag -- no ``delete``, no
+  other write -- because this codebase has no approval gate anywhere in the tool
+  path and a Calibre removal cannot be undone;
 * client refusals name the real problem (a blank ``calibre_library_path``, a
   PDF-only book, an over-ceiling fetch) instead of degrading to an empty
   answer, per the fail-fast rule;
-* a truncated fetch says so with both counts, so a model can never present
-  the first 20,000 characters as the whole book.
+* a fetch is paginated and says which part it is, so a model can never present
+  one page as the whole chapter.
 """
 
 from __future__ import annotations
@@ -130,6 +130,7 @@ async def test_list_returns_rows_and_total(monkeypatch):
     rows, total = await _client().list_books(limit=10)
     assert total == 3
     assert [row["book_id"] for row in rows] == [11, 617, 5]
+    assert [row["id"] for row in rows] == [11, 617, 5]
     assert rows[0]["author"] == "John Wesley"
     assert rows[1]["path"].endswith("Memories of Bethany (617).txt")
     assert rows[0]["indexed"] is True
@@ -262,15 +263,22 @@ async def test_a_pdf_only_book_is_read_through_storage(monkeypatch):
     assert detail["truncated"] is True and detail["total_chars"] == len(prose)
 
 
-async def test_the_handler_returns_a_pdf_books_text(monkeypatch):
+async def test_the_handler_returns_a_pdf_books_contents_and_first_page(monkeypatch):
     prose = "A short fake pamphlet."
-    text_body = _resp({"book": {"id": 5}, "format": "PDF", "text": prose, "total_chars": len(prose),
-                       "truncated": False})
-    _install(monkeypatch, _identity(), _list(THREE_BOOKS), _fetch("", status=502), text_body)
+    chapter = {"index": 0, "number": 1, "title": "The Only Page", "label": "The Only Page",
+               "front_matter": False, "chars": len(prose), "part": 1, "parts": 1, "text": prose}
+    listing = _resp({"book": {"id": 5}, "format": "PDF", "source": "pdf-pages",
+                     "chapters": [chapter], "chapter": None})
+    page = _resp({"book": {"id": 5}, "format": "PDF", "source": "pdf-pages",
+                  "chapters": [chapter], "chapter": chapter})
+    _install(monkeypatch, _identity(), _list(THREE_BOOKS), listing, page)
     monkeypatch.setattr(calibre_handler, "_client", _client)
     result = await calibre_handler.handle_calibre(_request("fetch_text", book_id=5))
     assert result.status == "SUCCESS"
-    assert result.message.startswith("PDF Book by A. Author")
+    assert result.message.startswith(
+        "Read PDF Book by A. Author. Contents: 1. The Only Page. "
+        "To read a chapter, call fetch_text again"
+    )
     assert prose in result.message
 
 
@@ -300,7 +308,7 @@ async def test_a_storage_failure_keeps_its_status(monkeypatch):
 
 async def test_the_action_set_is_reads_and_tagging_never_a_delete():
     annotation = CalibreRequest.model_fields["action"].annotation
-    assert set(typing.get_args(annotation)) == {"list", "search", "get_book", "chapters", "fetch_text", "tags", "by_tag", "audit", "tag"}
+    assert set(typing.get_args(annotation)) == {"list", "search", "get_book", "chapters", "find", "fetch_text", "tags", "by_tag", "audit", "tag"}
 
 
 async def test_delete_is_not_a_nameable_action():
@@ -381,6 +389,9 @@ async def test_an_unexpected_crash_is_reported_not_raised(monkeypatch):
 
 
 async def test_fetch_text_leads_with_the_book_and_returns_the_prose(monkeypatch):
+    async def chapters(**kw):
+        raise calibre_client.CalibreLibraryError("This book is stored as LIT, which has no chapter reader here.")
+
     async def fetch_text(*, book_id=None, path=None, max_chars=20000):
         return (
             "Prose here.",
@@ -393,7 +404,7 @@ async def test_fetch_text_leads_with_the_book_and_returns_the_prose(monkeypatch)
             },
         )
 
-    _stub(monkeypatch, fetch_text=fetch_text)
+    _stub(monkeypatch, chapters=chapters, fetch_text=fetch_text)
     result = await calibre_handler.handle_calibre(_request("fetch_text", book_id=617))
     assert result.status == "SUCCESS"
     assert result.message.startswith(

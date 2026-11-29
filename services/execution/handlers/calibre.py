@@ -1,8 +1,9 @@
 """The family's Calibre library, for Jarvis as its librarian.
 
-Reads -- ``list``, ``search``, ``get_book``, ``chapters``, ``fetch_text``
-(a whole book, or one chapter of it in parts), ``tags``,
-``by_tag``, ``audit`` -- and one reversible write, ``tag``, for admins. This
+Reads -- ``list``, ``search``, ``get_book``, ``chapters``, ``find`` (words or
+a phrase inside one book), ``fetch_text`` (one chapter of it in parts; without
+a chapter, its contents and first page), ``tags``, ``by_tag``, ``audit`` -- and
+one reversible write, ``tag``, for admins. This
 codebase has no approval gate anywhere in the tool path (the seeded protocol
 even instructs the agent never to seek one), and a Calibre deletion cannot be
 undone, so no delete is offered at all: not offering the verb is the only
@@ -52,6 +53,8 @@ async def handle_calibre(req: CalibreRequest) -> ExecutionResult:
             return await _get_book(client, req)
         if req.action == "chapters":
             return await _chapters(client, req)
+        if req.action == "find":
+            return await _find(client, req)
         if req.action == "fetch_text":
             return await _fetch_text(client, req)
         if req.action == "tags":
@@ -64,7 +67,7 @@ async def handle_calibre(req: CalibreRequest) -> ExecutionResult:
             return await _tag(client, req)
         return ExecutionResult.fail(
             f"Action {req.action!r} is not supported: list, search, get_book, "
-            "chapters, fetch_text, tags, by_tag, audit, tag.",
+            "chapters, find, fetch_text, tags, by_tag, audit, tag.",
             service=SERVICE,
         )
     except CalibreAmbiguous as exc:
@@ -82,7 +85,7 @@ async def handle_calibre(req: CalibreRequest) -> ExecutionResult:
 
 def _line(book: dict) -> str:
     author = str(book.get("author") or book.get("authors") or "").strip() or "unknown author"
-    book_id = book.get("book_id")
+    book_id = book.get("book_id") or book.get("id")
     return f"{book.get('title') or 'Untitled'} by {author} (id {book_id})"
 
 
@@ -212,28 +215,95 @@ async def _chapters(client: CalibreClient, req: CalibreRequest) -> ExecutionResu
     )
 
 
-async def _fetch_chapter(client: CalibreClient, req: CalibreRequest) -> ExecutionResult:
-    # A caller that sets max_chars (a voice reading a chapter aloud in parts) gets parts that
-    # size, never larger than the configured bound; otherwise the configured part size.
-    size = _chapter_max_chars()
+def _page_size(req: CalibreRequest) -> int:
+    """How many characters one chapter page holds for this caller.
+
+    A chat turn asks for the configured page (about 6,000). A workspace turn can
+    hold more, and a caller that sets ``max_chars`` (Raven reading a chapter, a
+    voice reading it in parts) gets that, within the schema's bound.
+    """
     if "max_chars" in req.model_fields_set:
-        size = min(size, req.max_chars)
+        return max(500, int(req.max_chars))
+    size = _chapter_max_chars()
+    if req.workspace_id:
+        size = max(size, 24000)
+    return size
+
+
+def _part_note(chapter: dict) -> str:
+    part, total = int(chapter.get("part") or 1), int(chapter.get("parts") or 1)
+    if total <= 1:
+        return ""
+    more = (
+        f"; for the next part call fetch_text again with the same chapter and part={part + 1}"
+        if part < total else "; this is the last part"
+    )
+    return f" (part {part} of {total}{more})"
+
+
+async def _find(client: CalibreClient, req: CalibreRequest) -> ExecutionResult:
+    text = str(req.text or "").strip()
+    if not text:
+        return ExecutionResult.fail(
+            "action=find needs text: the words or phrase to look for inside one book "
+            "(for example: the wound of the father).",
+            service=SERVICE,
+        )
+    body = await client.find(
+        book_id=req.book_id, path=req.path, query=req.query, text=text,
+        limit=req.limit, max_chars=_page_size(req),
+    )
+    row = body.get("row") or {}
+    matches = list(body.get("matches") or [])
+    scanned, total = int(body.get("scanned") or 0), int(body.get("total") or 0)
+    timed_out = bool(body.get("timed_out"))
+    name = _book_name(row)
+    asked = str(row.get("asked_for") or "").strip()
+    if asked:
+        name += f" (asked for '{asked}')"
+    if not matches:
+        stopped = (
+            f" Stopped after {scanned} of {total} chapters at the 15-second limit; try a shorter phrase."
+            if timed_out else ""
+        )
+        return ExecutionResult.ok(
+            f"No passage in {name} matches {text!r}; scanned {scanned} of {total} chapters.{stopped}",
+            service=SERVICE,
+            detail={"book_id": row.get("book_id"), "title": row.get("title"), "query": text,
+                    "matches": [], "scanned": scanned, "total": total, "timed_out": timed_out},
+        )
+    where = f"scanned {scanned} of {total} chapters"
+    if timed_out:
+        where += " before the 15-second limit stopped the scan"
+    lines = [f"Found {len(matches)} passage(s) in {name} matching {text!r} ({where}):"]
+    for match in matches:
+        spot = _chapter_name(match)
+        if int(match.get("parts") or 1) > 1:
+            spot += f" (part {int(match.get('part') or 1)} of {int(match['parts'])})"
+        lines.append(f"- {spot}: {match.get('passage') or ''}")
+    lines.append(
+        "To read around a passage, call fetch_text with the same book, chapter=<number or title> "
+        "and part=<the part shown>."
+    )
+    return ExecutionResult.ok(
+        "\n".join(lines),
+        service=SERVICE,
+        detail={"book_id": row.get("book_id"), "title": row.get("title"), "query": text,
+                "matches": matches, "scanned": scanned, "total": total, "timed_out": timed_out},
+    )
+
+
+async def _fetch_chapter(client: CalibreClient, req: CalibreRequest) -> ExecutionResult:
+    # A caller that sets max_chars (a voice reading a chapter aloud in parts, Raven)
+    # gets parts that size; otherwise the configured page, larger in a workspace.
+    size = _page_size(req)
     body = await client.chapters(
         book_id=req.book_id, path=req.path, query=req.query,
         chapter=str(req.chapter), part=req.part, max_chars=size,
     )
     row = body.get("row") or {}
     chapter = body.get("chapter") or {}
-    part, total = int(chapter.get("part") or 1), int(chapter.get("parts") or 1)
-    if total > 1:
-        more = (
-            f"; for the next part call fetch_text again with the same chapter and part={part + 1}"
-            if part < total else "; this is the last part"
-        )
-        where = f" (part {part} of {total}{more})"
-    else:
-        where = ""
-    header = f"{_read_as(row)}, {_chapter_name(chapter)}{where}:\n\n"
+    header = f"{_read_as(row)}, {_chapter_name(chapter)}{_part_note(chapter)}:\n\n"
     return ExecutionResult.ok(
         header + str(chapter.get("text") or ""),
         service=SERVICE,
@@ -250,6 +320,63 @@ async def _fetch_chapter(client: CalibreClient, req: CalibreRequest) -> Executio
 async def _fetch_text(client: CalibreClient, req: CalibreRequest) -> ExecutionResult:
     if req.chapter is not None and str(req.chapter).strip():
         return await _fetch_chapter(client, req)
+    size = _page_size(req)
+    try:
+        listing = await client.chapters(
+            book_id=req.book_id, path=req.path, query=req.query, max_chars=size,
+        )
+    except CalibreLibraryError as exc:
+        # A format storage has no chapter reader for still has the shelf's text;
+        # anything else (an ambiguous title, a missing book) must be visible.
+        if "chapter reader" not in str(exc).lower():
+            raise
+        return await _fetch_whole_text(client, req)
+    chapters = list(listing.get("chapters") or [])
+    row = listing.get("row") or {}
+    if not chapters or not row.get("book_id"):
+        return await _fetch_whole_text(client, req)
+    numbered = [c for c in chapters if c.get("number") is not None]
+    first = numbered[0] if numbered else next(
+        (c for c in chapters if c.get("chars") is None or c.get("chars")), chapters[0],
+    )
+    ref = str(first.get("number")) if first.get("number") is not None else str(first.get("title") or first.get("label"))
+    page = await client.chapters(
+        book_id=row.get("book_id"), chapter=ref, max_chars=size,
+    )
+    page_row = page.get("row") or row
+    if row.get("asked_for") and not page_row.get("asked_for"):
+        page_row = {**page_row, "asked_for": row["asked_for"]}
+    chapter = page.get("chapter") or {}
+    shown = numbered or chapters
+    listed = "; ".join(
+        (f"{c['number']}. {str(c.get('title') or c.get('label') or '')[:80]}"
+         if c.get("number") is not None else str(c.get("title") or c.get("label") or "")[:80])
+        for c in shown[:20]
+    )
+    if len(shown) > 20:
+        listed += f"; and {len(shown) - 20} more"
+    header = (
+        f"Read {_book_name(page_row)}. Contents: {listed}. "
+        "To read a chapter, call fetch_text again with the same book and chapter=<number or title>; "
+        "a long chapter comes in numbered parts. The first page follows - "
+        f"{_chapter_name(chapter)}{_part_note(chapter)}:\n\n"
+    )
+    return ExecutionResult.ok(
+        header + str(chapter.get("text") or ""),
+        service=SERVICE,
+        detail={
+            "book_id": page_row.get("book_id"),
+            "title": page_row.get("title"),
+            "author": _author_of(page_row),
+            "chapters": chapters,
+            "chapter": {k: chapter.get(k) for k in ("index", "number", "title", "front_matter", "chars", "part", "parts")},
+            **({"asked_for": page_row["asked_for"]} if page_row.get("asked_for") else {}),
+        },
+    )
+
+
+async def _fetch_whole_text(client: CalibreClient, req: CalibreRequest) -> ExecutionResult:
+    """The whole book as the shelf's own text, for a format with no chapter reader."""
     book_id = req.book_id
     asked = ""
     if book_id is None and not req.path and req.query:

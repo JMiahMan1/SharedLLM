@@ -157,8 +157,8 @@ def not_indexed_note(names: list[str]) -> str:
         f"- {named}: not found in the library catalogue search, so nothing from it was "
         "retrieved here. That does not mean the library lacks it: CalibreRequest with action "
         "fetch_text, query (the title and author) and chapter (a number or title) finds the "
-        "closest title and reads it directly from the library. Do not answer from other "
-        "books' passages.\n"
+        "closest title and reads it directly from the library. Use action find with query and "
+        "text when you need a topic inside it. Do not answer from other books' passages.\n"
     )
 
 
@@ -174,9 +174,10 @@ def catalogue_only_note(books: list[str]) -> str:
         f"- {named}: in the library. Its catalogue card is above (description and contents); "
         "the card is not the book's text. For anything about what the book says (a summary, "
         "a chapter, quotations, discussion questions) read it first: CalibreRequest with action "
-        "chapters and query (the title and author) lists its chapters, and action fetch_text "
-        "with the same query and chapter (a number or title) reads one. Do not present general "
-        "knowledge as the book's text.\n"
+        "find, query (the title and author) and text (the words or topic) locates a passage; "
+        "action chapters lists its chapters, and action fetch_text with the same query and "
+        "chapter (a number or title) reads one. Do not present general knowledge as the "
+        "book's text.\n"
     )
 
 

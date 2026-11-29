@@ -74,7 +74,7 @@ def nav_epub() -> bytes:
              ("dedication", "Dedication", "For my sons."), ("intro", "Introduction", "Every man was once a boy.")]
     files = {f"{n}.xhtml": _xhtml(t, b) for n, t, b in front}
     for i, title in enumerate(TITLES, 1):
-        files[f"ch{i}.xhtml"] = _xhtml(title, f"Body of chapter {i}. " * 20)
+        files[f"ch{i}.xhtml"] = _xhtml(title, f"Body of chapter {i}. " * 40 + (f"Finale of chapter {i}." if i == 4 else ""))
     links = "".join(f'<li><a href="{n}.xhtml">{t}</a></li>' for n, t, _b in front)
     links += "".join(f'<li><a href="ch{i}.xhtml">{t}</a></li>' for i, t in enumerate(TITLES, 1))
     links += '<li><a href="toc.xhtml">Contents</a></li>'
@@ -340,3 +340,58 @@ def test_the_text_route_refuses_a_format_it_cannot_read(monkeypatch):
     _fake_file(monkeypatch, b"x", fmt="MOBI")
     resp = TestClient(app).post("/calibre/books/7/text", json={"library_path": "/B"}, headers=H)
     assert resp.status_code == 422 and "No text reader" in resp.json()["detail"]
+
+
+# --- Finding words inside one book (no index) ---------------------------------
+
+
+def test_find_returns_chapter_part_and_a_passage_from_an_epub():
+    opened = book_chapters.open_book(nav_epub(), "EPUB")
+    found = book_chapters.find_passages(opened, "Finale of chapter 4", limit=1, part_chars=500)
+    assert found["matches"], found
+    assert {m["number"] for m in found["matches"]} == {4}
+    assert all("Finale of chapter 4" in m["passage"] for m in found["matches"])
+    assert any(m["part"] > 1 for m in found["matches"]), found["matches"]
+    assert found["scanned"] == 8, "four front-matter sections and chapters 1-4, then it stopped at the limit"
+    assert not found["timed_out"]
+
+
+def test_find_ignores_case_and_accents():
+    epub = _epub(
+        {"a.xhtml": _xhtml("Chapter 1: The Cafe", "The café naïve prayer was heard."),
+         "nav.xhtml": '<html><body><nav epub:type="toc"><ol><li><a href="a.xhtml">Chapter 1: The Cafe</a></li></ol></nav></body></html>'},
+        [("nav", "nav.xhtml", "application/xhtml+xml", "nav"), ("a", "a.xhtml", "application/xhtml+xml", "")],
+        ["a"],
+    )
+    found = book_chapters.find_passages(book_chapters.open_book(epub, "EPUB"), "CAFE NAIVE", limit=1)
+    assert found["matches"] and "café naïve" in found["matches"][0]["passage"].lower()
+
+
+def test_find_in_a_pdf_reads_only_the_pages_it_needs():
+    opened = book_chapters.open_book(outline_pdf(), "PDF")
+    found = book_chapters.find_passages(opened, "chapter page 4", limit=1)
+    match = found["matches"][0]
+    assert match["number"] == 4 and "Chapter page 4" in match["passage"]
+    assert match["part"] == 1
+    assert opened.pages_extracted < opened.page_count, "find read the whole PDF instead of stopping at the hits"
+
+
+def test_find_stops_at_the_time_limit_and_says_so():
+    opened = book_chapters.open_book(nav_epub(), "EPUB")
+    found = book_chapters.find_passages(opened, "nothing of the kind", limit=5, timeout_s=0)
+    assert found["timed_out"] and found["scanned"] == 1 and found["total"] > 1
+
+
+def test_the_find_route_returns_passages_from_one_book(monkeypatch):
+    from services.storage.main import app
+
+    _fake_file(monkeypatch, nav_epub())
+    body = TestClient(app).post(
+        "/calibre/books/7/find",
+        json={"library_path": "/B", "text": "chapter 4", "limit": 2},
+        headers=H,
+    ).json()
+    assert body["book"]["id"] == 7 and body["query"] == "chapter 4"
+    assert body["matches"] and body["matches"][0]["number"] == 4
+    assert body["matches"][0]["title"] == "The Wound"
+    assert "passage" in body["matches"][0] and "part" in body["matches"][0]
