@@ -93,6 +93,15 @@ public class LockMediaRulesTest {
     }
 
     @Test
+    public void lockFocusIsNeverHeldOnceTheLockEndsOrACallOrExemptAudioOwnsIt() {
+        assertTrue(LockMediaRules.shouldHoldFocus(true, false, false));
+        // The guard abandons focus in each of these cases, so it cannot leak.
+        assertFalse(LockMediaRules.shouldHoldFocus(true, true, false));
+        assertFalse(LockMediaRules.shouldHoldFocus(true, false, true));
+        assertFalse(LockMediaRules.shouldHoldFocus(false, false, false));
+    }
+
+    @Test
     public void appBlockStopsOnlyTheBlockedPackage() {
         LockMediaRules.Plan plan = LockMediaRules.forBlock(sessions(
                 playing(YOUTUBE), playing(SPOTIFY)), YOUTUBE, EXEMPT, false);

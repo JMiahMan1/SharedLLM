@@ -93,6 +93,17 @@ public final class LockMediaRules {
         return new Plan(stop, Collections.singleton(blockedPkg), false);
     }
 
+    /**
+     * Whether the lock may hold audio focus right now: only while a lock is
+     * actually in force, never over a call, and never over an exempt app that
+     * is already playing (Jarvis speaking from the lock, an always-allowed
+     * player). Whenever this is false the guard abandons the focus it held, so
+     * the lock can never keep it after it ends or the guard stops.
+     */
+    public static boolean shouldHoldFocus(boolean lockInForce, boolean inCall, boolean exemptMediaPlaying) {
+        return lockInForce && !inCall && !exemptMediaPlaying;
+    }
+
     /** Whether this package belongs to someone the lock must never touch. */
     public static boolean isExempt(String pkg, Collection<String> exempt) {
         return pkg != null && exempt != null && exempt.contains(pkg);
