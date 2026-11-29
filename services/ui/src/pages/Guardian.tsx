@@ -33,6 +33,7 @@ import UnlockRequestsCard from '../components/guardian/UnlockRequestsCard';
 import AppsCard from '../components/guardian/AppsCard';
 import ChoresCard from '../components/guardian/ChoresCard';
 import LockedSectionsCard from '../components/guardian/LockedSectionsCard';
+import LocksCard from '../components/guardian/LocksCard';
 import TalkRequestCard from '../components/guardian/TalkRequestCard';
 import GeofenceAlertsCard from '../components/guardian/GeofenceAlertsCard';
 import VideoCallsCard from '../components/guardian/VideoCallsCard';
@@ -554,6 +555,7 @@ function GuardianChildren() {
             <ChoresCard username={child.username} name={name} />
             <EarnTimeControls username={child.username} name={name} />
             <ScreenTimeControls username={child.username} name={name} />
+            {status?.can_manage && <LocksCard username={child.username} name={name} />}
             <LockedSectionsCard username={child.username} name={name} />
           </div>
         </section>

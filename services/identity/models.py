@@ -445,6 +445,11 @@ NO_OPT_IN_EVENTS = frozenset(
         "capability_miss",  # asked for something that does not exist
         "battery",  # the device's own charge: voltage, percent, on USB (a watch's discharge log)
         "guard_tamper",  # a child's phone reported its protection switched off or worked around
+        "lock_started",  # a child's device became locked (bedtime, limit, pause, offline ...)
+        "lock_ended",  # that lock lifted, and how
+        "app_blocked",  # an app was blocked on a child's device
+        "app_unblocked",  # that app block lifted
+        "guardian_unlock",  # a parent unlocked a child's device (server-side, authoritative)
     }
 )
 
@@ -540,6 +545,9 @@ class DeviceEvent(SQLModel, table=True):  # type: ignore
     event: str = Field(index=True)  # must be in NO_OPT_IN_EVENTS
     extra: str = Field(default="{}")  # JSON object of small non-content scalars
     at: str = Field(default_factory=lambda: datetime.now().isoformat(), index=True)
+    #: The device's own id for one event, so a queued report can be retried
+    #: without storing it twice. Empty for server-written events.
+    client_id: str = Field(default="", index=True)
 
 
 class FeatureUsage(SQLModel, table=True):  # type: ignore

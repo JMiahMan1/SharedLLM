@@ -243,6 +243,7 @@ public class GuardService extends AccessibilityService {
         if (GuardApi.refreshStatus(this)) {
             GuardApi.reportOfflineUnlockIfDue(this);
             GuardApi.flushTamper(this);
+            GuardLockLog.flush(this);
         }
         checkInstalls();
         // Layer 2: re-apply the device-owner enforcement (uninstall block,
@@ -264,6 +265,7 @@ public class GuardService extends AccessibilityService {
             }
         }
         hardLocked = nowLocked;
+        GuardLockLog.lockChanged(this, nowLocked, GuardApi.lockReason(this));
         // Layer 2: a remote wipe a parent queued (Phase 12 MDM) erases the
         // phone. Only a device owner may, so the pure decision gates it.
         if (DeviceOwnerRules.shouldWipe(DeviceOwnerGuard.isOwner(this), GuardApi.wipeRequested(this))) {
@@ -398,6 +400,7 @@ public class GuardService extends AccessibilityService {
         String launcher = launcherPackage();
         GuardRules.Action action = decide(pkg, cls, text, launcher);
         if (action == GuardRules.Action.ALLOW) {
+            GuardLockLog.appAllowed(this, pkg);
             if (isAnApp(pkg, launcher)) lastApp = pkg;
             // The app in front is fine; one beside it or floating over it may not be.
             checkVisibleWindows();
@@ -518,6 +521,7 @@ public class GuardService extends AccessibilityService {
     }
 
     private void startCover(String mode, String pkg, String label) {
+        GuardLockLog.appBlocked(this, mode, pkg);
         Intent cover = new Intent(this, GuardScreenActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .putExtra(GuardScreenActivity.EXTRA_MODE, mode)
