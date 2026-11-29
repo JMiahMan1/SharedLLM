@@ -271,3 +271,136 @@ def test_problem_string_is_one_line_with_the_fix():
     text = str(problem)
     assert "\n" not in text
     assert "Fetch it or remove it" in text
+
+
+# ---------------------------------------------------------------- required citations
+
+REAL_MISSION_20_REPORT = """# Sendspin research
+
+## Architecture
+
+The client lives in `src/player/__init__.py` and the provider in
+`src/providers/sendspin/__init__.py`.
+
+**Source:** `aiosendspin` library (public GitHub repository)
+
+## Protocol
+
+The server handles connections in `aiosendspin/server/server.py:12`.
+"""
+
+
+def test_a_citation_query_makes_citations_required():
+    assert citations.citations_required(
+        "Cite file paths and line numbers or URLs for every claim"
+    )
+    assert citations.citations_required("Include sources with references")
+    assert citations.citations_required("Give line numbers for each change")
+    assert citations.citations_required("write a python script") is False
+
+
+def test_report_only_missions_always_require_citations():
+    assert citations.citations_required("Research the Sendspin protocol", report_only=True)
+    assert citations.citations_required("Research the Sendspin protocol") is False
+
+
+def test_real_mission_20_report_is_rejected_for_missing_evidence():
+    problems = citations.verify_citations(
+        REAL_MISSION_20_REPORT, {}, require_citations=True
+    )
+    kinds = {problem.kind for problem in problems}
+
+    assert "vague_source" in kinds
+    assert "unfetched_file_path" in kinds
+    assert "uncited_section" in kinds
+    vague = next(p for p in problems if p.kind == "vague_source")
+    assert "public GitHub repository" in vague.message
+    paths = {p.message for p in problems if p.kind == "unfetched_file_path"}
+    assert any("src/player/__init__.py" in path for path in paths)
+    assert any("src/providers/sendspin/__init__.py" in path for path in paths)
+
+
+def test_a_section_citing_a_fetched_raw_url_passes():
+    url = (
+        "https://raw.githubusercontent.com/Sendspin/aiosendspin/main/"
+        "src/sendspin/server.py"
+    )
+    report = f"## Protocol\n\nConnections are handled in {url}.\n"
+    sources = {citations.normalize_url(url): "async def handle(): ..."}
+    assert citations.verify_citations(report, sources, require_citations=True) == []
+
+
+def test_file_path_matches_a_fetched_source_by_suffix():
+    report = "## Implementation\n\nThe loop is in `aiosendspin/server/server.py`.\n"
+    url = (
+        "https://raw.githubusercontent.com/Sendspin/aiosendspin/main/"
+        "aiosendspin/server/server.py"
+    )
+    sources = {citations.normalize_url(url): "def serve(): ..."}
+    assert citations.verify_citations(report, sources, require_citations=True) == []
+
+
+def test_a_file_path_does_not_match_a_different_file_with_the_same_basename():
+    report = "## Implementation\n\nThe loop is in `aiosendspin/server/server.py`.\n"
+    url = (
+        "https://raw.githubusercontent.com/Sendspin/aiosendspin/main/"
+        "src/sendspin/server.py"
+    )
+    sources = {citations.normalize_url(url): "def serve(): ..."}
+    problems = citations.verify_citations(report, sources, require_citations=True)
+    kinds = {p.kind for p in problems}
+    assert "unfetched_file_path" in kinds
+
+
+def test_summary_sections_are_exempt_from_the_uncited_section_rule():
+    report = (
+        "## Executive Summary\n\nEverything is fine.\n\n"
+        "## Summary\n\nStill fine.\n\n"
+        "## Recommendations\n\nShip it.\n\n"
+        "## Conclusion\n\nDone.\n"
+    )
+    problems = citations.verify_citations(report, {}, require_citations=True)
+    assert not any(p.kind == "uncited_section" for p in problems)
+
+
+def test_exempt_sections_still_get_the_other_checks():
+    report = "## Summary\n\n**Source:** official docs\n"
+    problems = citations.verify_citations(report, {}, require_citations=True)
+    assert [p.kind for p in problems] == ["vague_source"]
+
+
+def test_verify_on_write_feedback_says_ok_when_citations_pass():
+    assert citations.citation_write_feedback([]) == citations.CITATIONS_OK_MESSAGE
+    assert "MissionCompleteRequest" in citations.CITATIONS_OK_MESSAGE
+
+
+def test_verify_on_write_feedback_is_a_numbered_list_of_fixes():
+    problems = citations.verify_citations(
+        REAL_MISSION_20_REPORT, {}, require_citations=True
+    )
+    feedback = citations.citation_write_feedback(problems)
+    assert "CITATION CHECK FAILED" in feedback
+    assert feedback.count("1.") >= 1
+    assert "Fix:" in feedback
+
+
+def test_verify_on_write_feedback_lists_at_most_ten_problems():
+    problems = [
+        citations.CitationProblem(f"kind-{i}", f"problem {i}", "fix it")
+        for i in range(12)
+    ]
+    feedback = citations.citation_write_feedback(problems)
+    numbered = [line for line in feedback.splitlines() if line[:1].isdigit()]
+    assert len(numbered) == 10
+    assert "... and 2 more problem(s)." in feedback
+
+
+def test_salvage_appends_the_unverified_section_and_keeps_the_report():
+    report = "# Report\n\n## Findings\n\nA claim.\n"
+    problems = [citations.CitationProblem("uncited_section", "Uncited section: Findings", "Cite it")]
+    updated = citations.append_unverified_section(report, problems)
+    assert report.rstrip() in updated
+    assert citations.UNVERIFIED_CITATIONS_HEADING in updated
+    assert "Uncited section: Findings" in updated
+    # Appending again must not duplicate the appendix.
+    assert citations.append_unverified_section(updated, problems) == updated

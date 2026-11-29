@@ -22,12 +22,15 @@ from services.gateway import local_ai
 from services.gateway import reasoning_effort as reff
 from services.gateway.artifacts import create_artifact as create_artifact_record
 from services.gateway.citations import (
+    CITATIONS_OK_MESSAGE,
     UNVERIFIED_CITATIONS_HEADING,
+    append_unverified_section,
     citation_completion_decision,
+    citation_write_feedback,
+    citations_required,
     normalize_url,
     record_dead_source,
     record_source,
-    unverified_citations_section,
     verify_citations,
 )
 from services.gateway.config import (
@@ -2809,6 +2812,40 @@ def non_code_verified_files(
     return result
 
 
+#: Report inspections allowed after citations verify before the mission auto-completes.
+CITATION_FINISH_INSPECTION_LIMIT = 2
+
+
+def report_nudge_finished(inspection_turns: int) -> bool:
+    """True when enough post-verification report inspections have happened."""
+    return int(inspection_turns or 0) >= CITATION_FINISH_INSPECTION_LIMIT
+
+
+def is_report_inspection(
+    lookup_action: str,
+    payload: object,
+    report_path: str | None,
+) -> bool:
+    """True when a read-only call only inspects the already-verified report."""
+    if not report_path or not isinstance(payload, dict):
+        return False
+    report_lower = report_path.lower().replace("\\", "/")
+    report_base = report_lower.rsplit("/", 1)[-1]
+    if lookup_action == "workspacefilereadrequest":
+        candidate = str(
+            payload.get("file_path") or payload.get("path") or ""
+        ).lower().replace("\\", "/")
+        if not candidate:
+            return False
+        return candidate == report_lower or candidate.rsplit("/", 1)[-1] == report_base
+    if lookup_action == "workspaceshellrequest":
+        command = str(payload.get("command") or payload.get("commands") or "").lower()
+        if not any(word in _DOC_INSPECT_CMDS for word in command.split()):
+            return False
+        return report_lower in command or report_base in command
+    return False
+
+
 def is_completion_echo_command(command: str) -> bool:
     """True when *command* is a bare echo/printf that only announces completion
     without doing any real work (no pipes, redirects, or side effects)."""
@@ -3298,6 +3335,30 @@ MISSION_STOPPED_PREFIXES = (
     "mission stopped",
     "system error:",
 )
+
+#: How a salvage-on-stop result starts when the report could not be fully cited.
+CITATION_SALVAGE_PREFIX = "COMPLETED WITH UNVERIFIED CITATIONS:"
+
+
+def cited_report_completion_text(report_path: str) -> str:
+    """The result text when a verified report is the mission deliverable."""
+    return (
+        f"Mission complete: {report_path} was written and its citations verify "
+        "against sources fetched during the mission."
+    )
+
+
+def salvage_report_completion_text(report_path: str, problems: list) -> str:
+    """The result text when a stopped mission keeps its report anyway."""
+    problems = list(problems or [])
+    if not problems:
+        return cited_report_completion_text(report_path)
+    heading = UNVERIFIED_CITATIONS_HEADING.lstrip("# ").strip()
+    return (
+        f"{CITATION_SALVAGE_PREFIX} {report_path} was saved and kept as the mission "
+        f"artifact, but {len(problems)} claim(s) could not be verified against "
+        f"fetched sources; see the '{heading}' section."
+    )
 
 
 def mission_stopped_early(result: str | None) -> bool:
@@ -4534,6 +4595,13 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     _repeat_batch_detected = False
     _citation_holds = 0
     _citation_section_appended = False
+    # The most recently written gated report, plus nudge-to-finish state.
+    _last_gated_report: str | None = None
+    _citation_ok_inspections = 0
+    _pending_finish_report: str | None = None
+    _salvaged_report: str | None = None
+    _completed_cleanly = False
+    _gated_doc_exts = {"md", "txt", "rst"}
 
     # --- PLANNING PHASE ---
     try:
@@ -4640,6 +4708,18 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             for path in written
         )
 
+    def _citations_required() -> bool:
+        """True when this mission's reports must carry verified citations."""
+        return citations_required(query, _is_report_only())
+
+    def _gated_report_paths() -> list[str]:
+        """Report files in this mission that are subject to the citation gate."""
+        return sorted(
+            path
+            for path in _written_files
+            if (path.rsplit(".", 1)[-1].lower() if "." in path else "") in _gated_doc_exts
+        )
+
     async def _read_workspace_text(relative_path: str) -> str | None:
         if not workspace_id:
             return None
@@ -4668,9 +4748,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     async def _append_citation_section(relative_path: str, problems: list) -> bool:
         """Append the Unverified citations appendix once the hold budget is spent."""
         text = await _read_workspace_text(relative_path)
-        if text is None or UNVERIFIED_CITATIONS_HEADING in text or not workspace_id:
+        if text is None or not workspace_id:
             return False
-        section = unverified_citations_section(problems)
+        updated = append_unverified_section(text, problems)
+        if updated == text:
+            return False
         try:
             async with shared_http_client() as client:
                 resp = await client.post(
@@ -4678,7 +4760,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     json={
                         "workspace_id": workspace_id,
                         "relative_path": relative_path,
-                        "content": text.rstrip() + "\n\n" + section,
+                        "content": updated,
                         "create_parents": True,
                         "user_context": _citation_user_context,
                     },
@@ -4705,19 +4787,15 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         """
         nonlocal _citation_holds, _citation_section_appended
 
-        if not workspace_id or not _is_report_only():
+        if not workspace_id or not _citations_required():
             return 0
-        reports = sorted(
-            path
-            for path in _written_files
-            if (path.rsplit(".", 1)[-1].lower() if "." in path else "") in {"md", "txt", "rst"}
-        )
+        reports = _gated_report_paths()
         problems_by_report: dict[str, list] = {}
         for relative_path in reports:
             text = await _read_workspace_text(relative_path)
             if text is None:
                 continue
-            problems = verify_citations(text, _mission_sources)
+            problems = verify_citations(text, _mission_sources, require_citations=True)
             if problems:
                 problems_by_report[relative_path] = problems
         if not problems_by_report:
@@ -4733,6 +4811,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 _citation_section_appended = True
             return 0
 
+        for relative_path, problems in problems_by_report.items():
+            for problem in problems:
+                log.warning(f"[AgentLoop] CITATION {relative_path}: {problem}")
+
         listed = 0
         for relative_path, problems in problems_by_report.items():
             for problem in problems:
@@ -4747,6 +4829,19 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         )
         return len(all_problems)
 
+    async def _verify_written_report(relative_path: str) -> list:
+        """Verify a freshly written gated report against fetched sources."""
+        if not workspace_id:
+            return []
+        text = await _read_workspace_text(relative_path)
+        if text is None:
+            return []
+        problems = verify_citations(text, _mission_sources, require_citations=True)
+        for problem in problems:
+            log.warning(f"[AgentLoop] CITATION {relative_path}: {problem}")
+        if not problems:
+            log.info(f"[AgentLoop] CITATIONS OK for {relative_path}")
+        return problems
 
     def _observe_research_turn(calls: list[dict], results: list[object]) -> None:
         """Count a turn's web-call outcomes and escalate when research stalls.
@@ -4982,6 +5077,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     if prior_conversation_turns:
         conversation.extend(prior_conversation_turns)
     conversation = _no_consecutive_user(conversation)
+
+    iter_num = start_iteration
 
     for agent_iter in range(start_iteration, max_iterations):
         iter_num = agent_iter + 1
@@ -5592,6 +5689,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     )
                 elif _hold is None and any(ind in _ans_l for ind in COMPLETION_INDICATORS):
                     log.info(f"[AgentLoop] Completion signal detected in text reply after {successful_tool_calls} tool call(s). Terminating mission as complete.")
+                    _completed_cleanly = True
                     await _clear_checkpoint()
                     break
 
@@ -5721,6 +5819,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         )
                     if _gate_ok:
                         log.info(f"[AgentLoop] {_consecutive_no_tool} consecutive no-tool replies after {successful_tool_calls} successful tool call(s) with a verified artifact and nothing queued; treating as completion.")
+                        _completed_cleanly = True
                         await _clear_checkpoint()
                         break
                 # The mission is multi-step; a plan-as-text reply is NOT "done".
@@ -7210,11 +7309,66 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                 _recent_shell_runs = _recent_shell_runs[-16:]
                         if lookup_action in ("websearchrequest", "webreadrequest", "webscraperequest", "webscraperrequest"):
                             _web_research_calls += 1
+                        fp = ""
                         if lookup_action in ("workspacefilewriterequest", "workspacefilepatchrequest") \
                                 and isinstance(payload, dict):
                             fp = payload.get("file_path") or payload.get("path", "")
                             if fp:
                                 _written_files.add(fp)
+
+                        # --- VERIFY ON WRITE: check a gated report immediately ---
+                        # Do not wait for MissionComplete: the model used to remove
+                        # citations instead of fixing them after a late rejection.
+                        _gated_this_turn = False
+                        _ext = fp.rsplit(".", 1)[-1].lower() if "." in (fp or "") else ""
+                        if (
+                            lookup_action == "workspacefilewriterequest"
+                            and fp
+                            and _ext in _gated_doc_exts
+                            and _citations_required()
+                        ):
+                            _gated_this_turn = True
+                            _last_gated_report = fp
+                            _citation_ok_inspections = 0
+                            _report_problems = await _verify_written_report(fp)
+                            _report_feedback = citation_write_feedback(_report_problems)
+                            action_log.append(f"ITERATION {iter_num}: {_report_feedback}")
+                            if isinstance(exec_data, dict):
+                                _prefix = str(exec_data.get("message") or "").strip()
+                                exec_data["message"] = (
+                                    f"{_prefix}\n\n{_report_feedback}" if _prefix else _report_feedback
+                                )
+                                _detail = exec_data.get("detail")
+                                if not isinstance(_detail, dict):
+                                    _detail = {}
+                                    exec_data["detail"] = _detail
+                                _detail["citations_verified"] = not _report_problems
+                            _pending_finish_report = fp if not _report_problems else None
+
+                        if (
+                            not _gated_this_turn
+                            and _pending_finish_report
+                            and is_report_inspection(lookup_action, payload, _pending_finish_report)
+                        ):
+                            # The report is already verified; inspecting it again is
+                            # not progress. Repeat the finish instruction and, after
+                            # two such turns, finish with the report as deliverable.
+                            _citation_ok_inspections += 1
+                            successful_tool_calls = max(0, successful_tool_calls - 1)
+                            if _recent_actions:
+                                _recent_actions.pop()
+                            if _loop_history:
+                                _loop_history.pop()
+                            if lookup_action == "workspaceshellrequest" and _recent_shell_runs:
+                                _recent_shell_runs.pop()
+                            action_log.append(f"ITERATION {iter_num}: {CITATIONS_OK_MESSAGE}")
+                            log.warning(
+                                f"[AgentLoop] Report inspection after CITATIONS OK "
+                                f"({_citation_ok_inspections}/2); nudging to MissionComplete."
+                            )
+                        elif not _gated_this_turn and _pending_finish_report:
+                            _pending_finish_report = None
+                            _citation_ok_inspections = 0
                         # Completion-echo guard: a successful shell that just
                         # parrots the user's command (e.g. `echo "hello"`) is not
                         # real progress. The model may think it is done when it
@@ -7342,8 +7496,21 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             else:
                 log.info(f"[AgentLoop] Debrief accepted after {successful_tool_calls} tool call(s); mission complete.")
                 ans = _debrief_answer
+                _completed_cleanly = True
                 await _clear_checkpoint()
                 break
+
+        # --- NUDGE TO FINISH: two inspections of a verified report end the mission ---
+        if _pending_finish_report and report_nudge_finished(_citation_ok_inspections):
+            ans = cited_report_completion_text(_pending_finish_report)
+            log.info(
+                f"[AgentLoop] Citations were OK and the report was inspected twice; "
+                f"completing with {_pending_finish_report} as the deliverable."
+            )
+            action_log.append(f"ITERATION {iter_num}: {ans}")
+            _completed_cleanly = True
+            await _clear_checkpoint()
+            break
 
         # --- STAGNATION ESCALATION (OpenCode: stop blind retries, re-plan/ASK) ---
         # If the same step keeps failing, nudge once to change approach; if it
@@ -7437,6 +7604,32 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 ans = f"ERROR: {_loop_reason}. Stopped early instead of running to the iteration cap."
                 await _clear_checkpoint()
                 break
+
+
+    # --- SALVAGE ON STOP: keep a report that was already written ---
+    # A mission stopped for looping or hitting the iteration cap used to throw
+    # away a fully written report and end with no artifact. If a gated report
+    # exists, append whatever could not be verified and complete with it.
+    if not _completed_cleanly and _citations_required():
+        _reports = _gated_report_paths()
+        _salvage_path = _last_gated_report if _last_gated_report in _reports else (
+            _reports[0] if _reports else None
+        )
+        if _salvage_path:
+            _salvage_text = await _read_workspace_text(_salvage_path)
+            if _salvage_text is not None:
+                _salvage_problems = verify_citations(
+                    _salvage_text, _mission_sources, require_citations=True
+                )
+                if _salvage_problems:
+                    await _append_citation_section(_salvage_path, _salvage_problems)
+                _salvaged_report = _salvage_path
+                ans = salvage_report_completion_text(_salvage_path, _salvage_problems)
+                action_log.append(f"ITERATION {iter_num}: {ans}")
+                log.warning(
+                    f"[AgentLoop] Salvaged stopped mission with report {_salvage_path} "
+                    f"({len(_salvage_problems)} unverified claim(s))."
+                )
 
 
     async def _persist_learning(
@@ -7571,7 +7764,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     if len(bounded_log) > 8000:
         bounded_log = bounded_log[:8000] + "\n...[truncated]"
 
-    if (successful_tool_calls > 0 or is_messy) and (
+    if not _salvaged_report and (successful_tool_calls > 0 or is_messy) and (
         extract_action_json(ans) or len(ans.strip()) < 30 or is_messy
     ):
         # If the last response still looks like a tool call or is very short/messy, force a clean summary
