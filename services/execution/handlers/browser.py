@@ -962,6 +962,11 @@ def _walk_closest_entry(
     return best, best_score
 
 
+def _walk_filename(name: str) -> str:
+    """The last path component, lowercased, for exact-filename comparisons."""
+    return str(name or "").strip().rstrip("/").rsplit("/", 1)[-1].lower()
+
+
 def _walk_subtree_score(requested_segments: list[str], candidate: str) -> float:
     """How well a path inside the valid directory matches the remaining tail."""
     wanted: set[str] = set()
@@ -984,7 +989,14 @@ def _walk_subtree_score(requested_segments: list[str], candidate: str) -> float:
         "_".join(sorted(found)),
     ).ratio()
     name_hit = 1.0 if wanted & set(_walk_tokens(parts[-1])) else 0.0
-    return 0.55 * coverage + 0.30 * ratio + 0.10 * name_hit + 0.05 / len(parts)
+    score = 0.55 * coverage + 0.30 * ratio + 0.10 * name_hit + 0.05 / len(parts)
+    # The walk already proved we are inside the closest directory. A file with
+    # the requested filename exactly is a strong match even when its directory
+    # words differ (src/aiosendspin/server.py -> aiosendspin/server/server.py),
+    # so it must clear the subtree threshold and outrank fuzzy names.
+    if _walk_filename(requested_segments[-1]) == _walk_filename(parts[-1]):
+        score = max(score, 0.9)
+    return score
 
 
 def _walk_rank_subtree(
@@ -1321,6 +1333,11 @@ async def _walk_github(
                     ), candidates
                 break
             if kind == "dir":
+                if is_last:
+                    # The last requested segment names a directory, not a
+                    # file. Do not consume it: search inside the parent for a
+                    # file matching that segment (server.py -> server/server.py).
+                    break
                 current = entry_path
                 remaining.pop(0)
                 skips_in_a_row = 0

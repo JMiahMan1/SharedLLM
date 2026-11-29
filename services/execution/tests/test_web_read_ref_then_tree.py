@@ -68,6 +68,8 @@ def _clean_state(monkeypatch):
     browser._github_tree_cache.clear()
     browser._github_branch_cache.clear()
     browser._github_ref_cache.clear()
+    browser._github_contents_cache.clear()
+    browser._github_ref_names_cache.clear()
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     monkeypatch.delenv("GH_TOKEN", raising=False)
 

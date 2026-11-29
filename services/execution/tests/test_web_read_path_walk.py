@@ -158,6 +158,33 @@ async def test_the_live_case_walks_to_the_controller_file(monkeypatch):
     assert len(github.calls) + len(calls) <= browser._PATH_WALK_MAX_REQUESTS
 
 
+async def test_a_file_inside_the_same_named_directory_is_read(monkeypatch):
+    owner_repo = "Sendspin-Protocol/aiosendspin"
+    requested = f"https://github.com/{owner_repo}/blob/main/src/aiosendspin/server.py"
+    raw = f"https://raw.githubusercontent.com/{owner_repo}/main/aiosendspin/server/server.py"
+    calls = _patch_fetch(monkeypatch, {raw: BODY})
+    github = _Github(
+        contents={
+            ("main", ""): _entries("aiosendspin", "README.md"),
+            ("main", "aiosendspin"): _entries("server", "client.py"),
+        },
+        tree=[
+            "aiosendspin/server/server.py",
+            "aiosendspin/client.py",
+            "tests/server/test_multi_server.py",
+        ],
+    )
+    monkeypatch.setattr(browser, "_github_http", github)
+
+    result = await browser.handle_web_read(_req(requested))
+
+    assert result.status == "SUCCESS"
+    assert result.detail["resolved_url"] == raw
+    assert result.detail["resolution"] == ("'src' not found at repo root -> skipped; 'server.py' -> 'server/server.py'")
+    assert "5| line 5" in result.detail["content"]
+    assert raw in calls
+
+
 async def test_a_valid_path_at_the_fixed_ref_is_read_directly(monkeypatch):
     requested_path = "music_assistant/controllers/players/player.py"
     requested = f"https://github.com/{OWNER}/{REPO}/blob/{REQUESTED_REF}/{requested_path}"
