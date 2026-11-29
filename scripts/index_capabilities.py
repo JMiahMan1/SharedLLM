@@ -63,6 +63,7 @@ def index_capabilities():
         "WorkspaceFileReadRequest": "CRITICAL: Reads a file from the local Git workspace. You HAVE access. Use this for CODE, SCRIPTS, and CONFIG. Do NOT use Storage tools for code.",
         "WorkspaceFileWriteRequest": "Writes or overwrites a file in the local Git workspace. Use this for modifying CODE. Always run tests after writing.",
         "WorkspaceFilePatchRequest": "Surgically patches a file in the local Git workspace using old_text/new_text chunks. PREFERRED for small code edits.",
+        "MultiFileEditRequest": "Patches several workspace files atomically with exact old_text/new_text chunks; every file passes validation or none is written.",
         "WorkspaceShellRequest": "Executes a shell command in the workspace root. Use for advanced CLI operations.",
         "WorkspaceSearchRequest": "Performs a codebase-wide search (grep/ripgrep) to find patterns or function definitions.",
         "WorkspaceListRequest": "Lists files under a path in the workspace, honouring .gitignore.",
