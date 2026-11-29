@@ -39,6 +39,31 @@ _HEDGE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# A query that asks for evidence makes citations mandatory, not merely optional.
+_REQUIRED_CITATION_RE = re.compile(
+    r"\bcite[ds]?\b|\bcitations?\b|\bline numbers?\b|\bsources?\b|\bwith references\b",
+    re.IGNORECASE,
+)
+
+# Sections that summarise a report rather than assert new sourced claims.
+_EXEMPT_SECTION_RE = re.compile(
+    r"\b(?:executive\s+summary|summary|recommendations?|conclusions?|unverified\s+citations)\b",
+    re.IGNORECASE,
+)
+
+# "**Source:** ...", "Sources:", "- Reference: ..." lines.
+_SOURCE_LINE_RE = re.compile(
+    r"^\s*(?:[-*]\s*)?(?:\*\*)?(?:sources?|references?)(?:\*\*)?\s*"
+    r"(?:read|used|consulted)?\s*[:\-]\s*(?P<value>.*)$",
+    re.IGNORECASE,
+)
+
+_BACKTICK_RE = re.compile(r"`(?P<content>[^`\n]+)`")
+_HEADING_RE = re.compile(r"^##\s+(?P<title>.+?)\s*$")
+
+# The message the agent loop repeats when a report is ready to submit.
+CITATIONS_OK_MESSAGE = "CITATIONS OK — call MissionCompleteRequest now."
+
 _EXT = (
     r"(?:py|pyi|js|jsx|ts|tsx|go|rs|java|kt|rb|php|lua|c|cc|cpp|h|hpp|cs|"
     r"swift|scala|sh|bash|zsh|sql|md|txt|rst|json|ya?ml|toml|ini|cfg|html|"
@@ -61,6 +86,10 @@ _FILE_LINES_RE = re.compile(
 )
 _FILE_MENTION_RE = re.compile(rf"{_FILE}\.{_EXT}", re.IGNORECASE)
 _LINE_MENTION_RE = re.compile(r"\blines?\s+\d+", re.IGNORECASE)
+_CODE_PATH_RE = re.compile(
+    rf"^(?P<path>[\w./@+\-]*/[\w./@+\-]*\.{_EXT})$",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -217,6 +246,128 @@ def _source_file(sources: dict[str, str], file_ref: str) -> str | None:
     return None
 
 
+def _source_file_suffix(sources: dict[str, str], file_ref: str) -> str | None:
+    """Resolve ``file_ref`` by path suffix only (never by bare basename).
+
+    A citation of ``aiosendspin/server/server.py`` must match the raw URL of
+    that exact file. Matching any fetched file with the same basename would let
+    ``src/player/__init__.py`` pass just because some other ``__init__.py`` was
+    fetched, which is precisely the wrong source.
+    """
+
+    want = file_ref.replace("\\", "/").strip().strip("`\"'").lstrip("./").lower()
+    if not want:
+        return None
+    for key, text in sources.items():
+        if is_dead_source(text):
+            continue
+        path = urlsplit(key).path.lower().lstrip("/")
+        if path == want or path.endswith("/" + want):
+            return text
+    return None
+
+
+def _backticked_code_paths(text: str) -> list[str]:
+    """Backticked file paths that contain a directory and a code extension."""
+
+    paths: list[str] = []
+    for match in _BACKTICK_RE.finditer(text or ""):
+        candidate = match.group("content").strip()
+        if _CODE_PATH_RE.match(candidate):
+            paths.append(candidate)
+    return paths
+
+
+def _report_sections(report_md: str) -> list[tuple[str, str]]:
+    """Split a report into ``(heading, body)`` for its top-level ``##`` sections.
+
+    Headings inside fenced code blocks are not sections. Text before the first
+    ``##`` heading belongs to no section and is not checked.
+    """
+
+    sections: list[tuple[str, str]] = []
+    title: str | None = None
+    body: list[str] = []
+    in_fence = False
+    for line in (report_md or "").splitlines():
+        if line.strip().startswith("```"):
+            in_fence = not in_fence
+        if not in_fence:
+            match = _HEADING_RE.match(line)
+            if match:
+                if title is not None:
+                    sections.append((title, "\n".join(body)))
+                title = match.group("title")
+                body = []
+                continue
+        if title is not None:
+            body.append(line)
+    if title is not None:
+        sections.append((title, "\n".join(body)))
+    return sections
+
+
+def _section_has_verified_citation(section: str, sources: dict[str, str]) -> bool:
+    """True when a section cites at least one fetched URL or fetched file path."""
+
+    for url in _cited_urls(section):
+        text = sources.get(normalize_url(url))
+        if text is not None and not is_dead_source(text):
+            return True
+    for file_ref, _start, _end in _line_refs(section):
+        if _source_file_suffix(sources, file_ref) is not None:
+            return True
+    for file_ref in _backticked_code_paths(section):
+        if _source_file_suffix(sources, file_ref) is not None:
+            return True
+    return any(
+        _source_file_suffix(sources, file_ref) is not None
+        for file_ref in _FILE_MENTION_RE.findall(section)
+    )
+
+
+def citations_required(query: str, report_only: bool = False) -> bool:
+    """True when a mission's report must carry verified citations.
+
+    Report-only research always requires them; any mission whose query asks for
+    citations, sources, references or line numbers requires them too.
+    """
+
+    return bool(report_only) or bool(_REQUIRED_CITATION_RE.search(query or ""))
+
+
+def citation_write_feedback(
+    problems: list[CitationProblem],
+    limit: int = 10,
+) -> str:
+    """The observation shown after a gated report is written."""
+
+    problems = list(problems or [])
+    if not problems:
+        return CITATIONS_OK_MESSAGE
+    lines = [
+        f"CITATION CHECK FAILED ({len(problems)} problem(s)). Fix every item below "
+        "and write the report again:"
+    ]
+    for index, problem in enumerate(problems[:limit], 1):
+        lines.append(f"{index}. {problem}")
+    if len(problems) > limit:
+        lines.append(f"... and {len(problems) - limit} more problem(s).")
+    return "\n".join(lines)
+
+
+def append_unverified_section(
+    report_md: str,
+    problems: list[CitationProblem],
+) -> str:
+    """Append the Unverified citations appendix unless it is already present."""
+
+    report = report_md or ""
+    if not problems or UNVERIFIED_CITATIONS_HEADING in report:
+        return report
+    return report.rstrip() + "\n\n" + unverified_citations_section(problems)
+
+
 def _line_count(text: str) -> int:
     return len(text.splitlines()) or 1
 
@@ -252,8 +403,15 @@ def _code_lines(block: str) -> list[str]:
 def verify_citations(
     report_md: str,
     sources: dict[str, str],
+    *,
+    require_citations: bool = False,
 ) -> list[CitationProblem]:
-    """Return every citation in ``report_md`` that ``sources`` cannot support."""
+    """Return every citation in ``report_md`` that ``sources`` cannot support.
+
+    With ``require_citations=True`` the report must also *carry* evidence: every
+    claiming section needs a verified citation, source lines must name a URL or
+    file, and backticked file paths must resolve to a fetched source.
+    """
 
     problems: list[CitationProblem] = []
     seen: set[tuple[str, str]] = set()
@@ -366,6 +524,52 @@ def verify_citations(
                 f"Unsourced code quote ({hits}/{len(lines)} lines match fetched sources): {lines[0][:120]}",
                 "Quote only code you fetched, or cite the source URL and line range; "
                 "otherwise label it as an example, not a source quote.",
+            )
+
+    if require_citations:
+        # (e) A source line must name a URL or a file, not "official docs".
+        for line in report.splitlines():
+            match = _SOURCE_LINE_RE.match(line)
+            if not match:
+                continue
+            value = match.group("value").strip()
+            if not value:
+                continue
+            if (
+                _URL_RE.search(value)
+                or _FILE_MENTION_RE.search(value)
+                or _backticked_code_paths(value)
+            ):
+                continue
+            add(
+                "vague_source",
+                f"Vague source: {value[:200]}",
+                "Name the URL you fetched (or a fetched file path and line range); "
+                "'official docs' or 'the library repository' is not a source.",
+            )
+
+        # (f) A backticked path must resolve to a file the mission fetched.
+        for path in dict.fromkeys(_backticked_code_paths(report)):
+            if _source_file_suffix(sources, path) is not None:
+                continue
+            add(
+                "unfetched_file_path",
+                f"Unfetched file path: {path}",
+                f"Fetch {path} (raw.githubusercontent.com/<owner>/<repo>/<ref>/<path>) "
+                "and cite it, or remove the path.",
+            )
+
+        # (g) Every claiming top-level section must carry a verified citation.
+        for heading, body in _report_sections(report):
+            if _EXEMPT_SECTION_RE.search(heading):
+                continue
+            if _section_has_verified_citation(body, sources):
+                continue
+            add(
+                "uncited_section",
+                f"Uncited section: {heading}",
+                "Add at least one verified citation (a fetched URL or a fetched "
+                "file path/line range) to this section, or remove its claims.",
             )
 
     return problems
