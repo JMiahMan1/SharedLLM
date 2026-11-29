@@ -47,6 +47,7 @@ _INLINE_SCHEMA_TOOLS = {
     "AiCapabilitiesRequest",
     "MissionObjectivesRequest",
     "MissionCompleteRequest",
+    "SourceQuoteRequest",
 }
 
 
