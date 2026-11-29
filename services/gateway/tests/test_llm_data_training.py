@@ -144,7 +144,7 @@ def test_single_turn_guide_teaches_all_collections_and_audiobookshelf():
     assert "### AudiobookshelfRequest" in guide
     grounded = orchestrator._grounded_tool_guide(guide)
     assert "### AudiobookshelfRequest" in grounded
-    assert guide.count("### ") - grounded.count("### ") == 3
+    assert guide.count("### ") - grounded.count("### ") == 2
 
 
 @pytest.mark.parametrize(
