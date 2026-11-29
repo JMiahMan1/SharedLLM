@@ -1,11 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import {
-  Cast, Check, Headphones, Loader2, Speaker, Tv, Volume2, X,
+  Bluetooth, Cast, Check, Headphones, Loader2, Speaker, Tv, Volume2, X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useOptionalWebPlayer } from '../../../context/webPlayerContext';
+import { AuthContext } from '../../../context/AuthContext';
+import MediaSession, { phoneAudioAvailable } from '../../../plugins/mediaSession';
+import type { PhoneAudioRoute } from '../../../plugins/mediaSession';
+import { routeLabel } from '../engine/audioRoute';
+import { mediaDebugEnabled } from '../log';
 import { api } from '../../../services/api';
 import { useIntegrations } from '../../../hooks/useIntegrations';
 import { formatDeviceLabel } from '../../../lib/deviceLabels';
@@ -101,6 +106,30 @@ export default function OutputSheet({ open, onClose, onTransferred }: { open: bo
   const hasPlayer = Boolean(player);
   const navigate = useNavigate();
   const reduceMotion = useReducedMotion();
+  const auth = useContext(AuthContext);
+  const showAudioDebug = Boolean(auth?.user?.is_admin) || mediaDebugEnabled();
+  const nativeAudio = phoneAudioAvailable();
+
+  // Android's real route (speaker/Bluetooth), which is separate from the Music
+  // Assistant player chosen above. Read while the sheet is open and follow changes.
+  const [phoneRoute, setPhoneRoute] = useState<PhoneAudioRoute | null>(null);
+  useEffect(() => {
+    if (!open || !nativeAudio) return;
+    let cancelled = false;
+    const read = () => {
+      void MediaSession.getAudioRoute()
+        .then((route) => { if (!cancelled) setPhoneRoute(route); })
+        .catch(() => { /* older APK */ });
+    };
+    read();
+    const handle = MediaSession.addListener('audioRouteChanged', (route) => {
+      if (!cancelled) setPhoneRoute(route);
+    });
+    return () => {
+      cancelled = true;
+      void handle.then((h) => h.remove()).catch(() => {});
+    };
+  }, [open, nativeAudio]);
 
   const [statusPlayers, setStatusPlayers] = useState<MediaStatus[]>([]);
   const [maPlayers, setMaPlayers] = useState<RawMaPlayer[]>([]);
@@ -611,6 +640,48 @@ export default function OutputSheet({ open, onClose, onTransferred }: { open: bo
                 </div>
               ))}
               {groupLeader?.key === 'web' ? groupMembersPanel() : null}
+
+              {nativeAudio ? (
+                <div
+                  className="mt-2 rounded-xl border border-white/10 bg-white/[0.03] p-3"
+                  data-testid="phone-audio-route"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/5 text-slate-300">
+                      <Bluetooth size={17} aria-hidden />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] uppercase tracking-[0.14em] text-slate-500">Phone audio</p>
+                      <p className="truncate text-sm font-medium text-white">{routeLabel(phoneRoute)}</p>
+                      <p className="text-[11px] text-slate-400">
+                        The player above is Music Assistant&apos;s. This is Android&apos;s speaker or Bluetooth route.
+                      </p>
+                      {showAudioDebug && player?.phoneAudio ? (
+                        <p className="mt-1 text-[11px] text-slate-500" data-testid="phone-audio-diagnostics">
+                          Audio diagnostics: {player.phoneAudio.routeLabel}
+                          {' · '}mode {player.phoneAudio.route?.mode ?? 'unknown'}
+                          {' · '}ctx {player.phoneAudio.audioContext?.state ?? 'none'}
+                          {player.phoneAudio.audioContext?.sampleRate ? ` ${player.phoneAudio.audioContext.sampleRate} Hz` : ''}
+                          {' · '}rebuilt {player.phoneAudio.rebuilt ? 'yes' : 'no'}
+                          {player.phoneAudio.route?.wakeMic ? ` · ${player.phoneAudio.route.wakeMic}` : ''}
+                        </p>
+                      ) : null}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void MediaSession.openOutputSwitcher().catch(() => {
+                          toast.error('Could not open Android audio settings');
+                        });
+                      }}
+                      aria-label="Change Android audio output"
+                      className="min-h-11 shrink-0 rounded-lg px-2.5 text-xs font-medium text-slate-300 hover:bg-white/10 hover:text-white"
+                    >
+                      Change
+                    </button>
+                  </div>
+                </div>
+              ) : null}
 
               {loading && rows.length === 1 ? (
                 <div className="flex items-center justify-center gap-2 py-6 text-sm text-slate-400" role="status">

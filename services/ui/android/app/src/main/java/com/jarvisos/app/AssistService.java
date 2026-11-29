@@ -10,11 +10,17 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
+import android.media.AudioManager;
 import android.media.AudioRecord;
+import android.media.AudioRecordingConfiguration;
 import android.media.MediaRecorder;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -25,6 +31,7 @@ import androidx.core.content.ContextCompat;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -77,7 +84,14 @@ public final class AssistService extends Service {
 
     private static final CopyOnWriteArrayList<Listener> LISTENERS = new CopyOnWriteArrayList<>();
     private static volatile boolean running;
+    private static volatile boolean capturing;
     private static volatile String state = STATE_IDLE;
+    /** When the phone player last played or paused (elapsed realtime), for route diagnostics. */
+    private static volatile long lastMediaAt;
+    /** What the wake-word recorder is actually reading from, kept for the debug log. */
+    private static volatile String capturedInput = "none";
+    private static volatile int capturedInputType;
+    private static volatile boolean capturedInputPinned;
 
     static void addListener(Listener listener) {
         if (listener != null) LISTENERS.addIfAbsent(listener);
@@ -89,6 +103,30 @@ public final class AssistService extends Service {
 
     static boolean running() {
         return running;
+    }
+
+    /** Whether the assistant has the microphone open right now. */
+    static boolean isCapturing() {
+        return capturing;
+    }
+
+    /**
+     * The phone player calls this on every play, pause and resume. Its recent
+     * use is what makes a Bluetooth capture worth repairing: with A2DP idle it
+     * is easy for Android to leave the link in the call profile.
+     */
+    static void noteMediaActive() {
+        lastMediaAt = SystemClock.elapsedRealtime();
+    }
+
+    /** The wake-word recorder's input and Bluetooth risk, for the resume diagnostics. */
+    static String captureSummary() {
+        long now = SystemClock.elapsedRealtime();
+        boolean recent = WakeMicRules.mediaIsRecent(false, lastMediaAt, now);
+        return "input=" + capturedInput
+                + " type=" + WakeMicRules.inputTypeName(capturedInputType)
+                + " pinned=" + (capturedInputPinned ? "yes" : "no")
+                + " mediaRecent=" + (recent ? "yes" : "no");
     }
 
     static String state() {
@@ -123,9 +161,18 @@ public final class AssistService extends Service {
 
     private VoiceClient client;
     private AssistPlayer player;
-    private AudioRecord record;
+    private volatile AudioRecord record;
     private Thread capture;
     private Thread speaker;
+    private final Object captureLock = new Object();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private AudioManager audio;
+    private AudioDeviceCallback inputCallback;
+    private AudioDeviceInfo pinnedInput;
+    /** Android's mode when the current capture opened: tells a route we caused from a call's. */
+    private volatile int modeAtCaptureStart = AudioManager.MODE_INVALID;
+    private volatile boolean scoAtCaptureStart;
+    private volatile long lastBuiltinRestartAt;
     /** The scheduled "one moment" line, cancelled the moment an answer exists. */
     private volatile ScheduledFuture<?> pendingAck;
     private volatile boolean wakeMode;
@@ -139,8 +186,10 @@ public final class AssistService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         client = new VoiceClient(this);
         player = new AssistPlayer(this);
+        watchInputs();
         channel();
     }
 
@@ -177,6 +226,7 @@ public final class AssistService extends Service {
         wakeMode = false;
         cancelAck();
         stopCapture();
+        unwatchInputs();
         if (player != null) player.stop();
         // The speaker waits on this lock: without the wake-up it never sees the
         // service go away, and a thread left waiting holds its line forever.
@@ -225,6 +275,8 @@ public final class AssistService extends Service {
     /** A finished recording: words, then the house, then the answer as it is written. */
     private void finishTurn(byte[] pcm) {
         setState(STATE_THINKING);
+        // The spoken turn is over: nothing should stay on the headset's call profile.
+        releaseTurnProfile();
         byte[] wav = VoiceWav.wav(pcm, VoiceTurnRules.RATE);
         work.execute(() -> {
             String text;
@@ -413,44 +465,240 @@ public final class AssistService extends Service {
         int min = AudioRecord.getMinBufferSize(VoiceTurnRules.RATE, AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT);
         int buffer = Math.max(min, VoiceTurnRules.FRAME_BYTES * 8);
-        try {
-            record = new AudioRecord.Builder()
-                    .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
-                    .setAudioFormat(new AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(VoiceTurnRules.RATE)
-                            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-                            .build())
-                    .setBufferSizeInBytes(buffer)
-                    .build();
-            record.startRecording();
-        } catch (Exception e) {
-            emit(EV_ERROR, "Jarvis could not open the microphone.", 0);
-            stopSelf();
-            return;
+        synchronized (captureLock) {
+            try {
+                record = new AudioRecord.Builder()
+                        .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                        .setAudioFormat(new AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(VoiceTurnRules.RATE)
+                                .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                                .build())
+                        .setBufferSizeInBytes(buffer)
+                        .build();
+                // Reading a Bluetooth microphone can move the link to the call
+                // profile, which takes A2DP (the phone player) away. Listen on
+                // the phone's own mic; only a spoken turn may ever use the headset.
+                modeAtCaptureStart = audio == null ? AudioManager.MODE_INVALID : audio.getMode();
+                scoAtCaptureStart = audio != null && audio.isBluetoothScoOn();
+                pinToBuiltinMic(record);
+                record.startRecording();
+                capturing = true;
+                refreshInputRoute();
+            } catch (Exception e) {
+                releaseRecord();
+                emit(EV_ERROR, "Jarvis could not open the microphone.", 0);
+                stopSelf();
+                return;
+            }
         }
         capture = new Thread(this::captureLoop, "assist-capture");
         capture.setDaemon(true);
         capture.start();
+        // Android sometimes settles the route just after startRecording(): look
+        // once more, shortly, and move to the phone mic if it chose Bluetooth.
+        main.postDelayed(this::onInputsChanged, 500);
     }
 
     private void stopCapture() {
-        if (record != null) {
-            try {
-                record.stop();
-            } catch (Exception ignored) {
-                // never started
-            }
-            try {
-                record.release();
-            } catch (Exception ignored) {
-                // released already
-            }
-            record = null;
+        capturing = false;
+        synchronized (captureLock) {
+            // Ask before releasing: getActiveRecordingConfigurations() counts this
+            // recorder too, and "more than one" is what says a call owns the route.
+            releaseTurnProfile();
+            releaseRecord();
         }
         if (capture != null) {
             capture.interrupt();
             capture = null;
+        }
+    }
+
+    private void releaseRecord() {
+        AudioRecord active = record;
+        record = null;
+        if (active == null) return;
+        try {
+            active.stop();
+        } catch (Exception ignored) {
+            // never started
+        }
+        try {
+            active.release();
+        } catch (Exception ignored) {
+            // released already
+        }
+    }
+
+    // ---- keeping the wake word off the Bluetooth link ----------------------
+
+    private void watchInputs() {
+        if (audio == null) return;
+        inputCallback = new AudioDeviceCallback() {
+            @Override
+            public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
+                onInputsChanged();
+            }
+
+            @Override
+            public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) {
+                onInputsChanged();
+            }
+        };
+        try {
+            audio.registerAudioDeviceCallback(inputCallback, main);
+        } catch (Exception e) {
+            Log.w(TAG, "could not watch microphone routes: " + e.getMessage());
+        }
+    }
+
+    private void unwatchInputs() {
+        if (audio == null || inputCallback == null) return;
+        try {
+            audio.unregisterAudioDeviceCallback(inputCallback);
+        } catch (Exception ignored) {
+            // Already gone.
+        }
+        inputCallback = null;
+        main.removeCallbacksAndMessages(null);
+    }
+
+    /** A headset appeared or went away: put the recorder back on the phone mic if needed. */
+    private void onInputsChanged() {
+        AudioRecord active = record;
+        if (active == null) {
+            refreshInputRoute();
+            return;
+        }
+        // Re-apply the preference too: a new device list can drop the old request.
+        pinToBuiltinMic(active);
+        refreshInputRoute();
+        if (!alive.get()) return;
+        AudioDeviceInfo routed = routedInput(active);
+        AudioDeviceInfo builtin = builtinMic();
+        long now = SystemClock.elapsedRealtime();
+        boolean media = WakeMicRules.mediaIsRecent(
+                audio != null && audio.isMusicActive(), lastMediaAt, now);
+        if (routed != null
+                && WakeMicRules.shouldRestartOnBuiltin(routed.getType(), builtin != null, media)
+                && WakeMicRules.mayRestartAgain(lastBuiltinRestartAt, now)) {
+            lastBuiltinRestartAt = now;
+            restartOnBuiltinMic("Android routed listening to "
+                    + WakeMicRules.inputTypeName(routed.getType()));
+        }
+    }
+
+    private void restartOnBuiltinMic(String why) {
+        if (!alive.get()) return;
+        Log.i(TAG, "wake word: restarting capture on the phone mic (" + why + ")");
+        stopCapture();
+        if (alive.get()) startCapture();
+    }
+
+    private void pinToBuiltinMic(AudioRecord active) {
+        AudioDeviceInfo builtin = builtinMic();
+        pinnedInput = null;
+        if (active == null || !WakeMicRules.shouldPinBuiltinMic(builtin != null)) return;
+        try {
+            if (active.setPreferredDevice(builtin)) {
+                pinnedInput = builtin;
+            } else {
+                Log.w(TAG, "wake word: Android refused the phone microphone");
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "wake word: could not pin the phone microphone: " + e.getMessage());
+        }
+    }
+
+    private AudioDeviceInfo builtinMic() {
+        if (audio == null) return null;
+        try {
+            for (AudioDeviceInfo device : audio.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
+                if (device != null && device.getType() == AudioDeviceInfo.TYPE_BUILTIN_MIC) {
+                    return device;
+                }
+            }
+        } catch (Exception e) {
+            // No readable inputs: the recorder will use the system default.
+        }
+        return null;
+    }
+
+    private static AudioDeviceInfo routedInput(AudioRecord active) {
+        if (active == null) return null;
+        try {
+            return active.getRoutedDevice();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void refreshInputRoute() {
+        AudioRecord active = record;
+        AudioDeviceInfo routed = routedInput(active);
+        int type = routed == null ? 0 : routed.getType();
+        String name = routed == null ? "none" : productName(routed);
+        boolean pinned = active != null && pinnedInput != null;
+        if (name.equals(capturedInput) && type == capturedInputType
+                && pinned == capturedInputPinned) {
+            return;
+        }
+        capturedInput = name;
+        capturedInputType = type;
+        capturedInputPinned = pinned;
+        Log.i(TAG, "wake word: " + captureSummary());
+    }
+
+    private static String productName(AudioDeviceInfo device) {
+        try {
+            CharSequence name = device.getProductName();
+            return name == null || name.length() == 0 ? "unnamed" : name.toString();
+        } catch (Exception e) {
+            return "unnamed";
+        }
+    }
+
+    /**
+     * The capture is over. If Android put the link into communication mode or
+     * started SCO while this listener was recording (and no other app is
+     * recording now), put media back on A2DP. A mode that was already there
+     * before listening belongs to a real call and is never touched.
+     */
+    private void releaseTurnProfile() {
+        AudioManager manager = audio;
+        if (manager == null || modeAtCaptureStart == AudioManager.MODE_INVALID) return;
+        try {
+            int mode = manager.getMode();
+            if (mode == AudioManager.MODE_IN_CALL) return;
+            boolean communication = mode == AudioManager.MODE_IN_COMMUNICATION;
+            boolean sco = manager.isBluetoothScoOn();
+            boolean appeared = (communication
+                    && modeAtCaptureStart != AudioManager.MODE_IN_COMMUNICATION)
+                    || (sco && !scoAtCaptureStart);
+            if (!WakeMicRules.shouldReleaseCallProfile(
+                    communication, sco, appeared, anotherRecorderActive(manager))) {
+                return;
+            }
+            Log.i(TAG, "wake word: releasing the call profile after listening");
+            manager.setMode(AudioManager.MODE_NORMAL);
+            manager.stopBluetoothSco();
+            manager.setBluetoothScoOn(false);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                manager.clearCommunicationDevice();
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "wake word: could not release the call profile: " + e.getMessage());
+        }
+    }
+
+    /** A live call (or another recorder) owns the route; never take it from them. */
+    private static boolean anotherRecorderActive(AudioManager manager) {
+        try {
+            List<AudioRecordingConfiguration> configs = manager.getActiveRecordingConfigurations();
+            return configs != null && configs.size() > 1;
+        } catch (Exception e) {
+            // Unreadable: assume someone else might own it.
+            return true;
         }
     }
 
@@ -468,13 +716,21 @@ public final class AssistService extends Service {
         int totalMs = 0;
         int loudMs = 0;
         while (alive.get() && !Thread.currentThread().isInterrupted()) {
+            // Take the recorder once: a restart on a route change releases this
+            // one while the thread is still in read(), and the thread must not
+            // start reading from the new recorder instead.
+            AudioRecord active = record;
+            if (active == null) break;
             int read;
             try {
-                read = record.read(frame, 0, frame.length);
+                read = active.read(frame, 0, frame.length);
             } catch (Exception e) {
                 break;
             }
-            if (read <= 0) continue;
+            if (read <= 0) {
+                if (active != record || !alive.get()) break;
+                continue;
+            }
             int rms = VoiceWav.rms(frame, 0, read);
             floor = VoiceTurnRules.nextFloor(floor, rms);
             boolean loud = VoiceTurnRules.speech(rms, floor);

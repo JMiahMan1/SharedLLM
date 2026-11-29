@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SendspinPlayer } from '@sendspin/sendspin-js';
-import { missingSendspinInternals, resumeSendspinAudio, sendspinSocket } from '../engine/sendspinInternals';
+import {
+  missingSendspinInternals,
+  rebuildSendspinAudioContext,
+  resumeSendspinAudio,
+  sendspinAudioContextInfo,
+  sendspinSocket,
+} from '../engine/sendspinInternals';
 import { SendspinAudioOutput, correctionModeFor } from '../engine/sendspinEngine';
 import { FakeWebSocket } from '../../../test/fakes/FakeWebSocket';
 
@@ -26,6 +32,47 @@ describe('sendspin internals', () => {
     expect(missingSendspinInternals({ core: {}, scheduler: {} })).toEqual(['core.wsManager', 'scheduler.resumeAudioContext']);
     expect(missingSendspinInternals({ core: { wsManager: {} }, scheduler: { resumeAudioContext: () => {} } })).toEqual(['core.wsManager.ws']);
     expect(sendspinSocket(null)).toBeNull();
+  });
+
+  it('rebuilds the audio context after a pause (close, re-init, reschedule)', () => {
+    const stop = vi.fn();
+    const close = vi.fn().mockResolvedValue(undefined);
+    const resume = vi.fn().mockResolvedValue(undefined);
+    const process = vi.fn();
+    const fresh = { state: 'running' };
+    const scheduler: Record<string, unknown> = {
+      audioContext: { state: 'suspended', sampleRate: 48000, baseLatency: 0.01, outputLatency: 0.02, close },
+      gainNode: {},
+      streamDestination: {},
+      scheduledSources: [{ stop }],
+      nextPlaybackTime: 123,
+      nextScheduleTime: 456,
+      lastScheduledServerTime: 789,
+      resumeAudioContext: resume,
+      processAudioQueue: process,
+      initAudioContext: vi.fn(() => { scheduler.audioContext = fresh; }),
+    };
+    expect(rebuildSendspinAudioContext({ scheduler })).toBe(true);
+    expect(stop).toHaveBeenCalled();
+    expect(close).toHaveBeenCalled();
+    expect(scheduler.audioContext).toBe(fresh);
+    expect(scheduler.scheduledSources).toEqual([]);
+    expect(scheduler.nextPlaybackTime).toBe(0);
+    expect(process).toHaveBeenCalled();
+    expect(resume).toHaveBeenCalled();
+  });
+
+  it('does not pretend to rebuild when there is nothing to close or no init hook', () => {
+    expect(rebuildSendspinAudioContext({})).toBe(false);
+    expect(rebuildSendspinAudioContext({ scheduler: {} })).toBe(false);
+    expect(rebuildSendspinAudioContext({ scheduler: { audioContext: { close: vi.fn() } } })).toBe(false);
+  });
+
+  it('reports the audio context details for diagnostics', () => {
+    expect(sendspinAudioContextInfo({})).toBeNull();
+    expect(sendspinAudioContextInfo({
+      scheduler: { audioContext: { state: 'running', sampleRate: 44100, baseLatency: 0.02, outputLatency: 0.04 } },
+    })).toEqual({ state: 'running', sampleRate: 44100, baseLatency: 0.02, outputLatency: 0.04 });
   });
 
   it('resumes the audio context through whichever hook exists', () => {

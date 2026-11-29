@@ -1,8 +1,9 @@
 # services/execution/main.py
 import asyncio
-import functools
 import base64
+import functools
 import hashlib
+import json
 import logging
 import os
 import re
@@ -21,6 +22,7 @@ from uuid import uuid4
 import aiohttp
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile, status
 from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel
 from urllib3.exceptions import InsecureRequestWarning
 
 from services.common.http import get_client
@@ -84,13 +86,14 @@ from services.execution.schemas import (
     BrowserAutomationRequest,
     CalendarRequest,
     CalibreRequest,
+    ChoreRequest,
     CodeSearchRequest,
     DeploymentRequest,
     DiagnosticRequest,
-    DocumentBroadcastRequest,
     DiscoverySyncRequest,
     DockerComposeRequest,
     DockerLogsRequest,
+    DocumentBroadcastRequest,
     EntitySearchRequest,
     EsphomePairRequest,
     EsphomeRequest,
@@ -110,15 +113,16 @@ from services.execution.schemas import (
     LLMInfoRequest,
     LogbookRequest,
     MealPlanRequest,
-    ChoreRequest,
     MediaPlayRequest,
     MediaStateSyncRequest,
     MediaStatusRequest,
     MediaTransportRequest,
+    MultiFileEditRequest,
     NetworkDeviceScanRequest,
     NightModeRequest,
     NoteRequest,
     OcrRequest,
+    PhotoUploadRequest,
     PodcastRenderRequest,
     RecipeRequest,
     RedisInspectRequest,
@@ -126,7 +130,6 @@ from services.execution.schemas import (
     SpeakerIdentifyRequest,
     StorageFileReadRequest,
     StorageFileWriteRequest,
-    PhotoUploadRequest,
     StorageTextToAudioRequest,
     SystemLearningRequest,
     TalkFileRequest,
@@ -1969,6 +1972,20 @@ async def execute_workspace_file_patch(request: Request):
         body["user_context"] = {"user": "", "is_admin": True}
     req = WorkspaceFilePatchRequest(**body)
     res = await workspace.handle_workspace_patch(req)
+    if res.status == "FAILURE":
+        raise HTTPException(status_code=400, detail=res.message)
+    return res
+
+
+@app.post("/execute/workspace_multi_edit", response_model=ExecutionResult)
+async def execute_workspace_multi_edit(request: Request):
+    """Apply chunk edits across several files atomically (all or none)."""
+    body = await request.json()
+    body = _normalize_llm_body(body)
+    if "user_context" not in body:
+        body["user_context"] = {"user": "", "is_admin": True}
+    req = MultiFileEditRequest(**body)
+    res = await workspace.handle_workspace_multi_edit(req)
     if res.status == "FAILURE":
         raise HTTPException(status_code=400, detail=res.message)
     return res
@@ -5980,3 +5997,99 @@ async def push_skylight_grocery(
         "message": f"Added {result['added']} item(s) to the Skylight grocery list",
         **result,
     }
+
+
+# --- Deleting a person, and finding timers/playback they left behind ---------
+# The app-level require_internal dependency protects these like every other route.
+
+class _OrphanRequest(BaseModel):
+    usernames: list[str] = []
+    clean: bool = False
+
+
+async def _purge_execution_user(username: str) -> dict[str, int]:
+    from redis.asyncio import Redis
+
+    from services.config import REDIS_URL
+    from services.execution import media_playback_registry
+
+    name = (username or "").strip().lower()
+    counts: dict[str, int] = {}
+    if not name:
+        return counts
+    counts["media_playback_states"] = await media_playback_registry.forget_user(name)
+
+    r = Redis.from_url(REDIS_URL, decode_responses=True)
+    try:
+        removed = 0
+        async for key in r.scan_iter(match=f"timer:{name}:*", count=500):
+            removed += int(await r.delete(key) or 0)
+        for key in (f"ha:presence:{name}", f"voice:learning:{name}"):
+            removed += int(await r.delete(key) or 0)
+        await r.hdel("ha:presence:all", name)
+        counts["redis_keys"] = removed
+
+        # ``admin:alerts:credentials`` is one JSON document keyed
+        # ``{service}:{account}``; drop the deleted person's accounts.
+        raw = await r.get("admin:alerts:credentials")
+        if raw:
+            try:
+                doc = json.loads(raw)
+                changed = False
+                for section in ("flagged", "quiet"):
+                    entries = doc.get(section) or {}
+                    for key in [key for key in entries if key.rsplit(":", 1)[-1] == name]:
+                        entries.pop(key, None)
+                        changed = True
+                if changed:
+                    await r.set("admin:alerts:credentials", json.dumps(doc))
+                    counts["credential_alerts"] = 1
+            except Exception:
+                pass
+    finally:
+        await r.aclose()
+    return counts
+
+
+@app.post("/internal/users/{username}/purge")
+async def internal_purge_user(username: str):
+    return {"service": "execution", "username": username, "removed": await _purge_execution_user(username)}
+
+
+@app.post("/internal/orphans")
+async def internal_orphans(body: _OrphanRequest):
+    from redis.asyncio import Redis
+
+    from services.config import REDIS_URL
+    from services.execution import media_playback_registry
+
+    known = {name.strip().lower() for name in body.usernames if name and name.strip()}
+    found: dict[str, list[str]] = {}
+    usernames = [name for name in await media_playback_registry.all_usernames() if name and name not in known]
+    if usernames:
+        found["media_playback_states.username"] = sorted(set(usernames))
+
+    r = Redis.from_url(REDIS_URL, decode_responses=True)
+    try:
+        presence = await r.hkeys("ha:presence:all")
+        stale = [name for name in presence if name and name not in known]
+        if stale:
+            found["ha:presence:all"] = sorted(set(stale))
+        timer_users: set[str] = set()
+        async for key in r.scan_iter(match="timer:*:*", count=1000):
+            parts = key.split(":")
+            if len(parts) >= 3 and parts[1] not in ("__household__",) and parts[1] not in known:
+                timer_users.add(parts[1])
+        if timer_users:
+            found["timer.bucket"] = sorted(timer_users)
+    finally:
+        await r.aclose()
+
+    cleaned = 0
+    if body.clean:
+        names = {name for values in found.values() for name in values}
+        for name in names:
+            if name.lower() not in known:
+                await _purge_execution_user(name)
+                cleaned += 1
+    return {"service": "execution", "orphans": found, "cleaned": cleaned}
