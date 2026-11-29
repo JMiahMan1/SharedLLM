@@ -1891,14 +1891,22 @@ def _is_truncation_stop_reason(reason: str | None) -> bool:
     return str(reason or "").strip().lower() in _TRUNCATION_STOP_REASONS
 
 
-def _mark_truncated_write(meta: dict | None, char_count: int) -> None:
-    """Record that this reply carried a write we refused to execute."""
+def _mark_truncated_action(meta: dict | None, char_count: int) -> None:
+    """Record that a cut-off reply carried a mutating call we refused."""
     if meta is None:
         return
     meta["truncated"] = True
+    meta["truncated_action"] = True
+    meta["truncated_chars"] = max(int(char_count or 0), int(meta.get("truncated_chars") or 0))
+
+
+def _mark_truncated_write(meta: dict | None, char_count: int) -> None:
+    """Record that this reply carried a write we refused to execute."""
+    _mark_truncated_action(meta, char_count)
+    if meta is None:
+        return
     meta["truncated_write"] = True
     meta["write_cut_off"] = True
-    meta["truncated_chars"] = max(int(char_count or 0), int(meta.get("truncated_chars") or 0))
 
 
 def _workspace_append_tool_name() -> str | None:
@@ -1925,6 +1933,16 @@ def _truncated_write_correction(char_count: int) -> str:
         f"(the reply hit the output limit). Write the report in smaller parts: "
         f"first part with WorkspaceFileWriteRequest, {rest}. Do not resend the "
         "whole report in one call."
+    )
+
+
+def _truncated_action_correction(char_count: int) -> str:
+    """Correction for any mutating call recovered from a cut-off reply."""
+    return (
+        f"Your reply was cut off after {max(0, int(char_count))} characters "
+        "(the reply hit the output limit). Only read-only calls from a cut-off "
+        "reply are executed. Re-send the mutating step as a smaller, complete "
+        "tool call; do not repeat the whole reply."
     )
 
 
@@ -1956,13 +1974,18 @@ def extract_action_json(
         )
 
     def _accept(norm: dict | None, *, truncated: bool = False):
-        """Return an executable call, or _EXTRACT_BLOCKED for a cut-off write."""
+        """Return an executable call, or block a cut-off mutating call."""
         if not isinstance(norm, dict):
             return None
         if truncated and meta is not None:
             meta["truncated"] = True
-        if (truncated or (meta is not None and meta.get("truncated"))) and _is_write_tool_call(norm):
-            _mark_truncated_write(meta, len(text))
+        if (truncated or (meta is not None and meta.get("truncated"))) and not _is_read_only_call(norm):
+            # A mutating call assembled with an invented closing quote/bracket is
+            # a half-finished step. Only read-only calls may survive truncation.
+            if _is_write_tool_call(norm):
+                _mark_truncated_write(meta, len(text))
+            else:
+                _mark_truncated_action(meta, len(text))
             return _EXTRACT_BLOCKED
         return norm
 
@@ -2112,11 +2135,15 @@ def extract_action_batch(
             norm = _normalize_tool(item)
             if not norm or not (norm.get("action") or norm.get("@type")):
                 continue
-            if truncated_reply and _is_write_tool_call(norm):
-                # A write assembled with an invented closing quote/bracket is a
-                # cut-off report, not a complete one. Never execute it.
+            if truncated_reply and not _is_read_only_call(norm):
+                # Any mutating call assembled with an invented closing quote or
+                # bracket is a cut-off step, not a complete one. Never execute it;
+                # complete read-only members may still run.
                 blocked_write = True
-                _mark_truncated_write(meta, len(text))
+                if _is_write_tool_call(norm):
+                    _mark_truncated_write(meta, len(text))
+                else:
+                    _mark_truncated_action(meta, len(text))
                 continue
             # Structurally-valid calls only: a truncated bag-of-words stub
             # (e.g. {"file_path": ":", "content": ":"}) in a multi-call array
@@ -5937,14 +5964,17 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             batch = extract_action_batch(
                 ans, meta=_extraction_meta, stop_reason=_done_reason
             )
-            if _extraction_meta.get("truncated_write"):
+            if _extraction_meta.get("truncated_write") or _extraction_meta.get("truncated_action"):
                 _cut_off_chars = int(
                     _extraction_meta.get("truncated_chars") or len(ans)
                 )
-                _cut_off_correction = _truncated_write_correction(_cut_off_chars)
+                if _extraction_meta.get("truncated_write"):
+                    _cut_off_correction = _truncated_write_correction(_cut_off_chars)
+                else:
+                    _cut_off_correction = _truncated_action_correction(_cut_off_chars)
                 log.warning(
-                    "[AgentLoop] Refusing a workspace write recovered from a cut-off "
-                    f"reply ({_cut_off_chars} chars); asking for smaller parts."
+                    "[AgentLoop] Refusing a mutating call recovered from a cut-off "
+                    f"reply ({_cut_off_chars} chars); asking for a smaller step."
                 )
                 action_log.append(f"ITERATION {iter_num}: {_cut_off_correction}")
                 _extraction_meta["_correction_logged"] = True
@@ -6044,14 +6074,18 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 tool_data = extract_action_json(
                     ans, meta=_extraction_meta, stop_reason=_done_reason
                 )
-                if _extraction_meta.get("truncated_write") and not _extraction_meta.get("_correction_logged"):
+                _truncated_mutation = _extraction_meta.get("truncated_write") or _extraction_meta.get("truncated_action")
+                if _truncated_mutation and not _extraction_meta.get("_correction_logged"):
                     _cut_off_chars = int(
                         _extraction_meta.get("truncated_chars") or len(ans)
                     )
-                    _cut_off_correction = _truncated_write_correction(_cut_off_chars)
+                    if _extraction_meta.get("truncated_write"):
+                        _cut_off_correction = _truncated_write_correction(_cut_off_chars)
+                    else:
+                        _cut_off_correction = _truncated_action_correction(_cut_off_chars)
                     log.warning(
-                        "[AgentLoop] Refusing a workspace write recovered from a cut-off "
-                        f"reply ({_cut_off_chars} chars); asking for smaller parts."
+                        "[AgentLoop] Refusing a mutating call recovered from a cut-off "
+                        f"reply ({_cut_off_chars} chars); asking for a smaller step."
                     )
                     action_log.append(f"ITERATION {iter_num}: {_cut_off_correction}")
                     _extraction_meta["_correction_logged"] = True
@@ -6067,10 +6101,12 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 f"model returned {_returned_calls} tool call(s)"
             )
 
-            if not tool_data and _extraction_meta.get("truncated_write"):
-                # A write was present but its reply hit the output limit. The
-                # cut-off correction is already in the action log; never execute
-                # a half report and never fall through to prose recovery.
+            if not tool_data and (
+                _extraction_meta.get("truncated_write") or _extraction_meta.get("truncated_action")
+            ):
+                # A mutating call was present but its reply hit the output limit.
+                # The cut-off correction is already in the action log; never
+                # execute a half step and never fall through to prose recovery.
                 continue
             if not tool_data and _contains_workspace_write(ans):
                 # The reply clearly wants to write a file, but the JSON could not

@@ -4,6 +4,7 @@ from services.gateway.agent_loop import (
     OllamaProvider,
     _has_valid_workspace_id,
     _next_batch_step,
+    _truncated_action_correction,
     _truncated_write_correction,
     action_signature,
     build_adaptive_guidance,
@@ -475,6 +476,45 @@ def test_stop_reason_length_blocks_even_a_complete_looking_write():
     action = extract_action_json(text, meta=meta, stop_reason="length")
     assert action is None
     assert meta["truncated_write"] is True
+
+
+def test_truncated_single_shell_call_is_not_executed():
+    """CI regression: closing a cut-off shell call must not run `git push`."""
+    text = '{"action": "WorkspaceShellRequest", "payload": {"command": "git push"'
+    meta: dict = {}
+    action = extract_action_json(text, meta=meta)
+    assert action is None
+    assert meta.get("truncated_action") is True
+    assert not meta.get("truncated_write")
+
+
+def test_truncated_array_returns_only_its_read_only_member():
+    text = (
+        '[{"@type": "WorkspaceFileReadRequest", "file_path": "notes.md"}, '
+        '{"@type": "WorkspaceShellRequest", "command": "git push"'
+    )
+    meta: dict = {}
+    batch = extract_action_batch(text, meta=meta)
+    assert batch is not None
+    assert len(batch) == 1
+    assert batch[0]["action"].lower() == "workspacefilereadrequest"
+    assert meta.get("truncated_action") is True
+
+
+def test_complete_malformed_shell_call_still_parses():
+    text = '{"action": "WorkspaceShellRequest", "payload": {"command": "git status"},}'
+    meta: dict = {}
+    action = extract_action_json(text, meta=meta)
+    assert action is not None
+    assert action["action"].lower() == "workspaceshellrequest"
+    assert not meta.get("truncated")
+
+
+def test_cut_off_action_correction_is_generic_and_names_char_count():
+    correction = _truncated_action_correction(500)
+    assert "reply was cut off after 500 characters" in correction
+    assert "read-only" in correction
+    assert "smaller" in correction
 
 
 def test_cut_off_correction_names_char_count_and_smaller_parts_not_a_missing_tool():
