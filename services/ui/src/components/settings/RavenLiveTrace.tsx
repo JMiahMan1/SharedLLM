@@ -10,6 +10,13 @@ import { MissionTimeline } from './MissionTimeline';
 /** Mission states after which nothing more happens. Unified terminal list. */
 const FINISHED = ['completed', 'failed', 'cancelled', 'killed', 'rejected'];
 
+/** Human-readable labels for the source badge. */
+const SOURCE_LABELS: Record<string, string> = {
+  full: 'Full record',
+  live: 'Live',
+  summary: 'Summary only (full record not saved)',
+};
+
 interface RavenLiveTraceProps {
   isOpen: boolean;
   onClose: () => void;
@@ -30,6 +37,7 @@ export default function RavenLiveTrace({ isOpen, onClose, missionId }: RavenLive
   const scrollRef = useRef<HTMLDivElement>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const stoppedRef = useRef(false);
+  const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     // Reset state when missionId changes to avoid state leak.
@@ -61,10 +69,13 @@ export default function RavenLiveTrace({ isOpen, onClose, missionId }: RavenLive
         }));
         setError(null);
       }).catch((err) => {
-        // Other errors show amber retry line.
-        setError(err?.response?.status === 403 || err?.response?.status === 404
-          ? 'Access denied — mission logs unavailable'
-          : 'Failed to fetch logs — retrying…');
+        if (err?.response?.status === 403 || err?.response?.status === 404) {
+          setError('This mission no longer exists or isn\'t yours.');
+          clearInterval(pollIntervalRef.current!);
+          ws.close();
+          return;
+        }
+        setError("Can't reach the server — retrying…");
       });
     };
 
@@ -100,7 +111,7 @@ export default function RavenLiveTrace({ isOpen, onClose, missionId }: RavenLive
       if (!stoppedRef.current) fetchHttpLogs();
     };
 
-    const pollInterval = setInterval(() => {
+    const poll = () => {
       api.getRavenMission(missionId).then((mission) => {
         if (stoppedRef.current || !mission) return;
         setMissionStatus(mission.status);
@@ -108,13 +119,20 @@ export default function RavenLiveTrace({ isOpen, onClose, missionId }: RavenLive
         // A finished mission has nothing more to say: one last read of its
         // log, then stop (this used to re-download the whole log every 4 s).
         if (FINISHED.includes(mission.status)) {
-          clearInterval(pollInterval);
+          clearInterval(pollIntervalRef.current!);
           fetchHttpLogs();
-          onStop?.();
         }
-      }).catch(() => {});
+      }).catch((err) => {
+        if (err?.response?.status === 403 || err?.response?.status === 404) {
+          setError('This mission no longer exists or isn\'t yours.');
+          clearInterval(pollIntervalRef.current!);
+          ws.close();
+        }
+      });
       if (wsRef.current?.readyState !== WebSocket.OPEN) fetchHttpLogs();
-    }, 4000);
+    };
+    poll();
+    pollIntervalRef.current = setInterval(poll, 4000);
 
     return () => {
       stoppedRef.current = true;
@@ -124,7 +142,7 @@ export default function RavenLiveTrace({ isOpen, onClose, missionId }: RavenLive
       setMissionStatus('');
       setSource(undefined);
       setError(null);
-      clearInterval(pollInterval);
+      clearInterval(pollIntervalRef.current!);
       ws.close();
     };
   }, [isOpen, missionId]);
@@ -138,7 +156,7 @@ export default function RavenLiveTrace({ isOpen, onClose, missionId }: RavenLive
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={`Mission #${missionId ?? ''} (live)`} size="4xl">
       <div className="flex flex-col h-[calc(100dvh-5rem)] sm:h-[min(600px,calc(90dvh-6rem))] bg-black border-t border-white/10 overflow-hidden text-sm">
-        <div className="bg-white/5 border-b border-white/10 px-4 py-1 flex flex-wrap items-center justify-between gap-2">
+        <div className="bg-white/5 border-b border-white/10 px-4 py-1 flex flex-wrap items-center justify-between gap-2 gap-y-1">
           <div className="flex items-center gap-3 min-w-0">
             <Terminal size={14} className="text-slate-400 shrink-0" />
             <div className="flex items-center gap-2 min-w-0">
@@ -152,8 +170,8 @@ export default function RavenLiveTrace({ isOpen, onClose, missionId }: RavenLive
                 </span>
               )}
               {source && (
-                <span className="text-[9px] text-slate-500 uppercase tracking-wider shrink-0 border border-white/10 rounded px-1 py-0.5">
-                  {source}
+                <span className="text-xs sm:text-[10px] text-slate-500 uppercase tracking-wider shrink-0 border border-white/10 rounded px-1 py-0.5">
+                  {SOURCE_LABELS[source] ?? source}
                 </span>
               )}
             </div>
