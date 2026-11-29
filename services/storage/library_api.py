@@ -313,6 +313,35 @@ async def book_text(book_id: int, req: BookTextQuery):
     return out
 
 
+class FindQuery(BaseModel):
+    library_path: str
+    text: str = Field(min_length=1, max_length=500)
+    limit: int = Field(default=5, ge=1, le=20)
+    max_chars: int = Field(default=book_chapters.DEFAULT_PART_CHARS, ge=500, le=200000)
+
+
+def find_payload(book: dict[str, Any], fmt: str, data: bytes | book_chapters.OpenedBook, *,
+                 text: str, limit: int = 5, max_chars: int = book_chapters.DEFAULT_PART_CHARS) -> dict[str, Any]:
+    """Passages matching ``text`` in this one book, read from its own file on demand."""
+    try:
+        opened = _as_opened(fmt, data)
+        found = book_chapters.find_passages(opened, text, limit=limit, part_chars=max_chars)
+    except book_chapters.ChapterError as exc:
+        raise HTTPException(status_code=422, detail=f"{book['title']}: {exc}") from exc
+    return {"book": _row(book), "format": fmt, "source": opened.source, **found}
+
+
+@router.post("/books/{book_id}/find")
+async def book_find(book_id: int, req: FindQuery):
+    """Words or a phrase inside one book: chapter, part and a passage, no index needed."""
+    book, fmt, opened = await _opened_book(req.library_path, book_id)
+    out = await asyncio.to_thread(
+        find_payload, book, fmt, opened, text=req.text, limit=req.limit, max_chars=req.max_chars,
+    )
+    _resize_cached(opened)
+    return out
+
+
 _NOISE = re.compile(
     r"\((?:[^)]*)\)|\[(?:[^\]]*)\]|\b(?:annotated|illustrated|unabridged|abridged|revised|updated|complete|"
     r"edition|ed\.|ebook|e-book|kindle|epub|pdf|\d+(?:st|nd|rd|th))\b",

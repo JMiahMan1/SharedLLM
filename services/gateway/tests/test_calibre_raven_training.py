@@ -4,9 +4,9 @@ The read-only CalibreRequest tool (ea0bdc13) is useless if no prompt ever
 advertises it: the single-turn guide is the only place the Librarian and the
 single-task mode learn what tools exist, and ``scripts/index_capabilities.py``
 is the only place ``system_capabilities`` learns it. These tests pin that
-teaching -- and that adding the section does not reopen the grounded-turn door
-closed by the Macbeth incident (a grounded turn must still refuse every
-search/fetch tool, Calibre included).
+teaching -- and that a grounded library turn may still open the book itself
+while it cannot browse the shelf or search the web (the Macbeth incident:
+retrieved passages are not a licence to web-search).
 """
 from __future__ import annotations
 
@@ -70,23 +70,21 @@ def test_the_capability_index_entry_resolves_to_a_real_schema():
     assert hasattr(exec_schemas, "CalibreRequest")
 
 
-async def test_a_grounded_turn_refuses_the_calibre_fetch(monkeypatch):
+async def test_a_grounded_turn_may_open_the_book_itself(monkeypatch):
     calls: list[str] = []
-    seen_messages: list[list[dict]] = []
 
     async def _execute(action, tool_data, query, creds, workspace_id=None):
         calls.append(action)
-        return "executed"
+        return "The Wound (part 1 of 2): Every man carries a wound."
 
     monkeypatch.setattr(orchestrator, "_execute_single_tool", _execute)
 
     replies = iter([
-        '{"tool": "CalibreRequest", "action": "fetch_text", "book_id": 617}',
-        "A cited answer from the retrieved passages.",
+        '{"tool": "CalibreRequest", "action": "fetch_text", "book_id": 617, "chapter": 4}',
+        "A cited answer quoting the book.",
     ])
 
     async def _call_ollama(payload, **kwargs):
-        seen_messages.append(payload["messages"])
         return {"message": {"content": next(replies)}}
 
     monkeypatch.setattr(orchestrator, "call_ollama", _call_ollama)
@@ -102,16 +100,8 @@ async def test_a_grounded_turn_refuses_the_calibre_fetch(monkeypatch):
         grounded=True,
     )
 
-    assert calls == [], "the Calibre fetch ran even though passages were already loaded"
-    handbacks = [
-        m["content"]
-        for turn in seen_messages
-        for m in turn
-        if "Tool result:" in m.get("content", "")
-    ]
-    assert handbacks, "no tool result was ever handed back to the model"
-    assert all("not available for this turn" in h for h in handbacks)
-    assert answer == "A cited answer from the retrieved passages."
+    assert calls == ["calibrerequest"], "a grounded turn must be able to open the book for the surrounding chapter"
+    assert answer == "A cited answer quoting the book."
 
 
 async def test_an_ungrounded_turn_may_still_read_a_book(monkeypatch):
@@ -147,9 +137,11 @@ async def test_an_ungrounded_turn_may_still_read_a_book(monkeypatch):
     assert answer == "A final answer."
 
 
-def test_the_grounded_guide_still_omits_exactly_the_three_tools():
+def test_the_grounded_guide_keeps_the_reader_and_omits_the_two_search_tools():
     grounded = orchestrator._grounded_tool_guide(GUIDE)
 
-    for header in ("### ContextSearchRequest", "### WebSearchRequest", "### CalibreRequest"):
+    for header in ("### ContextSearchRequest", "### WebSearchRequest"):
         assert header not in grounded
-    assert GUIDE.count("### ") - grounded.count("### ") == 3
+    assert GUIDE.count("### ") - grounded.count("### ") == 2
+    assert "### CalibreRequest" in grounded
+    assert "Read actions on this turn" in grounded

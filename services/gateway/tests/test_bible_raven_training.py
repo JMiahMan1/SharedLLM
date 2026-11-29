@@ -85,13 +85,16 @@ def test_grounding_deliberately_keeps_the_bible_tool():
     assert not any("Bible" in tool for tool in orchestrator._GROUNDED_OMITTED_TOOLS)
 
 
-def test_the_grounded_guide_still_omits_exactly_the_three_search_tools():
+def test_the_grounded_guide_omits_the_search_tools_but_keeps_the_book_reader():
     grounded = orchestrator._grounded_tool_guide(GUIDE)
 
-    for header in ("### ContextSearchRequest", "### WebSearchRequest", "### CalibreRequest"):
+    for header in ("### ContextSearchRequest", "### WebSearchRequest"):
         assert header not in grounded
-    assert GUIDE.count("### ") - grounded.count("### ") == 3
+    assert GUIDE.count("### ") - grounded.count("### ") == 2
     assert "### BibleRequest" in grounded, "grounding must not strip scripture"
+    assert "### CalibreRequest" in grounded
+    assert "Read actions on this turn" in grounded
+    assert "`fetch_text`" in grounded and "`find`" in grounded
 
 
 async def test_a_grounded_turn_may_still_read_scripture(monkeypatch):
