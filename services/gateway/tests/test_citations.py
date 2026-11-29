@@ -763,7 +763,7 @@ def test_empty_plain_sources_line_produces_specific_message():
 # ---------------------------------------------------------------- Required-items coverage
 
 def test_extract_required_items_picks_numbered_and_bulleted():
-    """Numbered, bulleted, and parenthesized items are extracted from the query."""
+    """Only numbered items are extracted; bullets are dropped."""
     query = (
         "Research sendspin v12.\n\n"
         "1. What changed in the connection loop?\n"
@@ -774,12 +774,40 @@ def test_extract_required_items_picks_numbered_and_bulleted():
         "4. Summarise the breaking changes.\n"
     )
     items = citations.extract_required_items(query)
-    assert len(items) == 5
+    assert len(items) == 3
     assert items[0] == "What changed in the connection loop?"
-    assert items[1] == "How does the ping interval differ?"
-    assert items[2] == "List the new configuration keys."
-    assert items[3] == "What is the impact on Echo Dot 3?"
-    assert items[4] == "Summarise the breaking changes."
+    assert items[1] == "What is the impact on Echo Dot 3?"
+    assert items[2] == "Summarise the breaking changes."
+
+
+def test_extract_required_items_drops_bullets():
+    """A query with only bullets returns an empty list (fewer than 2 numbered items)."""
+    query = (
+        "* First bullet\n"
+        "- Second bullet\n"
+        "* Third bullet\n"
+    )
+    items = citations.extract_required_items(query)
+    assert items == []
+
+
+def test_extract_required_items_strips_trailing_paren():
+    """A trailing parenthetical like ``(for example ...)`` is removed."""
+    query = (
+        "1. What should a client do differently (for example answering pings while busy decoding).\n"
+        "2. How does the keepalive work?\n"
+    )
+    items = citations.extract_required_items(query)
+    assert len(items) == 2
+    assert items[0] == "What should a client do differently"
+    assert items[1] == "How does the keepalive work?"
+
+
+def test_extract_required_items_returns_fewer_than_two_returns_empty():
+    """Fewer than two numbered items yields an empty list."""
+    query = "1. Only one question.\n"
+    items = citations.extract_required_items(query)
+    assert items == []
 
 
 def test_extract_required_items_returns_at_most_twelve():
@@ -790,11 +818,11 @@ def test_extract_required_items_returns_at_most_twelve():
 
 
 def test_verify_required_items_flags_missing_item():
-    """An item with no matching cited section becomes a problem."""
+    """An item whose keywords do not appear in any verified section becomes a problem."""
     report = (
         "# Report\n\n"
         "## Findings\n\n"
-        "The connection loop is unchanged.\n\n"
+        "The system works as expected.\n\n"
         "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
     )
     problems = citations.verify_required_items(
@@ -845,7 +873,7 @@ def test_verify_citations_with_required_items_checks_coverage():
     report = (
         "# Report\n\n"
         "## Findings\n\n"
-        "The connection loop is unchanged.\n\n"
+        "The system works as expected.\n\n"
         "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
     )
     problems = citations.verify_citations(
@@ -857,3 +885,82 @@ def test_verify_citations_with_required_items_checks_coverage():
     kinds = [p.kind for p in problems]
     assert "required_item" in kinds
     assert "uncited_section" not in kinds  # Findings has a verified citation
+
+
+# ---------------------------------------------------------------- Sendspin-query coverage tests (scratchpad item 5)
+
+SENDSPIN_QUERY = (
+    "1. How the aiosendspin server keepalive works (ping interval, PONG timeout), "
+    "what a client must do to satisfy it, and whether 15 s is configurable.\n"
+    "2. Why a universal_player could stay unavailable after its protocol player "
+    "re-registers, and what brings it back.\n"
+    "3. What a Sendspin client on a slow single-core device should do differently "
+    "(for example answering pings while busy decoding).\n"
+)
+
+
+def test_all_three_sendspin_items_answered_with_verified_citations():
+    """All three required items answered → no required_item problems."""
+    report = (
+        "# Sendspin report\n\n"
+        "## 1. Keepalive\n\n"
+        "The aiosendspin server keepalive works by sending pings at 15 s intervals. "
+        "A client must respond with PONGs in time. The interval is configurable.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+        "\n"
+        "## 2. Universal player recovery\n\n"
+        "A universal_player can stay unavailable after re-registration until the "
+        "protocol player's session is fully established.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+        "\n"
+        "## 3. Slow single-core clients\n\n"
+        "A Sendspin client on a slow single-core device should answer pings while "
+        "busy decoding to keep the connection alive.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    items = citations.extract_required_items(SENDSPIN_QUERY)
+    assert len(items) == 3
+    problems = citations.verify_required_items(report, items, _sendspin_sources())
+    assert problems == []
+
+
+def test_sendspin_query_drops_unverified_section_and_returns_three_problems():
+    """Only a generic verified section → all three items are Not answered."""
+    report = (
+        "# Sendspin report\n\n"
+        "## Overview\n\n"
+        "This document covers general topics.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    items = citations.extract_required_items(SENDSPIN_QUERY)
+    problems = citations.verify_required_items(report, items, _sendspin_sources())
+    messages = [p.message for p in problems]
+    assert len(problems) == 3
+    assert any("keepalive" in m.lower() for m in messages)
+    assert any("universal_player" in m.lower() for m in messages)
+    assert any("single-core" in m.lower() for m in messages)
+
+
+def test_sendspin_query_with_only_bullets_returns_empty():
+    """A query with only bullets yields no required items."""
+    query = (
+        "* How does the keepalive work?\n"
+        "- What about universal player recovery?\n"
+        "  * And single-core clients?\n"
+    )
+    items = citations.extract_required_items(query)
+    assert items == []
+
+
+def test_title_block_with_subtitle_and_metadata_has_no_uncited_section():
+    """A title block with ## Subtitle and metadata lines is not a claiming section."""
+    report = (
+        "# T\n\n"
+        "## Subtitle\n\n"
+        "**Date:** 2026-11-28\n"
+        "**Mission ID:** 8\n"
+        "---\n"
+    )
+    problems = citations.verify_citations(report, {}, require_citations=True)
+    uncited = [p for p in problems if p.kind == "uncited_section"]
+    assert uncited == []

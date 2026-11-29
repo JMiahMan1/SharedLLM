@@ -652,7 +652,7 @@ def _section_has_verified_citation(section: str, sources: dict[str, str]) -> boo
 
 
 _METADATA_RE = re.compile(
-    r"^\*?\*?[\w]+\*?\*?\s*:\s*.+$",
+    r"^\*?\*?[\w\s\-.]{1,40}\*?\*?\s*:\s*.+$",
     re.IGNORECASE,
 )
 
@@ -1287,24 +1287,75 @@ def citation_gate(
     return CitationGateResult(False, problems=remaining)
 
 
+# Only numbered items count as required questions; bullets are treated as
+# context.  Patterns: "1.", "1)", "(1)".
 _REQUIRED_ITEM_RE = re.compile(
-    r"^\s*(?:\d+\.|\*|\-|\(\d+\)|[•⁃‣])\s+(.+)$",
+    r"^\s*(?:\(\d+\)|\d+\.|(\(\d+\)))\s+(.+)$",
     re.MULTILINE,
 )
 
 
-def extract_required_items(query: str) -> list[str]:
-    """Extract numbered or bulleted questions/deliverables from a mission query.
+# Common words that do not help distinguish one required item from another.
+_SHORT = frozenset({
+    "what", "how", "why", "when", "where", "which", "about", "the", "and", "for",
+    "with", "from", "this", "that", "does", "should", "can", "will", "not",
+    "any", "all", "each", "every", "some", "one", "two", "three", "first",
+    "second", "last", "best", "next", "other", "same", "also", "then", "than",
+    "into", "over", "after", "been", "have", "has", "had", "are", "was",
+    "were", "be", "to", "of", "in", "on", "at", "by", "as", "or", "but", "if",
+    "so", "up", "out", "its", "his", "her", "our", "their", "my", "your", "i",
+    "me", "we", "you", "it", "he", "she", "they", "them", "him", "us", "do",
+    "did", "done", "being", "get", "got", "would", "could", "might", "must",
+    "shall", "may", "just", "only", "even", "still", "more", "most", "much",
+    "many", "few", "less", "long", "new", "old", "great", "good", "right",
+    "true", "real", "own", "such", "well", "back", "here", "there", "both",
+    "no", "nor", "too", "very", "don", "now", "d", "ll", "m", "o", "re", "ve",
+    "y", "ain", "aren", "couldn", "didn", "doesn", "hadn", "hasn", "haven",
+    "isn", "ma", "mightn", "mustn", "needn", "shan", "shouldn", "wasn", "weren",
+    "won", "wouldn",
+})
 
-    Scans for lines that start with ``1.``, ``-``, ``*``, ``(1)``, or bullet
-    characters.  Up to twelve items are returned, matching ``MAX_OBJECTIVES``.
+
+def _strip_trailing_paren(item: str) -> str:
+    """Strip a trailing parenthetical like ``(for example ...)``."""
+    m = re.match(r"^(.+?)\s+\([^)]*\)\s*[.]*\s*$", item.strip())
+    return m.group(1).strip() if m else item.strip()
+
+
+def extract_required_items(query: str) -> list[str]:
+    """Extract numbered questions/deliverables from a mission query.
+
+    Only lines starting with a number followed by ``.``, ``)``, or parenthesised
+    numbers are treated as required items.  Bullets (``-``, ``*``, ``•``) are
+    ignored because in mission queries they usually convey context, not
+    questions.  Returns ``[]`` when fewer than two numbered items are present.
+    Trailing parentheticals such as ``(for example ...)`` are stripped from each
+    item.  Up to twelve items are returned.
     """
     items = []
     for match in _REQUIRED_ITEM_RE.finditer(query or ""):
-        text = match.group(1).strip()
+        text = _strip_trailing_paren(match.group(2))
         if text:
             items.append(text)
+    if len(items) < 2:
+        return []
     return items[:12]
+
+
+def verified_section_headings(
+    report_md: str, sources: dict[str, str]
+) -> set[str]:
+    """Return the set of H2 headings whose section has a verified citation.
+
+    This is a public helper used by the agent loop to track which headings were
+    present in a report that passed citation verification, so that later rewrites
+    that drop such headings can be detected.
+    """
+    return {
+        heading
+        for heading, body in _report_sections(report_md or "")
+        if _section_has_verified_citation(body, sources)
+    }
 
 
 def verify_required_items(
@@ -1314,9 +1365,11 @@ def verify_required_items(
 ) -> list[CitationProblem]:
     """Return a problem for every required item not answered by a cited section.
 
-    An item is considered answered when a section heading contains keywords from
-    the item and that section carries at least one verified citation.  Missing
-    items are listed under "## Unverified citations" as ``Not answered: …``.
+    An item is considered answered when the best-scoring verified section
+    covers at least half of the item's distinctive keywords, or when the
+    heading starts with the item's number and the section is verified.
+    Missing items are listed under "## Unverified citations" as
+    ``Not answered: …``.
     """
     problems: list[CitationProblem] = []
     seen: set[tuple[str, str]] = set()
@@ -1333,28 +1386,59 @@ def verify_required_items(
         return problems
 
     sections = _report_sections(report_md or "")
-    # Build a map of section headings to whether they have verified citations.
     section_verified: dict[str, bool] = {}
     for heading, body in sections:
         section_verified[heading] = _section_has_verified_citation(body, sources)
 
+    # Pre-compute lowercased heading+body for each verified section.
+    section_text: dict[str, str] = {}
+    for heading, body in sections:
+        if section_verified[heading]:
+            section_text[heading] = (heading + "\n" + body).lower()
+
     for item in required_items:
         item_lower = item.lower()
-        # Tokenise the item into keywords (skip very short tokens).
+        # Distinctive tokens: length >= 4 and not in the shared stopword set.
         keywords = [
-            t for t in re.findall(r"[a-zA-Z0-9À-ÿ]{3,}", item_lower)
-            if t not in ("what", "how", "why", "when", "where", "which", "about", "the", "and", "for", "with", "from", "this", "that", "does", "should", "can", "will", "not", "any", "all", "each", "every", "some", "one", "two", "three", "first", "second", "last", "best", "next", "other", "same", "also", "then", "than", "than", "into", "over", "after", "been", "have", "has", "had", "are", "was", "were", "be", "to", "of", "in", "on", "at", "by", "as", "or", "but", "if", "so", "up", "out", "its", "his", "her", "our", "their", "my", "your", "i", "me", "we", "you", "it", "he", "she", "they", "them", "him", "us", "do", "did", "done", "being", "get", "got", "would", "could", "might", "must", "shall", "may", "just", "only", "even", "still", "more", "most", "much", "many", "few", "less", "long", "new", "old", "great", "good", "right", "true", "real", "own", "such", "well", "back", "here", "there", "when", "where", "how", "all", "any", "both", "each", "few", "more", "most", "other", "some", "such", "no", "nor", "too", "very", "can", "will", "just", "don", "should", "now", "d", "ll", "m", "o", "re", "ve", "y", "ain", "aren", "couldn", "didn", "doesn", "hadn", "hasn", "haven", "isn", "ma", "mightn", "mustn", "needn", "shan", "shouldn", "wasn", "weren", "won", "wouldn")
+            t for t in re.findall(r"[a-zA-Z0-9À-ÿ]{4,}", item_lower)
+            if t not in _SHORT
         ]
         if not keywords:
+            keywords = [
+                t for t in re.findall(r"[a-zA-Z0-9À-ÿ]{3,}", item_lower)
+                if t not in _SHORT
+            ]
+        if not keywords:
             keywords = [t for t in re.findall(r"[a-zA-Z0-9À-ÿ]{2,}", item_lower)]
+
+        # Check whether the heading starts with the item's number.
+        number_match = re.match(r"^\s*(\d+)[.)]", item)
+        has_numbered_heading = False
+        if number_match:
+            num = number_match.group(1)
+            for heading, is_verified in section_verified.items():
+                if is_verified and re.match(rf"^\s*{re.escape(num)}[.)]", heading):
+                    has_numbered_heading = True
+                    break
+
         answered = False
-        for heading, is_verified in section_verified.items():
-            if not is_verified:
-                continue
-            heading_lower = heading.lower()
-            if any(kw in heading_lower for kw in keywords):
+        if has_numbered_heading:
+            answered = True
+        elif keywords and section_text:
+            best_score = 0.0
+            word_re = re.compile(
+                r"\b" + "|".join(re.escape(kw) for kw in keywords) + r"\b",
+                re.IGNORECASE,
+            )
+            total = len(keywords)
+            for text in section_text.values():
+                found = len(word_re.findall(text))
+                score = found / total
+                if score > best_score:
+                    best_score = score
+            if best_score >= 0.5:
                 answered = True
-                break
+
         if not answered:
             add(
                 f"Not answered: {item[:200]}",
