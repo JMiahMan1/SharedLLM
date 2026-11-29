@@ -58,6 +58,7 @@ TOOL_AREAS: dict[str, str] = {
     # knowledge
     "BibleRequest": "knowledge", "CalibreRequest": "knowledge", "ContextSearchRequest": "knowledge",
     "WebSearchRequest": "knowledge", "WebReadRequest": "knowledge", "WebScraperRequest": "knowledge",
+    "SourceQuoteRequest": "knowledge",
     "BrowserAutomationRequest": "knowledge", "AiCapabilitiesRequest": "knowledge",
     # workspace
     "StorageFileReadRequest": "workspace", "StorageFileWriteRequest": "workspace",

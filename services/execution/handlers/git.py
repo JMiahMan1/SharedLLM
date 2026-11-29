@@ -54,6 +54,9 @@ DEFAULT_GITIGNORE = """\
 # Raven local training journal (per-workspace learning, not repo content)
 raven_memory.md
 
+# Raven fetched sources (internal citation evidence)
+.sources/
+
 # Python
 __pycache__/
 *.py[cod]

@@ -8,6 +8,7 @@ whether a finished report is backed by them.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit, urlunsplit
@@ -33,13 +34,42 @@ MAX_CITATION_HOLDS = 3
 
 UNVERIFIED_CITATIONS_HEADING = "## Unverified citations"
 
+# Auto-corrected invented quotes are recorded here, so a delivered report says
+# which code blocks the mission replaced with the real fetched span.
+CORRECTIONS_HEADING = "## Corrections"
+
+_FENCE_RE = re.compile(
+    r"```(?P<info>[^\n]*)\n(?P<body>.*?)```",
+    re.DOTALL,
+)
+
+# A fence's own recommendation, not a claim about a source: "Example:",
+# "Suggested change:", "Proposed fix:", "Sketch:", "Pseudo-code:".
+_EXAMPLE_LABEL_RE = re.compile(
+    r"(?im)^\s*(?:example|suggested\s+change|proposed\s+fix|sketch|pseudo-?code)\b"
+)
+_EXAMPLE_INFO_STRINGS = frozenset({
+    "example", "suggestion", "suggested", "suggested-change", "suggested_change",
+    "proposed", "proposed-fix", "sketch", "pseudo", "pseudocode", "pseudo-code",
+})
+
+_LANGUAGE_BY_EXT = {
+    "py": "python", "pyi": "python", "js": "javascript", "jsx": "jsx",
+    "ts": "typescript", "tsx": "tsx", "go": "go", "rs": "rust",
+    "java": "java", "kt": "kotlin", "rb": "ruby", "php": "php",
+    "lua": "lua", "c": "c", "cc": "cpp", "cpp": "cpp", "h": "c",
+    "hpp": "cpp", "cs": "csharp", "swift": "swift", "scala": "scala",
+    "sh": "bash", "bash": "bash", "zsh": "bash", "sql": "sql",
+    "json": "json", "yaml": "yaml", "yml": "yaml", "toml": "toml",
+    "html": "html", "css": "css", "scss": "css", "xml": "xml",
+}
+
 _GITHUB_BLOB_RE = re.compile(
     r"^https?://(?:www\.)?github\.com/([^/]+)/([^/]+)/blob/([^/?#]+)/([^?#]+)",
     re.IGNORECASE,
 )
 
 _URL_RE = re.compile(r"https?://[^\s<>)\]\"'`]+", re.IGNORECASE)
-_FENCE_RE = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
 _FRAGMENT_LINES_RE = re.compile(r"#L(?P<start>\d+)(?:\s*-\s*L?(?P<end>\d+))?", re.IGNORECASE)
 
 _HEDGE_RE = re.compile(
@@ -201,15 +231,21 @@ def record_source(
     sources: dict[str, str],
     url: str,
     text: str | None,
-) -> None:
-    """Remember fetched text for ``url``, honoring per-source and total caps."""
+) -> str | None:
+    """Remember fetched text for ``url``, honoring per-source and total caps.
+
+    Returns the exact text now stored (after capping; the existing text when the
+    URL was already fetched), or ``None`` when the URL was unusable or the total
+    budget was exhausted. Callers that persist the source must use this value so
+    the file's line N is the same line N cited.
+    """
 
     key = normalize_url(url)
     if not key:
-        return
+        return None
     existing = sources.get(key)
     if existing is not None and not is_dead_source(existing) and not is_alias_source(existing):
-        return
+        return existing
 
     payload = str(text or "")
     used = sum(
@@ -219,11 +255,12 @@ def record_source(
     )
     allowed = min(MAX_SOURCE_BYTES, max(0, MAX_TOTAL_BYTES - used))
     if allowed <= 0:
-        return
+        return None
     encoded = payload.encode("utf-8", "ignore")
     if len(encoded) > allowed:
         payload = encoded[:allowed].decode("utf-8", "ignore")
     sources[key] = payload
+    return payload
 
 
 def record_dead_source(sources: dict[str, str], url: str) -> None:
@@ -272,6 +309,196 @@ def _resolved_alias_value(sources: dict[str, str], key: str) -> str | None:
         seen.add(target)
         value = sources.get(target)
     return value
+
+
+def _resolved_alias_target(sources: dict[str, str], key: str) -> str:
+    """Follow an alias to the canonical key holding the text (else ``key``)."""
+    value = sources.get(key)
+    seen = {key}
+    while is_alias_source(value):
+        target = value[len(ALIAS_PREFIX):]
+        if target in seen or target not in sources:
+            return key
+        seen.add(target)
+        key = target
+        value = sources.get(key)
+    return key
+
+
+def _source_path_suffix_key(sources: dict[str, str], file_ref: str) -> str | None:
+    """The canonical key of a fetched file resolved by path suffix."""
+    want = (file_ref or "").replace("\\", "/").strip().strip("`\"'").lstrip("./").lower()
+    if not want:
+        return None
+    for key, text in sources.items():
+        if is_dead_source(text):
+            continue
+        path = urlsplit(key).path.lower().lstrip("/")
+        if path == want or path.endswith("/" + want):
+            target = _resolved_alias_target(sources, key)
+            return target if not is_dead_source(sources.get(target)) else key
+    return None
+
+
+def resolve_quote_source(
+    sources: dict[str, str],
+    source: str,
+) -> tuple[str, str] | None:
+    """Return ``(canonical_key, fetched_text)`` for ``source``, or None.
+
+    Accepts a fetched URL (blob or raw spelling), the mission sentinel
+    (``mission://query``), or a fetched file path resolved by path suffix.
+    """
+    raw = str(source or "").strip()
+    if not raw:
+        return None
+    if raw.lower().startswith("mission://"):
+        key = raw
+        text = sources.get(key)
+        if text is None:
+            key = next((k for k in sources if k.lower() == raw.lower()), raw)
+            text = sources.get(key)
+        if text is None or is_dead_source(text) or is_alias_source(text):
+            if text is not None and is_alias_source(text):
+                target = _resolved_alias_target(sources, key)
+                resolved = sources.get(target)
+                if resolved is not None and not is_dead_source(resolved):
+                    return target, resolved
+            return None
+        return key, text
+    key = normalize_url(raw)
+    if key and key in sources:
+        if is_dead_source(sources[key]):
+            return None
+        target = _resolved_alias_target(sources, key)
+        text = sources.get(target)
+        if text is not None and not is_dead_source(text):
+            return target, text
+        return None
+    suffix_key = _source_path_suffix_key(sources, raw)
+    if suffix_key is None:
+        return None
+    text = sources.get(suffix_key)
+    if text is None or is_dead_source(text):
+        return None
+    return suffix_key, text
+
+
+def _fence_language(source: str, fallback: str = "") -> str:
+    """The fenced-block language for a source URL/path, else ``fallback``."""
+    path = urlsplit(source).path
+    ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
+    language = _LANGUAGE_BY_EXT.get(ext)
+    if language:
+        return language
+    first = fallback.strip().split()[0].lower() if fallback.strip() else ""
+    return first
+
+
+def _fence(content: str, language: str = "") -> str:
+    """A ready-to-paste fenced block; the fence grows if the code has backticks."""
+    fence = "```"
+    while fence in content:
+        fence += "`"
+    return f"{fence}{language}\n{content.rstrip()}\n{fence}"
+
+
+def _source_quote_call(
+    source: str,
+    *,
+    start_line: int | None = None,
+    end_line: int | None = None,
+    find: str | None = None,
+) -> str:
+    """The exact SourceQuoteRequest call that would quote this span."""
+    payload: dict[str, object] = {"source": source}
+    if find is not None:
+        payload["find"] = find
+        payload["context_lines"] = 15
+    else:
+        payload["start_line"] = start_line
+        payload["end_line"] = end_line
+    return f"SourceQuoteRequest({json.dumps(payload, ensure_ascii=False)})"
+
+
+def quote_source(
+    sources: dict[str, str],
+    source: str,
+    *,
+    start_line: int | None = None,
+    end_line: int | None = None,
+    find: str | None = None,
+    context_lines: int = 15,
+) -> dict:
+    """Copy exact fetched lines as a ready-to-paste fence plus its citation.
+
+    ``source`` is a URL the mission fetched, ``mission://query``, or a fetched
+    file path. Give either ``start_line``/``end_line`` (1-based, inclusive) or
+    ``find`` (a literal snippet such as ``def _keepalive_loop``); find mode
+    returns ``context_lines`` lines on each side of the match.
+    """
+    raw_source = str(source or "").strip()
+    resolved = resolve_quote_source(sources, raw_source)
+    if resolved is None:
+        return {
+            "status": "ERROR",
+            "message": (
+                f"Source was never fetched: {raw_source or '(missing)'}. "
+                "Fetch it first (raw.githubusercontent.com for GitHub files), then call "
+                "SourceQuoteRequest with that exact URL."
+            ),
+        }
+    key, text = resolved
+    lines = text.splitlines()
+    if not lines:
+        return {"status": "ERROR", "message": f"Fetched source {key} has no text to quote."}
+
+    if find is not None and str(find).strip():
+        needle = str(find)
+        needle_norm = _normalize_line(needle)
+        found = None
+        for index, line in enumerate(lines):
+            if needle in line or (needle_norm and needle_norm in _normalize_line(line)):
+                found = index
+                break
+        if found is None:
+            return {
+                "status": "ERROR",
+                "message": f"'{needle}' was not found in {key}. Use start_line/end_line with a range inside 1-{len(lines)}.",
+            }
+        half = max(0, int(context_lines))
+        start = max(1, found + 1 - half)
+        end = min(len(lines), found + 1 + half)
+    else:
+        try:
+            start = int(start_line) if start_line is not None else 0
+            end = int(end_line) if end_line is not None else start
+        except (TypeError, ValueError):
+            return {
+                "status": "ERROR",
+                "message": "start_line and end_line must be integers (1-based, inclusive).",
+            }
+        if start < 1 or end < start or end > len(lines):
+            return {
+                "status": "ERROR",
+                "message": f"Line range L{start or '?'}-L{end or '?'} is outside {key} (1-{len(lines)}).",
+            }
+
+    body = "\n".join(lines[start - 1:end])
+    citation = f"{key}#L{start}-L{end}"
+    language = _fence_language(key)
+    return {
+        "status": "SUCCESS",
+        "message": (
+            f"Exact lines L{start}-L{end} of {key}. Paste the fenced block and cite {citation}."
+        ),
+        "source": key,
+        "start_line": start,
+        "end_line": end,
+        "citation": citation,
+        "quote": _fence(body, language),
+        "content": body,
+    }
 
 
 def record_mission_source(sources: dict[str, str], query: str | None) -> None:
@@ -469,13 +696,51 @@ def citation_write_feedback(
 def append_unverified_section(
     report_md: str,
     problems: list[CitationProblem],
+    corrections: list[str] | None = None,
 ) -> str:
-    """Append the Unverified citations appendix unless it is already present."""
+    """Append the Unverified citations appendix and any correction notes.
 
+    Existing sections are never duplicated, so a salvage re-run is idempotent.
+    """
     report = report_md or ""
-    if not problems or UNVERIFIED_CITATIONS_HEADING in report:
+    problems = list(problems or [])
+    corrections = list(corrections or [])
+    if not problems and not corrections:
         return report
-    return report.rstrip() + "\n\n" + unverified_citations_section(problems)
+    if problems and UNVERIFIED_CITATIONS_HEADING not in report:
+        report = report.rstrip() + "\n\n" + unverified_citations_section(problems)
+    if corrections and CORRECTIONS_HEADING not in report:
+        report = report.rstrip() + "\n\n" + corrections_section(corrections)
+    return report
+
+
+def corrections_section(corrections: list[str]) -> str:
+    """Render the note that says which invented quotes were replaced."""
+    lines = [
+        CORRECTIONS_HEADING,
+        "",
+        "Invented code quotes were replaced automatically with the exact fetched spans:",
+    ]
+    for correction in corrections:
+        lines.append(f"- {correction}")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def salvage_report(
+    report_md: str,
+    problems: list[CitationProblem],
+    sources: dict[str, str],
+) -> str:
+    """Replace invented quotes in a report being delivered, then note them.
+
+    Called only when the citation-hold budget is spent: the report may go out,
+    but it must not carry code that no fetched source contains.
+    """
+    updated, corrections = replace_invented_code_quotes(report_md, sources)
+    if corrections:
+        # Re-verify so the appendix lists only what is still unsupported.
+        problems = verify_citations(updated, sources, require_citations=True)
+    return append_unverified_section(updated, problems, corrections=corrections)
 
 
 def _line_count(text: str) -> int:
@@ -508,6 +773,240 @@ def _code_lines(block: str) -> list[str]:
             continue
         lines.append(normalized)
     return lines
+
+
+def _is_labeled_example(report_md: str, match: re.Match, info: str) -> bool:
+    """True when a fence is the report's own example, not a source quote.
+
+    A label on either of the two lines before the fence, or an info string of
+    ``example``/``suggestion``, marks the block as a recommendation.
+    """
+    info_token = (info or "").strip().split()[0].lower() if (info or "").strip() else ""
+    if info_token in _EXAMPLE_INFO_STRINGS:
+        return True
+    prefix = report_md[:match.start()]
+    preceding = "\n".join(prefix.splitlines()[-2:])
+    return bool(_EXAMPLE_LABEL_RE.search(preceding))
+
+
+def _fenced_blocks(report_md: str):
+    """Yield ``(match, info, body)`` for every fenced block in a report."""
+    for match in _FENCE_RE.finditer(report_md or ""):
+        yield match, match.group("info"), match.group("body")
+
+
+def _code_identity(block: str) -> str | None:
+    """The function/class name a quoted block claims to show."""
+    for line in block.splitlines():
+        stripped = line.strip()
+        match = re.match(r"(?:async\s+)?def\s+([A-Za-z_]\w*)", stripped)
+        if not match:
+            match = re.match(r"class\s+([A-Za-z_]\w*)", stripped)
+        if match:
+            return match.group(1)
+    return None
+
+
+def _indent_of(line: str) -> int:
+    return len(line) - len(line.lstrip(" \t"))
+
+
+def _definition_span(lines: list[str], index: int) -> tuple[int, int]:
+    """The 0-based inclusive span of the definition starting at ``index``."""
+    base = _indent_of(lines[index])
+    end = index
+    for probe in range(index + 1, len(lines)):
+        line = lines[probe]
+        stripped = line.strip()
+        if not stripped:
+            end = probe
+            continue
+        if _indent_of(line) <= base:
+            # A closing bracket belongs to a multi-line signature; anything
+            # else at the definition's indentation starts the next statement.
+            if stripped[0] in ")]}":
+                end = probe
+                continue
+            break
+        end = probe
+    return index, end
+
+
+@dataclass(frozen=True)
+class QuoteMatch:
+    """A real span of fetched text that best matches an invented block."""
+
+    source: str
+    start_line: int
+    end_line: int
+    overlap: float
+
+    @property
+    def citation(self) -> str:
+        return f"{self.source}#L{self.start_line}-L{self.end_line}"
+
+    def request(self) -> str:
+        return _source_quote_call(
+            self.source, start_line=self.start_line, end_line=self.end_line
+        )
+
+
+def find_quote_match(
+    block: str,
+    sources: dict[str, str],
+    *,
+    min_overlap: float = 0.4,
+) -> QuoteMatch | None:
+    """Find the best fetched span for a block that failed the quote check.
+
+    A span with the same function/class name wins even when the block's own
+    body was garbled; otherwise the best sliding-window line overlap at or
+    above ``min_overlap`` is used.
+    """
+    block_lines = _code_lines(block)
+    if len(block_lines) < 3:
+        return None
+    identity = _code_identity(block)
+    best_named: QuoteMatch | None = None
+    best_overlap: QuoteMatch | None = None
+    window = len(block_lines)
+
+    for raw_key, text in (sources or {}).items():
+        if is_dead_source(text) or not text:
+            continue
+        key = _resolved_alias_target(sources, raw_key)
+        resolved_text = sources.get(key)
+        if resolved_text is None or is_dead_source(resolved_text):
+            continue
+        source_lines = resolved_text.splitlines()
+        normalized = [_normalize_line(line) for line in source_lines]
+        if not source_lines:
+            continue
+
+        if identity:
+            name_re = re.compile(rf"\b(?:def|class)\s+{re.escape(identity)}\b")
+            for index, line in enumerate(normalized):
+                if not name_re.search(line):
+                    continue
+                start, end = _definition_span(source_lines, index)
+                span = [_normalize_line(value) for value in source_lines[start:end + 1]]
+                hits = sum(
+                    1
+                    for wanted in block_lines
+                    if any(wanted in candidate or candidate in wanted for candidate in span if candidate)
+                )
+                candidate = QuoteMatch(key, start + 1, end + 1, hits / len(block_lines))
+                if best_named is None or candidate.overlap > best_named.overlap:
+                    best_named = candidate
+
+        for start in range(0, max(1, len(source_lines) - window + 1)):
+            span = normalized[start:start + window]
+            if not span:
+                continue
+            hits = sum(
+                1
+                for wanted in block_lines
+                if any(wanted in candidate or candidate in wanted for candidate in span if candidate)
+            )
+            overlap = hits / len(block_lines)
+            if overlap < min_overlap:
+                continue
+            candidate = QuoteMatch(key, start + 1, start + len(span), overlap)
+            if best_overlap is None or candidate.overlap > best_overlap.overlap:
+                best_overlap = candidate
+
+    if best_named is not None and (identity and best_named.overlap > 0):
+        return best_named
+    if best_overlap is not None:
+        # A garbled block often matches a window in the middle of a function;
+        # quote the whole enclosing definition rather than a fragment.
+        key = best_overlap.source
+        source_lines = (sources.get(key) or "").splitlines()
+        start, end = _expand_to_definition(
+            source_lines, best_overlap.start_line - 1, best_overlap.end_line - 1
+        )
+        return QuoteMatch(key, start + 1, end + 1, best_overlap.overlap)
+    return None
+
+
+def _expand_to_definition(lines: list[str], start: int, end: int) -> tuple[int, int]:
+    """Grow a matched window out to the definition that encloses it."""
+    definition_re = re.compile(r"^\s*(?:async\s+)?def\s+\w+|^\s*class\s+\w+")
+    first = next((line for line in lines[start:end + 1] if line.strip()), "")
+    base = _indent_of(first)
+    for index in range(start, -1, -1):
+        line = lines[index]
+        if not definition_re.match(line):
+            continue
+        if _indent_of(line) <= base:
+            return _definition_span(lines, index)
+        break
+    return start, end
+
+
+def auto_correct_hint(match: QuoteMatch) -> str:
+    """The exact instruction a citation hold gives for an invented block."""
+    return (
+        f"Replace this block with lines L{match.start_line}-L{match.end_line} "
+        f"of {match.source} ({match.request()})"
+    )
+
+
+def replace_invented_code_quotes(
+    report_md: str,
+    sources: dict[str, str],
+) -> tuple[str, list[str]]:
+    """Replace every invented source quote with the real fetched span.
+
+    Returns ``(updated_report, corrections)``. Only fenced blocks that are not
+    labeled examples and that fail the same 60 % quote check are touched.
+    """
+    report = report_md or ""
+    fetched_lines = [
+        _normalize_line(line)
+        for text in (sources or {}).values()
+        if not is_dead_source(text)
+        for line in str(text).splitlines()
+        if _normalize_line(line)
+    ]
+    parts: list[str] = []
+    corrections: list[str] = []
+    last = 0
+    for match, info, block in _fenced_blocks(report):
+        lines = _code_lines(block)
+        if len(lines) < 3 or _is_labeled_example(report, match, info):
+            continue
+        hits = sum(1 for line in lines if any(line in fetched for fetched in fetched_lines))
+        if hits / len(lines) >= 0.6:
+            continue
+        found = find_quote_match(block, sources)
+        if found is None:
+            # A delivered report must never carry code no fetched source
+            # contains. With no real span to substitute, drop the block and say
+            # why rather than keep the invention.
+            parts.append(report[last:match.start()])
+            parts.append(
+                "> Removed an invented code quote: no fetched source contains it.\n"
+            )
+            last = match.end()
+            corrections.append(
+                "Removed an invented code block because no fetched source "
+                "contains a matching span."
+            )
+            continue
+        body = "\n".join(sources[found.source].splitlines()[found.start_line - 1:found.end_line])
+        replacement = _fence(body, _fence_language(found.source, info))
+        parts.append(report[last:match.start()])
+        parts.append(replacement)
+        last = match.end()
+        corrections.append(
+            f"Replaced an invented code block with lines L{found.start_line}-L{found.end_line} "
+            f"of {found.source} ({found.citation})."
+        )
+    if not corrections:
+        return report, []
+    parts.append(report[last:])
+    return "".join(parts), corrections
 
 
 def verify_citations(
@@ -630,17 +1129,27 @@ def verify_citations(
         for line in text.splitlines()
         if _normalize_line(line)
     ]
-    for block in _FENCE_RE.findall(report):
+    for fence_match, info, block in _fenced_blocks(report):
+        if _is_labeled_example(report, fence_match, info):
+            continue
         lines = _code_lines(block)
         if len(lines) < 3:
             continue
         hits = sum(1 for line in lines if any(line in fetched for fetched in fetched_lines))
         if hits / len(lines) < 0.6:
+            found = find_quote_match(block, sources)
+            if found is not None:
+                fix = auto_correct_hint(found)
+            else:
+                fix = (
+                    "Use SourceQuoteRequest against a fetched source (source plus "
+                    "start_line/end_line or find) and paste its exact lines; otherwise "
+                    "remove the quote or label it as an example, not a source quote."
+                )
             add(
                 "unsourced_code",
                 f"Unsourced code quote ({hits}/{len(lines)} lines match fetched sources): {lines[0][:120]}",
-                "Quote only code you fetched, or cite the source URL and line range; "
-                "otherwise label it as an example, not a source quote.",
+                fix,
             )
 
     if require_citations:

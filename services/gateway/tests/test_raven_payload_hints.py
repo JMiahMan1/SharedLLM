@@ -34,6 +34,7 @@ NON_EXECUTION_TOOLS = {
     "WorkspaceSettingsUpdateRequest",
     "WorkspaceBootstrapRequest",
     "ContextSearchRequest",
+    "SourceQuoteRequest",
     "StorageIndexRequest",
     "ControlPlaneRequest",
     # The Workspace Studio runs in the gateway; studio/tools.py validates each

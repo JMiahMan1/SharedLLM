@@ -99,6 +99,7 @@ Example — web research:
 ### Web and knowledge
 
 - `WebSearchRequest(query, max_results?)` — Search for current/external information.
+- `SourceQuoteRequest(source, start_line?, end_line?, find?, context_lines?)` — Copy exact lines from a source this mission already fetched (never retype code).
 - `WebReadRequest(url, start_page?, save?)` — Read a URL as markdown (PDF by page).
 - `WebScraperRequest(query, urls?, output_file?)` — Scrape pages with a browser.
 - `BrowserAutomationRequest(url, actions)` — Drive a real page, return its text.

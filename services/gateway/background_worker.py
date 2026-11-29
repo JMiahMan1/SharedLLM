@@ -35,6 +35,7 @@ from services.gateway.config import (
     WORKSPACE_RUNTIME_SVC,
 )
 from services.gateway.intent_engine import is_raven_intent
+from services.gateway.source_store import is_source_entry
 from services.shared.rag_client import push_mission
 
 
@@ -87,6 +88,7 @@ async def _capture_mission_artifacts(mission_id: str, workspace_id: str | None) 
                 log.warning(f"[Worker] Artifact capture failed for mission {mission_id}: HTTP {resp.status}")
                 return None
             entries = (await resp.json()).get("entries") or []
+            entries = [entry for entry in entries if not is_source_entry(entry)]
             return json.dumps(entries, default=str)
     except Exception as e:
         log.warning(f"[Worker] Artifact capture error for mission {mission_id}: {e}")

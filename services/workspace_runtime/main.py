@@ -1353,6 +1353,10 @@ def _list_workspace_entries(
             # before the user's real files are reached.
             if is_dir and child.name == ".git":
                 continue
+            # Persisted fetched sources are internal citation evidence, never a
+            # deliverable. Direct reads by path still work; listings omit them.
+            if is_dir and child.name == ".sources":
+                continue
             if include_dirs or not is_dir:
                 entries.append(
                     {

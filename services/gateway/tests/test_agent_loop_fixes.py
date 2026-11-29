@@ -540,10 +540,18 @@ def test_closed_research_allows_citation_fix_and_suggestion_urls_but_refuses_rep
     other = "https://example.com/other"
     call = {"@type": "WebReadRequest", "url": cited}
 
-    # Closed and not named anywhere: refused.
-    assert research_call_refusal(
-        call, executed_signatures={}, dead_urls=set(), research_closed=True
-    ) is not None
+    # Closed and not named anywhere: refused, and the refusal points at the
+    # persisted evidence the model can quote instead of fetching more.
+    refused = research_call_refusal(
+        call,
+        executed_signatures={},
+        dead_urls=set(),
+        research_closed=True,
+        source_files={"https://example.com/source": ".sources/abc-source.txt"},
+    )
+    assert refused is not None
+    assert ".sources/abc-source.txt" in refused["message"]
+    assert "SourceQuoteRequest" in refused["message"]
     # A citation-fix / suggestion URL named by the pipeline is allowed.
     assert research_call_refusal(
         call,
@@ -784,3 +792,41 @@ def test_salvage_result_starts_with_the_warning_prefix_and_names_the_section():
     assert not salvage_report_completion_text("reports/sendspin.md", []).startswith(
         CITATION_SALVAGE_PREFIX
     )
+
+
+def test_source_quote_tool_is_registered_read_only_and_batches_in_process():
+    """A quote tool must be biddable with other reads and can never be fuzzed.
+
+    Mission #8 invented code three times; SourceQuoteRequest is the only safe
+    way to copy fetched lines, so its name is whitelisted, it runs in the
+    parallel read-only batch, and it acts on the mission's own source store.
+    """
+    import asyncio
+
+    from services.gateway import citations
+    from services.gateway.agent_loop import (
+        ALLOWED_TOOLS,
+        READ_ONLY_ACTIONS,
+        _is_read_only_call,
+        _source_quote_result,
+    )
+    from services.gateway.tool_registry import _RAVEN_TOOL_TABLE, SINGLE_TURN_EXCLUDED
+
+    assert "sourcequoterequest" in ALLOWED_TOOLS
+    assert "sourcequoterequest" in READ_ONLY_ACTIONS
+    assert _is_read_only_call({"action": "SourceQuoteRequest", "source": "x"}) is True
+    assert "SourceQuoteRequest" in SINGLE_TURN_EXCLUDED
+    row = next(row for row in _RAVEN_TOOL_TABLE if row[0] == "SourceQuoteRequest")
+    assert row[1] == "gateway" and row[4] is False
+
+    url = "https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py"
+    sources: dict[str, str] = {}
+    citations.record_source(sources, url, "one\ntwo\nthree\nfour\n")
+    result = asyncio.run(
+        _source_quote_result(
+            {"source": url, "start_line": 2, "end_line": 3}, sources
+        )
+    )
+    assert result["status"] == "SUCCESS"
+    assert "two\nthree" in result["message"]
+    assert result["detail"]["citation"].endswith("#L2-L3")
