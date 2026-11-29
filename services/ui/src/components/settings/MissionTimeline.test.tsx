@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { act } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import { MissionTimeline } from './MissionTimeline';
 import type { MissionLogEvent } from '../../lib/missionLog';
@@ -51,11 +52,13 @@ describe('MissionTimeline', () => {
     expect(pills[1]).toHaveTextContent('12 old messages');
   });
 
-  it('hides remembered payloads unless the audit view asks for them', () => {
+  it('hides remembered payloads unless the audit view asks for them', async () => {
     const { rerender } = render(<MissionTimeline events={events} />);
     expect(screen.queryByText('{"task":"Explore the repository"}')).not.toBeInTheDocument();
 
     rerender(<MissionTimeline events={events} showPayloads />);
+    const buttons = screen.getAllByRole('button', { name: /show payload/i });
+    await act(async () => { buttons[0].click(); });
     expect(screen.getByText('{"task":"Explore the repository"}')).toBeInTheDocument();
   });
 
@@ -77,5 +80,39 @@ describe('MissionTimeline', () => {
   it('keeps the empty state quiet', () => {
     render(<MissionTimeline events={[]} emptyText="Nothing ran." />);
     expect(screen.getByText('Nothing ran.')).toBeInTheDocument();
+  });
+
+  it('renders tool steps with collapsible payloads', async () => {
+    const { container } = render(
+      <MissionTimeline
+        events={[
+          { type: 'action', data: 'Execute something' },
+          { type: 'action_payload', data: '{"command":"run test"}' },
+          { type: 'result_success', data: { output: 'big output\nline 2\nline 3\nline 4' } },
+        ]}
+        showPayloads
+      />,
+    );
+
+    const steps = screen.getAllByTestId('mission-step');
+    const toolStep = steps.find((step) => step.dataset.kind === 'tool');
+    expect(toolStep).toBeInTheDocument();
+
+    const button = toolStep?.querySelector('button');
+    expect(button).toBeInTheDocument();
+    expect(button).toHaveTextContent('Show payload');
+
+    await act(async () => { button?.click(); });
+    expect(screen.getByText('Hide payload')).toBeInTheDocument();
+  });
+
+  it('passes limit={Infinity} to show all events without truncation', () => {
+    const manyEvents = Array.from({ length: 600 }, (_, i) => ({
+      type: 'system' as const,
+      data: `event ${i}`,
+    }));
+    render(<MissionTimeline events={manyEvents} limit={Infinity} />);
+    const timeline = screen.getByTestId('mission-timeline');
+    expect(timeline.children).toHaveLength(600);
   });
 });

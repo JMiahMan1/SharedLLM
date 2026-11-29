@@ -15228,29 +15228,88 @@ async def get_mission_logs(id_or_slug: str, request: Request):
             raise HTTPException(status_code=404, detail="Mission not found")
         mission_data = await resp.json()
         real_id = mission_data["id"]
+        workspace_id = mission_data.get("workspace_id")
 
-    import redis.asyncio as redis
-
-    from services.gateway.config import REDIS_URL
-    r = redis.from_url(REDIS_URL, decode_responses=True)
-    try:
-        existing_logs = await r.lrange(f"raven:mission:history:{real_id}", 0, -1)  # type: ignore[misc]
-    finally:
-        await r.close()
-
-    if not existing_logs and mission_data.get("output_log"):
+    # Try full event files first: .raven/events/mission-{id}-{seq:05d}.jsonl
+    full_logs: list[str] | None = None
+    if workspace_id:
         try:
-            import json
-            parsed = json.loads(mission_data["output_log"])
-            if isinstance(parsed, list):
-                existing_logs = [
-                    json.dumps(item) if isinstance(item, dict) else str(item)
-                    for item in parsed
-                ]
-        except Exception as e:
-            log.warning(f"Failed to parse database output_log for mission {real_id}: {e}")
+            from services.gateway.agent_loop import _workspace_write_raw  # noqa: F811 – re-export for import-time patching in tests
+            import aiohttp
 
-    return JSONResponse(status_code=200, content={"logs": existing_logs})
+            async with borrow_http_client() as client:
+                # List the events directory
+                list_resp = await client.post(
+                    f"{WORKSPACE_RUNTIME_SVC}/files/list",
+                    json={
+                        "workspace_id": workspace_id,
+                        "relative_path": ".raven/events",
+                        "recursive": False,
+                        "max_depth": 1,
+                        "max_entries": 2000,
+                        "include_dirs": False,
+                    },
+                    headers={"X-Internal-Secret": INTERNAL_SECRET},
+                )
+                if list_resp.status == 200:
+                    list_data = await list_resp.json()
+                    entries = list_data.get("entries") or []
+                    # Match mission-{id}-*.jsonl
+                    event_files = [
+                        e for e in entries
+                        if isinstance(e, dict)
+                        and e.get("name", "").startswith(f"mission-{real_id}-")
+                        and e.get("name", "").endswith(".jsonl")
+                    ]
+                    if event_files:
+                        event_files.sort(key=lambda e: e.get("name", ""))
+                        full_logs = []
+                        for ev_file in event_files:
+                            fname = ev_file.get("name", "")
+                            raw_resp = await client.post(
+                                f"{WORKSPACE_RUNTIME_SVC}/files/raw",
+                                json={
+                                    "workspace_id": workspace_id,
+                                    "relative_path": f".raven/events/{fname}",
+                                },
+                                headers={"X-Internal-Secret": INTERNAL_SECRET},
+                            )
+                            if raw_resp.status == 200:
+                                content = await raw_resp.text()
+                                for line in content.strip().split("\n"):
+                                    if line.strip():
+                                        full_logs.append(line)
+        except Exception as exc:
+            log.warning(f"Failed to read full event files for mission {real_id}: {exc}")
+
+    # Fall back to Redis / output_log
+    source = "full" if full_logs else None
+    if not full_logs:
+        import redis.asyncio as redis
+        from services.gateway.config import REDIS_URL
+        r = redis.from_url(REDIS_URL, decode_responses=True)
+        redis_logs: list[str] | None = None
+        try:
+            redis_logs = await r.lrange(f"raven:mission:history:{real_id}", 0, -1)  # type: ignore[misc]
+        finally:
+            await r.close()
+
+        if not redis_logs and mission_data.get("output_log"):
+            try:
+                import json
+                parsed = json.loads(mission_data["output_log"])
+                if isinstance(parsed, list):
+                    full_logs = [
+                        json.dumps(item) if isinstance(item, dict) else str(item)
+                        for item in parsed
+                    ]
+            except Exception as e:
+                log.warning(f"Failed to parse database output_log for mission {real_id}: {e}")
+
+        full_logs = (redis_logs or []) if redis_logs else full_logs or []
+        source = "live" if redis_logs else "summary"
+
+    return JSONResponse(status_code=200, content={"logs": full_logs, "source": source})
 
 @app.websocket("/api/raven/missions/{id_or_slug}/stream")
 async def raven_mission_stream(websocket: WebSocket, id_or_slug: str, token: str = ""):
