@@ -16,9 +16,10 @@ import org.json.JSONObject;
  * stayed stopped for 10 s more. Speed coming back up to a driving pace means
  * the trip went on, and the candidate is dropped.
  *
- * Armed only while driving with a trusted GPS speed of 7 m/s (about 16 mph)
- * or more in the last 10 s: a phone that falls at walking pace or in a parked
- * car is not a crash.
+ * Armed only while driving with a trusted GPS speed of 11.18 m/s (about 25 mph)
+ * or more at the moment of impact: a phone that falls at walking pace or in a
+ * parked car is not a crash. The family does not want a crash reported below
+ * 25 mph.
  *
  * Accelerometer samples (m/s², gravity included, as Android gives them) and
  * fixes must share one clock. Fed with plain numbers, so the rules are tested
@@ -66,6 +67,12 @@ final class CrashDetector {
     static final int FIX_AFTER_MAX = 60;
     /** About 16 mph, the same speed {@link MotionModeSelector} takes for a vehicle. */
     static final double ARM_MIN_MPS = 7.0;
+    /**
+     * 25 mph: the family does not want a crash reported below this. A hit is
+     * only a crash when the newest trusted GPS speed before it is at least
+     * this.
+     */
+    static final double CRASH_MIN_MPS = 11.18;
     static final long ARM_RECENT_MS = 10_000L;
     /** The vehicle must slow below this (about 4.5 mph) within {@link #STOP_WITHIN_MS} of the impact. */
     static final double STOPPED_MPS = 2.0;
@@ -258,7 +265,18 @@ final class CrashDetector {
             return null;
         }
         boolean impact = beyond >= SPIKE_MPS2;
-        if (!impact || !armed(timeMs)) return null;
+        if (!impact) return null;
+        if (!armed(timeMs)) {
+            // Keep only hits the 16 mph rule would have alerted on: the car
+            // was once at a driving pace, but the newest fix is too slow now.
+            // Every other bump is let go without a record.
+            if (driving && timeMs - lastReportedAt >= DEBOUNCE_MS
+                    && topRecentSpeed(timeMs) >= ARM_MIN_MPS
+                    && newestRecentSpeed(timeMs) < CRASH_MIN_MPS) {
+                ignored = hitOnly("slow_at_impact", timeMs, beyond);
+            }
+            return null;
+        }
         if (timeMs - fallEndedAt <= DROP_LANDS_WITHIN_MS) {
             // It fell, then landed.
             ignored = hitOnly("drop", timeMs, beyond);
@@ -269,7 +287,7 @@ final class CrashDetector {
         peakMps2 = beyond;
         firstMps2 = beyond;
         snapshotBefore(timeMs);
-        speedBefore = topRecentSpeed(timeMs);
+        speedBefore = newestRecentSpeed(timeMs);
         stopAt = -1L;
         holdFixes = 0;
         fixSinceImpact = false;
@@ -389,13 +407,14 @@ final class CrashDetector {
         return count >= GPS_STEADY_FIXES && timeMs - newest <= GPS_FRESH_MS;
     }
 
+    /**
+     * Whether an impact at {@code timeMs} can count as a crash: the phone is
+     * driving and a trusted GPS fix in the last 10 s says at least 11.18 m/s
+     * (about 25 mph).
+     */
     private boolean armed(long timeMs) {
         if (!driving || timeMs - lastReportedAt < DEBOUNCE_MS) return false;
-        for (double[] s : recentSpeeds) {
-            long age = timeMs - (long) s[0];
-            if (age >= 0 && age <= ARM_RECENT_MS && s[1] >= ARM_MIN_MPS) return true;
-        }
-        return false;
+        return newestRecentSpeed(timeMs) >= CRASH_MIN_MPS;
     }
 
     private double topRecentSpeed(long timeMs) {
@@ -405,6 +424,18 @@ final class CrashDetector {
             if (age >= 0 && age <= ARM_RECENT_MS && s[1] > top) top = s[1];
         }
         return top;
+    }
+
+    /**
+     * The newest trusted speed in the last {@link #ARM_RECENT_MS}, or -1 if
+     * none is within range.
+     */
+    private double newestRecentSpeed(long timeMs) {
+        if (recentSpeeds.isEmpty()) return -1;
+        double[] last = recentSpeeds.peekLast();
+        long age = timeMs - (long) last[0];
+        if (age >= 0 && age <= ARM_RECENT_MS) return last[1];
+        return -1;
     }
 
     /**
@@ -438,6 +469,7 @@ final class CrashDetector {
             d.put("impact_at", timeMs);
             d.put("first_g", round1(beyond / GRAVITY));
             d.put("speed_before_mph", DrivingMonitor.mph(topRecentSpeed(timeMs)));
+            d.put("speed_at_impact_mph", DrivingMonitor.mph(newestRecentSpeed(timeMs)));
             d.put("fall_ms", lastFallMs);
             d.put("fall_ended_ms_before", timeMs - fallEndedAt);
             d.put("gps_steady", gpsSteady(timeMs));
@@ -505,6 +537,7 @@ final class CrashDetector {
             d.put("first_g", round1(firstMps2 / GRAVITY));
             d.put("peak_g", round1(peakMps2 / GRAVITY));
             d.put("speed_before_mph", DrivingMonitor.mph(speedBefore));
+            d.put("speed_at_impact_mph", DrivingMonitor.mph(speedBefore));
             d.put("gps_steady", gpsSteadyAtImpact);
             d.put("fix_after_impact", fixSinceImpact);
             d.put("stopped_at_ms", stopAt >= 0 ? stopAt - impactAt : -1);
