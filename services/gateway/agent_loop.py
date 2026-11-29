@@ -336,7 +336,13 @@ def record_fetched_sources(
     if status not in ("SUCCESS", "OK", "PARTIAL") or is_tool_failure(exec_data):
         return queued
 
-    text = detail.get("content") or detail.get("stdout")
+    # full_content holds the untruncated file for persistence; content is the
+    # model-visible slice capped at WEB_READ_MAX_CHARS. Persist the full version
+    # so every fetched byte survives even when the model only saw the head.
+    full_content = detail.get("full_content")
+    text = full_content if isinstance(full_content, str) and full_content else (
+        detail.get("content") or detail.get("stdout")
+    )
     if not isinstance(text, str) or not text:
         text = json.dumps(detail, default=str) if detail else message
 
@@ -433,23 +439,38 @@ async def _workspace_read_raw(
     *,
     max_bytes: int = MAX_SOURCE_BYTES + 10000,
 ) -> str | None:
-    """Read one workspace file through the runtime's normal permission path."""
+    """Read one workspace file through the runtime's normal permission path.
+
+    The workspace runtime's ``FileReadRequest`` accepts at most 512 KB, so the
+    gateway clamps before sending. The runtime logs the clamp; the gateway logs a
+    warning on any non-200 response so a silent truncation is visible in telemetry.
+    """
     if not workspace_id:
         return None
     try:
         async with shared_http_client() as client:
+            # Clamp to the runtime's FileReadRequest ``le`` bound (512000).
+            clamped = min(max_bytes, 512000)
+            if clamped < max_bytes:
+                log.warning(
+                    f"[AgentLoop] Clamped max_bytes {max_bytes} -> {clamped} "
+                    f"for {relative_path} to fit runtime FileReadRequest limit"
+                )
             resp = await client.post(
                 f"{WORKSPACE_RUNTIME_SVC}/files/read",
                 json={
                     "workspace_id": workspace_id,
                     "relative_path": relative_path,
-                    "max_bytes": max_bytes,
+                    "max_bytes": clamped,
                     "user_context": dict(user_context or {}),
                 },
                 headers={"X-Internal-Secret": INTERNAL_SECRET},
                 timeout=aiohttp.ClientTimeout(total=20.0),
             )
             if resp.status != 200:
+                log.warning(
+                    f"[AgentLoop] Could not read persisted source {relative_path}: HTTP {resp.status}"
+                )
                 return None
             body = await resp.json(content_type=None)
             if isinstance(body, dict) and isinstance(body.get("content"), str):
@@ -1138,7 +1159,13 @@ def is_system_maintenance_task(query: str | None) -> bool:
 
 
 def sanitize_for_llm(obj: Any, depth: int = 0) -> Any:
-    """Recursively sanitize any object to remove credentials before feeding to LLM."""
+    """Recursively sanitize any object to remove credentials before feeding to LLM.
+
+    This is a credential scrubber only — it does NOT touch ``full_content`` or
+    ``truncated``; those are preserved for source persistence and stripped
+    separately by :func:`strip_full_content` where tool results become model
+    context.
+    """
     if depth > 10:
         return "[REDACTED]"
     if isinstance(obj, str):
@@ -1163,6 +1190,51 @@ def sanitize_for_llm(obj: Any, depth: int = 0) -> Any:
     if isinstance(obj, list):
         return [sanitize_for_llm(item, depth + 1) for item in obj]
     return obj
+
+
+def strip_full_content(obj: Any) -> Any:
+    """Recursively remove ``full_content`` keys from an object.
+
+    Keeps ``truncated`` so the model still sees whether a read was capped.
+    Used only where tool results become model context (the prompt built for the
+    LLM) and in output_log / telemetry, so the uncapped bytes never leak into
+    the model's view.  The persisted source files are unaffected because
+    :func:`record_fetched_sources` reads ``full_content`` before this is called.
+    """
+    if isinstance(obj, dict):
+        result = {}
+        for k, v in obj.items():
+            if k == "full_content":
+                continue
+            if k == _BATCH_RESULTS_KEY and isinstance(v, list):
+                result[k] = [strip_full_content(item) for item in v]
+            else:
+                result[k] = strip_full_content(v)
+        return result
+    if isinstance(obj, list):
+        return [strip_full_content(item) for item in obj]
+    return obj
+
+
+def _event_log_result(exec_data: Any, persisted: list[dict] | None) -> Any:
+    """A tool result for the mission event file: scrubbed, with full source text swapped for a pointer."""
+    sources = [rec.get("source") for rec in (persisted or []) if rec.get("source")]
+
+    def _swap(obj: Any) -> Any:
+        if isinstance(obj, dict):
+            out = {}
+            for k, v in obj.items():
+                if k == "full_content":
+                    out[k] = {"saved_to": ".sources/", "sources": sources} if sources else {"saved_to": "not saved"}
+                else:
+                    out[k] = _swap(v)
+            return out
+        if isinstance(obj, list):
+            return [_swap(item) for item in obj]
+        return obj
+
+    return _swap(sanitize_for_llm(exec_data))
+
 
 # --- HARDENED OLLAMA PROVIDER ---
 
@@ -4921,6 +4993,9 @@ class MissionEventStream:
         self._buf: list[str] = []
         self._len = 0
         self._since = time.monotonic()
+        self._file_buf: list[dict] = []
+        self._file_bytes = 0
+        self._file_seq = 0
 
     async def event(self, event_type: str, data: Any) -> None:
         if not self.mission_id:
@@ -4946,6 +5021,8 @@ class MissionEventStream:
 
     async def _write(self, msg_obj: dict) -> None:
         self.audit_log.append(msg_obj)
+        self._file_buf.append(msg_obj)
+        self._file_bytes += len(json.dumps(msg_obj))
         global _stream_redis
         if not _stream_redis:
             _stream_redis = redis.from_url(REDIS_URL, decode_responses=True)
@@ -4958,6 +5035,37 @@ class MissionEventStream:
             await _stream_redis.publish(f"raven:mission:stream:{self.mission_id}", msg_str)
         except Exception as e:
             log.warning(f"Failed to stream event: {e}")
+
+    def record_raw(self, event_type: str, payload: dict) -> None:
+        """Append a raw event to the file buffer only (not audit_log, not Redis).
+
+        Used for tool results that may carry large ``full_content``; the full
+        bytes are saved separately under ``.sources/`` and this buffer tracks
+        what happened for the workspace-level event log.
+        """
+        self._file_buf.append({"type": event_type, "data": payload, "timestamp": time.time()})
+        self._file_bytes += len(json.dumps(self._file_buf[-1]))
+
+    async def flush_to_workspace(self, workspace_id, user_context) -> None:
+        """Write the file buffer as JSON Lines to ``.raven/events/``.
+
+        Never raises; a failed write keeps the buffer for the next try.
+        Seq only goes up so earlier chunks are never overwritten.
+        """
+        if not self.mission_id or not workspace_id or not self._file_buf:
+            return
+        try:
+            seq = self._file_seq
+            self._file_seq += 1
+            lines = "\n".join(json.dumps(ev) for ev in self._file_buf)
+            filename = f".raven/events/mission-{self.mission_id}-{seq:05d}.jsonl"
+            if not await _workspace_write_raw(workspace_id, filename, lines, user_context):
+                log.warning(f"[AgentLoop] Failed to flush mission events to {filename}; buffer retained")
+                return
+            self._file_buf.clear()
+            self._file_bytes = 0
+        except Exception as e:
+            log.warning(f"[AgentLoop] flush_to_workspace failed: {e}")
 
 
 # --- FUEL GAUGE (token-based context budgeting) ---
@@ -5801,7 +5909,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     json={
                         "workspace_id": workspace_id,
                         "relative_path": relative_path,
-                        "max_bytes": 200000,
+                        "max_bytes": MAX_SOURCE_BYTES,
                         "user_context": _citation_user_context,
                     },
                     headers={"X-Internal-Secret": INTERNAL_SECRET},
@@ -6146,6 +6254,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     timeout=aiohttp.ClientTimeout(total=10.0),
                 )
             log.info(f"[AgentLoop] Persisted output_log checkpoint ({len(summarized_log)} events)")
+            try:
+                await events.flush_to_workspace(workspace_id, _citation_user_context)
+            except Exception as _flush_e:
+                log.warning(f"[AgentLoop] Failed to flush mission event file at checkpoint: {_flush_e}")
         except Exception as e:
             log.warning(f"[AgentLoop] Failed to persist output_log checkpoint for mission {mission_id}: {e}")
 
@@ -6353,6 +6465,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
                 # Sanitize credentials from execution results before feeding to LLM
                 safe_exec_data = sanitize_for_llm(safe_exec_data)
+
+                # Strip full_content/truncated so the model only sees the capped
+                # slice; the full bytes live in the workspace for citations.
+                safe_exec_data = strip_full_content(safe_exec_data)
 
                 # Hard limit on total exec_data size (bounded, but large enough for
                 # a full traceback).
@@ -8538,13 +8654,22 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
                     _step_failed = is_tool_failure(exec_data)
 
-                    # Sanitize execution results before any downstream use
-                    exec_data = sanitize_for_llm(exec_data)
+                    # Record sources BEFORE scrubbing so full_content survives for
+                    # persistence; sanitize only after that point.
                     _persist_records: list[dict] = []
                     record_fetched_sources(
                         exec_data, lookup_action, payload, _mission_sources, _dead_urls,
                         _dead_url_originals, _resolved_urls, persisted=_persist_records,
                     )
+                    # Full record for .raven/events: credentials scrubbed, full source text
+                    # replaced by a pointer (it is saved whole under .sources/).
+                    events.record_raw("tool_result", {
+                        "tool": lookup_action,
+                        "request": sanitize_for_llm(payload),
+                        "result": _event_log_result(exec_data, _persist_records),
+                    })
+                    # Sanitize execution results before any downstream use
+                    exec_data = sanitize_for_llm(exec_data)
                     record_calibre_fetch_text(
                         exec_data, lookup_action, payload, _mission_sources,
                         persisted=_persist_records,
@@ -9277,6 +9402,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
     if mission_id and full_audit_log:
         await _persist_audit_checkpoint()
+    try:
+        await events.flush_to_workspace(workspace_id, _citation_user_context)
+    except Exception as _final_flush_e:
+        log.warning(f"[AgentLoop] Final flush of mission event file failed: {_final_flush_e}")
 
     # Attribute the mission's result to the SIM rules that were injected. A
     # failure here is what retires a bad rule; a success is what makes a fix

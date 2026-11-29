@@ -475,8 +475,40 @@ def _is_html(doc: FetchedDocument) -> bool:
 
 def _cap(text: str) -> str:
     if len(text) > WEB_READ_MAX_CHARS:
-        return text[:WEB_READ_MAX_CHARS] + "\n\n... (Content truncated due to size) ..."
+        return (
+            text[:WEB_READ_MAX_CHARS]
+            + f"\n\n[Truncated: showing the first {WEB_READ_MAX_CHARS:,} of "
+            f"{len(text):,} characters. Use SourceQuoteRequest with start_line/end_line "
+            "or search text to read the rest.]"
+        )
     return text
+
+
+def _document_result_with_full(
+    text: str,
+    *,
+    title: str = "",
+    content_type: str = "",
+) -> dict:
+    """Return a detail dict with model-visible ``content`` capped and ``full_content``
+    preserved for persistence. The model only sees the capped slice; the full bytes
+    are saved to the workspace so citations can quote any line range.
+    """
+    if len(text) > WEB_READ_MAX_CHARS:
+        return {
+            "title": title,
+            "content": _cap(text),
+            "full_content": text,
+            "truncated": True,
+            "content_type": content_type,
+        }
+    return {
+        "title": title,
+        "content": text,
+        "full_content": text,
+        "truncated": False,
+        "content_type": content_type,
+    }
 
 
 def _html_to_markdown(html: str, url: str, title: str | None) -> tuple[str, str]:
@@ -809,6 +841,8 @@ async def _autoresolve_github_file(
                 "raw_url": url,
                 "title": doc.filename,
                 "content": _cap(_numbered(text)),
+                "full_content": _numbered(text),
+                "truncated": len(text) > WEB_READ_MAX_CHARS,
                 "line_count": len(text.splitlines()),
                 "content_type": _mime(doc.content_type),
                 "extraction": "github_raw_autoresolve",
@@ -1218,6 +1252,8 @@ def _walk_github_result(
             "raw_url": raw_url,
             "title": doc.filename,
             "content": _cap(_numbered(text)),
+            "full_content": _numbered(text),
+            "truncated": len(text) > WEB_READ_MAX_CHARS,
             "line_count": len(text.splitlines()),
             "content_type": _mime(doc.content_type),
             "extraction": "github_raw_autoresolve",
@@ -1578,6 +1614,7 @@ async def _walk_page_result(
         title_match = re.search(r"<title[^>]*>(.*?)</title>", page_html, re.IGNORECASE | re.DOTALL)
         title = re.sub(r"\s+", " ", title_match.group(1)).strip()[:200] if title_match else ""
         markdown, how = _html_to_markdown(page_html, resolved_url, title)
+        uncapped_markdown = markdown
         markdown = _cap(markdown)
         if not markdown.strip() or _looks_like_dead_page(title, markdown):
             return None
@@ -1586,7 +1623,13 @@ async def _walk_page_result(
                 status="SUCCESS",
                 message=f"Successfully read page: {title}",
                 service="web_read",
-                detail={"title": title, "content": markdown, "extraction": how},
+                detail={
+                    "title": title,
+                    "content": markdown,
+                    "full_content": uncapped_markdown,
+                    "truncated": len(uncapped_markdown) > WEB_READ_MAX_CHARS,
+                    "extraction": how,
+                },
             ),
             req,
             resolved_url,
@@ -2528,6 +2571,8 @@ async def _read_github_blob(req: WebReadRequest, raw_url: str) -> ExecutionResul
             "raw_url": raw_url,
             "title": doc.filename,
             "content": numbered,
+            "full_content": _numbered(text),
+            "truncated": len(text) > WEB_READ_MAX_CHARS,
             "line_count": len(text.splitlines()),
             "content_type": _mime(doc.content_type),
             "extraction": "github_raw",
@@ -2572,7 +2617,7 @@ async def _document_result(req: WebReadRequest, doc: FetchedDocument) -> Executi
         return None
     elif mime.startswith("text/") or mime in ("application/json", "application/xml"):
         text = doc.data.decode(_charset(doc.content_type), errors="replace")
-        detail = {"title": doc.filename, "content": _cap(text), "content_type": mime}
+        detail = _document_result_with_full(text, title=doc.filename, content_type=mime)
         message = f"Read text file: {doc.filename}"
     else:
         kind = mime or "an unknown type"
