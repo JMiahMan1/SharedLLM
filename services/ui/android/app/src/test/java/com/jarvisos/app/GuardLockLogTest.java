@@ -9,6 +9,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 
+import java.util.Arrays;
+
 /** The pure half of the phone's lock history: pairing, duration and queueing. */
 public class GuardLockLogTest {
 
@@ -98,6 +100,25 @@ public class GuardLockLogTest {
         assertEquals("b", kept.getJSONObject(0).getString("id"));
         assertEquals("c", kept.getJSONObject(1).getString("id"));
         assertEquals("d", kept.getJSONObject(2).getString("id"));
+    }
+
+    @Test
+    public void aLockStartCarriesWhatTheMediaStopClosed() throws Exception {
+        JSONArray started = GuardLockLog.lockChange(null, true, "bedtime", "clock", "", T0, "lock-1")
+                .getJSONArray("events");
+        JSONArray withMedia = GuardLockLog.withMediaStopped(
+                started, "lock-1", Arrays.asList("com.google.android.youtube", "com.android.chrome"));
+        JSONObject extra = withMedia.getJSONObject(0).getJSONObject("extra");
+
+        assertEquals(2, extra.getJSONArray("media_stopped").length());
+        assertEquals("com.google.android.youtube", extra.getJSONArray("media_stopped").getString(0));
+
+        // A later stop of one of the same apps does not duplicate it.
+        JSONArray again = GuardLockLog.withMediaStopped(
+                withMedia, "lock-1", Arrays.asList("com.android.chrome", "com.google.android.maps"));
+        JSONArray stopped = again.getJSONObject(0).getJSONObject("extra").getJSONArray("media_stopped");
+        assertEquals(3, stopped.length());
+        assertEquals("com.google.android.maps", stopped.getString(2));
     }
 
     @Test

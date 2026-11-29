@@ -7,7 +7,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -66,7 +68,61 @@ final class GuardLockLog {
             // commit: the tick can be the last thing before the process stops.
             edit.commit();
         }
-        flush(context);
+        // A start stays queued until the media stop has had its say, so the
+        // lock_started event can name what the lock closed (tick flushes it).
+        if (!nowLocked) flush(context);
+    }
+
+    /**
+     * Add the packages the lock stopped or closed to the queued lock_started
+     * event. Called from the main thread just after {@link #lockChanged};
+     * leaves flushing to the tick, so the event carries the whole list.
+     */
+    static void noteMediaStopped(Context context, Collection<String> packages) {
+        if (packages == null || packages.isEmpty()) return;
+        synchronized (LOCK) {
+            SharedPreferences p = prefs(context);
+            JSONObject open = object(p.getString(KEY_OPEN_LOCK, ""));
+            String lockId = open == null ? "" : open.optString("id", "");
+            if (lockId.isEmpty()) return;
+            try {
+                JSONArray queue = withMediaStopped(array(p.getString(KEY_QUEUE, "")), lockId, packages);
+                p.edit().putString(KEY_QUEUE, queue.toString()).commit();
+            } catch (Exception ignored) {
+                // The lock event stays as it was; history is not worth a crash.
+            }
+        }
+    }
+
+    /** Pure: merge the packages into the matching lock_started event. */
+    static JSONArray withMediaStopped(JSONArray queue, String lockId, Collection<String> packages)
+            throws Exception {
+        JSONArray merged = new JSONArray();
+        for (int i = 0; i < queue.length(); i++) {
+            JSONObject event = queue.optJSONObject(i);
+            if (event == null) continue;
+            JSONObject extra = event.optJSONObject("extra");
+            if ("lock_started".equals(event.optString("event")) && extra != null
+                    && lockId.equals(extra.optString("lock_id", ""))) {
+                JSONArray stopped = extra.optJSONArray("media_stopped");
+                if (stopped == null) stopped = new JSONArray();
+                LinkedHashSet<String> names = new LinkedHashSet<>();
+                for (int j = 0; j < stopped.length(); j++) {
+                    String name = stopped.optString(j, "");
+                    if (!name.isEmpty()) names.add(name);
+                }
+                if (packages != null) names.addAll(packages);
+                JSONArray value = new JSONArray();
+                for (String name : names) value.put(name);
+                try {
+                    extra.put("media_stopped", value);
+                } catch (Exception ignored) {
+                    // keep the event as it was
+                }
+            }
+            merged.put(event);
+        }
+        return merged;
     }
 
     /** An app was blocked (once per app per block, not once per accessibility event). */

@@ -51,6 +51,8 @@ final class GuardApi {
     static final String KEY_FILTER_PROMPT_AT = "guard_filter_prompt_at";
     static final String KEY_GUARD_BOOT = "guard_boot_count";
     static final String KEY_SUSPENDED_PACKAGES = "guard_suspended_packages";
+    /** Packages suspended only because the screen-time lock stopped their media. */
+    static final String KEY_LOCK_MEDIA_SUSPENDED = "guard_lock_media_suspended";
     /** Whether Jarvis set DISALLOW_OUTGOING_CALLS for a lock (so only Jarvis's own is ever lifted). */
     static final String KEY_OUTGOING_CALLS_BLOCKED = "guard_outgoing_calls_blocked";
     static final int TAMPER_QUEUE_MAX = 30;
@@ -495,6 +497,16 @@ final class GuardApi {
 
     static void setSuspendedPackages(Context context, Set<String> packages) {
         prefs(context).edit().putStringSet(KEY_SUSPENDED_PACKAGES, new HashSet<>(packages)).apply();
+    }
+
+    /** Packages suspended only for the screen-time lock's media stop (device owner). */
+    static Set<String> lockMediaSuspendPackages(Context context) {
+        Set<String> saved = prefs(context).getStringSet(KEY_LOCK_MEDIA_SUSPENDED, null);
+        return saved == null ? new HashSet<String>() : new HashSet<>(saved);
+    }
+
+    static void setLockMediaSuspendPackages(Context context, Set<String> packages) {
+        prefs(context).edit().putStringSet(KEY_LOCK_MEDIA_SUSPENDED, new HashSet<>(packages)).apply();
     }
 
     /** A JSON list of strings as a set (empty when missing). */
