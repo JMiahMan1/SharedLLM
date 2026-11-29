@@ -8,7 +8,7 @@ import type {
   InternetOutage, NetworkDevice, NetworkDeviceFields, NetworkStatus, NetworkUsage, RouterLogLine,
 } from '../lib/network';
 import type { CameraInfo, CameraRecordings } from '../lib/cameras';
-import type { WindowsInstallerInfo, AppAction, AppPolicy, AppRating, GuardianApps, GuardianLocks, HubDevice, HubVoiceSettings, NotifyLevel, TtsVoices, VoiceAdminOverview, VoiceCalibration, WhisperModeSettings } from '../types/api';
+import type { WindowsInstallerInfo, AppAction, AppPolicy, AppRating, AdminGuardianMetric, GuardianApps, GuardianInsights, GuardianLocks, HubDevice, HubVoiceSettings, NotifyLevel, TtsVoices, VoiceAdminOverview, VoiceCalibration, WhisperModeSettings } from '../types/api';
 import type {
   SimConsolidateResponse,
   SimHarness,
@@ -1835,6 +1835,18 @@ export const api = {
   /** A child's locks, app blocks and parent unlocks, with per-day and range stats (parents only). */
   async getGuardianLocks(username: string, days = 7): Promise<GuardianLocks> {
     const resp = await apiClient.get(`/api/guardian/locks/${encodeURIComponent(username)}`, { params: { days } });
+    return resp.data;
+  },
+
+  /** A child's screen-time metrics and the suggestions that follow from them (parents only). */
+  async getGuardianInsights(username: string, days: 14 | 30 = 14): Promise<GuardianInsights> {
+    const resp = await apiClient.get(`/api/guardian/insights/${encodeURIComponent(username)}`, { params: { days } });
+    return resp.data;
+  },
+
+  /** Every child's screen-time rollup, for admins tuning limits and defaults. */
+  async getAdminGuardianMetrics(days = 30): Promise<{ days: number; children: AdminGuardianMetric[] }> {
+    const resp = await apiClient.get('/api/admin/guardian/metrics', { params: { days } });
     return resp.data;
   },
 

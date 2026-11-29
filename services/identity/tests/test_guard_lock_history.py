@@ -211,6 +211,18 @@ def test_every_parent_unlock_path_leaves_a_record_with_the_lock_in_force(family)
     assert family("mom").post(f"/api/screen-time/requests/{request_id}", json={"grant": True, "minutes": 20}).status_code == 200
     time_request = unlock_rows("time_request")
     assert len(time_request) == 1 and (time_request[0]["parent"], time_request[0]["minutes"]) == ("mom", 20)
+    assert time_request[0]["requested_minutes"] == 30
+    assert time_request[0]["requested_at"] and time_request[0]["latency_s"] >= 0
+
+    with Session(main.engine) as s:
+        site = GuardRequest(username="kid", kind="site", target="scratch.mit.edu", label="Scratch")
+        s.add(site)
+        s.commit()
+        s.refresh(site)
+        site_id = site.id
+    assert family("dad").post(f"/api/guard/requests/{site_id}", json={"approve": True, "minutes": 30}).status_code == 200
+    allowed = unlock_rows("allow_for_a_while")
+    assert len(allowed) == 1 and (allowed[0]["app"], allowed[0]["minutes"]) == ("scratch.mit.edu", 30)
 
     with Session(main.engine) as s:
         ask = GuardRequest(username="kid", kind="app_unblock", target="com.google.android.youtube", label="YouTube")
@@ -231,6 +243,7 @@ def test_every_parent_unlock_path_leaves_a_record_with_the_lock_in_force(family)
     assert family("dad").post(f"/api/guard/unlock-requests/{unlock_id}", json={"approve": True, "minutes": 15}).status_code == 200
     requested = unlock_rows("unlock_request")
     assert len(requested) == 1 and (requested[0]["parent"], requested[0]["minutes"]) == ("dad", 15)
+    assert requested[0]["requested_minutes"] == 30
 
     assert family("dad").post(
         "/api/internal/guard/tamper/kid",
@@ -238,7 +251,7 @@ def test_every_parent_unlock_path_leaves_a_record_with_the_lock_in_force(family)
     ).status_code == 200
     offline = unlock_rows("offline_code")
     assert len(offline) == 1 and (offline[0]["parent"], offline[0]["minutes"]) == ("mom", 10)
-    assert len(unlock_rows()) == 6
+    assert len(unlock_rows()) == 7
 
 
 def test_a_parent_unlock_closes_a_session_the_device_never_reported(family):

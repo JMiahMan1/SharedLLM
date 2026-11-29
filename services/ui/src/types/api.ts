@@ -1352,6 +1352,115 @@ export interface GuardianLocks {
   summary: GuardianLocksSummary;
 }
 
+/** One measured grant of extra time, with what was asked and whether it was used. */
+export interface GuardianExtraGrant {
+  parent: string;
+  kind: string;
+  minutes?: number;
+  requested_minutes?: number;
+  requested_at?: string;
+  at: string;
+  until?: string;
+  lock_reason?: string;
+  app?: string;
+  used_minutes?: number;
+}
+
+/** One child's screen-time day, rolled up on the server. */
+export interface GuardianMetricDay {
+  day: string;
+  limit_min: number | null;
+  used_min: number;
+  over_min: number;
+  under_min: number;
+  extra_min: number;
+  extra_used_min: number;
+  extra_count: number;
+  requests_made: number;
+  requests_granted: number;
+  requests_declined: number;
+  requests_expired: number;
+  requests_pending: number;
+  avg_decision_s: number | null;
+  locks: number;
+  locked_minutes: number;
+  app_blocks: number;
+  locks_by_reason: Record<string, number>;
+  reason_minutes: Record<string, number>;
+  unlocks_by_kind: Record<string, number>;
+  unlocks_by_parent: Record<string, number>;
+  app_limit_hits: Record<string, number>;
+  top_apps: Array<{ package: string; minutes: number }>;
+  first_use: string | null;
+  last_use: string | null;
+  bedtime_attempts: number;
+  usage_reported: boolean;
+  device_seen: boolean;
+  data_issue: boolean;
+  extra_grants: GuardianExtraGrant[];
+}
+
+export interface GuardianMetricsSummary {
+  days: number;
+  avg_used_min: number;
+  avg_extra_min: number;
+  extra_min: number;
+  extra_used_min: number;
+  requests_made: number;
+  requests_granted: number;
+  requests_declined: number;
+  requests_expired: number;
+  requests_pending: number;
+  approval_rate: number | null;
+  avg_decision_s: number | null;
+  locks: number;
+  locked_minutes: number;
+  locks_by_reason: Record<string, number>;
+  reason_minutes: Record<string, number>;
+  unlocks_by_kind: Record<string, number>;
+  unlocks_by_parent: Record<string, number>;
+  app_limit_hits: Record<string, number>;
+  data_issues: string[];
+}
+
+/** A suggestion with the numbers behind it; ``action`` opens an editor, it never applies. */
+export interface GuardianInsight {
+  id: string;
+  tone: 'amber' | 'rose' | 'slate' | string;
+  title: string;
+  detail: string;
+  numbers: Record<string, unknown>;
+  action?: { type: 'limit'; minutes: number };
+}
+
+export interface GuardianInsights {
+  username: string;
+  days: number;
+  daily: GuardianMetricDay[];
+  summary: GuardianMetricsSummary;
+  insights: GuardianInsight[];
+  rules: {
+    daily_limit_min?: number;
+    weekend_limit_min?: number;
+    bedtime_start?: string;
+    bedtime_end?: string;
+  };
+}
+
+/** One row of the admin family overview. */
+export interface AdminGuardianMetric {
+  username: string;
+  name: string;
+  avg_used_min: number;
+  limit_min: number | null;
+  avg_extra_min: number;
+  locks_per_day: number;
+  unlocks_per_week: number;
+  approval_rate: number | null;
+  data_issue: boolean;
+  data_issue_days: string[];
+}
+
 export type AppAction = 'block' | 'unblock' | 'remove' | 'cancel_remove';
 
 /** The kinds of suggestion Jarvis makes; a parent can switch each off for a child. */

@@ -34,6 +34,7 @@ import AppsCard from '../components/guardian/AppsCard';
 import ChoresCard from '../components/guardian/ChoresCard';
 import LockedSectionsCard from '../components/guardian/LockedSectionsCard';
 import LocksCard from '../components/guardian/LocksCard';
+import TimeLimitsCard from '../components/guardian/TimeLimitsCard';
 import TalkRequestCard from '../components/guardian/TalkRequestCard';
 import GeofenceAlertsCard from '../components/guardian/GeofenceAlertsCard';
 import VideoCallsCard from '../components/guardian/VideoCallsCard';
@@ -345,6 +346,7 @@ function GuardianChildren() {
   // The bar only takes a background once it is stuck under the header; in place it sits on the page like a card.
   const barRef = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
+  const [limitSuggestion, setLimitSuggestion] = useState<number | undefined>(undefined);
   useEffect(() => {
     const bar = barRef.current;
     const scroller = bar?.closest('main');
@@ -554,7 +556,8 @@ function GuardianChildren() {
           <div className={GRID}>
             <ChoresCard username={child.username} name={name} />
             <EarnTimeControls username={child.username} name={name} />
-            <ScreenTimeControls username={child.username} name={name} />
+            <ScreenTimeControls key={`schedule-${limitSuggestion ?? 'saved'}`} username={child.username} name={name} suggestedLimit={limitSuggestion} />
+            {status?.can_manage && <TimeLimitsCard username={child.username} name={name} onApplyLimit={setLimitSuggestion} />}
             {status?.can_manage && <LocksCard username={child.username} name={name} />}
             <LockedSectionsCard username={child.username} name={name} />
           </div>

@@ -32,7 +32,7 @@ from pydantic import Field as PydField
 from sqlalchemy import delete, inspect, text
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from services.common import app_vetting, book_metadata, device_noun, ha_redirect, video_calls
+from services.common import app_vetting, book_metadata, device_noun, ha_redirect, household_tz, video_calls
 from services.common import concern_monitor as concern_levels
 from services.common.http import get_client, get_client_insecure
 from services.common.screen_time import (
@@ -50,6 +50,7 @@ from services.config import (
     IDENTITY_CORS_ORIGINS,
     IDENTITY_DATABASE_URL,
     INTERNAL_SECRET,
+    TELEMETRY_SVC_URL,
 )
 from services.identity import (
     abuse_ch,
@@ -66,6 +67,7 @@ from services.identity import (
     prompt_seed,
     push,
     roles,
+    screen_metrics,
     sign_in_reset,
     voice,
 )
@@ -875,11 +877,18 @@ async def lifespan(app: FastAPI):
     archive_task = asyncio.create_task(device_archive.run(engine), name="device-archive")
     # HomeHub's voice satellites, speakers and TVs, for assigning to people (hub_devices.py).
     hub_task = asyncio.create_task(hub_devices.run(engine), name="hub-devices")
+    # Screen-time metrics: finalise yesterday after local midnight, so a
+    # parent's page and the insights stay cheap and a missed telemetry day
+    # remains visible. Reading the page recomputes today in any case.
+    metrics_task = asyncio.create_task(
+        screen_metrics.run(engine, _usage_for_metrics), name="screen-metrics"
+    )
     try:
         yield
     finally:
         archive_task.cancel()
         hub_task.cancel()
+        metrics_task.cancel()
 
 from services.common.logging_utils import redact_access_log  # noqa: E402
 
@@ -3203,6 +3212,7 @@ def delete_user(username: str, request: Request, session: Session = Depends(get_
         (UserActivitySharing, UserActivitySharing.username),
         (UserProfileSharing, UserProfileSharing.username),
         (ScreenRules, ScreenRules.username),
+        (ScreenTimeMetric, ScreenTimeMetric.username),
         (DeviceEvent, DeviceEvent.username),
         (Device, Device.owner_username),
     ):
@@ -6635,6 +6645,42 @@ def _granted_until(session: Session, username: str, day: str) -> str | None:
     return max(ends).isoformat() if ends else None
 
 
+def _household_day(value: datetime | None = None) -> str:
+    """The local household day, falling back to UTC when no zone is set."""
+    now = value or datetime.now(UTC)
+    try:
+        return now.astimezone(household_tz.zoneinfo()).date().isoformat()
+    except Exception:
+        return now.astimezone(UTC).date().isoformat()
+
+
+def _expire_screen_time_requests(session: Session, now: datetime | None = None) -> None:
+    """Unanswered asks from an earlier day become expired, so approval rates
+    do not quietly count them as still waiting forever (the caller commits)."""
+    stamp = now or datetime.now(UTC)
+    today = _household_day(stamp)
+    rows = session.exec(
+        select(ScreenTimeRequest).where(ScreenTimeRequest.status == "pending")
+    ).all()
+    for row in rows:
+        if row.day < today:
+            row.status = "expired"
+            session.add(row)
+
+
+def _expire_unlock_requests(session: Session, username: str, now: datetime | None = None) -> None:
+    """Mark this child's overdue unlock requests expired (the caller commits)."""
+    stamp = now or datetime.now(UTC)
+    rows = session.exec(
+        select(GuardUnlockRequest).where(
+            GuardUnlockRequest.username == username, GuardUnlockRequest.status == "pending"
+        )
+    ).all()
+    for row in rows:
+        _expire_if_due(session, row, stamp)
+    session.commit()
+
+
 # An Android package name: dotted segments of letters, digits and underscores.
 _PACKAGE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$")
 # A domain the web filter matches (and every name under it).
@@ -7008,6 +7054,8 @@ def get_screen_rules(
     if caller.username != subject.username and not may_view_raw_data(caller, subject):
         raise HTTPException(status_code=403, detail="Only a parent can see this")
     own_device = _own_device_asking(session, caller, subject, authorization, device_key)
+    if own_device is not None:
+        _note_device_seen(session, subject, own_device)
     theme_row = session.get(UserThemeSetting, subject.username)
     try:
         theme_data = json.loads(theme_row.data) if theme_row and theme_row.data else {}
@@ -7066,6 +7114,35 @@ def _own_device_asking(
     if device is None or device.revoked or (device.owner_username or "").lower() != subject.username:
         return None
     return device
+
+
+def _note_device_seen(session: Session, subject: User, device: Device) -> None:
+    """Remember that a device asked for its status today, once.
+
+    It is the proof the metrics rollup needs to tell a genuine zero-use day
+    (the phone reported 0 minutes) from a day where usage never arrived (the
+    phone was still polling but its Usage Access, or its upload, was broken).
+    """
+    now = datetime.now(UTC)
+    try:
+        day = now.astimezone(household_tz.zoneinfo()).date().isoformat()
+    except Exception:
+        day = now.date().isoformat()
+    client_id = f"status:{day}"
+    existing = session.exec(
+        select(DeviceEvent).where(
+            DeviceEvent.device_key == device.device_key,
+            DeviceEvent.event == "device_seen",
+            DeviceEvent.client_id == client_id,
+        )
+    ).first()
+    if existing is not None:
+        return
+    session.add(DeviceEvent(
+        device_key=device.device_key, username=subject.username, event="device_seen",
+        extra=json.dumps({"day": day}), client_id=client_id,
+    ))
+    session.commit()
 
 
 @app.put("/api/screen-time/{username}/rules")
@@ -7403,7 +7480,8 @@ def decide_screen_time_request(request_id: int, body: dict, session: Session = D
     session.add(request)
     if grant:
         _record_guardian_unlock(
-            session, subject, caller.username, "time_request", minutes=minutes, at=request.decided_at
+            session, subject, caller.username, "time_request", minutes=minutes, at=request.decided_at,
+            requested_minutes=request.minutes, requested_at=request.created_at,
         )
     session.commit()
     return {"request": _request_read(request), "notify": [request.username]}
@@ -7760,6 +7838,11 @@ def decide_guard_request(request_id: int, body: dict, session: Session = Depends
         wf["allow_until"] = until
         rules["web_filter"] = wf
         _save_screen_rules(session, subject.username, rules, caller.username)
+        _record_guardian_unlock(
+            session, subject, caller.username, "allow_for_a_while",
+            minutes=None if always else minutes, app=request.target, until=request.until or None,
+            requested_at=request.created_at,
+        )
     elif approve and request.kind == "app_unblock":
         minutes = (body or {}).get("minutes")
         always = bool((body or {}).get("always"))
@@ -7789,6 +7872,7 @@ def decide_guard_request(request_id: int, body: dict, session: Session = Depends
         _record_guardian_unlock(
             session, subject, caller.username, "app_unblock",
             minutes=None if always else minutes, app=request.target, until=request.until or None,
+            requested_at=request.created_at,
         )
     request.status = "approved" if approve else "denied"
     request.decided_by = caller.username
@@ -8020,12 +8104,16 @@ def _record_guardian_unlock(
     app: str | None = None,
     until: str | None = None,
     at: str | None = None,
+    requested_minutes: int | None = None,
+    requested_at: str | None = None,
 ) -> DeviceEvent:
-    """Keep one authoritative parent-unlock row (the caller commits).
+    """Keep one authoritative parent-unlock/grant row (the caller commits).
 
-    Written on the server for every way a parent can open a child's device,
-    so the history is complete even when the device itself is offline. The
-    lock in force at the time is recorded when it is known.
+    Written on the server for every way a parent can open a child's device or
+    give extra time, so the history is complete even when the device itself is
+    offline. The lock in force at the time is recorded when it is known, and
+    an ask that led to the grant carries what was asked and how long the
+    parent took to answer.
     """
     stamp = at or datetime.now(UTC).isoformat()
     if lock_reason is None or not device_key:
@@ -8043,6 +8131,20 @@ def _record_guardian_unlock(
         extra["app"] = app
     if until:
         extra["until"] = until
+    if requested_minutes is not None:
+        extra["requested_minutes"] = int(requested_minutes)
+    if requested_at:
+        extra["requested_at"] = requested_at
+        try:
+            asked = datetime.fromisoformat(str(requested_at).replace("Z", "+00:00"))
+            given = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+            if asked.tzinfo is None:
+                asked = asked.replace(tzinfo=UTC)
+            if given.tzinfo is None:
+                given = given.replace(tzinfo=UTC)
+            extra["latency_s"] = max(0, round((given - asked).total_seconds()))
+        except ValueError:
+            pass
     row = DeviceEvent(
         device_key=device_key,
         username=subject.username,
@@ -8294,6 +8396,7 @@ def decide_unlock_request(
             session, subject, caller.username, "unlock_request",
             minutes=request.minutes_granted, lock_reason=request.lock_reason,
             device_key=request.device_key, until=request.until,
+            requested_minutes=request.minutes_asked, requested_at=request.created_at,
         )
     session.commit()
     return {
@@ -8776,6 +8879,126 @@ def guardian_locks(
         "daily": list(day_map.values()),
         "summary": summary,
     }
+
+
+async def _usage_for_metrics(username: str, days: int) -> list[dict]:
+    """The child's recent days of usage from the telemetry service.
+
+    Metrics are best effort: if telemetry is down the rollup still keeps
+    requests, locks and grants, with usage marked as not reported. Never let
+    a metrics page fail because another service is having a bad minute.
+    """
+    try:
+        headers = {"X-Internal-Secret": INTERNAL_SECRET} if INTERNAL_SECRET else {}
+        async with get_client() as client, client.get(
+            f"{TELEMETRY_SVC_URL}/api/telemetry/usage/{username}",
+            params={"days": max(1, min(60, days))}, headers=headers, timeout=8,
+        ) as resp:
+            if resp.status != 200:
+                return []
+            body = await resp.json()
+        return body.get("days") if isinstance(body, dict) and isinstance(body.get("days"), list) else []
+    except Exception:
+        log.warning("usage for screen-time metrics was unavailable", exc_info=True)
+        return []
+
+
+def _metrics_timezone():
+    try:
+        return household_tz.zoneinfo()
+    except Exception:
+        return UTC
+
+
+async def _refresh_metrics(session: Session, subject: User, days: int) -> list:
+    now = datetime.now(UTC)
+    tz = _metrics_timezone()
+    _expire_screen_time_requests(session, now)
+    _expire_unlock_requests(session, subject.username, now)
+    rules = screen_metrics.rules_for(session, subject.username)
+    usage = await _usage_for_metrics(subject.username, days)
+    return screen_metrics.refresh(
+        session, subject.username, rules=rules, usage_days=usage, tz=tz, now=now, days=days,
+    )
+
+
+@app.get("/api/guardian/insights/{username}")
+async def guardian_insights(
+    username: str,
+    days: int = Query(default=14, ge=7, le=60),
+    session: Session = Depends(get_session),
+    caller: User = Depends(require_api_key),
+):
+    """A child's screen-time metrics and the plain suggestions that follow.
+
+    Parents who manage the child (and admins) see it. Every suggestion carries
+    the numbers behind it and is only ever a suggestion: nothing here changes
+    a limit. Aggregate figures only — no message, site or app content.
+    """
+    subject = _screen_subject(session, username)
+    if not _may_manage_screen_time(caller, subject):
+        raise HTTPException(status_code=403, detail="Only a parent can see this")
+    rows = await _refresh_metrics(session, subject, days)
+    data = screen_metrics.metrics_rows(rows)
+    summary = screen_metrics.summarize(rows)
+    rules = screen_metrics.rules_for(session, subject.username)
+    insights = screen_metrics.build_insights(
+        rows, rules=rules, name=subject.display_name or subject.username,
+        device_word=screen_metrics.device_word(session, subject.username), days=days,
+    )
+    return {
+        "username": subject.username,
+        "days": days,
+        "daily": data,
+        "summary": summary,
+        "insights": insights,
+        "rules": {
+            "daily_limit_min": rules.get("daily_limit_min"),
+            "weekend_limit_min": rules.get("weekend_limit_min"),
+            "bedtime_start": rules.get("bedtime_start"),
+            "bedtime_end": rules.get("bedtime_end"),
+        },
+    }
+
+
+@app.get("/api/admin/guardian/metrics")
+async def admin_guardian_metrics(
+    days: int = Query(default=30, ge=7, le=60),
+    session: Session = Depends(get_session),
+    caller: User = Depends(require_api_key),
+):
+    """Every child's rolled-up screen time, for tuning limits and defaults.
+
+    Admin only, aggregate numbers only. The family table reads one row per
+    child: average use, limit, extra time, locks and unlocks, and whether
+    usage is still arriving.
+    """
+    if not caller.is_admin:
+        raise HTTPException(status_code=403, detail="Admin only")
+    children = [
+        u for u in session.exec(select(User)).all()
+        if (u.family_role or "other") in ("child", "teen")
+    ]
+    out = []
+    for child in sorted(children, key=lambda u: (u.display_name or u.username).lower()):
+        rows = await _refresh_metrics(session, child, days)
+        summary = screen_metrics.summarize(rows)
+        latest = screen_metrics.metrics_rows(rows)[-1] if rows else None
+        out.append({
+            "username": child.username,
+            "name": child.display_name or child.username,
+            "avg_used_min": summary["avg_used_min"],
+            "limit_min": latest["limit_min"] if latest else None,
+            "avg_extra_min": summary["avg_extra_min"],
+            "locks_per_day": round(summary["locks"] / max(1, summary["days"]), 1),
+            "unlocks_per_week": round(
+                sum(summary["unlocks_by_kind"].values()) / max(1, summary["days"]) * 7, 1
+            ),
+            "approval_rate": summary["approval_rate"],
+            "data_issue": bool(summary["data_issues"]),
+            "data_issue_days": summary["data_issues"][-5:],
+        })
+    return {"days": days, "children": out}
 
 
 @app.get("/api/family/devices/{username}")

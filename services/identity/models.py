@@ -550,6 +550,52 @@ class DeviceEvent(SQLModel, table=True):  # type: ignore
     client_id: str = Field(default="", index=True)
 
 
+class ScreenTimeMetric(SQLModel, table=True):  # type: ignore
+    """One child's screen-time day, rolled up for the Guardian page.
+
+    A small row per person per local day: the limit in force, minutes used,
+    extra time given and whether it was used, asks and answers, locks and app
+    blocks. Computed by ``services/identity/screen_metrics.py`` from the rules,
+    telemetry usage, requests and guard events; only aggregates are kept.
+    """
+    __table_args__ = {"extend_existing": True}
+    id: int | None = Field(default=None, primary_key=True)
+    username: str = Field(index=True, foreign_key="user.username")
+    day: str = Field(index=True)  # household-local YYYY-MM-DD
+    timezone: str = ""
+    limit_min: int | None = None
+    used_min: int = 0
+    over_min: int = 0
+    under_min: int = 0
+    extra_min: int = 0
+    extra_used_min: int = 0
+    extra_count: int = 0
+    requests_made: int = 0
+    requests_granted: int = 0
+    requests_declined: int = 0
+    requests_expired: int = 0
+    requests_pending: int = 0
+    avg_decision_s: int | None = None
+    locks: int = 0
+    locked_minutes: int = 0
+    app_blocks: int = 0
+    locks_by_reason: str = "{}"
+    unlocks_by_kind: str = "{}"
+    unlocks_by_parent: str = "{}"
+    app_limit_hits: str = "{}"
+    top_apps: str = "[]"
+    reason_minutes: str = "{}"
+    first_use: str | None = None
+    last_use: str | None = None
+    bedtime_attempts: int = 0
+    usage_reported: bool = False
+    device_seen: bool = False
+    data_issue: bool = False
+    extra_grants: str = "[]"
+    generated_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
+    final: bool = False
+
+
 class FeatureUsage(SQLModel, table=True):  # type: ignore
     """Rollup of feature use, so "what do they use it for most" is one query.
 

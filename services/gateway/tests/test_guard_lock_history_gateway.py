@@ -80,3 +80,18 @@ def test_a_parents_lock_history_passes_the_days_and_identitys_refusal(wired):
     answers[("GET", "/guardian/locks/kid")] = (403, {"detail": "Only a parent can see this"})
     refused = client.get("/api/guardian/locks/kid")
     assert refused.status_code == 403 and refused.json()["detail"] == "Only a parent can see this"
+
+
+def test_insights_and_the_admin_overview_are_forwarded_with_their_days(wired):
+    client, calls, answers = wired
+    answers[("GET", "/guardian/insights/kid")] = (200, {"username": "kid", "days": 14, "daily": [], "insights": []})
+    r = client.get("/api/guardian/insights/kid?days=30")
+    assert r.status_code == 200
+    assert calls[0]["url"].endswith("/api/guardian/insights/kid")
+    assert calls[0]["params"] == {"days": 30}
+
+    answers[("GET", "/admin/guardian/metrics")] = (200, {"days": 30, "children": []})
+    admin = client.get("/api/admin/guardian/metrics?days=30")
+    assert admin.status_code == 200
+    assert calls[1]["url"].endswith("/api/admin/guardian/metrics")
+    assert calls[1]["params"] == {"days": 30}

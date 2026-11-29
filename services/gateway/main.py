@@ -9845,6 +9845,24 @@ async def guardian_locks(request: Request, username: str, days: int = 7):
     return JSONResponse(status_code=code, content=body)
 
 
+@app.get("/api/guardian/insights/{username}")
+async def guardian_insights(request: Request, username: str, days: int = 14):
+    """A child's rolled-up screen-time metrics and limit suggestions."""
+    code, body = await _identity_as_caller(
+        request, "GET", f"/api/guardian/insights/{quote(username, safe='')}", params={"days": days}
+    )
+    return JSONResponse(status_code=code, content=body)
+
+
+@app.get("/api/admin/guardian/metrics")
+async def admin_guardian_metrics(request: Request, days: int = 30):
+    """Every child's screen-time rollup for admins tuning limits."""
+    code, body = await _identity_as_caller(
+        request, "GET", "/api/admin/guardian/metrics", params={"days": days}
+    )
+    return JSONResponse(status_code=code, content=body)
+
+
 _GUARD_ASK_TITLES = {
     "app": ("New app to approve", "{name} installed {what} and is waiting for your OK."),
     "app_unblock": ("Unblock an app?", "{name} asks to use {what}{note}."),
