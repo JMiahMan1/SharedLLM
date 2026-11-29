@@ -651,16 +651,44 @@ def _section_has_verified_citation(section: str, sources: dict[str, str]) -> boo
     return False
 
 
+_METADATA_RE = re.compile(
+    r"^\*?\*?[\w\s\-.]{1,40}\*?\*?\s*:\s*.+$",
+    re.IGNORECASE,
+)
+
+
+def _is_metadata_only_section(body: str) -> bool:
+    """True when a section body contains only metadata lines, rules, or is empty.
+
+    Metadata lines match ``**Key:** value`` or ``Key: value``; horizontal rules
+    (``---``) and blank lines are also allowed.  Anything substantive makes the
+    section a claiming section that needs citations.
+    """
+    for line in (body or "").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped == "---":
+            continue
+        if _METADATA_RE.match(stripped):
+            continue
+        return False
+    return True
+
+
 def _is_subtitle_section(index: int, heading: str, body: str) -> bool:
     """True for an H2 that is a subtitle, not a claiming section.
 
     A ``##`` line directly under the H1 with no body of its own is a subtitle
     (e.g. "## Music Assistant 2.10.9 + aiosendspin + Echo Dot 3"), not a
-    section with claims that need citations.
+    section with claims that need citations.  A body made entirely of metadata
+    lines (``**Date:**``, ``---``, blank lines) is also treated as a title block.
     """
 
     title = (heading or "").strip()
-    return index == 0 and len(title) <= 120 and not body.strip()
+    if index == 0 and len(title) <= 120:
+        return not body.strip() or _is_metadata_only_section(body)
+    return False
 
 
 def citations_required(query: str, report_only: bool = False) -> bool:
@@ -1014,6 +1042,7 @@ def verify_citations(
     sources: dict[str, str],
     *,
     require_citations: bool = False,
+    required_items: list[str] | None = None,
 ) -> list[CitationProblem]:
     """Return every citation in ``report_md`` that ``sources`` cannot support.
 
@@ -1034,18 +1063,7 @@ def verify_citations(
         problems.append(CitationProblem(kind=kind, message=clean_message, fix=fix))
 
     report = report_md or ""
-    # Callers normally pass keys produced by normalize_url(); normalize again so
-    # a hand-built dict with raw/blob URLs still compares correctly.
-    normalized_sources: dict[str, str] = {}
-    for key, text in (sources or {}).items():
-        normalized_sources.setdefault(normalize_url(key) or key, text)
-    # An auto-resolved URL is stored as an alias of the URL that was read; give
-    # both spellings the resolved URL's text so either can be cited.
-    sources = {
-        key: resolved
-        for key in normalized_sources
-        if (resolved := _resolved_alias_value(normalized_sources, key)) is not None
-    }
+    sources = _prepare_sources(sources)
 
     # (a) Every cited URL must have been fetched, and must not be a dead page.
     for url in dict.fromkeys(_cited_urls(report)):
@@ -1160,6 +1178,11 @@ def verify_citations(
                 continue
             value = match.group("value").strip()
             if not value:
+                add(
+                    "empty_source",
+                    "this Source line is empty — put the fetched URL there",
+                    "Add the URL you fetched to this Source line.",
+                )
                 continue
             if (
                 _URL_RE.search(value)
@@ -1199,6 +1222,11 @@ def verify_citations(
                 "Add at least one verified citation (a fetched URL or a fetched "
                 "file path/line range) to this section, or remove its claims.",
             )
+
+    # (h) Required items extracted from the mission query must be answered.
+    if require_citations and required_items:
+        for problem in verify_required_items(report_md, required_items, sources):
+            add(problem.kind, problem.message, problem.fix)
 
     return problems
 
@@ -1246,6 +1274,215 @@ def citation_gate(
     if stopping or hold_count >= MAX_CITATION_HOLDS:
         return CitationGateResult(True, unverified=True, problems=remaining)
     return CitationGateResult(False, problems=remaining)
+
+
+# Only numbered items count as required questions; bullets are treated as
+# context.  Patterns: "1.", "1)", "(1)".
+_REQUIRED_ITEM_RE = re.compile(
+    r"^\s*(?:\(\d+\)|\d+[.)])\s+(.+)$",
+    re.MULTILINE,
+)
+
+
+# Common words that do not help distinguish one required item from another.
+_SHORT = frozenset({
+    "what", "how", "why", "when", "where", "which", "about", "the", "and", "for",
+    "with", "from", "this", "that", "does", "should", "can", "will", "not",
+    "any", "all", "each", "every", "some", "one", "two", "three", "first",
+    "second", "last", "best", "next", "other", "same", "also", "then", "than",
+    "into", "over", "after", "been", "have", "has", "had", "are", "was",
+    "were", "be", "to", "of", "in", "on", "at", "by", "as", "or", "but", "if",
+    "so", "up", "out", "its", "his", "her", "our", "their", "my", "your", "i",
+    "me", "we", "you", "it", "he", "she", "they", "them", "him", "us", "do",
+    "did", "done", "being", "get", "got", "would", "could", "might", "must",
+    "shall", "may", "just", "only", "even", "still", "more", "most", "much",
+    "many", "few", "less", "long", "new", "old", "great", "good", "right",
+    "true", "real", "own", "such", "well", "back", "here", "there", "both",
+    "no", "nor", "too", "very", "don", "now", "d", "ll", "m", "o", "re", "ve",
+    "y", "ain", "aren", "couldn", "didn", "doesn", "hadn", "hasn", "haven",
+    "isn", "ma", "mightn", "mustn", "needn", "shan", "shouldn", "wasn", "weren",
+    "won", "wouldn",
+})
+
+
+def _strip_trailing_paren(item: str) -> str:
+    """Strip a trailing parenthetical like ``(for example ...)``."""
+    m = re.match(r"^(.+?)\s+\([^)]*\)\s*[.]*\s*$", item.strip())
+    return m.group(1).strip() if m else item.strip()
+
+
+def extract_required_items(query: str) -> list[str]:
+    """Extract numbered questions/deliverables from a mission query.
+
+    Only lines starting with a number followed by ``.``, ``)``, or parenthesised
+    numbers are treated as required items.  Bullets (``-``, ``*``, ``•``) are
+    ignored because in mission queries they usually convey context, not
+    questions.  Returns ``[]`` when fewer than two numbered items are present.
+    Trailing parentheticals such as ``(for example ...)`` are stripped from each
+    item.  Up to twelve items are returned.
+    """
+    items = []
+    for match in _REQUIRED_ITEM_RE.finditer(query or ""):
+        text = _strip_trailing_paren(match.group(1))
+        if text:
+            items.append(text)
+    if len(items) < 2:
+        return []
+    return items[:12]
+
+
+def _prepare_sources(sources: dict[str, str] | None) -> dict[str, str]:
+    """Normalize URL keys and resolve aliases so either spelling resolves.
+
+    Callers normally produce keys via ``normalize_url()``; this helper is also
+    applied to the dict passed by ``verified_section_headings`` so that a blob
+    URL key and its raw equivalent are treated as the same source.
+    """
+    normalized: dict[str, str] = {}
+    for key, text in (sources or {}).items():
+        normalized.setdefault(normalize_url(key) or key, text)
+    return {
+        key: resolved
+        for key in normalized
+        if (resolved := _resolved_alias_value(normalized, key)) is not None
+    }
+
+
+def verified_section_headings(
+    report_md: str, sources: dict[str, str]
+) -> set[str]:
+    """Return the set of H2 headings whose section has a verified citation.
+
+    This is a public helper used by the agent loop to track which headings were
+    present in a report that passed citation verification, so that later rewrites
+    that drop such headings can be detected.
+    """
+    sources = _prepare_sources(sources)
+    return {
+        heading
+        for heading, body in _report_sections(report_md or "")
+        if _section_has_verified_citation(body, sources)
+    }
+
+
+def _norm_heading(h: str) -> str:
+    """Lowercase, strip leading '#', numbering and punctuation, collapse spaces."""
+    h = h.lower().strip()
+    # Strip leading '#'.
+    h = re.sub(r"^#+\s*", "", h)
+    # Strip optional numbering prefix like "1.", "Q1:", "(1)", "Question 1 -".
+    h = re.sub(
+        r"^(?:q(?:uestion)?\s*)?\d+\s*[.):\-]\s*",
+        "",
+        h,
+        flags=re.IGNORECASE,
+    )
+    # Strip trailing punctuation.
+    h = re.sub(r"[^a-zA-Z0-9À-ÿ\s]$", "", h)
+    # Collapse whitespace.
+    return " ".join(h.split())
+
+
+def dropped_verified_sections(previous: set[str], report_md: str) -> set[str]:
+    """Return verified-section headings from *previous* that are absent in *report_md*.
+
+    Comparison is case-insensitive and ignores numbering / punctuation so that
+    "## 1. Keepalive" and "## Keepalive" are treated as the same section.
+    """
+    current = set(re.findall(r"^## .+$", report_md or "", re.MULTILINE))
+    cur_norm = {_norm_heading(h) for h in current}
+    return {h for h in previous if _norm_heading(h) not in cur_norm}
+
+
+def verify_required_items(
+    report_md: str,
+    required_items: list[str],
+    sources: dict[str, str],
+) -> list[CitationProblem]:
+    """Return a problem for every required item not answered by a cited section.
+
+    An item is considered answered when the best-scoring verified section
+    covers at least half of the item's distinctive keywords, or when the
+    heading starts with the item's number and the section is verified.
+    Missing items are listed under "## Unverified citations" as
+    ``Not answered: …``.
+    """
+    problems: list[CitationProblem] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(message: str, fix: str) -> None:
+        clean = " ".join(str(message or "").split())
+        key = ("required_item", clean)
+        if key in seen:
+            return
+        seen.add(key)
+        problems.append(CitationProblem("required_item", clean, fix))
+
+    if not required_items:
+        return problems
+
+    sections = _report_sections(report_md or "")
+    section_verified: dict[str, bool] = {}
+    for heading, body in sections:
+        section_verified[heading] = _section_has_verified_citation(body, sources)
+
+    # Pre-compute lowercased heading+body for each verified section.
+    section_text: dict[str, str] = {}
+    for heading, body in sections:
+        if section_verified[heading]:
+            section_text[heading] = (heading + "\n" + body).lower()
+
+    for idx, item in enumerate(required_items):
+        item_lower = item.lower()
+        # Distinctive tokens: length >= 4 and not in the shared stopword set.
+        keywords = [
+            t for t in re.findall(r"[a-zA-Z0-9À-ÿ]{4,}", item_lower)
+            if t not in _SHORT
+        ]
+        if not keywords:
+            keywords = [
+                t for t in re.findall(r"[a-zA-Z0-9À-ÿ]{3,}", item_lower)
+                if t not in _SHORT
+            ]
+        if not keywords:
+            keywords = [t for t in re.findall(r"[a-zA-Z0-9À-ÿ]{2,}", item_lower)]
+
+        # The item's number is its 1-based position in required_items.
+        # A verified section answers item N when its heading matches
+        # r"^\s*(?:q(?:uestion)?\s*)?N\s*[.):\-]" (case-insensitive).
+        item_num = idx + 1
+        has_numbered_heading = False
+        for heading, is_verified in section_verified.items():
+            if is_verified and re.match(
+                rf"^\s*(?:q(?:uestion)?\s*)?{re.escape(str(item_num))}\s*[.):\-]",
+                heading,
+                re.IGNORECASE,
+            ):
+                has_numbered_heading = True
+                break
+
+        answered = False
+        if has_numbered_heading:
+            answered = True
+        elif keywords and section_text:
+            best_score = 0.0
+            distinct_keywords = list(set(keywords))
+            for text in section_text.values():
+                found_count = sum(
+                    1 for kw in distinct_keywords if re.search(rf"\b{re.escape(kw)}\b", text, re.IGNORECASE)
+                )
+                score = found_count / len(distinct_keywords)
+                if score > best_score:
+                    best_score = score
+            if best_score >= 0.5:
+                answered = True
+
+        if not answered:
+            add(
+                f"Not answered: {item[:200]}",
+                "Add a section with verified citations that addresses this required item.",
+            )
+    return problems
 
 
 def citation_completion_decision(

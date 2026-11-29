@@ -699,3 +699,438 @@ def test_salvage_removes_an_invented_block_with_no_matching_fetched_span():
     assert "async def pon" not in updated
     assert "Removed an invented code quote" in updated
     assert citations.CORRECTIONS_HEADING in updated
+
+
+# ---------------------------------------------------------------- Metadata exemption
+
+def test_metadata_only_section_is_exempt_from_uncited_section():
+    """A section whose body is only **Key:** value lines needs no citation."""
+    report = (
+        "# Report\n\n"
+        "## Timeline\n\n"
+        "**Date:** 2026-11-28\n"
+        "**Source:** official release notes\n"
+        "---\n\n"
+        "## Findings\n\n"
+        "The connection drops under load.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    problems = citations.verify_citations(report, _sendspin_sources(), require_citations=True)
+    uncited = [p for p in problems if p.kind == "uncited_section"]
+    assert uncited == []
+    assert any(p.kind == "vague_source" for p in problems)
+
+
+def test_metadata_only_section_with_plain_key_colon_is_exempt():
+    """Plain ``Key: value`` lines are also treated as metadata."""
+    report = (
+        "# Report\n\n"
+        "## Metadata\n\n"
+        "Date: 2026-01-01\n"
+        "Author: test\n\n"
+        "## Findings\n\n"
+        "Everything works.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    problems = citations.verify_citations(report, _sendspin_sources(), require_citations=True)
+    uncited = [p for p in problems if p.kind == "uncited_section"]
+    assert uncited == []
+
+
+def test_metadata_exempt_section_still_checks_vague_source():
+    """Metadata exemption does not suppress the vague-source check."""
+    report = "## Metadata\n\n**Date:** 2026-01-01\n\n**Source:**\n"
+    problems = citations.verify_citations(report, {}, require_citations=True)
+    kinds = [p.kind for p in problems]
+    assert "uncited_section" not in kinds
+    assert "vague_source" in kinds
+
+
+def test_empty_source_line_produces_specific_message():
+    """An empty ``Sources:`` line produces a targeted hint, not a vague-source generic."""
+    report = "## Findings\n\nNothing to cite.\n\nSources:\n"
+    problems = citations.verify_citations(report, {}, require_citations=True)
+    assert any("this Source line is empty" in p.message for p in problems)
+
+
+def test_empty_plain_sources_line_produces_specific_message():
+    """A ``Source:`` line with no value is also caught with the same targeted hint."""
+    report = "## Findings\n\nNothing to cite.\n\nSource:\n"
+    problems = citations.verify_citations(report, {}, require_citations=True)
+    assert any("this Source line is empty" in p.message for p in problems)
+
+
+# ---------------------------------------------------------------- Required-items coverage
+
+def test_extract_required_items_picks_numbered_and_bulleted():
+    """Only numbered items are extracted; bullets are dropped."""
+    query = (
+        "Research sendspin v12.\n\n"
+        "1. What changed in the connection loop?\n"
+        "* How does the ping interval differ?\n"
+        "- List the new configuration keys.\n"
+        "(3) What is the impact on Echo Dot 3?\n"
+        "Some plain prose that should be ignored.\n"
+        "4. Summarise the breaking changes.\n"
+    )
+    items = citations.extract_required_items(query)
+    assert len(items) == 3
+    assert items[0] == "What changed in the connection loop?"
+    assert items[1] == "What is the impact on Echo Dot 3?"
+    assert items[2] == "Summarise the breaking changes."
+
+
+def test_extract_required_items_drops_bullets():
+    """A query with only bullets returns an empty list (fewer than 2 numbered items)."""
+    query = (
+        "* First bullet\n"
+        "- Second bullet\n"
+        "* Third bullet\n"
+    )
+    items = citations.extract_required_items(query)
+    assert items == []
+
+
+def test_extract_required_items_strips_trailing_paren():
+    """A trailing parenthetical like ``(for example ...)`` is removed."""
+    query = (
+        "1. What should a client do differently (for example answering pings while busy decoding).\n"
+        "2. How does the keepalive work?\n"
+    )
+    items = citations.extract_required_items(query)
+    assert len(items) == 2
+    assert items[0] == "What should a client do differently"
+    assert items[1] == "How does the keepalive work?"
+
+
+def test_extract_required_items_returns_fewer_than_two_returns_empty():
+    """Fewer than two numbered items yields an empty list."""
+    query = "1. Only one question.\n"
+    items = citations.extract_required_items(query)
+    assert items == []
+
+
+def test_extract_required_items_returns_at_most_twelve():
+    """More than twelve items are truncated to the first twelve."""
+    query = "\n".join(f"{i}. item {i}" for i in range(15))
+    items = citations.extract_required_items(query)
+    assert len(items) == 12
+
+
+def test_verify_required_items_flags_missing_item():
+    """An item whose keywords do not appear in any verified section becomes a problem."""
+    report = (
+        "# Report\n\n"
+        "## Findings\n\n"
+        "The system works as expected.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    problems = citations.verify_required_items(
+        report,
+        ["What changed in the connection loop?", "How does the ping interval differ?"],
+        _sendspin_sources(),
+    )
+    messages = [p.message for p in problems]
+    assert any("What changed in the connection loop?" in m for m in messages)
+    assert any("How does the ping interval differ?" in m for m in messages)
+
+
+def test_verify_required_items_passes_when_item_is_answered():
+    """An item whose keyword appears in a cited section heading is satisfied."""
+    report = (
+        "# Report\n\n"
+        "## Connection loop changes\n\n"
+        "The loop was rewritten.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    problems = citations.verify_required_items(
+        report,
+        ["What changed in the connection loop?"],
+        _sendspin_sources(),
+    )
+    assert problems == []
+
+
+def test_verify_required_items_ignores_unverified_sections():
+    """A section that matches the keyword but has no verified citation does not satisfy the item."""
+    report = (
+        "# Report\n\n"
+        "## Connection loop changes\n\n"
+        "The loop was rewritten.\n\n"
+        "**Source:** https://example.com/unfetched\n"
+    )
+    problems = citations.verify_required_items(
+        report,
+        ["What changed in the connection loop?"],
+        _sendspin_sources(),
+    )
+    assert len(problems) == 1
+    assert "What changed in the connection loop?" in problems[0].message
+
+
+def test_verify_citations_with_required_items_checks_coverage():
+    """When required_items is passed, missing items surface as problems alongside citation issues."""
+    report = (
+        "# Report\n\n"
+        "## Findings\n\n"
+        "The system works as expected.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    problems = citations.verify_citations(
+        report,
+        _sendspin_sources(),
+        require_citations=True,
+        required_items=["What changed in the connection loop?"],
+    )
+    kinds = [p.kind for p in problems]
+    assert "required_item" in kinds
+    assert "uncited_section" not in kinds  # Findings has a verified citation
+
+
+# ---------------------------------------------------------------- Sendspin-query coverage tests (scratchpad item 5)
+
+SENDSPIN_QUERY = (
+    "1. How the aiosendspin server keepalive works (ping interval, PONG timeout), "
+    "what a client must do to satisfy it, and whether 15 s is configurable.\n"
+    "2. Why a universal_player could stay unavailable after its protocol player "
+    "re-registers, and what brings it back.\n"
+    "3. What a Sendspin client on a slow single-core device should do differently "
+    "(for example answering pings while busy decoding).\n"
+)
+
+
+def test_all_three_sendspin_items_answered_with_verified_citations():
+    """All three required items answered → no required_item problems."""
+    report = (
+        "# Sendspin report\n\n"
+        "## 1. Keepalive\n\n"
+        "The aiosendspin server keepalive works by sending pings at 15 s intervals. "
+        "A client must respond with PONGs in time. The interval is configurable.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+        "\n"
+        "## 2. Universal player recovery\n\n"
+        "A universal_player can stay unavailable after re-registration until the "
+        "protocol player's session is fully established.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+        "\n"
+        "## 3. Slow single-core clients\n\n"
+        "A Sendspin client on a slow single-core device should answer pings while "
+        "busy decoding to keep the connection alive.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    items = citations.extract_required_items(SENDSPIN_QUERY)
+    assert len(items) == 3
+    problems = citations.verify_required_items(report, items, _sendspin_sources())
+    assert problems == []
+
+
+def test_sendspin_query_drops_unverified_section_and_returns_three_problems():
+    """Only a generic verified section → all three items are Not answered."""
+    report = (
+        "# Sendspin report\n\n"
+        "## Overview\n\n"
+        "This document covers general topics.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    items = citations.extract_required_items(SENDSPIN_QUERY)
+    problems = citations.verify_required_items(report, items, _sendspin_sources())
+    messages = [p.message for p in problems]
+    assert len(problems) == 3
+    assert any("keepalive" in m.lower() for m in messages)
+    assert any("universal_player" in m.lower() for m in messages)
+    assert any("single-core" in m.lower() for m in messages)
+
+
+def test_sendspin_query_with_only_bullets_returns_empty():
+    """A query with only bullets yields no required items."""
+    query = (
+        "* How does the keepalive work?\n"
+        "- What about universal player recovery?\n"
+        "  * And single-core clients?\n"
+    )
+    items = citations.extract_required_items(query)
+    assert items == []
+
+
+def test_title_block_with_subtitle_and_metadata_has_no_uncited_section():
+    """A title block with ## Subtitle and metadata lines is not a claiming section."""
+    report = (
+        "# T\n\n"
+        "## Subtitle\n\n"
+        "**Date:** 2026-11-28\n"
+        "**Mission ID:** 8\n"
+        "---\n"
+    )
+    problems = citations.verify_citations(report, {}, require_citations=True)
+    uncited = [p for p in problems if p.kind == "uncited_section"]
+    assert uncited == []
+
+
+# ---------------------------------------------------------------- Distinct-keyword scoring (scratchpad item a)
+
+def test_verify_required_items_scores_distinct_keywords_not_occurrences():
+    """Repeating one keyword 20 times must NOT satisfy an item that needs distinct keywords."""
+    report = (
+        "# Report\n\n"
+        "## Findings\n\n"
+        "keepalive keepalive keepalive keepalive keepalive "
+        "keepalive keepalive keepalive keepalive keepalive "
+        "keepalive keepalive keepalive keepalive keepalive "
+        "keepalive keepalive keepalive keepalive keepalive keepalive\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    problems = citations.verify_required_items(
+        report,
+        [
+            "What changed in the connection loop?",
+            "How does the ping interval differ?",
+        ],
+        _sendspin_sources(),
+    )
+    # "keepalive" appears but "connection" and "loop" are missing, so the item
+    # about the connection loop is NOT answered (needs distinct keywords).
+    messages = [p.message for p in problems]
+    assert any("connection loop" in m.lower() for m in messages)
+
+
+# ---------------------------------------------------------------- Numbered-heading path (scratchpad item b)
+
+def test_verify_required_items_numbered_heading_answers_item():
+    """A verified section whose heading is '## Q2: Recovery' answers item 2."""
+    report = (
+        "# Report\n\n"
+        "## Q2: Recovery\n\n"
+        "The universal player recovers after re-registration.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    problems = citations.verify_required_items(
+        report,
+        [
+            "What changed in the connection loop?",
+            "Why a universal_player could stay unavailable after re-registers.",
+        ],
+        _sendspin_sources(),
+    )
+    messages = [p.message for p in problems]
+    # Item 2 is answered by the numbered heading; item 1 is not.
+    assert any("connection loop" in m.lower() for m in messages)
+    assert not any("recovery" in m.lower() or "re-registers" in m.lower() for m in messages)
+
+
+def test_verify_required_items_numbered_heading_various_formats():
+    """Headings like '1. foo', '1) foo', '(1) foo' are accepted."""
+    report = (
+        "# Report\n\n"
+        "## 1) First item\n\n"
+        "Content for item 1.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+        "\n"
+        "## (2) Second item\n\n"
+        "Content for item 2.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    problems = citations.verify_required_items(
+        report,
+        ["First item description", "Second item description"],
+        _sendspin_sources(),
+    )
+    assert problems == []
+
+
+# ---------------------------------------------------------------- extract_required_items with parens (scratchpad item c)
+
+def test_extract_required_items_accepts_parens():
+    """(1), 1), and 1. are all accepted."""
+    query = (
+        "(1) First question\n"
+        "2) Second question\n"
+        "3. Third question\n"
+    )
+    items = citations.extract_required_items(query)
+    assert len(items) == 3
+    assert items[0] == "First question"
+    assert items[1] == "Second question"
+    assert items[2] == "Third question"
+
+
+def test_extract_required_items_two_items_from_list():
+    """'1) foo\\n2) bar' extracts two items."""
+    query = "1) foo\n2) bar\n"
+    items = citations.extract_required_items(query)
+    assert items == ["foo", "bar"]
+
+
+# ---------------------------------------------------------------- Anti-shrink (dropped_verified_sections)
+
+def test_dropped_verified_sections_detects_removed_heading():
+    """A report that drops a previously-verified section returns it."""
+    previous = {"## 1. A", "## 2. B"}
+    report_md = "# Report\n\n## 1. A\n\nContent.\n"
+    assert citations.dropped_verified_sections(previous, report_md) == {"## 2. B"}
+
+
+def test_dropped_verified_sections_ignores_numbering_differences():
+    """'## 1. Keepalive' and '## Keepalive' are the same section."""
+    previous = {"## 1. Keepalive"}
+    report_md = "# Report\n\n## Keepalive\n\nContent.\n"
+    assert citations.dropped_verified_sections(previous, report_md) == set()
+
+
+def test_dropped_verified_sections_ignores_case():
+    """Heading case is ignored."""
+    previous = {"## 2. B"}
+    report_md = "# Report\n\n## 2. b\n\nContent.\n"
+    assert citations.dropped_verified_sections(previous, report_md) == set()
+
+
+def test_dropped_verified_sections_empty_when_all_present():
+    """No drop when every previous heading is present."""
+    previous = {"## 1. A", "## 2. B"}
+    report_md = "# Report\n\n## 1. A\n\nContent.\n\n## 2. B\n\nContent.\n"
+    assert citations.dropped_verified_sections(previous, report_md) == set()
+
+
+def test_dropped_verified_sections_empty_when_report_new():
+    """An empty previous set yields no drops."""
+    assert citations.dropped_verified_sections(set(), "## 1. A\n\nContent.\n") == set()
+
+
+def test_verified_section_headings_sees_blob_url_source():
+    """verified_section_headings uses the same normalized sources as verify_citations."""
+    blob = (
+        "https://github.com/music-assistant/aiosendspin/blob/"
+        "main/aiosendspin/server/client.py"
+    )
+    sources: dict[str, str] = {}
+    citations.record_source(sources, blob, "async def handle(): pass\n")
+    report = (
+        "## 1. Keepalive\n"
+        "Connections are handled in client.py.\n"
+        f"**Source:** {blob}\n"
+    )
+    # verify_citations should pass (no problems)
+    assert citations.verify_citations(report, sources) == []
+    # verified_section_headings should find the heading too
+    headings = citations.verified_section_headings(report, sources)
+    assert any("Keepalive" in h for h in headings)
+
+
+def test_dropped_verified_sections_with_blob_verified_heading():
+    """Dropped check fires when a section was verified via a blob URL source."""
+    blob = (
+        "https://github.com/music-assistant/aiosendspin/blob/"
+        "main/aiosendspin/server/client.py"
+    )
+    sources: dict[str, str] = {}
+    citations.record_source(sources, blob, "async def handle(): pass\n")
+    report_full = (
+        "## 1. Keepalive\n"
+        "Connections are handled in client.py.\n"
+        f"**Source:** {blob}\n"
+    )
+    verified = citations.verified_section_headings(report_full, sources)
+    assert verified  # at least one heading should be verified
+    report_dropped = "# Report\n\n## 1. Keepalive\n\nContent.\n"
+    assert citations.dropped_verified_sections(verified, report_dropped) == set()
+    report_missing = "# Report\n\n"
+    assert citations.dropped_verified_sections(verified, report_missing) == verified
