@@ -58,16 +58,42 @@ class FakeSocket {
 
 vi.mock('@sendspin/sendspin-js', () => ({
   SendspinPlayer: class {
+    static last: MockSendspinPlayer | null = null;
     volume = 70;
     muted = false;
     trackProgress = null;
     core: { wsManager: { ws: FakeSocket }; isConnected: boolean };
-    constructor(opts: { webSocket: FakeSocket; clientName: string }) {
+    /** The scheduler shape the phone player rebuilds after a pause. */
+    scheduler: Record<string, unknown>;
+    onStateChange: (state: Record<string, unknown>) => void;
+    constructor(opts: {
+      webSocket: FakeSocket;
+      clientName: string;
+      onStateChange?: (state: Record<string, unknown>) => void;
+    }) {
       this.core = { wsManager: { ws: opts.webSocket }, isConnected: true };
+      this.onStateChange = opts.onStateChange ?? (() => {});
+      this.scheduler = {
+        audioContext: mockAudioContext(),
+        gainNode: {},
+        streamDestination: {},
+        scheduledSources: [],
+        initAudioContext: () => {
+          this.scheduler.audioContext = mockAudioContext();
+          this.scheduler.gainNode = {};
+          this.scheduler.streamDestination = {};
+        },
+        resumeAudioContext: async () => {},
+        processAudioQueue: () => {},
+      };
       FakeSocket.clientNames.push(opts.clientName);
+      (this.constructor as unknown as { last: MockSendspinPlayer }).last = this;
     }
     async connect() {
       this.core.wsManager.ws.open();
+    }
+    emitPlaying(isPlaying: boolean) {
+      this.onStateChange({ isPlaying, volume: 70, muted: false, playerState: 'synchronized' });
     }
     disconnect() {}
     setVolume() {}
@@ -75,11 +101,34 @@ vi.mock('@sendspin/sendspin-js', () => ({
     sendCommand() {}
   },
 }));
+
+interface MockSendspinPlayer {
+  scheduler: Record<string, unknown>;
+  emitPlaying: (isPlaying: boolean) => void;
+}
+
+function audioContextOf(player: MockSendspinPlayer) {
+  return player.scheduler.audioContext as {
+    close: () => Promise<void>;
+    state: string;
+  };
+}
+
+function mockAudioContext() {
+  return {
+    state: 'running',
+    sampleRate: 48000,
+    baseLatency: 0.01,
+    outputLatency: 0.02,
+    close: vi.fn().mockResolvedValue(undefined),
+  };
+}
 const stored = vi.hoisted(() => ({ values: {} as Record<string, string> }));
 vi.mock('../lib/storage', () => ({
   storageGetSync: (k: string) => (k === 'jarvis_api_key' ? 'test-key' : stored.values[k] ?? null),
 }));
 
+import { SendspinPlayer } from '@sendspin/sendspin-js';
 import { useMAWebPlayer, reconnectDelayMs } from '../lib/maWebPlayer';
 
 const sockets = (path: string) => FakeSocket.instances.filter((s) => s.url.includes(path));
@@ -213,5 +262,43 @@ describe('the web player connection', () => {
       await done;
     });
     expect(result.current.mediaUri).toBe('library://audiobook/260');
+  });
+});
+
+describe('the phone player follows Android’s output', () => {
+  const lastPlayer = () => (SendspinPlayer as unknown as { last: MockSendspinPlayer }).last!;
+
+  it('rebuilds the audio context when Android reports a different output mid-song', async () => {
+    const listeners: Array<() => void> = [];
+    const devices = navigator.mediaDevices as unknown as {
+      addEventListener: (type: string, fn: () => void) => void;
+      removeEventListener: () => void;
+    };
+    devices.addEventListener = (_type, fn) => listeners.push(fn);
+    devices.removeEventListener = () => {};
+    const hook = await connected();
+    act(() => lastPlayer().emitPlaying(true));
+    const before = audioContextOf(lastPlayer());
+
+    act(() => { for (const fn of listeners) fn(); });
+
+    expect(before.close).toHaveBeenCalled();
+    expect(audioContextOf(lastPlayer())).not.toBe(before);
+    hook.unmount();
+  });
+
+  it('rebuilds instead of only resuming after a long pause', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { result } = await connected();
+    act(() => lastPlayer().emitPlaying(true));
+    act(() => lastPlayer().emitPlaying(false));
+    const before = audioContextOf(lastPlayer());
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    act(() => { void result.current.play().catch(() => {}); });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(before.close).toHaveBeenCalled();
+    expect(audioContextOf(lastPlayer())).not.toBe(before);
   });
 });

@@ -77,6 +77,7 @@ public final class AssistService extends Service {
 
     private static final CopyOnWriteArrayList<Listener> LISTENERS = new CopyOnWriteArrayList<>();
     private static volatile boolean running;
+    private static volatile boolean capturing;
     private static volatile String state = STATE_IDLE;
 
     static void addListener(Listener listener) {
@@ -89,6 +90,11 @@ public final class AssistService extends Service {
 
     static boolean running() {
         return running;
+    }
+
+    /** Whether the assistant has the microphone open right now. */
+    static boolean isCapturing() {
+        return capturing;
     }
 
     static String state() {
@@ -424,6 +430,7 @@ public final class AssistService extends Service {
                     .setBufferSizeInBytes(buffer)
                     .build();
             record.startRecording();
+            capturing = true;
         } catch (Exception e) {
             emit(EV_ERROR, "Jarvis could not open the microphone.", 0);
             stopSelf();
@@ -435,6 +442,7 @@ public final class AssistService extends Service {
     }
 
     private void stopCapture() {
+        capturing = false;
         if (record != null) {
             try {
                 record.stop();
