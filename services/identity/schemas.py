@@ -531,6 +531,7 @@ class RavenMissionCreate(BaseModel):
     error_summary: str | None = None
     proposed_mission: str
     coding_model: str = "Qwen3.6-35B-A3B-MTP-GGUF/Qwen3.6-35B-A3B-UD-Q4_K_M"
+    provider: str | None = None
     user_id: int | None = None
     queued_at: str | None = None
     workspace_id: str | None = None
@@ -560,6 +561,7 @@ class RavenMissionRead(BaseModel):
     error_summary: str | None = None
     proposed_mission: str
     coding_model: str | None = None
+    provider: str | None = None
     status: str
     progress: int
     scheduled_for: str | None = None
@@ -585,6 +587,7 @@ class RavenMissionListItem(BaseModel):
     error_summary: str | None = None
     proposed_mission: str
     coding_model: str | None = None
+    provider: str | None = None
     status: str
     progress: int
     scheduled_for: str | None = None
