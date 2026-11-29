@@ -216,6 +216,7 @@ public class MediaSessionPlugin extends Plugin {
     /** Ask for media focus before the web player starts or resumes. */
     @PluginMethod
     public void requestMediaFocus(PluginCall call) {
+        AssistService.noteMediaActive();
         AudioManager audio = audioManager();
         boolean granted = false;
         if (audio != null) {
@@ -320,7 +321,8 @@ public class MediaSessionPlugin extends Plugin {
     /** The web player's route/mode/context snapshot, in the app's normal debug log. */
     @PluginMethod
     public void logDiagnostics(PluginCall call) {
-        Log.i(TAG, call.getString("detail", ""));
+        AssistService.noteMediaActive();
+        Log.i(TAG, call.getString("detail", "") + " " + AssistService.captureSummary());
         call.resolve();
     }
 
@@ -361,6 +363,7 @@ public class MediaSessionPlugin extends Plugin {
             route.put("a2dpConnected", false);
             route.put("bluetoothName", JSObject.NULL);
             route.put("focusHeld", false);
+            route.put("wakeMic", AssistService.captureSummary());
             return route;
         }
         int mode = audio.getMode();
@@ -401,6 +404,7 @@ public class MediaSessionPlugin extends Plugin {
             route.put("maxVolume", JSObject.NULL);
         }
         route.put("focusHeld", mediaFocusHeld);
+        route.put("wakeMic", AssistService.captureSummary());
         return route;
     }
 

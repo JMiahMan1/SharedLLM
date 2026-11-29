@@ -22,6 +22,7 @@ function route(over: Partial<PhoneAudioRoute> = {}): PhoneAudioRoute {
     volume: 50,
     maxVolume: 100,
     focusHeld: true,
+    wakeMic: 'input=Built-in Mic type=builtinMic pinned=yes mediaRecent=no',
     ...over,
   };
 }
@@ -94,6 +95,8 @@ describe('phone audio labels', () => {
     expect(line).toContain('communicationDevice=earpiece');
     expect(line).toContain('a2dp=yes');
     expect(line).toContain('focus=none');
+    expect(line).toContain('wakeMic=input=Built-in Mic type=builtinMic pinned=yes mediaRecent=no');
+    expect(routeSummary(route({ wakeMic: null }))).toContain('wakeMic=unknown');
     expect(routeSummary(null)).toBe('route unknown');
   });
 });

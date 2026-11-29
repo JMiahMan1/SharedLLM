@@ -43,6 +43,8 @@ export interface PhoneAudioRoute {
   volume: number | null;
   maxVolume: number | null;
   focusHeld: boolean;
+  /** What the wake-word recorder is reading from, and whether media was recent. */
+  wakeMic: string | null;
 }
 
 export type PhoneAudioFocusEvent =
@@ -93,6 +95,7 @@ const NO_ROUTE: PhoneAudioRoute = {
   volume: null,
   maxVolume: null,
   focusHeld: false,
+  wakeMic: null,
 };
 
 /* On the web (and old APKs without the plugin) there is simply nothing to

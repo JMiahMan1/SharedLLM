@@ -663,6 +663,7 @@ export default function OutputSheet({ open, onClose, onTransferred }: { open: bo
                           {' · '}ctx {player.phoneAudio.audioContext?.state ?? 'none'}
                           {player.phoneAudio.audioContext?.sampleRate ? ` ${player.phoneAudio.audioContext.sampleRate} Hz` : ''}
                           {' · '}rebuilt {player.phoneAudio.rebuilt ? 'yes' : 'no'}
+                          {player.phoneAudio.route?.wakeMic ? ` · ${player.phoneAudio.route.wakeMic}` : ''}
                         </p>
                       ) : null}
                     </div>

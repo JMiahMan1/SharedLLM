@@ -94,5 +94,6 @@ export function routeSummary(route: PhoneAudioRoute | null): string {
     `communicationDevice=${route.communicationDevice || 'none'}`,
     `a2dp=${route.a2dpConnected ? 'yes' : 'no'}`,
     `focus=${route.focusHeld ? 'held' : 'none'}`,
+    route.wakeMic ? `wakeMic=${route.wakeMic}` : 'wakeMic=unknown',
   ].join(' ');
 }
