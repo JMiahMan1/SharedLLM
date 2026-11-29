@@ -450,6 +450,7 @@ NO_OPT_IN_EVENTS = frozenset(
         "app_blocked",  # an app was blocked on a child's device
         "app_unblocked",  # that app block lifted
         "guardian_unlock",  # a parent unlocked a child's device (server-side, authoritative)
+        "merged",  # an admin merged this device into another record (device_identity.py)
     }
 )
 

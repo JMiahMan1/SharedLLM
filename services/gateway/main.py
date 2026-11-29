@@ -6109,10 +6109,35 @@ async def proxy_create_service_token(username: str, request: Request):
 # ---------------------------------------------------------------------------
 
 
-def _panel_headers(request: Request) -> dict:
-    """Forward the caller's own credentials; never invent an identity."""
+def _panel_headers(request: Request, *, forward_client_ip: bool = False) -> dict:
+    """Forward the caller's own credentials; never invent an identity.
+
+    For registration and telemetry, identity records where the device checked in
+    from. Caddy already resolved the origin; we pass it on and present the
+    internal secret so identity believes the address instead of the gateway's
+    own container address. Only those callers are trusted with a forwarded IP.
+    """
+    headers = {}
     auth = request.headers.get("Authorization")
-    return {"Authorization": auth} if auth else {}
+    if auth:
+        headers["Authorization"] = auth
+    if forward_client_ip:
+        candidates = [request.headers.get("X-Real-IP")]
+        candidates.extend((request.headers.get("X-Forwarded-For") or "").split(","))
+        candidates.append(request.client.host if request.client else None)
+        for candidate in candidates:
+            value = (candidate or "").strip()
+            if not value:
+                continue
+            try:
+                origin = str(ipaddress.ip_address(value))
+            except ValueError:
+                continue
+            headers["X-Real-IP"] = origin
+            headers["X-Forwarded-For"] = origin
+            headers["X-Internal-Secret"] = INTERNAL_SECRET
+            break
+    return headers
 
 
 @app.post("/api/user-panel/devices/register")
@@ -6121,7 +6146,7 @@ async def proxy_register_device(request: Request):
     async with shared_http_client() as client:
         resp = await client.post(
             f"{IDENTITY_SVC}/api/user-panel/devices/register",
-            headers=_panel_headers(request),
+            headers=_panel_headers(request, forward_client_ip=True),
             json=await request.json(),
             timeout=aiohttp.ClientTimeout(total=10.0),
         )
@@ -6158,7 +6183,7 @@ async def proxy_ingest_telemetry(request: Request):
     async with shared_http_client() as client:
         resp = await client.post(
             f"{IDENTITY_SVC}/api/user-panel/devices/telemetry",
-            headers=_panel_headers(request),
+            headers=_panel_headers(request, forward_client_ip=True),
             json=await request.json(),
             timeout=aiohttp.ClientTimeout(total=15.0),
         )
@@ -6274,6 +6299,33 @@ async def proxy_device_archive_delete(device_key: str, request: Request):
     async with shared_http_client() as client:
         resp = await client.delete(f"{IDENTITY_SVC}/api/user-panel/devices/archive/{_archive_key(device_key)}",
                                    headers=_panel_headers(request), timeout=aiohttp.ClientTimeout(total=10.0))
+        return await _proxy_json_response(resp)
+
+
+# Admin device identity: merge, delete, and duplicate suggestions (identity device_identity.py).
+@app.get("/api/admin/devices/duplicates")
+async def proxy_admin_device_duplicates(request: Request):
+    async with shared_http_client() as client:
+        resp = await client.get(f"{IDENTITY_SVC}/api/admin/devices/duplicates",
+                                headers=_panel_headers(request), timeout=aiohttp.ClientTimeout(total=10.0))
+        return await _proxy_json_response(resp)
+
+
+@app.post("/api/admin/devices/merge")
+async def proxy_admin_device_merge(request: Request):
+    async with shared_http_client() as client:
+        resp = await client.post(f"{IDENTITY_SVC}/api/admin/devices/merge",
+                                 headers=_panel_headers(request), json=await request.json(),
+                                 timeout=aiohttp.ClientTimeout(total=15.0))
+        return await _proxy_json_response(resp)
+
+
+@app.delete("/api/admin/devices/{device_key}")
+async def proxy_admin_device_delete(device_key: str, request: Request, confirm: bool = False):
+    async with shared_http_client() as client:
+        resp = await client.delete(f"{IDENTITY_SVC}/api/admin/devices/{_archive_key(device_key)}",
+                                   headers=_panel_headers(request), params={"confirm": str(confirm).lower()},
+                                   timeout=aiohttp.ClientTimeout(total=15.0))
         return await _proxy_json_response(resp)
 
 
