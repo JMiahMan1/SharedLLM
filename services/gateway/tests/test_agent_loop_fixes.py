@@ -540,10 +540,18 @@ def test_closed_research_allows_citation_fix_and_suggestion_urls_but_refuses_rep
     other = "https://example.com/other"
     call = {"@type": "WebReadRequest", "url": cited}
 
-    # Closed and not named anywhere: refused.
-    assert research_call_refusal(
-        call, executed_signatures={}, dead_urls=set(), research_closed=True
-    ) is not None
+    # Closed and not named anywhere: refused, and the refusal points at the
+    # persisted evidence the model can quote instead of fetching more.
+    refused = research_call_refusal(
+        call,
+        executed_signatures={},
+        dead_urls=set(),
+        research_closed=True,
+        source_files={"https://example.com/source": ".sources/abc-source.txt"},
+    )
+    assert refused is not None
+    assert ".sources/abc-source.txt" in refused["message"]
+    assert "SourceQuoteRequest" in refused["message"]
     # A citation-fix / suggestion URL named by the pipeline is allowed.
     assert research_call_refusal(
         call,
@@ -793,6 +801,8 @@ def test_source_quote_tool_is_registered_read_only_and_batches_in_process():
     way to copy fetched lines, so its name is whitelisted, it runs in the
     parallel read-only batch, and it acts on the mission's own source store.
     """
+    import asyncio
+
     from services.gateway import citations
     from services.gateway.agent_loop import (
         ALLOWED_TOOLS,
@@ -812,8 +822,10 @@ def test_source_quote_tool_is_registered_read_only_and_batches_in_process():
     url = "https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py"
     sources: dict[str, str] = {}
     citations.record_source(sources, url, "one\ntwo\nthree\nfour\n")
-    result = _source_quote_result(
-        {"source": url, "start_line": 2, "end_line": 3}, sources
+    result = asyncio.run(
+        _source_quote_result(
+            {"source": url, "start_line": 2, "end_line": 3}, sources
+        )
     )
     assert result["status"] == "SUCCESS"
     assert "two\nthree" in result["message"]

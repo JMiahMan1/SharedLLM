@@ -231,15 +231,21 @@ def record_source(
     sources: dict[str, str],
     url: str,
     text: str | None,
-) -> None:
-    """Remember fetched text for ``url``, honoring per-source and total caps."""
+) -> str | None:
+    """Remember fetched text for ``url``, honoring per-source and total caps.
+
+    Returns the exact text now stored (after capping; the existing text when the
+    URL was already fetched), or ``None`` when the URL was unusable or the total
+    budget was exhausted. Callers that persist the source must use this value so
+    the file's line N is the same line N cited.
+    """
 
     key = normalize_url(url)
     if not key:
-        return
+        return None
     existing = sources.get(key)
     if existing is not None and not is_dead_source(existing) and not is_alias_source(existing):
-        return
+        return existing
 
     payload = str(text or "")
     used = sum(
@@ -249,11 +255,12 @@ def record_source(
     )
     allowed = min(MAX_SOURCE_BYTES, max(0, MAX_TOTAL_BYTES - used))
     if allowed <= 0:
-        return
+        return None
     encoded = payload.encode("utf-8", "ignore")
     if len(encoded) > allowed:
         payload = encoded[:allowed].decode("utf-8", "ignore")
     sources[key] = payload
+    return payload
 
 
 def record_dead_source(sources: dict[str, str], url: str) -> None:
