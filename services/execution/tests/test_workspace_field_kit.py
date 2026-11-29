@@ -126,21 +126,21 @@ async def test_patch_not_found(tmp_ws):
         r = await handle_workspace_patch(_patch_req(tmp_ws, "f.txt", [
             ReplacementChunk(old_text="NONEXISTENT", new_text="X"),
         ]))
-    assert r.status == "FAILURE"
+    assert r.status == "ERROR"
     assert "not found" in r.message.lower()
 
 
 @pytest.mark.asyncio
 async def test_patch_multiple_matches(tmp_ws):
-    """old_text found more than once fails unless replace_all is set."""
+    """old_text found more than once is an ERROR unless replace_all is set."""
     (tmp_ws / "f.txt").write_text("x\ny\nx\n")
     mock_resolve = _resolve(tmp_ws)
     with patch("services.execution.handlers.workspace._resolve_workspace_info", mock_resolve):
         r = await handle_workspace_patch(_patch_req(tmp_ws, "f.txt", [
             ReplacementChunk(old_text="x\n", new_text="X\n"),
         ]))
-    assert r.status == "FAILURE"
-    assert "found 2 times" in r.message or "multiple" in r.message.lower()
+    assert r.status == "ERROR"
+    assert "matches 2 times" in r.message
 
 
 @pytest.mark.asyncio
@@ -166,7 +166,7 @@ async def test_patch_all_or_nothing(tmp_ws):
             ReplacementChunk(old_text="beta\n", new_text="BETA\n"),
             ReplacementChunk(old_text="NONEXISTENT", new_text="X"),
         ]))
-    assert r.status == "FAILURE"
+    assert r.status == "ERROR"
     # Original content must be untouched
     assert (tmp_ws / "f.txt").read_text() == "alpha\nbeta\ngamma\n"
 
