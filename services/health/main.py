@@ -3070,6 +3070,99 @@ def health():
     }
 
 
+# --- Deleting a person, and finding rows they left behind --------------------
+# Mounted under /internal, protected by the middleware at the top of this file.
+
+class OrphanRequest(BaseModel):
+    usernames: list[str] = []
+    clean: bool = False
+
+
+_HEALTH_OWNED = (
+    HealthProfile, HealthPreferences, FastingSession, HealthGoal, MetricSample,
+    SleepSession, Checkin, FoodEntry, CycleSettings, CyclePeriod, CycleLog,
+    RecipeRating, RecipeMade,
+)
+_HEALTH_REFERENCES = (
+    (HealthShare, HealthShare.owner),
+    (HealthShare, HealthShare.viewer),
+    (Cheer, Cheer.from_user),
+    (Cheer, Cheer.to_user),
+    (ChallengeMember, ChallengeMember.user_id),
+    (CycleSettings, CycleSettings.guardian_username),
+    (FamilyChallenge, FamilyChallenge.created_by),
+)
+
+
+def purge_health_user(session: Session, username: str) -> dict[str, int]:
+    """Remove one person's health rows; clear references held by shared rows."""
+    from sqlalchemy import delete, or_
+
+    name = (username or "").strip().lower()
+    counts: dict[str, int] = {}
+    if not name:
+        return counts
+
+    def remove(model, *conditions) -> None:
+        result = session.execute(delete(model).where(or_(*conditions)))
+        if result.rowcount:
+            counts[model.__tablename__] = counts.get(model.__tablename__, 0) + int(result.rowcount)
+
+    for model in _HEALTH_OWNED:
+        remove(model, model.user_id == name)
+    for model, column in _HEALTH_REFERENCES:
+        # A reference on a shared row is cleared, not the row itself.
+        if model in (HealthShare, Cheer, ChallengeMember):
+            remove(model, column == name)
+            continue
+        if model is CycleSettings:
+            guarded = session.exec(select(model).where(column == name)).all()
+            if guarded:
+                for row in guarded:
+                    row.guardian_username = None
+                counts["cyclesettings.guardian_cleared"] = len(guarded)
+        else:
+            created = session.exec(select(model).where(column == name)).all()
+            if created:
+                for row in created:
+                    row.created_by = ""
+                counts["familychallenge.creator_cleared"] = len(created)
+    session.commit()
+    return counts
+
+
+def _health_orphans(session: Session, known: set[str]) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
+    for model in _HEALTH_OWNED:
+        values = [v[0] if hasattr(v, '_mapping') else v for v in session.exec(select(model.user_id).distinct()).all() if (v[0] if hasattr(v, '_mapping') else v) and (v[0] if hasattr(v, '_mapping') else v) not in known]
+        if values:
+            found[f"{model.__tablename__}.user_id"] = sorted(set(values))
+    for model, column in _HEALTH_REFERENCES:
+        values = [v[0] if hasattr(v, '_mapping') else v for v in session.exec(select(column).distinct()).all() if (v[0] if hasattr(v, '_mapping') else v) and (v[0] if hasattr(v, '_mapping') else v) not in known]
+        if values:
+            found[f"{model.__tablename__}.{column.name}"] = sorted(set(values))
+    return found
+
+
+@app.post("/internal/users/{username}/purge")
+def internal_purge_user(username: str, session: Session = Depends(get_session)):
+    return {"service": "health", "username": username, "removed": purge_health_user(session, username)}
+
+
+@app.post("/internal/orphans")
+def internal_orphans(body: OrphanRequest, session: Session = Depends(get_session)):
+    known = {name.strip().lower() for name in body.usernames if name and name.strip()}
+    orphans = _health_orphans(session, known)
+    cleaned = 0
+    if body.clean:
+        for names in orphans.values():
+            for name in names:
+                if name.lower() not in known:
+                    purge_health_user(session, name)
+                    cleaned += 1
+    return {"service": "health", "orphans": orphans, "cleaned": cleaned}
+
+
 # The account export and restore (docs/ACCOUNT_EXPORT.md), behind the middleware above.
 from services.common.account_data import account_router as _account_router  # noqa: E402
 from services.health import account_export as _account_export  # noqa: E402

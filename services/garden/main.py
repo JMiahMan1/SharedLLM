@@ -3916,3 +3916,69 @@ async def scan_tag(tag_id: str, request: Request, session: Session = Depends(get
         return await hardware.resolve_tag(session, tag_id)
     except hardware.HardwareBlocked as exc:
         raise HTTPException(status_code=exc.status, detail=exc.reason) from None
+
+
+# --- Deleting a person, and finding references they left behind --------------
+# The garden is the household's, so a deleted person's plants and beds stay:
+# only the "assigned to / logged by" names are cleared. Protected by the
+# internal-secret middleware at the top of this file.
+
+class OrphanRequest(BaseModel):
+    usernames: list[str] = []
+    clean: bool = False
+
+
+_GARDEN_REFERENCES = (
+    (Location, Location.assigned_to),
+    (Plant, Plant.assigned_to),
+    (Plant, Plant.skylight_assignee),
+    (HarvestLog, HarvestLog.harvested_by),
+    (CareLog, CareLog.performed_by),
+    (CustomSpecies, CustomSpecies.reviewed_by),
+    (PantryBatch, PantryBatch.logged_by),
+    (PlantPhoto, PlantPhoto.taken_by),
+    (ValveRun, ValveRun.performed_by),
+)
+
+
+def purge_garden_user(session: Session, username: str) -> dict[str, int]:
+    name = (username or "").strip().lower()
+    counts: dict[str, int] = {}
+    if not name:
+        return counts
+    for model, column in _GARDEN_REFERENCES:
+        rows = session.exec(select(model).where(column == name)).all()
+        if rows:
+            for row in rows:
+                setattr(row, column.key, None)
+            counts[f"{model.__tablename__}.{column.key}"] = len(rows)
+    session.commit()
+    return counts
+
+
+def _garden_orphans(session: Session, known: set[str]) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
+    for model, column in _GARDEN_REFERENCES:
+        values = [v[0] if hasattr(v, '_mapping') else v for v in session.exec(select(column).distinct()).all() if (v[0] if hasattr(v, '_mapping') else v) and (v[0] if hasattr(v, '_mapping') else v) not in known]
+        if values:
+            found[f"{model.__tablename__}.{column.name}"] = sorted(set(values))
+    return found
+
+
+@app.post("/internal/users/{username}/purge")
+def internal_purge_user(username: str, session: Session = Depends(get_session)):
+    return {"service": "garden", "username": username, "cleared": purge_garden_user(session, username)}
+
+
+@app.post("/internal/orphans")
+def internal_orphans(body: OrphanRequest, session: Session = Depends(get_session)):
+    known = {name.strip().lower() for name in body.usernames if name and name.strip()}
+    orphans = _garden_orphans(session, known)
+    cleaned = 0
+    if body.clean:
+        for names in orphans.values():
+            for name in names:
+                if name.lower() not in known:
+                    purge_garden_user(session, name)
+                    cleaned += 1
+    return {"service": "garden", "orphans": orphans, "cleaned": cleaned}

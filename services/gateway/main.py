@@ -80,6 +80,7 @@ from services.common.weather import weather_question
 from services.gateway import (
     abs_auth,
     account_export,
+    admin_orphans_routes,
     app_vetting_routes,
     automation_routes,
     calls,
@@ -1038,6 +1039,7 @@ app.include_router(weather_routes.router)
 app.include_router(garden_routes.router)
 app.include_router(trainer_routes.router)  # Jarvis Trainer: catalogue, curriculum, eval, self-repair, sermons
 app.include_router(context_routes.router)  # prompt budget and knowledge map (admin)
+app.include_router(admin_orphans_routes.router)  # orphan sweep: dry run and clean (admin)
 app.include_router(studio_routes.router)  # Workspace Studio: profile, run, preview, assets, deck, game
 app.include_router(cloud_fallback.router)  # online model for allowlisted public features while the local AI is offline
 app.include_router(calls.router)

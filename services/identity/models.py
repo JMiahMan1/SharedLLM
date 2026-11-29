@@ -1176,3 +1176,21 @@ class GuardianNote(SQLModel, table=True):  # type: ignore
     text: str
     shared: bool = Field(default=False)
     created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+
+class PendingUserPurge(SQLModel, table=True):  # type: ignore
+    """A service that has not yet confirmed it removed a deleted user's data.
+
+    Deleting an account must never wait for a down service, so the delete
+    commits, calls every service, and records the ones that could not be
+    reached here. The background loop retries them until they answer.
+    """
+    __table_args__ = {"extend_existing": True}
+    id: int | None = Field(default=None, primary_key=True)
+    username: str = Field(index=True)
+    service: str = Field(index=True)
+    attempts: int = Field(default=0)
+    last_error: str | None = None
+    created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
+    next_attempt_at: str = Field(index=True,
+                                 default_factory=lambda: datetime.now(UTC).isoformat())

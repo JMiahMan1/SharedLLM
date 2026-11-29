@@ -70,6 +70,8 @@ from services.identity import (
     roles,
     screen_metrics,
     sign_in_reset,
+    user_cleanup,
+    user_purge,
     voice,
 )
 from services.identity.crypto import decrypt, digest_candidates, digest_secret, encrypt
@@ -100,14 +102,12 @@ from services.identity.models import (
     RecommendationLanes,
     Role,
     ScreenRules,
-    ScreenTimeMetric,
     ScreenTimeRequest,
     User,
     UserActivitySharing,
     UserAvatarImage,
     UserCalendarSetting,
     UserCredentialShare,
-    UserProfileSharing,
     UserRole,
     UserThemeSetting,
     UserWeatherSetting,
@@ -889,12 +889,16 @@ async def lifespan(app: FastAPI):
     metrics_task = asyncio.create_task(
         screen_metrics.run(engine, _usage_for_metrics), name="screen-metrics"
     )
+    # A service that was down when an account was deleted is retried here
+    # until it confirms the person's data is gone.
+    pending_purge_task = asyncio.create_task(user_purge.run(engine), name="pending-user-purges")
     try:
         yield
     finally:
         archive_task.cancel()
         hub_task.cancel()
         metrics_task.cancel()
+        pending_purge_task.cancel()
 
 from services.common.logging_utils import redact_access_log  # noqa: E402
 
@@ -3156,11 +3160,13 @@ _DELETED_USER_KEY_PREFIXES = (
     "tel:activity:", "tel:usage:", "tel:usagedev:", "tel:concerns:", "tel:concern-image:",
     "tel:concern-reviews:", "tel:recap:", "tel:night:", "tel:apps:devices:", "tel:apps:mb-state:",
     "tel:apps:inv:", "tel:devhealth:", "tel:arrivals:", "phone_beacon:",
+    # Email settings are cached in the same Redis by the email library.
+    "email:settings:", "email:template:",
 )
 
 
 @app.delete("/api/users/{username}")
-def delete_user(username: str, request: Request, session: Session = Depends(get_session), admin: User = Depends(require_api_key)):
+async def delete_user(username: str, request: Request, session: Session = Depends(get_session), admin: User = Depends(require_api_key)):
     if not admin.is_admin:
         raise HTTPException(status_code=403, detail="Admin only")
 
@@ -3171,9 +3177,13 @@ def delete_user(username: str, request: Request, session: Session = Depends(get_
     if user.is_system_default:
         raise HTTPException(status_code=400, detail="Cannot delete system default user")
 
+    name = user.username
+
     # Per-user telemetry state lives in Redis (report jobs, reports,
     # notifications, push subscriptions). Remove it so a deleted user leaves
-    # nothing behind that could still surface their data.
+    # nothing behind that could still surface their data. The Telemetry
+    # service also purges its own keys below; this direct sweep keeps working
+    # if it is down and covers the shared email cache.
     try:
         import redis as _redis_sync
 
@@ -3181,20 +3191,20 @@ def delete_user(username: str, request: Request, session: Session = Depends(get_
 
         r = _redis_sync.from_url(_REDIS_URL, decode_responses=True)
         try:
-            job_ids = r.smembers(f"tel:jobs:user:{username.lower()}") or set()
+            job_ids = r.smembers(f"tel:jobs:user:{name}") or set()
             for job_id in job_ids:
                 r.delete(f"tel:job:{job_id}")
             r.delete(
-                f"tel:jobs:user:{username.lower()}",
-                f"tel:reports:user:{username.lower()}",
-                f"tel:notify:{username.lower()}",
-                f"tel:push:sub:{username.lower()}",
+                f"tel:jobs:user:{name}",
+                f"tel:reports:user:{name}",
+                f"tel:notify:{name}",
+                f"tel:push:sub:{name}",
             )
             # What their phone reported: activity, screen time, concerns and
             # their kept images, recaps, the app inventory and the beacon.
             # Each is ``<prefix><user>`` or ``<prefix><user>:<more>``.
             for prefix in _DELETED_USER_KEY_PREFIXES:
-                exact = f"{prefix}{username.lower()}"
+                exact = f"{prefix}{name}"
                 r.delete(exact)
                 stale = list(r.scan_iter(match=f"{exact}:*", count=500))
                 if stale:
@@ -3202,66 +3212,76 @@ def delete_user(username: str, request: Request, session: Session = Depends(get_
         finally:
             r.close()
     except Exception as e:  # cleanup is best-effort; deletion must still succeed
-        log.warning(f"Telemetry cleanup for deleted user {username} failed: {e}")
+        log.warning(f"Telemetry cleanup for deleted user {name} failed: {e}")
 
-    # SQLite can hand a deleted user's id to the next new one, which would
-    # then inherit these.
-    for row in session.exec(select(UserRole).where(UserRole.user_id == (user.id or 0))).all():
-        session.delete(row)
-    for row in session.exec(select(DeviceAssignment).where(DeviceAssignment.user_id == (user.id or 0))).all():
-        session.delete(row)
-    # Rows kept by username, not id: their widgets, sharing choice, screen
-    # rules, locks and unlocks, the phones they own and those phones' events.
-    # Deleting a test account left rows behind before (2026-11-17); every table
-    # keyed by username belongs here, including the screen-time rollup, asks,
-    # parent grants and guard lock history.
-    for model, column in (
-        (UserWidget, UserWidget.username),
-        (UserActivitySharing, UserActivitySharing.username),
-        (UserProfileSharing, UserProfileSharing.username),
-        (ScreenRules, ScreenRules.username),
-        (ScreenTimeMetric, ScreenTimeMetric.username),
-        (ScreenTimeRequest, ScreenTimeRequest.username),
-        (GuardRequest, GuardRequest.username),
-        (GuardUnlockRequest, GuardUnlockRequest.username),
-        (GuardOfflineCode, GuardOfflineCode.username),
-        (DeviceEvent, DeviceEvent.username),
-        (Device, Device.owner_username),
-    ):
-        for row in session.exec(select(model).where(column == user.username)).all():
-            session.delete(row)
-    session.delete(user)
+    # One registry decides what belongs to a person (user_cleanup.py); the
+    # guard test fails if a table is added without being covered. Everything
+    # below commits once, so a failure cannot leave a half-deleted account.
+    gaps = user_cleanup.registry_gaps()
+    if gaps:
+        log.error(f"[delete_user] tables not covered by cleanup: {', '.join(gaps)}")
+    user_cleanup.cleanup_user(session, user)
     session.commit()
 
-    # A re-created user with the same username must not inherit the old
-    # shared-credential grants.
-    stale_grant = session.exec(
-        select(UserCredentialShare).where(UserCredentialShare.username == user.username)
-    ).first()
-    if stale_grant:
-        session.delete(stale_grant)
-        session.commit()
-    stale_voice = session.get(VoiceSignature, user.username)
-    if stale_voice:
-        session.delete(stale_voice)
-        session.commit()
-    for row in session.exec(select(VoicePendingEnrolment).where(VoicePendingEnrolment.username == user.username)).all():
-        session.delete(row)
-    session.commit()
-    # Nor chores waiting on a parent's OK.
-    for row in session.exec(select(ChoreCheck).where(ChoreCheck.username == user.username)).all():
-        session.delete(row)
-    session.commit()
-    # Nor their weather place (where they live, possibly).
-    stale_weather = session.get(UserWeatherSetting, user.username)
-    if stale_weather:
-        session.delete(stale_weather)
-        session.commit()
-    push.forget_user(session, user.username)
-    nearby_settings.forget_user(session, user.username)
-    _audit(request, session, "user.delete", username.lower(), actor=admin,
-           changes=[{"field": "account", "change": "cleared"}])
-    return {"status": "SUCCESS"}
+    # The account is gone locally; now ask every other service to forget them.
+    # Never block on a down service: failures land in PendingUserPurge and the
+    # background loop retries until each one confirms.
+    results = await user_purge.purge_services(name)
+    try:
+        user_purge.record_pending(session, name, results)
+    except Exception as exc:  # pragma: no cover - the account is already deleted
+        log.warning(f"Could not record pending purges for deleted user {name}: {exc}")
+    pending = sorted(service for service, result in results.items() if not result.get("ok"))
+
+    _audit(request, session, "user.delete", name, actor=admin,
+           changes=[{"field": "account", "change": "cleared"}],
+           note=f"purged: {', '.join(sorted(s for s, r in results.items() if r.get('ok'))) or 'none'}"
+                + (f"; pending: {', '.join(pending)}" if pending else ""))
+    return {"status": "SUCCESS", "services": results, "pending": pending}
+
+
+# --- Orphans: rows and keys that outlived their account ----------------------
+# Deleting through the API is the normal path, but an account removed by an
+# older build, by hand, or by a service that was down can still leave rows
+# behind. These two routes report them first (dry run) and only delete on the
+# explicit clean call. The audit trail is never touched.
+
+async def _orphan_report(request: Request, session: Session, *, clean: bool) -> dict:
+    people = session.exec(select(User)).all()
+    usernames = {person.username for person in people}
+    ids = {person.id for person in people if person.id is not None}
+    identity = user_cleanup.collect_orphans(session, usernames, ids, clean=clean)
+    services = await user_purge.service_orphans(sorted(usernames), clean=clean)
+    cleaned = sum(len(values) for values in identity.values())
+    total = sum(len(values) for values in identity.values())
+    for result in services.values():
+        if not result.get("ok"):
+            continue
+        orphans = result.get("orphans") or {}
+        total += sum(len(values) for values in orphans.values()) if isinstance(orphans, dict) else 0
+        cleaned += int(result.get("cleaned") or 0)
+    if clean:
+        _audit(request, session, "user.orphan_clean", None,
+               changes=[{"field": "orphans", "change": "cleared", "to": cleaned}],
+               note=f"identity: {cleaned} rows; services: {', '.join(sorted(services))}")
+    return {
+        "clean": clean,
+        "services": {"identity": {"ok": True, "orphans": identity, "cleaned": cleaned if clean else 0}, **services},
+        "total": total,
+        "cleaned": cleaned if clean else 0,
+    }
+
+
+@app.get("/api/internal/orphans", dependencies=[Depends(require_admin_or_internal)])
+async def internal_orphans(request: Request, session: Session = Depends(get_session)):
+    """Dry run: per service, per table/key, which owners no longer exist."""
+    return await _orphan_report(request, session, clean=False)
+
+
+@app.post("/api/internal/orphans/clean", dependencies=[Depends(require_admin_or_internal)])
+async def internal_orphans_clean(request: Request, session: Session = Depends(get_session)):
+    """Remove the rows/keys reported by the dry run, except KEEP tables."""
+    return await _orphan_report(request, session, clean=True)
 
 @app.get("/api/users", response_model=list[UserRead])
 def list_users(

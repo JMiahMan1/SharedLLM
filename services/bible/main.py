@@ -82,6 +82,8 @@ from services.bible.models import (
     PlanReflection,
     ReadingEvent,
     StudyNote,
+    StudySession,
+    StudySessionTurn,
     UserBibleState,
     VerseMark,
     utcnow,
@@ -4103,3 +4105,84 @@ from services.bible import account_export as _account_export  # noqa: E402
 from services.common.account_data import account_router as _account_router  # noqa: E402
 
 app.include_router(_account_router("bible", _account_export.specs, get_session))
+
+
+# --- Deleting a person, and finding rows they left behind --------------------
+# Protected by the internal-secret middleware at the top of this file.
+
+class OrphanRequest(BaseModel):
+    usernames: list[str] = []
+    clean: bool = False
+
+
+_BIBLE_OWNED = (
+    UserBibleState, VerseMark, ReadingEvent, AchievementEarned, GameScore,
+    MemoryVerse, PlanEnrollment, PlanGroupMember, PlanReflection, StudySession,
+)
+
+
+def purge_bible_user(session: Session, username: str) -> dict[str, int]:
+    """Remove one reader's Bible data; dissolve groups they created."""
+    name = (username or "").strip().lower()
+    counts: dict[str, int] = {}
+    if not name:
+        return counts
+
+    def remove(model, *conditions) -> None:
+        result = session.execute(delete(model).where(*conditions))
+        if result.rowcount:
+            counts[model.__tablename__] = counts.get(model.__tablename__, 0) + int(result.rowcount)
+
+    # Study turns belong to a session, not a person.
+    session_ids = [row[0] if hasattr(row, '_mapping') else row for row in session.exec(select(StudySession.id).where(StudySession.username == name)).all()]
+    if session_ids:
+        remove(StudySessionTurn, StudySessionTurn.session_id.in_(session_ids))
+
+    # A group the person created goes with them; its members keep their own
+    # enrollments but lose the group link so the board does not point at a
+    # group nobody owns.
+    group_ids = [row[0] if hasattr(row, '_mapping') else row for row in session.exec(select(PlanGroup.id).where(PlanGroup.created_by == name)).all()]
+    if group_ids:
+        remove(PlanGroupMember, PlanGroupMember.group_id.in_(group_ids))
+        for enrollment in session.exec(select(PlanEnrollment).where(PlanEnrollment.group_id.in_(group_ids))).all():
+            enrollment.group_id = None
+        remove(PlanGroup, PlanGroup.id.in_(group_ids))
+
+    remove(PlanGroupMember, PlanGroupMember.username == name)
+    remove(PlanGroupMember, PlanGroupMember.invited_by == name)
+    for model in _BIBLE_OWNED:
+        remove(model, model.username == name)
+    session.commit()
+    return counts
+
+
+def _bible_orphans(session: Session, known: set[str]) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
+    for model in _BIBLE_OWNED:
+        values = [v for v in session.exec(select(model.username).distinct()).all() if v and v not in known]
+        if values:
+            found[f"{model.__tablename__}.username"] = sorted(set(values))
+    for model, column in ((PlanGroup, PlanGroup.created_by), (PlanGroupMember, PlanGroupMember.invited_by)):
+        values = [v[0] if hasattr(v, '_mapping') else v for v in session.exec(select(column).distinct()).all() if (v[0] if hasattr(v, '_mapping') else v) and (v[0] if hasattr(v, '_mapping') else v) not in known]
+        if values:
+            found[f"{model.__tablename__}.{column.name}"] = sorted(set(values))
+    return found
+
+
+@app.post("/internal/users/{username}/purge")
+def internal_purge_user(username: str, session: Session = Depends(get_session)):
+    return {"service": "bible", "username": username, "removed": purge_bible_user(session, username)}
+
+
+@app.post("/internal/orphans")
+def internal_orphans(body: OrphanRequest, session: Session = Depends(get_session)):
+    known = {name.strip().lower() for name in body.usernames if name and name.strip()}
+    orphans = _bible_orphans(session, known)
+    cleaned = 0
+    if body.clean:
+        for names in orphans.values():
+            for name in names:
+                if name.lower() not in known:
+                    purge_bible_user(session, name)
+                    cleaned += 1
+    return {"service": "bible", "orphans": orphans, "cleaned": cleaned}

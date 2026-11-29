@@ -7543,3 +7543,102 @@ async def vehicle_lookup_vin(vin: str):
 from services.geo import account_export as _account_export  # noqa: E402
 
 app.include_router(_account_export.build_router(lambda: get_redis()))
+
+
+# --- Deleting a person, and finding keys they left behind --------------------
+# Geo keeps no SQL database: the person *is* their Redis keys plus the trip and
+# workout records those indexes point at. Protected by the middleware above.
+
+class OrphanRequest(BaseModel):
+    usernames: list[str] = []
+    clean: bool = False
+
+
+#: Keys shaped ``<prefix><username>`` or ``<prefix><username>:...``.
+_GEO_USER_PREFIXES = (
+    "geo:history:", "geo:zone_state:", "geo:phone_status:", "geo:stop:",
+    "geo:driving:", "geo:visits:", "geo:place_reminders:", "geo:proximity:",
+    "geo:goals:", "geo:points:", "geo:steps:", "geo:steps_goal:",
+    "geo:steps_meta:", "geo:steps_hourly_meta:", "geo:steps_src:",
+    "geo:steps_tz:", "geo:steps_hourly:", "geo:notice:step_goal:",
+    "geo:notice:week:", "geo:presence_notified:", "geo:active_trip:",
+    "geo:active_workout:", "geo:auto_workout_dismissed:", "geo:user_vehicle:",
+    "geo:stars:", "geo:stars_ledger:", "geo:trends:", "geo:trends_analysis:",
+    "geo:trends_analysis:lock:",
+)
+
+
+async def purge_geo_user(r, username: str) -> dict[str, int]:
+    name = (username or "").strip().lower()
+    counts: dict[str, int] = {}
+    if not name:
+        return counts
+
+    async def delete_keys(keys: list[str]) -> None:
+        if keys:
+            counts["keys"] = counts.get("keys", 0) + int(await r.delete(*keys) or 0)
+
+    keys: list[str] = []
+    for prefix in _GEO_USER_PREFIXES:
+        keys.append(f"{prefix}{name}")
+        async for key in r.scan_iter(match=f"{prefix}{name}:*", count=500):
+            keys.append(key)
+    await delete_keys(sorted(set(keys)))
+
+    # Trips and workouts: the record itself plus its place in the global index.
+    for kind, index_template, record_template in (
+        ("trips", "geo:trips:user:{user}", "geo:trip:{id}"),
+        ("workouts", "geo:workouts:user:{user}", "geo:workout:{id}"),
+    ):
+        index = index_template.format(user=name)
+        ids = await r.zrange(index, 0, -1)
+        if ids:
+            await delete_keys([record_template.format(id=item) for item in ids])
+            await r.delete(index)
+            for item in ids:
+                await r.zrem(f"geo:{kind}:all", item)
+            counts[kind] = len(ids)
+
+    await r.hdel("geo:presence_alerts", name)
+    return counts
+
+
+def _geo_usernames_from_key(key: str) -> str | None:
+    for prefix in sorted(_GEO_USER_PREFIXES, key=len, reverse=True):
+        if key.startswith(prefix):
+            return key[len(prefix):].split(":", 1)[0] or None
+    return None
+
+
+async def geo_orphans(r, known: set[str]) -> dict[str, list[str]]:
+    found: dict[str, set[str]] = {}
+    for prefix in _GEO_USER_PREFIXES:
+        async for key in r.scan_iter(match=f"{prefix}*", count=1000):
+            name = _geo_usernames_from_key(key)
+            if name and name not in known:
+                found.setdefault(prefix.rstrip(":"), set()).add(name)
+    legacy = await r.hkeys("geo:presence_alerts")
+    stale = {name for name in legacy if name and name not in known}
+    if stale:
+        found["geo:presence_alerts"] = stale
+    return {key: sorted(values) for key, values in found.items()}
+
+
+@app.post("/internal/users/{username}/purge")
+async def internal_purge_user(username: str):
+    return {"service": "geo", "username": username, "removed": await purge_geo_user(await get_redis(), username)}
+
+
+@app.post("/internal/orphans")
+async def internal_orphans(body: OrphanRequest):
+    known = {name.strip().lower() for name in body.usernames if name and name.strip()}
+    r = await get_redis()
+    orphans = await geo_orphans(r, known)
+    cleaned = 0
+    if body.clean:
+        for names in orphans.values():
+            for name in names:
+                if name.lower() not in known:
+                    await purge_geo_user(r, name)
+                    cleaned += 1
+    return {"service": "geo", "orphans": orphans, "cleaned": cleaned}

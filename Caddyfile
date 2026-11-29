@@ -613,6 +613,12 @@ http://{$MUSIC_ASSISTANT_EXTERNAL_HOST:music.invalid} {
             import patient
         }
     }
+    # Admin orphan sweep: report rows/keys whose user is gone, then clean.
+    handle /api/admin/orphans* {
+        reverse_proxy gateway:11435 {
+            import patient
+        }
+    }
     # Admin device merge, delete, and duplicates live in the gateway (which
     # proxies to identity).
     handle /api/admin/devices* {
