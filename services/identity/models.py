@@ -445,12 +445,23 @@ NO_OPT_IN_EVENTS = frozenset(
         "capability_miss",  # asked for something that does not exist
         "battery",  # the device's own charge: voltage, percent, on USB (a watch's discharge log)
         "guard_tamper",  # a child's phone reported its protection switched off or worked around
+        "merged",  # an admin merged this device into another record (device_identity.py)
+    }
+)
+
+#: Guard lock/app history is deliberately NOT in ``NO_OPT_IN_EVENTS``. Those
+#: events do not arrive through the generic usage-telemetry endpoint: phones
+#: send them to ``POST /api/guard/events`` and the server writes the parent
+#: side itself, each with its own closed event/value sets. Keeping them out of
+#: this allowlist means a device cannot slip a lock event in as usage telemetry,
+#: and the usage timeline stays an allowlist of usage events.
+GUARD_DEVICE_EVENTS = frozenset(
+    {
         "lock_started",  # a child's device became locked (bedtime, limit, pause, offline ...)
         "lock_ended",  # that lock lifted, and how
         "app_blocked",  # an app was blocked on a child's device
         "app_unblocked",  # that app block lifted
         "guardian_unlock",  # a parent unlocked a child's device (server-side, authoritative)
-        "merged",  # an admin merged this device into another record (device_identity.py)
     }
 )
 
@@ -535,15 +546,17 @@ class Device(SQLModel, table=True):  # type: ignore
 class DeviceEvent(SQLModel, table=True):  # type: ignore
     """Append-only usage timeline for trends ("how often is the app used").
 
-    Only ``NO_OPT_IN_EVENTS`` may be written here, and ``extra`` is expected to
-    hold small non-content scalars (a version number, a feature id) -- never a
-    transcript, a coordinate, or a vital.
+    Generic telemetry rows may only use ``NO_OPT_IN_EVENTS``; the guard history
+    rows listed in ``GUARD_DEVICE_EVENTS`` are written by the dedicated guard
+    endpoints and server-side parent actions, never through usage telemetry.
+    ``extra`` is expected to hold small non-content scalars (a version number,
+    a feature id, a lock reason) -- never a transcript, a coordinate, or a vital.
     """
     __table_args__ = {"extend_existing": True}
     id: int | None = Field(default=None, primary_key=True)
     device_key: str = Field(index=True)
     username: str | None = Field(default=None, index=True)
-    event: str = Field(index=True)  # must be in NO_OPT_IN_EVENTS
+    event: str = Field(index=True)  # NO_OPT_IN_EVENTS or GUARD_DEVICE_EVENTS
     extra: str = Field(default="{}")  # JSON object of small non-content scalars
     at: str = Field(default_factory=lambda: datetime.now().isoformat(), index=True)
     #: The device's own id for one event, so a queued report can be retried

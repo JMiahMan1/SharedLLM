@@ -76,6 +76,7 @@ from services.identity.crypto import decrypt, digest_candidates, digest_secret, 
 from services.identity.models import (
     DEFAULT_GLOBAL_SETTINGS,
     DEVICE_KINDS,
+    GUARD_DEVICE_EVENTS,
     MOBILE_DEVICE_KINDS,
     NO_OPT_IN_EVENTS,
     SELF_REGISTER_KINDS,
@@ -99,6 +100,7 @@ from services.identity.models import (
     RecommendationLanes,
     Role,
     ScreenRules,
+    ScreenTimeMetric,
     ScreenTimeRequest,
     User,
     UserActivitySharing,
@@ -3209,14 +3211,20 @@ def delete_user(username: str, request: Request, session: Session = Depends(get_
     for row in session.exec(select(DeviceAssignment).where(DeviceAssignment.user_id == (user.id or 0))).all():
         session.delete(row)
     # Rows kept by username, not id: their widgets, sharing choice, screen
-    # rules, the phones they own and those phones' events. Deleting a test
-    # account left all five behind (2026-11-17).
+    # rules, locks and unlocks, the phones they own and those phones' events.
+    # Deleting a test account left rows behind before (2026-11-17); every table
+    # keyed by username belongs here, including the screen-time rollup, asks,
+    # parent grants and guard lock history.
     for model, column in (
         (UserWidget, UserWidget.username),
         (UserActivitySharing, UserActivitySharing.username),
         (UserProfileSharing, UserProfileSharing.username),
         (ScreenRules, ScreenRules.username),
         (ScreenTimeMetric, ScreenTimeMetric.username),
+        (ScreenTimeRequest, ScreenTimeRequest.username),
+        (GuardRequest, GuardRequest.username),
+        (GuardUnlockRequest, GuardUnlockRequest.username),
+        (GuardOfflineCode, GuardOfflineCode.username),
         (DeviceEvent, DeviceEvent.username),
         (Device, Device.owner_username),
     ):
@@ -8044,8 +8052,8 @@ def internal_recommendation_lanes(username: str, session: Session = Depends(get_
 
 # --- locks, app blocks and parent unlocks on a child's device -----------------
 
-GUARD_LOCK_EVENTS = frozenset({"lock_started", "lock_ended", "app_blocked", "app_unblocked"})
-GUARD_HISTORY_EVENTS = tuple(sorted(GUARD_LOCK_EVENTS | {"guardian_unlock"}))
+GUARD_LOCK_EVENTS = frozenset(GUARD_DEVICE_EVENTS - {"guardian_unlock"})
+GUARD_HISTORY_EVENTS = tuple(sorted(GUARD_DEVICE_EVENTS))
 GUARD_LOCK_REASONS = ("bedtime", "school", "limit", "paused", "chores", "offline", "kiosk")
 GUARD_LOCK_ENDINGS = (
     "expired", "parent_unlock", "time_granted", "pause_lifted", "offline_code",
@@ -11541,7 +11549,13 @@ def device_activity(
     since = (datetime.now() - timedelta(hours=hours)).isoformat()
     rows = session.exec(
         select(DeviceEvent)
-        .where(DeviceEvent.device_key == device_key, DeviceEvent.at >= since)
+        .where(
+            DeviceEvent.device_key == device_key,
+            DeviceEvent.at >= since,
+            # Lock-history rows have their own endpoint; this timeline is the
+            # no-opt-in usage allowlist and nothing else.
+            DeviceEvent.event.in_(tuple(sorted(NO_OPT_IN_EVENTS))),
+        )
         .order_by(DeviceEvent.at.desc())
     ).all()
     counts: dict[str, int] = {}
