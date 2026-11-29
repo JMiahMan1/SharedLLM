@@ -699,3 +699,161 @@ def test_salvage_removes_an_invented_block_with_no_matching_fetched_span():
     assert "async def pon" not in updated
     assert "Removed an invented code quote" in updated
     assert citations.CORRECTIONS_HEADING in updated
+
+
+# ---------------------------------------------------------------- Metadata exemption
+
+def test_metadata_only_section_is_exempt_from_uncited_section():
+    """A section whose body is only **Key:** value lines needs no citation."""
+    report = (
+        "# Report\n\n"
+        "## Timeline\n\n"
+        "**Date:** 2026-11-28\n"
+        "**Source:** official release notes\n"
+        "---\n\n"
+        "## Findings\n\n"
+        "The connection drops under load.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    problems = citations.verify_citations(report, _sendspin_sources(), require_citations=True)
+    uncited = [p for p in problems if p.kind == "uncited_section"]
+    assert uncited == []
+    assert any(p.kind == "vague_source" for p in problems)
+
+
+def test_metadata_only_section_with_plain_key_colon_is_exempt():
+    """Plain ``Key: value`` lines are also treated as metadata."""
+    report = (
+        "# Report\n\n"
+        "## Metadata\n\n"
+        "Date: 2026-01-01\n"
+        "Author: test\n\n"
+        "## Findings\n\n"
+        "Everything works.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    problems = citations.verify_citations(report, _sendspin_sources(), require_citations=True)
+    uncited = [p for p in problems if p.kind == "uncited_section"]
+    assert uncited == []
+
+
+def test_metadata_exempt_section_still_checks_vague_source():
+    """Metadata exemption does not suppress the vague-source check."""
+    report = "## Metadata\n\n**Date:** 2026-01-01\n\n**Source:**\n"
+    problems = citations.verify_citations(report, {}, require_citations=True)
+    kinds = [p.kind for p in problems]
+    assert "uncited_section" not in kinds
+    assert "vague_source" in kinds
+
+
+def test_empty_source_line_produces_specific_message():
+    """An empty ``Sources:`` line produces a targeted hint, not a vague-source generic."""
+    report = "## Findings\n\nNothing to cite.\n\nSources:\n"
+    problems = citations.verify_citations(report, {}, require_citations=True)
+    assert any("this Source line is empty" in p.message for p in problems)
+
+
+def test_empty_plain_sources_line_produces_specific_message():
+    """A ``Source:`` line with no value is also caught with the same targeted hint."""
+    report = "## Findings\n\nNothing to cite.\n\nSource:\n"
+    problems = citations.verify_citations(report, {}, require_citations=True)
+    assert any("this Source line is empty" in p.message for p in problems)
+
+
+# ---------------------------------------------------------------- Required-items coverage
+
+def test_extract_required_items_picks_numbered_and_bulleted():
+    """Numbered, bulleted, and parenthesized items are extracted from the query."""
+    query = (
+        "Research sendspin v12.\n\n"
+        "1. What changed in the connection loop?\n"
+        "* How does the ping interval differ?\n"
+        "- List the new configuration keys.\n"
+        "(3) What is the impact on Echo Dot 3?\n"
+        "Some plain prose that should be ignored.\n"
+        "4. Summarise the breaking changes.\n"
+    )
+    items = citations.extract_required_items(query)
+    assert len(items) == 5
+    assert items[0] == "What changed in the connection loop?"
+    assert items[1] == "How does the ping interval differ?"
+    assert items[2] == "List the new configuration keys."
+    assert items[3] == "What is the impact on Echo Dot 3?"
+    assert items[4] == "Summarise the breaking changes."
+
+
+def test_extract_required_items_returns_at_most_twelve():
+    """More than twelve items are truncated to the first twelve."""
+    query = "\n".join(f"{i}. item {i}" for i in range(15))
+    items = citations.extract_required_items(query)
+    assert len(items) == 12
+
+
+def test_verify_required_items_flags_missing_item():
+    """An item with no matching cited section becomes a problem."""
+    report = (
+        "# Report\n\n"
+        "## Findings\n\n"
+        "The connection loop is unchanged.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    problems = citations.verify_required_items(
+        report,
+        ["What changed in the connection loop?", "How does the ping interval differ?"],
+        _sendspin_sources(),
+    )
+    messages = [p.message for p in problems]
+    assert any("What changed in the connection loop?" in m for m in messages)
+    assert any("How does the ping interval differ?" in m for m in messages)
+
+
+def test_verify_required_items_passes_when_item_is_answered():
+    """An item whose keyword appears in a cited section heading is satisfied."""
+    report = (
+        "# Report\n\n"
+        "## Connection loop changes\n\n"
+        "The loop was rewritten.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    problems = citations.verify_required_items(
+        report,
+        ["What changed in the connection loop?"],
+        _sendspin_sources(),
+    )
+    assert problems == []
+
+
+def test_verify_required_items_ignores_unverified_sections():
+    """A section that matches the keyword but has no verified citation does not satisfy the item."""
+    report = (
+        "# Report\n\n"
+        "## Connection loop changes\n\n"
+        "The loop was rewritten.\n\n"
+        "**Source:** https://example.com/unfetched\n"
+    )
+    problems = citations.verify_required_items(
+        report,
+        ["What changed in the connection loop?"],
+        _sendspin_sources(),
+    )
+    assert len(problems) == 1
+    assert "What changed in the connection loop?" in problems[0].message
+
+
+def test_verify_citations_with_required_items_checks_coverage():
+    """When required_items is passed, missing items surface as problems alongside citation issues."""
+    report = (
+        "# Report\n\n"
+        "## Findings\n\n"
+        "The connection loop is unchanged.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    problems = citations.verify_citations(
+        report,
+        _sendspin_sources(),
+        require_citations=True,
+        required_items=["What changed in the connection loop?"],
+    )
+    kinds = [p.kind for p in problems]
+    assert "required_item" in kinds
+    assert "uncited_section" not in kinds  # Findings has a verified citation

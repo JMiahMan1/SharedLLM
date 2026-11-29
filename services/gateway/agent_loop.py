@@ -29,6 +29,7 @@ from services.gateway.citations import (
     citation_gate,
     citation_write_feedback,
     citations_required,
+    extract_required_items,
     normalize_url,
     quote_source,
     record_dead_source,
@@ -5558,6 +5559,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     _resolved_urls: dict[str, str] = {}
     _mission_sources: dict[str, str] = {}
     record_mission_source(_mission_sources, query)
+    _required_items: list[str] = extract_required_items(query)
     # canonical source URL -> persisted .sources/...txt path, for quote messages
     _source_files: dict[str, str] = {}
     # URLs a WebSearch surfaced but the mission has not read: the fallback set a
@@ -5580,6 +5582,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     _salvaged_report: str | None = None
     _completed_cleanly = False
     _gated_doc_exts = {"md", "txt", "rst"}
+    # Anti-shrink: headings of sections that carried verified citations in a
+    # previous gate check; a rewrite that drops one must be told to restore it.
+    _previously_verified_sections: set[str] = set()
 
     # --- PLANNING PHASE ---
     try:
@@ -5856,7 +5861,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         A gated report only becomes a "verified artifact" here, never through a
         cat/wc/grep inspection.
         """
-        nonlocal _citation_holds, _citation_section_appended, _salvaged_report
+        nonlocal _citation_holds, _citation_section_appended, _salvaged_report, _previously_verified_sections
 
         if not workspace_id or not _citations_required():
             return True, False, [], None
@@ -5866,11 +5871,40 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             text = await _read_workspace_text(relative_path)
             if text is None:
                 continue
-            problems = verify_citations(text, _mission_sources, require_citations=True)
+            problems = verify_citations(
+                text, _mission_sources, require_citations=True, required_items=_required_items
+            )
             if problems:
                 problems_by_report[relative_path] = problems
             else:
                 _verified_files.add(relative_path)
+        # Anti-shrink: if a rewrite dropped a section that previously carried a
+        # verified citation, surface that as an additional problem so the model
+        # restores the missing content.
+        for relative_path, problems in problems_by_report.items():
+            text = await _read_workspace_text(relative_path)
+            if text is not None:
+                current_sections = set(re.findall(r"^## .+$", text, re.MULTILINE))
+                gone = _previously_verified_sections - current_sections
+                if gone:
+                    problems.append(
+                        type("Problem", (), {
+                            "message": (
+                                f"Section(s) removed from a previously-cited report — restore them: "
+                                f"{', '.join(sorted(gone))}"
+                            ),
+                            "fix": "",
+                        })()
+                    )
+                    problems_by_report[relative_path] = problems
+        # Snapshot current verified-section headings for the next anti-shrink check.
+        _previously_verified_sections = set()
+        for relative_path in reports:
+            text = await _read_workspace_text(relative_path)
+            if text is not None:
+                _previously_verified_sections |= set(
+                    re.findall(r"^## .+$", text, re.MULTILINE)
+                )
         if not problems_by_report:
             # A clean gate supersedes any earlier salvage decision; otherwise a
             # stale flag would suppress the final summarization phase.
@@ -5926,16 +5960,23 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
     async def _verify_written_report(relative_path: str) -> list:
         """Verify a freshly written gated report against fetched sources."""
+        nonlocal _previously_verified_sections
         if not workspace_id:
             return []
         text = await _read_workspace_text(relative_path)
         if text is None:
             return []
-        problems = verify_citations(text, _mission_sources, require_citations=True)
+        problems = verify_citations(
+            text, _mission_sources, require_citations=True, required_items=_required_items
+        )
         for problem in problems:
             log.warning(f"[AgentLoop] CITATION {relative_path}: {problem}")
         if not problems:
             log.info(f"[AgentLoop] CITATIONS OK for {relative_path}")
+            # Track headings of freshly-verified sections for anti-shrink.
+            _previously_verified_sections |= set(
+                re.findall(r"^## .+$", text, re.MULTILINE)
+            )
         return problems
 
     def _observe_research_turn(calls: list[dict], results: list[object]) -> None:

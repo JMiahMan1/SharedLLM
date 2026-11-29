@@ -651,16 +651,44 @@ def _section_has_verified_citation(section: str, sources: dict[str, str]) -> boo
     return False
 
 
+_METADATA_RE = re.compile(
+    r"^\*?\*?[\w]+\*?\*?\s*:\s*.+$",
+    re.IGNORECASE,
+)
+
+
+def _is_metadata_only_section(body: str) -> bool:
+    """True when a section body contains only metadata lines, rules, or is empty.
+
+    Metadata lines match ``**Key:** value`` or ``Key: value``; horizontal rules
+    (``---``) and blank lines are also allowed.  Anything substantive makes the
+    section a claiming section that needs citations.
+    """
+    for line in (body or "").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped == "---":
+            continue
+        if _METADATA_RE.match(stripped):
+            continue
+        return False
+    return True
+
+
 def _is_subtitle_section(index: int, heading: str, body: str) -> bool:
     """True for an H2 that is a subtitle, not a claiming section.
 
     A ``##`` line directly under the H1 with no body of its own is a subtitle
     (e.g. "## Music Assistant 2.10.9 + aiosendspin + Echo Dot 3"), not a
-    section with claims that need citations.
+    section with claims that need citations.  A body made entirely of metadata
+    lines (``**Date:**``, ``---``, blank lines) is also treated as a title block.
     """
 
     title = (heading or "").strip()
-    return index == 0 and len(title) <= 120 and not body.strip()
+    if index == 0 and len(title) <= 120:
+        return not body.strip() or _is_metadata_only_section(body)
+    return False
 
 
 def citations_required(query: str, report_only: bool = False) -> bool:
@@ -1014,6 +1042,7 @@ def verify_citations(
     sources: dict[str, str],
     *,
     require_citations: bool = False,
+    required_items: list[str] | None = None,
 ) -> list[CitationProblem]:
     """Return every citation in ``report_md`` that ``sources`` cannot support.
 
@@ -1160,6 +1189,11 @@ def verify_citations(
                 continue
             value = match.group("value").strip()
             if not value:
+                add(
+                    "empty_source",
+                    "this Source line is empty — put the fetched URL there",
+                    "Add the URL you fetched to this Source line.",
+                )
                 continue
             if (
                 _URL_RE.search(value)
@@ -1199,6 +1233,11 @@ def verify_citations(
                 "Add at least one verified citation (a fetched URL or a fetched "
                 "file path/line range) to this section, or remove its claims.",
             )
+
+    # (h) Required items extracted from the mission query must be answered.
+    if require_citations and required_items:
+        for problem in verify_required_items(report_md, required_items, sources):
+            add(problem.kind, problem.message, problem.fix)
 
     return problems
 
@@ -1246,6 +1285,82 @@ def citation_gate(
     if stopping or hold_count >= MAX_CITATION_HOLDS:
         return CitationGateResult(True, unverified=True, problems=remaining)
     return CitationGateResult(False, problems=remaining)
+
+
+_REQUIRED_ITEM_RE = re.compile(
+    r"^\s*(?:\d+\.|\*|\-|\(\d+\)|[•⁃‣])\s+(.+)$",
+    re.MULTILINE,
+)
+
+
+def extract_required_items(query: str) -> list[str]:
+    """Extract numbered or bulleted questions/deliverables from a mission query.
+
+    Scans for lines that start with ``1.``, ``-``, ``*``, ``(1)``, or bullet
+    characters.  Up to twelve items are returned, matching ``MAX_OBJECTIVES``.
+    """
+    items = []
+    for match in _REQUIRED_ITEM_RE.finditer(query or ""):
+        text = match.group(1).strip()
+        if text:
+            items.append(text)
+    return items[:12]
+
+
+def verify_required_items(
+    report_md: str,
+    required_items: list[str],
+    sources: dict[str, str],
+) -> list[CitationProblem]:
+    """Return a problem for every required item not answered by a cited section.
+
+    An item is considered answered when a section heading contains keywords from
+    the item and that section carries at least one verified citation.  Missing
+    items are listed under "## Unverified citations" as ``Not answered: …``.
+    """
+    problems: list[CitationProblem] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(message: str, fix: str) -> None:
+        clean = " ".join(str(message or "").split())
+        key = ("required_item", clean)
+        if key in seen:
+            return
+        seen.add(key)
+        problems.append(CitationProblem("required_item", clean, fix))
+
+    if not required_items:
+        return problems
+
+    sections = _report_sections(report_md or "")
+    # Build a map of section headings to whether they have verified citations.
+    section_verified: dict[str, bool] = {}
+    for heading, body in sections:
+        section_verified[heading] = _section_has_verified_citation(body, sources)
+
+    for item in required_items:
+        item_lower = item.lower()
+        # Tokenise the item into keywords (skip very short tokens).
+        keywords = [
+            t for t in re.findall(r"[a-zA-Z0-9À-ÿ]{3,}", item_lower)
+            if t not in ("what", "how", "why", "when", "where", "which", "about", "the", "and", "for", "with", "from", "this", "that", "does", "should", "can", "will", "not", "any", "all", "each", "every", "some", "one", "two", "three", "first", "second", "last", "best", "next", "other", "same", "also", "then", "than", "than", "into", "over", "after", "been", "have", "has", "had", "are", "was", "were", "be", "to", "of", "in", "on", "at", "by", "as", "or", "but", "if", "so", "up", "out", "its", "his", "her", "our", "their", "my", "your", "i", "me", "we", "you", "it", "he", "she", "they", "them", "him", "us", "do", "did", "done", "being", "get", "got", "would", "could", "might", "must", "shall", "may", "just", "only", "even", "still", "more", "most", "much", "many", "few", "less", "long", "new", "old", "great", "good", "right", "true", "real", "own", "such", "well", "back", "here", "there", "when", "where", "how", "all", "any", "both", "each", "few", "more", "most", "other", "some", "such", "no", "nor", "too", "very", "can", "will", "just", "don", "should", "now", "d", "ll", "m", "o", "re", "ve", "y", "ain", "aren", "couldn", "didn", "doesn", "hadn", "hasn", "haven", "isn", "ma", "mightn", "mustn", "needn", "shan", "shouldn", "wasn", "weren", "won", "wouldn")
+        ]
+        if not keywords:
+            keywords = [t for t in re.findall(r"[a-zA-Z0-9À-ÿ]{2,}", item_lower)]
+        answered = False
+        for heading, is_verified in section_verified.items():
+            if not is_verified:
+                continue
+            heading_lower = heading.lower()
+            if any(kw in heading_lower for kw in keywords):
+                answered = True
+                break
+        if not answered:
+            add(
+                f"Not answered: {item[:200]}",
+                "Add a section with verified citations that addresses this required item.",
+            )
+    return problems
 
 
 def citation_completion_decision(
