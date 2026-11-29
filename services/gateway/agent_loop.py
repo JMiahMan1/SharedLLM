@@ -1193,8 +1193,9 @@ def sanitize_for_llm(obj: Any, depth: int = 0) -> Any:
 
 
 def strip_full_content(obj: Any) -> Any:
-    """Recursively remove ``full_content`` keys (and ``truncated``) from an object.
+    """Recursively remove ``full_content`` keys from an object.
 
+    Keeps ``truncated`` so the model still sees whether a read was capped.
     Used only where tool results become model context (the prompt built for the
     LLM) and in output_log / telemetry, so the uncapped bytes never leak into
     the model's view.  The persisted source files are unaffected because
@@ -1203,7 +1204,7 @@ def strip_full_content(obj: Any) -> Any:
     if isinstance(obj, dict):
         result = {}
         for k, v in obj.items():
-            if k in ("full_content", "truncated"):
+            if k == "full_content":
                 continue
             if k == _BATCH_RESULTS_KEY and isinstance(v, list):
                 result[k] = [strip_full_content(item) for item in v]
@@ -4971,6 +4972,9 @@ class MissionEventStream:
         self._buf: list[str] = []
         self._len = 0
         self._since = time.monotonic()
+        self._file_buf: list[dict] = []
+        self._file_bytes = 0
+        self._file_seq = 0
 
     async def event(self, event_type: str, data: Any) -> None:
         if not self.mission_id:
@@ -4996,6 +5000,8 @@ class MissionEventStream:
 
     async def _write(self, msg_obj: dict) -> None:
         self.audit_log.append(msg_obj)
+        self._file_buf.append(msg_obj)
+        self._file_bytes += len(json.dumps(msg_obj))
         global _stream_redis
         if not _stream_redis:
             _stream_redis = redis.from_url(REDIS_URL, decode_responses=True)
@@ -5008,6 +5014,37 @@ class MissionEventStream:
             await _stream_redis.publish(f"raven:mission:stream:{self.mission_id}", msg_str)
         except Exception as e:
             log.warning(f"Failed to stream event: {e}")
+
+    def record_raw(self, event_type: str, payload: dict) -> None:
+        """Append a raw event to the file buffer only (not audit_log, not Redis).
+
+        Used for tool results that may carry large ``full_content``; the full
+        bytes are saved separately under ``.sources/`` and this buffer tracks
+        what happened for the workspace-level event log.
+        """
+        self._file_buf.append({"type": event_type, "data": payload, "timestamp": time.time()})
+        self._file_bytes += len(json.dumps(self._file_buf[-1]))
+
+    async def flush_to_workspace(self, workspace_id, user_context) -> None:
+        """Write the file buffer as JSON Lines to ``.raven/events/``.
+
+        Never raises; a failed write keeps the buffer for the next try.
+        Seq only goes up so earlier chunks are never overwritten.
+        """
+        if not self.mission_id or not workspace_id or not self._file_buf:
+            return
+        try:
+            seq = self._file_seq
+            self._file_seq += 1
+            lines = "\n".join(json.dumps(ev) for ev in self._file_buf)
+            filename = f".raven/events/mission-{self.mission_id}-{seq:05d}.jsonl"
+            if not await _workspace_write_raw(workspace_id, filename, lines, user_context):
+                log.warning(f"[AgentLoop] Failed to flush mission events to {filename}; buffer retained")
+                return
+            self._file_buf.clear()
+            self._file_bytes = 0
+        except Exception as e:
+            log.warning(f"[AgentLoop] flush_to_workspace failed: {e}")
 
 
 # --- FUEL GAUGE (token-based context budgeting) ---
@@ -6196,6 +6233,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     timeout=aiohttp.ClientTimeout(total=10.0),
                 )
             log.info(f"[AgentLoop] Persisted output_log checkpoint ({len(summarized_log)} events)")
+            if events._file_bytes > 256_000:
+                try:
+                    await events.flush_to_workspace(workspace_id, _citation_user_context)
+                except Exception as _flush_e:
+                    log.warning(f"[AgentLoop] Failed to flush mission event file at checkpoint: {_flush_e}")
         except Exception as e:
             log.warning(f"[AgentLoop] Failed to persist output_log checkpoint for mission {mission_id}: {e}")
 
@@ -6400,6 +6442,12 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     safe_exec_data["detail"] = _cap_batch_members(
                         safe_exec_data["detail"], _TOTAL_CAP,
                     )
+
+                # Record the raw event (with full_content) before capping/sanitizing
+                # so the complete tool output survives in the workspace file.
+                _raw_path = events.record_raw(safe_exec_data)
+                if _raw_path:
+                    safe_exec_data["full_content"] = {"saved_to": _raw_path}
 
                 # Sanitize credentials from execution results before feeding to LLM
                 safe_exec_data = sanitize_for_llm(safe_exec_data)
@@ -8599,6 +8647,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         exec_data, lookup_action, payload, _mission_sources, _dead_urls,
                         _dead_url_originals, _resolved_urls, persisted=_persist_records,
                     )
+                    # Record raw event (with full_content) before sanitizing.
+                    _seq_path = events.record_raw(exec_data)
+                    if _seq_path:
+                        exec_data["full_content"] = {"saved_to": _seq_path}
                     # Sanitize execution results before any downstream use
                     exec_data = sanitize_for_llm(exec_data)
                     record_calibre_fetch_text(
@@ -9333,6 +9385,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
     if mission_id and full_audit_log:
         await _persist_audit_checkpoint()
+    try:
+        await events.flush_to_workspace(workspace_id, _citation_user_context)
+    except Exception as _final_flush_e:
+        log.warning(f"[AgentLoop] Final flush of mission event file failed: {_final_flush_e}")
 
     # Attribute the mission's result to the SIM rules that were injected. A
     # failure here is what retires a bad rule; a success is what makes a fix
