@@ -155,17 +155,26 @@ async def test_fetch_text_with_query_and_chapter_is_one_tool_call(monkeypatch):
     post = fake.calls[-1]
     assert post["url"] == "http://storage:8005/calibre/books/7/chapters"
     assert post["json"]["chapter"] == "four" and post["json"]["part"] == 1
-    assert post["json"]["max_chars"] == calibre_handler._chapter_max_chars() == 60000
+    assert post["json"]["max_chars"] == calibre_handler._chapter_max_chars() == 6000
     assert result.detail["chapter"]["number"] == 4 and result.detail["chapter"]["parts"] == 3
 
 
-async def test_a_reader_asking_for_smaller_parts_gets_them_never_larger_than_the_bound(monkeypatch):
+async def test_a_workspace_or_raven_reader_gets_larger_pages(monkeypatch):
+    chapter = {**CHAPTER_LIST[5], "part": 1, "parts": 3, "text": "Every man carries a wound."}
+    fake = _install(monkeypatch, _identity(), _shelf(), _chapters(chapter))
+    await calibre_handler.handle_calibre(_request("fetch_text", book_id=7, chapter=4, workspace_id="ws-1"))
+    assert fake.calls[-1]["json"]["max_chars"] == 24000
+    await calibre_handler.handle_calibre(_request("fetch_text", book_id=7, chapter=4, max_chars=30000))
+    assert fake.calls[-1]["json"]["max_chars"] == 30000
+
+
+async def test_a_reader_asking_for_smaller_parts_gets_them(monkeypatch):
     chapter = {**CHAPTER_LIST[5], "part": 1, "parts": 9, "text": "Every man carries a wound."}
     fake = _install(monkeypatch, _identity(), _shelf(), _chapters(chapter))
     await calibre_handler.handle_calibre(_request("fetch_text", book_id=7, chapter=4, max_chars=6000))
     assert fake.calls[-1]["json"]["max_chars"] == 6000
     await calibre_handler.handle_calibre(_request("fetch_text", book_id=7, chapter=4, max_chars=100000))
-    assert fake.calls[-1]["json"]["max_chars"] == calibre_handler._chapter_max_chars()
+    assert fake.calls[-1]["json"]["max_chars"] == 100000
 
 
 async def test_the_last_part_says_it_is_the_last(monkeypatch):
@@ -198,16 +207,45 @@ async def test_a_missing_chapter_is_the_storage_services_words(monkeypatch):
     assert result.message == "Wild at Heart: This book has no chapter 9; it has chapters 1 to 5."
 
 
-async def test_fetch_text_with_only_a_query_reads_the_whole_book(monkeypatch):
-    import base64
-
-    fake = _install(
-        monkeypatch, _identity(), _shelf(),
-        _resp({"status": "SUCCESS", "content_b64": base64.b64encode(b"All of it.").decode()}),
+async def test_fetch_text_without_a_chapter_returns_the_contents_and_first_page(monkeypatch):
+    chapter = {**CHAPTER_LIST[2], "part": 1, "parts": 2, "text": "Wild at Heart begins here."}
+    fake = _install(monkeypatch, _identity(), _shelf(), _chapters(), _chapters(chapter))
+    result = await calibre_handler.handle_calibre(_request("fetch_text", query="wild at heart eldredge"))
+    assert result.status == "SUCCESS", result.message
+    assert result.message.startswith(
+        "Read Wild at Heart by John Eldredge. Contents: 1. Wild at Heart; 2. The Wild One;"
     )
-    result = await calibre_handler.handle_calibre(_request("fetch_text", query="memories of bethany"))
-    assert result.status == "SUCCESS" and "All of it." in result.message
-    assert fake.calls[-1]["json"]["path"].endswith("(11).txt")
+    assert "chapter=<number or title>" in result.message
+    assert "chapter 1: Wild at Heart (part 1 of 2;" in result.message
+    assert "Wild at Heart begins here." in result.message
+    assert [call["url"].rsplit("/", 1)[-1] for call in fake.calls[-2:]] == ["chapters", "chapters"]
+    assert fake.calls[-1]["json"]["chapter"] == "1"
+
+
+async def test_find_returns_chapter_part_and_a_passage(monkeypatch):
+    found = _resp({
+        "book": {"id": 7}, "format": "EPUB", "source": "epub-nav", "query": "the wound",
+        "matches": [{**CHAPTER_LIST[5], "part": 2, "parts": 3, "passage": "…Every man carries a wound.…"}],
+        "scanned": 3, "total": 7, "timed_out": False, "limit": 5,
+    })
+    fake = _install(monkeypatch, _identity(), _shelf(), found)
+    result = await calibre_handler.handle_calibre(
+        _request("find", query="wild at heart eldredge", text="the wound", limit=5)
+    )
+    assert result.status == "SUCCESS", result.message
+    assert "Found 1 passage(s) in Wild at Heart by John Eldredge matching 'the wound'" in result.message
+    assert "chapter 4: The Wound (part 2 of 3): …Every man carries a wound.…" in result.message
+    assert result.detail["matches"][0]["part"] == 2 and result.detail["scanned"] == 3
+    post = fake.calls[-1]
+    assert post["url"] == "http://storage:8005/calibre/books/7/find"
+    assert post["json"]["text"] == "the wound"
+    assert post["json"]["limit"] == 5 and post["json"]["max_chars"] == 6000
+
+
+async def test_find_needs_words_to_look_for(monkeypatch):
+    _install(monkeypatch, _identity(), _shelf())
+    result = await calibre_handler.handle_calibre(_request("find", book_id=7))
+    assert result.status == "FAILURE" and "text" in result.message
 
 
 async def test_chapters_lists_numbers_and_leaves_front_matter_unnumbered(monkeypatch):

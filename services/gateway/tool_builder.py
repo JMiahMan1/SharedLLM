@@ -90,10 +90,10 @@ _TOOLS: tuple[_Tool, ...] = (
     _Tool(
         "CalibreRequest",
         "Browse, search and read books from the Calibre library "
-        "(list/search/get_book/chapters/fetch_text with a chapter; read-only).",
+        "(list/search/get_book/chapters/find/fetch_text with a chapter or part; read-only).",
         ("search books", "find a book", "list books", "read the book",
          "fetch book text", "book library", "calibre", "ebook",
-         "book chapter"),
+         "book chapter", "what does the book say"),
         3,
     ),
     _Tool(

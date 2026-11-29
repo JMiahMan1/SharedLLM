@@ -268,20 +268,35 @@ def _collection_header(collection: str) -> str:
     return COLLECTION_HEADERS.get(collection, collection.upper())
 
 
-_GROUNDED_OMITTED_TOOLS = ("### ContextSearchRequest", "### WebSearchRequest", "### CalibreRequest")
+_GROUNDED_OMITTED_TOOLS = ("### ContextSearchRequest", "### WebSearchRequest")
 
-_GROUNDED_OMITTED_ACTIONS = ("contextsearchrequest", "websearchrequest", "calibrerequest")
+_GROUNDED_OMITTED_ACTIONS = ("contextsearchrequest", "websearchrequest")
+
+#: On a grounded turn the reader stays, but only the actions that open a book
+#: and read what it says. Browsing and tag writes are not reading.
+_GROUNDED_CALIBRE_ACTIONS = frozenset({"chapters", "find", "fetch_text"})
+
+_GROUNDED_CALIBRE_SECTION = """### CalibreRequest
+Open a book in the family's Calibre library and read what it actually says.
+- Read actions on this turn: `chapters` (its contents), `find` (words or a phrase inside it), `fetch_text` (one chapter, part by part).
+- Fields: `tool`, `action`, `query` (title and/or author) or `book_id`, `chapter`, `part`, `text` (for `find`), `limit`.
+- Do not call `list`, `search`, `get_book`, `tags`, `by_tag`, `audit` or `tag` on this turn; they are unavailable.
+- The retrieved passages are a starting point, not the whole answer. When they are not enough, open the book: `find` then `fetch_text` with the chapter and part, and quote what you read. Never answer from the table of contents alone.
+
+"""
 
 _GROUNDING_NOTICE = (
-    "Note: retrieval, library-fetch, and web-search tools are deliberately "
-    "omitted for this turn. The retrieved context for this question is already "
-    "included below, so answer from it and cite it rather than looking "
-    "anything up.\n\n"
+    "Note: retrieval and web-search tools are deliberately omitted for this turn. "
+    "The retrieved context below is a starting point, not the whole answer: cite "
+    "the bracketed source and chapter, and when you need more of the book, open "
+    "it with CalibreRequest (action=find, then fetch_text with the chapter and "
+    "part) and quote what you read. Do not answer from the table of contents "
+    "alone.\n\n"
 )
 
 
 def _grounded_tool_guide(guide: str) -> str:
-    """Strip the retrieval tools from the tool guide when context is already loaded.
+    """Strip the search tools from the guide and keep only the book reader.
 
     A grounded turn has already paid for retrieval, so advertising a search tool
     is an invitation to discard it. Prompting is not enough: on 2026-10-06 the
@@ -289,14 +304,57 @@ def _grounded_tool_guide(guide: str) -> str:
     explicit instruction not to re-search them, called WebSearchRequest anyway,
     and returned a summary of Shakespeare's Macbeth for a question about John
     R. Macduff. Absence is the only lever that has held, so the sections go.
+    CalibreRequest stays, because the passages are excerpts and the book itself
+    is the source; its section is replaced with the read-only actions so the
+    model can open the surrounding chapter instead of answering from the card.
     """
     parts = re.split(r"(?m)^(?=#{2,3} )", guide)
-    kept = [p for p in parts if not any(p.startswith(omit) for omit in _GROUNDED_OMITTED_TOOLS)]
+    kept = []
+    for part in parts:
+        if part.startswith("### CalibreRequest"):
+            kept.append(_GROUNDED_CALIBRE_SECTION)
+        elif any(part.startswith(omit) for omit in _GROUNDED_OMITTED_TOOLS):
+            continue
+        else:
+            kept.append(part)
     joined = "".join(kept)
     marker = "## Available Tools"
     if marker in joined:
         return joined.replace(marker, f"{marker}\n\n{_GROUNDING_NOTICE}", 1)
     return f"{_GROUNDING_NOTICE}{joined}"
+
+
+def _grounded_tool_refusal(action: str, tool_data: dict) -> str | None:
+    """Why a grounded turn may not run this call, or ``None`` when it may.
+
+    Search stays absent. The book reader stays, but only its read actions: a
+    grounded turn may open the book around a retrieved passage, not browse the
+    shelf or change tags.
+    """
+    norm = re.sub(r"[\s_]+", "", str(action or "")).lower()
+    if norm in _GROUNDED_OMITTED_ACTIONS:
+        return (
+            "That tool is not available for this turn. The retrieved context "
+            "for this question is already in your prompt, so answer from it "
+            "and cite the bracketed source and chapter instead of searching "
+            "again."
+        )
+    if norm != "calibrerequest":
+        return None
+    payload = tool_data.get("payload")
+    payload = payload if isinstance(payload, dict) else {}
+    sub = re.sub(
+        r"[\s_]+", "", str(payload.get("action") or tool_data.get("sub_action") or "")
+    ).lower()
+    if sub in {re.sub(r"[\s_]+", "", allowed).lower() for allowed in _GROUNDED_CALIBRE_ACTIONS}:
+        return None
+    return (
+        "On this turn you can only read from the book itself: use "
+        "CalibreRequest with action=find (words or a phrase), chapters (its "
+        "contents), or fetch_text (one chapter, part by part). Browsing the "
+        "shelf and changing tags are unavailable; the retrieved passages and "
+        "the book's own text are the sources."
+    )
 
 
 def _library_intent_asked(query: str) -> bool:
@@ -3209,14 +3267,10 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
             })
 
         # Execute the tool
-        if grounded and re.sub(r'[\s_]+', '', str(action or '')).lower() in _GROUNDED_OMITTED_ACTIONS:
-            tool_result = (
-                "That tool is not available for this turn. The retrieved context "
-                "for this question is already in your prompt, so answer from it "
-                "and cite the bracketed source and chapter instead of searching "
-                "again."
-            )
-            log.info("[_single_turn_inference] grounded turn refused a retrieval tool call")
+        refusal = _grounded_tool_refusal(action, tool_data) if grounded else None
+        if refusal:
+            tool_result = refusal
+            log.info("[_single_turn_inference] grounded turn refused a tool call: %s", action)
         else:
             # The bridge needs to know which harness is calling (voice vs chat
             # when the internal name is "satellite") and whether this is the
