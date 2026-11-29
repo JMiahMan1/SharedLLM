@@ -24,15 +24,16 @@ from services.gateway.artifacts import create_artifact as create_artifact_record
 from services.gateway.citations import (
     CITATIONS_OK_MESSAGE,
     UNVERIFIED_CITATIONS_HEADING,
-    append_unverified_section,
     citation_gate,
     citation_write_feedback,
     citations_required,
     normalize_url,
+    quote_source,
     record_dead_source,
     record_mission_source,
     record_source,
     record_url_alias,
+    salvage_report,
     verify_citations,
 )
 from services.gateway.config import (
@@ -1198,6 +1199,9 @@ ALLOWED_TOOLS = {
     "workspaceportexposerequest", "workspace_expose_port", "expose_port", "port_expose",
     # Mission discipline: the objectives checklist and the debrief (services/gateway/mission_discipline.py).
     "missionobjectivesrequest", "missioncompleterequest",
+    # Quote exact lines from a source this mission already fetched. In-process;
+    # an absent name would be fuzzy-matched into an unrelated tool.
+    "sourcequoterequest",
     # Cross-harness delegation (services/gateway/harness_bridge.py). An absent
     # name is not refused: it is fuzzy-matched into an unrelated tool, so these
     # must be listed even though they dispatch in-process below.
@@ -2347,6 +2351,7 @@ READ_ONLY_ACTIONS = frozenset({
     "audiobookshelfrequest",
     "volumeinventoryrequest",
     "redisinspectrequest",
+    "sourcequoterequest",
 })
 
 #: Read-only verbs inside GitOperationRequest. `push`, `commit`, `reset`, etc.
@@ -2401,6 +2406,28 @@ def _is_read_only_call(call: dict | None) -> bool:
     return action in READ_ONLY_ACTIONS
 
 
+def _source_quote_result(payload: object, sources: Mapping[str, str] | None) -> dict:
+    """Run SourceQuoteRequest against the mission's fetched-source store."""
+    args = payload if isinstance(payload, dict) else {}
+    result = quote_source(
+        dict(sources or {}),
+        str(args.get("source") or args.get("url") or ""),
+        start_line=args.get("start_line", args.get("start")),
+        end_line=args.get("end_line", args.get("end")),
+        find=args.get("find"),
+        context_lines=args.get("context_lines", 15) or 15,
+    )
+    message = str(result.get("message") or "")
+    if result.get("quote"):
+        message = f"{message}\n{result['quote']}"
+    return {
+        "action": "sourcequoterequest",
+        "status": result.get("status") or "ERROR",
+        "message": message,
+        "detail": dict(result),
+    }
+
+
 def _read_only_run(calls: list[dict]) -> int:
     """Length of the leading contiguous run of read-only calls."""
     count = 0
@@ -2423,6 +2450,7 @@ async def _execute_read_only_group(
     allow_urls: set[str] | None = None,
     allow_new_url_budget: int = 0,
     resolved_urls: Mapping[str, str] | None = None,
+    sources: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run a contiguous read-only batch concurrently and combine one observation.
 
@@ -2497,6 +2525,8 @@ async def _execute_read_only_group(
         if action == "workspacefilereadrequest":
             payload.setdefault("line_numbers", True)
             payload.setdefault("limit_lines", 300)
+        if action == "sourcequoterequest":
+            return _source_quote_result(payload, sources)
         base = RAG_SVC if action in ("contextsearchrequest", "ragsearchrequest") else EXECUTION_SVC
         endpoint = (
             "/rag/search"
@@ -5358,11 +5388,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         return None
 
     async def _append_citation_section(relative_path: str, problems: list) -> bool:
-        """Append the Unverified citations appendix once the hold budget is spent."""
+        """Salvage the report: replace invented quotes, then note what is left."""
         text = await _read_workspace_text(relative_path)
         if text is None or not workspace_id:
             return False
-        updated = append_unverified_section(text, problems)
+        updated = salvage_report(text, problems, _mission_sources)
         if updated == text:
             return False
         try:
@@ -5381,8 +5411,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 )
                 if resp.status == 200:
                     action_log.append(
-                        f"ITERATION {iter_num}: appended '{UNVERIFIED_CITATIONS_HEADING}' "
-                        f"to {relative_path} ({len(problems)} unsupported claim(s))."
+                        f"ITERATION {iter_num}: salvaged {relative_path} "
+                        f"({len(problems)} unsupported claim(s) reported; invented quotes replaced)."
                     )
                     return True
                 log.warning(f"[AgentLoop] Could not append citations section to {relative_path}: HTTP {resp.status}")
@@ -6169,6 +6199,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         allow_urls=_closed_web_allow_urls(),
                         allow_new_url_budget=_closed_web_budget,
                         resolved_urls=_resolved_urls,
+                        sources=_mission_sources,
                     )
                     exec_data = _ro_combined
                     _closed_web_budget -= int(
@@ -6935,6 +6966,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 **{name: ("", "in-process") for name in DELEGATION_ACTIONS},
                 "missionobjectivesrequest": ("", "in-process"),
                 "missioncompleterequest": ("", "in-process"),
+                "sourcequoterequest": ("", "in-process"),
                 "ravenrecallrequest": ("", "in-process"),
                 # Served in-process below (no HTTP): the path is for the logs.
                 **{name: ("", studio_tools.TOOL_PATHS[tool])
@@ -7218,6 +7250,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     exec_data, _debrief_answer = _discipline.review_debrief(
                         payload, pending_verification(_written_files, _verified_files)
                     )
+                    _skip_post = True
+                elif lookup_action == "sourcequoterequest":
+                    exec_data = _source_quote_result(payload, _mission_sources)
                     _skip_post = True
 
                 # Workspace Studio: the same handlers as /api/studio/*, run here as
