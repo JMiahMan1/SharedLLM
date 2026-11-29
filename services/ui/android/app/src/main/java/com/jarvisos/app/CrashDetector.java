@@ -16,9 +16,9 @@ import org.json.JSONObject;
  * stayed stopped for 10 s more. Speed coming back up to a driving pace means
  * the trip went on, and the candidate is dropped.
  *
- * Armed only while driving with a trusted GPS speed of 7 m/s (about 16 mph)
+ * Armed only while driving with a trusted GPS speed of 11.18 m/s (about 25 mph)
  * or more in the last 10 s: a phone that falls at walking pace or in a parked
- * car is not a crash.
+ * car is not a crash. The family does not want a crash reported below 25 mph.
  *
  * Accelerometer samples (m/s², gravity included, as Android gives them) and
  * fixes must share one clock. Fed with plain numbers, so the rules are tested
@@ -66,6 +66,12 @@ final class CrashDetector {
     static final int FIX_AFTER_MAX = 60;
     /** About 16 mph, the same speed {@link MotionModeSelector} takes for a vehicle. */
     static final double ARM_MIN_MPS = 7.0;
+    /**
+     * 25 mph: the family does not want a crash reported below this. A hit is
+     * only a crash when the newest trusted GPS speed before it is at least
+     * this.
+     */
+    static final double CRASH_MIN_MPS = 11.18;
     static final long ARM_RECENT_MS = 10_000L;
     /** The vehicle must slow below this (about 4.5 mph) within {@link #STOP_WITHIN_MS} of the impact. */
     static final double STOPPED_MPS = 2.0;
@@ -258,7 +264,13 @@ final class CrashDetector {
             return null;
         }
         boolean impact = beyond >= SPIKE_MPS2;
-        if (!impact || !armed(timeMs)) return null;
+        if (!impact) return null;
+        if (!armed(timeMs)) {
+            if (topRecentSpeed(timeMs) > 0) {
+                ignored = hitOnly("slow_at_impact", timeMs, beyond);
+            }
+            return null;
+        }
         if (timeMs - fallEndedAt <= DROP_LANDS_WITHIN_MS) {
             // It fell, then landed.
             ignored = hitOnly("drop", timeMs, beyond);
@@ -389,11 +401,16 @@ final class CrashDetector {
         return count >= GPS_STEADY_FIXES && timeMs - newest <= GPS_FRESH_MS;
     }
 
+    /**
+     * Whether an impact at {@code timeMs} can count as a crash: the phone is
+     * driving and a trusted GPS fix in the last 10 s says at least 11.18 m/s
+     * (about 25 mph).
+     */
     private boolean armed(long timeMs) {
         if (!driving || timeMs - lastReportedAt < DEBOUNCE_MS) return false;
         for (double[] s : recentSpeeds) {
             long age = timeMs - (long) s[0];
-            if (age >= 0 && age <= ARM_RECENT_MS && s[1] >= ARM_MIN_MPS) return true;
+            if (age >= 0 && age <= ARM_RECENT_MS && s[1] >= CRASH_MIN_MPS) return true;
         }
         return false;
     }

@@ -165,6 +165,30 @@ public class CrashDetectorTest {
     }
 
     @Test
+    public void impactAt22MphIsIgnoredWithSlowAtImpact() throws Exception {
+        // 10 m/s ≈ 22 mph, below the 25 mph family rule.
+        detector.setDriving(true);
+        for (long t = 0; t <= 10_000; t += 1000) fix(t, 10);
+        accel(10_500, 60);
+        assertFalse(detector.isPending());
+        JSONObject n = detector.takeIgnored();
+        assertNotNull(n);
+        assertEquals("slow_at_impact", n.getString("ignored"));
+    }
+
+    @Test
+    public void impactAt27MphIsACrash() {
+        // 12 m/s ≈ 27 mph, above the 25 mph family rule.
+        detector.setDriving(true);
+        for (long t = 0; t <= 10_000; t += 1000) fix(t, 12);
+        accel(10_500, 60);
+        assertTrue(detector.isPending());
+        CrashDetector.Result r = stopFrom(13_000, 15_000);
+        assertNotNull(r);
+        assertFalse(detector.isPending());
+    }
+
+    @Test
     public void fastSpeedMustBeRecent() {
         detector.setDriving(true);
         fix(0, 20);
