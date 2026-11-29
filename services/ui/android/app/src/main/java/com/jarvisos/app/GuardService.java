@@ -686,7 +686,7 @@ public class GuardService extends AccessibilityService {
         touched.addAll(plan.stop);
         // Do not steal audio from an app the lock leaves alone (Jarvis speaking
         // from the lock, an always-allowed music app) or from a call.
-        if (plan.holdFocus && !exemptMediaPlaying(controllers, exempt)) {
+        if (LockMediaRules.shouldHoldFocus(plan.holdFocus, call, exemptMediaPlaying(controllers, exempt))) {
             holdLockMediaFocus();
         } else {
             releaseLockMediaFocus();
@@ -749,10 +749,10 @@ public class GuardService extends AccessibilityService {
         // Keep the lock's claim on audio even when nothing is playing: an app
         // that starts later has to come through the focus loss. An exempt app
         // (Jarvis speaking, an always-allowed player) keeps its own focus.
-        if (exemptMediaPlaying(controllers, exempt)) {
-            releaseLockMediaFocus();
-        } else {
+        if (LockMediaRules.shouldHoldFocus(true, false, exemptMediaPlaying(controllers, exempt))) {
             holdLockMediaFocus();
+        } else {
+            releaseLockMediaFocus();
         }
         Set<String> playing = new LinkedHashSet<>();
         for (MediaController controller : controllers) {

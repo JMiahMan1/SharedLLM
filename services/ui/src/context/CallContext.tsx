@@ -16,6 +16,7 @@ import { api } from '../services/api';
 import type { ActiveCall, CallParticipant } from '../types/api';
 import { useAuth } from './AuthContext';
 import { storageGetSync } from '../lib/storage';
+import { callEnded, callStarted } from '../lib/callSession';
 import {
   AUTO_DROP_IN_EVENT,
   clearLegacyAutoDropIn,
@@ -283,6 +284,8 @@ export class CallSession {
   private iceServers: RTCIceServer[] = [];
   private peers = new Map<string, PeerConnection>();
   private localStream: MediaStream | null = null;
+  /** Whether this session told callSession that a call is live. */
+  private callRegistered = false;
   private muted = false;
   private camera = false;
   private closed = false;
@@ -330,6 +333,10 @@ export class CallSession {
       }
     }
     this.events.onLocalStream(this.localStream);
+    if (!this.callRegistered) {
+      this.callRegistered = true;
+      callStarted();
+    }
 
     const url = callSocketUrl(nativeServerUrl(), this.token, this.room, this.roomName);
     await this.connect(url);
@@ -346,6 +353,10 @@ export class CallSession {
 
     this.localStream?.getTracks().forEach((track) => track.stop());
     this.localStream = null;
+    if (this.callRegistered) {
+      this.callRegistered = false;
+      callEnded();
+    }
 
     for (const peer of this.peers.values()) {
       if (peer.verifyTimer !== null) window.clearTimeout(peer.verifyTimer);
