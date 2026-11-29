@@ -15359,6 +15359,7 @@ async def raven_mission_stream(websocket: WebSocket, id_or_slug: str, token: str
     if not token:
         await websocket.close(code=1008, reason="Missing token")
         return
+    me = None
     try:
         async with borrow_http_client() as client:
             auth_resp = await client.get(
@@ -15369,6 +15370,7 @@ async def raven_mission_stream(websocket: WebSocket, id_or_slug: str, token: str
                 log.warning(f"[WebSocket] Token validation failed for mission {id_or_slug}: {auth_resp.status}")
                 await websocket.close(code=1008, reason="Invalid token")
                 return
+            me = await auth_resp.json()
     except Exception as e:
         log.warning(f"[WebSocket] Token validation error: {e}")
         await websocket.close(code=1011, reason="Auth service unavailable")
@@ -15380,7 +15382,7 @@ async def raven_mission_stream(websocket: WebSocket, id_or_slug: str, token: str
         log.error(f"[WebSocket] Failed to accept connection: {e}")
         return
 
-    # Resolve to real ID
+    # Resolve to real ID and enforce owner-only streaming
     try:
         async with borrow_http_client() as client:
             resp = await client.get(f"{IDENTITY_SVC}/api/raven/missions/{id_or_slug}", headers={"X-Internal-Secret": INTERNAL_SECRET})
@@ -15390,6 +15392,14 @@ async def raven_mission_stream(websocket: WebSocket, id_or_slug: str, token: str
                 return
             mission_data = await resp.json()
             real_id = mission_data["id"]
+
+        creds = {"id": me["id"], "is_admin": me["is_admin"]}
+        try:
+            _ensure_mission_owner(creds, mission_data)
+        except HTTPException:
+            await websocket.send_text(json.dumps({"type": "system", "data": "This mission isn't yours."}))
+            await websocket.close(code=1008)
+            return
 
         import redis.asyncio as redis
 
