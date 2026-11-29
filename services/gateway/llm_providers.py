@@ -146,6 +146,9 @@ class OllamaProvider(BaseLLMProvider):
             timeout if isinstance(timeout, aiohttp.ClientTimeout) else aiohttp.ClientTimeout(total=timeout)
         )
         self.slot_wait_timeout = slot_wait_timeout
+        # Last provider stop reason ("length" when num_predict cut generation
+        # off). Read by the agent loop so a cut-off file write is never executed.
+        self.last_done_reason: str | None = None
         # The breaker probes the address chat actually uses (the llm_local_url setting).
         local_ai.LLM.set_url(self.base_url)
 
@@ -286,6 +289,7 @@ class OllamaProvider(BaseLLMProvider):
         from services.gateway.main import shared_http_client
         from services.gateway.messaging import PRIORITY_HIGH
 
+        self.last_done_reason = None
         opts = dict(options or {})
         # reasoning_effort is a template kwarg, not an Ollama option: pop it out
         # so `options` stays exactly what the backend expects, then attach it to
@@ -365,6 +369,8 @@ class OllamaProvider(BaseLLMProvider):
                             msg = data.get("message", {})
                             chunk = msg.get("content") or ""
                             content += chunk
+                            if data.get("done_reason"):
+                                self.last_done_reason = data.get("done_reason")
                             if data.get("done"):
                                 break
                         except json.JSONDecodeError:
@@ -377,6 +383,7 @@ class OllamaProvider(BaseLLMProvider):
                     data = json.loads(raw_text)
                     if "error" in data:
                         return f" [PROVIDER ERROR: {data['error']}] "
+                    self.last_done_reason = data.get("done_reason")
                     msg = data.get("message", {})
                     content = msg.get("content") or ""
                     # Content must NEVER contain thinking blocks
@@ -426,6 +433,8 @@ class OllamaProvider(BaseLLMProvider):
                                 if chunk_callback:
                                     await chunk_callback({"type": "content", "text": clean_piece})
 
+                            if chunk_json.get("done_reason"):
+                                self.last_done_reason = chunk_json.get("done_reason")
                             if chunk_json.get("done"):
                                 stream_done = True
                                 break
@@ -440,6 +449,8 @@ class OllamaProvider(BaseLLMProvider):
                 if tail and not stream_done:
                     try:
                         chunk_json = json.loads(tail)
+                        if chunk_json.get("done_reason"):
+                            self.last_done_reason = chunk_json.get("done_reason")
                         msg = chunk_json.get("message", {})
                         piece = msg.get("content") or ""
                         thinking_piece = msg.get("thinking") or ""
@@ -496,6 +507,8 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         self.base_url = base_url
         self.provider_name = provider_name
         self.timeout = timeout if isinstance(timeout, aiohttp.ClientTimeout) else aiohttp.ClientTimeout(total=timeout)
+        # OpenAI-compatible stop signal ("length" when the output limit was hit).
+        self.last_finish_reason: str | None = None
 
     @staticmethod
     def _unwrap_envelope(data: Any) -> Any:
@@ -536,6 +549,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         if options and "enable_thinking" in options:
             payload["enable_thinking"] = options["enable_thinking"]
 
+        self.last_finish_reason = None
         full_content = ""
         async with shared_http_client() as client:
             log.info(f"[{self.provider_name}] Calling {self.base_url} for model {model}")
@@ -547,6 +561,8 @@ class OpenAICompatibleProvider(BaseLLMProvider):
                 resp.raise_for_status()
                 data = self._unwrap_envelope(await resp.json())
                 choices = data.get("choices") or []
+                if choices and isinstance(choices[0], dict):
+                    self.last_finish_reason = choices[0].get("finish_reason")
                 msg = (choices[0].get("message") or {}) if choices and isinstance(choices[0], dict) else {}
                 content = strip_thinking_blocks(msg.get("content") or "")
                 reasoning = msg.get("reasoning_content") or msg.get("reasoning") or ""
@@ -587,6 +603,9 @@ class OpenAICompatibleProvider(BaseLLMProvider):
                             choices = chunk_json.get("choices") or []
                             if not choices or not isinstance(choices[0], dict):
                                 continue
+                            finish_reason = choices[0].get("finish_reason")
+                            if finish_reason:
+                                self.last_finish_reason = finish_reason
                             delta = choices[0].get("delta") or {}
                             content = delta.get("content") or ""
                             reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""

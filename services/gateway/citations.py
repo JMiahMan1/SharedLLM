@@ -19,6 +19,10 @@ MAX_TOTAL_BYTES = 2 * 1024 * 1024
 # Sentinel stored instead of text when a URL was known to be a dead page.
 DEAD_SOURCE = "\x00__dead_page__"
 
+# Synthetic source key holding the mission query. The user's own log lines and
+# requirements are legitimate evidence, so quoting them is a verified citation.
+MISSION_SOURCE_KEY = "mission://query"
+
 # Stop holding a report after this many citation reviews; report the rest instead.
 MAX_CITATION_HOLDS = 3
 
@@ -47,8 +51,32 @@ _REQUIRED_CITATION_RE = re.compile(
 
 # Sections that summarise a report rather than assert new sourced claims.
 _EXEMPT_SECTION_RE = re.compile(
-    r"\b(?:executive\s+summary|summary|recommendations?|conclusions?|unverified\s+citations)\b",
+    r"\b(?:executive\s+summary|summary|recommendations?|conclusions?|"
+    r"unverified\s+citations)\b",
     re.IGNORECASE,
+)
+
+# A pure bibliography heading. Anchored so "Source code analysis" stays gated.
+_SOURCE_LIST_SECTION_RE = re.compile(
+    r"^\s*(?:references?|sources?|bibliography|works\s+cited)\s*$",
+    re.IGNORECASE,
+)
+
+# A section that points at the mission text as its evidence.
+_MISSION_REFERENCE_RE = re.compile(
+    r"\b(?:the\s+)?mission\s+(?:description|query|text|brief|requirements?|"
+    r"log|logs|output|transcript|prompt|request)\b|"
+    r"\bthe\s+mission\s+(?:says|asks|states|reported|shows)\b|"
+    r"\bas\s+(?:specified|described|stated|reported|provided|shown)\s+in\s+the\s+mission\b|"
+    r"\b(?:the\s+)?(?:user'?s?|provided|supplied)\s+(?:log|logs|output|transcript)\b",
+    re.IGNORECASE,
+)
+
+# An inline quote the report attributes to a source (backticks or double quotes).
+_QUOTED_SPAN_RE = re.compile(
+    r"`(?P<backtick>[^`\n]{8,})`"
+    r"|\"(?P<double>[^\"\n]{8,})\""
+    r"|\u201c(?P<curly>[^\u201d\n]{8,})\u201d"
 )
 
 # "**Source:** ...", "Sources:", "- Reference: ..." lines.
@@ -199,6 +227,15 @@ def record_dead_source(sources: dict[str, str], url: str) -> None:
     sources[key] = DEAD_SOURCE
 
 
+def record_mission_source(sources: dict[str, str], query: str | None) -> None:
+    """Remember the mission query itself as a citable source ("mission")."""
+
+    text = str(query or "").strip()
+    if not text:
+        return
+    sources[MISSION_SOURCE_KEY] = text
+
+
 def _cited_urls(report_md: str) -> list[str]:
     urls: list[str] = []
     for match in _URL_RE.finditer(report_md or ""):
@@ -320,10 +357,36 @@ def _section_has_verified_citation(section: str, sources: dict[str, str]) -> boo
     for file_ref in _backticked_code_paths(section):
         if _source_file_suffix(sources, file_ref) is not None:
             return True
-    return any(
+    if any(
         _source_file_suffix(sources, file_ref) is not None
         for file_ref in _FILE_MENTION_RE.findall(section)
+    ):
+        return True
+    # The mission text is a source: a section that attributes a quote to "the
+    # mission description" is verified when the quote really appears there.
+    mission_text = sources.get(MISSION_SOURCE_KEY) or sources.get(
+        normalize_url(MISSION_SOURCE_KEY)
     )
+    if mission_text and _MISSION_REFERENCE_RE.search(section):
+        normalized_mission = _normalize_line(mission_text)
+        for match in _QUOTED_SPAN_RE.finditer(section):
+            quote = next((value for value in match.groups() if value), "")
+            normalized_quote = _normalize_line(quote)
+            if normalized_quote and normalized_quote in normalized_mission:
+                return True
+    return False
+
+
+def _is_subtitle_section(index: int, heading: str, body: str) -> bool:
+    """True for an H2 that is a subtitle, not a claiming section.
+
+    A ``##`` line directly under the H1 with no body of its own is a subtitle
+    (e.g. "## Music Assistant 2.10.9 + aiosendspin + Echo Dot 3"), not a
+    section with claims that need citations.
+    """
+
+    title = (heading or "").strip()
+    return index == 0 and len(title) <= 120 and not body.strip()
 
 
 def citations_required(query: str, report_only: bool = False) -> bool:
@@ -439,10 +502,11 @@ def verify_citations(
             continue
         source = sources.get(key)
         if source is None:
+            fetch_url = github_raw_url(url) or url
             add(
                 "unfetched_url",
                 f"Cited URL was never fetched: {url}",
-                f"Fetch {url} and cite what it actually says, or remove the claim.",
+                f"Fetch {fetch_url} and cite what it actually says, or remove the claim.",
             )
         elif is_dead_source(source):
             add(
@@ -560,8 +624,10 @@ def verify_citations(
             )
 
         # (g) Every claiming top-level section must carry a verified citation.
-        for heading, body in _report_sections(report):
-            if _EXEMPT_SECTION_RE.search(heading):
+        for index, (heading, body) in enumerate(_report_sections(report)):
+            if _EXEMPT_SECTION_RE.search(heading) or _SOURCE_LIST_SECTION_RE.match(heading):
+                continue
+            if _is_subtitle_section(index, heading, body):
                 continue
             if _section_has_verified_citation(body, sources):
                 continue
@@ -588,6 +654,38 @@ def unverified_citations_section(problems: list[CitationProblem]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+@dataclass(frozen=True)
+class CitationGateResult:
+    """The single completion decision shared by every mission exit path."""
+
+    may_complete: bool
+    unverified: bool = False
+    problems: tuple[CitationProblem, ...] = ()
+
+
+def citation_gate(
+    problems: list[CitationProblem] | None,
+    hold_count: int,
+    *,
+    stopping: bool = False,
+) -> CitationGateResult:
+    """Decide completion for a gated report the same way on every path.
+
+    * No problems: complete cleanly.
+    * Problems and a stop (kill, loop, iteration cap): complete, but the report
+      must carry the "Unverified citations" appendix.
+    * Problems and the hold budget is spent: same unverified completion.
+    * Otherwise: hold the mission so the model can fix the citations.
+    """
+
+    remaining = tuple(problems or ())
+    if not remaining:
+        return CitationGateResult(True)
+    if stopping or hold_count >= MAX_CITATION_HOLDS:
+        return CitationGateResult(True, unverified=True, problems=remaining)
+    return CitationGateResult(False, problems=remaining)
+
+
 def citation_completion_decision(
     hold_count: int,
     problems: list[CitationProblem],
@@ -599,9 +697,7 @@ def citation_completion_decision(
     and the remaining problems are written into the report.
     """
 
-    remaining = list(problems or [])
-    if not remaining:
-        return True, []
-    if hold_count >= MAX_CITATION_HOLDS:
-        return True, remaining
-    return False, []
+    result = citation_gate(problems, hold_count)
+    if not result.may_complete:
+        return False, []
+    return True, list(result.problems)

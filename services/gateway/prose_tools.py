@@ -186,6 +186,34 @@ def _normalize_segment(segment: str) -> dict | None:
     return tool
 
 
+def _prose_tool_is_valid(tool: dict) -> bool:
+    """Reject structured prose calls whose path (or write body) is a stub.
+
+    The live 35B failure emitted ``WorkspaceFileWriteRequest file_path ':'``,
+    which must never reach the executor. Non-structured types are unaffected.
+    """
+    canonical = tool.get("@type")
+    if canonical not in (
+        "WorkspaceFileWriteRequest",
+        "WorkspaceFilePatchRequest",
+        "WorkspaceFileReadRequest",
+    ):
+        return True
+    payload = tool.get("payload") if isinstance(tool.get("payload"), dict) else tool
+    file_path = payload.get("file_path") or payload.get("path") or tool.get("file_path")
+    if not isinstance(file_path, str) or not file_path.strip() or file_path.strip() in (":", ".", "/"):
+        return False
+    if canonical == "WorkspaceFileWriteRequest":
+        content = payload.get("content")
+        if not isinstance(content, str) or len(content.strip()) < 5:
+            return False
+    if canonical == "WorkspaceFilePatchRequest":
+        chunks = payload.get("chunks") or payload.get("patch")
+        if not chunks:
+            return False
+    return True
+
+
 def extract_action_prose(text: str) -> list[dict] | None:
     """Extract a list of tool-call dicts from numbered-prose model output.
 
@@ -212,6 +240,6 @@ def extract_action_prose(text: str) -> list[dict] | None:
     batch: list[dict] = []
     for seg in segments:
         tool = _normalize_segment(seg)
-        if tool:
+        if tool and _prose_tool_is_valid(tool):
             batch.append(tool)
     return batch or None
