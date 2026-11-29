@@ -259,6 +259,24 @@ def _payload_urls(payload: object) -> list[str]:
     return list(dict.fromkeys(urls))
 
 
+def _source_completeness(detail: dict, has_full: bool, text: str) -> tuple[bool, int | None]:
+    """Whether the text to persist is the whole fetch, and its reported size.
+
+    A result with ``full_content`` saved that full text even when the model saw
+    a capped slice. A result without it and marked truncated saved only a slice.
+    """
+    if has_full or detail.get("truncated") is not True:
+        return True, len(text)
+    reported = detail.get("full_chars")
+    if reported is None:
+        reported = detail.get("total_chars")
+    try:
+        full_chars = int(reported) if reported is not None else None
+    except (TypeError, ValueError):
+        full_chars = None
+    return False, full_chars
+
+
 def _remember_persisted_source(
     persisted: list[dict] | None,
     url: str,
@@ -266,6 +284,8 @@ def _remember_persisted_source(
     *,
     resolved_url: str = "",
     aliases: Iterable[str] = (),
+    complete: bool = True,
+    full_chars: int | None = None,
 ) -> None:
     """Queue a fetched source for workspace persistence under ``.sources/``."""
     if persisted is None:
@@ -280,6 +300,8 @@ def _remember_persisted_source(
             "text": text,
             "resolved_url": normalize_url(resolved_url) or key,
             "aliases": list(dict.fromkeys(a for a in clean_aliases if a and a != key)),
+            "complete": bool(complete),
+            "full_chars": full_chars,
         }
     )
 
@@ -340,11 +362,13 @@ def record_fetched_sources(
     # model-visible slice capped at WEB_READ_MAX_CHARS. Persist the full version
     # so every fetched byte survives even when the model only saw the head.
     full_content = detail.get("full_content")
-    text = full_content if isinstance(full_content, str) and full_content else (
+    has_full = isinstance(full_content, str) and bool(full_content)
+    text = full_content if has_full else (
         detail.get("content") or detail.get("stdout")
     )
     if not isinstance(text, str) or not text:
         text = json.dumps(detail, default=str) if detail else message
+    complete, full_chars = _source_completeness(detail, has_full, text)
 
     resolved = detail.get("resolved_url")
     if isinstance(resolved, str) and resolved.strip():
@@ -362,6 +386,8 @@ def record_fetched_sources(
                 stored,
                 resolved_url=resolved,
                 aliases=(requested, *urls),
+                complete=complete,
+                full_chars=full_chars,
             )
         if resolved_urls is not None:
             for url in (requested, *urls):
@@ -373,7 +399,9 @@ def record_fetched_sources(
     for url in urls:
         stored = record_source(sources, url, text)
         if stored is not None:
-            _remember_persisted_source(persisted, url, stored)
+            _remember_persisted_source(
+                persisted, url, stored, complete=complete, full_chars=full_chars
+            )
     return queued
 
 
@@ -539,6 +567,8 @@ async def persist_source_records(
             text,
             resolved_url=str(record.get("resolved_url") or key),
             aliases=record.get("aliases") or (),
+            complete=bool(record.get("complete", True)),
+            full_chars=record.get("full_chars"),
         )
         if not await _workspace_write_raw(workspace_id, entry["file"], entry["text"], user_context):
             continue
@@ -5057,7 +5087,7 @@ class MissionEventStream:
         try:
             seq = self._file_seq
             self._file_seq += 1
-            lines = "\n".join(json.dumps(ev) for ev in self._file_buf)
+            lines = "\n".join(json.dumps(ev) for ev in self._file_buf) + "\n"
             filename = f".raven/events/mission-{self.mission_id}-{seq:05d}.jsonl"
             if not await _workspace_write_raw(workspace_id, filename, lines, user_context):
                 log.warning(f"[AgentLoop] Failed to flush mission events to {filename}; buffer retained")

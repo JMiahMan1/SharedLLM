@@ -67,6 +67,8 @@ def test_source_persisted_with_index_and_raw_line_numbered_file(fake_workspace):
     assert record["file"] == path
     assert record["chars"] == len(TEXT)
     assert record["lines"] == len(TEXT.splitlines())
+    assert record["complete"] is True
+    assert record["full_chars"] == len(TEXT)
     assert record["aliases"] == []
     assert fake_workspace[source_store.GITIGNORE_PATH] == "*\n"
     assert ".sources/" in fake_workspace[".gitignore"]
@@ -250,6 +252,62 @@ def test_truncated_content_persisted_full_not_capped(fake_workspace):
     assert fake_workspace[record["file"]] == long_text
     assert len(fake_workspace[record["file"]]) > 15000
     assert sources[key] == long_text
+    # The full bytes were saved, so the index says this source is complete.
+    assert record["complete"] is True
+    assert record["full_chars"] == len(long_text)
+
+
+def test_truncated_fetch_without_full_content_is_indexed_incomplete(fake_workspace):
+    """Only a capped slice was available: the index must say so for every reader."""
+    url = "https://example.org/capped.txt"
+    capped = "first page only\n"
+    records: list[dict] = []
+    agent_loop.record_fetched_sources(
+        {
+            "status": "SUCCESS",
+            "detail": {
+                "content": capped,
+                "truncated": True,
+                "full_chars": 50_000,
+                "resolved_url": url,
+            },
+        },
+        "WebReadRequest",
+        {"url": url},
+        {},
+        persisted=records,
+    )
+    assert records[0]["complete"] is False
+    assert records[0]["full_chars"] == 50_000
+    asyncio.run(agent_loop.persist_source_records("ws-1", records, {}))
+
+    key = citations.normalize_url(url)
+    record = json.loads(fake_workspace[source_store.INDEX_PATH])["sources"][key]
+    assert record["complete"] is False
+    assert record["full_chars"] == 50_000
+    assert record["chars"] == len(capped)
+    assert fake_workspace[record["file"]] == capped
+
+
+def test_truncated_fetch_without_reported_size_has_null_full_chars(fake_workspace):
+    url = "https://example.org/capped-unknown-size.txt"
+    records: list[dict] = []
+    agent_loop.record_fetched_sources(
+        {
+            "status": "SUCCESS",
+            "detail": {"content": "cut", "truncated": True, "resolved_url": url},
+        },
+        "WebReadRequest",
+        {"url": url},
+        {},
+        persisted=records,
+    )
+    asyncio.run(agent_loop.persist_source_records("ws-1", records, {}))
+
+    key = citations.normalize_url(url)
+    record = json.loads(fake_workspace[source_store.INDEX_PATH])["sources"][key]
+    assert record["complete"] is False
+    assert record["full_chars"] is None
 
 
 def test_no_root_gitignore_until_the_workspace_is_a_repo(fake_workspace):
