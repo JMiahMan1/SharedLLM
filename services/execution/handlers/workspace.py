@@ -2,19 +2,24 @@
 import asyncio
 import contextlib
 import difflib
+import json
 import logging
 import os
 import re
 import shlex
+import shutil
+import tempfile
 import traceback
 
 from fastapi import HTTPException
 
 from services.common.proc import run_process
 from services.config import INTERNAL_SECRET, WORKSPACE_ROOT, WORKSPACE_RUNTIME_SVC_URL
+from services.execution import edit_checks
 from services.execution.document_text import is_text_file
 from services.execution.schemas import (
     ExecutionResult,
+    MultiFileEditRequest,
     WorkspaceFilePatchRequest,
     WorkspaceFileReadRequest,
     WorkspaceFileWriteRequest,
@@ -119,6 +124,9 @@ def _ok(message: str, detail: dict | None = None) -> ExecutionResult:
 
 def _fail(message: str, detail: dict | None = None) -> ExecutionResult:
     return ExecutionResult(status="FAILURE", message=message, service="workspace", detail=detail)
+
+def _error(message: str, detail: dict | None = None) -> ExecutionResult:
+    return ExecutionResult(status="ERROR", message=message, service="workspace", detail=detail)
 
 
 _PY_MODULE_RE = re.compile(r"No module named ['\"]([^'\"]+)['\"]")
@@ -397,6 +405,10 @@ async def handle_workspace_read(req: WorkspaceFileReadRequest) -> ExecutionResul
         with open(abs_path, encoding="utf-8", errors="replace") as f:
             lines = f.readlines()
 
+        # Stale-file guard: remember the exact version the model has seen.
+        if req.summary_only:
+            edit_checks.remember_view(abs_path, "".join(lines), 1, len(lines))
+
         # Strategy 3: Semantic Extraction (Signatures Only)
         if req.summary_only:
             ext = os.path.splitext(req.path)[1].lower()
@@ -503,6 +515,12 @@ async def handle_workspace_read(req: WorkspaceFileReadRequest) -> ExecutionResul
         chunk = lines[start:end]
         total_lines = len(lines)
 
+        # Remember the window the model was given, so a later patch from this
+        # view can be checked against the file's current content.
+        first_seen = min(start + 1, max(total_lines, 1))
+        last_seen = min(max(end, first_seen), max(total_lines, 1))
+        edit_checks.remember_view(abs_path, "".join(lines), first_seen, last_seen)
+
         if not req.line_numbers:
             msg = f"Read {len(chunk)} lines from {req.path} (offset={req.offset_lines})"
             if end < total_lines:
@@ -579,15 +597,40 @@ async def handle_workspace_write(req: WorkspaceFileWriteRequest) -> ExecutionRes
 
         os.makedirs(os.path.dirname(abs_path), exist_ok=True)
 
-        if getattr(req, "append", False) and exists:
-            with open(abs_path, "a", encoding="utf-8") as f:
-                f.write(req.content)
-            return _ok(f"Successfully appended to {req.path}.", {"path": req.path, "bytes": len(req.content), "created_new": False, "appended": True})
+        before: str | None = None
+        if exists:
+            with open(abs_path, encoding="utf-8", errors="replace") as f:
+                before = f.read()
+
+        append = bool(getattr(req, "append", False) and exists)
+        content = (before or "") + req.content if append else req.content
+
+        # Check every edit, not only at mission end: a full write must not be
+        # kept when it introduces a syntax error the file did not already have.
+        issues, warnings = await _introduced_syntax_errors(
+            workspace_id, ws_root, req.path, before, content,
+        )
+        region = edit_checks.format_edited_region(before, content)
+        if issues:
+            return _syntax_block_error(req.path, issues, region)
 
         with open(abs_path, "w", encoding="utf-8") as f:
-            f.write(req.content)
+            f.write(content)
 
-        message = f"Successfully wrote to {req.path}."
+        edit_checks.remember_view(abs_path, content)
+
+        result_detail = {
+            "path": req.path,
+            "bytes": len(req.content),
+            "created_new": not exists,
+            "edited_region": region,
+        }
+        if append:
+            result_detail["appended"] = True
+        if warnings:
+            result_detail["syntax_warnings"] = _warning_dicts(warnings)
+
+        message = f"Successfully appended to {req.path}." if append else f"Successfully wrote to {req.path}."
 
         # Collision Detection: If creating a NEW file, check if it exists elsewhere
         if not exists:
@@ -595,7 +638,7 @@ async def handle_workspace_write(req: WorkspaceFileWriteRequest) -> ExecutionRes
             if suggestion:
                 message += f" | WARNING: {suggestion} You may have created a duplicate file in the wrong location."
 
-        return _ok(message, {"path": req.path, "bytes": len(req.content), "created_new": not exists})
+        return _ok(message, result_detail)
     except HTTPException:
         raise
     except Exception as e:
@@ -1078,28 +1121,235 @@ def _exact_find_occurrences(content: str, old_text: str) -> list[int]:
     return positions
 
 
-def _fuzzy_suggest(content: str, old_text: str) -> str | None:
-    """Find the closest fuzzy match in content and return it as a hint."""
-    if not old_text:
-        return None
+class EditValidationError(Exception):
+    """A chunk that cannot be applied exactly; carries the diagnostic detail."""
+
+    def __init__(self, message: str, detail: dict | None = None):
+        super().__init__(message)
+        self.message = message
+        self.detail = detail or {}
+
+
+def _insert_after_line(content: str, line_no: int, new_text: str, idx: int) -> str:
+    """Insert new_text after the 1-based line_no, keeping newline boundaries sane."""
+    lines = content.splitlines(keepends=True)
+    if not lines:
+        if line_no != 1:
+            raise EditValidationError(
+                f"Chunk {idx}: insert_line {line_no} is beyond the end of the empty file.",
+                {"insert_line": line_no, "total_lines": 0},
+            )
+        return new_text if new_text.endswith("\n") else new_text + "\n"
+    if line_no > len(lines):
+        raise EditValidationError(
+            f"Chunk {idx}: insert_line {line_no} is beyond the end of the file "
+            f"({len(lines)} lines).",
+            {
+                "insert_line": line_no,
+                "total_lines": len(lines),
+                "last_lines": edit_checks.format_region(content, [(max(1, len(lines) - 5), len(lines))]),
+            },
+        )
+    insertion = new_text if new_text.endswith("\n") else new_text + "\n"
+    if line_no == len(lines) and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    lines.insert(line_no, insertion)
+    return "".join(lines)
+
+
+def _apply_chunks(content: str, chunks, path: str) -> tuple[str, list[str]]:
+    """Apply every chunk to an in-memory copy, or raise with a concrete reason.
+
+    Chunks run sequentially, so a later chunk can target text an earlier chunk
+    produced. Nothing is written until every chunk has matched exactly.
+    """
+    working = content
+    diffs: list[str] = []
+    for idx, chunk in enumerate(chunks, start=1):
+        old = chunk.old_text or ""
+        new = chunk.new_text or ""
+
+        if chunk.insert_line is not None:
+            working = _insert_after_line(working, chunk.insert_line, new, idx)
+            diffs.append(_compute_unified_diff(old, new))
+            continue
+
+        if not old:
+            # Legacy append behaviour: an empty old_text with no position means
+            # "add this at the end of the file".
+            if not working.endswith("\n"):
+                working += "\n"
+            working += new
+            if not working.endswith("\n"):
+                working += "\n"
+            diffs.append(_compute_unified_diff(old, new))
+            continue
+
+        positions = _exact_find_occurrences(working, old)
+
+        if chunk.replace_all:
+            if not positions:
+                report = edit_checks.closest_match_report(working, old)
+                raise EditValidationError(
+                    f"Chunk {idx}: not found in {path} (replace_all=true but 0 matches). "
+                    f"Closest lines are shown in detail.closest_match.",
+                    {"chunk": idx, "closest_match": report},
+                )
+            working = working.replace(old, new)
+            diffs.append(_compute_unified_diff(old, new))
+            continue
+
+        if len(positions) == 0:
+            report = edit_checks.closest_match_report(working, old)
+            raise EditValidationError(
+                f"Chunk {idx}: old_text not found in {path}. Nothing was changed; "
+                f"the closest matching lines are in detail.closest_match — fix the "
+                f"whitespace/characters or use insert_line.",
+                {"chunk": idx, "closest_match": report},
+            )
+        if len(positions) > 1:
+            report = edit_checks.closest_match_report(working, old, positions)
+            line_numbers = [working.count("\n", 0, p) + 1 for p in positions]
+            raise EditValidationError(
+                f"Chunk {idx}: old_text matches {len(positions)} times in {path} "
+                f"(lines {', '.join(map(str, line_numbers))}). Add more surrounding "
+                f"lines so it matches exactly once, or set replace_all=true.",
+                {"chunk": idx, "matches": line_numbers, "closest_match": report},
+            )
+
+        pos = positions[0]
+        working = working[:pos] + new + working[pos + len(old):]
+        diffs.append(_compute_unified_diff(old, new))
+
+    return working, diffs
+
+
+def _stale_view_error(path: str, view: dict) -> ExecutionResult:
+    start = int(view.get("start_line") or 1)
+    end = int(view.get("end_line") or view.get("total_lines") or start)
+    return _error(
+        f"{path} changed since you last read it — re-read lines {start}-{end} first. "
+        f"Nothing was changed.",
+        {"path": path, "stale": True, "re_read_from": start, "re_read_to": end},
+    )
+
+
+async def _syntax_issues(
+    workspace_id: str | None, ws_root: str, rel_path: str, content: str,
+) -> tuple[list, list]:
+    """``(fatal_issues, warnings)`` for one candidate file content.
+
+    Runs only the cheap checker for the file's language, bounded by
+    ``EDIT_CHECK_TIMEOUT``. A missing tool or a timeout means "not checked",
+    never a failure: pre-existing errors must not block an unrelated edit.
+    """
+    language = edit_checks.language_of(rel_path)
+    if not language:
+        return [], []
+
+    if language == "json":
+        try:
+            json.loads(content)
+        except json.JSONDecodeError as exc:
+            return [edit_checks.SyntaxIssue(
+                exc.lineno, exc.colno, "JSONDecodeError", exc.msg,
+            )], []
+        return [], []
+
+    commands = edit_checks.syntax_commands(rel_path)
+    if not commands:
+        return [], []
+
+    raven_dir = os.path.join(ws_root, ".raven")
+    os.makedirs(raven_dir, exist_ok=True)
+    workdir = tempfile.mkdtemp(prefix="edit-check-", dir=raven_dir)
+    suffix = os.path.splitext(rel_path)[1] or ".txt"
+    candidate = os.path.join(workdir, f"candidate{suffix}")
     try:
-        old_norm = [line.strip() for line in old_text.splitlines() if line.strip()]
-        if not old_norm:
-            return None
-        lines = content.splitlines(keepends=True)
-        best_ratio = 0.0
-        best_line = None
-        for i in range(len(lines) - len(old_text.splitlines()) + 1):
-            candidate = [line.strip() for line in lines[i:i+len(old_text.splitlines())] if line.strip()]
-            ratio = difflib.SequenceMatcher(None, old_norm, candidate[:len(old_norm)]).ratio()
-            if ratio > best_ratio:
-                best_ratio = ratio
-                best_line = i + 1
-        if best_ratio > 0.5 and best_line is not None:
-            return f"Closest fuzzy match around line {best_line} (ratio {best_ratio:.2f})"
-    except Exception:
-        pass
-    return None
+        with open(candidate, "w", encoding="utf-8") as handle:
+            handle.write(content)
+        # The sandbox runs as its own uid; it must be able to read the file and
+        # write __pycache__ beside it. The directory is temporary and removed.
+        os.chmod(workdir, 0o777)
+        os.chmod(candidate, 0o644)
+
+        issues: list = []
+        warnings: list = []
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + edit_checks.EDIT_CHECK_TIMEOUT
+        for label, argv in commands:
+            # One shared budget per content check (~5 s), so a second checker
+            # can never double the wait on an edit.
+            remaining = deadline - loop.time()
+            if remaining <= 0.5:
+                break
+            try:
+                rc, out, err = await _sandbox_run(
+                    workspace_id, ws_root, [*argv, candidate], cwd=ws_root,
+                    timeout=min(edit_checks.EDIT_CHECK_TIMEOUT, remaining),
+                )
+            except Exception:
+                log.debug("edit syntax check %s failed", label, exc_info=True)
+                continue
+            # -1 missing executable, 124/125 sandbox timeout/unavailable,
+            # 126/127 shell "cannot execute"/"not found": all mean "skipped".
+            if rc in (-1, 124, 125, 126, 127):
+                continue
+            parsed = edit_checks.parse_syntax_output(label, "\n".join(x for x in (out, err) if x))
+            if label == "ruff":
+                fatal, style = edit_checks.split_ruff_issues(parsed)
+                issues.extend(fatal)
+                warnings.extend(style)
+            elif label == "tsc":
+                # Only TS1xxx are syntax errors; TS2xxx are type/module noise
+                # that a one-file check cannot judge fairly.
+                fatal = [i for i in parsed if i.code.startswith("TS1")]
+                warnings.extend(i for i in parsed if not i.code.startswith("TS1"))
+                issues.extend(fatal)
+            else:
+                issues.extend(parsed)
+        return edit_checks._dedupe(issues), warnings
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+async def _introduced_syntax_errors(
+    workspace_id: str | None, ws_root: str, rel_path: str, before: str | None, after: str,
+) -> tuple[list, list]:
+    """Fatal errors the edit adds, plus non-fatal warnings from the new content.
+
+    The pre-edit content is checked only when the new content has a problem, so
+    a clean edit costs one pass. Line numbers are ignored when comparing, so an
+    existing error shifted by the edit still counts as pre-existing.
+    """
+    new_issues, warnings = await _syntax_issues(workspace_id, ws_root, rel_path, after)
+    if not new_issues:
+        return [], warnings
+    old_issues = []
+    if before is not None:
+        old_issues, _ = await _syntax_issues(workspace_id, ws_root, rel_path, before)
+    return edit_checks.new_issues_only(new_issues, old_issues), warnings
+
+
+def _syntax_block_error(path: str, issues: list, region: str) -> ExecutionResult:
+    described = "; ".join(
+        f"line {issue.line}: {issue.message}" if issue.line else issue.message
+        for issue in issues[:5]
+    )
+    return _error(
+        f"Refused the edit to {path}: it introduces "
+        f"{len(issues)} new syntax error(s) ({described}). The file was left unchanged.",
+        {
+            "path": path,
+            "reverted": True,
+            "syntax_errors": [issue.to_dict() for issue in issues],
+            "edited_region": region,
+        },
+    )
+
+
+def _warning_dicts(warnings: list) -> list[dict]:
+    return [issue.to_dict() for issue in warnings[:20]]
 
 
 async def handle_workspace_patch(req: WorkspaceFilePatchRequest) -> ExecutionResult:
@@ -1117,86 +1367,40 @@ async def handle_workspace_patch(req: WorkspaceFilePatchRequest) -> ExecutionRes
         with open(abs_path, encoding="utf-8", errors="replace") as f:
             original_content = f.read()
 
-        # Phase 1: Validate ALL chunks before applying any
-        validation_errors = []
-        for idx, chunk in enumerate(req.chunks):
-            if not chunk.old_text:
-                # Empty old_text means insert at a position -- use replace_all to handle
-                if chunk.replace_all:
-                    # Insert the new_text after every line? That doesn't make sense.
-                    # For empty old_text with replace_all, treat as append-to-file.
-                    pass
-                else:
-                    # Empty old_text without replace_all: find a unique location
-                    # by matching new_text context. Fall back to append.
-                    pass
-                continue
+        # Stale-file guard: a patch written from a view the model read before a
+        # shell command (or another writer) changed the file is refused. A full
+        # Write is not guarded: it is meant to replace the whole file.
+        stale = edit_checks.changed_since_view(abs_path, original_content)
+        if stale:
+            return _stale_view_error(req.path, stale)
 
-            occurrences = _exact_find_occurrences(original_content, chunk.old_text)
+        try:
+            content, _diffs = _apply_chunks(original_content, req.chunks, req.path)
+        except EditValidationError as exc:
+            detail = {"path": req.path, "errors": [exc.message], **exc.detail}
+            return _error(f"Patch validation failed for {req.path}: {exc.message}", detail)
 
-            if chunk.replace_all:
-                if not occurrences:
-                    fuzzy = _fuzzy_suggest(original_content, chunk.old_text)
-                    hint = f" Hint: {fuzzy}" if fuzzy else ""
-                    validation_errors.append(f"Chunk {idx+1}: not found (replace_all=true but 0 matches){hint}")
-                continue
+        issues, warnings = await _introduced_syntax_errors(
+            workspace_id, ws_root, req.path, original_content, content,
+        )
+        region = edit_checks.format_edited_region(original_content, content)
 
-            # Exact match required: must occur exactly once
-            if len(occurrences) == 0:
-                fuzzy = _fuzzy_suggest(original_content, chunk.old_text)
-                hint = f" Hint: {fuzzy}" if fuzzy else ""
-                validation_errors.append(f"Chunk {idx+1}: not found{hint}")
-            elif len(occurrences) > 1:
-                validation_errors.append(
-                    f"Chunk {idx+1}: found {len(occurrences)} times: add more surrounding lines"
-                )
+        if issues:
+            return _syntax_block_error(req.path, issues, region)
 
-        if validation_errors:
-            return _fail(
-                f"Patch validation failed for {req.path}:\n" + "\n".join(validation_errors),
-                {"path": req.path, "errors": validation_errors, "chunks_validated": len(req.chunks)},
-            )
-
-        # Phase 2: Apply all chunks (all-or-nothing)
-        content = original_content
-        diffs = []
-
-        for _idx, chunk in enumerate(req.chunks):
-            old = chunk.old_text
-            new = chunk.new_text
-            diffs.append(_compute_unified_diff(old, new))
-
-            if not old:
-                # Empty old_text: append new_text to end of file
-                if not content.endswith("\n"):
-                    content += "\n"
-                content += new
-                if not content.endswith("\n"):
-                    content += "\n"
-                continue
-
-            occurrences = _exact_find_occurrences(content, old)
-
-            if chunk.replace_all:
-                # Replace all occurrences
-                content = content.replace(old, new)
-            else:
-                # Replace the single occurrence
-                pos = occurrences[0]
-                content = content[:pos] + new + content[pos + len(old):]
-
-        # Write the file
         with open(abs_path, "w", encoding="utf-8") as f:
             f.write(content)
 
-        # Build result
-        diff_text = "\n".join(diffs)
+        edit_checks.remember_view(abs_path, content)
+
         result_detail = {
             "path": req.path,
             "chunks_applied": len(req.chunks),
-            "diff": diff_text,
+            "diff": _compute_unified_diff(original_content, content),
+            "edited_region": region,
         }
-
+        if warnings:
+            result_detail["syntax_warnings"] = _warning_dicts(warnings)
         if req.commit_after:
             result_detail["commit_pending"] = True
 
@@ -1216,6 +1420,121 @@ async def handle_workspace_patch(req: WorkspaceFilePatchRequest) -> ExecutionRes
             "traceback": tb_str,
         }
         return _fail(f"Workspace patch failed: {e}", detail)
+
+async def handle_workspace_multi_edit(req: MultiFileEditRequest) -> ExecutionResult:
+    """Patch several files atomically: every chunk and file passes, or none is written."""
+    try:
+        workspace_id = getattr(req, "workspace_id", None)
+        user_ctx = getattr(req, "user_context", None)
+        ws_root, ws_details = await _resolve_workspace_info(workspace_id, user_ctx)
+        if ws_details:
+            _require_capability(ws_details, "write")
+
+        if not req.edits:
+            return _error("MultiFileEditRequest.edits is empty; nothing was changed.", {"path": None})
+
+        # Merge duplicate paths in order so a model that lists one file twice
+        # still gets both sets of chunks instead of the last write winning.
+        merged: dict[str, list] = {}
+        order: list[str] = []
+        for edit in req.edits:
+            if edit.file_path not in merged:
+                merged[edit.file_path] = []
+                order.append(edit.file_path)
+            merged[edit.file_path].extend(edit.chunks)
+
+        prepared: list[dict] = []
+        for rel_path in order:
+            abs_path = resolve_safe_path(rel_path, ws_root)
+            if not os.path.exists(abs_path):
+                return _fail_with_discovery(rel_path, f"File not found for patching: {rel_path}")
+            with open(abs_path, encoding="utf-8", errors="replace") as f:
+                original = f.read()
+
+            stale = edit_checks.changed_since_view(abs_path, original)
+            if stale:
+                return _stale_view_error(rel_path, stale)
+
+            try:
+                updated, _ = _apply_chunks(original, merged[rel_path], rel_path)
+            except EditValidationError as exc:
+                return _error(
+                    f"Patch validation failed for {rel_path}: {exc.message} Nothing was written.",
+                    {"path": rel_path, "errors": [exc.message], **exc.detail},
+                )
+
+            issues, warnings = await _introduced_syntax_errors(
+                workspace_id, ws_root, rel_path, original, updated,
+            )
+            region = edit_checks.format_edited_region(original, updated)
+            if issues:
+                blocked = _syntax_block_error(rel_path, issues, region)
+                blocked.message = (
+                    f"Refused the multi-file edit: {rel_path} would introduce "
+                    f"{len(issues)} new syntax error(s). No file was changed. {blocked.message}"
+                )
+                blocked.detail["path"] = rel_path
+                return blocked
+
+            prepared.append({
+                "path": rel_path,
+                "abs_path": abs_path,
+                "before": original,
+                "after": updated,
+                "region": region,
+                "warnings": warnings,
+            })
+
+        # All files validate: write them. On an OS-level failure partway through,
+        # put back everything already written so the call stays all-or-none.
+        written: list[dict] = []
+        try:
+            for item in prepared:
+                # Record before writing: a failure mid-write must restore this
+                # file too, not only the ones that completed.
+                written.append(item)
+                with open(item["abs_path"], "w", encoding="utf-8") as f:
+                    f.write(item["after"])
+        except Exception:
+            for item in written:
+                try:
+                    with open(item["abs_path"], "w", encoding="utf-8") as f:
+                        f.write(item["before"])
+                except Exception:
+                    log.error("failed to restore %s after a multi-edit failure", item["path"], exc_info=True)
+            raise
+
+        for item in prepared:
+            edit_checks.remember_view(item["abs_path"], item["after"])
+
+        files = []
+        all_warnings = []
+        for item in prepared:
+            entry = {
+                "path": item["path"],
+                "chunks_applied": len(merged[item["path"]]),
+                "diff": _compute_unified_diff(item["before"], item["after"]),
+                "edited_region": item["region"],
+            }
+            if item["warnings"]:
+                entry["syntax_warnings"] = _warning_dicts(item["warnings"])
+                all_warnings.extend(entry["syntax_warnings"])
+            files.append(entry)
+
+        detail = {"files": files, "files_edited": len(files)}
+        if all_warnings:
+            detail["syntax_warnings"] = all_warnings
+        return _ok(f"Applied edits to {len(files)} file(s) atomically.", detail)
+    except HTTPException:
+        raise
+    except Exception as e:
+        tb_str = traceback.format_exc()
+        log.error(f"[WORKSPACE MULTI EDIT ERROR]\n{tb_str}")
+        return _fail(f"Workspace multi-file edit failed: {e}", {
+            "error_type": type(e).__name__,
+            "error_message": str(e),
+            "traceback": tb_str,
+        })
 
 
 async def handle_workspace_lint(req) -> ExecutionResult:

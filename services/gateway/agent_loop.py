@@ -1157,6 +1157,7 @@ ALLOWED_TOOLS = {
     "gitoperationrequest", "deploymentrequest", "capabilityindexrequest",
     "volumeinventoryrequest", "workspacefilereadrequest",
     "workspacefilewriterequest", "workspacefilepatchrequest",
+    "multifileeditrequest",
     "workspacelintrequest", "workspacesearchrequest",
     "workspaceshellrequest", "workspacelistrequest",
     "storagefilereadrequest",
@@ -2020,6 +2021,7 @@ def _salvage_workspace_write(text: str) -> dict | None:
 _WRITE_TOOL_ACTIONS = frozenset({
     "workspacefilewriterequest",
     "workspacefilepatchrequest",
+    "multifileeditrequest",
     "workspacefileappendrequest",
 })
 _TRUNCATION_STOP_REASONS = frozenset({"length", "max_tokens", "max_output_tokens"})
@@ -6877,6 +6879,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 "workspacefilereadrequest": (EXECUTION_SVC, "/execute/workspace_file_read"),
                 "workspacefilewriterequest": (EXECUTION_SVC, "/execute/workspace_file_write"),
                 "workspacefilepatchrequest": (EXECUTION_SVC, "/execute/workspace_file_patch"),
+                "multifileeditrequest": (EXECUTION_SVC, "/execute/workspace_multi_edit"),
                 "workspacelintrequest": (EXECUTION_SVC, "/execute/workspace_lint"),
                 "workspacesearchrequest": (EXECUTION_SVC, "/execute/workspace_search"),
                 "workspacelistrequest": (EXECUTION_SVC, "/execute/workspace_list"),
