@@ -32,6 +32,7 @@ from services.gateway.citations import (
     record_dead_source,
     record_mission_source,
     record_source,
+    record_url_alias,
     verify_citations,
 )
 from services.gateway.config import (
@@ -258,6 +259,7 @@ def record_fetched_sources(
     sources: dict[str, str],
     dead_urls: set[str] | None = None,
     dead_originals: dict[str, str] | None = None,
+    resolved_urls: dict[str, str] | None = None,
 ) -> None:
     """Remember what a WebRead/WebScrape call actually fetched (or that it 404'd)."""
     action_name = str(action or "").strip().lower()
@@ -281,8 +283,12 @@ def record_fetched_sources(
     )
     if dead:
         for url in urls:
-            record_dead_source(sources, url)
             key = normalize_url(url)
+            # A URL that auto-resolved to a working one is not dead, even if a
+            # stale 404 for it arrives later.
+            if resolved_urls is not None and key in resolved_urls:
+                continue
+            record_dead_source(sources, url)
             if dead_urls is not None:
                 dead_urls.add(key)
             if dead_originals is not None and key:
@@ -294,17 +300,36 @@ def record_fetched_sources(
     text = detail.get("content") or detail.get("stdout")
     if not isinstance(text, str) or not text:
         text = json.dumps(detail, default=str) if detail else message
+
+    resolved = detail.get("resolved_url")
+    if isinstance(resolved, str) and resolved.strip():
+        requested = detail.get("requested_url")
+        if not isinstance(requested, str) or not requested.strip():
+            requested = urls[0]
+        # The resolved URL is the real fetched source; the requested URL is an
+        # alias so the report may cite either spelling.
+        record_source(sources, resolved, text)
+        record_url_alias(sources, requested, resolved)
+        if resolved_urls is not None:
+            for url in (requested, *urls):
+                key = normalize_url(url)
+                if key:
+                    resolved_urls[key] = resolved
+        return
+
     for url in urls:
         record_source(sources, url, text)
 
 
 # ---------------------------------------------------------------- stuck research
-#: After this many consecutive research turns where every call was a repeat or a
-#: known-dead URL, the pipeline tells the model what it has not read yet.
+#: After this many consecutive research turns with no new useful content, the
+#: pipeline tells the model what it has not read yet.
 RESEARCH_STUCK_NUDGE_AFTER = 2
 #: After this many, research is closed: only workspace work and writing remain.
 RESEARCH_CLOSED_AFTER = 4
 RESEARCH_CLOSED_MESSAGE = "Research phase closed: write the report from fetched sources"
+#: A successful page/file read shorter than this carries no citation-worthy text.
+NEW_CONTENT_MIN_CHARS = 200
 
 
 def is_repeat_or_dead_result(result: object) -> bool:
@@ -317,11 +342,88 @@ def is_repeat_or_dead_result(result: object) -> bool:
     return bool(detail.get("repeated") or detail.get("dead_page"))
 
 
+def _web_result_content(result: dict) -> str:
+    """The readable text a web result carries, from whichever detail key holds it."""
+    detail = result.get("detail")
+    if isinstance(detail, dict):
+        for key in ("content", "formatted_content", "stdout"):
+            value = detail.get(key)
+            if isinstance(value, str) and value.strip():
+                return value
+    message = result.get("message")
+    return message if isinstance(message, str) else ""
+
+
+def result_surfaced_urls(result: object) -> list[str]:
+    """Every URL a web result makes available, whether or not it is new."""
+    if not isinstance(result, dict):
+        return []
+    detail = result.get("detail")
+    if not isinstance(detail, dict):
+        return []
+    urls: list[str] = []
+    url = detail.get("url")
+    if isinstance(url, str) and url.strip():
+        urls.append(url.strip())
+    results = detail.get("results")
+    if isinstance(results, list):
+        for item in results:
+            if not isinstance(item, dict):
+                continue
+            value = str(item.get("url") or "").strip()
+            if value.lower().startswith(("http://", "https://")):
+                urls.append(value)
+    return list(dict.fromkeys(urls))
+
+
+def is_new_useful_result(
+    result: object,
+    seen_urls: Mapping[str, object] | set[str],
+    read_urls: set[str] | None = None,
+) -> bool:
+    """True when a web call returned NEW successful content worth reading.
+
+    A result counts only when it succeeded and produced something unseen: a page
+    or file read of a URL whose content was not fetched before (and whose text is
+    non-trivial), or a search surfacing at least one URL not seen before. Repeats,
+    dead pages, errors and searches whose results are all already-seen URLs are
+    "nothing new".
+    """
+    if not isinstance(result, dict):
+        return False
+    if str(result.get("status") or "").strip().upper() not in ("SUCCESS", "OK"):
+        return False
+    if is_tool_failure(result):
+        return False
+    detail = result.get("detail")
+    if not isinstance(detail, dict):
+        return False
+    if detail.get("repeated") or detail.get("dead_page") or detail.get("research_closed"):
+        return False
+    surfaced = result_surfaced_urls(result)
+    if isinstance(detail.get("results"), list):
+        # The new URLs are the useful content of a search.
+        return any(normalize_url(url) not in seen_urls for url in surfaced)
+    # A read is new only when this URL's CONTENT was not fetched before. Merely
+    # having been listed by a search does not make reading it a repeat.
+    already_read = seen_urls if read_urls is None else read_urls
+    url = detail.get("url") if isinstance(detail.get("url"), str) else ""
+    if not url and surfaced:
+        url = surfaced[0]
+    if not url or normalize_url(url) in already_read:
+        return False
+    return len(_web_result_content(result).strip()) >= NEW_CONTENT_MIN_CHARS
+
+
 class ResearchPhaseGuard:
-    """Track consecutive research turns that only repeat dead/already-read URLs.
+    """Track consecutive research turns that produced no new useful content.
 
     Pure state machine; the agent loop supplies each turn's web-call results and
-    asks :attr:`closed` before dispatching more web work.
+    asks :attr:`closed` before dispatching more web work. The guard remembers
+    every URL surfaced by a search and every URL whose content was read, so a
+    repeat, a dead page, a failed lookup, or a search that only surfaces
+    already-seen URLs counts as a fruitless turn. Any real new content resets the
+    streak.
     """
 
     def __init__(
@@ -334,21 +436,48 @@ class ResearchPhaseGuard:
         self.close_after = close_after
         self.consecutive_stuck = 0
         self.closed = False
+        self.seen_urls: set[str] = set()
+        self.read_urls: set[str] = set()
 
-    def observe(self, results: Iterable[object]) -> int:
+    def observe(
+        self,
+        results: Iterable[object],
+        seen_urls: set[str] | None = None,
+    ) -> int:
         """Record one turn of web-call results; return the new stuck count.
 
-        A turn is stuck when every result is a repeat or a known-dead page. Any
+        A turn is stuck when NO result in it produced new successful content. Any
         real success resets the counter (the model is making progress again).
         """
         clean = [result for result in results if isinstance(result, dict)]
         if not clean:
             return self.consecutive_stuck
-        if all(is_repeat_or_dead_result(result) for result in clean):
-            self.consecutive_stuck += 1
-        else:
+        seen = self.seen_urls if seen_urls is None else seen_urls
+        fresh = any(
+            is_new_useful_result(result, seen, self.read_urls) for result in clean
+        )
+        for result in clean:
+            detail = result.get("detail")
+            detail = detail if isinstance(detail, dict) else {}
+            is_search = isinstance(detail.get("results"), list)
+            is_read = (
+                not is_search
+                and str(result.get("status") or "").strip().upper() in ("SUCCESS", "OK")
+                and not is_tool_failure(result)
+                and not detail.get("repeated")
+                and not detail.get("dead_page")
+            )
+            for url in result_surfaced_urls(result):
+                key = normalize_url(url)
+                if not key:
+                    continue
+                seen.add(key)
+                if is_read:
+                    self.read_urls.add(key)
+        if fresh:
             self.consecutive_stuck = 0
             return 0
+        self.consecutive_stuck += 1
         if self.consecutive_stuck >= self.close_after:
             self.closed = True
         return self.consecutive_stuck
@@ -477,6 +606,7 @@ def research_call_refusal(
     pending_signatures: Mapping[str, int] | None = None,
     allow_urls: set[str] | None = None,
     allow_new_url: bool = False,
+    resolved_urls: Mapping[str, str] | None = None,
 ) -> dict | None:
     """The synthetic refusal for a web call, or None when it may run.
 
@@ -494,16 +624,33 @@ def research_call_refusal(
         return None
 
     urls = _payload_urls(_call_payload(call))
-    dead = [url for url in urls if normalize_url(url) in dead_urls] if dead_urls else []
+    dead = [
+        url for url in urls
+        if dead_urls
+        and normalize_url(url) in dead_urls
+        and not (resolved_urls and normalize_url(url) in resolved_urls)
+    ] if dead_urls else []
     signature = read_only_signature(call)
     prior = executed_signatures.get(signature)
     if prior is None and pending_signatures is not None:
         prior = pending_signatures.get(signature)
     if prior is not None:
-        message = (
-            f"Already fetched at iteration {prior} — use the earlier result; "
-            "do not repeat this call."
-        )
+        resolved = None
+        if resolved_urls:
+            for url in urls:
+                resolved = resolved_urls.get(normalize_url(url))
+                if resolved:
+                    break
+        if resolved:
+            message = (
+                f"Already fetched as {resolved} at iteration {prior} — use that "
+                "result; do not repeat this call."
+            )
+        else:
+            message = (
+                f"Already fetched at iteration {prior} — use the earlier result; "
+                "do not repeat this call."
+            )
         if dead:
             message += " That URL returned 404; it is dead."
         return {
@@ -2275,6 +2422,7 @@ async def _execute_read_only_group(
     research_closed: bool = False,
     allow_urls: set[str] | None = None,
     allow_new_url_budget: int = 0,
+    resolved_urls: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run a contiguous read-only batch concurrently and combine one observation.
 
@@ -2322,6 +2470,7 @@ async def _execute_read_only_group(
             pending_signatures=claimed_this_batch,
             allow_urls=allow_urls,
             allow_new_url=grant_new,
+            resolved_urls=resolved_urls,
         )
         if refusal is not None:
             planned[index] = refusal
@@ -5024,6 +5173,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     # dead URL -> the URL as requested, and -> its verified "did you mean" URLs.
     _dead_url_originals: dict[str, str] = {}
     _dead_url_suggestions: dict[str, list[dict]] = {}
+    # requested URL -> the working URL an auto-resolved read actually fetched.
+    _resolved_urls: dict[str, str] = {}
     _mission_sources: dict[str, str] = {}
     record_mission_source(_mission_sources, query)
     # URLs a WebSearch surfaced but the mission has not read: the fallback set a
@@ -5338,9 +5489,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     def _observe_research_turn(calls: list[dict], results: list[object]) -> None:
         """Count a turn's web-call outcomes and escalate when research stalls.
 
-        Only web calls count. A turn where every call was a repeat or a known-dead
-        URL is a stall; any real success resets the streak. At two stalls the
-        model is redirected to unread URLs; at four, web research is closed.
+        Only web calls count. A turn where no call produced new successful content
+        (a repeat, a dead page, an error, or a search surfacing only already-seen
+        URLs) is a stall; any real new content resets the streak. At two stalls
+        the model is redirected to unread URLs; at four, web research is closed.
         """
         nonlocal _pending_research_redirect
         web_results = [
@@ -6016,6 +6168,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         research_closed=_research_guard.closed,
                         allow_urls=_closed_web_allow_urls(),
                         allow_new_url_budget=_closed_web_budget,
+                        resolved_urls=_resolved_urls,
                     )
                     exec_data = _ro_combined
                     _closed_web_budget -= int(
@@ -6040,7 +6193,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         )
                         record_fetched_sources(
                             _ro_res, _act, _ro_payload, _mission_sources, _dead_urls,
-                            _dead_url_originals,
+                            _dead_url_originals, _resolved_urls,
                         )
                         record_dead_suggestions(_ro_res, _ro_payload, _dead_url_suggestions)
                         _search_result_urls.extend(
@@ -7638,6 +7791,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         research_closed=_research_guard.closed,
                         allow_urls=_closed_web_allow_urls(),
                         allow_new_url=_web_grant_new,
+                        resolved_urls=_resolved_urls,
                     )
                     if _refusal is not None:
                         exec_data = _refusal
@@ -7840,7 +7994,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     exec_data = sanitize_for_llm(exec_data)
                     record_fetched_sources(
                         exec_data, lookup_action, payload, _mission_sources, _dead_urls,
-                        _dead_url_originals,
+                        _dead_url_originals, _resolved_urls,
                     )
                     if lookup_action in _REPEATABLE_WEB_ACTIONS and isinstance(exec_data, dict):
                         _web_detail = exec_data.get("detail")
