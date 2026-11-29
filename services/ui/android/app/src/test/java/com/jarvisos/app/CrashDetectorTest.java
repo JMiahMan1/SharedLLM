@@ -496,4 +496,56 @@ public class CrashDetectorTest {
         assertEquals("no_stop", n.getString("ignored"));
         assertFalse(n.getBoolean("gps_steady"));
     }
+
+    // Speed at impact: newest, not top.
+
+    @Test
+    public void topSpeedNotRecentIsIgnoredAsSlowAtImpact() throws Exception {
+        // 20 m/s at t=0, then 4 m/s for the last 10 s. Top is 20, newest is 4.
+        detector.setDriving(true);
+        fix(0, 20);
+        for (long t = 1_000; t <= 10_000; t += 1_000) fix(t, 4);
+        accel(10_500, 60);
+        assertFalse(detector.isPending());
+        JSONObject n = detector.takeIgnored();
+        assertNotNull(n);
+        assertEquals("slow_at_impact", n.getString("ignored"));
+    }
+
+    @Test
+    public void speedAtImpactEqualsCrashMinimumIsArmed() {
+        // 11.18 m/s ≈ 25 mph, exactly the family threshold.
+        detector.setDriving(true);
+        for (long t = 0; t <= 10_000; t += 1_000) fix(t, 11.18);
+        accel(10_500, 60);
+        assertTrue(detector.isPending());
+        CrashDetector.Result r = stopFrom(13_000, 15_000);
+        assertNotNull(r);
+        assertFalse(detector.isPending());
+    }
+
+    @Test
+    public void speedAtImpactJustBelowCrashMinimumIsIgnored() throws Exception {
+        // 11.1 m/s ≈ 24.8 mph, just under the 25 mph family rule.
+        detector.setDriving(true);
+        for (long t = 0; t <= 10_000; t += 1_000) fix(t, 11.1);
+        accel(10_500, 60);
+        assertFalse(detector.isPending());
+        JSONObject n = detector.takeIgnored();
+        assertNotNull(n);
+        assertEquals("slow_at_impact", n.getString("ignored"));
+    }
+
+    @Test
+    public void diagnosticsIncludeSpeedAtImpactMph() throws Exception {
+        detector.setDriving(true);
+        for (long t = 0; t <= 10_000; t += 1_000) fix(t, 20);
+        accel(10_500, 45);
+        CrashDetector.Result r = stopFrom(13_000, 15_000);
+        assertNotNull(r);
+        JSONObject d = r.diagnostics;
+        assertEquals(20.0, d.getJSONArray("fixes_before").getJSONArray(0).getDouble(1), 1e-9);
+        // speed_at_impact_mph matches speed_before_mph when the newest fix is the same as top.
+        assertEquals(r.speedBeforeMph, d.getDouble("speed_at_impact_mph"), 1e-9);
+    }
 }
