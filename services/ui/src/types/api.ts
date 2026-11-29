@@ -2088,6 +2088,8 @@ export interface RavenMission {
   error_summary?: string | null;
   proposed_mission: string;
   coding_model?: string | null;
+  /** Explicit per-mission provider; null/undefined means the household default. */
+  provider?: string | null;
   status: string;
   progress: number;
   scheduled_for?: string | null;
