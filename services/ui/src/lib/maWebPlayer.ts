@@ -16,6 +16,7 @@
 
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { SendspinPlayer } from '@sendspin/sendspin-js';
+import type { PluginListenerHandle } from '@capacitor/core';
 import type { ConnectionState } from './wsManager';
 import { getServerOrigin, getWsProtocolFor } from './serverUrl';
 import { storageGetSync } from './storage';
@@ -24,13 +25,39 @@ import { extractMaImage } from './maImage';
 import toast from 'react-hot-toast';
 import { MaRpc, eventIsForPlayer } from '../features/media/engine/maRpc';
 import { SendspinAudioOutput, correctionModeFor } from '../features/media/engine/sendspinEngine';
-import { sendspinSocket } from '../features/media/engine/sendspinInternals';
+import {
+  rebuildSendspinAudioContext,
+  sendspinAudioContextInfo,
+  sendspinSocket,
+} from '../features/media/engine/sendspinInternals';
+import {
+  DUCK_VOLUME,
+  focusDecision,
+  routeLabel,
+  routeSummary,
+  shouldRebuildAudioContext,
+  shouldResetCommunicationMode,
+} from '../features/media/engine/audioRoute';
+import MediaSession, { phoneAudioAvailable } from '../plugins/mediaSession';
+import type { PhoneAudioFocusEvent, PhoneAudioRoute } from '../plugins/mediaSession';
+import { phoneCallActive } from './callSession';
+import { mediaLog } from '../features/media/log';
 
 /**
  * UI-level playback state. Deliberately distinct from Sendspin's own
  * `PlayerState` ("synchronized" | "error"), which describes the transport.
  */
 type MAPlaybackState = 'playing' | 'idle';
+
+/** What the last play/resume saw on the phone's audio route (debug/admin view). */
+export interface PhoneAudioDiagnostics {
+  at: number;
+  reason: string;
+  rebuilt: boolean;
+  routeLabel: string;
+  route: PhoneAudioRoute | null;
+  audioContext: ReturnType<typeof sendspinAudioContextInfo>;
+}
 
 export interface MAWebPlayerState {
   isConnected: boolean;
@@ -51,6 +78,8 @@ export interface MAWebPlayerState {
   connectionState: ConnectionState;
   reconnectAttempts: number;
   maxReconnectAttempts: number;
+  /** The last phone-audio route/context snapshot; null on the web. */
+  phoneAudio: PhoneAudioDiagnostics | null;
 }
 
 const API_KEY_STORAGE = 'jarvis_api_key' as const;
@@ -142,6 +171,16 @@ export function useMAWebPlayer() {
   const wantConnectedRef = useRef(false);
   const reconnectAttemptsRef = useRef(0);
   const reconnectTimerRef = useRef<number | null>(null);
+  /** When the player last stopped by itself or was paused; a long gap needs a fresh AudioContext. */
+  const pausedAtRef = useRef<number | null>(null);
+  /** Android's output changed since the last play, or a stale communication mode was reset. */
+  const routeChangedRef = useRef(false);
+  const routeRef = useRef<PhoneAudioRoute | null>(null);
+  const wasPlayingRef = useRef(false);
+  /** Paused by a transient focus loss: carry on when Android gives focus back. */
+  const resumeAfterFocusRef = useRef(false);
+  const volumeBeforeDuckRef = useRef<number | null>(null);
+  const routeRebuildTimerRef = useRef<number | null>(null);
   // OS MediaSession artwork is a signed cover URL; refresh it when the token changes.
   const [state, setStateLocal] = useState<MAWebPlayerState>({
     isConnected: false,
@@ -161,6 +200,7 @@ export function useMAWebPlayer() {
     connectionState: 'DISCONNECTED',
     reconnectAttempts: 0,
     maxReconnectAttempts: MAX_RECONNECT_ATTEMPTS,
+    phoneAudio: null,
   });
   const volumeRef = useRef({ volume: state.volume, muted: state.muted });
   useEffect(() => {
@@ -177,6 +217,75 @@ export function useMAWebPlayer() {
   const unlockAudio = useCallback(() => {
     outputRef.current.unlock(playerRef.current);
   }, []);
+
+  /** Keep and log what the phone's audio route looked like on each play/resume. */
+  const recordPhoneAudio = useCallback((reason: string, rebuilt: boolean) => {
+    const route = routeRef.current;
+    const audioContext = sendspinAudioContextInfo(playerRef.current);
+    const diagnostics: PhoneAudioDiagnostics = {
+      at: Date.now(),
+      reason,
+      rebuilt,
+      routeLabel: routeLabel(route),
+      route,
+      audioContext,
+    };
+    setStateLocal(s => ({ ...s, phoneAudio: diagnostics }));
+    const ctx = audioContext
+      ? `ctx=${audioContext.state}/${audioContext.sampleRate ?? '?'}Hz/base=${audioContext.baseLatency ?? '?'}`
+      : 'ctx=none';
+    const detail = `play reason=${reason} rebuilt=${rebuilt} ${routeSummary(route)} ${ctx}`;
+    console.info('[PhoneAudio]', detail);
+    mediaLog(detail);
+    if (phoneAudioAvailable()) {
+      void MediaSession.logDiagnostics({ detail }).catch(() => {});
+    }
+  }, []);
+
+  /** Close and recreate Sendspin's AudioContext so the WebView follows Android's new route. */
+  const rebuildAudio = useCallback((reason: string): boolean => {
+    const rebuilt = rebuildSendspinAudioContext(playerRef.current);
+    recordPhoneAudio(reason, rebuilt);
+    return rebuilt;
+  }, [recordPhoneAudio]);
+
+  /**
+   * Ask Android for media focus and repair what a finished call or a sleeping
+   * Bluetooth sink left behind. Called on every play/resume while the user
+   * gesture that unlocked audio is still fresh.
+   */
+  const preparePhonePlayback = useCallback(async (reason: string): Promise<boolean> => {
+    let resetMode = false;
+    if (phoneAudioAvailable()) {
+      try {
+        const route = await MediaSession.getAudioRoute();
+        routeRef.current = route;
+        if (shouldResetCommunicationMode(route, phoneCallActive())) {
+          const result = await MediaSession.resetCommunicationMode({ callActive: phoneCallActive() });
+          resetMode = result.reset;
+          if (resetMode) routeChangedRef.current = true;
+        }
+      } catch {
+        // An older APK has no route methods; play as before.
+      }
+      try {
+        await MediaSession.requestMediaFocus();
+      } catch {
+        // No focus is better than no playback.
+      }
+    }
+    const pausedForMs = pausedAtRef.current === null ? null : Date.now() - pausedAtRef.current;
+    const routeChanged = routeChangedRef.current;
+    const rebuild = resetMode || shouldRebuildAudioContext({ pausedForMs, routeChanged });
+    if (rebuild) {
+      rebuildAudio(routeChanged ? 'route-changed' : resetMode ? 'call-mode-reset' : 'long-pause');
+    } else {
+      recordPhoneAudio(reason, false);
+    }
+    pausedAtRef.current = null;
+    routeChangedRef.current = false;
+    return rebuild;
+  }, [rebuildAudio, recordPhoneAudio]);
 
   useEffect(() => {
     window.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
@@ -312,9 +421,10 @@ export function useMAWebPlayer() {
     rpcRef.current = null;
     try { player?.disconnect('shutdown'); } catch { /* already gone */ }
     try { sendspinWs?.close(1000, reason); } catch { /* already gone */ }
-    // Closing fails every call still waiting at once (BUG-48).
+    // Closing fails every call waiting at once (BUG-48).
     rpc?.close(reason);
     outputRef.current.dispose();
+    if (phoneAudioAvailable()) void MediaSession.releaseMediaFocus().catch(() => {});
   }, []);
 
   // `initPlayer` and the reconnect scheduler refer to each other.
@@ -364,6 +474,9 @@ export function useMAWebPlayer() {
           const server = (newState as unknown as {
             serverState?: { metadata?: { title?: string; artist?: string; image?: unknown; duration?: number }; position?: number };
           }).serverState;
+          // Stopped by MA or by the pause we just sent: a long gap may move the route.
+          if (wasPlayingRef.current && !newState.isPlaying) pausedAtRef.current = Date.now();
+          wasPlayingRef.current = newState.isPlaying;
           setStateLocal(s => ({
             ...s,
             isPlaying: newState.isPlaying,
@@ -534,6 +647,8 @@ export function useMAWebPlayer() {
       throw err;
     }
     unlockAudio();
+    // Focus first, then repair a stale route before MA is asked to play.
+    await preparePhonePlayback(mediaUri ? 'play-media' : 'resume');
     const pid = playerIdRef.current;
     if (!mediaUri) {
       playerRef.current?.sendCommand('play', undefined);
@@ -551,7 +666,7 @@ export function useMAWebPlayer() {
       setError(msg, err);
       throw new Error(msg, { cause: err });
     }
-  }, [unlockAudio, ensureConnected, runOwn, sendJsonRpc, setError]);
+  }, [unlockAudio, ensureConnected, runOwn, sendJsonRpc, setError, preparePhonePlayback]);
 
   /** Put `mediaUri` into this player's queue: after the current item
    *  ('next') or at the end ('add'), without interrupting what plays. */
@@ -561,17 +676,29 @@ export function useMAWebPlayer() {
   }, [ensureConnected, sendJsonRpc]);
 
   const pause = useCallback(async () => {
+    pausedAtRef.current = Date.now();
     playerRef.current?.sendCommand('pause', undefined);
     await runOwn('Pause', 'players/cmd/pause', { player_id: playerIdRef.current });
+    if (phoneAudioAvailable()) void MediaSession.releaseMediaFocus().catch(() => {});
   }, [runOwn]);
 
   /** Stop and forget the current item, so nothing reads as "now playing". */
   const stop = useCallback(async () => {
+    pausedAtRef.current = Date.now();
     await runOwn('Stop', 'players/cmd/stop', { player_id: playerIdRef.current });
+    if (phoneAudioAvailable()) void MediaSession.releaseMediaFocus().catch(() => {});
     setStateLocal(s => ({
       ...s, isPlaying: false, mediaUri: null, mediaTitle: null, mediaArtist: null,
       mediaImage: null, mediaFavorite: null, position: 0, duration: 0,
     }));
+  }, [runOwn]);
+
+  /** Pause because Android asked (a call, a notification): keep the focus claim
+   *  so the matching focus gain can carry on where it stopped. */
+  const pauseForFocus = useCallback(async () => {
+    pausedAtRef.current = Date.now();
+    playerRef.current?.sendCommand('pause', undefined);
+    await runOwn('Pause', 'players/cmd/pause', { player_id: playerIdRef.current });
   }, [runOwn]);
 
   const seek = useCallback(async (position: number) => {
@@ -696,6 +823,84 @@ export function useMAWebPlayer() {
     setStateLocal(s => ({ ...s, isConnected: false, isPlaying: false, error: null, reconnectAttempts: 0 }));
     await connect();
   }, [teardown, connect]);
+
+  // Android route and focus: follow a moved output and yield to calls, then
+  // carry on when the interruption ends. Native only (desktop has no plugin).
+  useEffect(() => {
+    if (!phoneAudioAvailable()) return;
+    let cancelled = false;
+    const handles: PluginListenerHandle[] = [];
+    const listen = async () => {
+      try {
+        const routeHandle = await MediaSession.addListener('audioRouteChanged', (route) => {
+          if (cancelled) return;
+          routeRef.current = route;
+          routeChangedRef.current = true;
+          if (!wasPlayingRef.current) return;
+          // A2DP suspends/reconnects in a burst: rebuild once it settles.
+          if (routeRebuildTimerRef.current !== null) window.clearTimeout(routeRebuildTimerRef.current);
+          routeRebuildTimerRef.current = window.setTimeout(() => {
+            routeRebuildTimerRef.current = null;
+            if (cancelled || !wasPlayingRef.current) return;
+            rebuildAudio('route-changed');
+            routeChangedRef.current = false;
+          }, 400);
+        });
+        if (cancelled) void routeHandle.remove().catch(() => {});
+        else handles.push(routeHandle);
+
+        const focusHandle = await MediaSession.addListener('audioFocusChanged', ({ event }) => {
+          if (cancelled) return;
+          const decision = focusDecision(event as PhoneAudioFocusEvent);
+          if (decision.action === 'pause') {
+            if (!wasPlayingRef.current) return;
+            resumeAfterFocusRef.current = decision.resumeOnGain;
+            void pauseForFocus();
+            // A permanent loss means someone else owns audio now: let it go.
+            if (event === 'loss') void MediaSession.releaseMediaFocus().catch(() => {});
+          } else if (decision.action === 'duck') {
+            resumeAfterFocusRef.current = decision.resumeOnGain;
+            if (volumeBeforeDuckRef.current === null) volumeBeforeDuckRef.current = volumeRef.current.volume;
+            outputRef.current.setVolume(DUCK_VOLUME);
+          } else if (decision.action === 'resume') {
+            if (volumeBeforeDuckRef.current !== null) {
+              outputRef.current.setVolume(volumeBeforeDuckRef.current);
+              volumeBeforeDuckRef.current = null;
+            }
+            if (resumeAfterFocusRef.current) {
+              resumeAfterFocusRef.current = false;
+              void play().catch(() => {});
+            }
+          }
+        });
+        if (cancelled) void focusHandle.remove().catch(() => {});
+        else handles.push(focusHandle);
+      } catch {
+        // An older APK has no route/focus event; playback still works.
+      }
+    };
+    void listen();
+    return () => {
+      cancelled = true;
+      if (routeRebuildTimerRef.current !== null) {
+        window.clearTimeout(routeRebuildTimerRef.current);
+        routeRebuildTimerRef.current = null;
+      }
+      for (const handle of handles) void handle.remove().catch(() => {});
+    };
+  }, [pauseForFocus, play, rebuildAudio]);
+
+  // Chromium's own signal that the OS changed the output (USB, headset, Bluetooth).
+  useEffect(() => {
+    const devices = navigator.mediaDevices;
+    if (!devices?.addEventListener) return;
+    const onDeviceChange = () => {
+      routeChangedRef.current = true;
+      if (wasPlayingRef.current) rebuildAudio('devicechange');
+    };
+    devices.addEventListener('devicechange', onDeviceChange);
+    return () => devices.removeEventListener('devicechange', onDeviceChange);
+  }, [rebuildAudio]);
 
   return {
     ...state,
