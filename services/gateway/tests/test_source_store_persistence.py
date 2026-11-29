@@ -177,6 +177,81 @@ def test_skips_persistence_without_a_workspace():
     assert not source_store.is_source_path("reports/sendspin.md")
 
 
+def test_two_sources_persisted_sequentially(fake_workspace):
+    """GAP 3 regression: the index must keep every fetched source, not just the last one."""
+    url_a = "https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py"
+    url_b = "https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/client.py"
+    text_a = "class Connection:\n    async def _keepalive_loop(self):\n        await self.ping()\n"
+    text_b = "class Client:\n    async def send(self):\n        return 'ok'\n"
+
+    records_a: list[dict] = []
+    sources_a: dict[str, str] = {}
+    agent_loop.record_fetched_sources(
+        {"status": "SUCCESS", "detail": {"content": text_a, "resolved_url": url_a}},
+        "WebReadRequest",
+        {"url": url_a},
+        sources_a,
+        persisted=records_a,
+    )
+    files_a = asyncio.run(agent_loop.persist_source_records("ws-1", records_a, {}))
+    assert len(files_a) == 1
+
+    records_b: list[dict] = []
+    sources_b: dict[str, str] = {}
+    agent_loop.record_fetched_sources(
+        {"status": "SUCCESS", "detail": {"content": text_b, "resolved_url": url_b}},
+        "WebReadRequest",
+        {"url": url_b},
+        sources_b,
+        persisted=records_b,
+    )
+    files_b = asyncio.run(agent_loop.persist_source_records("ws-1", records_b, {}))
+    assert len(files_b) == 1
+
+    index = json.loads(fake_workspace[source_store.INDEX_PATH])
+    assert len(index["sources"]) == 2
+    key_a = citations.normalize_url(url_a)
+    key_b = citations.normalize_url(url_b)
+    assert key_a in index["sources"]
+    assert key_b in index["sources"]
+    assert fake_workspace[index["sources"][key_a]["file"]] == text_a
+    assert fake_workspace[index["sources"][key_b]["file"]] == text_b
+
+
+def test_truncated_content_persisted_full_not_capped(fake_workspace):
+    """GAP 4 regression: model-visible content is capped but the persisted file is full."""
+    url = "https://example.test/long.txt"
+    long_text = "line %d\n" % 0
+    for i in range(1, 2000):
+        long_text += "line %d\n" % i
+    # WEB_READ_MAX_CHARS is 15000; 2000 lines at ~8 chars each ≈ 16400 chars → truncated.
+
+    records: list[dict] = []
+    sources: dict[str, str] = {}
+    agent_loop.record_fetched_sources(
+        {
+            "status": "SUCCESS",
+            "detail": {
+                "content": long_text[:15000] + "\n\n... (Content truncated due to size) ...",
+                "full_content": long_text,
+                "resolved_url": url,
+            },
+        },
+        "WebReadRequest",
+        {"url": url},
+        sources,
+        persisted=records,
+    )
+    asyncio.run(agent_loop.persist_source_records("ws-1", records, {}))
+
+    key = citations.normalize_url(url)
+    index = json.loads(fake_workspace[source_store.INDEX_PATH])
+    record = index["sources"][key]
+    assert fake_workspace[record["file"]] == long_text
+    assert len(fake_workspace[record["file"]]) > 15000
+    assert sources[key] == long_text
+
+
 def test_no_root_gitignore_until_the_workspace_is_a_repo(fake_workspace):
     _sources, _payload, records = _web_fetch()
     asyncio.run(agent_loop.persist_source_records("ws-1", records, {}))

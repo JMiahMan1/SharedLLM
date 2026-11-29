@@ -336,7 +336,13 @@ def record_fetched_sources(
     if status not in ("SUCCESS", "OK", "PARTIAL") or is_tool_failure(exec_data):
         return queued
 
-    text = detail.get("content") or detail.get("stdout")
+    # full_content holds the untruncated file for persistence; content is the
+    # model-visible slice capped at WEB_READ_MAX_CHARS. Persist the full version
+    # so every fetched byte survives even when the model only saw the head.
+    full_content = detail.get("full_content")
+    text = full_content if isinstance(full_content, str) and full_content else (
+        detail.get("content") or detail.get("stdout")
+    )
     if not isinstance(text, str) or not text:
         text = json.dumps(detail, default=str) if detail else message
 
@@ -433,23 +439,38 @@ async def _workspace_read_raw(
     *,
     max_bytes: int = MAX_SOURCE_BYTES + 10000,
 ) -> str | None:
-    """Read one workspace file through the runtime's normal permission path."""
+    """Read one workspace file through the runtime's normal permission path.
+
+    The workspace runtime's ``FileReadRequest`` accepts at most 512 KB, so the
+    gateway clamps before sending. The runtime logs the clamp; the gateway logs a
+    warning on any non-200 response so a silent truncation is visible in telemetry.
+    """
     if not workspace_id:
         return None
     try:
         async with shared_http_client() as client:
+            # Clamp to the runtime's FileReadRequest ``le`` bound (512000).
+            clamped = min(max_bytes, 512000)
+            if clamped < max_bytes:
+                log.warning(
+                    f"[AgentLoop] Clamped max_bytes {max_bytes} -> {clamped} "
+                    f"for {relative_path} to fit runtime FileReadRequest limit"
+                )
             resp = await client.post(
                 f"{WORKSPACE_RUNTIME_SVC}/files/read",
                 json={
                     "workspace_id": workspace_id,
                     "relative_path": relative_path,
-                    "max_bytes": max_bytes,
+                    "max_bytes": clamped,
                     "user_context": dict(user_context or {}),
                 },
                 headers={"X-Internal-Secret": INTERNAL_SECRET},
                 timeout=aiohttp.ClientTimeout(total=20.0),
             )
             if resp.status != 200:
+                log.warning(
+                    f"[AgentLoop] Could not read persisted source {relative_path}: HTTP {resp.status}"
+                )
                 return None
             body = await resp.json(content_type=None)
             if isinstance(body, dict) and isinstance(body.get("content"), str):
@@ -1138,7 +1159,12 @@ def is_system_maintenance_task(query: str | None) -> bool:
 
 
 def sanitize_for_llm(obj: Any, depth: int = 0) -> Any:
-    """Recursively sanitize any object to remove credentials before feeding to LLM."""
+    """Recursively sanitize any object to remove credentials before feeding to LLM.
+
+    Also strips ``full_content`` and ``truncated`` from tool result detail dicts so
+    the model never sees the uncapped bytes — those live in the workspace for
+    citation quotes only.
+    """
     if depth > 10:
         return "[REDACTED]"
     if isinstance(obj, str):
@@ -1157,6 +1183,9 @@ def sanitize_for_llm(obj: Any, depth: int = 0) -> Any:
         for k, v in obj.items():
             if k.lower() in CREDENTIAL_KEYS:
                 sanitized[k] = "[REDACTED]"
+            elif k in ("full_content", "truncated"):
+                # Keep full_content in the persisted source file, not in context.
+                continue
             else:
                 sanitized[k] = sanitize_for_llm(v, depth + 1)
         return sanitized
@@ -5801,7 +5830,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     json={
                         "workspace_id": workspace_id,
                         "relative_path": relative_path,
-                        "max_bytes": 200000,
+                        "max_bytes": MAX_SOURCE_BYTES,
                         "user_context": _citation_user_context,
                     },
                     headers={"X-Internal-Secret": INTERNAL_SECRET},

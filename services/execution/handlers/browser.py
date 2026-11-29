@@ -479,6 +479,34 @@ def _cap(text: str) -> str:
     return text
 
 
+def _document_result_with_full(
+    text: str,
+    *,
+    title: str = "",
+    content_type: str = "",
+) -> dict:
+    """Return a detail dict with model-visible ``content`` capped and ``full_content``
+    preserved for persistence. The model only sees the capped slice; the full bytes
+    are saved to the workspace so citations can quote any line range.
+    """
+    if len(text) > WEB_READ_MAX_CHARS:
+        return {
+            "title": title,
+            "content": text[:WEB_READ_MAX_CHARS]
+            + "\n\n... (Content truncated due to size) ...",
+            "full_content": text,
+            "truncated": True,
+            "content_type": content_type,
+        }
+    return {
+        "title": title,
+        "content": text,
+        "full_content": text,
+        "truncated": False,
+        "content_type": content_type,
+    }
+
+
 def _html_to_markdown(html: str, url: str, title: str | None) -> tuple[str, str]:
     """(markdown, how): the main article when trafilatura finds one, else the whole page."""
     main = ""
@@ -809,6 +837,8 @@ async def _autoresolve_github_file(
                 "raw_url": url,
                 "title": doc.filename,
                 "content": _cap(_numbered(text)),
+                "full_content": _numbered(text),
+                "truncated": len(text) > WEB_READ_MAX_CHARS,
                 "line_count": len(text.splitlines()),
                 "content_type": _mime(doc.content_type),
                 "extraction": "github_raw_autoresolve",
@@ -1218,6 +1248,8 @@ def _walk_github_result(
             "raw_url": raw_url,
             "title": doc.filename,
             "content": _cap(_numbered(text)),
+            "full_content": _numbered(text),
+            "truncated": len(text) > WEB_READ_MAX_CHARS,
             "line_count": len(text.splitlines()),
             "content_type": _mime(doc.content_type),
             "extraction": "github_raw_autoresolve",
@@ -1586,7 +1618,13 @@ async def _walk_page_result(
                 status="SUCCESS",
                 message=f"Successfully read page: {title}",
                 service="web_read",
-                detail={"title": title, "content": markdown, "extraction": how},
+                detail={
+                    "title": title,
+                    "content": markdown,
+                    "full_content": markdown if not (len(page_html) > WEB_READ_MAX_CHARS) else markdown,
+                    "truncated": len(page_html) > WEB_READ_MAX_CHARS,
+                    "extraction": how,
+                },
             ),
             req,
             resolved_url,
@@ -2528,6 +2566,8 @@ async def _read_github_blob(req: WebReadRequest, raw_url: str) -> ExecutionResul
             "raw_url": raw_url,
             "title": doc.filename,
             "content": numbered,
+            "full_content": _numbered(text),
+            "truncated": len(text) > WEB_READ_MAX_CHARS,
             "line_count": len(text.splitlines()),
             "content_type": _mime(doc.content_type),
             "extraction": "github_raw",
@@ -2572,7 +2612,7 @@ async def _document_result(req: WebReadRequest, doc: FetchedDocument) -> Executi
         return None
     elif mime.startswith("text/") or mime in ("application/json", "application/xml"):
         text = doc.data.decode(_charset(doc.content_type), errors="replace")
-        detail = {"title": doc.filename, "content": _cap(text), "content_type": mime}
+        detail = _document_result_with_full(text, title=doc.filename, content_type=mime)
         message = f"Read text file: {doc.filename}"
     else:
         kind = mime or "an unknown type"
