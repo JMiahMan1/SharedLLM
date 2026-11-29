@@ -3505,3 +3505,89 @@ async def websocket_terminal(
             docker_client.close()
         with suppress(Exception):
             await websocket.close()
+
+
+# --- Deleting a person, and finding workspaces they left behind --------------
+@app.post("/internal/users/{username}/purge")
+def internal_purge_user(
+    username: str,
+    x_internal_secret: str | None = Header(default=None),
+):
+    """Delete the person's private workspaces; leave shared and system ones."""
+    _require_internal_secret(x_internal_secret)
+    from sqlalchemy import delete, or_
+
+    from services.workspace_runtime.models import WorkspaceSyncEntry
+
+    name = (username or "").strip().lower()
+    counts: dict[str, int] = {}
+    if not name:
+        return {"service": "workspace_runtime", "username": username, "removed": counts}
+    with Session(engine) as session:
+        private = session.exec(
+            select(Workspace).where(Workspace.scope == "user", Workspace.owner_user == name)
+        ).all()
+        private_ids = {workspace.id for workspace in private}
+        ids = list(private_ids)
+        if ids:
+            removed = session.execute(delete(WorkspaceSyncEntry).where(WorkspaceSyncEntry.workspace_id.in_(ids)))
+            counts["workspacesyncentry"] = int(removed.rowcount or 0)
+            for workspace in private:
+                session.delete(workspace)
+            counts["workspace"] = len(private)
+        shared = session.exec(
+            select(Workspace).where(or_(Workspace.owner_user == name, Workspace.sync_owner == name))
+        ).all()
+        for workspace in shared:
+            if workspace.id in private_ids:
+                continue
+            if workspace.sync_owner == name:
+                workspace.sync_owner = None
+                counts["workspace.sync_owner_cleared"] = counts.get("workspace.sync_owner_cleared", 0) + 1
+        session.commit()
+    return {"service": "workspace_runtime", "username": username, "removed": counts}
+
+
+class _OrphanRequest(BaseModel):
+    usernames: list[str] = []
+    clean: bool = False
+
+
+def _workspace_orphans(session: Session, known: set[str]) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
+    values = [
+        v[0] if hasattr(v, "_mapping") else v
+        for v in session.exec(
+            select(Workspace.owner_user).where(Workspace.scope == "user").distinct()
+        ).all()
+    ]
+    values = [v for v in values if v and v not in known]
+    if values:
+        found["workspace.owner_user"] = sorted(set(values))
+    owners = [
+        v[0] if hasattr(v, "_mapping") else v
+        for v in session.exec(select(Workspace.sync_owner).distinct()).all()
+    ]
+    owners = [v for v in owners if v and v not in known]
+    if owners:
+        found["workspace.sync_owner"] = sorted(set(owners))
+    return found
+
+
+@app.post("/internal/orphans")
+def internal_orphans(
+    body: _OrphanRequest,
+    x_internal_secret: str | None = Header(default=None),
+):
+    _require_internal_secret(x_internal_secret)
+    known = {name.strip().lower() for name in body.usernames if name and name.strip()}
+    with Session(engine) as session:
+        orphans = _workspace_orphans(session, known)
+    cleaned = 0
+    if body.clean:
+        for names in orphans.values():
+            for name in names:
+                if name.lower() not in known:
+                    internal_purge_user(name, x_internal_secret)
+                    cleaned += 1
+    return {"service": "workspace_runtime", "orphans": orphans, "cleaned": cleaned}
