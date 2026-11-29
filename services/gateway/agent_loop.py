@@ -742,6 +742,8 @@ class MissionKilledError(Exception):
 class OllamaProvider(BaseLLMProvider):
     def __init__(self, base_url: str, timeout: float | aiohttp.ClientTimeout = 300.0):
         self.base_url = base_url.rstrip("/")
+        # Last Ollama stop reason ("length" when num_predict cut the reply off).
+        self.last_done_reason: str | None = None
         # `total` caps the whole request; `sock_read` caps the gap between
         # successive chunks so a stream that stops producing data (e.g. a
         # wedged upstream) raises instead of blocking for minutes. `connect`
@@ -829,6 +831,7 @@ class OllamaProvider(BaseLLMProvider):
         options: dict[str, Any] | None = None,
         chunk_callback: Callable[[str], Awaitable[None]] | None = None
     ) -> str:
+        self.last_done_reason = None
         opts = dict(options or {})
         effort = opts.pop("reasoning_effort", None)
         raw_priority = opts.pop("priority", None)
@@ -878,6 +881,8 @@ class OllamaProvider(BaseLLMProvider):
                             msg = data.get("message", {})
                             chunk = msg.get("content") or ""
                             content += chunk
+                            if data.get("done_reason"):
+                                self.last_done_reason = data.get("done_reason")
                             if data.get("done"):
                                 break
                         except json.JSONDecodeError:
@@ -901,6 +906,7 @@ class OllamaProvider(BaseLLMProvider):
                     data = json.loads(raw_text)
                     if "error" in data:
                         raise RuntimeError(f"Provider error: {data['error']}")
+                    self.last_done_reason = data.get("done_reason")
                     msg = data.get("message", {})
                     content = msg.get("content") or ""
                     # Only fall back to thinking if content is completely empty
@@ -945,6 +951,8 @@ class OllamaProvider(BaseLLMProvider):
                                     clean_content = think_filter.process(content) if not show_thinking else content
                                     if clean_content:
                                         await chunk_callback(clean_content)
+                                if chunk_json.get("done_reason"):
+                                    self.last_done_reason = chunk_json.get("done_reason")
                                 if chunk_json.get("done"):
                                     break
                             except RuntimeError:
@@ -1643,6 +1651,7 @@ def _extract_tool_candidates(text: str) -> list:
 _EXTRACT_MAX_REPAIR_DEPTH = 8
 
 _JSON_PARSE_FAILED = object()
+_EXTRACT_BLOCKED = object()
 
 
 def _strip_trailing_commas(text: str) -> str:
@@ -1685,34 +1694,56 @@ def _close_truncated_json(text: str) -> str:
     return out
 
 
-def _tolerant_json_loads(text: str):
+def _tolerant_json_loads(text: str, *, meta: dict | None = None):
     """Parse JSON with the repairs Raven needs in practice.
 
     Tries strict JSON, trailing-comma stripping, escaping raw control characters
     inside strings, and closing a truncated object/array. Returns
     ``_JSON_PARSE_FAILED`` (not ``None``) when nothing parses, so a valid JSON
     ``null`` cannot be confused with failure.
+
+    When ``meta`` is supplied it records whether the successful attempt needed a
+    *truncation* repair (closing an open string or appending a missing bracket).
+    That distinction matters: a parse that only succeeds by inventing the end of
+    a document must never be used to write a half-finished report.
     """
     if not isinstance(text, str) or not text.strip():
         return _JSON_PARSE_FAILED
-    attempts: list[str] = [text]
+
+    attempts: list[tuple[str, bool]] = []
+    seen: set[str] = set()
+
+    def add(candidate: str, truncated: bool) -> None:
+        if candidate not in seen:
+            seen.add(candidate)
+            attempts.append((candidate, truncated))
+
+    add(text, False)
     stripped = _strip_trailing_commas(text)
-    if stripped not in attempts:
-        attempts.append(stripped)
-    for base in list(attempts):
-        for candidate in (
-            _repair_json_control_chars(base),
-            _close_truncated_json(base),
-            _close_truncated_json(_repair_json_control_chars(base)),
-            _close_truncated_json(_repair_json_control_chars(_strip_trailing_commas(base))),
-        ):
-            if candidate not in attempts:
-                attempts.append(candidate)
-    for attempt in attempts:
+    add(stripped, False)
+    for base in (text, stripped):
+        repaired = _repair_json_control_chars(base)
+        add(repaired, False)
+        closed = _close_truncated_json(base)
+        add(closed, closed != base)
+        closed_repaired = _close_truncated_json(repaired)
+        add(closed_repaired, closed_repaired != repaired)
+        fully_repaired = _repair_json_control_chars(stripped)
+        closed_fully_repaired = _close_truncated_json(fully_repaired)
+        add(closed_fully_repaired, closed_fully_repaired != fully_repaired)
+
+    for attempt, truncated in attempts:
         try:
-            return json.loads(attempt)
+            value = json.loads(attempt)
         except Exception:
             continue
+        if meta is not None:
+            if truncated:
+                meta["truncated"] = True
+            meta["truncated_chars"] = max(
+                len(text), int(meta.get("truncated_chars") or 0)
+            )
+        return value
     return _JSON_PARSE_FAILED
 
 
@@ -1767,6 +1798,20 @@ def _contains_workspace_write(text: str) -> bool:
     return bool(_WORKSPACE_WRITE_RE.search(text or ""))
 
 
+def _workspace_write_looks_cut_off(text: str) -> bool:
+    """True when a write reply failed to parse and has no closing JSON bracket.
+
+    A complete write always ends with ``}`` (or ``]`` for an array). When the
+    reply instead stops inside the report, the provider cut it off; the caller
+    must ask for smaller parts rather than persist the fragment.
+    """
+    if not _contains_workspace_write(text):
+        return False
+    tail = (text or "").rstrip()
+    tail = re.sub(r"```\s*$", "", tail).rstrip()
+    return not tail.endswith(("}", "]"))
+
+
 def _salvage_workspace_write(text: str) -> dict | None:
     """Recover a WorkspaceFileWriteRequest whose JSON is too malformed to parse.
 
@@ -1803,7 +1848,13 @@ def _salvage_workspace_write(text: str) -> dict | None:
         elif ch == '"':
             quotes.append(index)
     for quote in reversed(quotes):
-        if not re.fullmatch(r"[\s,\]\}]*", text[quote + 1:]):
+        tail = text[quote + 1:]
+        if not re.fullmatch(r"[\s,\]\}]*", tail):
+            continue
+        # A complete write always has at least one closing bracket after its
+        # content. Without one the reply was cut off (even if the cut happened
+        # right after an internal quote in the report), so never salvage it.
+        if not re.search(r"[\]}]", tail):
             continue
         content = _unescape_json_fragment(text[start:quote])
         if len(content.strip()) < 5:
@@ -1819,53 +1870,165 @@ def _salvage_workspace_write(text: str) -> dict | None:
     return None
 
 
-def extract_action_json(text: str, _depth: int = 0) -> dict | None:
-    """Extract and normalize the first tool call from arbitrary model output."""
+_WRITE_TOOL_ACTIONS = frozenset({
+    "workspacefilewriterequest",
+    "workspacefilepatchrequest",
+    "workspacefileappendrequest",
+})
+_TRUNCATION_STOP_REASONS = frozenset({"length", "max_tokens", "max_output_tokens"})
+
+
+def _is_write_tool_call(call: dict | None) -> bool:
+    """True when a normalized call mutates a workspace file."""
+    if not isinstance(call, dict):
+        return False
+    action = str(call.get("action") or call.get("@type") or "").strip().lower()
+    return action in _WRITE_TOOL_ACTIONS
+
+
+def _is_truncation_stop_reason(reason: str | None) -> bool:
+    """True when the provider said generation stopped because it hit the limit."""
+    return str(reason or "").strip().lower() in _TRUNCATION_STOP_REASONS
+
+
+def _mark_truncated_write(meta: dict | None, char_count: int) -> None:
+    """Record that this reply carried a write we refused to execute."""
+    if meta is None:
+        return
+    meta["truncated"] = True
+    meta["truncated_write"] = True
+    meta["write_cut_off"] = True
+    meta["truncated_chars"] = max(int(char_count or 0), int(meta.get("truncated_chars") or 0))
+
+
+def _workspace_append_tool_name() -> str | None:
+    """Return the append tool's canonical name only when the registry offers one."""
+    if "workspacefileappendrequest" in ALLOWED_TOOLS:
+        return "WorkspaceFileAppendRequest"
+    return None
+
+
+def _truncated_write_correction(char_count: int) -> str:
+    """The exact instruction for a reply whose file write hit the output limit."""
+    append_tool = _workspace_append_tool_name()
+    if append_tool:
+        rest = f"then the rest with {append_tool}"
+    else:
+        # No append tool exists in this registry: ask for several smaller files
+        # rather than naming a tool the dispatcher cannot execute.
+        rest = (
+            "then the rest in several smaller section files "
+            "(you may also extend a part with WorkspaceFilePatchRequest)"
+        )
+    return (
+        f"Your file write was cut off after {max(0, int(char_count))} characters "
+        f"(the reply hit the output limit). Write the report in smaller parts: "
+        f"first part with WorkspaceFileWriteRequest, {rest}. Do not resend the "
+        "whole report in one call."
+    )
+
+
+def extract_action_json(
+    text: str,
+    _depth: int = 0,
+    *,
+    meta: dict | None = None,
+    stop_reason: str | None = None,
+) -> dict | None:
+    """Extract and normalize the first tool call from arbitrary model output.
+
+    ``meta`` (optional) receives ``truncated``/``truncated_write`` when a parse
+    only succeeded by closing a cut-off reply. A write recovered that way is
+    refused: executing it would persist half a report as if it were complete.
+    ``stop_reason`` is the provider's finish reason (``length`` means cut off).
+    """
     if not text:
         return None
+    if meta is not None and _is_truncation_stop_reason(stop_reason):
+        meta["truncated"] = True
+        meta["write_cut_off"] = True
+        meta["truncated_chars"] = len(text)
 
     text = re.sub(r"^INFO:.*?\n", "", text, flags=re.MULTILINE)
+    if meta is not None:
+        meta["truncated_chars"] = max(
+            len(text), int(meta.get("truncated_chars") or 0)
+        )
+
+    def _accept(norm: dict | None, *, truncated: bool = False):
+        """Return an executable call, or _EXTRACT_BLOCKED for a cut-off write."""
+        if not isinstance(norm, dict):
+            return None
+        if truncated and meta is not None:
+            meta["truncated"] = True
+        if (truncated or (meta is not None and meta.get("truncated"))) and _is_write_tool_call(norm):
+            _mark_truncated_write(meta, len(text))
+            return _EXTRACT_BLOCKED
+        return norm
+
+    blocked_write = False
 
     # Priority 1: Properly fenced JSON block (allow optional closing fence)
     match = re.search(r"```json\s*(\{.*?\})(?:\s*```|$)", text, re.DOTALL)
     if match:
-        parsed = _tolerant_json_loads(match.group(1))
+        parse_meta: dict = {}
+        parsed = _tolerant_json_loads(match.group(1), meta=parse_meta)
         if parsed is not _JSON_PARSE_FAILED:
-            norm = _normalize_tool(parsed)
+            norm = _accept(_normalize_tool(parsed), truncated=bool(parse_meta.get("truncated")))
+            if norm is _EXTRACT_BLOCKED:
+                return None
             if norm:
                 return norm
 
     # Priority 1b: Unquoted fenced block (``` without json tag)
     match = re.search(r"```\s*\n\s*(\{.*?\})", text, re.DOTALL)
     if match:
-        parsed = _tolerant_json_loads(match.group(1))
+        parse_meta = {}
+        parsed = _tolerant_json_loads(match.group(1), meta=parse_meta)
         if parsed is not _JSON_PARSE_FAILED:
-            norm = _normalize_tool(parsed)
+            norm = _accept(_normalize_tool(parsed), truncated=bool(parse_meta.get("truncated")))
+            if norm is _EXTRACT_BLOCKED:
+                return None
             if norm:
                 return norm
 
     # Priority 2: Collect all candidates (OpenAI tool_calls, XML, discriminator dicts, brace-depth)
     for cand in _extract_tool_candidates(text):
-        norm = _normalize_tool(cand)
+        norm = _accept(_normalize_tool(cand))
+        if norm is _EXTRACT_BLOCKED:
+            blocked_write = True
+            continue
         if norm:
             return norm
 
-    # Priority 3: Outer-most braces (legacy fallback)
+    # Priority 3: Outer-most braces (legacy fallback). When the closing brace
+    # never arrived, still parse the tail with the truncation-aware loader so a
+    # cut-off write is identified (and refused) instead of silently ignored.
     first_brace = text.find("{")
     last_brace = text.rfind("}")
-    if first_brace != -1 and last_brace != -1 and last_brace > first_brace:
-        parsed = _tolerant_json_loads(text[first_brace:last_brace + 1])
+    if first_brace != -1:
+        raw_object = (
+            text[first_brace : last_brace + 1]
+            if last_brace != -1 and last_brace > first_brace
+            else text[first_brace:]
+        )
+        parse_meta = {}
+        parsed = _tolerant_json_loads(raw_object, meta=parse_meta)
         if parsed is not _JSON_PARSE_FAILED:
-            norm = _normalize_tool(parsed)
-            if norm:
+            norm = _accept(_normalize_tool(parsed), truncated=bool(parse_meta.get("truncated")))
+            if norm is _EXTRACT_BLOCKED:
+                blocked_write = True
+            elif norm:
                 return norm
 
     # Priority 3c: a large WorkspaceFileWriteRequest whose JSON is malformed
     # (raw newlines/unescaped quotes in ``content``). Recover it field-by-field
     # rather than inventing a prose write with file_path=':'.
-    salvaged = _salvage_workspace_write(text)
-    if salvaged:
-        return salvaged
+    # Never salvage a write from a reply we already know was cut off.
+    if not blocked_write and not (meta is not None and meta.get("truncated")):
+        salvaged = _salvage_workspace_write(text)
+        if salvaged:
+            return salvaged
 
     # Priority 3b: Repair control chars leaked inside JSON strings (models
     # occasionally emit unescaped newlines/tabs inside a tool-call payload).
@@ -1877,14 +2040,24 @@ def extract_action_json(text: str, _depth: int = 0) -> dict | None:
     # None (the caller re-prompts) instead of crashing the mission.
     repaired = _repair_json_control_chars(text)
     if repaired and repaired != text and _depth < _EXTRACT_MAX_REPAIR_DEPTH:
-        norm = extract_action_json(repaired, _depth + 1)
+        norm = extract_action_json(repaired, _depth + 1, meta=meta)
         if norm:
             return norm
 
+    if _workspace_write_looks_cut_off(text):
+        # It wants to write but the reply stops inside the file. Never let the
+        # generic "unparseable" path mislabel a cut-off report as a quote/newline
+        # bug; the caller needs the output-limit correction.
+        _mark_truncated_write(meta, len(text))
     return None
 
 
-def extract_action_batch(text: str) -> list[dict] | None:
+def extract_action_batch(
+    text: str,
+    *,
+    meta: dict | None = None,
+    stop_reason: str | None = None,
+) -> list[dict] | None:
     """Extract a *batch* of tool calls (a JSON array) from model output.
 
     When Raven emits an array of tool-call objects (e.g. a proven multi-step
@@ -1892,9 +2065,20 @@ def extract_action_batch(text: str) -> list[dict] | None:
     from a SINGLE inference, which is the core lever that keeps autonomous builds
     from burning 1800s re-deriving every individual step. Returns the list of
     normalized tool dicts, or ``None`` when the response is not a tool-call array.
+
+    If ``meta`` is supplied it records truncation. A write recovered only because
+    the parser closed a cut-off reply is *not* returned (writing half a report is
+    worse than asking again); complete read-only calls in the same truncated array
+    are still returned so useful work is not wasted. ``stop_reason`` is the
+    provider's finish reason (``length`` marks the whole reply as cut off).
     """
     if not text:
         return None
+    if meta is not None:
+        meta["truncated_chars"] = max(len(text), int(meta.get("truncated_chars") or 0))
+        if _is_truncation_stop_reason(stop_reason):
+            meta["truncated"] = True
+            meta["write_cut_off"] = True
 
     candidates: list[str] = []
 
@@ -1909,33 +2093,51 @@ def extract_action_batch(text: str) -> list[dict] | None:
         candidates.append(text[first : last + 1])
     elif first != -1:
         # Truncated array (the closing bracket never arrived): let the tolerant
-        # parser close it. Losing a 9 KB report write to one missing ']' is worse
-        # than accepting a best-effort parse.
+        # parser close it so complete members can still run. Any write recovered
+        # this way is filtered out below rather than persisted half-finished.
         candidates.append(text[first:])
 
+    blocked_write = False
     for raw in candidates:
-        parsed = _tolerant_json_loads(raw)
+        parse_meta: dict = {}
+        parsed = _tolerant_json_loads(raw, meta=parse_meta)
         if parsed is _JSON_PARSE_FAILED or not isinstance(parsed, list) or not parsed:
             continue
+        truncated_repair = bool(parse_meta.get("truncated"))
+        if truncated_repair and meta is not None:
+            meta["truncated"] = True
+        truncated_reply = truncated_repair or bool(meta is not None and meta.get("truncated"))
         batch = []
         for item in parsed:
             norm = _normalize_tool(item)
+            if not norm or not (norm.get("action") or norm.get("@type")):
+                continue
+            if truncated_reply and _is_write_tool_call(norm):
+                # A write assembled with an invented closing quote/bracket is a
+                # cut-off report, not a complete one. Never execute it.
+                blocked_write = True
+                _mark_truncated_write(meta, len(text))
+                continue
             # Structurally-valid calls only: a truncated bag-of-words stub
             # (e.g. {"file_path": ":", "content": ":"}) in a multi-call array
             # must not become batch[0], or the whole batch is rejected and the
             # valid calls that followed it are never executed.
-            if norm and (norm.get("action") or norm.get("@type")) and _valid_structured_tool(norm):
+            if _valid_structured_tool(norm):
                 batch.append(norm)
         if batch:
             return batch
 
     # Priority 3: an array-shaped reply whose file write did not parse as JSON at
-    # all (unescaped quotes/raw newlines inside content). Recover the write.
-    if first != -1 and _contains_workspace_write(text):
+    # all (unescaped quotes/raw newlines inside content). Recover the write, but
+    # never from a reply the provider or parser says was cut off.
+    truncated_now = blocked_write or bool(meta is not None and meta.get("truncated"))
+    if first != -1 and _contains_workspace_write(text) and not truncated_now:
         salvaged = _salvage_workspace_write(text)
         if salvaged and _valid_structured_tool(salvaged):
             log.info("[AgentLoop] Recovered a malformed WorkspaceFileWriteRequest from a batch reply.")
             return [salvaged]
+    if _workspace_write_looks_cut_off(text):
+        _mark_truncated_write(meta, len(text))
     return None
 
 
@@ -3269,7 +3471,14 @@ async def execute_inference(provider: BaseLLMProvider, model: str, messages: lis
         raise
     if guarded:
         local_ai.LLM.record_success()
-    return {"message": {"role": "assistant", "content": content}}
+    done_reason = (
+        getattr(provider, "last_done_reason", None)
+        or getattr(provider, "last_finish_reason", None)
+    )
+    return {
+        "message": {"role": "assistant", "content": content},
+        "done_reason": done_reason,
+    }
 
 
 async def execute_inference_with_kill(
@@ -5598,6 +5807,19 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             # in the thinking/reasoning block when content is empty.
                             msg = data.get("message", {})
                             ans = (msg.get("content") or msg.get("thinking") or msg.get("reasoning") or "").strip()
+                            # Provider stop reason: Ollama/llama-server report
+                            # ``done_reason: "length"`` when num_predict cut the
+                            # reply off; OpenAI-compatible providers use
+                            # ``finish_reason``. Pass it to the extractors so a
+                            # write can never be executed from a cut-off reply.
+                            _done_reason = str(
+                                data.get("done_reason")
+                                or data.get("stop_reason")
+                                or data.get("finish_reason")
+                                or getattr(provider, "last_done_reason", None)
+                                or getattr(provider, "last_finish_reason", None)
+                                or ""
+                            ).strip()
                             if not ans:
                                 log.warning(f"[AgentLoop] Empty output from model on attempt {retry_count + 1}; treating as failure.")
                                 raise Exception("Empty model output")
@@ -5702,16 +5924,30 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             with contextlib.suppress(Exception):
                 await _flush_reasoning()
 
+        _extraction_meta: dict = {}
         if skip_inference:
             # tool_data was already dequeued from pending_batch at iteration start;
             # it is the next step of an in-flight proven-command chain.
-            pass
+            _done_reason = ""
         else:
             # A single inference may return a *batch* of tool calls (a proven command
             # chain assembled from memory/history). Execute the first immediately and
             # queue the rest; the whole chain runs from THIS one inference instead of
             # burning a reasoning cycle per step.
-            batch = extract_action_batch(ans)
+            batch = extract_action_batch(
+                ans, meta=_extraction_meta, stop_reason=_done_reason
+            )
+            if _extraction_meta.get("truncated_write"):
+                _cut_off_chars = int(
+                    _extraction_meta.get("truncated_chars") or len(ans)
+                )
+                _cut_off_correction = _truncated_write_correction(_cut_off_chars)
+                log.warning(
+                    "[AgentLoop] Refusing a workspace write recovered from a cut-off "
+                    f"reply ({_cut_off_chars} chars); asking for smaller parts."
+                )
+                action_log.append(f"ITERATION {iter_num}: {_cut_off_correction}")
+                _extraction_meta["_correction_logged"] = True
             if batch:
                 # Parallel read-only batch: when the model asks for two or more
                 # consecutive read-only calls (reads/searches/git status/logs),
@@ -5805,7 +6041,20 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 pending_batch.extend(batch)
                 log.info(f"[AgentLoop] Batching {len(batch) + 1} tool calls from one inference.")
             else:
-                tool_data = extract_action_json(ans)
+                tool_data = extract_action_json(
+                    ans, meta=_extraction_meta, stop_reason=_done_reason
+                )
+                if _extraction_meta.get("truncated_write") and not _extraction_meta.get("_correction_logged"):
+                    _cut_off_chars = int(
+                        _extraction_meta.get("truncated_chars") or len(ans)
+                    )
+                    _cut_off_correction = _truncated_write_correction(_cut_off_chars)
+                    log.warning(
+                        "[AgentLoop] Refusing a workspace write recovered from a cut-off "
+                        f"reply ({_cut_off_chars} chars); asking for smaller parts."
+                    )
+                    action_log.append(f"ITERATION {iter_num}: {_cut_off_correction}")
+                    _extraction_meta["_correction_logged"] = True
             if not isinstance(tool_data, dict):
                 tool_data = None
 
@@ -5818,6 +6067,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 f"model returned {_returned_calls} tool call(s)"
             )
 
+            if not tool_data and _extraction_meta.get("truncated_write"):
+                # A write was present but its reply hit the output limit. The
+                # cut-off correction is already in the action log; never execute
+                # a half report and never fall through to prose recovery.
+                continue
             if not tool_data and _contains_workspace_write(ans):
                 # The reply clearly wants to write a file, but the JSON could not
                 # be recovered. Never fall through to prose recovery, which used

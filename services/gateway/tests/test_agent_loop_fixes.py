@@ -4,6 +4,7 @@ from services.gateway.agent_loop import (
     OllamaProvider,
     _has_valid_workspace_id,
     _next_batch_step,
+    _truncated_write_correction,
     action_signature,
     build_adaptive_guidance,
     cited_report_completion_text,
@@ -377,27 +378,114 @@ def test_a_9kb_report_write_with_raw_newlines_and_quotes_parses():
     )
     assert len(text) > 9000
 
-    batch = extract_action_batch(text)
+    meta: dict = {}
+    batch = extract_action_batch(text, meta=meta)
     assert batch is not None, "the large malformed array must not be lost"
+    assert not meta.get("truncated"), "a complete array must not be marked cut off"
     assert batch[0]["file_path"] == "report.md"
     assert 'the source says "sendspin"' in batch[0]["content"]
     assert len(batch[0]["content"]) > 8000
 
-    single = extract_action_json(text)
+    single_meta: dict = {}
+    single = extract_action_json(text, meta=single_meta)
     assert single is not None
+    assert not single_meta.get("truncated")
     assert single["file_path"] == "report.md"
     assert len(single["content"]) > 8000
 
 
-def test_a_truncated_batch_array_is_closed_and_parsed():
+def test_a_complete_malformed_write_still_runs():
+    """Raw newlines/quotes plus a trailing comma are malformed, not truncated."""
+    text = (
+        '[{"@type": "WorkspaceFileWriteRequest", "file_path": "report.md", '
+        '"content": "# Report\n\nThe log says "sendspin" and\ncontinues."},\n]'
+    )
+    meta: dict = {}
+    batch = extract_action_batch(text, meta=meta)
+    assert batch is not None
+    assert not meta.get("truncated")
+    assert batch[0]["file_path"] == "report.md"
+    assert "sendspin" in batch[0]["content"]
+    assert "\n" in batch[0]["content"]
+
+
+def test_a_truncated_write_is_rejected_not_written_half_finished():
+    """A reply cut off mid-content must never persist a partial report.
+
+    Closing the open string/bracket makes the JSON parse, but treating that as
+    a complete write silently saved half a report as if it were the answer.
+    """
     text = (
         '[{"@type": "WorkspaceFileWriteRequest", "file_path": "a.md", '
         '"content": "first part of the report"'
     )
-    batch = extract_action_batch(text)
+    meta: dict = {}
+    batch = extract_action_batch(text, meta=meta)
+    assert batch is None, "a write recovered by closing a cut-off reply must not run"
+    assert meta["truncated"] is True
+    assert meta["truncated_write"] is True
+    assert meta["truncated_chars"] >= len(text)
+
+
+def test_cut_off_after_an_internal_quote_is_not_salvaged_as_complete():
+    """A report often contains quoted words; cutting off at one is still a cut."""
+    text = (
+        '[{"@type": "WorkspaceFileWriteRequest", "file_path": "report.md", '
+        '"content": "The log says "sendspin"'
+    )
+    meta: dict = {}
+    batch = extract_action_batch(text, meta=meta)
+    assert batch is None
+    assert meta.get("truncated_write") is True
+
+
+def test_a_truncated_write_is_rejected_by_the_single_extractor_too():
+    text = (
+        '{"@type": "WorkspaceFileWriteRequest", "file_path": "report.md", '
+        '"content": "# Report\\n\\nThis report is only half'
+    )
+    meta: dict = {}
+    action = extract_action_json(text, meta=meta)
+    assert action is None
+    assert meta.get("truncated_write") is True
+
+
+def test_truncated_array_still_runs_its_complete_read_only_members():
+    """Only writes are dangerous when cut off; complete reads are still useful."""
+    text = (
+        '[{"@type": "WorkspaceFileReadRequest", "file_path": "notes.md"}, '
+        '{"@type": "WorkspaceShellRequest", "command": "grep -n sendspin no'
+    )
+    meta: dict = {}
+    batch = extract_action_batch(text, meta=meta)
     assert batch is not None
-    assert batch[0]["file_path"] == "a.md"
-    assert batch[0]["content"] == "first part of the report"
+    assert batch[0]["action"].lower() == "workspacefilereadrequest"
+    assert batch[0]["file_path"] == "notes.md"
+    assert meta["truncated"] is True
+    assert not meta.get("truncated_write")
+
+
+def test_stop_reason_length_blocks_even_a_complete_looking_write():
+    """Ollama's done_reason='length' is an independent cut-off signal."""
+    text = (
+        '{"@type": "WorkspaceFileWriteRequest", "file_path": "report.md", '
+        '"content": "# Complete-looking report\\n\\nAll sections here."}'
+    )
+    meta: dict = {}
+    action = extract_action_json(text, meta=meta, stop_reason="length")
+    assert action is None
+    assert meta["truncated_write"] is True
+
+
+def test_cut_off_correction_names_char_count_and_smaller_parts_not_a_missing_tool():
+    correction = _truncated_write_correction(9364)
+    assert "cut off after 9364 characters" in correction
+    assert "output limit" in correction
+    assert "WorkspaceFileWriteRequest" in correction
+    assert "smaller" in correction
+    # No WorkspaceFileAppendRequest exists in this registry; do not send the
+    # model after a tool the dispatcher cannot execute.
+    assert "WorkspaceFileAppendRequest" not in correction
 
 
 def test_prose_fallback_never_invents_a_colon_file_path():
