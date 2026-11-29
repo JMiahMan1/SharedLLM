@@ -295,15 +295,23 @@ final class GuardLockLog {
 
     /** Put events on the end of the queue, dropping the oldest when it is full. */
     static JSONArray enqueue(JSONArray queue, JSONArray events, int max) {
-        JSONArray out = new JSONArray();
-        int first = Math.max(0, queue.length() + events.length() - max);
-        for (int i = first; i < queue.length(); i++) {
+        // Collect only real events first: one without an id is not sent, so it
+        // must neither take a slot nor push an older lock event out of the
+        // queue. Then keep the newest `max`, oldest first.
+        JSONArray all = new JSONArray();
+        for (int i = 0; i < queue.length(); i++) {
             JSONObject event = queue.optJSONObject(i);
-            if (event != null) out.put(event);
+            if (event != null && !event.optString("id", "").isEmpty()) all.put(event);
         }
         for (int i = 0; i < events.length(); i++) {
             JSONObject event = events.optJSONObject(i);
-            if (event != null && !event.optString("id", "").isEmpty()) out.put(event);
+            if (event != null && !event.optString("id", "").isEmpty()) all.put(event);
+        }
+        JSONArray out = new JSONArray();
+        int first = Math.max(0, all.length() - Math.max(1, max));
+        for (int i = first; i < all.length(); i++) {
+            JSONObject event = all.optJSONObject(i);
+            if (event != null) out.put(event);
         }
         return out;
     }
