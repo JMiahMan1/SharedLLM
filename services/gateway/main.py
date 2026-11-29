@@ -15230,25 +15230,30 @@ async def get_mission_logs(id_or_slug: str, request: Request):
         real_id = mission_data["id"]
         workspace_id = mission_data.get("workspace_id")
 
-    # Try full event files first: .raven/events/mission-{id}-{seq:05d}.jsonl
-    full_logs: list[str] | None = None
-    if workspace_id:
-        try:
-            from services.gateway.agent_loop import _workspace_write_raw  # noqa: F811 – re-export for import-time patching in tests
-            import aiohttp
+    # Only the mission's owner (or an admin) may read the full record.
+    _ensure_mission_owner(creds, mission_data)
 
+    # Build runtime identity the same way the workspace proxy does.
+    ctx = await _caller_context_or_none(request, {})
+
+    full_logs: list[str] | None = None
+    if workspace_id and ctx is not None:
+        try:
             async with borrow_http_client() as client:
                 # List the events directory
+                list_body = {
+                    "workspace_id": workspace_id,
+                    "relative_path": ".raven/events",
+                    "recursive": False,
+                    "max_depth": 1,
+                    "max_entries": 2000,
+                    "include_dirs": False,
+                }
+                if ctx is not None:
+                    list_body["user_context"] = ctx
                 list_resp = await client.post(
                     f"{WORKSPACE_RUNTIME_SVC}/files/list",
-                    json={
-                        "workspace_id": workspace_id,
-                        "relative_path": ".raven/events",
-                        "recursive": False,
-                        "max_depth": 1,
-                        "max_entries": 2000,
-                        "include_dirs": False,
-                    },
+                    json=list_body,
                     headers={"X-Internal-Secret": INTERNAL_SECRET},
                 )
                 if list_resp.status == 200:
@@ -15266,12 +15271,15 @@ async def get_mission_logs(id_or_slug: str, request: Request):
                         full_logs = []
                         for ev_file in event_files:
                             fname = ev_file.get("name", "")
+                            raw_body = {
+                                "workspace_id": workspace_id,
+                                "relative_path": f".raven/events/{fname}",
+                            }
+                            if ctx is not None:
+                                raw_body["user_context"] = ctx
                             raw_resp = await client.post(
                                 f"{WORKSPACE_RUNTIME_SVC}/files/raw",
-                                json={
-                                    "workspace_id": workspace_id,
-                                    "relative_path": f".raven/events/{fname}",
-                                },
+                                json=raw_body,
                                 headers={"X-Internal-Secret": INTERNAL_SECRET},
                             )
                             if raw_resp.status == 200:
@@ -15279,37 +15287,70 @@ async def get_mission_logs(id_or_slug: str, request: Request):
                                 for line in content.strip().split("\n"):
                                     if line.strip():
                                         full_logs.append(line)
+                            else:
+                                log.warning(f"Failed to read file {fname} for mission {real_id}: {raw_resp.status}")
+                elif list_resp.status != 200:
+                    log.warning(f"Failed to list event files for mission {real_id}: {list_resp.status}")
         except Exception as exc:
             log.warning(f"Failed to read full event files for mission {real_id}: {exc}")
 
-    # Fall back to Redis / output_log
-    source = "full" if full_logs else None
-    if not full_logs:
-        import redis.asyncio as redis
-        from services.gateway.config import REDIS_URL
-        r = redis.from_url(REDIS_URL, decode_responses=True)
-        redis_logs: list[str] | None = None
-        try:
-            redis_logs = await r.lrange(f"raven:mission:history:{real_id}", 0, -1)  # type: ignore[misc]
-        finally:
-            await r.close()
+    # Always read Redis history for running missions.
+    import redis.asyncio as redis
 
-        if not redis_logs and mission_data.get("output_log"):
+    from services.gateway.config import REDIS_URL
+    r = redis.from_url(REDIS_URL, decode_responses=True)
+    redis_logs: list[str] | None = None
+    try:
+        redis_logs = await r.lrange(f"raven:mission:history:{real_id}", 0, -1)  # type: ignore[misc]
+    finally:
+        await r.close()
+
+    if full_logs and redis_logs:
+        # Merge: parse last file event timestamp, append Redis events with
+        # a strictly greater timestamp. source stays "full".
+        import json as _json
+        last_ts = None
+        for line in reversed(full_logs):
             try:
-                import json
-                parsed = json.loads(mission_data["output_log"])
+                evt = _json.loads(line)
+                ts = evt.get("timestamp")
+                if ts is not None:
+                    last_ts = ts
+                    break
+            except Exception:
+                pass
+        if last_ts is not None:
+            merged = list(full_logs)
+            for evt_json in redis_logs:
+                try:
+                    evt = _json.loads(evt_json)
+                    ts = evt.get("timestamp")
+                    if ts is not None and ts > last_ts:
+                        merged.append(evt_json)
+                except Exception:
+                    merged.append(evt_json)
+            full_logs = merged
+        source = "full"
+    elif full_logs:
+        source = "full"
+    elif redis_logs:
+        full_logs = redis_logs
+        source = "live"
+    else:
+        source = "summary"
+        if mission_data.get("output_log"):
+            try:
+                import json as _json2
+                parsed = _json2.loads(mission_data["output_log"])
                 if isinstance(parsed, list):
                     full_logs = [
-                        json.dumps(item) if isinstance(item, dict) else str(item)
+                        _json2.dumps(item) if isinstance(item, dict) else str(item)
                         for item in parsed
                     ]
             except Exception as e:
                 log.warning(f"Failed to parse database output_log for mission {real_id}: {e}")
 
-        full_logs = (redis_logs or []) if redis_logs else full_logs or []
-        source = "live" if redis_logs else "summary"
-
-    return JSONResponse(status_code=200, content={"logs": full_logs, "source": source})
+    return JSONResponse(status_code=200, content={"logs": full_logs or [], "source": source})
 
 @app.websocket("/api/raven/missions/{id_or_slug}/stream")
 async def raven_mission_stream(websocket: WebSocket, id_or_slug: str, token: str = ""):
