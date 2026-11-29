@@ -1063,18 +1063,7 @@ def verify_citations(
         problems.append(CitationProblem(kind=kind, message=clean_message, fix=fix))
 
     report = report_md or ""
-    # Callers normally pass keys produced by normalize_url(); normalize again so
-    # a hand-built dict with raw/blob URLs still compares correctly.
-    normalized_sources: dict[str, str] = {}
-    for key, text in (sources or {}).items():
-        normalized_sources.setdefault(normalize_url(key) or key, text)
-    # An auto-resolved URL is stored as an alias of the URL that was read; give
-    # both spellings the resolved URL's text so either can be cited.
-    sources = {
-        key: resolved
-        for key in normalized_sources
-        if (resolved := _resolved_alias_value(normalized_sources, key)) is not None
-    }
+    sources = _prepare_sources(sources)
 
     # (a) Every cited URL must have been fetched, and must not be a dead page.
     for url in dict.fromkeys(_cited_urls(report)):
@@ -1342,6 +1331,23 @@ def extract_required_items(query: str) -> list[str]:
     return items[:12]
 
 
+def _prepare_sources(sources: dict[str, str] | None) -> dict[str, str]:
+    """Normalize URL keys and resolve aliases so either spelling resolves.
+
+    Callers normally produce keys via ``normalize_url()``; this helper is also
+    applied to the dict passed by ``verified_section_headings`` so that a blob
+    URL key and its raw equivalent are treated as the same source.
+    """
+    normalized: dict[str, str] = {}
+    for key, text in (sources or {}).items():
+        normalized.setdefault(normalize_url(key) or key, text)
+    return {
+        key: resolved
+        for key in normalized
+        if (resolved := _resolved_alias_value(normalized, key)) is not None
+    }
+
+
 def verified_section_headings(
     report_md: str, sources: dict[str, str]
 ) -> set[str]:
@@ -1351,22 +1357,12 @@ def verified_section_headings(
     present in a report that passed citation verification, so that later rewrites
     that drop such headings can be detected.
     """
+    sources = _prepare_sources(sources)
     return {
         heading
         for heading, body in _report_sections(report_md or "")
         if _section_has_verified_citation(body, sources)
     }
-
-
-# Heading normaliser for anti-shrink comparison.
-_NORM_HEADING_RE = re.compile(
-    r"^\s*#{1,2}\s*"                       # strip leading "# "
-    r"(?:q(?:uestion)?\s*)?"              # optional "Q" / "Question" prefix
-    r"?\d+\s*[.):\-]?\s*"                 # optional numbering like "1." "Q1:" "(1)"
-    r"(.+)"                               # rest of the heading
-    r"[^a-zA-Z0-9À-ÿ].*$",               # strip trailing punctuation
-    re.IGNORECASE,
-)
 
 
 def _norm_heading(h: str) -> str:
@@ -1394,7 +1390,6 @@ def dropped_verified_sections(previous: set[str], report_md: str) -> set[str]:
     "## 1. Keepalive" and "## Keepalive" are treated as the same section.
     """
     current = set(re.findall(r"^## .+$", report_md or "", re.MULTILINE))
-    prev_norm = {_norm_heading(h) for h in previous}
     cur_norm = {_norm_heading(h) for h in current}
     return {h for h in previous if _norm_heading(h) not in cur_norm}
 

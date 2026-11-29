@@ -1093,3 +1093,44 @@ def test_dropped_verified_sections_empty_when_all_present():
 def test_dropped_verified_sections_empty_when_report_new():
     """An empty previous set yields no drops."""
     assert citations.dropped_verified_sections(set(), "## 1. A\n\nContent.\n") == set()
+
+
+def test_verified_section_headings_sees_blob_url_source():
+    """verified_section_headings uses the same normalized sources as verify_citations."""
+    blob = (
+        "https://github.com/music-assistant/aiosendspin/blob/"
+        "main/aiosendspin/server/client.py"
+    )
+    sources: dict[str, str] = {}
+    citations.record_source(sources, blob, "async def handle(): pass\n")
+    report = (
+        "## 1. Keepalive\n"
+        "Connections are handled in client.py.\n"
+        f"**Source:** {blob}\n"
+    )
+    # verify_citations should pass (no problems)
+    assert citations.verify_citations(report, sources) == []
+    # verified_section_headings should find the heading too
+    headings = citations.verified_section_headings(report, sources)
+    assert any("Keepalive" in h for h in headings)
+
+
+def test_dropped_verified_sections_with_blob_verified_heading():
+    """Dropped check fires when a section was verified via a blob URL source."""
+    blob = (
+        "https://github.com/music-assistant/aiosendspin/blob/"
+        "main/aiosendspin/server/client.py"
+    )
+    sources: dict[str, str] = {}
+    citations.record_source(sources, blob, "async def handle(): pass\n")
+    report_full = (
+        "## 1. Keepalive\n"
+        "Connections are handled in client.py.\n"
+        f"**Source:** {blob}\n"
+    )
+    verified = citations.verified_section_headings(report_full, sources)
+    assert verified  # at least one heading should be verified
+    report_dropped = "# Report\n\n## 1. Keepalive\n\nContent.\n"
+    assert citations.dropped_verified_sections(verified, report_dropped) == set()
+    report_missing = "# Report\n\n"
+    assert citations.dropped_verified_sections(verified, report_missing) == verified
