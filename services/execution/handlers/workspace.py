@@ -190,6 +190,35 @@ def _shell_failure_message(rc: int, stdout: str, stderr: str) -> tuple[str, str]
         message = f"{message}. {hint}"
     return message, hint
 
+
+#: Search tools that document exit status 1 as "no matches" (2 is a real error).
+_NO_MATCH_SEARCH_COMMANDS = {"grep", "egrep", "fgrep", "rg", "ag"}
+
+
+def _last_stage_is_search(command: str) -> bool:
+    """True when the command's final stage is a grep-style search tool.
+
+    A shell reports the status of the last stage of a pipeline or chain, so
+    `rg foo | head -5` is not a search result while `cd /w && rg foo` is.
+    Tokenize with the same shlex parsing the handler uses for its guardrails:
+    separators inside quoted arguments are then not mistaken for boundaries.
+    """
+    try:
+        parts = shlex.split(command)
+    except ValueError:
+        return False
+    boundary = -1
+    for i, part in enumerate(parts):
+        if part in {"|", "|&", "||", "&&", ";"}:
+            boundary = i
+    parts = parts[boundary + 1:]
+    if not parts:
+        return False
+    if parts[0] == "git":
+        return len(parts) > 1 and parts[1] == "grep"
+    return parts[0] in _NO_MATCH_SEARCH_COMMANDS
+
+
 async def _resolve_workspace_info(workspace_id: str | None, user_context: dict | None = None) -> tuple[str, dict]:
     """Resolves workspace path and details from workspace_runtime service.
 
@@ -1189,6 +1218,13 @@ async def handle_workspace_shell(req: WorkspaceShellRequest) -> ExecutionResult:
                 msg += f" (full output: {detail['full_output']})"
             return _ok(msg, detail)
         else:
+            if rc == 1 and not full_stderr and _last_stage_is_search(final_cmd):
+                # grep/rg and friends exit 1 for "nothing found", not for a
+                # broken command: an empty result is a valid answer to a search.
+                # Exit 2 or any diagnostic still means a real failure.
+                cmd_prefix = (req.command or " && ".join(req.commands or []) or "<empty>")[:50]
+                detail["matches"] = 0
+                return _ok(f"No matches: {cmd_prefix}", detail)
             log.error(f"[WORKSPACE SHELL FAIL] command='{final_cmd}' rc={rc} cwd={abs_cwd}\nstdout: {safe_stdout}\nstderr: {safe_stderr}")
             message, hint = _shell_failure_message(rc, full_stdout, full_stderr)
             if hint:
