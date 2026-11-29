@@ -221,9 +221,9 @@ def test_two_sources_persisted_sequentially(fake_workspace):
 def test_truncated_content_persisted_full_not_capped(fake_workspace):
     """GAP 4 regression: model-visible content is capped but the persisted file is full."""
     url = "https://example.test/long.txt"
-    long_text = "line %d\n" % 0
+    long_text = f"line {0}\n"
     for i in range(1, 2000):
-        long_text += "line %d\n" % i
+        long_text += f"line {i}\n"
     # WEB_READ_MAX_CHARS is 15000; 2000 lines at ~8 chars each ≈ 16400 chars → truncated.
 
     records: list[dict] = []
