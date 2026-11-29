@@ -35,6 +35,7 @@ import IntegrationsPanel from '../components/devices/IntegrationsPanel';
 import HardwarePanel from '../components/devices/HardwarePanel';
 import DuplicatesPanel from '../components/devices/DuplicatesPanel';
 import ArchivedDevicesPanel from '../components/devices/ArchivedDevicesPanel';
+import PossibleDuplicatesPanel from '../components/devices/PossibleDuplicatesPanel';
 import LightGroupsPanel from '../components/devices/LightGroupsPanel';
 import PhonesPanel from '../components/devices/PhonesPanel';
 import RoomMapPanel from '../components/devices/RoomMapPanel';
@@ -1090,6 +1091,37 @@ function DeviceCard({
     },
     onError: (e: Error) => toast.error(e.message || 'Could not update device type'),
   });
+  const remove = useMutation({
+    mutationFn: () => api.deleteManagedDevice(device.device_key),
+    onSuccess: () => {
+      toast.success(`Deleted ${device.label || device.device_key}`);
+      onRefresh();
+    },
+    onError: (e: Error) => toast.error(e.message || 'Could not delete the device'),
+  });
+
+  const askRemove = async () => {
+    if (await confirmDialog({
+      title: `Delete this ${noun}?`,
+      body: `This removes ${device.label || device.device_key} (${device.device_key}) from Jarvis, including its agent key `
+        + 'and per-device history. If the device is still in use it registers again when it next signs in. '
+        + 'This cannot be undone.',
+      confirmLabel: 'Delete',
+      danger: true,
+    })) remove.mutate();
+  };
+
+  const deleteButton = isAdmin ? (
+    <button
+      type="button"
+      disabled={remove.isPending}
+      onClick={() => void askRemove()}
+      className={`glass-button border-red-500/30 bg-red-600/20 px-3 text-xs text-red-200 ${TOUCH}`}
+      data-testid={`mdm-delete-${device.device_key}`}
+    >
+      {remove.isPending ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />} Delete…
+    </button>
+  ) : null;
 
   const nextMobileKind: 'phone' | 'tablet' = device.kind === 'tablet' ? 'phone' : 'tablet';
 
@@ -1251,6 +1283,7 @@ function DeviceCard({
           )}
         </>
       )}
+      {deleteButton && <div className="flex flex-wrap gap-2">{deleteButton}</div>}
     </li>
   );
 }
@@ -1449,7 +1482,7 @@ const DEVICE_TABS = [
   { id: 'add', label: 'Add devices', anchors: ['devices-new', 'add-fix'] },
   { id: 'places', label: 'Rooms & places', anchors: ['devices-areas', 'devices-rooms', 'devices-labels', 'devices-zones'] },
   { id: 'setup', label: 'Setup', anchors: ['devices-integrations', 'devices-phones', 'devices-voice-hold-music', 'devices-persons', 'devices-logins', 'devices-archived'] },
-  { id: 'family', label: 'Family', anchors: ['devices-family', 'devices-windows', 'devices-folders', 'devices-activity'] },
+  { id: 'family', label: 'Family', anchors: ['devices-family', 'devices-possible-duplicates', 'devices-windows', 'devices-folders', 'devices-activity'] },
 ] as const;
 type DeviceTab = (typeof DEVICE_TABS)[number]['id'];
 /** The tabs that read HomeHub's own API (`/api/homehub/...`). */
@@ -1662,7 +1695,10 @@ export default function Devices() {
               members={members}
               isAdmin={true}
               minorOwners={minorOwners}
-              onRefresh={() => queryClient.invalidateQueries({ queryKey: ['mdm-devices'] })}
+              onRefresh={() => {
+                void queryClient.invalidateQueries({ queryKey: ['mdm-devices'] });
+                void queryClient.invalidateQueries({ queryKey: ['device-duplicates'] });
+              }}
               onOpenDetails={(dev) => setDetailDevice(dev)}
             />
           ))}
@@ -1682,6 +1718,8 @@ export default function Devices() {
         )}
       </Panel>
       </div>
+
+      <div id="devices-possible-duplicates" className="scroll-mt-4"><PossibleDuplicatesPanel /></div>
 
       <div id="devices-windows" className="scroll-mt-4"><WindowsGuardPanel /></div>
 

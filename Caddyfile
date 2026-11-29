@@ -607,6 +607,13 @@ http://{$MUSIC_ASSISTANT_EXTERNAL_HOST:music.invalid} {
             import patient
         }
     }
+    # Admin device merge, delete, and duplicates live in the gateway (which
+    # proxies to identity).
+    handle /api/admin/devices* {
+        reverse_proxy gateway:11435 {
+            import patient
+        }
+    }
     handle /api/admin* {
         reverse_proxy workspace_runtime:8007 {
             import patient
