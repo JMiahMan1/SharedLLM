@@ -114,11 +114,22 @@ class TestSelfRegistration:
         resp = client.post(
             REGISTER,
             json=_phone_payload(last_ip_address="1.2.3.4"),
-            headers={"x-forwarded-for": "203.0.113.9, 10.0.0.1"},
+            headers={"x-forwarded-for": "203.0.113.9, 10.0.0.1", "x-internal-secret": main.INTERNAL_SECRET},
         )
         assert resp.status_code == 200
-        # 1.2.3.4 was never a field on the schema, and the header wins.
+        # 1.2.3.4 was never a field on the schema, and the trusted header wins.
         assert resp.json()["last_ip_address"] == "203.0.113.9"
+
+    def test_an_untrusted_forwarded_address_is_ignored(self, client: TestClient):
+        """Only our gateway may say where a caller came from: a phone cannot
+        spoof X-Forwarded-For to plant someone else's address."""
+        resp = client.post(
+            REGISTER,
+            json=_phone_payload(last_ip_address="1.2.3.4"),
+            headers={"x-forwarded-for": "203.0.113.9", "x-real-ip": "203.0.113.9"},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["last_ip_address"] != "203.0.113.9"
 
     def test_kind_is_not_client_controlled(self, client: TestClient):
         """The client may not smuggle in any non-mobile kind (an assistant/light
