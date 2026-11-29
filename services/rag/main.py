@@ -3723,3 +3723,100 @@ def health():
         "backend": BACKEND,
         "embedding_dim": EMBEDDING_DIM,
     }
+
+
+# --- Deleting a person, and finding memories they left behind ----------------
+# RAG stores the person's rows under user_id in several tables, plus the Bible
+# study memory keyed by metadata.username. Protected by require_internal.
+
+class OrphanRequest(BaseModel):
+    usernames: list[str] = []
+    clean: bool = False
+
+
+_RAG_USER_TABLES = (
+    "rag_items", "mission_history", "conversation_memory", "network_topology",
+    "telemetry_alerts", "sim_problems",
+)
+
+
+def purge_rag_user(username: str) -> dict[str, int]:
+    name = (username or "").strip().lower()
+    counts: dict[str, int] = {}
+    if not name:
+        return counts
+    conn = _conn()
+
+    ids = [row[0] for row in conn.execute("SELECT id FROM rag_items WHERE user_id = ?", (name,)).fetchall()]
+    study = [
+        row[0] for row in conn.execute(
+            "SELECT id FROM rag_items WHERE collection_name = 'bible_study' "
+            "AND json_extract(metadata, '$.username') = ?", (name,)
+        ).fetchall()
+    ]
+    ids = sorted(set(ids) | set(study))
+    if ids:
+        counts["rag_items"] = len(ids)
+        _delete_items(ids)
+
+    for table in _RAG_USER_TABLES[1:]:
+        if table == "sim_problems":
+            problem_ids = [
+                row[0] for row in conn.execute(
+                    "SELECT problem_id FROM sim_problems WHERE user_id = ?", (name,)
+                ).fetchall()
+            ]
+            if problem_ids:
+                placeholders = ",".join("?" * len(problem_ids))
+                attempts = conn.execute(
+                    f"SELECT COUNT(*) FROM sim_attempts WHERE problem_id IN ({placeholders})", problem_ids
+                ).fetchone()[0]
+                conn.execute(f"DELETE FROM sim_attempts WHERE problem_id IN ({placeholders})", problem_ids)
+                if attempts:
+                    counts["sim_attempts"] = int(attempts)
+        result = conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (name,))
+        if result.rowcount:
+            counts[table] = int(result.rowcount or 0)
+    conn.commit()
+    return counts
+
+
+def _rag_orphans(known: set[str]) -> dict[str, list[str]]:
+    conn = _conn()
+    found: dict[str, list[str]] = {}
+    for table in _RAG_USER_TABLES:
+        values = [
+            row[0] for row in conn.execute(f"SELECT DISTINCT user_id FROM {table}").fetchall()
+            if row[0] and row[0] != "default" and row[0] not in known
+        ]
+        if values:
+            found[f"{table}.user_id"] = sorted(set(values))
+    study = [
+        row[0] for row in conn.execute(
+            "SELECT DISTINCT json_extract(metadata, '$.username') FROM rag_items "
+            "WHERE collection_name = 'bible_study'"
+        ).fetchall()
+        if row[0] and row[0] not in known
+    ]
+    if study:
+        found["rag_items.bible_study.username"] = sorted(set(study))
+    return found
+
+
+@app.post("/internal/users/{username}/purge", dependencies=[Depends(require_internal)])
+def internal_purge_user(username: str):
+    return {"service": "rag", "username": username, "removed": purge_rag_user(username)}
+
+
+@app.post("/internal/orphans", dependencies=[Depends(require_internal)])
+def internal_orphans(body: OrphanRequest):
+    known = {name.strip().lower() for name in body.usernames if name and name.strip()}
+    orphans = _rag_orphans(known)
+    cleaned = 0
+    if body.clean:
+        for names in orphans.values():
+            for name in names:
+                if name.lower() not in known:
+                    purge_rag_user(name)
+                    cleaned += 1
+    return {"service": "rag", "orphans": orphans, "cleaned": cleaned}
