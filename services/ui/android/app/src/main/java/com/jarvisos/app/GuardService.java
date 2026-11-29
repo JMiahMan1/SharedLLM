@@ -196,8 +196,6 @@ public class GuardService extends AccessibilityService {
     private static final long LOCK_MEDIA_CLOSE_GAP_MS = 3000L;
     private volatile long lastMediaStopAt = 0L;
     private long lastLockMediaCloseAt = 0L;
-    /** Apps already reported for this lock, so a cover going up again does not repeat the list. */
-    private final Set<String> lockMediaReported = new HashSet<>();
 
     @Override
     protected void onServiceConnected() {
@@ -674,7 +672,6 @@ public class GuardService extends AccessibilityService {
             releaseLockMedia();
             return;
         }
-        if (freshLock) lockMediaReported.clear();
         List<MediaController> controllers = activeMediaSessions();
         Set<String> exempt = lockMediaExempt();
         boolean call = inCall();
@@ -721,12 +718,9 @@ public class GuardService extends AccessibilityService {
             GuardApi.setLockMediaSuspendPackages(this, suspended);
             DeviceOwnerGuard.enforce(this, awaitingApproval, GuardNotices.userApps(this));
         }
-        Set<String> newlyReported = new LinkedHashSet<>(closed);
-        newlyReported.removeAll(lockMediaReported);
-        if (!newlyReported.isEmpty()) {
-            lockMediaReported.addAll(newlyReported);
-            GuardApi.reportTamper(this, "lock_media_stopped", String.join(",", newlyReported));
-        }
+        // TODO: record `closed` in the lock's start event (GuardLockLog,
+        // POST /api/guard/events) when that history lands on another branch.
+        // Not the tamper channel: a bedtime lock must never alert parents.
     }
 
     /**
@@ -782,7 +776,6 @@ public class GuardService extends AccessibilityService {
     private void releaseLockMedia() {
         releaseLockMediaFocus();
         lastLockMediaCloseAt = 0L;
-        lockMediaReported.clear();
         if (!GuardApi.lockMediaSuspendPackages(this).isEmpty()) {
             GuardApi.setLockMediaSuspendPackages(this, Collections.emptySet());
             if (DeviceOwnerGuard.isOwner(this)) {
