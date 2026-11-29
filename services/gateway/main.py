@@ -15289,6 +15289,9 @@ async def get_mission_logs(id_or_slug: str, request: Request):
                                         full_logs.append(line)
                             else:
                                 log.warning(f"Failed to read file {fname} for mission {real_id}: {raw_resp.status}")
+                elif list_resp.status == 404:
+                    # No event directory yet is normal for a new mission.
+                    log.debug(f"No event files yet for mission {real_id}: /files/list returned 404")
                 elif list_resp.status != 200:
                     log.warning(f"Failed to list event files for mission {real_id}: {list_resp.status}")
         except Exception as exc:

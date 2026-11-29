@@ -463,9 +463,13 @@ def _charset(content_type: str) -> str:
     return "utf-8"
 
 
+def _is_html_content_type(content_type: str) -> bool:
+    return _mime(content_type) in ("text/html", "application/xhtml+xml")
+
+
 def _is_html(doc: FetchedDocument) -> bool:
     mime = _mime(doc.content_type)
-    if mime in ("text/html", "application/xhtml+xml"):
+    if _is_html_content_type(mime):
         return True
     if not mime or mime == "application/octet-stream":
         head = doc.data[:512].lstrip().lower()
@@ -2681,6 +2685,7 @@ async def handle_web_read(req: WebReadRequest) -> ExecutionResult:
 
         is_download = False
         content = title = ""
+        response_mime = ""
         http_status: int | None = None
         async with async_playwright() as p:
             browser = await p.chromium.launch(headless=True)
@@ -2701,6 +2706,11 @@ async def handle_web_read(req: WebReadRequest) -> ExecutionResult:
                 try:
                     response = await page.goto(req.url, wait_until="domcontentloaded", timeout=30000)
                     http_status = getattr(response, "status", None) if response is not None else None
+                    # A non-HTML response is a file (text, JSON, etc.), not a page:
+                    # let the document reader keep its whole text. An absent or
+                    # empty content type is unknown, so it stays on the page path.
+                    response_headers = getattr(response, "headers", None) or {}
+                    response_mime = _mime(response_headers.get("content-type", ""))
                     content = await page.content()
                     title = await page.title()
                 except Exception as e:
@@ -2721,6 +2731,14 @@ async def handle_web_read(req: WebReadRequest) -> ExecutionResult:
                 service="web_read",
             )
 
+        if response_mime and not _is_html_content_type(response_mime):
+            log.info(f"[browser/read] {req.url} returned {response_mime}; reading it as a document")
+            result = await _read_document(req)
+            if result is not None:
+                return result
+            # A non-HTML response that the document reader cannot open still
+            # falls back to whatever the browser rendered.
+
         used_anti_bot = False
         if _is_cloudflare_challenge(title, content):
             log.info(f"[browser/read] Cloudflare challenge detected for {req.url}; retrying with camoufox")
@@ -2736,6 +2754,7 @@ async def handle_web_read(req: WebReadRequest) -> ExecutionResult:
             http_status = None
 
         markdown, how = _html_to_markdown(content, req.url, title)
+        uncapped_markdown = markdown
         markdown = _cap(markdown)
         if http_status is not None and http_status >= 400:
             log.info(f"[browser/read] HTTP {http_status} for {req.url} (title={title!r})")
@@ -2744,7 +2763,13 @@ async def handle_web_read(req: WebReadRequest) -> ExecutionResult:
             log.info(f"[browser/read] dead page for {req.url} (title={title!r}, HTTP {http_status})")
             return await _http_status_result(req, 404)
 
-        detail = {"title": title, "content": markdown, "extraction": how}
+        detail = {
+            "title": title,
+            "content": markdown,
+            "full_content": uncapped_markdown,
+            "truncated": len(uncapped_markdown) > WEB_READ_MAX_CHARS,
+            "extraction": how,
+        }
         notes = []
         if used_anti_bot:
             notes.append("Retrieved via camoufox anti-bot browser after a Cloudflare challenge")

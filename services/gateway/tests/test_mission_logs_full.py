@@ -389,3 +389,31 @@ def test_get_mission_logs_fallback_on_list_403_logs_warning(auth_headers, monkey
     # The warning should have been logged for the 403 list status.
     warn_calls = [c for c in mock_warn.call_args_list if "403" in str(c)]
     assert len(warn_calls) >= 1
+
+
+def test_get_mission_logs_missing_event_directory_404_is_debug_not_warning(
+    auth_headers, monkeypatch
+):
+    """A mission with no .raven/events yet logs the expected list 404 at debug."""
+    redis_logs = [json.dumps({"type": "action", "data": "from redis"})]
+    sess, _ = _make_session(
+        mission_data={"id": 42, "workspace_id": "ws-1"},
+        list_status=404,
+        redis_logs=redis_logs,
+    )
+    monkeypatch.setattr(gateway_main, "get_http_client", lambda: sess)
+
+    fake_redis_conn = MagicMock()
+    fake_redis_conn.lrange = AsyncMock(return_value=redis_logs)
+    fake_redis_conn.close = AsyncMock()
+    monkeypatch.setattr("redis.asyncio.from_url", lambda *a, **kw: fake_redis_conn)
+
+    with (
+        patch.object(gateway_main.log, "warning") as mock_warn,
+        patch.object(gateway_main.log, "debug") as mock_debug,
+    ):
+        resp = client.get("/api/raven/missions/42/logs", headers=auth_headers)
+
+    assert resp.status_code == 200
+    assert not [c for c in mock_warn.call_args_list if "404" in str(c)]
+    assert [c for c in mock_debug.call_args_list if "404" in str(c)]

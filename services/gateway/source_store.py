@@ -100,10 +100,26 @@ def source_record(
     resolved_url: str = "",
     aliases: object = (),
     fetched_at: str | None = None,
+    complete: bool = True,
+    full_chars: int | None = None,
 ) -> dict:
-    """The index entry and cap-limited raw text for one fetched source."""
+    """The index entry and cap-limited raw text for one fetched source.
+
+    ``complete`` is False when the fetcher only had a capped slice of the text;
+    ``full_chars`` is the fetched size when the fetcher reported it, else None.
+    """
     key = str(source or "").strip()
+    original = str(text or "")
     payload = _cap_text(text)
+    # Never call a file complete when the store itself had to cut it.
+    complete = bool(complete) and payload == original
+    if complete and full_chars is None:
+        full_chars = len(original)
+    if full_chars is not None:
+        try:
+            full_chars = int(full_chars)
+        except (TypeError, ValueError):
+            full_chars = None
     alias_list = [
         str(alias)
         for alias in (aliases or ())
@@ -117,6 +133,8 @@ def source_record(
         "fetched_at": fetched_at or datetime.now(UTC).isoformat(timespec="seconds"),
         "chars": len(payload),
         "lines": len(payload.splitlines()),
+        "complete": bool(complete),
+        "full_chars": full_chars,
         "text": payload,
     }
 
