@@ -267,9 +267,12 @@ final class CrashDetector {
         boolean impact = beyond >= SPIKE_MPS2;
         if (!impact) return null;
         if (!armed(timeMs)) {
-            if (topRecentSpeed(timeMs) >= CRASH_MIN_MPS && newestRecentSpeed(timeMs) < CRASH_MIN_MPS) {
-                ignored = hitOnly("slow_at_impact", timeMs, beyond);
-            } else if (topRecentSpeed(timeMs) > 0) {
+            // Keep only hits the 16 mph rule would have alerted on: the car
+            // was once at a driving pace, but the newest fix is too slow now.
+            // Every other bump is let go without a record.
+            if (driving && timeMs - lastReportedAt >= DEBOUNCE_MS
+                    && topRecentSpeed(timeMs) >= ARM_MIN_MPS
+                    && newestRecentSpeed(timeMs) < CRASH_MIN_MPS) {
                 ignored = hitOnly("slow_at_impact", timeMs, beyond);
             }
             return null;

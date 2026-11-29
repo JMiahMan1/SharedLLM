@@ -501,15 +501,27 @@ public class CrashDetectorTest {
 
     @Test
     public void topSpeedNotRecentIsIgnoredAsSlowAtImpact() throws Exception {
-        // 20 m/s at t=0, then 4 m/s for the last 10 s. Top is 20, newest is 4.
+        // 20 m/s at t=0, then 10 m/s (22 mph) for the last 10 s: too slow to
+        // arm now, but fast enough to have alerted under the old rule.
         detector.setDriving(true);
         fix(0, 20);
-        for (long t = 1_000; t <= 10_000; t += 1_000) fix(t, 4);
+        for (long t = 1_000; t <= 10_000; t += 1_000) fix(t, 10);
         accel(10_500, 60);
         assertFalse(detector.isPending());
         JSONObject n = detector.takeIgnored();
         assertNotNull(n);
         assertEquals("slow_at_impact", n.getString("ignored"));
+    }
+
+    @Test
+    public void aFiveGHitAtWalkingSpeedIsIgnoredWithoutARecord() {
+        // Only 1-3 m/s in the last 10 s: the old rule would not have alerted
+        // on this hit either, so there is nothing to keep as a slow hit.
+        detector.setDriving(true);
+        for (long t = 0; t <= 10_000; t += 1_000) fix(t, 1 + (t / 1_000) % 3);
+        assertNull(detector.onAccel(T0 + 10_500, 0, 0, 6 * G));  // 5 g beyond gravity
+        assertFalse(detector.isPending());
+        assertNull(detector.takeIgnored());
     }
 
     @Test
