@@ -61,6 +61,8 @@ def _install(monkeypatch, fake: _FakeGithub) -> _FakeGithub:
     browser._github_suggestion_cache.clear()
     browser._github_tree_cache.clear()
     browser._github_ref_cache.clear()
+    browser._github_contents_cache.clear()
+    browser._github_ref_names_cache.clear()
     monkeypatch.setattr(browser, "_github_http", fake)
     return fake
 

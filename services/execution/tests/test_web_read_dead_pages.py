@@ -91,6 +91,8 @@ EXPECTED = (
 def _offline_github(monkeypatch):
     """Never let the dead-page suggestion lookup reach the network in tests."""
     browser._github_suggestion_cache.clear()
+    browser._github_contents_cache.clear()
+    browser._github_ref_names_cache.clear()
 
     async def offline(method, url, token, *, timeout=browser._GITHUB_LOOKUP_TIMEOUT_S):
         raise RuntimeError("github lookup disabled in tests")
