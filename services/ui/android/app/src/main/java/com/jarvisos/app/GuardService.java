@@ -2,11 +2,19 @@ package com.jarvisos.app;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
+import android.app.ActivityManager;
+import android.content.ComponentName;
 import android.graphics.Bitmap;
 import android.hardware.HardwareBuffer;
 import android.hardware.camera2.CameraManager;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
 import android.media.AudioManager;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
 import android.view.Display;
+import android.view.KeyEvent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -19,6 +27,7 @@ import android.net.VpnService;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.UserManager;
 import android.provider.Settings;
 import android.view.accessibility.AccessibilityEvent;
@@ -30,6 +39,8 @@ import androidx.core.content.ContextCompat;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -162,6 +173,29 @@ public class GuardService extends AccessibilityService {
     private CameraManager.AvailabilityCallback cameraWatch;
     /** Encodes and uploads video call frames, one at a time, off the main thread. */
     private ExecutorService frameSender;
+    /**
+     * The audio focus held for as long as a screen-time lock is in force, so an
+     * app that ignores its media session still stops when the lock lands. Never
+     * held during a call.
+     */
+    private AudioFocusRequest lockMediaFocus;
+    private final AudioManager.OnAudioFocusChangeListener lockMediaFocusListener = change -> {
+        // Another app took focus (a player started, or Jarvis is speaking).
+        // Keep the lock's claim honest; the next tick or session change takes
+        // it back unless an exempt app is the one playing.
+        if (change == AudioManager.AUDIOFOCUS_LOSS
+                || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+            lockMediaFocusHeld = false;
+        }
+    };
+    private volatile boolean lockMediaFocusHeld = false;
+    /** A media session changed: stop a resumed one at most this often. */
+    private static final long MEDIA_STOP_GAP_MS = 1500L;
+    /** The cover can go up over and over; close what it covered at most this often. */
+    private static final long LOCK_MEDIA_CLOSE_GAP_MS = 3000L;
+    private volatile long lastMediaStopAt = 0L;
+    private long lastLockMediaCloseAt = 0L;
 
     @Override
     protected void onServiceConnected() {
@@ -243,16 +277,24 @@ public class GuardService extends AccessibilityService {
         if (GuardApi.refreshStatus(this)) {
             GuardApi.reportOfflineUnlockIfDue(this);
             GuardApi.flushTamper(this);
+            GuardLockLog.flush(this);
         }
         checkInstalls();
+        // Whether the screen-time lock is in force now. Decided before the
+        // device-owner pass so a lock that just lifted gives back the apps it
+        // suspended for its media stop in the same pass.
+        boolean nowLocked = GuardApi.isProtected(this) && GuardApi.isLocked(this) && !GuardApi.isUnlocked(this);
+        if (!nowLocked && !GuardApi.lockMediaSuspendPackages(this).isEmpty()) {
+            GuardApi.setLockMediaSuspendPackages(this, Collections.emptySet());
+        }
         // Layer 2: re-apply the device-owner enforcement (uninstall block,
         // user restrictions, always-on VPN, suspended packages, remote
         // uninstall, and COSU kiosk allowlist) while this is a device owner,
         // and put Android's own lock screen up once when a screen-time lock
         // starts (the Accessibility cover below is then the way back in).
         DeviceOwnerGuard.enforce(this, awaitingApproval, GuardNotices.userApps(this));
-        boolean nowLocked = GuardApi.isProtected(this) && GuardApi.isLocked(this) && !GuardApi.isUnlocked(this);
-        if (nowLocked && !hardLocked) {
+        boolean lockStarted = nowLocked && !hardLocked;
+        if (lockStarted) {
             if (DeviceOwnerGuard.canLockNow(this)) {
                 DeviceOwnerGuard.lockNow(this);
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -264,6 +306,7 @@ public class GuardService extends AccessibilityService {
             }
         }
         hardLocked = nowLocked;
+        GuardLockLog.lockChanged(this, nowLocked, GuardApi.lockReason(this));
         // Layer 2: a remote wipe a parent queued (Phase 12 MDM) erases the
         // phone. Only a device owner may, so the pure decision gates it.
         if (DeviceOwnerRules.shouldWipe(DeviceOwnerGuard.isOwner(this), GuardApi.wipeRequested(this))) {
@@ -275,6 +318,16 @@ public class GuardService extends AccessibilityService {
         // A lock that starts while the child is already in an app, and the
         // full-screen lock overlay kept in step with the window in front.
         main.post(() -> {
+            if (nowLocked) {
+                if (lockStarted) {
+                    GuardLockLog.noteMediaStopped(this, enforceLockMedia(true));
+                    GuardLockLog.flush(this);
+                } else {
+                    stopResumedLockedMedia();
+                }
+            } else {
+                releaseLockMedia();
+            }
             checkCurrentWindow();
             syncLockOverlay();
         });
@@ -291,6 +344,21 @@ public class GuardService extends AccessibilityService {
         GuardService s = instance;
         if (s == null || s.refresher == null) return;
         s.refresher.execute(s::tick);
+    }
+
+    /**
+     * A media session changed ({@link MediaSessionListenerService}): an app
+     * that went back to playing behind the lock is stopped again at once, not
+     * at the next minute's refresh. Throttled: pausing a session changes its
+     * state and comes back through the same listener.
+     */
+    static void onMediaSessionChanged() {
+        GuardService s = instance;
+        if (s == null) return;
+        long now = System.currentTimeMillis();
+        if (now - s.lastMediaStopAt < MEDIA_STOP_GAP_MS) return;
+        s.lastMediaStopAt = now;
+        s.main.post(s::stopResumedLockedMedia);
     }
 
     /** Called when a new lock or pause arrives so the lock screen immediately covers Jarvis too. */
@@ -398,6 +466,7 @@ public class GuardService extends AccessibilityService {
         String launcher = launcherPackage();
         GuardRules.Action action = decide(pkg, cls, text, launcher);
         if (action == GuardRules.Action.ALLOW) {
+            GuardLockLog.appAllowed(this, pkg);
             if (isAnApp(pkg, launcher)) lastApp = pkg;
             // The app in front is fine; one beside it or floating over it may not be.
             checkVisibleWindows();
@@ -441,13 +510,22 @@ public class GuardService extends AccessibilityService {
             // phone that is not a device owner (home included, and Home/Back
             // cannot leave it), or the cover activity pinned with lock-task mode
             // on a device owner. Either way there is nothing to clear or send
-            // home, and no cover-per-screen-change throttle to respect.
+            // home, and no cover-per-screen-change throttle to respect. Media
+            // is stopped again too: a video can keep playing behind the cover.
+            GuardLockLog.noteMediaStopped(this, enforceLockMedia(false));
             if (DeviceOwnerGuard.isOwner(this)) {
                 startCover(action, pkg);
             } else {
                 syncLockOverlay();
             }
             return;
+        }
+        // An app whose own minutes ran out (or that a parent switched off): stop
+        // its media and close it before the cover goes up, so YouTube's audio
+        // and picture-in-picture do not continue behind the "app off" screen.
+        // Other apps are left alone.
+        if (action == GuardRules.Action.BLOCK_APP) {
+            stopBlockedAppMedia(pkg);
         }
         long now = System.currentTimeMillis();
         if (now - lastCoverAt < 700) return; // one cover per screen change, not one per event
@@ -518,6 +596,7 @@ public class GuardService extends AccessibilityService {
     }
 
     private void startCover(String mode, String pkg, String label) {
+        GuardLockLog.appBlocked(this, mode, pkg);
         Intent cover = new Intent(this, GuardScreenActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .putExtra(GuardScreenActivity.EXTRA_MODE, mode)
@@ -583,6 +662,317 @@ public class GuardService extends AccessibilityService {
             // Unreadable: fall through to the cameras.
         }
         return !camerasInUse.isEmpty();
+    }
+
+    // --- media when the screen-time lock lands (LockMediaRules) ------------
+
+    /**
+     * A screen-time lock just landed, or its cover went up: stop every media
+     * session the lock does not leave alone, hold audio focus so apps that
+     * ignore their session still lose audio, close what was playing, and
+     * dismiss picture-in-picture. Main thread.
+     */
+    private Set<String> enforceLockMedia(boolean freshLock) {
+        Set<String> touched = new LinkedHashSet<>();
+        if (!GuardApi.isProtected(this) || !GuardApi.isLocked(this) || GuardApi.isUnlocked(this)) {
+            releaseLockMedia();
+            return touched;
+        }
+        List<MediaController> controllers = activeMediaSessions();
+        Set<String> exempt = lockMediaExempt();
+        boolean call = inCall();
+        LockMediaRules.Plan plan = LockMediaRules.forLock(sessionsOf(controllers), exempt, call);
+        stopMediaSessions(controllers, plan.stop, "stopped");
+        touched.addAll(plan.stop);
+        // Do not steal audio from an app the lock leaves alone (Jarvis speaking
+        // from the lock, an always-allowed music app) or from a call.
+        if (plan.holdFocus && !exemptMediaPlaying(controllers, exempt)) {
+            holdLockMediaFocus();
+        } else {
+            releaseLockMediaFocus();
+        }
+        if (call) return touched;
+        if (freshLock) dispatchMediaPauseKey();
+        // A floating video is dismissed every time the cover comes up, not
+        // only when the slower close step below is due: picture-in-picture is
+        // how a video keeps showing (and playing) over the lock.
+        dismissPipWindows();
+        long now = System.currentTimeMillis();
+        if (now - lastLockMediaCloseAt < LOCK_MEDIA_CLOSE_GAP_MS) return touched;
+        lastLockMediaCloseAt = now;
+        Set<String> close = new LinkedHashSet<>(plan.close);
+        // Apps in front (split screen, a floating window) are closed too, not
+        // only the ones with a media session.
+        close.addAll(visibleAppPackages());
+        String front = frontAppPackage();
+        if (!front.isEmpty()) close.add(front);
+        close.removeAll(exempt);
+        if (close.isEmpty()) return touched;
+        performGlobalAction(GLOBAL_ACTION_HOME);
+        Set<String> closed = new LinkedHashSet<>();
+        for (String pkg : close) {
+            if (pkg == null || pkg.isEmpty() || pkg.equals(GuardRules.OWN_PACKAGE)) continue;
+            killApp(pkg);
+            closed.add(pkg);
+        }
+        if (closed.isEmpty()) return touched;
+        if (DeviceOwnerGuard.isOwner(this)) {
+            // A device owner can suspend the app for the lock, which is
+            // stronger than killing its background process. Merged with the
+            // lock's own suspension list, so both come back on unlock.
+            Set<String> suspended = new HashSet<>(GuardApi.lockMediaSuspendPackages(this));
+            suspended.addAll(closed);
+            GuardApi.setLockMediaSuspendPackages(this, suspended);
+            DeviceOwnerGuard.enforce(this, awaitingApproval, GuardNotices.userApps(this));
+        }
+        // The lock_started event carries what this lock stopped and closed,
+        // without ever using the tamper channel: a bedtime lock is not an alert.
+        touched.addAll(closed);
+        return touched;
+    }
+
+    /**
+     * While the lock is in force: an app that went back to playing is paused and
+     * stopped again. Runs on every tick and when a media session changes; own
+     * audio (Jarvis opened from the lock) is exempt.
+     */
+    private void stopResumedLockedMedia() {
+        if (!GuardApi.isProtected(this) || !GuardApi.isLocked(this) || GuardApi.isUnlocked(this)) return;
+        if (inCall()) {
+            // Never hold audio focus over a call, and never touch its apps.
+            releaseLockMediaFocus();
+            return;
+        }
+        List<MediaController> controllers = activeMediaSessions();
+        Set<String> exempt = lockMediaExempt();
+        LockMediaRules.Plan plan = LockMediaRules.forLock(sessionsOf(controllers), exempt, false);
+        // Keep the lock's claim on audio even when nothing is playing: an app
+        // that starts later has to come through the focus loss. An exempt app
+        // (Jarvis speaking, an always-allowed player) keeps its own focus.
+        if (exemptMediaPlaying(controllers, exempt)) {
+            releaseLockMediaFocus();
+        } else {
+            holdLockMediaFocus();
+        }
+        Set<String> playing = new LinkedHashSet<>();
+        for (MediaController controller : controllers) {
+            if (controller == null) continue;
+            String pkg = controller.getPackageName();
+            if (pkg == null || !plan.stop.contains(pkg)) continue;
+            PlaybackState state = controller.getPlaybackState();
+            if (state != null && state.getState() == PlaybackState.STATE_PLAYING) playing.add(pkg);
+        }
+        if (playing.isEmpty()) return;
+        stopMediaSessions(controllers, playing, "stopped again");
+    }
+
+    /**
+     * One app is blocked: stop only that package's sessions and close only that
+     * app, leaving other audio playing. A call is never interrupted.
+     */
+    private void stopBlockedAppMedia(String pkg) {
+        if (pkg == null || pkg.isEmpty() || inCall()) return;
+        List<MediaController> controllers = activeMediaSessions();
+        LockMediaRules.Plan plan = LockMediaRules.forBlock(
+                sessionsOf(controllers), pkg, lockMediaExempt(), false);
+        stopMediaSessions(controllers, plan.stop, "stopped (app block)");
+        dismissPipForPackage(pkg);
+        if (plan.close.contains(pkg)) killApp(pkg);
+    }
+
+    /** The lock is gone: stop holding audio and give back the apps it suspended. */
+    private void releaseLockMedia() {
+        releaseLockMediaFocus();
+        lastLockMediaCloseAt = 0L;
+        if (!GuardApi.lockMediaSuspendPackages(this).isEmpty()) {
+            GuardApi.setLockMediaSuspendPackages(this, Collections.emptySet());
+            if (DeviceOwnerGuard.isOwner(this)) {
+                DeviceOwnerGuard.enforce(this, awaitingApproval, GuardNotices.userApps(this));
+            }
+        }
+    }
+
+    private List<MediaController> activeMediaSessions() {
+        try {
+            MediaSessionManager manager = (MediaSessionManager) getSystemService(Context.MEDIA_SESSION_SERVICE);
+            if (manager == null) return Collections.emptyList();
+            ComponentName listener = new ComponentName(this, MediaSessionListenerService.class);
+            List<MediaController> sessions = manager.getActiveSessions(listener);
+            return sessions == null ? Collections.<MediaController>emptyList() : sessions;
+        } catch (Exception e) {
+            // Notification access withdrawn: there is nothing to stop this way.
+            return Collections.emptyList();
+        }
+    }
+
+    private static List<LockMediaRules.Session> sessionsOf(List<MediaController> controllers) {
+        List<LockMediaRules.Session> out = new java.util.ArrayList<>();
+        for (MediaController controller : controllers) {
+            if (controller == null) continue;
+            String pkg = controller.getPackageName();
+            if (pkg == null || pkg.isEmpty()) continue;
+            PlaybackState state = controller.getPlaybackState();
+            out.add(new LockMediaRules.Session(
+                    pkg, state != null && state.getState() == PlaybackState.STATE_PLAYING));
+        }
+        return out;
+    }
+
+    /** Whether an app the lock leaves alone is playing right now. */
+    private static boolean exemptMediaPlaying(List<MediaController> controllers, Set<String> exempt) {
+        for (MediaController controller : controllers) {
+            if (controller == null) continue;
+            String pkg = controller.getPackageName();
+            if (pkg == null || !exempt.contains(pkg)) continue;
+            PlaybackState state = controller.getPlaybackState();
+            if (state != null && state.getState() == PlaybackState.STATE_PLAYING) return true;
+        }
+        return false;
+    }
+
+    /** Calls, telecom, the launcher, Jarvis, and whatever the parents always allow. */
+    private Set<String> lockMediaExempt() {
+        Set<String> exempt = new HashSet<>();
+        exempt.add(GuardRules.OWN_PACKAGE);
+        exempt.addAll(GuardRules.NEVER_LOCKED);
+        exempt.addAll(GuardApi.alwaysAllowed(this));
+        String launcher = launcherPackage();
+        if (!launcher.isEmpty()) exempt.add(launcher);
+        String dialer = DeviceOwnerGuard.defaultDialerPackage(this);
+        if (dialer != null && !dialer.isEmpty()) exempt.add(dialer);
+        return exempt;
+    }
+
+    private void stopMediaSessions(List<MediaController> controllers, Set<String> packages, String verb) {
+        if (packages.isEmpty()) return;
+        for (MediaController controller : controllers) {
+            if (controller == null) continue;
+            String pkg = controller.getPackageName();
+            if (pkg == null || !packages.contains(pkg)) continue;
+            try {
+                MediaController.TransportControls controls = controller.getTransportControls();
+                if (controls != null) {
+                    controls.pause();
+                    controls.stop();
+                }
+                android.util.Log.i(DeviceOwnerGuard.TAG, "lock media: " + verb + " " + pkg);
+            } catch (Exception e) {
+                android.util.Log.w(DeviceOwnerGuard.TAG, "lock media: could not " + verb + " " + pkg, e);
+            }
+        }
+    }
+
+    /**
+     * Hold audio focus for the duration of the lock. Requested with a
+     * sonification usage so it is not treated as the child starting music; a
+     * call is never interrupted.
+     */
+    private void holdLockMediaFocus() {
+        if (lockMediaFocusHeld || inCall()) return;
+        try {
+            AudioManager audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (audio == null) return;
+            int result;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (lockMediaFocus == null) {
+                    AudioAttributes attributes = new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build();
+                    lockMediaFocus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                            .setAudioAttributes(attributes)
+                            .setOnAudioFocusChangeListener(lockMediaFocusListener)
+                            .setWillPauseWhenDucked(true)
+                            .build();
+                }
+                result = audio.requestAudioFocus(lockMediaFocus);
+            } else {
+                result = audio.requestAudioFocus(lockMediaFocusListener,
+                        AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+            }
+            lockMediaFocusHeld = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+            if (lockMediaFocusHeld) android.util.Log.i(DeviceOwnerGuard.TAG, "lock media: holding audio focus");
+        } catch (Exception e) {
+            android.util.Log.w(DeviceOwnerGuard.TAG, "lock media: could not take audio focus", e);
+        }
+    }
+
+    private void releaseLockMediaFocus() {
+        if (!lockMediaFocusHeld) return;
+        try {
+            AudioManager audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (audio != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && lockMediaFocus != null) {
+                    audio.abandonAudioFocusRequest(lockMediaFocus);
+                } else {
+                    audio.abandonAudioFocus(lockMediaFocusListener);
+                }
+            }
+        } catch (Exception ignored) {
+            // Focus goes away with the process anyway.
+        }
+        lockMediaFocusHeld = false;
+        android.util.Log.i(DeviceOwnerGuard.TAG, "lock media: released audio focus");
+    }
+
+    /** Fallback for a player that ignores its media session: one pause key. */
+    private void dispatchMediaPauseKey() {
+        try {
+            AudioManager audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (audio == null) return;
+            long at = SystemClock.uptimeMillis();
+            audio.dispatchMediaKeyEvent(new KeyEvent(at, at,
+                    KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE, 0));
+            audio.dispatchMediaKeyEvent(new KeyEvent(at, at,
+                    KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE, 0));
+            android.util.Log.i(DeviceOwnerGuard.TAG, "lock media: sent pause key");
+        } catch (Exception e) {
+            android.util.Log.w(DeviceOwnerGuard.TAG, "lock media: pause key failed", e);
+        }
+    }
+
+    private void killApp(String pkg) {
+        try {
+            ActivityManager manager = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (manager != null) manager.killBackgroundProcesses(pkg);
+            android.util.Log.i(DeviceOwnerGuard.TAG, "lock media: closed " + pkg);
+        } catch (Exception e) {
+            android.util.Log.w(DeviceOwnerGuard.TAG, "lock media: could not close " + pkg, e);
+        }
+    }
+
+    /** The packages of every visible application window (split screen included). */
+    private Set<String> visibleAppPackages() {
+        Set<String> out = new LinkedHashSet<>();
+        for (AccessibilityWindowInfo w : visibleWindows()) {
+            if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+            AccessibilityNodeInfo root = w.getRoot();
+            if (root == null || root.getPackageName() == null) continue;
+            out.add(root.getPackageName().toString());
+        }
+        return out;
+    }
+
+    private void dismissPipWindows() {
+        dismissPipForPackage(null);
+    }
+
+    private void dismissPipForPackage(String onlyPkg) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        for (AccessibilityWindowInfo w : visibleWindows()) {
+            if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION || !w.isInPictureInPictureMode()) continue;
+            AccessibilityNodeInfo root = w.getRoot();
+            if (root == null || root.getPackageName() == null) continue;
+            String pkg = root.getPackageName().toString();
+            if (onlyPkg != null && !onlyPkg.equals(pkg)) continue;
+            try {
+                if (root.performAction(AccessibilityNodeInfo.ACTION_DISMISS)) {
+                    android.util.Log.i(DeviceOwnerGuard.TAG, "lock media: dismissed pip " + pkg);
+                }
+            } catch (Exception ignored) {
+                // The window went away on its own.
+            }
+        }
     }
 
     /** The focused application window's root, or the first one; null when none. */
@@ -1040,6 +1430,7 @@ public class GuardService extends AccessibilityService {
                 // never registered
             }
         }
+        releaseLockMediaFocus();
         if (refresher != null) refresher.shutdownNow();
         if (frameSender != null) frameSender.shutdownNow();
         if (cameraWatch != null) {

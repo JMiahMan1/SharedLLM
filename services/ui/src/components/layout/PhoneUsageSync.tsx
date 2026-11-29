@@ -98,7 +98,9 @@ async function syncPhoneUsage(): Promise<void> {
     await syncGuardState(serverUrl, token, Boolean(access?.granted)).catch(() => undefined);
     if (!access?.granted) return;
     const today = await PhoneUsage.getToday();
-    if (!today || !today.millis) return;
+    // A zero day is still sent: the parents should see "0 minutes", not a
+    // day that looks like collection stopped.
+    if (!today) return;
     await fetch(`${serverUrl}/api/usage`, {
       method: 'POST',
       headers: {

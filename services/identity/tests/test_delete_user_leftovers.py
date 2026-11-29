@@ -6,7 +6,19 @@ from sqlmodel import Session, SQLModel, StaticPool, create_engine, select
 
 import services.identity.main as identity_main
 from services.identity.main import app, get_session, require_api_key
-from services.identity.models import Device, DeviceEvent, ScreenRules, User, UserActivitySharing, UserWidget
+from services.identity.models import (
+    Device,
+    DeviceEvent,
+    GuardOfflineCode,
+    GuardRequest,
+    GuardUnlockRequest,
+    ScreenRules,
+    ScreenTimeMetric,
+    ScreenTimeRequest,
+    User,
+    UserActivitySharing,
+    UserWidget,
+)
 
 
 @pytest.fixture(name="session")
@@ -24,6 +36,16 @@ def session_fixture():
             session.add(ScreenRules(username=who))
             session.add(Device(device_key=f"phone-{who}", owner_username=who))
             session.add(DeviceEvent(device_key=f"phone-{who}", event="heartbeat", username=who))
+            # The guardian side: the daily rollup, asks and grants, the offline
+            # code and the device history must all follow the account out.
+            session.add(ScreenTimeMetric(username=who, day="2026-11-28"))
+            session.add(ScreenTimeRequest(username=who, day="2026-11-28", minutes=30))
+            session.add(GuardRequest(username=who, kind="app", target="com.example.youtube"))
+            session.add(GuardUnlockRequest(
+                username=who, device_key=f"phone-{who}", minutes_asked=15,
+                expires_at="2026-11-28T21:30:00+00:00",
+            ))
+            session.add(GuardOfflineCode(username=who, salt="s", iterations=1, hash="h"))
         session.commit()
         yield session
 
@@ -66,6 +88,11 @@ def test_deleting_an_account_removes_its_rows_and_only_its_rows(client, session)
         (UserWidget, UserWidget.username),
         (UserActivitySharing, UserActivitySharing.username),
         (ScreenRules, ScreenRules.username),
+        (ScreenTimeMetric, ScreenTimeMetric.username),
+        (ScreenTimeRequest, ScreenTimeRequest.username),
+        (GuardRequest, GuardRequest.username),
+        (GuardUnlockRequest, GuardUnlockRequest.username),
+        (GuardOfflineCode, GuardOfflineCode.username),
         (DeviceEvent, DeviceEvent.username),
         (Device, Device.owner_username),
     ):

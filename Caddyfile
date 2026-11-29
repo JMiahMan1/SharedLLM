@@ -568,6 +568,12 @@ http://{$MUSIC_ASSISTANT_EXTERNAL_HOST:music.invalid} {
             import patient
         }
     }
+    # Guardian insights and the admin-wide screen-time overview live in the gateway.
+    handle /api/admin/guardian* {
+        reverse_proxy gateway:11435 {
+            import patient
+        }
+    }
     # What goes into the model's prompts: prompt budget, knowledge map, tool cache.
     handle /api/admin/prompt-budget* {
         reverse_proxy gateway:11435 {

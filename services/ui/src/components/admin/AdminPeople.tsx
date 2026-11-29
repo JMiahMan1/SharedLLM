@@ -10,6 +10,7 @@ import { DailyBars } from '../member/charts';
 import UserAvatar from '../UserAvatar';
 import { useFamilyMembers } from '../chat/familyDirectory';
 import ProfileAreaCard from '../profile/ProfileAreaCard';
+import AdminGuardianOverview from './AdminGuardianOverview';
 import { HEADER_ACTION } from '../ui/PageHeader';
 import { ErrorRetry, CardSkeletons } from '../ui/StateViews';
 import { firstName, plural } from '../../lib/profileStats';
@@ -62,6 +63,7 @@ export default function AdminPeople() {
           })}
         </nav>
       </div>
+      <AdminGuardianOverview />
       {chosen ? <PersonStats username={chosen} /> : (
         <p className="glass-panel rounded-2xl p-5 text-sm text-slate-400">No one in the family yet.</p>
       )}

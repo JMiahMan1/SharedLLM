@@ -98,8 +98,9 @@ public class UsageSyncWorker extends Worker {
         String yesterdayDay = localDay(yesterday);
         try {
             if (!yesterdayDay.equals(prefs.getString(KEY_YESTERDAY_SENT, ""))) {
-                post(app, yesterdayDay, deviceKey, PhoneUsagePlugin.readDay(app, yesterday, today));
-                prefs.edit().putString(KEY_YESTERDAY_SENT, yesterdayDay).apply();
+                if (post(app, yesterdayDay, deviceKey, PhoneUsagePlugin.readDay(app, yesterday, today))) {
+                    prefs.edit().putString(KEY_YESTERDAY_SENT, yesterdayDay).apply();
+                }
             }
             post(app, localDay(now), deviceKey, PhoneUsagePlugin.readDay(app, today, now));
         } catch (Exception e) {
@@ -182,9 +183,13 @@ public class UsageSyncWorker extends Worker {
     }
 
 
-    /** One day's reading in the shape the WebView sends; an empty day is not sent. */
-    private static void post(Context app, String day, String deviceKey, JSObject reading) throws Exception {
-        if (reading.optLong("millis", 0L) <= 0L) return;
+    /**
+     * One day's reading in the shape the WebView sends. A zero day is sent
+     * too: "the phone was used for 0 minutes" is an answer the parents need,
+     * not a missing report (a day that silently stopped at zero looked like
+     * collection had broken).
+     */
+    private static boolean post(Context app, String day, String deviceKey, JSObject reading) throws Exception {
         JSONArray apps = new JSONArray();
         JSONArray read = reading.optJSONArray("apps");
         for (int i = 0; read != null && i < read.length(); i++) {
@@ -205,6 +210,7 @@ public class UsageSyncWorker extends Worker {
         body.put("apps", apps);
         body.put("source", "phone");
         WidgetApi.post(app, "/api/usage", body);
+        return true;
     }
 
     /** The local calendar day, matching what the WebView sends. */

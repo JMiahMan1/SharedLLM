@@ -126,6 +126,16 @@ final class DeviceOwnerGuard {
             nowSuspended.addAll(LockCommsRules.lockSuspensions(owner, prot, locked, unlocked,
                     installedPackages(context), GuardApi.lockSuspendApps(context),
                     defaultSmsPackage(context), defaultDialerPackage(context), ownPkg));
+            // Apps closed when the lock landed are suspended for the lock too,
+            // merged with the lock's own list, so they cannot restart behind
+            // the cover. Clearing this set on unlock gives exactly them back.
+            if (DeviceOwnerRules.hardLock(owner, prot, locked, unlocked)) {
+                for (String pkg : GuardApi.lockMediaSuspendPackages(context)) {
+                    if (pkg == null || pkg.isEmpty() || pkg.equals(ownPkg)
+                            || GuardRules.NEVER_LOCKED.contains(pkg) || always.contains(pkg)) continue;
+                    nowSuspended.add(pkg);
+                }
+            }
             Set<String> previously = GuardApi.suspendedPackages(context);
             Set<String> toUnsuspend = DeviceOwnerRules.packagesToUnsuspend(
                     owner, known, previously, nowSuspended);

@@ -449,6 +449,22 @@ NO_OPT_IN_EVENTS = frozenset(
     }
 )
 
+#: Guard lock/app history is deliberately NOT in ``NO_OPT_IN_EVENTS``. Those
+#: events do not arrive through the generic usage-telemetry endpoint: phones
+#: send them to ``POST /api/guard/events`` and the server writes the parent
+#: side itself, each with its own closed event/value sets. Keeping them out of
+#: this allowlist means a device cannot slip a lock event in as usage telemetry,
+#: and the usage timeline stays an allowlist of usage events.
+GUARD_DEVICE_EVENTS = frozenset(
+    {
+        "lock_started",  # a child's device became locked (bedtime, limit, pause, offline ...)
+        "lock_ended",  # that lock lifted, and how
+        "app_blocked",  # an app was blocked on a child's device
+        "app_unblocked",  # that app block lifted
+        "guardian_unlock",  # a parent unlocked a child's device (server-side, authoritative)
+    }
+)
+
 
 class Device(SQLModel, table=True):  # type: ignore
     """A registered device, and what we know about it.
@@ -530,17 +546,68 @@ class Device(SQLModel, table=True):  # type: ignore
 class DeviceEvent(SQLModel, table=True):  # type: ignore
     """Append-only usage timeline for trends ("how often is the app used").
 
-    Only ``NO_OPT_IN_EVENTS`` may be written here, and ``extra`` is expected to
-    hold small non-content scalars (a version number, a feature id) -- never a
-    transcript, a coordinate, or a vital.
+    Generic telemetry rows may only use ``NO_OPT_IN_EVENTS``; the guard history
+    rows listed in ``GUARD_DEVICE_EVENTS`` are written by the dedicated guard
+    endpoints and server-side parent actions, never through usage telemetry.
+    ``extra`` is expected to hold small non-content scalars (a version number,
+    a feature id, a lock reason) -- never a transcript, a coordinate, or a vital.
     """
     __table_args__ = {"extend_existing": True}
     id: int | None = Field(default=None, primary_key=True)
     device_key: str = Field(index=True)
     username: str | None = Field(default=None, index=True)
-    event: str = Field(index=True)  # must be in NO_OPT_IN_EVENTS
+    event: str = Field(index=True)  # NO_OPT_IN_EVENTS or GUARD_DEVICE_EVENTS
     extra: str = Field(default="{}")  # JSON object of small non-content scalars
     at: str = Field(default_factory=lambda: datetime.now().isoformat(), index=True)
+    #: The device's own id for one event, so a queued report can be retried
+    #: without storing it twice. Empty for server-written events.
+    client_id: str = Field(default="", index=True)
+
+
+class ScreenTimeMetric(SQLModel, table=True):  # type: ignore
+    """One child's screen-time day, rolled up for the Guardian page.
+
+    A small row per person per local day: the limit in force, minutes used,
+    extra time given and whether it was used, asks and answers, locks and app
+    blocks. Computed by ``services/identity/screen_metrics.py`` from the rules,
+    telemetry usage, requests and guard events; only aggregates are kept.
+    """
+    __table_args__ = {"extend_existing": True}
+    id: int | None = Field(default=None, primary_key=True)
+    username: str = Field(index=True, foreign_key="user.username")
+    day: str = Field(index=True)  # household-local YYYY-MM-DD
+    timezone: str = ""
+    limit_min: int | None = None
+    used_min: int = 0
+    over_min: int = 0
+    under_min: int = 0
+    extra_min: int = 0
+    extra_used_min: int = 0
+    extra_count: int = 0
+    requests_made: int = 0
+    requests_granted: int = 0
+    requests_declined: int = 0
+    requests_expired: int = 0
+    requests_pending: int = 0
+    avg_decision_s: int | None = None
+    locks: int = 0
+    locked_minutes: int = 0
+    app_blocks: int = 0
+    locks_by_reason: str = "{}"
+    unlocks_by_kind: str = "{}"
+    unlocks_by_parent: str = "{}"
+    app_limit_hits: str = "{}"
+    top_apps: str = "[]"
+    reason_minutes: str = "{}"
+    first_use: str | None = None
+    last_use: str | None = None
+    bedtime_attempts: int = 0
+    usage_reported: bool = False
+    device_seen: bool = False
+    data_issue: bool = False
+    extra_grants: str = "[]"
+    generated_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
+    final: bool = False
 
 
 class FeatureUsage(SQLModel, table=True):  # type: ignore

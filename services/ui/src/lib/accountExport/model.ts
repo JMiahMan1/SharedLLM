@@ -151,6 +151,7 @@ const COLLECTION_LABELS: Record<string, string> = {
   feature_usage: 'Features used',
   screen_rules: 'Screen time rules',
   recommendation_lanes: 'Recommendations',
+  screen_time_metrics: 'Screen time metrics',
   screen_time_requests: 'Screen time requests',
   guard_requests: 'App requests',
   unlock_requests: 'Unlock requests',

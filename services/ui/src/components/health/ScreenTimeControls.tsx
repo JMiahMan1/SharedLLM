@@ -68,12 +68,17 @@ function rulesFrom(draft: Draft, current: ScreenRules): ScreenRules {
 
 const input = 'mt-1.5 min-h-11 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-100 focus:border-amber-400/50 focus:outline-none';
 
-export default function ScreenTimeControls({ username, name }: { username: string; name: string }) {
+export default function ScreenTimeControls({ username, name, suggestedLimit }: { username: string; name: string; suggestedLimit?: number }) {
   const queryClient = useQueryClient();
   const { data: status, isLoading, isError } = useQuery(statusQuery(username));
-  // The saved rules until the parent edits a field.
+  // The saved rules until the parent edits a field. A suggestion offered by
+  // the metrics card only fills the editor (the parent still reviews and
+  // saves it); Guardian remounts this with a new key when the suggestion
+  // changes, so the prefill arrives without a state-setting effect.
   const [edited, setDraft] = useState<Draft | null>(null);
-  const draft = edited ?? (status ? draftFrom(status.rules) : null);
+  const draft = edited ?? (status ? draftFrom(
+    suggestedLimit === undefined ? status.rules : { ...status.rules, daily_limit_min: suggestedLimit },
+  ) : null);
   const save = useMutation({
     mutationFn: (rules: ScreenRules) => api.setScreenRules(username, rules),
     onSuccess: () => {
