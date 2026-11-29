@@ -1,6 +1,5 @@
-import { useState } from 'react';
 import { act, fireEvent, render } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Match the workspace tests: keep the real module surface, but never touch the
 // network when the editor saves.
@@ -12,30 +11,15 @@ vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() 
 
 import { MarkdownEditor } from '../components/workspace/viewers/MarkdownEditor';
 
-/**
- * Reproduces the real wiring: the parent owns `dirty` in state and passes an
- * inline `onDirtyChange`, so the callback is a brand-new function on every
- * render. The editor must not reload its content when that happens.
- */
-function Parent({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
-  const [, setDirty] = useState(false);
-  return (
-    <MarkdownEditor
-      workspaceId="ws1"
-      path="notes/hello.md"
-      initialMarkdown="# Hello"
-      onDirtyChange={(dirty) => {
-        onDirtyChange(dirty);
-        setDirty(dirty);
-      }}
-    />
-  );
-}
-
 describe('MarkdownEditor caret stability', () => {
-  it('keeps typed text and reports dirty only once across keystrokes', () => {
-    const onDirtyChange = vi.fn();
-    const { container } = render(<Parent onDirtyChange={onDirtyChange} />);
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('keeps typed text and reports the real markdown once per debounce', () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <MarkdownEditor workspaceId="ws1" path="notes/hello.md" initialMarkdown="# Hello" onChange={onChange} />,
+    );
 
     const editor = container.querySelector('[contenteditable="true"]') as HTMLDivElement | null;
     expect(editor).not.toBeNull();
@@ -46,16 +30,23 @@ describe('MarkdownEditor caret stability', () => {
       fireEvent.input(editor!);
     });
 
-    // The re-render caused by reporting dirty must not wipe the typed text.
+    // The debounce must not wipe the DOM text, and the parent's new callback
+    // (from its own re-render) must not retrigger the loading effect.
     expect(editor!.textContent).toContain('world');
+    expect(onChange).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(300));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0][0]).toContain('world');
 
     act(() => {
       editor!.appendChild(document.createTextNode('!'));
       fireEvent.input(editor!);
+      vi.advanceTimersByTime(300);
     });
 
-    expect(editor!.textContent).toContain('world');
-    expect(onDirtyChange).toHaveBeenCalledTimes(1);
-    expect(onDirtyChange).toHaveBeenCalledWith(true);
+    expect(editor!.textContent).toContain('world!');
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onChange.mock.calls[1][0]).toContain('world!');
   });
 });
