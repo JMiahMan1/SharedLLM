@@ -1304,6 +1304,194 @@ export interface GuardianApps {
   stalkerware_list: { source: string; commit: string; commit_date: string; license: string; attribution: string };
 }
 
+/** One lock on a child's device, paired from the device's start and end reports. */
+export interface GuardianLockSession {
+  id: string;
+  /** Null when only the end was kept (the start fell outside the window). */
+  start: string | null;
+  end: string | null;
+  reason: string;
+  source: string;
+  duration_s: number | null;
+  duration_minutes: number | null;
+  /** How it ended: expired, parent_unlock, time_granted, pause_lifted, offline_code, bluetooth, rules_changed, unknown. */
+  how: string | null;
+  device_key?: string | null;
+  unlocked_by: string | null;
+  unlocked_kind: string | null;
+  open: boolean;
+}
+
+/** One app the guard kept from opening, and for how long. */
+export interface GuardianAppBlock {
+  id: string;
+  package: string;
+  why: string;
+  start: string | null;
+  end: string | null;
+  duration_minutes: number | null;
+  open: boolean;
+}
+
+/** A parent opening a child's device: the request, a grant, a pause lifted, or an offline code. */
+export interface GuardianUnlockRecord {
+  at: string;
+  parent: string;
+  kind: string;
+  minutes?: number | null;
+  lock_reason?: string;
+  app?: string;
+  device_key?: string | null;
+}
+
+/** One day of the last N: locks by reason and the parent unlocks in it. */
+export interface GuardianLocksDay {
+  day: string;
+  locks: number;
+  locked_minutes: number;
+  parent_unlocks: number;
+  by_reason: Record<string, number>;
+  by_unlock_kind: Record<string, number>;
+  app_blocks: number;
+}
+
+export interface GuardianLocksSummary {
+  locks: number;
+  locked_minutes: number;
+  parent_unlocks: number;
+  /** Average minutes from a lock starting to a parent unlocking it, or null when none did. */
+  average_unlock_minutes: number | null;
+  by_reason: Record<string, number>;
+  reason_minutes: Record<string, number>;
+  by_unlock_kind: Record<string, number>;
+  by_parent: Record<string, number>;
+  top_reason: string | null;
+  blocked_apps: Array<{ package: string; blocks: number; why: string }>;
+  top_blocked_app: string | null;
+}
+
+export interface GuardianLocks {
+  username: string;
+  days: number;
+  from: string;
+  to: string;
+  sessions: GuardianLockSession[];
+  app_blocks: GuardianAppBlock[];
+  unlocks: GuardianUnlockRecord[];
+  /** One row per day, oldest first; ``days`` above is how many. */
+  daily: GuardianLocksDay[];
+  summary: GuardianLocksSummary;
+}
+
+/** One measured grant of extra time, with what was asked and whether it was used. */
+export interface GuardianExtraGrant {
+  parent: string;
+  kind: string;
+  minutes?: number;
+  requested_minutes?: number;
+  requested_at?: string;
+  at: string;
+  until?: string;
+  lock_reason?: string;
+  app?: string;
+  used_minutes?: number;
+}
+
+/** One child's screen-time day, rolled up on the server. */
+export interface GuardianMetricDay {
+  day: string;
+  limit_min: number | null;
+  used_min: number;
+  over_min: number;
+  under_min: number;
+  extra_min: number;
+  extra_used_min: number;
+  extra_count: number;
+  requests_made: number;
+  requests_granted: number;
+  requests_declined: number;
+  requests_expired: number;
+  requests_pending: number;
+  avg_decision_s: number | null;
+  locks: number;
+  locked_minutes: number;
+  app_blocks: number;
+  locks_by_reason: Record<string, number>;
+  reason_minutes: Record<string, number>;
+  unlocks_by_kind: Record<string, number>;
+  unlocks_by_parent: Record<string, number>;
+  app_limit_hits: Record<string, number>;
+  top_apps: Array<{ package: string; minutes: number }>;
+  first_use: string | null;
+  last_use: string | null;
+  bedtime_attempts: number;
+  usage_reported: boolean;
+  device_seen: boolean;
+  data_issue: boolean;
+  extra_grants: GuardianExtraGrant[];
+}
+
+export interface GuardianMetricsSummary {
+  days: number;
+  avg_used_min: number;
+  avg_extra_min: number;
+  extra_min: number;
+  extra_used_min: number;
+  requests_made: number;
+  requests_granted: number;
+  requests_declined: number;
+  requests_expired: number;
+  requests_pending: number;
+  approval_rate: number | null;
+  avg_decision_s: number | null;
+  locks: number;
+  locked_minutes: number;
+  locks_by_reason: Record<string, number>;
+  reason_minutes: Record<string, number>;
+  unlocks_by_kind: Record<string, number>;
+  unlocks_by_parent: Record<string, number>;
+  app_limit_hits: Record<string, number>;
+  data_issues: string[];
+}
+
+/** A suggestion with the numbers behind it; ``action`` opens an editor, it never applies. */
+export interface GuardianInsight {
+  id: string;
+  tone: 'amber' | 'rose' | 'slate' | string;
+  title: string;
+  detail: string;
+  numbers: Record<string, unknown>;
+  action?: { type: 'limit'; minutes: number };
+}
+
+export interface GuardianInsights {
+  username: string;
+  days: number;
+  daily: GuardianMetricDay[];
+  summary: GuardianMetricsSummary;
+  insights: GuardianInsight[];
+  rules: {
+    daily_limit_min?: number;
+    weekend_limit_min?: number;
+    bedtime_start?: string;
+    bedtime_end?: string;
+  };
+}
+
+/** One row of the admin family overview. */
+export interface AdminGuardianMetric {
+  username: string;
+  name: string;
+  avg_used_min: number;
+  limit_min: number | null;
+  avg_extra_min: number;
+  locks_per_day: number;
+  unlocks_per_week: number;
+  approval_rate: number | null;
+  data_issue: boolean;
+  data_issue_days: string[];
+}
+
 export type AppAction = 'block' | 'unblock' | 'remove' | 'cancel_remove';
 
 /** The kinds of suggestion Jarvis makes; a parent can switch each off for a child. */

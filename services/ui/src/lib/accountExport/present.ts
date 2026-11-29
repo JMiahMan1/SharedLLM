@@ -380,6 +380,18 @@ export function presentExport(
       }),
       screen_rules: (r) => ({ at: when(r.updated_at), item: { title: 'Screen time rules', subtitle: r.updated_at ? `Set ${date(r.updated_at)}` : '', facts: settingsFacts(r.data) } }),
       recommendation_lanes: (r) => ({ at: when(r.updated_at), item: { title: 'Recommendations', facts: settingsFacts(r.data) } }),
+      screen_time_metrics: (r) => ({
+        at: when(r.day),
+        item: {
+          title: `Screen time, ${date(r.day)}`,
+          subtitle: [
+            num(r.used_min) !== null ? `${num(r.used_min)} min used` : '',
+            num(r.limit_min) !== null ? `of ${num(r.limit_min)} min limit` : '',
+            (() => { const n = num(r.extra_min); return n !== null && n > 0 ? `${n} extra min granted` : ''; })(),
+            (() => { const n = num(r.locks); return n !== null && n > 0 ? `${n} locks` : ''; })(),
+          ].filter(Boolean).join(' · '),
+        },
+      }),
       screen_time_requests: (r) => ({
         at: when(r.created_at || r.day),
         item: {
@@ -606,7 +618,7 @@ export function presentExport(
     notification_preferences: 'Notifications', nearby_settings: 'Nearby & offline', activity_sharing: 'Activity sharing', profile_sharing: 'Profile sharing', dashboard_widgets: 'Dashboard',
     workspace_sessions: 'Workspace sessions', workspace_chats: 'Workspace chats', assistant_conversations: 'Conversations with Jarvis',
     feature_usage: 'Features you use', screen_rules: 'Screen time rules', recommendation_lanes: 'Recommendations',
-    screen_time_requests: 'Screen time requests', guard_requests: 'App requests', unlock_requests: 'Unlock requests', chore_checks: 'Chores',
+    screen_time_metrics: 'Screen time metrics', screen_time_requests: 'Screen time requests', guard_requests: 'App requests', unlock_requests: 'Unlock requests', chore_checks: 'Chores',
     guardian_notes_written: 'Journal notes you wrote', account_history: 'Account history', preferences: 'Preferences',
     metrics: 'Measurements', sleep: 'Sleep', checkins: 'Check-ins', food: 'Food log', fasting: 'Fasting', goals: 'Goals',
     cycle_settings: 'Cycle settings', cycle_periods: 'Periods', cycle_logs: 'Cycle log', recipe_ratings: 'Recipe ratings',
@@ -617,7 +629,7 @@ export function presentExport(
     places: 'Saved places', place_reminders: 'Place reminders', trips: 'Trips', workouts: 'Workouts', daily_steps: 'Daily steps',
     visits: 'Places you stopped', location_history: 'Location trail',
   };
-  const READ_ONLY = ['feature_usage', 'screen_rules', 'recommendation_lanes', 'screen_time_requests', 'guard_requests', 'unlock_requests', 'chore_checks', 'guardian_notes_written', 'account_history', 'shares_given', 'cheers_sent', 'cheers_received', 'challenges_joined', 'plan_groups_joined', 'visits', 'location_history'];
+  const READ_ONLY = ['feature_usage', 'screen_rules', 'recommendation_lanes', 'screen_time_metrics', 'screen_time_requests', 'guard_requests', 'unlock_requests', 'chore_checks', 'guardian_notes_written', 'account_history', 'shares_given', 'cheers_sent', 'cheers_received', 'challenges_joined', 'plan_groups_joined', 'visits', 'location_history'];
 
   const out: PresentedService[] = [];
   for (const service of Object.keys(services)) {

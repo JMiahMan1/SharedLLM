@@ -29,10 +29,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel
 from pydantic import Field as PydField
-from sqlalchemy import inspect, text
+from sqlalchemy import delete, inspect, text
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from services.common import app_vetting, book_metadata, device_noun, ha_redirect, video_calls
+from services.common import app_vetting, book_metadata, device_noun, ha_redirect, household_tz, video_calls
 from services.common import concern_monitor as concern_levels
 from services.common.http import get_client, get_client_insecure
 from services.common.screen_time import (
@@ -50,6 +50,7 @@ from services.config import (
     IDENTITY_CORS_ORIGINS,
     IDENTITY_DATABASE_URL,
     INTERNAL_SECRET,
+    TELEMETRY_SVC_URL,
 )
 from services.identity import (
     abuse_ch,
@@ -67,6 +68,7 @@ from services.identity import (
     prompt_seed,
     push,
     roles,
+    screen_metrics,
     sign_in_reset,
     voice,
 )
@@ -74,6 +76,7 @@ from services.identity.crypto import decrypt, digest_candidates, digest_secret, 
 from services.identity.models import (
     DEFAULT_GLOBAL_SETTINGS,
     DEVICE_KINDS,
+    GUARD_DEVICE_EVENTS,
     MOBILE_DEVICE_KINDS,
     NO_OPT_IN_EVENTS,
     SELF_REGISTER_KINDS,
@@ -97,6 +100,7 @@ from services.identity.models import (
     RecommendationLanes,
     Role,
     ScreenRules,
+    ScreenTimeMetric,
     ScreenTimeRequest,
     User,
     UserActivitySharing,
@@ -291,6 +295,7 @@ SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("device", "entity_ids", "ALTER TABLE device ADD COLUMN entity_ids VARCHAR NOT NULL DEFAULT '[]'"),
     ("device", "room", "ALTER TABLE device ADD COLUMN room VARCHAR"),
     ("device", "hub_area", "ALTER TABLE device ADD COLUMN hub_area VARCHAR"),
+    ("deviceevent", "client_id", "ALTER TABLE deviceevent ADD COLUMN client_id VARCHAR DEFAULT ''"),
     ("useravatarimage", "original", "ALTER TABLE useravatarimage ADD COLUMN original BLOB"),
     ("useravatarimage", "original_mime", "ALTER TABLE useravatarimage ADD COLUMN original_mime VARCHAR"),
     ("useravatarimage", "crop", "ALTER TABLE useravatarimage ADD COLUMN crop VARCHAR"),
@@ -878,11 +883,18 @@ async def lifespan(app: FastAPI):
     archive_task = asyncio.create_task(device_archive.run(engine), name="device-archive")
     # HomeHub's voice satellites, speakers and TVs, for assigning to people (hub_devices.py).
     hub_task = asyncio.create_task(hub_devices.run(engine), name="hub-devices")
+    # Screen-time metrics: finalise yesterday after local midnight, so a
+    # parent's page and the insights stay cheap and a missed telemetry day
+    # remains visible. Reading the page recomputes today in any case.
+    metrics_task = asyncio.create_task(
+        screen_metrics.run(engine, _usage_for_metrics), name="screen-metrics"
+    )
     try:
         yield
     finally:
         archive_task.cancel()
         hub_task.cancel()
+        metrics_task.cancel()
 
 from services.common.logging_utils import redact_access_log  # noqa: E402
 
@@ -3199,13 +3211,20 @@ def delete_user(username: str, request: Request, session: Session = Depends(get_
     for row in session.exec(select(DeviceAssignment).where(DeviceAssignment.user_id == (user.id or 0))).all():
         session.delete(row)
     # Rows kept by username, not id: their widgets, sharing choice, screen
-    # rules, the phones they own and those phones' events. Deleting a test
-    # account left all five behind (2026-11-17).
+    # rules, locks and unlocks, the phones they own and those phones' events.
+    # Deleting a test account left rows behind before (2026-11-17); every table
+    # keyed by username belongs here, including the screen-time rollup, asks,
+    # parent grants and guard lock history.
     for model, column in (
         (UserWidget, UserWidget.username),
         (UserActivitySharing, UserActivitySharing.username),
         (UserProfileSharing, UserProfileSharing.username),
         (ScreenRules, ScreenRules.username),
+        (ScreenTimeMetric, ScreenTimeMetric.username),
+        (ScreenTimeRequest, ScreenTimeRequest.username),
+        (GuardRequest, GuardRequest.username),
+        (GuardUnlockRequest, GuardUnlockRequest.username),
+        (GuardOfflineCode, GuardOfflineCode.username),
         (DeviceEvent, DeviceEvent.username),
         (Device, Device.owner_username),
     ):
@@ -6638,6 +6657,42 @@ def _granted_until(session: Session, username: str, day: str) -> str | None:
     return max(ends).isoformat() if ends else None
 
 
+def _household_day(value: datetime | None = None) -> str:
+    """The local household day, falling back to UTC when no zone is set."""
+    now = value or datetime.now(UTC)
+    try:
+        return now.astimezone(household_tz.zoneinfo()).date().isoformat()
+    except Exception:
+        return now.astimezone(UTC).date().isoformat()
+
+
+def _expire_screen_time_requests(session: Session, now: datetime | None = None) -> None:
+    """Unanswered asks from an earlier day become expired, so approval rates
+    do not quietly count them as still waiting forever (the caller commits)."""
+    stamp = now or datetime.now(UTC)
+    today = _household_day(stamp)
+    rows = session.exec(
+        select(ScreenTimeRequest).where(ScreenTimeRequest.status == "pending")
+    ).all()
+    for row in rows:
+        if row.day < today:
+            row.status = "expired"
+            session.add(row)
+
+
+def _expire_unlock_requests(session: Session, username: str, now: datetime | None = None) -> None:
+    """Mark this child's overdue unlock requests expired (the caller commits)."""
+    stamp = now or datetime.now(UTC)
+    rows = session.exec(
+        select(GuardUnlockRequest).where(
+            GuardUnlockRequest.username == username, GuardUnlockRequest.status == "pending"
+        )
+    ).all()
+    for row in rows:
+        _expire_if_due(session, row, stamp)
+    session.commit()
+
+
 # An Android package name: dotted segments of letters, digits and underscores.
 _PACKAGE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$")
 # A domain the web filter matches (and every name under it).
@@ -7011,6 +7066,8 @@ def get_screen_rules(
     if caller.username != subject.username and not may_view_raw_data(caller, subject):
         raise HTTPException(status_code=403, detail="Only a parent can see this")
     own_device = _own_device_asking(session, caller, subject, authorization, device_key)
+    if own_device is not None:
+        _note_device_seen(session, subject, own_device)
     theme_row = session.get(UserThemeSetting, subject.username)
     try:
         theme_data = json.loads(theme_row.data) if theme_row and theme_row.data else {}
@@ -7069,6 +7126,35 @@ def _own_device_asking(
     if device is None or device.revoked or (device.owner_username or "").lower() != subject.username:
         return None
     return device
+
+
+def _note_device_seen(session: Session, subject: User, device: Device) -> None:
+    """Remember that a device asked for its status today, once.
+
+    It is the proof the metrics rollup needs to tell a genuine zero-use day
+    (the phone reported 0 minutes) from a day where usage never arrived (the
+    phone was still polling but its Usage Access, or its upload, was broken).
+    """
+    now = datetime.now(UTC)
+    try:
+        day = now.astimezone(household_tz.zoneinfo()).date().isoformat()
+    except Exception:
+        day = now.date().isoformat()
+    client_id = f"status:{day}"
+    existing = session.exec(
+        select(DeviceEvent).where(
+            DeviceEvent.device_key == device.device_key,
+            DeviceEvent.event == "device_seen",
+            DeviceEvent.client_id == client_id,
+        )
+    ).first()
+    if existing is not None:
+        return
+    session.add(DeviceEvent(
+        device_key=device.device_key, username=subject.username, event="device_seen",
+        extra=json.dumps({"day": day}), client_id=client_id,
+    ))
+    session.commit()
 
 
 @app.put("/api/screen-time/{username}/rules")
@@ -7308,10 +7394,14 @@ def pause_screen_time(username: str, body: dict, session: Session = Depends(get_
             status_code=403, detail=f"Only a parent can pause a minor's {_device_word(session, subject.username)}"
         )
     rules = _screen_rules(session, subject.username)
+    was_paused = bool(rules.get("paused") or rules.get("paused_until"))
     rules.pop("paused", None)
     rules.pop("paused_until", None)
     rules.pop("paused_at", None)
-    if not (body or {}).get("resume"):
+    resuming = bool((body or {}).get("resume"))
+    if resuming and was_paused:
+        _record_guardian_unlock(session, subject, caller.username, "pause_lifted")
+    if not resuming:
         until = (body or {}).get("until")
         if until:
             try:
@@ -7400,6 +7490,11 @@ def decide_screen_time_request(request_id: int, body: dict, session: Session = D
     request.decided_by = caller.username
     request.decided_at = datetime.now(UTC).isoformat()
     session.add(request)
+    if grant:
+        _record_guardian_unlock(
+            session, subject, caller.username, "time_request", minutes=minutes, at=request.decided_at,
+            requested_minutes=request.minutes, requested_at=request.created_at,
+        )
     session.commit()
     return {"request": _request_read(request), "notify": [request.username]}
 
@@ -7423,6 +7518,10 @@ def give_screen_time_bonus(username: str, body: dict, session: Session = Depends
         status="granted", granted_minutes=minutes, decided_by=caller.username, decided_at=now,
     )
     session.add(bonus)
+    if caller.username != subject.username:
+        _record_guardian_unlock(
+            session, subject, caller.username, "bonus", minutes=minutes, at=now
+        )
     session.commit()
     session.refresh(bonus)
     return {"request": _request_read(bonus), "notify": [subject.username]}
@@ -7751,6 +7850,11 @@ def decide_guard_request(request_id: int, body: dict, session: Session = Depends
         wf["allow_until"] = until
         rules["web_filter"] = wf
         _save_screen_rules(session, subject.username, rules, caller.username)
+        _record_guardian_unlock(
+            session, subject, caller.username, "allow_for_a_while",
+            minutes=None if always else minutes, app=request.target, until=request.until or None,
+            requested_at=request.created_at,
+        )
     elif approve and request.kind == "app_unblock":
         minutes = (body or {}).get("minutes")
         always = bool((body or {}).get("always"))
@@ -7777,6 +7881,11 @@ def decide_guard_request(request_id: int, body: dict, session: Session = Depends
         else:
             rules.pop("app_allow_until", None)
         _save_screen_rules(session, subject.username, rules, caller.username)
+        _record_guardian_unlock(
+            session, subject, caller.username, "app_unblock",
+            minutes=None if always else minutes, app=request.target, until=request.until or None,
+            requested_at=request.created_at,
+        )
     request.status = "approved" if approve else "denied"
     request.decided_by = caller.username
     request.decided_at = now.isoformat()
@@ -7939,6 +8048,125 @@ def put_recommendation_lanes(username: str, body: dict, session: Session = Depen
 def internal_recommendation_lanes(username: str, session: Session = Depends(get_session), _: None = Depends(require_internal)):
     """Internal: the lanes a member's parents blocked (the gateway skips them)."""
     return {"blocked": _blocked_lanes(session, username.strip().lower())}
+
+
+# --- locks, app blocks and parent unlocks on a child's device -----------------
+
+GUARD_LOCK_EVENTS = frozenset(GUARD_DEVICE_EVENTS - {"guardian_unlock"})
+GUARD_HISTORY_EVENTS = tuple(sorted(GUARD_DEVICE_EVENTS))
+GUARD_LOCK_REASONS = ("bedtime", "school", "limit", "paused", "chores", "offline", "kiosk")
+GUARD_LOCK_ENDINGS = (
+    "expired", "parent_unlock", "time_granted", "pause_lifted", "offline_code",
+    "bluetooth", "rules_changed", "unknown",
+)
+GUARD_APP_WHYS = ("limit", "blocked", "uninstall", "video_calls", "kiosk", "install_wait")
+#: How long lock history is kept; the events endpoint prunes older rows.
+GUARD_EVENT_RETENTION_DAYS = max(1, int(os.environ.get("GUARD_EVENT_RETENTION_DAYS", "180")))
+
+
+def _prune_guard_events(session: Session) -> None:
+    """Forget lock history older than the configured retention window."""
+    cutoff = (datetime.now(UTC) - timedelta(days=GUARD_EVENT_RETENTION_DAYS)).isoformat()
+    session.exec(delete(DeviceEvent).where(
+        DeviceEvent.event.in_(GUARD_HISTORY_EVENTS),
+        DeviceEvent.at < cutoff,
+    ))
+
+
+def _guard_extra(event: DeviceEvent) -> dict:
+    try:
+        extra = json.loads(event.extra or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return extra if isinstance(extra, dict) else {}
+
+
+def _active_lock(session: Session, username: str) -> tuple[str, str]:
+    """The lock reason and device in force now (``("", "")`` when none).
+
+    The newest ``lock_started`` still open: no later ``lock_ended`` for the
+    same device. Used to tag a parent's unlock with what it lifted.
+    """
+    rows = session.exec(
+        select(DeviceEvent)
+        .where(DeviceEvent.username == username, DeviceEvent.event.in_(("lock_started", "lock_ended")))
+        .order_by(DeviceEvent.at.desc())
+        .limit(20)
+    ).all()
+    ended: set[str] = set()
+    for row in rows:
+        device = row.device_key or ""
+        if row.event == "lock_ended":
+            ended.add(device)
+            continue
+        if device not in ended:
+            return str(_guard_extra(row).get("reason") or ""), device
+    return "", ""
+
+
+def _record_guardian_unlock(
+    session: Session,
+    subject: User,
+    parent: str,
+    kind: str,
+    *,
+    minutes: int | None = None,
+    lock_reason: str | None = None,
+    device_key: str = "",
+    app: str | None = None,
+    until: str | None = None,
+    at: str | None = None,
+    requested_minutes: int | None = None,
+    requested_at: str | None = None,
+) -> DeviceEvent:
+    """Keep one authoritative parent-unlock/grant row (the caller commits).
+
+    Written on the server for every way a parent can open a child's device or
+    give extra time, so the history is complete even when the device itself is
+    offline. The lock in force at the time is recorded when it is known, and
+    an ask that led to the grant carries what was asked and how long the
+    parent took to answer.
+    """
+    stamp = at or datetime.now(UTC).isoformat()
+    if lock_reason is None or not device_key:
+        reason, locked_device = _active_lock(session, subject.username)
+        lock_reason = reason if lock_reason is None else lock_reason
+        device_key = device_key or locked_device
+    extra: dict[str, Any] = {
+        "parent": parent, "child": subject.username, "kind": kind, "at": stamp, "lock_reason": lock_reason,
+    }
+    if minutes is not None:
+        extra["minutes"] = int(minutes)
+    if device_key:
+        extra["device_key"] = device_key
+    if app:
+        extra["app"] = app
+    if until:
+        extra["until"] = until
+    if requested_minutes is not None:
+        extra["requested_minutes"] = int(requested_minutes)
+    if requested_at:
+        extra["requested_at"] = requested_at
+        try:
+            asked = datetime.fromisoformat(str(requested_at).replace("Z", "+00:00"))
+            given = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+            if asked.tzinfo is None:
+                asked = asked.replace(tzinfo=UTC)
+            if given.tzinfo is None:
+                given = given.replace(tzinfo=UTC)
+            extra["latency_s"] = max(0, round((given - asked).total_seconds()))
+        except ValueError:
+            pass
+    row = DeviceEvent(
+        device_key=device_key,
+        username=subject.username,
+        event="guardian_unlock",
+        extra=json.dumps(extra),
+        at=stamp,
+    )
+    session.add(row)
+    _prune_guard_events(session)
+    return row
 
 
 # --- asking a parent to unlock a locked device (a family PC or a child's phone) ---
@@ -8175,6 +8403,13 @@ def decide_unlock_request(
     request.decided_by = caller.username
     request.decided_at = now.isoformat()
     session.add(request)
+    if approve:
+        _record_guardian_unlock(
+            session, subject, caller.username, "unlock_request",
+            minutes=request.minutes_granted, lock_reason=request.lock_reason,
+            device_key=request.device_key, until=request.until,
+            requested_minutes=request.minutes_asked, requested_at=request.created_at,
+        )
     session.commit()
     return {
         "request": _unlock_request_read(request),
@@ -8273,20 +8508,509 @@ def internal_guard_tamper(username: str, body: dict, session: Session = Depends(
     detail = str((body or {}).get("detail") or "")[:80]
     if detail:
         extra["detail"] = detail  # the app, the DNS host or how many starts
+    device_key = str((body or {}).get("device_key") or "")[:128]
     session.add(DeviceEvent(
-        device_key=str((body or {}).get("device_key") or "")[:128],
+        device_key=device_key,
         username=subject.username,
         event="guard_tamper",
         extra=json.dumps(extra),
     ))
-    session.commit()
     parents = _parents_of(session, subject)
+    if event == "offline_unlock":
+        # A parent's offline code opened the device: authoritative even though
+        # the phone only got back online now. The detail, when it names a
+        # parent, says whose code it was.
+        _record_guardian_unlock(
+            session, subject, detail if detail in parents else "", "offline_code",
+            minutes=10, device_key=device_key,
+        )
+    session.commit()
     return {
         "username": subject.username, "parents": parents, "notify": parents,
         "display_name": subject.display_name or subject.username,
         # The reporting device's kind when it is registered: "Sam's tablet ...".
         "device": _device_word(session, subject.username, str((body or {}).get("device_key") or "")),
     }
+
+
+def _guard_event_at(value: object) -> str:
+    """A valid ISO time from a device, or the server's now when it sent none."""
+    text = str(value or "").strip()
+    if not text:
+        return datetime.now(UTC).isoformat()
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="at must be an ISO time") from exc
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    # Store every report in one offset so the rows sort and the retention
+    # cutoff compares correctly whichever device wrote them.
+    return parsed.astimezone(UTC).isoformat()
+
+
+#: One batch from a phone: a day's events at most, so a long offline queue
+#: arrives in a few requests rather than one huge one.
+GUARD_EVENTS_MAX = 200
+#: An event's extra JSON is small scalars only.
+GUARD_EVENT_EXTRA_MAX = 2000
+
+
+@app.post("/api/guard/events")
+def record_guard_events(
+    body: dict,
+    session: Session = Depends(get_session),
+    caller: User = Depends(require_api_key),
+):
+    """A child's device reports locks, app blocks and their endings.
+
+    Offline-safe and idempotent: each event carries the device's own ``id``,
+    so a queued batch can be retried and is stored once. Only the registered
+    owner of ``device_key`` may report for it; anything else is refused.
+    """
+    body = body or {}
+    device_key = str(body.get("device_key") or "").strip()
+    if not device_key:
+        raise HTTPException(status_code=422, detail="device_key is required")
+    device = session.exec(select(Device).where(Device.device_key == device_key)).first()
+    if device is None or device.revoked or device.owner_username != caller.username:
+        raise HTTPException(status_code=403, detail="This device is not registered to you")
+    events = body.get("events")
+    if not isinstance(events, list) or not events:
+        raise HTTPException(status_code=422, detail="events must be a non-empty list")
+    if len(events) > GUARD_EVENTS_MAX:
+        raise HTTPException(status_code=422, detail=f"at most {GUARD_EVENTS_MAX} events at a time")
+
+    accepted = duplicates = rejected = 0
+    now = datetime.now(UTC).isoformat()
+    for item in events:
+        if not isinstance(item, dict):
+            rejected += 1
+            continue
+        event = str(item.get("event") or "").strip()
+        client_id = str(item.get("id") or "").strip()[:128]
+        extra = item.get("extra")
+        if event not in GUARD_LOCK_EVENTS or not client_id or not isinstance(extra, dict):
+            rejected += 1
+            continue
+        try:
+            encoded = json.dumps(extra)
+        except (TypeError, ValueError):
+            rejected += 1
+            continue
+        if len(encoded) > GUARD_EVENT_EXTRA_MAX:
+            rejected += 1
+            continue
+        # The closed value sets keep the history readable; an unknown value
+        # becomes the documented fallback rather than an invented one.
+        clean = {key: value for key, value in extra.items() if isinstance(value, (str, int, float, bool)) or value is None}
+        if event == "lock_started":
+            reason = str(clean.get("reason") or "")
+            clean["reason"] = reason if reason in GUARD_LOCK_REASONS else ""
+            source = str(clean.get("source") or "")
+            clean["source"] = source if source in ("server", "clock", "offline") else "server"
+        elif event == "lock_ended":
+            reason = str(clean.get("reason") or "")
+            clean["reason"] = reason if reason in GUARD_LOCK_REASONS else ""
+            how = str(clean.get("how") or "")
+            clean["how"] = how if how in GUARD_LOCK_ENDINGS else "unknown"
+        elif event == "app_blocked":
+            why = str(clean.get("why") or "")
+            clean["why"] = why if why in GUARD_APP_WHYS else "blocked"
+        try:
+            at = _guard_event_at(item.get("at"))
+        except HTTPException:
+            rejected += 1
+            continue
+        existing = session.exec(
+            select(DeviceEvent).where(
+                DeviceEvent.device_key == device_key,
+                DeviceEvent.client_id == client_id,
+            )
+        ).first()
+        if existing is not None:
+            duplicates += 1
+            continue
+        session.add(DeviceEvent(
+            device_key=device_key,
+            username=caller.username,
+            event=event,
+            extra=json.dumps(clean),
+            at=at,
+            client_id=client_id,
+        ))
+        accepted += 1
+    # Keep the promise of a 180-day (configurable) history without a separate
+    # cleanup job: prune on the same write path that grows it.
+    _prune_guard_events(session)
+    session.commit()
+    return {
+        "status": "SUCCESS", "accepted": accepted, "duplicates": duplicates,
+        "rejected": rejected, "at": now,
+    }
+
+
+def _locks_at(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC)
+
+
+@app.get("/api/guardian/locks/{username}")
+def guardian_locks(
+    username: str,
+    days: int = Query(default=7, ge=1, le=GUARD_EVENT_RETENTION_DAYS),
+    session: Session = Depends(get_session),
+    caller: User = Depends(require_api_key),
+):
+    """A child's lock and app-block history, and what parents did about it.
+
+    Parents who manage the child see the full timeline and stats; nobody else
+    does (a child has their own simple screen-time view instead). Sessions are
+    paired by the device's ``lock_id``, so a phone restarting mid-lock still
+    leaves one row, and a parent's server-side unlock is authoritative even
+    when the device never reported the end.
+    """
+    subject = _screen_subject(session, username)
+    if not _may_manage_screen_time(caller, subject):
+        raise HTTPException(status_code=403, detail="Only a parent can see this")
+    now = datetime.now(UTC)
+    cutoff = (now - timedelta(days=days)).isoformat()
+    rows = session.exec(
+        select(DeviceEvent)
+        .where(
+            DeviceEvent.username == subject.username,
+            DeviceEvent.event.in_(GUARD_HISTORY_EVENTS),
+            DeviceEvent.at >= cutoff,
+        )
+        .order_by(DeviceEvent.at.asc())
+    ).all()
+
+    sessions: list[dict] = []
+    by_lock: dict[str, dict] = {}
+    unlocks: list[dict] = []
+    app_blocks: list[dict] = []
+    open_apps: dict[str, dict] = {}
+
+    for row in rows:
+        extra = _guard_extra(row)
+        if row.event == "lock_started":
+            lock_id = str(extra.get("lock_id") or f"{row.device_key}:{row.at}")
+            entry = {
+                "id": lock_id, "start": row.at, "end": None, "reason": str(extra.get("reason") or ""),
+                "source": str(extra.get("source") or "server"), "duration_s": None,
+                "duration_minutes": None, "how": None, "device_key": row.device_key,
+                "unlocked_by": None, "unlocked_kind": None, "open": True,
+            }
+            sessions.append(entry)
+            by_lock[lock_id] = entry
+        elif row.event == "lock_ended":
+            lock_id = str(extra.get("lock_id") or "")
+            entry = by_lock.get(lock_id)
+            if entry is None:
+                # An end without its start (the start fell outside the window,
+                # or the row was pruned): keep it as a short, honest row.
+                entry = {
+                    "id": lock_id or f"{row.device_key}:{row.at}", "start": None, "end": row.at,
+                    "reason": str(extra.get("reason") or ""), "source": "server", "duration_s": None,
+                    "duration_minutes": None, "how": None, "device_key": row.device_key,
+                    "unlocked_by": None, "unlocked_kind": None, "open": False,
+                }
+                sessions.append(entry)
+                by_lock[entry["id"]] = entry
+            entry["end"] = row.at
+            entry["open"] = False
+            entry["how"] = str(extra.get("how") or "unknown")
+            start = _locks_at(entry.get("start"))
+            end = _locks_at(row.at)
+            duration = extra.get("duration_s")
+            if isinstance(duration, (int, float)) and not isinstance(duration, bool):
+                entry["duration_s"] = max(0, int(duration))
+            elif start and end:
+                entry["duration_s"] = max(0, int((end - start).total_seconds()))
+            if entry["duration_s"] is not None:
+                entry["duration_minutes"] = round(entry["duration_s"] / 60)
+        elif row.event == "guardian_unlock":
+            unlocks.append({
+                "at": row.at, "parent": str(extra.get("parent") or ""),
+                "kind": str(extra.get("kind") or ""), "minutes": extra.get("minutes"),
+                "lock_reason": str(extra.get("lock_reason") or ""),
+                "app": str(extra.get("app") or ""), "device_key": row.device_key,
+            })
+        elif row.event == "app_blocked":
+            block_id = str(extra.get("block_id") or f"{row.device_key}:{extra.get('package', '')}:{row.at}")
+            entry = {
+                "id": block_id, "package": str(extra.get("package") or ""),
+                "why": str(extra.get("why") or "blocked"), "start": row.at, "end": None,
+                "duration_minutes": None, "open": True,
+            }
+            app_blocks.append(entry)
+            open_apps[block_id] = entry
+        elif row.event == "app_unblocked":
+            block_id = str(extra.get("block_id") or "")
+            entry = open_apps.get(block_id)
+            if entry is None:
+                package = str(extra.get("package") or "")
+                entry = next((b for b in reversed(app_blocks) if b["open"] and b["package"] == package), None)
+            if entry is not None:
+                entry["end"] = row.at
+                entry["open"] = False
+                start = _locks_at(entry.get("start"))
+                end = _locks_at(row.at)
+                if start and end:
+                    entry["duration_minutes"] = round(max(0, (end - start).total_seconds()) / 60)
+
+    # A parent's unlock belongs to the session it happened inside. Its kind
+    # also says how that lock ended, so the server's record fills in for a
+    # device that is offline or never got to report the end.
+    unlock_endings = {
+        "unlock_request": "parent_unlock", "time_request": "time_granted",
+        "bonus": "time_granted", "pause_lifted": "pause_lifted",
+        "offline_code": "offline_code", "bluetooth": "bluetooth",
+    }
+    for unlock in unlocks:
+        kind_ending = unlock_endings.get(unlock["kind"])
+        # Opening one app is not the same as lifting the device lock.
+        if kind_ending is None:
+            continue
+        at = _locks_at(unlock["at"])
+        if at is None:
+            continue
+        for entry in sessions:
+            start = _locks_at(entry.get("start"))
+            end = _locks_at(entry.get("end"))
+            if start is None or at < start:
+                continue
+            if end is not None and at > end:
+                continue
+            entry["unlocked_by"] = unlock["parent"]
+            entry["unlocked_kind"] = unlock["kind"]
+            if not entry["end"]:
+                entry["end"] = unlock["at"]
+                entry["open"] = False
+                entry["duration_s"] = max(0, int((at - start).total_seconds()))
+                entry["duration_minutes"] = round(entry["duration_s"] / 60)
+                entry["how"] = kind_ending
+            elif not entry["how"] or entry["how"] == "unknown" or (
+                entry["how"] == "time_granted" and kind_ending == "parent_unlock"
+            ):
+                # The device said it did not know, or could only tell that the
+                # lock lifted; the parent's action is the authoritative answer.
+                entry["how"] = kind_ending
+            break
+
+    day_map: dict[str, dict] = {}
+    for offset in range(days - 1, -1, -1):
+        day = (now.date() - timedelta(days=offset)).isoformat()
+        day_map[day] = {
+            "day": day, "locks": 0, "locked_minutes": 0, "parent_unlocks": 0,
+            "by_reason": {}, "by_unlock_kind": {}, "app_blocks": 0,
+        }
+    for entry in sessions:
+        stamp = _locks_at(entry.get("start") or entry.get("end"))
+        if stamp is None or stamp.date().isoformat() not in day_map:
+            continue
+        day = day_map[stamp.date().isoformat()]
+        day["locks"] += 1
+        day["by_reason"][entry["reason"] or "unknown"] = day["by_reason"].get(entry["reason"] or "unknown", 0) + 1
+        if entry["duration_minutes"] is not None:
+            day["locked_minutes"] += entry["duration_minutes"]
+    for unlock in unlocks:
+        stamp = _locks_at(unlock["at"])
+        if stamp is None or stamp.date().isoformat() not in day_map:
+            continue
+        day = day_map[stamp.date().isoformat()]
+        day["parent_unlocks"] += 1
+        key = unlock["kind"] or "unknown"
+        day["by_unlock_kind"][key] = day["by_unlock_kind"].get(key, 0) + 1
+    for block in app_blocks:
+        stamp = _locks_at(block.get("start"))
+        if stamp is not None and stamp.date().isoformat() in day_map:
+            day_map[stamp.date().isoformat()]["app_blocks"] += 1
+
+    by_reason: dict[str, int] = {}
+    reason_minutes: dict[str, int] = {}
+    by_unlock_kind: dict[str, int] = {}
+    by_parent: dict[str, int] = {}
+    for entry in sessions:
+        key = entry["reason"] or "unknown"
+        by_reason[key] = by_reason.get(key, 0) + 1
+        reason_minutes[key] = reason_minutes.get(key, 0) + (entry["duration_minutes"] or 0)
+    unlock_gaps: list[float] = []
+    for unlock in unlocks:
+        kind = unlock["kind"] or "unknown"
+        by_unlock_kind[kind] = by_unlock_kind.get(kind, 0) + 1
+        if unlock["parent"]:
+            by_parent[unlock["parent"]] = by_parent.get(unlock["parent"], 0) + 1
+        at = _locks_at(unlock["at"])
+        if at is None:
+            continue
+        for entry in sessions:
+            start = _locks_at(entry.get("start"))
+            end = _locks_at(entry.get("end"))
+            if start is None or at < start or (end is not None and at > end):
+                continue
+            unlock_gaps.append((at - start).total_seconds() / 60)
+            break
+
+    packages: dict[str, dict] = {}
+    for block in app_blocks:
+        package = block["package"] or "unknown"
+        row = packages.setdefault(package, {"package": package, "blocks": 0, "why": block["why"]})
+        row["blocks"] += 1
+        row["why"] = block["why"]
+    blocked_apps = sorted(packages.values(), key=lambda r: (-r["blocks"], r["package"]))
+    locked_minutes = sum(entry["duration_minutes"] or 0 for entry in sessions)
+    summary = {
+        "locks": len(sessions),
+        "locked_minutes": locked_minutes,
+        "parent_unlocks": len(unlocks),
+        "average_unlock_minutes": round(sum(unlock_gaps) / len(unlock_gaps)) if unlock_gaps else None,
+        "by_reason": by_reason,
+        "reason_minutes": reason_minutes,
+        "by_unlock_kind": by_unlock_kind,
+        "by_parent": by_parent,
+        "top_reason": max(by_reason, key=by_reason.get) if by_reason else None,
+        "blocked_apps": blocked_apps,
+        "top_blocked_app": blocked_apps[0]["package"] if blocked_apps else None,
+    }
+    return {
+        "username": subject.username,
+        "days": days,
+        "from": cutoff,
+        "to": now.isoformat(),
+        "sessions": sorted(
+            sessions, key=lambda r: r.get("start") or r.get("end") or "", reverse=True
+        )[:200],
+        "app_blocks": sorted(app_blocks, key=lambda r: r["start"], reverse=True)[:200],
+        "unlocks": sorted(unlocks, key=lambda r: r["at"], reverse=True)[:200],
+        "daily": list(day_map.values()),
+        "summary": summary,
+    }
+
+
+async def _usage_for_metrics(username: str, days: int) -> list[dict]:
+    """The child's recent days of usage from the telemetry service.
+
+    Metrics are best effort: if telemetry is down the rollup still keeps
+    requests, locks and grants, with usage marked as not reported. Never let
+    a metrics page fail because another service is having a bad minute.
+    """
+    try:
+        headers = {"X-Internal-Secret": INTERNAL_SECRET} if INTERNAL_SECRET else {}
+        async with get_client() as client, client.get(
+            f"{TELEMETRY_SVC_URL}/api/telemetry/usage/{username}",
+            params={"days": max(1, min(60, days))}, headers=headers, timeout=8,
+        ) as resp:
+            if resp.status != 200:
+                return []
+            body = await resp.json()
+        return body.get("days") if isinstance(body, dict) and isinstance(body.get("days"), list) else []
+    except Exception:
+        log.warning("usage for screen-time metrics was unavailable", exc_info=True)
+        return []
+
+
+def _metrics_timezone():
+    try:
+        return household_tz.zoneinfo()
+    except Exception:
+        return UTC
+
+
+async def _refresh_metrics(session: Session, subject: User, days: int) -> list:
+    now = datetime.now(UTC)
+    tz = _metrics_timezone()
+    _expire_screen_time_requests(session, now)
+    _expire_unlock_requests(session, subject.username, now)
+    rules = screen_metrics.rules_for(session, subject.username)
+    usage = await _usage_for_metrics(subject.username, days)
+    return screen_metrics.refresh(
+        session, subject.username, rules=rules, usage_days=usage, tz=tz, now=now, days=days,
+    )
+
+
+@app.get("/api/guardian/insights/{username}")
+async def guardian_insights(
+    username: str,
+    days: int = Query(default=14, ge=7, le=60),
+    session: Session = Depends(get_session),
+    caller: User = Depends(require_api_key),
+):
+    """A child's screen-time metrics and the plain suggestions that follow.
+
+    Parents who manage the child (and admins) see it. Every suggestion carries
+    the numbers behind it and is only ever a suggestion: nothing here changes
+    a limit. Aggregate figures only — no message, site or app content.
+    """
+    subject = _screen_subject(session, username)
+    if not _may_manage_screen_time(caller, subject):
+        raise HTTPException(status_code=403, detail="Only a parent can see this")
+    rows = await _refresh_metrics(session, subject, days)
+    data = screen_metrics.metrics_rows(rows)
+    summary = screen_metrics.summarize(rows)
+    rules = screen_metrics.rules_for(session, subject.username)
+    insights = screen_metrics.build_insights(
+        rows, rules=rules, name=subject.display_name or subject.username,
+        device_word=screen_metrics.device_word(session, subject.username), days=days,
+    )
+    return {
+        "username": subject.username,
+        "days": days,
+        "daily": data,
+        "summary": summary,
+        "insights": insights,
+        "rules": {
+            "daily_limit_min": rules.get("daily_limit_min"),
+            "weekend_limit_min": rules.get("weekend_limit_min"),
+            "bedtime_start": rules.get("bedtime_start"),
+            "bedtime_end": rules.get("bedtime_end"),
+        },
+    }
+
+
+@app.get("/api/admin/guardian/metrics")
+async def admin_guardian_metrics(
+    days: int = Query(default=30, ge=7, le=60),
+    session: Session = Depends(get_session),
+    caller: User = Depends(require_api_key),
+):
+    """Every child's rolled-up screen time, for tuning limits and defaults.
+
+    Admin only, aggregate numbers only. The family table reads one row per
+    child: average use, limit, extra time, locks and unlocks, and whether
+    usage is still arriving.
+    """
+    if not caller.is_admin:
+        raise HTTPException(status_code=403, detail="Admin only")
+    children = [
+        u for u in session.exec(select(User)).all()
+        if (u.family_role or "other") in ("child", "teen")
+    ]
+    out = []
+    for child in sorted(children, key=lambda u: (u.display_name or u.username).lower()):
+        rows = await _refresh_metrics(session, child, days)
+        summary = screen_metrics.summarize(rows)
+        latest = screen_metrics.metrics_rows(rows)[-1] if rows else None
+        out.append({
+            "username": child.username,
+            "name": child.display_name or child.username,
+            "avg_used_min": summary["avg_used_min"],
+            "limit_min": latest["limit_min"] if latest else None,
+            "avg_extra_min": summary["avg_extra_min"],
+            "locks_per_day": round(summary["locks"] / max(1, summary["days"]), 1),
+            "unlocks_per_week": round(
+                sum(summary["unlocks_by_kind"].values()) / max(1, summary["days"]) * 7, 1
+            ),
+            "approval_rate": summary["approval_rate"],
+            "data_issue": bool(summary["data_issues"]),
+            "data_issue_days": summary["data_issues"][-5:],
+        })
+    return {"days": days, "children": out}
 
 
 @app.get("/api/family/devices/{username}")
@@ -10825,7 +11549,13 @@ def device_activity(
     since = (datetime.now() - timedelta(hours=hours)).isoformat()
     rows = session.exec(
         select(DeviceEvent)
-        .where(DeviceEvent.device_key == device_key, DeviceEvent.at >= since)
+        .where(
+            DeviceEvent.device_key == device_key,
+            DeviceEvent.at >= since,
+            # Lock-history rows have their own endpoint; this timeline is the
+            # no-opt-in usage allowlist and nothing else.
+            DeviceEvent.event.in_(tuple(sorted(NO_OPT_IN_EVENTS))),
+        )
         .order_by(DeviceEvent.at.desc())
     ).all()
     counts: dict[str, int] = {}
