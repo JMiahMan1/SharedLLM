@@ -9876,6 +9876,45 @@ async def guard_tamper(request: Request):
     return answer
 
 
+@app.post("/api/guard/events")
+async def guard_events(request: Request):
+    """A child's phone reports locks, app blocks and their endings.
+
+    Identity validates that the device key belongs to the caller and stores
+    each event once (the phone's own id makes a retried queue harmless). A
+    failure is passed on, so the phone keeps the batch for the next check-in.
+    """
+    code, body = await _identity_as_caller(request, "POST", "/api/guard/events", json=await request.json())
+    return JSONResponse(status_code=code, content=body)
+
+
+@app.get("/api/guardian/locks/{username}")
+async def guardian_locks(request: Request, username: str, days: int = 7):
+    """A child's lock and app-block history for a parent who manages them."""
+    code, body = await _identity_as_caller(
+        request, "GET", f"/api/guardian/locks/{quote(username, safe='')}", params={"days": days}
+    )
+    return JSONResponse(status_code=code, content=body)
+
+
+@app.get("/api/guardian/insights/{username}")
+async def guardian_insights(request: Request, username: str, days: int = 14):
+    """A child's rolled-up screen-time metrics and limit suggestions."""
+    code, body = await _identity_as_caller(
+        request, "GET", f"/api/guardian/insights/{quote(username, safe='')}", params={"days": days}
+    )
+    return JSONResponse(status_code=code, content=body)
+
+
+@app.get("/api/admin/guardian/metrics")
+async def admin_guardian_metrics(request: Request, days: int = 30):
+    """Every child's screen-time rollup for admins tuning limits."""
+    code, body = await _identity_as_caller(
+        request, "GET", "/api/admin/guardian/metrics", params={"days": days}
+    )
+    return JSONResponse(status_code=code, content=body)
+
+
 _GUARD_ASK_TITLES = {
     "app": ("New app to approve", "{name} installed {what} and is waiting for your OK."),
     "app_unblock": ("Unblock an app?", "{name} asks to use {what}{note}."),

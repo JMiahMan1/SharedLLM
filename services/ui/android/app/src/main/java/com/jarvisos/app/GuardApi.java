@@ -39,6 +39,8 @@ final class GuardApi {
     static final String KEY_UNLOCK_REQUEST_ID = "guard_unlock_request_id";
     static final String KEY_OFFLINE_FAILS = "guard_offline_fails";
     static final String KEY_OFFLINE_REPORT_DUE = "guard_offline_report_due";
+    /** Which parent's offline code unlocked the phone last (for the report). */
+    static final String KEY_OFFLINE_PARENT = "guard_offline_parent";
     /** The user apps on the phone when the guard first ran: never held for approval. */
     static final String KEY_INSTALL_BASELINE = "guard_install_baseline";
     /** Tamper reports not yet taken by the server (JSON list of {event, detail}). */
@@ -49,6 +51,8 @@ final class GuardApi {
     static final String KEY_FILTER_PROMPT_AT = "guard_filter_prompt_at";
     static final String KEY_GUARD_BOOT = "guard_boot_count";
     static final String KEY_SUSPENDED_PACKAGES = "guard_suspended_packages";
+    /** Packages suspended only because the screen-time lock stopped their media. */
+    static final String KEY_LOCK_MEDIA_SUSPENDED = "guard_lock_media_suspended";
     /** Whether Jarvis set DISALLOW_OUTGOING_CALLS for a lock (so only Jarvis's own is ever lifted). */
     static final String KEY_OUTGOING_CALLS_BLOCKED = "guard_outgoing_calls_blocked";
     static final int TAMPER_QUEUE_MAX = 30;
@@ -495,6 +499,16 @@ final class GuardApi {
         prefs(context).edit().putStringSet(KEY_SUSPENDED_PACKAGES, new HashSet<>(packages)).apply();
     }
 
+    /** Packages suspended only for the screen-time lock's media stop (device owner). */
+    static Set<String> lockMediaSuspendPackages(Context context) {
+        Set<String> saved = prefs(context).getStringSet(KEY_LOCK_MEDIA_SUSPENDED, null);
+        return saved == null ? new HashSet<String>() : new HashSet<>(saved);
+    }
+
+    static void setLockMediaSuspendPackages(Context context, Set<String> packages) {
+        prefs(context).edit().putStringSet(KEY_LOCK_MEDIA_SUSPENDED, new HashSet<>(packages)).apply();
+    }
+
     /** A JSON list of strings as a set (empty when missing). */
     static Set<String> strings(JSONArray list) {
         Set<String> out = new HashSet<>();
@@ -627,8 +641,10 @@ final class GuardApi {
                 p.edit()
                         .putLong(KEY_UNLOCKED_UNTIL, now + 10 * 60_000L)
                         .putString(KEY_OFFLINE_FAILS, "")
+                        .putString(KEY_OFFLINE_PARENT, c.optString("parent", ""))
                         .putBoolean(KEY_OFFLINE_REPORT_DUE, true)
                         .apply();
+                GuardLockLog.noteOfflineUnlock(context);
                 reportOfflineUnlockIfDue(context);
                 return null;
             }
@@ -647,9 +663,12 @@ final class GuardApi {
             try {
                 JSONObject body = new JSONObject();
                 body.put("event", "offline_unlock");
+                String parent = prefs(context).getString(KEY_OFFLINE_PARENT, "");
+                if (parent != null && !parent.isEmpty()) body.put("detail", parent);
                 HttpResult r = send(context, "POST", "/api/guard/tamper", body.toString());
                 if (r != null && r.status == 200) {
-                    prefs(context).edit().putBoolean(KEY_OFFLINE_REPORT_DUE, false).apply();
+                    prefs(context).edit().putBoolean(KEY_OFFLINE_REPORT_DUE, false)
+                            .remove(KEY_OFFLINE_PARENT).apply();
                 }
             } catch (Exception ignored) {
                 // Still offline: the next status refresh tries again.

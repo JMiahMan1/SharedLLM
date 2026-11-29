@@ -96,11 +96,15 @@ public class MediaSessionListenerService extends NotificationListenerService {
                 @Override
                 public void onPlaybackStateChanged(PlaybackState state) {
                     noticePlayback(controller);
+                    // A locked app that goes back to playing is stopped at
+                    // once, not at the guard's next minute.
+                    GuardService.onMediaSessionChanged();
                 }
 
                 @Override
                 public void onMetadataChanged(MediaMetadata metadata) {
                     noticePlayback(controller);
+                    GuardService.onMediaSessionChanged();
                 }
             };
             controller.registerCallback(cb);
