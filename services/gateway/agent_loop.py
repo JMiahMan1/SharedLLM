@@ -1161,9 +1161,10 @@ def is_system_maintenance_task(query: str | None) -> bool:
 def sanitize_for_llm(obj: Any, depth: int = 0) -> Any:
     """Recursively sanitize any object to remove credentials before feeding to LLM.
 
-    Also strips ``full_content`` and ``truncated`` from tool result detail dicts so
-    the model never sees the uncapped bytes — those live in the workspace for
-    citation quotes only.
+    This is a credential scrubber only — it does NOT touch ``full_content`` or
+    ``truncated``; those are preserved for source persistence and stripped
+    separately by :func:`strip_full_content` where tool results become model
+    context.
     """
     if depth > 10:
         return "[REDACTED]"
@@ -1183,14 +1184,34 @@ def sanitize_for_llm(obj: Any, depth: int = 0) -> Any:
         for k, v in obj.items():
             if k.lower() in CREDENTIAL_KEYS:
                 sanitized[k] = "[REDACTED]"
-            elif k in ("full_content", "truncated"):
-                # Keep full_content in the persisted source file, not in context.
-                continue
             else:
                 sanitized[k] = sanitize_for_llm(v, depth + 1)
         return sanitized
     if isinstance(obj, list):
         return [sanitize_for_llm(item, depth + 1) for item in obj]
+    return obj
+
+
+def strip_full_content(obj: Any) -> Any:
+    """Recursively remove ``full_content`` keys (and ``truncated``) from an object.
+
+    Used only where tool results become model context (the prompt built for the
+    LLM) and in output_log / telemetry, so the uncapped bytes never leak into
+    the model's view.  The persisted source files are unaffected because
+    :func:`record_fetched_sources` reads ``full_content`` before this is called.
+    """
+    if isinstance(obj, dict):
+        result = {}
+        for k, v in obj.items():
+            if k in ("full_content", "truncated"):
+                continue
+            if k == _BATCH_RESULTS_KEY and isinstance(v, list):
+                result[k] = [strip_full_content(item) for item in v]
+            else:
+                result[k] = strip_full_content(v)
+        return result
+    if isinstance(obj, list):
+        return [strip_full_content(item) for item in obj]
     return obj
 
 # --- HARDENED OLLAMA PROVIDER ---
@@ -6383,6 +6404,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 # Sanitize credentials from execution results before feeding to LLM
                 safe_exec_data = sanitize_for_llm(safe_exec_data)
 
+                # Strip full_content/truncated so the model only sees the capped
+                # slice; the full bytes live in the workspace for citations.
+                safe_exec_data = strip_full_content(safe_exec_data)
+
                 # Hard limit on total exec_data size (bounded, but large enough for
                 # a full traceback).
                 exec_json = json.dumps(safe_exec_data)
@@ -8567,13 +8592,15 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
                     _step_failed = is_tool_failure(exec_data)
 
-                    # Sanitize execution results before any downstream use
-                    exec_data = sanitize_for_llm(exec_data)
+                    # Record sources BEFORE scrubbing so full_content survives for
+                    # persistence; sanitize only after that point.
                     _persist_records: list[dict] = []
                     record_fetched_sources(
                         exec_data, lookup_action, payload, _mission_sources, _dead_urls,
                         _dead_url_originals, _resolved_urls, persisted=_persist_records,
                     )
+                    # Sanitize execution results before any downstream use
+                    exec_data = sanitize_for_llm(exec_data)
                     record_calibre_fetch_text(
                         exec_data, lookup_action, payload, _mission_sources,
                         persisted=_persist_records,

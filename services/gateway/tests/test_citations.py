@@ -590,6 +590,22 @@ def test_source_quote_refuses_a_source_the_mission_never_fetched():
     assert "SourceQuoteRequest" in result["message"]
 
 
+def test_source_quote_handles_long_source_lines_800_to_810():
+    """SourceQuoteRequest must work on a 900-line source and return exactly
+    lines 800-810 when asked, regardless of how the source was persisted."""
+    long_source = "\n".join(f"line {i}" for i in range(1, 901))
+    long_url = "https://example.test/long.py"
+    sources: dict[str, str] = {}
+    citations.record_source(sources, long_url, long_source)
+    result = citations.quote_source(sources, long_url, start_line=800, end_line=810)
+    assert result["status"] == "SUCCESS"
+    lines = result["content"].splitlines()
+    assert len(lines) == 11  # 800..810 inclusive
+    assert lines[0] == "line 800"
+    assert lines[-1] == "line 810"
+    assert result["citation"] == f"{citations.normalize_url(long_url)}#L800-L810"
+
+
 def test_unsourced_quote_hold_proposes_the_real_span_for_a_garbled_function():
     # Mission #8 shape: the function was renamed and the body half-invented, so
     # it fails the 60 % quote check, yet four real lines still overlap.
@@ -1143,7 +1159,7 @@ V13_REPORT = open(
 ).read()
 
 V13_SOURCE = open(
-    "services/gateway/tests/fixtures/v13_source.py", encoding="utf-8"
+    "services/gateway/tests/fixtures/v13_source.txt", encoding="utf-8"
 ).read()
 
 V13_RAW_URL = (

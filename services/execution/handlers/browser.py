@@ -475,7 +475,12 @@ def _is_html(doc: FetchedDocument) -> bool:
 
 def _cap(text: str) -> str:
     if len(text) > WEB_READ_MAX_CHARS:
-        return text[:WEB_READ_MAX_CHARS] + "\n\n... (Content truncated due to size) ..."
+        return (
+            text[:WEB_READ_MAX_CHARS]
+            + f"\n\n[Truncated: showing the first {WEB_READ_MAX_CHARS:,} of "
+            f"{len(text):,} characters. Use SourceQuoteRequest with start_line/end_line "
+            "or search text to read the rest.]"
+        )
     return text
 
 
@@ -492,8 +497,7 @@ def _document_result_with_full(
     if len(text) > WEB_READ_MAX_CHARS:
         return {
             "title": title,
-            "content": text[:WEB_READ_MAX_CHARS]
-            + "\n\n... (Content truncated due to size) ...",
+            "content": _cap(text),
             "full_content": text,
             "truncated": True,
             "content_type": content_type,
@@ -1610,6 +1614,7 @@ async def _walk_page_result(
         title_match = re.search(r"<title[^>]*>(.*?)</title>", page_html, re.IGNORECASE | re.DOTALL)
         title = re.sub(r"\s+", " ", title_match.group(1)).strip()[:200] if title_match else ""
         markdown, how = _html_to_markdown(page_html, resolved_url, title)
+        uncapped_markdown = markdown
         markdown = _cap(markdown)
         if not markdown.strip() or _looks_like_dead_page(title, markdown):
             return None
@@ -1621,8 +1626,8 @@ async def _walk_page_result(
                 detail={
                     "title": title,
                     "content": markdown,
-                    "full_content": markdown if not (len(page_html) > WEB_READ_MAX_CHARS) else markdown,
-                    "truncated": len(page_html) > WEB_READ_MAX_CHARS,
+                    "full_content": uncapped_markdown,
+                    "truncated": len(uncapped_markdown) > WEB_READ_MAX_CHARS,
                     "extraction": how,
                 },
             ),
