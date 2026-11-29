@@ -26,9 +26,11 @@ from services.gateway.citations import (
     MAX_SOURCE_BYTES,
     MISSION_SOURCE_KEY,
     UNVERIFIED_CITATIONS_HEADING,
+    CitationProblem,
     citation_gate,
     citation_write_feedback,
     citations_required,
+    dropped_verified_sections,
     extract_required_items,
     normalize_url,
     quote_source,
@@ -37,6 +39,7 @@ from services.gateway.citations import (
     record_source,
     record_url_alias,
     salvage_report,
+    verified_section_headings,
     verify_citations,
 )
 from services.gateway.config import (
@@ -5582,9 +5585,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     _salvaged_report: str | None = None
     _completed_cleanly = False
     _gated_doc_exts = {"md", "txt", "rst"}
-    # Anti-shrink: headings of sections that carried verified citations in a
-    # previous gate check; a rewrite that drops one must be told to restore it.
-    _previously_verified_sections: set[str] = set()
+    # Anti-shrink: per-path set of H2 headings whose sections carried verified
+    # citations in a previous gate check; a rewrite that drops one must be told
+    # to restore it.
+    _verified_headings_by_path: dict[str, set[str]] = {}
 
     # --- PLANNING PHASE ---
     try:
@@ -5861,7 +5865,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         A gated report only becomes a "verified artifact" here, never through a
         cat/wc/grep inspection.
         """
-        nonlocal _citation_holds, _citation_section_appended, _salvaged_report, _previously_verified_sections
+        nonlocal _citation_holds, _citation_section_appended, _salvaged_report, _verified_headings_by_path
 
         if not workspace_id or not _citations_required():
             return True, False, [], None
@@ -5878,33 +5882,37 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 problems_by_report[relative_path] = problems
             else:
                 _verified_files.add(relative_path)
-        # Anti-shrink: if a rewrite dropped a section that previously carried a
-        # verified citation, surface that as an additional problem so the model
-        # restores the missing content.
-        for relative_path, problems in problems_by_report.items():
-            text = await _read_workspace_text(relative_path)
-            if text is not None:
-                current_sections = set(re.findall(r"^## .+$", text, re.MULTILINE))
-                gone = _previously_verified_sections - current_sections
-                if gone:
-                    problems.append(
-                        type("Problem", (), {
-                            "message": (
-                                f"Section(s) removed from a previously-cited report — restore them: "
-                                f"{', '.join(sorted(gone))}"
-                            ),
-                            "fix": "",
-                        })()
-                    )
-                    problems_by_report[relative_path] = problems
-        # Snapshot current verified-section headings for the next anti-shrink check.
-        _previously_verified_sections = set()
+        # Anti-shrink: for every gated report path, check whether a rewrite
+        # dropped a section that previously carried a verified citation.
         for relative_path in reports:
             text = await _read_workspace_text(relative_path)
-            if text is not None:
-                _previously_verified_sections |= set(
-                    re.findall(r"^## .+$", text, re.MULTILINE)
+            if text is None:
+                continue
+            dropped = dropped_verified_sections(
+                _verified_headings_by_path.get(relative_path, set()),
+                text,
+            )
+            if dropped:
+                if relative_path not in problems_by_report:
+                    # The report is clean but lost a verified section — create
+                    # an entry and remove it from _verified_files if it was clean.
+                    _verified_files.discard(relative_path)
+                    problems_by_report[relative_path] = []
+                problems_by_report[relative_path].append(
+                    CitationProblem(
+                        "dropped_section",
+                        (
+                            f"Section(s) that had verified citations were removed — restore them: "
+                            f"{', '.join(sorted(dropped))}"
+                        ),
+                        "Restore these sections with their citations.",
+                    )
                 )
+            # Union current verified-section headings for the next check; never reset.
+            _verified_headings_by_path[relative_path] = (
+                _verified_headings_by_path.get(relative_path, set())
+                | verified_section_headings(text, _mission_sources)
+            )
         if not problems_by_report:
             # A clean gate supersedes any earlier salvage decision; otherwise a
             # stale flag would suppress the final summarization phase.
@@ -5960,7 +5968,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
     async def _verify_written_report(relative_path: str) -> list:
         """Verify a freshly written gated report against fetched sources."""
-        nonlocal _previously_verified_sections
+        nonlocal _verified_headings_by_path
         if not workspace_id:
             return []
         text = await _read_workspace_text(relative_path)
@@ -5973,10 +5981,24 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             log.warning(f"[AgentLoop] CITATION {relative_path}: {problem}")
         if not problems:
             log.info(f"[AgentLoop] CITATIONS OK for {relative_path}")
-            # Track headings of freshly-verified sections for anti-shrink.
-            _previously_verified_sections |= set(
-                re.findall(r"^## .+$", text, re.MULTILINE)
+        # Anti-shrink: dropped verified sections are appended to the problem list.
+        dropped = dropped_verified_sections(
+            _verified_headings_by_path.get(relative_path, set()),
+            text,
+        )
+        for heading in sorted(dropped):
+            problems.append(
+                CitationProblem(
+                    "dropped_section",
+                    f"Section that had verified citations was removed — restore it: {heading}",
+                    "Restore this section with its citations.",
+                )
             )
+        # Union current verified-section headings for the next check; never reset.
+        _verified_headings_by_path[relative_path] = (
+            _verified_headings_by_path.get(relative_path, set())
+            | verified_section_headings(text, _mission_sources)
+        )
         return problems
 
     def _observe_research_turn(calls: list[dict], results: list[object]) -> None:

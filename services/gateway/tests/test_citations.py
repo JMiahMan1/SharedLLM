@@ -964,3 +964,132 @@ def test_title_block_with_subtitle_and_metadata_has_no_uncited_section():
     problems = citations.verify_citations(report, {}, require_citations=True)
     uncited = [p for p in problems if p.kind == "uncited_section"]
     assert uncited == []
+
+
+# ---------------------------------------------------------------- Distinct-keyword scoring (scratchpad item a)
+
+def test_verify_required_items_scores_distinct_keywords_not_occurrences():
+    """Repeating one keyword 20 times must NOT satisfy an item that needs distinct keywords."""
+    report = (
+        "# Report\n\n"
+        "## Findings\n\n"
+        "keepalive keepalive keepalive keepalive keepalive "
+        "keepalive keepalive keepalive keepalive keepalive "
+        "keepalive keepalive keepalive keepalive keepalive "
+        "keepalive keepalive keepalive keepalive keepalive keepalive\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    problems = citations.verify_required_items(
+        report,
+        [
+            "What changed in the connection loop?",
+            "How does the ping interval differ?",
+        ],
+        _sendspin_sources(),
+    )
+    # "keepalive" appears but "connection" and "loop" are missing, so the item
+    # about the connection loop is NOT answered (needs distinct keywords).
+    messages = [p.message for p in problems]
+    assert any("connection loop" in m.lower() for m in messages)
+
+
+# ---------------------------------------------------------------- Numbered-heading path (scratchpad item b)
+
+def test_verify_required_items_numbered_heading_answers_item():
+    """A verified section whose heading is '## Q2: Recovery' answers item 2."""
+    report = (
+        "# Report\n\n"
+        "## Q2: Recovery\n\n"
+        "The universal player recovers after re-registration.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    problems = citations.verify_required_items(
+        report,
+        [
+            "What changed in the connection loop?",
+            "Why a universal_player could stay unavailable after re-registers.",
+        ],
+        _sendspin_sources(),
+    )
+    messages = [p.message for p in problems]
+    # Item 2 is answered by the numbered heading; item 1 is not.
+    assert any("connection loop" in m.lower() for m in messages)
+    assert not any("recovery" in m.lower() or "re-registers" in m.lower() for m in messages)
+
+
+def test_verify_required_items_numbered_heading_various_formats():
+    """Headings like '1. foo', '1) foo', '(1) foo' are accepted."""
+    report = (
+        "# Report\n\n"
+        "## 1) First item\n\n"
+        "Content for item 1.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+        "\n"
+        "## (2) Second item\n\n"
+        "Content for item 2.\n\n"
+        "**Source:** https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/connection.py\n"
+    )
+    problems = citations.verify_required_items(
+        report,
+        ["First item description", "Second item description"],
+        _sendspin_sources(),
+    )
+    assert problems == []
+
+
+# ---------------------------------------------------------------- extract_required_items with parens (scratchpad item c)
+
+def test_extract_required_items_accepts_parens():
+    """(1), 1), and 1. are all accepted."""
+    query = (
+        "(1) First question\n"
+        "2) Second question\n"
+        "3. Third question\n"
+    )
+    items = citations.extract_required_items(query)
+    assert len(items) == 3
+    assert items[0] == "First question"
+    assert items[1] == "Second question"
+    assert items[2] == "Third question"
+
+
+def test_extract_required_items_two_items_from_list():
+    """'1) foo\\n2) bar' extracts two items."""
+    query = "1) foo\n2) bar\n"
+    items = citations.extract_required_items(query)
+    assert items == ["foo", "bar"]
+
+
+# ---------------------------------------------------------------- Anti-shrink (dropped_verified_sections)
+
+def test_dropped_verified_sections_detects_removed_heading():
+    """A report that drops a previously-verified section returns it."""
+    previous = {"## 1. A", "## 2. B"}
+    report_md = "# Report\n\n## 1. A\n\nContent.\n"
+    assert citations.dropped_verified_sections(previous, report_md) == {"## 2. B"}
+
+
+def test_dropped_verified_sections_ignores_numbering_differences():
+    """'## 1. Keepalive' and '## Keepalive' are the same section."""
+    previous = {"## 1. Keepalive"}
+    report_md = "# Report\n\n## Keepalive\n\nContent.\n"
+    assert citations.dropped_verified_sections(previous, report_md) == set()
+
+
+def test_dropped_verified_sections_ignores_case():
+    """Heading case is ignored."""
+    previous = {"## 2. B"}
+    report_md = "# Report\n\n## 2. b\n\nContent.\n"
+    assert citations.dropped_verified_sections(previous, report_md) == set()
+
+
+def test_dropped_verified_sections_empty_when_all_present():
+    """No drop when every previous heading is present."""
+    previous = {"## 1. A", "## 2. B"}
+    report_md = "# Report\n\n## 1. A\n\nContent.\n\n## 2. B\n\nContent.\n"
+    assert citations.dropped_verified_sections(previous, report_md) == set()
+
+
+def test_dropped_verified_sections_empty_when_report_new():
+    """An empty previous set yields no drops."""
+    assert citations.dropped_verified_sections(set(), "## 1. A\n\nContent.\n") == set()

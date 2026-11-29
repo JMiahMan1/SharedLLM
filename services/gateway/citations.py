@@ -1290,7 +1290,7 @@ def citation_gate(
 # Only numbered items count as required questions; bullets are treated as
 # context.  Patterns: "1.", "1)", "(1)".
 _REQUIRED_ITEM_RE = re.compile(
-    r"^\s*(?:\(\d+\)|\d+\.|(\(\d+\)))\s+(.+)$",
+    r"^\s*(?:\(\d+\)|\d+[.)])\s+(.+)$",
     re.MULTILINE,
 )
 
@@ -1334,7 +1334,7 @@ def extract_required_items(query: str) -> list[str]:
     """
     items = []
     for match in _REQUIRED_ITEM_RE.finditer(query or ""):
-        text = _strip_trailing_paren(match.group(2))
+        text = _strip_trailing_paren(match.group(1))
         if text:
             items.append(text)
     if len(items) < 2:
@@ -1356,6 +1356,47 @@ def verified_section_headings(
         for heading, body in _report_sections(report_md or "")
         if _section_has_verified_citation(body, sources)
     }
+
+
+# Heading normaliser for anti-shrink comparison.
+_NORM_HEADING_RE = re.compile(
+    r"^\s*#{1,2}\s*"                       # strip leading "# "
+    r"(?:q(?:uestion)?\s*)?"              # optional "Q" / "Question" prefix
+    r"?\d+\s*[.):\-]?\s*"                 # optional numbering like "1." "Q1:" "(1)"
+    r"(.+)"                               # rest of the heading
+    r"[^a-zA-Z0-9À-ÿ].*$",               # strip trailing punctuation
+    re.IGNORECASE,
+)
+
+
+def _norm_heading(h: str) -> str:
+    """Lowercase, strip leading '#', numbering and punctuation, collapse spaces."""
+    h = h.lower().strip()
+    # Strip leading '#'.
+    h = re.sub(r"^#+\s*", "", h)
+    # Strip optional numbering prefix like "1.", "Q1:", "(1)", "Question 1 -".
+    h = re.sub(
+        r"^(?:q(?:uestion)?\s*)?\d+\s*[.):\-]\s*",
+        "",
+        h,
+        flags=re.IGNORECASE,
+    )
+    # Strip trailing punctuation.
+    h = re.sub(r"[^a-zA-Z0-9À-ÿ\s]$", "", h)
+    # Collapse whitespace.
+    return " ".join(h.split())
+
+
+def dropped_verified_sections(previous: set[str], report_md: str) -> set[str]:
+    """Return verified-section headings from *previous* that are absent in *report_md*.
+
+    Comparison is case-insensitive and ignores numbering / punctuation so that
+    "## 1. Keepalive" and "## Keepalive" are treated as the same section.
+    """
+    current = set(re.findall(r"^## .+$", report_md or "", re.MULTILINE))
+    prev_norm = {_norm_heading(h) for h in previous}
+    cur_norm = {_norm_heading(h) for h in current}
+    return {h for h in previous if _norm_heading(h) not in cur_norm}
 
 
 def verify_required_items(
@@ -1396,7 +1437,7 @@ def verify_required_items(
         if section_verified[heading]:
             section_text[heading] = (heading + "\n" + body).lower()
 
-    for item in required_items:
+    for idx, item in enumerate(required_items):
         item_lower = item.lower()
         # Distinctive tokens: length >= 4 and not in the shared stopword set.
         keywords = [
@@ -1411,29 +1452,31 @@ def verify_required_items(
         if not keywords:
             keywords = [t for t in re.findall(r"[a-zA-Z0-9À-ÿ]{2,}", item_lower)]
 
-        # Check whether the heading starts with the item's number.
-        number_match = re.match(r"^\s*(\d+)[.)]", item)
+        # The item's number is its 1-based position in required_items.
+        # A verified section answers item N when its heading matches
+        # r"^\s*(?:q(?:uestion)?\s*)?N\s*[.):\-]" (case-insensitive).
+        item_num = idx + 1
         has_numbered_heading = False
-        if number_match:
-            num = number_match.group(1)
-            for heading, is_verified in section_verified.items():
-                if is_verified and re.match(rf"^\s*{re.escape(num)}[.)]", heading):
-                    has_numbered_heading = True
-                    break
+        for heading, is_verified in section_verified.items():
+            if is_verified and re.match(
+                rf"^\s*(?:q(?:uestion)?\s*)?{re.escape(str(item_num))}\s*[.):\-]",
+                heading,
+                re.IGNORECASE,
+            ):
+                has_numbered_heading = True
+                break
 
         answered = False
         if has_numbered_heading:
             answered = True
         elif keywords and section_text:
             best_score = 0.0
-            word_re = re.compile(
-                r"\b" + "|".join(re.escape(kw) for kw in keywords) + r"\b",
-                re.IGNORECASE,
-            )
-            total = len(keywords)
+            distinct_keywords = list(set(keywords))
             for text in section_text.values():
-                found = len(word_re.findall(text))
-                score = found / total
+                found_count = sum(
+                    1 for kw in distinct_keywords if re.search(rf"\b{re.escape(kw)}\b", text, re.IGNORECASE)
+                )
+                score = found_count / len(distinct_keywords)
                 if score > best_score:
                     best_score = score
             if best_score >= 0.5:
