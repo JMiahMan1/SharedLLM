@@ -8,12 +8,30 @@ import pytest
 from fastapi import Depends
 from fastapi.testclient import TestClient
 from sqlalchemy import Column, MetaData, String, Table
-from sqlmodel import Session, SQLModel, StaticPool, create_engine, select
+from sqlmodel import Field, Session, SQLModel, StaticPool, create_engine, select
 
 import services.identity.main as identity_main
 from services.identity import user_cleanup, user_purge
 from services.identity.main import app, get_session, require_admin_or_internal, require_api_key
 from services.identity.models import AuditEvent, PendingUserPurge, User, UserWidget
+
+
+class OtherServiceUserRowRegression(SQLModel, table=True):
+    """A table another service owns, registered in the shared process-wide registry.
+
+    Its module is this test module, not ``services.identity``, so the orphan
+    registry must not judge it. It is never created in an engine.
+    """
+
+    __tablename__ = "otherserviceuserrow_regression"
+
+    id: int | None = Field(default=None, primary_key=True)
+    username: str = Field(index=True)
+
+
+# Defining the class registers its mapper (which is the point of the test), but
+# keep it out of the shared metadata so no fixture's create_all() builds it.
+SQLModel.metadata.remove(OtherServiceUserRowRegression.__table__)
 
 
 @pytest.fixture(name="engine")
@@ -63,6 +81,9 @@ def client_fixture(engine, monkeypatch):
 
 def test_every_person_table_is_cleaned_or_kept_with_a_reason():
     assert user_cleanup.registry_gaps() == []
+    # A table declared outside services.identity (another service's, registered
+    # in the same process metadata) is that service's to purge, not identity's.
+    assert "otherserviceuserrow_regression" not in " ".join(user_cleanup.registry_gaps())
     # A future table with a username column must not slip through.
     future = Table("future_user_data", MetaData(), Column("username", String, primary_key=True))
     assert user_cleanup.registry_gaps([future]) == ["future_user_data (username)"]

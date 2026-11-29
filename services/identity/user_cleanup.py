@@ -4,10 +4,14 @@ Deleting an account used to rely on a hand-written list in ``delete_user``.
 Every new table was one more thing to remember, and a forgotten one left the
 deleted person's data behind (the 2026-11-17 test accounts did exactly that).
 This module is the one place that knows the answer, and
-``test_identity_orphan_registry`` proves it: every table in
-``SQLModel.metadata`` with a username-like column or a foreign key to
-``user`` must be either in :data:`USER_TABLES` (cleaned) or :data:`KEEP`
-(kept, with a reason).
+``test_identity_orphan_registry`` proves it: every identity table with a
+username-like column or a foreign key to ``user`` must be either in
+:data:`USER_TABLES` (cleaned) or :data:`KEEP` (kept, with a reason).
+
+"Identity table" means a SQLModel class defined under ``services.identity``.
+The process-wide SQLModel metadata also holds other services' tables in a
+combined test run, but those are purged by their own service's
+``/internal/users/{username}/purge`` endpoint, not here.
 """
 from __future__ import annotations
 
@@ -152,18 +156,36 @@ def _owned_tables_by_name() -> dict[str, OwnedTable]:
     return {entry.table: entry for entry in USER_TABLES}
 
 
+def _identity_tables() -> list:
+    """Tables of the SQLModel classes this service defines, not every loaded one."""
+    from sqlmodel import SQLModel
+
+    tables: list = []
+    seen: set[str] = set()
+    for mapper in SQLModel._sa_registry.mappers:  # type: ignore[attr-defined]
+        model = mapper.class_
+        if not model.__module__.startswith("services.identity"):
+            continue
+        table = model.__table__  # type: ignore[attr-defined]
+        if table.name in seen:
+            continue
+        seen.add(table.name)
+        tables.append(table)
+    return tables
+
+
 def registry_gaps(tables: Iterable | None = None) -> list[str]:
     """Tables that would be left behind because nobody listed them.
 
     Used by the test and by the delete route's own log line. A table is relevant
     when it has one of :data:`USER_COLUMNS` or a foreign key to ``user.id`` /
-    ``user.username``.
+    ``user.username``. With no explicit ``tables``, only identity's own tables
+    are judged: other services share the process-wide metadata in a combined
+    test run but purge their own rows.
     """
-    from sqlmodel import SQLModel
-
     owned = _owned_tables_by_name()
     gaps: list[str] = []
-    for table in (tables if tables is not None else SQLModel.metadata.tables.values()):
+    for table in (tables if tables is not None else _identity_tables()):
         if table.name in owned or table.name in KEEP:
             continue
         relevant = [c.name for c in table.columns if c.name in USER_COLUMNS]
