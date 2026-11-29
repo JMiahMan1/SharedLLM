@@ -1,4 +1,5 @@
 import { useMemo, useState, useCallback, useEffect, useRef, Component, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Activity,
@@ -296,6 +297,7 @@ function useSearch(query: string) {
 // Dashboard
 
 const Dashboard = () => {
+  const navigate = useNavigate();
   const [selectedService, setSelectedService] = useState<ServiceSummary | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const { user } = useAuth();
@@ -695,7 +697,12 @@ const Dashboard = () => {
                     </div>
                   ) : activeMissions.length > 0 ? (
                     activeMissions.slice(0, 3).map((mission) => (
-                      <div key={mission.id} className="glass-card p-4 space-y-2">
+                      <button
+                        key={mission.id}
+                        onClick={() => navigate(`/lab?tab=missions&mission=${mission.id}`)}
+                        className="w-full text-left glass-card p-4 space-y-2 min-h-11"
+                        data-focus-id={`mission-${mission.id}`}
+                      >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[10px] font-black uppercase tracking-widest text-purple-400 min-w-0 truncate">
                             Mission #{mission.id}
@@ -720,7 +727,7 @@ const Dashboard = () => {
                             />
                           </div>
                         )}
-                      </div>
+                      </button>
                     ))
                   ) : (
                     <div className="flex flex-col items-center justify-center py-8 text-center">

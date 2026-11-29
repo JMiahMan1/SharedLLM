@@ -59,6 +59,30 @@ const COLORS: Record<string, string> = {
 
 export const eventColor = (type: string) => COLORS[type] ?? 'text-slate-400';
 
+/**
+ * A mission that is not running anything: it is finished or stopped.
+ * The detail hides refine (and any run controls) for these.
+ */
+export const MISSION_TERMINAL = ['completed', 'failed', 'cancelled', 'killed', 'rejected', 'dismissed'];
+
+/**
+ * A mission with a worker on it: queued, running, or paused mid-flight.
+ * The cards show Watch/Pause/Resume/Stop for these; Cancel for the queued
+ * ones; Delete only for MISSION_TERMINAL.
+ */
+export const MISSION_ACTIVE = ['pending', 'scheduled', 'queued', 'executing', 'running', 'paused'];
+
+/**
+ * Missions whose worker can be paused right now: mid-flight (executing or
+ * running). Queued jobs are cancelled, not paused, and a paused mission is
+ * resumed rather than paused again.
+ */
+export const MISSION_PAUSEABLE = ['executing', 'running'];
+
+/** A result that says the person stopped the mission, not that it worked. */
+export const STOP_PHRASES = ['Aborted by user', 'Cancelled by user'];
+export const isStoppedResult = (result?: string | null) => Boolean(result && STOP_PHRASES.some((p) => result.trimStart().startsWith(p)));
+
 // ── Harness-aware event reading ─────────────────────────────────────────────
 // Mission logs are a stream of action/payload/result lines written by a model:
 // they are not a schema. These helpers name the SOTA harness steps when they

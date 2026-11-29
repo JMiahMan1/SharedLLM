@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, CheckCircle, Download, History, XCircle } from 'lucide-react';
 import { api, type RavenMission } from '../../services/api';
-import { downloadMissionLog, parseMissionLog } from '../../lib/missionLog';
+import { MISSION_ACTIVE, MISSION_TERMINAL, downloadMissionLog, parseMissionLog } from '../../lib/missionLog';
 import Modal from '../ui/Modal';
 import { MissionTimeline } from './MissionTimeline';
 
@@ -10,8 +10,6 @@ interface RavenAuditLogProps {
   isOpen: boolean;
   onClose: () => void;
 }
-
-const AUDITED = ['completed', 'failed', 'running', 'executing'];
 
 const formatTs = (iso?: string | null) => (iso ? new Date(iso).toLocaleString() : 'No data');
 const formatDuration = (seconds?: number | null) => {
@@ -36,11 +34,11 @@ export default function RavenAuditLog({ isOpen, onClose }: RavenAuditLogProps) {
     queryKey: ['raven-mission', selectedId],
     queryFn: () => api.getRavenMission(selectedId as number),
     enabled: isOpen && selectedId != null,
-    refetchInterval: (q) => (['running', 'executing'].includes(q.state.data?.status ?? '') ? 4000 : false),
+    refetchInterval: (q) => (MISSION_ACTIVE.includes(q.state.data?.status ?? '') ? 4000 : false),
   });
 
   const auditMissions = missions
-    .filter((m) => AUDITED.includes(m.status))
+    .filter((m) => MISSION_TERMINAL.includes(m.status))
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
   const events = parseMissionLog(selected?.output_log);
@@ -48,7 +46,7 @@ export default function RavenAuditLog({ isOpen, onClose }: RavenAuditLogProps) {
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Raven Audit Log" size="5xl">
       {/* Phones show the list or one mission; wider screens show both side by side. */}
-      <div className="flex flex-col md:flex-row h-[75vh] md:h-[600px] gap-4 p-4 sm:p-6 min-h-0">
+      <div className="flex flex-col md:flex-row h-[calc(90dvh-5rem)] md:h-[min(600px,calc(90dvh-6rem))] gap-4 min-h-0">
         <div className={`${selectedId != null ? 'hidden md:flex' : 'flex'} md:w-1/3 flex-col md:border-r border-white/10 md:pr-4 min-h-0`}>
           {isLoading && missions.length === 0 ? (
             <div className="text-slate-500 text-sm italic p-4">Loading audit log...</div>
@@ -69,15 +67,24 @@ export default function RavenAuditLog({ isOpen, onClose }: RavenAuditLogProps) {
                       #{mission.id} | {mission.target_container || mission.mission_type}
                     </span>
                     {mission.status === 'completed' ? (
-                      <CheckCircle size={14} className="text-emerald-400 shrink-0" aria-label="completed" />
+                      <>
+                        <CheckCircle size={14} className="text-emerald-400 shrink-0" aria-hidden="true" />
+                        <span className="sr-only">Completed</span>
+                      </>
                     ) : mission.status === 'failed' ? (
-                      <XCircle size={14} className="text-red-400 shrink-0" aria-label="failed" />
+                      <>
+                        <XCircle size={14} className="text-red-400 shrink-0" aria-hidden="true" />
+                        <span className="sr-only">Failed</span>
+                      </>
                     ) : (
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" aria-label="running" />
+                      <>
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" aria-hidden="true" />
+                        <span className="sr-only">Running</span>
+                      </>
                     )}
                   </div>
                   <div className="text-[11px] text-slate-400 truncate mb-1">{mission.error_summary || mission.proposed_mission}</div>
-                  <div className="text-[10px] text-slate-500">{formatTs(mission.created_at)}</div>
+                  <div className="text-xs sm:text-[10px] text-slate-500">{formatTs(mission.created_at)}</div>
                 </button>
               ))}
             </div>

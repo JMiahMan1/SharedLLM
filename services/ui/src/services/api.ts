@@ -5544,8 +5544,8 @@ export const api = {
     return resp.data;
   },
 
-  async createUserMission(query: string, priority = 1): Promise<{ status: string; mission: RavenMission }> {
-    const resp = await apiClient.post('/api/raven/missions', { query, priority });
+  async createUserMission(query: string, priority = 1, workspaceId?: string | null): Promise<{ status: string; mission: RavenMission }> {
+    const resp = await apiClient.post('/api/raven/missions', { query, priority, workspace_id: workspaceId ?? null });
     return resp.data;
   },
 
@@ -5605,6 +5605,11 @@ export const api = {
       signal,
       'Study help unavailable',
     );
+  },
+
+  async cancelRavenMission(id: number): Promise<{ status: string; message: string }> {
+    const resp = await apiClient.post(`/api/raven/missions/${id}/cancel`);
+    return resp.data;
   },
 
   async killRavenMission(id: number): Promise<{ status: string; message: string }> {
