@@ -1134,3 +1134,99 @@ def test_dropped_verified_sections_with_blob_verified_heading():
     assert citations.dropped_verified_sections(verified, report_dropped) == set()
     report_missing = "# Report\n\n"
     assert citations.dropped_verified_sections(verified, report_missing) == verified
+
+
+# ---------------------------------------------------------------- v13 fixture tests (GAP 1 & GAP 2)
+
+V13_REPORT = open(
+    "services/gateway/tests/fixtures/v13_report.md", encoding="utf-8"
+).read()
+
+V13_SOURCE = open(
+    "services/gateway/tests/fixtures/v13_source.py", encoding="utf-8"
+).read()
+
+V13_RAW_URL = (
+    "https://raw.githubusercontent.com/Sendspin-Protocol/aiosendspin/"
+    "main/aiosendspin/server/connection.py"
+)
+
+
+def _v13_sources() -> dict[str, str]:
+    sources: dict[str, str] = {}
+    citations.record_source(sources, V13_RAW_URL, V13_SOURCE)
+    return sources
+
+
+def test_v13_report_answers_item_1_but_not_2_or_3():
+    """GAP 1: the v13 report only covers keepalive (item 1); items 2 and 3 are Not answered."""
+    items = citations.extract_required_items(SENDSPIN_QUERY)
+    assert len(items) == 3
+    problems = citations.verify_required_items(V13_REPORT, items, _v13_sources())
+    messages = [p.message for p in problems]
+    # Item 1 (keepalive) is answered by the "## 1. How the aiosendspin Server Keepalive Works" section.
+    assert not any("keepalive" in m.lower() for m in messages)
+    # Items 2 and 3 have no dedicated sections.
+    assert any("universal_player" in m.lower() for m in messages)
+    assert any("single-core" in m.lower() for m in messages)
+    assert len([m for m in messages if "universal_player" in m.lower()]) == 1
+    assert len([m for m in messages if "single-core" in m.lower()]) == 1
+
+
+def test_v13_report_line_fragment_triggers_line_range_mismatch():
+    """GAP 2: a URL fragment citing lines whose quoted code is outside the tolerance window flags line_range_mismatch."""
+    problems = _problems(V13_REPORT, _v13_sources())
+    mismatch = [p for p in problems if p.kind == "line_range_mismatch"]
+    assert len(mismatch) >= 1
+    assert any("L320-L330" in p.message for p in mismatch)
+    assert any("L325" in p.message for p in mismatch)
+
+
+def test_line_range_mismatch_passes_when_code_is_in_range():
+    """Positive test: when the quoted code falls within the cited range (±tolerance), no mismatch is raised."""
+    report = (
+        "# Report\n\n"
+        "```python\n"
+        "async def connect(self):\n"
+        "    self.socket = await open_socket()\n"
+        "    return self.socket\n"
+        "```\n"
+        "\n"
+        "See https://example.com/mod.py#L1-L3 for the implementation.\n"
+    )
+    sources = {"https://example.com/mod.py": "async def connect(self):\n    self.socket = await open_socket()\n    return self.socket\n"}
+    problems = _problems(report, sources)
+    assert not any(p.kind == "line_range_mismatch" for p in problems)
+
+
+def test_line_range_mismatch_fails_when_code_is_outside_range():
+    """Negative test: when the quoted code is not in the cited range (±tolerance), line_range_mismatch is raised."""
+    # 20 filler lines so L1-L3 (expanded ±3 → L1-L6) does not reach the code at L18-L20.
+    source = "\n".join(f"filler line {i}" for i in range(1, 19))
+    source += "\nasync def connect(self):\n    self.socket = await open_socket()\n    return self.socket\n"
+    report = (
+        "## Implementation\n\n"
+        "```python\n"
+        "async def connect(self):\n"
+        "    self.socket = await open_socket()\n"
+        "    return self.socket\n"
+        "```\n"
+        "\n"
+        "See https://example.com/mod.py#L1-L3 for the implementation.\n"
+    )
+    sources = {"https://example.com/mod.py": source}
+    problems = _problems(report, sources)
+    mismatch = [p for p in problems if p.kind == "line_range_mismatch"]
+    assert len(mismatch) == 1
+    assert "L1-L3" in mismatch[0].message
+
+
+def test_line_range_mismatch_passes_when_no_fence_exists():
+    """No fence → no mismatch, even if the cited lines have no matching content."""
+    report = (
+        "# Report\n\n"
+        "The implementation is at https://example.com/mod.py#L1-L3.\n"
+    )
+    sources = {"https://example.com/mod.py": "nothing matches\nnothing matches\neither\n"}
+    problems = _problems(report, sources)
+    assert not any(p.kind == "line_range_mismatch" for p in problems)
