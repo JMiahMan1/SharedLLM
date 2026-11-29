@@ -15228,29 +15228,129 @@ async def get_mission_logs(id_or_slug: str, request: Request):
             raise HTTPException(status_code=404, detail="Mission not found")
         mission_data = await resp.json()
         real_id = mission_data["id"]
+        workspace_id = mission_data.get("workspace_id")
 
+    # Only the mission's owner (or an admin) may read the full record.
+    _ensure_mission_owner(creds, mission_data)
+
+    # Build runtime identity the same way the workspace proxy does.
+    ctx = await _caller_context_or_none(request, {})
+
+    full_logs: list[str] | None = None
+    if workspace_id and ctx is not None:
+        try:
+            async with borrow_http_client() as client:
+                # List the events directory
+                list_body = {
+                    "workspace_id": workspace_id,
+                    "relative_path": ".raven/events",
+                    "recursive": False,
+                    "max_depth": 1,
+                    "max_entries": 2000,
+                    "include_dirs": False,
+                }
+                if ctx is not None:
+                    list_body["user_context"] = ctx
+                list_resp = await client.post(
+                    f"{WORKSPACE_RUNTIME_SVC}/files/list",
+                    json=list_body,
+                    headers={"X-Internal-Secret": INTERNAL_SECRET},
+                )
+                if list_resp.status == 200:
+                    list_data = await list_resp.json()
+                    entries = list_data.get("entries") or []
+                    # Match mission-{id}-*.jsonl
+                    event_files = [
+                        e for e in entries
+                        if isinstance(e, dict)
+                        and e.get("name", "").startswith(f"mission-{real_id}-")
+                        and e.get("name", "").endswith(".jsonl")
+                    ]
+                    if event_files:
+                        event_files.sort(key=lambda e: e.get("name", ""))
+                        full_logs = []
+                        for ev_file in event_files:
+                            fname = ev_file.get("name", "")
+                            raw_body = {
+                                "workspace_id": workspace_id,
+                                "relative_path": f".raven/events/{fname}",
+                            }
+                            if ctx is not None:
+                                raw_body["user_context"] = ctx
+                            raw_resp = await client.post(
+                                f"{WORKSPACE_RUNTIME_SVC}/files/raw",
+                                json=raw_body,
+                                headers={"X-Internal-Secret": INTERNAL_SECRET},
+                            )
+                            if raw_resp.status == 200:
+                                content = await raw_resp.text()
+                                for line in content.strip().split("\n"):
+                                    if line.strip():
+                                        full_logs.append(line)
+                            else:
+                                log.warning(f"Failed to read file {fname} for mission {real_id}: {raw_resp.status}")
+                elif list_resp.status != 200:
+                    log.warning(f"Failed to list event files for mission {real_id}: {list_resp.status}")
+        except Exception as exc:
+            log.warning(f"Failed to read full event files for mission {real_id}: {exc}")
+
+    # Always read Redis history for running missions.
     import redis.asyncio as redis
 
     from services.gateway.config import REDIS_URL
     r = redis.from_url(REDIS_URL, decode_responses=True)
+    redis_logs: list[str] | None = None
     try:
-        existing_logs = await r.lrange(f"raven:mission:history:{real_id}", 0, -1)  # type: ignore[misc]
+        redis_logs = await r.lrange(f"raven:mission:history:{real_id}", 0, -1)  # type: ignore[misc]
     finally:
         await r.close()
 
-    if not existing_logs and mission_data.get("output_log"):
-        try:
-            import json
-            parsed = json.loads(mission_data["output_log"])
-            if isinstance(parsed, list):
-                existing_logs = [
-                    json.dumps(item) if isinstance(item, dict) else str(item)
-                    for item in parsed
-                ]
-        except Exception as e:
-            log.warning(f"Failed to parse database output_log for mission {real_id}: {e}")
+    if full_logs and redis_logs:
+        # Merge: parse last file event timestamp, append Redis events with
+        # a strictly greater timestamp. source stays "full".
+        import json as _json
+        last_ts = None
+        for line in reversed(full_logs):
+            try:
+                evt = _json.loads(line)
+                ts = evt.get("timestamp")
+                if ts is not None:
+                    last_ts = ts
+                    break
+            except Exception:
+                pass
+        if last_ts is not None:
+            merged = list(full_logs)
+            for evt_json in redis_logs:
+                try:
+                    evt = _json.loads(evt_json)
+                    ts = evt.get("timestamp")
+                    if ts is not None and ts > last_ts:
+                        merged.append(evt_json)
+                except Exception:
+                    merged.append(evt_json)
+            full_logs = merged
+        source = "full"
+    elif full_logs:
+        source = "full"
+    elif redis_logs:
+        full_logs = redis_logs
+        source = "live"
+    else:
+        source = "summary"
+        if mission_data.get("output_log"):
+            try:
+                import json as _json2
+                parsed = _json2.loads(mission_data["output_log"])
+                if isinstance(parsed, list):
+                    full_logs = [
+                        _json2.dumps(item) if isinstance(item, dict) else str(item)
+                        for item in parsed
+                    ]
+            except Exception as e:
+                log.warning(f"Failed to parse database output_log for mission {real_id}: {e}")
 
-    return JSONResponse(status_code=200, content={"logs": existing_logs})
+    return JSONResponse(status_code=200, content={"logs": full_logs or [], "source": source})
 
 @app.websocket("/api/raven/missions/{id_or_slug}/stream")
 async def raven_mission_stream(websocket: WebSocket, id_or_slug: str, token: str = ""):
@@ -15259,6 +15359,7 @@ async def raven_mission_stream(websocket: WebSocket, id_or_slug: str, token: str
     if not token:
         await websocket.close(code=1008, reason="Missing token")
         return
+    me = None
     try:
         async with borrow_http_client() as client:
             auth_resp = await client.get(
@@ -15269,6 +15370,7 @@ async def raven_mission_stream(websocket: WebSocket, id_or_slug: str, token: str
                 log.warning(f"[WebSocket] Token validation failed for mission {id_or_slug}: {auth_resp.status}")
                 await websocket.close(code=1008, reason="Invalid token")
                 return
+            me = await auth_resp.json()
     except Exception as e:
         log.warning(f"[WebSocket] Token validation error: {e}")
         await websocket.close(code=1011, reason="Auth service unavailable")
@@ -15280,7 +15382,7 @@ async def raven_mission_stream(websocket: WebSocket, id_or_slug: str, token: str
         log.error(f"[WebSocket] Failed to accept connection: {e}")
         return
 
-    # Resolve to real ID
+    # Resolve to real ID and enforce owner-only streaming
     try:
         async with borrow_http_client() as client:
             resp = await client.get(f"{IDENTITY_SVC}/api/raven/missions/{id_or_slug}", headers={"X-Internal-Secret": INTERNAL_SECRET})
@@ -15290,6 +15392,14 @@ async def raven_mission_stream(websocket: WebSocket, id_or_slug: str, token: str
                 return
             mission_data = await resp.json()
             real_id = mission_data["id"]
+
+        creds = {"id": me["id"], "is_admin": me["is_admin"]}
+        try:
+            _ensure_mission_owner(creds, mission_data)
+        except HTTPException:
+            await websocket.send_text(json.dumps({"type": "system", "data": "This mission isn't yours."}))
+            await websocket.close(code=1008)
+            return
 
         import redis.asyncio as redis
 

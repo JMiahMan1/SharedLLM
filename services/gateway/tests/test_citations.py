@@ -441,7 +441,7 @@ def test_mission_query_text_is_a_citable_source():
 def test_mission_reference_without_a_matching_quote_does_not_pass():
     report = (
         "# Review\n\n"
-        "## Findings\n\n"
+        "## Analysis\n\n"
         "The mission description says the connection dropped, but nothing is quoted.\n"
     )
     sources: dict[str, str] = {}
@@ -588,6 +588,22 @@ def test_source_quote_refuses_a_source_the_mission_never_fetched():
     assert result["status"] == "ERROR"
     assert "never fetched" in result["message"]
     assert "SourceQuoteRequest" in result["message"]
+
+
+def test_source_quote_handles_long_source_lines_800_to_810():
+    """SourceQuoteRequest must work on a 900-line source and return exactly
+    lines 800-810 when asked, regardless of how the source was persisted."""
+    long_source = "\n".join(f"line {i}" for i in range(1, 901))
+    long_url = "https://example.test/long.py"
+    sources: dict[str, str] = {}
+    citations.record_source(sources, long_url, long_source)
+    result = citations.quote_source(sources, long_url, start_line=800, end_line=810)
+    assert result["status"] == "SUCCESS"
+    lines = result["content"].splitlines()
+    assert len(lines) == 11  # 800..810 inclusive
+    assert lines[0] == "line 800"
+    assert lines[-1] == "line 810"
+    assert result["citation"] == f"{citations.normalize_url(long_url)}#L800-L810"
 
 
 def test_unsourced_quote_hold_proposes_the_real_span_for_a_garbled_function():
@@ -1134,3 +1150,236 @@ def test_dropped_verified_sections_with_blob_verified_heading():
     assert citations.dropped_verified_sections(verified, report_dropped) == set()
     report_missing = "# Report\n\n"
     assert citations.dropped_verified_sections(verified, report_missing) == verified
+
+
+# ---------------------------------------------------------------- v13 fixture tests (GAP 1 & GAP 2)
+
+with open(
+    "services/gateway/tests/fixtures/v13_report.md", encoding="utf-8"
+) as _f13:
+    V13_REPORT = _f13.read()
+
+with open(
+    "services/gateway/tests/fixtures/v13_source.txt", encoding="utf-8"
+) as _f13s:
+    V13_SOURCE = _f13s.read()
+
+V13_RAW_URL = (
+    "https://raw.githubusercontent.com/Sendspin-Protocol/aiosendspin/"
+    "main/aiosendspin/server/connection.py"
+)
+
+
+def _v13_sources() -> dict[str, str]:
+    sources: dict[str, str] = {}
+    citations.record_source(sources, V13_RAW_URL, V13_SOURCE)
+    return sources
+
+
+def test_v13_report_answers_item_1_but_not_2_or_3():
+    """GAP 1: the v13 report only covers keepalive (item 1); items 2 and 3 are Not answered."""
+    items = citations.extract_required_items(SENDSPIN_QUERY)
+    assert len(items) == 3
+    problems = citations.verify_required_items(V13_REPORT, items, _v13_sources())
+    messages = [p.message for p in problems]
+    # Item 1 (keepalive) is answered by the "## 1. How the aiosendspin Server Keepalive Works" section.
+    assert not any("keepalive" in m.lower() for m in messages)
+    # Items 2 and 3 have no dedicated sections.
+    assert any("universal_player" in m.lower() for m in messages)
+    assert any("single-core" in m.lower() for m in messages)
+    assert len([m for m in messages if "universal_player" in m.lower()]) == 1
+    assert len([m for m in messages if "single-core" in m.lower()]) == 1
+
+
+def test_v13_report_line_fragment_triggers_line_range_mismatch():
+    """GAP 2: a URL fragment citing lines whose quoted code is outside the tolerance window flags line_range_mismatch."""
+    problems = _problems(V13_REPORT, _v13_sources())
+    mismatch = [p for p in problems if p.kind == "line_range_mismatch"]
+    assert len(mismatch) >= 1
+    assert any("L320-L330" in p.message for p in mismatch)
+    assert any("L325" in p.message for p in mismatch)
+
+
+def test_line_range_mismatch_passes_when_code_is_in_range():
+    """Positive test: when the quoted code falls within the cited range (±tolerance), no mismatch is raised."""
+    report = (
+        "# Report\n\n"
+        "```python\n"
+        "async def connect(self):\n"
+        "    self.socket = await open_socket()\n"
+        "    return self.socket\n"
+        "```\n"
+        "\n"
+        "See https://example.com/mod.py#L1-L3 for the implementation.\n"
+    )
+    sources = {"https://example.com/mod.py": "async def connect(self):\n    self.socket = await open_socket()\n    return self.socket\n"}
+    problems = _problems(report, sources)
+    assert not any(p.kind == "line_range_mismatch" for p in problems)
+
+
+def test_line_range_mismatch_fails_when_code_is_outside_range():
+    """Negative test: when the quoted code is not in the cited range (±tolerance), line_range_mismatch is raised."""
+    # 20 filler lines so L1-L3 (expanded ±3 → L1-L6) does not reach the code at L18-L20.
+    source = "\n".join(f"filler line {i}" for i in range(1, 19))
+    source += "\nasync def connect(self):\n    self.socket = await open_socket()\n    return self.socket\n"
+    report = (
+        "## Implementation\n\n"
+        "```python\n"
+        "async def connect(self):\n"
+        "    self.socket = await open_socket()\n"
+        "    return self.socket\n"
+        "```\n"
+        "\n"
+        "See https://example.com/mod.py#L1-L3 for the implementation.\n"
+    )
+    sources = {"https://example.com/mod.py": source}
+    problems = _problems(report, sources)
+    mismatch = [p for p in problems if p.kind == "line_range_mismatch"]
+    assert len(mismatch) == 1
+    assert "L1-L3" in mismatch[0].message
+
+
+def test_line_range_mismatch_passes_when_no_fence_exists():
+    """No fence → no mismatch, even if the cited lines have no matching content."""
+    report = (
+        "# Report\n\n"
+        "The implementation is at https://example.com/mod.py#L1-L3.\n"
+    )
+    sources = {"https://example.com/mod.py": "nothing matches\nnothing matches\neither\n"}
+    problems = _problems(report, sources)
+    assert not any(p.kind == "line_range_mismatch" for p in problems)
+
+
+# ---------------------------------------------------------------- numbered-source tests
+
+# Build a numbered source from the v13 fixture: "   N| line" format.
+V13_NUMBERED_SOURCE = "\n".join(
+    f"{n:>5}| {line}" for n, line in enumerate(V13_SOURCE.splitlines(), 1)
+)
+
+
+def test_numbered_source_correct_range_passes():
+    """Correct cited range on a numbered source → no line_range_mismatch."""
+    report = (
+        "# Report\n\n"
+        "```python\n"
+        "class OtherComponent:\n"
+        "    pass\n"
+        "```\n"
+        "\n"
+        "See https://example.com/connection.py#L341-L342.\n"
+    )
+    sources = {"https://example.com/connection.py": V13_NUMBERED_SOURCE}
+    problems = _problems(report, sources)
+    mismatch = [p for p in problems if p.kind == "line_range_mismatch"]
+    assert len(mismatch) == 0
+
+
+def test_numbered_source_wrong_range_reports_actual_line():
+    """Wrong cited range on a numbered source → reports 'it is at L341'."""
+    report = (
+        "## Analysis\n\n"
+        "```python\n"
+        "class OtherComponent:\n"
+        "    pass\n"
+        "```\n"
+        "\n"
+        "See https://example.com/connection.py#L1-L10.\n"
+    )
+    sources = {"https://example.com/connection.py": V13_NUMBERED_SOURCE}
+    problems = _problems(report, sources)
+    mismatch = [p for p in problems if p.kind == "line_range_mismatch"]
+    assert len(mismatch) == 1
+    assert "it is at L341" in mismatch[0].message
+
+
+def test_two_fences_one_section_each_judged_by_own_citation():
+    """Two fenced blocks in one section, each citing a different file.
+    Each fence is judged against its own citation only.
+    """
+    src_a = "\n".join(f"{n:>5}| value = compute_line_{n}()" for n in range(1, 21))
+    src_b = "\n".join(f"{n:>5}| value = compute_line_{n}()" for n in range(1, 21))
+    sources = {
+        "https://example.com/a.py": src_a,
+        "https://example.com/b.py": src_b,
+    }
+    report = (
+        "# Report\n\n"
+        "## Analysis\n\n"
+        "```python\n"
+        "value = compute_line_5()\n"
+        "```\n"
+        "See https://example.com/a.py#L1-L1 for the first block.\n\n"
+        "```python\n"
+        "value = compute_line_15()\n"
+        "```\n"
+        "See https://example.com/b.py#L1-L1 for the second block.\n"
+    )
+    problems = _problems(report, sources)
+    mismatch = [p for p in problems if p.kind == "line_range_mismatch"]
+    assert len(mismatch) == 2
+    messages = [p.message for p in mismatch]
+    assert any("L5" in m for m in messages)
+    assert any("L15" in m for m in messages)
+
+
+def test_fence_matching_its_citation_passes_even_if_neighbour_fence_differs():
+    """A fence whose quoted line matches its own citation should pass even
+    when another fence in the same section cites a different range.
+    """
+    src_a = "\n".join(f"{n:>5}| value = compute_line_{n}()" for n in range(1, 21))
+    sources = {"https://example.com/a.py": src_a}
+    report = (
+        "# Report\n\n"
+        "## Analysis\n\n"
+        "```python\n"
+        "value = compute_line_5()\n"
+        "```\n"
+        "See https://example.com/a.py#L4-L6 for the first block.\n\n"
+        "```python\n"
+        "value = compute_line_15()\n"
+        "```\n"
+        "See https://example.com/a.py#L14-L16 for the second block.\n"
+    )
+    problems = _problems(report, sources)
+    mismatch = [p for p in problems if p.kind == "line_range_mismatch"]
+    assert len(mismatch) == 0
+
+
+def test_short_quoted_lines_are_not_judged():
+    """A fence whose quoted lines are all shorter than 12 chars is skipped."""
+    src_a = "\n".join(f"{n:>5}| value = compute_line_{n}()" for n in range(1, 21))
+    sources = {"https://example.com/a.py": src_a}
+    report = (
+        "# Report\n\n"
+        "## Analysis\n\n"
+        "```python\n"
+        "x = 1\n"
+        "```\n"
+        "See https://example.com/a.py#L10-L12 for the block.\n"
+    )
+    problems = _problems(report, sources)
+    mismatch = [p for p in problems if p.kind == "line_range_mismatch"]
+    assert len(mismatch) == 0
+
+
+def test_numbered_conclusions_heading_is_summary():
+    assert citations._is_summary_heading("6. Conclusions")
+    assert citations._is_summary_heading("Executive Summary")
+    assert not citations._is_summary_heading("3. Recommendations for slow single-core clients")
+    assert not citations._is_summary_heading("Background")
+
+
+def test_v13_numbered_source_answers_item_1_but_not_2_or_3():
+    """GAP 1 with numbered source: items 2 and 3 are still Not answered."""
+    items = citations.extract_required_items(SENDSPIN_QUERY)
+    assert len(items) == 3
+    problems = citations.verify_required_items(V13_REPORT, items, _v13_sources())
+    messages = [p.message for p in problems]
+    # Item 1 (keepalive) is answered by the "## 1. How the aiosendspin..." section.
+    assert not any("keepalive" in m.lower() for m in messages)
+    # Items 2 and 3 have no dedicated sections.
+    assert any("universal_player" in m.lower() for m in messages)
+    assert any("single-core" in m.lower() for m in messages)
+    assert len([m for m in messages if "universal_player" in m.lower()]) == 1
+    assert len([m for m in messages if "single-core" in m.lower()]) == 1

@@ -1,8 +1,22 @@
 """Telemetry tests never reach identity: preference, topic and admin lookups
 fail fast (preferences count as on, no ntfy topic) unless a test stubs them."""
+from datetime import datetime
+
 import pytest
 
-from services.telemetry import notices, ntfy
+from services.common import household_tz
+from services.telemetry import guardian, notices, ntfy
+
+
+@pytest.fixture(autouse=True)
+def pinned_guardian_clock(monkeypatch):
+    """A fixed Wednesday noon for every telemetry test: each TestClient starts
+    guardian's recap loop, which must never fire a real Sunday-evening recap."""
+    monkeypatch.setattr(
+        guardian,
+        "household_now",
+        lambda: datetime(2026, 10, 21, 12, 0, tzinfo=household_tz.zoneinfo()),
+    )
 
 
 @pytest.fixture(autouse=True)

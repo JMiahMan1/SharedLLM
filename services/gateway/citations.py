@@ -84,12 +84,26 @@ _REQUIRED_CITATION_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Sections that summarise a report rather than assert new sourced claims.
-_EXEMPT_SECTION_RE = re.compile(
-    r"\b(?:executive\s+summary|summary|recommendations?|conclusions?|"
-    r"unverified\s+citations)\b",
+# Headings that summarise a report rather than assert new sourced claims.
+# Anchored at the start of the heading (after stripping numbering) so that
+# "## 3. Recommendations for slow single-core clients" is NOT exempt.
+_SUMMARY_HEADING_RE = re.compile(
+    r"^(?:executive\s+summary|summary|overview|key\s+findings|"
+    r"tl;?dr|abstract|conclusions?|"
+    r"table\s+of\s+contents|contents|sources|references|"
+    r"unverified\s+citations|recommendations?)\s*(?:[:\-]|$)",
     re.IGNORECASE,
 )
+
+
+def _is_summary_heading(heading: str) -> bool:
+    bare = re.sub(
+        r"^\s*(?:\d+(?:\.\d+)*[.)]?|[ivx]+[.)])\s+",
+        "",
+        heading.strip(),
+        flags=re.IGNORECASE,
+    )
+    return bool(_SUMMARY_HEADING_RE.match(bare))
 
 # A pure bibliography heading. Anchored so "Source code analysis" stays gated.
 _SOURCE_LIST_SECTION_RE = re.compile(
@@ -779,6 +793,128 @@ def _fmt_range(start: int, end: int) -> str:
     return str(start) if start == end else f"{start}-{end}"
 
 
+def _source_lines(text: str, start: int, end: int, tolerance: int = 3) -> list[str]:
+    """Return the source lines in ``[start-tolerance, end+tolerance]`` (1-based)."""
+    all_lines = text.splitlines()
+    lo = max(1, start - tolerance)
+    hi = min(len(all_lines), end + tolerance)
+    return all_lines[lo - 1:hi]
+
+
+def _has_matching_fence(
+    report_md: str,
+    ref: str,
+    start: int,
+    end: int,
+    cited_lines: list[str],
+    source_text: str | None,
+) -> tuple[bool, int]:
+    """Return (True, 0) when no fenced block in the same section mismatches.
+
+    Each fence is judged only against the citation that owns it (within ±6
+    lines before or after).  Quoted lines shorter than 12 chars are ignored.
+    When a mismatch is found, returns ``(False, actual_line)`` where
+    ``actual_line`` is the 1-based line number in the source of the first
+    non-trivial quoted line that was found anywhere in the source.
+    """
+    ref_lower = ref.lower()
+    report_lines = (report_md or "").splitlines()
+    _HEADING_RE_LOCAL = re.compile(r"^##\s+(?P<title>.+?)\s*$")
+
+    # Walk report lines once, tracking section indices and fenced blocks.
+    section_idx = 0
+    fences: list[tuple[int, int, int, str]] = []
+    in_fence = False
+    fence_body: list[str] = []
+    fence_open = 0
+    for i, line in enumerate(report_lines):
+        if line.strip().startswith("```"):
+            if not in_fence:
+                in_fence = True
+                fence_body = []
+                fence_open = i
+            else:
+                in_fence = False
+                fences.append((section_idx, fence_open, i, "\n".join(fence_body)))
+        elif in_fence:
+            fence_body.append(line)
+        elif _HEADING_RE_LOCAL.match(line):
+            section_idx += 1
+
+    # Find every citation occurrence whose line contains ref and "l{start}".
+    occurrences: list[tuple[int, int]] = []
+    for i, line in enumerate(report_lines):
+        if ref_lower in line.lower() and f"l{start}" in line.lower():
+            sec = 0
+            for j in range(i):
+                if report_lines[j].strip().startswith("```"):
+                    continue
+                if _HEADING_RE_LOCAL.match(report_lines[j]):
+                    sec += 1
+            occurrences.append((i, sec))
+
+    # For each occurrence, find its owned fence in the same section.
+    owned_fences: set[int] = set()
+    for i, occ_sec in occurrences:
+        best_fence: int | None = None
+        best_dist = float("inf")
+        for fi, (f_sec, open_line, close_line, _body) in enumerate(fences):
+            if f_sec != occ_sec:
+                continue
+            dist_above = 0 <= i - close_line <= 6
+            dist_below = 0 <= open_line - i <= 6
+            if not (dist_above or dist_below):
+                continue
+            d = min(
+                (i - close_line if dist_above else 7),
+                (open_line - i if dist_below else 7),
+            )
+            if d < best_dist:
+                best_dist = d
+                best_fence = fi
+        if best_fence is not None:
+            owned_fences.add(best_fence)
+
+    # Check each owned fence (deduped).
+    for fi in owned_fences:
+        _f_sec, _open, _close, body_text = fences[fi]
+        quoted = [q for q in _code_lines(body_text) if len(q) >= 12]
+        if not quoted:
+            continue
+        matched = any(
+            q in _normalize_line(_strip_line_number(c))
+            for q in quoted
+            for c in cited_lines
+        )
+        if matched:
+            continue
+        actual_line = _find_first_quoted_line(source_text, quoted)
+        return False, actual_line
+
+    return True, 0
+
+
+def _find_first_quoted_line(source_text: str | None, lines: list[str]) -> int:
+    """Return the 1-based source line of the first quoted line found anywhere.
+
+    Quoted lines are checked in fence order; the first one that matches
+    anywhere in the source determines the reported line number.
+    Short quoted lines are still locatable so the error message can point
+    to their actual position.
+    """
+    if source_text is None:
+        return 0
+    all_lines = source_text.splitlines()
+    for quoted in lines:
+        if not quoted:
+            continue
+        for i, line in enumerate(all_lines):
+            normalized = _normalize_line(_strip_line_number(line))
+            if quoted in normalized:
+                return i + 1
+    return 0
+
+
 def _has_location_ref(text: str) -> bool:
     return bool(
         _FILE_MENTION_RE.search(text)
@@ -789,6 +925,11 @@ def _has_location_ref(text: str) -> bool:
 
 def _normalize_line(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
+
+
+def _strip_line_number(line: str) -> str:
+    """Remove a leading line-number prefix like ``  346| `` or ``346| ``."""
+    return re.sub(r"^\s*\d+\|\s?", "", line)
 
 
 def _code_lines(block: str) -> list[str]:
@@ -1129,6 +1270,60 @@ def verify_citations(
                 f"Cite a line range within 1-{length}, or fetch the current file and re-check the lines.",
             )
 
+    # (b2) Line citations within bounds must have their quoted code actually
+    # present in the cited range (±3 lines tolerance).
+    for file_ref, start, end in dict.fromkeys(_line_refs(report)):
+        source = _source_file(sources, file_ref)
+        if source is None:
+            continue
+        length = _line_count(source)
+        if start < 1 or end < start or end > length:
+            continue
+        # Find the section containing this citation and its fenced blocks.
+        cited_lines = _source_lines(source, start, end, tolerance=3)
+        matched, actual_line = _has_matching_fence(report, file_ref, start, end, cited_lines, source)
+        if not matched:
+            label = f"{file_ref}:{_fmt_range(start, end)}"
+            if actual_line:
+                add(
+                    "line_range_mismatch",
+                    f"Line citation {label} does not contain the quoted code; it is at L{actual_line}.",
+                    f"Cite L{actual_line} (SourceQuoteRequest gives exact lines).",
+                )
+            else:
+                add(
+                    "line_range_mismatch",
+                    f"Line citation {label} cites code not found in the cited range.",
+                    f"Fetch the file and verify the quoted code appears within lines {start}-{end}; "
+                    "adjust the line range or remove the claim.",
+                )
+
+    for url, start, end, raw in dict.fromkeys(_fragment_refs(report)):
+        key = normalize_url(url)
+        source = sources.get(key) if key else None
+        if source is None or is_dead_source(source):
+            continue
+        length = _line_count(source)
+        if start < 1 or end < start or end > length:
+            continue
+        cited_lines = _source_lines(source, start, end, tolerance=3)
+        matched, actual_line = _has_matching_fence(report, url, start, end, cited_lines, source)
+        if not matched:
+            where = f" on {url}" if url else ""
+            if actual_line:
+                add(
+                    "line_range_mismatch",
+                    f"Line locator {raw}{where} does not contain the quoted code; it is at L{actual_line}.",
+                    f"Cite L{actual_line} (SourceQuoteRequest gives exact lines).",
+                )
+            else:
+                add(
+                    "line_range_mismatch",
+                    f"Line locator {raw}{where} cites code not found in the cited range.",
+                    f"Fetch {url} and verify the quoted code appears within lines {start}-{end}; "
+                    "adjust the line range or remove the claim.",
+                )
+
     # (c) Hedged locations are guesses, not citations.
     for line in report.splitlines():
         if not _HEDGE_RE.search(line) or not _has_location_ref(line):
@@ -1210,7 +1405,7 @@ def verify_citations(
 
         # (g) Every claiming top-level section must carry a verified citation.
         for index, (heading, body) in enumerate(_report_sections(report)):
-            if _EXEMPT_SECTION_RE.search(heading) or _SOURCE_LIST_SECTION_RE.match(heading):
+            if _is_summary_heading(heading) or _SOURCE_LIST_SECTION_RE.match(heading):
                 continue
             if _is_subtitle_section(index, heading, body):
                 continue
@@ -1426,13 +1621,52 @@ def verify_required_items(
     for heading, body in sections:
         section_verified[heading] = _section_has_verified_citation(body, sources)
 
-    # Pre-compute lowercased heading+body for each verified section.
+    # Filter out summary-like sections: they summarise rather than assert
+    # sourced claims, so they must not satisfy required-items checks.
+    eligible = [
+        (heading, body)
+        for heading, body in sections
+        if not _is_summary_heading(heading)
+    ]
+
+    # Pre-compute lowercased heading+body for each verified, non-summary section.
     section_text: dict[str, str] = {}
-    for heading, body in sections:
+    for heading, body in eligible:
         if section_verified[heading]:
             section_text[heading] = (heading + "\n" + body).lower()
 
+    # Track which sections have already been assigned to an item so that each
+    # required item is answered by a *different* section.
+    used_sections: set[str] = set()
+    # Track which item indices were answered in the first pass.
+    answered_indices: set[int] = set()
+
+    # First pass: assign numbered headings to ALL items.
+    # A numbered heading must be eligible (not a summary) and verified.
+    for idx, _item in enumerate(required_items):
+        item_num = idx + 1
+        for heading, is_verified in section_verified.items():
+            if heading in used_sections:
+                continue
+            if not is_verified:
+                continue
+            # Check eligibility (not a summary heading).
+            if _is_summary_heading(heading):
+                continue
+            if re.match(
+                rf"^\s*(?:q(?:uestion)?\s*)?{re.escape(str(item_num))}\s*[.):\-]",
+                heading,
+                re.IGNORECASE,
+            ):
+                used_sections.add(heading)
+                answered_indices.add(idx)
+                break
+
+    # Second pass: assign remaining items by best keyword score over
+    # unassigned verified sections.
     for idx, item in enumerate(required_items):
+        if idx in answered_indices:
+            continue
         item_lower = item.lower()
         # Distinctive tokens: length >= 4 and not in the shared stopword set.
         keywords = [
@@ -1447,34 +1681,23 @@ def verify_required_items(
         if not keywords:
             keywords = [t for t in re.findall(r"[a-zA-Z0-9À-ÿ]{2,}", item_lower)]
 
-        # The item's number is its 1-based position in required_items.
-        # A verified section answers item N when its heading matches
-        # r"^\s*(?:q(?:uestion)?\s*)?N\s*[.):\-]" (case-insensitive).
-        item_num = idx + 1
-        has_numbered_heading = False
-        for heading, is_verified in section_verified.items():
-            if is_verified and re.match(
-                rf"^\s*(?:q(?:uestion)?\s*)?{re.escape(str(item_num))}\s*[.):\-]",
-                heading,
-                re.IGNORECASE,
-            ):
-                has_numbered_heading = True
-                break
-
         answered = False
-        if has_numbered_heading:
-            answered = True
-        elif keywords and section_text:
+        if keywords and section_text:
             best_score = 0.0
+            best_heading: str | None = None
             distinct_keywords = list(set(keywords))
-            for text in section_text.values():
+            for heading, text in section_text.items():
+                if heading in used_sections:
+                    continue
                 found_count = sum(
                     1 for kw in distinct_keywords if re.search(rf"\b{re.escape(kw)}\b", text, re.IGNORECASE)
                 )
                 score = found_count / len(distinct_keywords)
                 if score > best_score:
                     best_score = score
-            if best_score >= 0.5:
+                    best_heading = heading
+            if best_score >= 0.5 and best_heading is not None:
+                used_sections.add(best_heading)
                 answered = True
 
         if not answered:

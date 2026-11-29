@@ -401,7 +401,7 @@ class WorkspaceRef(BaseModel):
 
 class FileReadRequest(WorkspaceRef):
     relative_path: str
-    max_bytes: int = Field(default=DEFAULT_FILE_READ_LIMIT, ge=1, le=200000)
+    max_bytes: int = Field(default=DEFAULT_FILE_READ_LIMIT, ge=1, le=512000)
 
 
 class FileRawRequest(WorkspaceRef):

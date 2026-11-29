@@ -7,6 +7,7 @@ import pytest
 from fakes import FakeRedis
 from fastapi.testclient import TestClient
 
+from services.common import household_tz
 from services.telemetry import guardian
 from services.telemetry.config import INTERNAL_SECRET as EXPECTED_SECRET
 from services.telemetry.main import app
@@ -14,6 +15,16 @@ from services.telemetry.main import app
 HEADERS = {"X-Internal-Secret": EXPECTED_SECRET}
 KIDS = {"kid": {"username": "kid", "display_name": "Emma", "parents": ["dad", "mom"], "monitoring": "severe",
                 "device_kinds": ["phone"]}}
+
+
+@pytest.fixture(autouse=True)
+def pinned_household_now(monkeypatch):
+    """A fixed Wednesday noon, so the app's recap loop never sends a real Sunday-evening recap."""
+    monkeypatch.setattr(
+        guardian,
+        "household_now",
+        lambda: datetime(2026, 10, 21, 12, 0, tzinfo=household_tz.zoneinfo()),
+    )
 
 
 @pytest.fixture
