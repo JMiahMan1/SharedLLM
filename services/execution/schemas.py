@@ -716,6 +716,10 @@ class ReplacementChunk(BaseModel):
     old_text: str = Field(..., alias="target_content", description="The exact text to be replaced")
     new_text: str = Field(..., alias="replacement_content", description="The replacement text")
     replace_all: bool = Field(False, description="Replace all occurrences instead of requiring exactly one match")
+    insert_line: int | None = Field(
+        None, ge=1,
+        description="Insert new_text after this 1-based line instead of matching old_text",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -736,6 +740,13 @@ class ReplacementChunk(BaseModel):
                 data["old_text"] = data.pop("search")
             if "replace" in data and "new_text" not in data:
                 data["new_text"] = data.pop("replace")
+
+            # Insertion chunk: "insert after line N" instead of matching old_text.
+            if "insert_line" not in data:
+                for key in ("after_line", "line_number", "line"):
+                    if key in data:
+                        data["insert_line"] = data.pop(key)
+                        break
 
             # Fallback: if old_text is missing but we have a start_line hallucination
             if "old_text" not in data:
@@ -808,6 +819,30 @@ class WorkspaceFilePatchRequest(BaseRequest):
         return data
 
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+class MultiFileEdit(BaseModel):
+    """One file's chunks inside a MultiFileEditRequest."""
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+    file_path: str = Field(..., description="Path relative to workspace root")
+    chunks: list[ReplacementChunk] = Field(..., description="old_text/new_text or insert_line chunks")
+
+    @model_validator(mode="before")
+    @classmethod
+    def pivot_multi_edit_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            if "path" in data and "file_path" not in data:
+                data["file_path"] = data.pop("path")
+            if "patch" in data and "chunks" not in data:
+                data["chunks"] = data.pop("patch")
+        return data
+
+class MultiFileEditRequest(BaseRequest):
+    """
+    Patch several workspace files in one call. Every chunk is validated and
+    syntax-checked first; if anything fails, no file is written (all or none).
+    """
+    user_context: UserContext
+    edits: list[MultiFileEdit] = Field(..., description="One entry per file")
 
 class WorkspaceShellRequest(BaseRequest):
     """

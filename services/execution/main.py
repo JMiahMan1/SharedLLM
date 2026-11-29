@@ -115,6 +115,7 @@ from services.execution.schemas import (
     MediaStateSyncRequest,
     MediaStatusRequest,
     MediaTransportRequest,
+    MultiFileEditRequest,
     NetworkDeviceScanRequest,
     NightModeRequest,
     NoteRequest,
@@ -1969,6 +1970,20 @@ async def execute_workspace_file_patch(request: Request):
         body["user_context"] = {"user": "", "is_admin": True}
     req = WorkspaceFilePatchRequest(**body)
     res = await workspace.handle_workspace_patch(req)
+    if res.status == "FAILURE":
+        raise HTTPException(status_code=400, detail=res.message)
+    return res
+
+
+@app.post("/execute/workspace_multi_edit", response_model=ExecutionResult)
+async def execute_workspace_multi_edit(request: Request):
+    """Apply chunk edits across several files atomically (all or none)."""
+    body = await request.json()
+    body = _normalize_llm_body(body)
+    if "user_context" not in body:
+        body["user_context"] = {"user": "", "is_admin": True}
+    req = MultiFileEditRequest(**body)
+    res = await workspace.handle_workspace_multi_edit(req)
     if res.status == "FAILURE":
         raise HTTPException(status_code=400, detail=res.message)
     return res

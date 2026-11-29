@@ -63,7 +63,8 @@ Example — web research:
 - `WorkspaceShellRequest(command, cwd?, timeout?)` — Run shell commands.
 - `WorkspaceFileWriteRequest(file_path, content)` — Write a full file.
 - `WorkspaceFileReadRequest(file_path, offset_lines?, limit_lines?)` — Read a file.
-- `WorkspaceFilePatchRequest(file_path, chunks[{old_text, new_text, replace_all?}])` — Patch a file.
+- `WorkspaceFilePatchRequest(file_path, chunks[{old_text, new_text, replace_all?, insert_line?}])` — Patch a file exactly; all chunks atomic.
+- `MultiFileEditRequest(edits[{file_path, chunks}])` — Patch several files atomically.
 - `WorkspaceListRequest(path?, glob?, max_entries?)` — List files.
 - `WorkspaceSearchRequest(query, path?, glob?, max_results?)` — Grep/regex the workspace.
 - `WorkspaceLintRequest(path?, linter?, fix?)` — Lint/type-check a file or tree.
