@@ -69,6 +69,14 @@ _github_tree_cache: dict[tuple[str, str, str], tuple[float, list[str]]] = {}
 #: (owner, repo) -> (fetched_at, default branch); avoids a lookup per 404.
 _GITHUB_BRANCH_TTL_S = 1800
 _github_branch_cache: dict[tuple[str, str], tuple[float, str]] = {}
+#: (owner, repo, requested ref) -> (checked_at, ref to use, ref was verified).
+#: A failed check is cached too, like the tree cache, so one dead repo cannot
+#: cost an extra lookup on every read.
+_GITHUB_REF_TTL_S = 1800
+_github_ref_cache: dict[tuple[str, str, str], tuple[float, str, bool]] = {}
+#: A moved-file score at or above this is worth auto-reading; below it the
+#: candidates are only offered as "Did you mean" suggestions.
+_MOVED_PATH_READ_SCORE = 55.0
 #: "owner/repo" or "https://github.com/owner/repo" anywhere in a search query.
 _GITHUB_REPO_IN_QUERY_RE = re.compile(
     r"(?:https?://)?(?:www\.)?github\.com/(?P<uowner>[A-Za-z0-9][\w.-]*)/(?P<urepo>[A-Za-z0-9][\w.-]*)"
@@ -656,66 +664,89 @@ async def _autoresolve_github_file(
     info: _GithubFile,
     deadline: float,
 ) -> ExecutionResult | None:
-    """Try the GitHub alternatives; return the first real file content, or None."""
+    """Try the GitHub alternatives at the real ref; return the first real file, or None.
+
+    The requested ref is resolved first (requested, ``v``-toggle, default branch)
+    so every later step searches the ref that actually exists: a missing
+    ``v2.10.9`` tag must not prevent finding a file that moved into
+    ``controllers/players``.
+    """
     token = _github_token(req)
     attempts = [0]
-    candidates = _github_auto_candidates(info)
-    seen = {url for url, _ in candidates}
+    ref, ref_why, ref_verified = await _resolve_github_ref(
+        info.owner, info.repo, info.ref, token, deadline
+    )
+    resolved = info if ref == info.ref else _GithubFile(info.owner, info.repo, ref, info.path)
+    candidates: list[tuple[str, str]] = []
+    seen: set[str] = set()
 
     def add(url: str, why: str) -> None:
         if url and url not in seen:
             seen.add(url)
             candidates.append((url, why))
 
-    # b) The repo's default branch, then the conventional ones.
-    remaining = deadline - time.monotonic()
-    if remaining > 0.5:
-        try:
-            default_branch = await asyncio.wait_for(
-                _github_default_branch(info.owner, info.repo, token),
-                timeout=min(remaining, _GITHUB_LOOKUP_TIMEOUT_S),
-            )
-        except Exception:
-            default_branch = "main"
-        if default_branch and default_branch not in ("main", "master", "dev"):
-            add(
-                f"https://raw.githubusercontent.com/{info.owner}/{info.repo}/{default_branch}/{info.path}",
-                f"ref {info.ref} -> {default_branch} (default branch)",
-            )
-    for branch in ("main", "master", "dev"):
-        add(
-            f"https://raw.githubusercontent.com/{info.owner}/{info.repo}/{branch}/{info.path}",
-            f"ref {info.ref} -> {branch}",
-        )
+    def with_ref(why: str) -> str:
+        return f"{ref_why}; {why}" if ref_why else why
 
-    # c) A leading ``src/`` added or removed.
-    if info.path.startswith("src/"):
-        trimmed = info.path[4:]
+    if ref_verified:
+        add(resolved.raw_url, with_ref("read as the raw file at the same ref"))
+    else:
+        # No ref could be confirmed (e.g. GitHub is unreachable): keep the old
+        # ref-variant fallbacks rather than betting on a single ref.
+        for url, why in _github_auto_candidates(info):
+            add(url, why)
+
+        # b) The repo's default branch, then the conventional ones.
+        remaining = deadline - time.monotonic()
+        if remaining > 0.5:
+            try:
+                default_branch = await asyncio.wait_for(
+                    _github_default_branch(info.owner, info.repo, token),
+                    timeout=min(remaining, _GITHUB_LOOKUP_TIMEOUT_S),
+                )
+            except Exception:
+                default_branch = "main"
+            if default_branch and default_branch not in ("main", "master", "dev"):
+                add(
+                    f"https://raw.githubusercontent.com/{info.owner}/{info.repo}/{default_branch}/{info.path}",
+                    f"ref {info.ref} -> {default_branch} (default branch)",
+                )
+        for branch in ("main", "master", "dev"):
+            add(
+                f"https://raw.githubusercontent.com/{info.owner}/{info.repo}/{branch}/{info.path}",
+                f"ref {info.ref} -> {branch}",
+            )
+
+    # c) A leading ``src/`` added or removed, at the resolved ref.
+    if resolved.path.startswith("src/"):
+        trimmed = resolved.path[4:]
         add(
-            f"https://raw.githubusercontent.com/{info.owner}/{info.repo}/{info.ref}/{trimmed}",
-            f"path {info.path} -> {trimmed}",
+            f"https://raw.githubusercontent.com/{resolved.owner}/{resolved.repo}/{resolved.ref}/{trimmed}",
+            with_ref(f"path {resolved.path} -> {trimmed}"),
         )
     else:
-        prefixed = f"src/{info.path}"
+        prefixed = f"src/{resolved.path}"
         add(
-            f"https://raw.githubusercontent.com/{info.owner}/{info.repo}/{info.ref}/{prefixed}",
-            f"path {info.path} -> {prefixed}",
+            f"https://raw.githubusercontent.com/{resolved.owner}/{resolved.repo}/{resolved.ref}/{prefixed}",
+            with_ref(f"path {resolved.path} -> {prefixed}"),
         )
 
-    # c) The same filename/path found in the repo tree, best fuzzy match first.
+    # c) The same filename/path found in the repo tree at the real ref, best
+    # fuzzy match first. Only a strong match is auto-read; weaker ones are left
+    # to the "Did you mean" list.
     remaining = deadline - time.monotonic()
     if remaining > 0.5:
         try:
             tree = await asyncio.wait_for(
-                _github_repo_tree(info.owner, info.repo, info.ref, token),
+                _github_repo_tree(resolved.owner, resolved.repo, resolved.ref, token),
                 timeout=min(remaining, _GITHUB_TREE_TIMEOUT_S),
             )
         except Exception:
             tree = []
-        for moved in rank_moved_paths(info.path, tree):
+        for moved in rank_moved_paths(resolved.path, tree, min_score=_MOVED_PATH_READ_SCORE):
             add(
-                f"https://raw.githubusercontent.com/{info.owner}/{info.repo}/{info.ref}/{moved}",
-                f"file moved to {moved}",
+                f"https://raw.githubusercontent.com/{resolved.owner}/{resolved.repo}/{resolved.ref}/{moved}",
+                with_ref(f"file moved to {moved}"),
             )
 
     # d) A wrong owner/org, fixed by repository search (the #331 lookup).
@@ -735,8 +766,14 @@ async def _autoresolve_github_file(
             if not url:
                 continue
             raw = _github_blob_raw_url(url) or url
-            if raw.startswith("https://raw.githubusercontent.com/"):
-                add(raw, str(suggestion.get("reason") or "found in another repository"))
+            if not raw.startswith("https://raw.githubusercontent.com/"):
+                continue
+            # Same-repo tree matches were already ranked above: the strong ones
+            # were queued for reading, the weak ones must stay suggestions.
+            same_repo = f"https://raw.githubusercontent.com/{info.owner}/{info.repo}/"
+            if raw.lower().startswith(same_repo.lower()):
+                continue
+            add(raw, str(suggestion.get("reason") or "found in another repository"))
 
     for url, why in candidates:
         doc = await _fetch_resolved_text(req, url, deadline, attempts)
@@ -975,6 +1012,93 @@ async def _github_repo_tree(owner: str, repo: str, ref: str, token: str | None) 
     return list(paths)
 
 
+def _github_ref_variants(ref: str) -> list[str]:
+    """The requested ref and its ``v``-toggled variant, in that order."""
+    if not ref:
+        return []
+    variants = [ref]
+    if ref[:1].lower() == "v" and len(ref) > 1:
+        variants.append(ref[1:])
+    else:
+        variants.append(f"v{ref}")
+    return variants
+
+
+def _ref_change_why(requested: str, chosen: str) -> str | None:
+    if chosen and chosen.lower() != (requested or "").lower():
+        return f"ref {requested} -> {chosen}"
+    return None
+
+
+async def _github_ref_exists(
+    owner: str,
+    repo: str,
+    ref: str,
+    token: str | None,
+    deadline: float,
+) -> bool:
+    """One cheap call: does ``ref`` name a commit (branch, tag or SHA) here?"""
+    remaining = deadline - time.monotonic()
+    if not ref or remaining <= 0.2:
+        return False
+    try:
+        data = await asyncio.wait_for(
+            _github_api_json(
+                f"/repos/{quote(owner)}/{quote(repo)}/commits/{quote(ref)}",
+                token,
+            ),
+            timeout=min(remaining, _GITHUB_LOOKUP_TIMEOUT_S),
+        )
+    except Exception:
+        return False
+    return data is not None
+
+
+async def _resolve_github_ref(
+    owner: str,
+    repo: str,
+    ref: str,
+    token: str | None,
+    deadline: float,
+) -> tuple[str, str | None, bool]:
+    """The first of [requested ref, v-toggle, default branch] that exists.
+
+    Returns ``(ref_to_use, why_it_changed, verified)``. Every later step of the
+    auto-resolve (raw variants, ``src/`` toggle, tree fuzzy match) must use the
+    returned ref, so a missing tag cannot hide a file that moved. ``verified``
+    is False when no probe could confirm a ref, in which case the caller keeps
+    the old ref-variant fallbacks.
+    """
+    key = (owner.lower(), repo.lower(), (ref or "").lower())
+    now = time.time()
+    cached = _github_ref_cache.get(key)
+    if cached and now - cached[0] < _GITHUB_REF_TTL_S:
+        return cached[1], _ref_change_why(ref, cached[1]), cached[2]
+
+    for variant in _github_ref_variants(ref):
+        if await _github_ref_exists(owner, repo, variant, token, deadline):
+            _github_ref_cache[key] = (now, variant, True)
+            return variant, _ref_change_why(ref, variant), True
+
+    branch = ""
+    if deadline - time.monotonic() > 0.5:
+        try:
+            branch = await asyncio.wait_for(
+                _github_default_branch(owner, repo, token),
+                timeout=min(deadline - time.monotonic(), _GITHUB_LOOKUP_TIMEOUT_S),
+            )
+        except Exception:
+            branch = ""
+    known_variants = {variant.lower() for variant in _github_ref_variants(ref)}
+    if branch and branch.lower() not in known_variants and await _github_ref_exists(
+        owner, repo, branch, token, deadline
+    ):
+        _github_ref_cache[key] = (now, branch, True)
+        return branch, _ref_change_why(ref, branch), True
+    _github_ref_cache[key] = (now, ref, False)
+    return ref, None, False
+
+
 def _stem_words(text: str) -> set[str]:
     """Lowercase words with a naive singular form, for filename/directory matching."""
     words: set[str] = set()
@@ -994,12 +1118,24 @@ def _path_parts(path: str) -> tuple[str, str]:
     return directory, filename
 
 
+def _word_prefix_hits(left: Iterable[str], right: Iterable[str]) -> int:
+    """Distinct word pairs where one is a prefix of the other (ctrl/controller)."""
+    return sum(
+        1
+        for a in left
+        for b in right
+        if a != b and min(len(a), len(b)) >= 3 and (a.startswith(b) or b.startswith(a))
+    )
+
+
 def _moved_path_relevance(requested_path: str, candidate_path: str) -> tuple[float, bool]:
     """Score how likely ``candidate_path`` is the moved ``requested_path``.
 
     Same filename wins outright; otherwise filename similarity (player_ctrl.py ~
-    players.py / player_controller.py) is weighted by shared filename words and by
-    shared directory words.
+    players.py / player_controller.py) is weighted by shared filename words and,
+    only when the names are related, by shared directory words. Gating the
+    directory score keeps an unrelated file in the same directory (settings.py)
+    below a moved file whose name still matches (controllers/players.py).
     """
     req_dir, req_name = _path_parts(requested_path)
     cand_dir, cand_name = _path_parts(candidate_path)
@@ -1013,34 +1149,39 @@ def _moved_path_relevance(requested_path: str, candidate_path: str) -> tuple[flo
     shared_name_words = req_words & cand_words
     similarity = SequenceMatcher(None, req_stem, cand_stem).ratio()
     same_name = bool(req_file) and req_file == cand_file
+    related = same_name or similarity >= 0.45 or bool(shared_name_words)
 
     score = 100.0 if same_name else 40.0 * similarity
     score += 20.0 * len(shared_name_words)
-    score += 8.0 * sum(
-        1
-        for left in req_words
-        for right in cand_words
-        if left != right and (left.startswith(right) or right.startswith(left))
-    )
-    req_dir_words = _stem_words(req_dir)
-    cand_dir_words = _stem_words(cand_dir)
-    shared_dir_words = req_dir_words & cand_dir_words
-    score += 5.0 * len(shared_dir_words)
-    score += 4.0 * len((req_words | req_dir_words) & cand_dir_words)
+    score += 8.0 * _word_prefix_hits(req_words, cand_words)
+    if related:
+        req_dir_words = _stem_words(req_dir)
+        cand_dir_words = _stem_words(cand_dir)
+        score += 5.0 * len(req_dir_words & cand_dir_words)
+        score += 2.0 * _word_prefix_hits(req_words, cand_dir_words)
 
-    relevant = same_name or similarity >= 0.45 or bool(shared_name_words)
-    return score, relevant
+    return score, related
 
 
-def rank_moved_paths(requested_path: str, paths: Iterable[str], *, limit: int = 3) -> list[str]:
-    """Up to ``limit`` existing paths that best match a missing requested path."""
+def rank_moved_paths(
+    requested_path: str,
+    paths: Iterable[str],
+    *,
+    limit: int = 3,
+    min_score: float = 0.0,
+) -> list[str]:
+    """Up to ``limit`` existing paths that best match a missing requested path.
+
+    ``min_score`` lets auto-resolve take only strong matches while the
+    suggestion list still shows the best weak ones.
+    """
     scored: list[tuple[float, str]] = []
     for path in paths:
         clean = str(path or "").strip("/")
         if not clean or clean == requested_path.strip("/"):
             continue
         score, relevant = _moved_path_relevance(requested_path, clean)
-        if relevant:
+        if relevant and score >= min_score:
             scored.append((score, clean))
     scored.sort(key=lambda item: (-item[0], item[1]))
     return [path for _, path in scored[:limit]]
@@ -1387,10 +1528,13 @@ async def _github_suggestions_for_url(url: str, req: WebReadRequest | None = Non
     if cached and now - cached[0] < _GITHUB_SUGGESTION_TTL_S:
         return list(cached[1])
     token = _github_token(req)
+    deadline = time.monotonic() + _GITHUB_LOOKUP_TOTAL_S
+    ref, _, _ = await _resolve_github_ref(owner, repo, ref, token, deadline)
+    remaining = deadline - time.monotonic()
     try:
         suggestions = await asyncio.wait_for(
             _github_lookup(owner, repo, kind, ref, path, token),
-            timeout=_GITHUB_LOOKUP_TOTAL_S,
+            timeout=max(remaining, 0.1),
         )
     except Exception as e:
         log.info(f"[browser/read] GitHub suggestion lookup failed for {url}: {e}")
