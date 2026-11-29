@@ -352,6 +352,69 @@ async def _sandbox_run(
     return res["returncode"], res["stdout"], res["stderr"]
 
 
+_SOURCE_DIR = ".sources"
+_SOURCE_INDEX_PATH = f"{_SOURCE_DIR}/index.json"
+_INCOMPLETE_SOURCE_NOTE = (
+    " | this saved source is INCOMPLETE: it was cut when it was fetched "
+    "and the rest was never saved. Fetch its URL again with WebReadRequest "
+    "(the URL is in .sources/index.json) to save the full file; "
+    "re-reading this file will not show more."
+)
+
+
+def _normalized_source_path(value: object) -> str:
+    text = str(value or "").replace("\\", "/")
+    while text.startswith("./"):
+        text = text[2:]
+    marker = f"{_SOURCE_DIR}/"
+    index = text.rfind(marker)
+    if index > 0:
+        text = text[index:]
+    return os.path.normpath(text)
+
+
+def _incomplete_source(ws_root: str, path: object) -> bool:
+    """True when the source index marks this saved file as a partial fetch.
+
+    Completeness comes from the index written when the source was fetched, not
+    from any marker text inside the file. A missing entry or missing field says
+    nothing, so it is never guessed to be incomplete.
+    """
+    target = _normalized_source_path(path)
+    prefix = _normalized_source_path(_SOURCE_DIR) + os.sep
+    if not target.startswith(prefix):
+        return False
+    try:
+        with open(os.path.join(ws_root, _SOURCE_INDEX_PATH), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError, TypeError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    sources = data.get("sources", data)
+    if isinstance(sources, dict):
+        records: object = sources.values()
+    elif isinstance(sources, list):
+        records = sources
+    else:
+        return False
+    for record in records:
+        if not isinstance(record, dict) or "complete" not in record:
+            continue
+        if _normalized_source_path(record.get("file")) != target:
+            continue
+        return not bool(record.get("complete"))
+    return False
+
+
+def _read_end_notes(msg: str, *, end: int, total_lines: int, incomplete_source: bool) -> str:
+    if total_lines and end >= total_lines:
+        msg += f" | end of file: line {total_lines} is the last line; there is nothing more to read"
+    if incomplete_source:
+        msg += _INCOMPLETE_SOURCE_NOTE
+    return msg
+
+
 async def handle_workspace_read(req: WorkspaceFileReadRequest) -> ExecutionResult:
     try:
         workspace_id = getattr(req, "workspace_id", None)
@@ -365,6 +428,8 @@ async def handle_workspace_read(req: WorkspaceFileReadRequest) -> ExecutionResul
             return _fail_with_discovery(req.path, f"File not found: {req.path}")
         if not os.path.isfile(abs_path):
             return _fail(f"Path is not a file: {req.path}")
+
+        incomplete_source = _incomplete_source(ws_root, req.path)
 
         # Non-plain formats (PDF, EPUB, DOCX, RTF, HTML, ...) can't be read as
         # UTF-8 text; extract the embedded text layer so Raven can work with the
@@ -391,13 +456,19 @@ async def handle_workspace_read(req: WorkspaceFileReadRequest) -> ExecutionResul
                 msg = f"Read text from {req.path} ({total_doc_lines} lines, offset={req.offset_lines})"
                 if end < total_doc_lines:
                     msg += f" | file continues: read again with offset_lines={end + 1}"
-                return _ok(msg, {
+                msg = _read_end_notes(
+                    msg, end=end, total_lines=total_doc_lines, incomplete_source=incomplete_source
+                )
+                detail = {
                     "content": numbered,
                     "path": req.path,
                     "source": source,
                     "total_lines": total_doc_lines,
                     "next_offset": end + 1 if end < total_doc_lines else None,
-                })
+                }
+                if incomplete_source:
+                    detail["incomplete_source"] = True
+                return _ok(msg, detail)
             except Exception as e:
                 log.error(f"Document read failed for {req.path}: {e}")
                 return _fail(f"Failed to extract text from {req.path}: {e}")
@@ -525,8 +596,14 @@ async def handle_workspace_read(req: WorkspaceFileReadRequest) -> ExecutionResul
             msg = f"Read {len(chunk)} lines from {req.path} (offset={req.offset_lines})"
             if end < total_lines:
                 msg += f" | TRUNCATED for context safety: file has {total_lines} lines total."
-            return _ok(msg, {"content": "".join(chunk), "path": req.path, "total_lines": total_lines,
-                             "start_line": start + 1})
+            msg = _read_end_notes(
+                msg, end=end, total_lines=total_lines, incomplete_source=incomplete_source
+            )
+            detail = {"content": "".join(chunk), "path": req.path, "total_lines": total_lines,
+                      "start_line": start + 1}
+            if incomplete_source:
+                detail["incomplete_source"] = True
+            return _ok(msg, detail)
 
         # Number every line: "  12| text"
         _nl = "\n"
@@ -537,14 +614,20 @@ async def handle_workspace_read(req: WorkspaceFileReadRequest) -> ExecutionResul
         if end < total_lines:
             next_offset = end + 1
             msg += f" | file continues: read again with offset_lines={next_offset}"
+        msg = _read_end_notes(
+            msg, end=end, total_lines=total_lines, incomplete_source=incomplete_source
+        )
 
-        return _ok(msg, {
+        detail = {
             "content": numbered,
             "path": req.path,
             "total_lines": total_lines,
             "start_line": start + 1,
             "next_offset": next_offset,
-        })
+        }
+        if incomplete_source:
+            detail["incomplete_source"] = True
+        return _ok(msg, detail)
     except HTTPException:
         raise
     except Exception as e:
