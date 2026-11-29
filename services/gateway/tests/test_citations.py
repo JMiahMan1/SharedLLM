@@ -404,3 +404,86 @@ def test_salvage_appends_the_unverified_section_and_keeps_the_report():
     assert "Uncited section: Findings" in updated
     # Appending again must not duplicate the appendix.
     assert citations.append_unverified_section(updated, problems) == updated
+
+
+# ---------------------------------------------------------------- mission text, subtitle, references
+
+
+def test_mission_query_text_is_a_citable_source():
+    query = (
+        "Analyse this log: 2026-11-28 17:39:53 ERROR sendspin: connection lost"
+    )
+    report = (
+        "# Sendspin review\n\n"
+        "## Appendix: Log Analysis\n\n"
+        "The mission reported `2026-11-28 17:39:53 ERROR sendspin: connection lost`, "
+        "which is the exact failure users saw.\n"
+    )
+    sources: dict[str, str] = {}
+    citations.record_mission_source(sources, query)
+    assert citations.verify_citations(report, sources, require_citations=True) == []
+
+
+def test_mission_reference_without_a_matching_quote_does_not_pass():
+    report = (
+        "# Review\n\n"
+        "## Findings\n\n"
+        "The mission description says the connection dropped, but nothing is quoted.\n"
+    )
+    sources: dict[str, str] = {}
+    citations.record_mission_source(sources, "Analyse the sendspin connection logs")
+    kinds = {
+        p.kind
+        for p in citations.verify_citations(report, sources, require_citations=True)
+    }
+    assert "uncited_section" in kinds
+
+
+def test_an_h2_subtitle_directly_under_the_h1_is_not_a_section():
+    report = (
+        "# Sendspin report\n\n"
+        "## Music Assistant 2.10.9 + aiosendspin + Echo Dot 3 (hassmic/ESPHome)\n\n"
+        "## Executive Summary\n\nDone.\n"
+    )
+    problems = citations.verify_citations(report, {}, require_citations=True)
+    assert not any(p.kind == "uncited_section" for p in problems)
+
+
+def test_references_and_sources_sections_are_exempt_from_citations():
+    report = (
+        "# Report\n\n"
+        "## Findings\n\nSee https://example.com/fetched.\n\n"
+        "## References\n\n- https://example.com/fetched\n\n"
+        "## Sources\n\n- internal notes\n"
+    )
+    sources = {"https://example.com/fetched": "body"}
+    problems = citations.verify_citations(report, sources, require_citations=True)
+    assert not any(p.kind == "uncited_section" for p in problems)
+
+
+# ---------------------------------------------------------------- one completion gate
+
+
+def test_a_stalled_completion_with_uncited_report_is_held_then_salvaged():
+    problem = citations.CitationProblem(
+        "unfetched_url",
+        "Cited URL was never fetched: https://github.com/music-assistant/server/tree/2.10.9",
+        "Fetch https://raw.githubusercontent.com/music-assistant/server/2.10.9/README.md",
+    )
+    # A stall before the hold budget is spent must not complete.
+    held = citations.citation_gate([problem], 1)
+    assert held.may_complete is False
+    assert held.unverified is False
+    assert held.problems == (problem,)
+    # At the budget, or when the mission is stopping, it may finish only with
+    # the unverified appendix.
+    for gate in (
+        citations.citation_gate([problem], citations.MAX_CITATION_HOLDS),
+        citations.citation_gate([problem], 0, stopping=True),
+    ):
+        assert gate.may_complete is True
+        assert gate.unverified is True
+        report = "# Report\n\n## Findings\n\nA claim.\n"
+        updated = citations.append_unverified_section(report, list(gate.problems))
+        assert citations.UNVERIFIED_CITATIONS_HEADING in updated
+        assert "Cited URL was never fetched" in updated

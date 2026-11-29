@@ -25,11 +25,12 @@ from services.gateway.citations import (
     CITATIONS_OK_MESSAGE,
     UNVERIFIED_CITATIONS_HEADING,
     append_unverified_section,
-    citation_completion_decision,
+    citation_gate,
     citation_write_feedback,
     citations_required,
     normalize_url,
     record_dead_source,
+    record_mission_source,
     record_source,
     verify_citations,
 )
@@ -474,23 +475,23 @@ def research_call_refusal(
     dead_urls: set[str],
     research_closed: bool,
     pending_signatures: Mapping[str, int] | None = None,
+    allow_urls: set[str] | None = None,
+    allow_new_url: bool = False,
 ) -> dict | None:
     """The synthetic refusal for a web call, or None when it may run.
 
     Shared by the parallel read-only batch and the single-call dispatch so both
     paths stop identically: closed research, known-dead URLs, repeat signatures.
     ``pending_signatures`` carries same-batch duplicates (claimed, not yet run).
+
+    Closed research is no longer absolute: a URL named in a citation-fix message
+    or a "did you mean" suggestion may always be read (``allow_urls``), and the
+    caller may grant a small budget of other new URLs (``allow_new_url``). A
+    repeated or known-dead URL is still refused first.
     """
     action = _normalized_action(call) if isinstance(call, dict) else ""
     if action not in _REPEATABLE_WEB_ACTIONS:
         return None
-    if research_closed:
-        return {
-            "action": action,
-            "status": "ERROR",
-            "message": RESEARCH_CLOSED_MESSAGE,
-            "detail": {"research_closed": True},
-        }
 
     urls = _payload_urls(_call_payload(call))
     dead = [url for url in urls if normalize_url(url) in dead_urls] if dead_urls else []
@@ -521,6 +522,19 @@ def research_call_refusal(
                 "Do not request it again; read a different source."
             ),
             "detail": {"repeated": True, "dead_page": True},
+        }
+
+    if research_closed:
+        allowed = {normalize_url(url) for url in (allow_urls or set())}
+        if urls and all(normalize_url(url) in allowed for url in urls):
+            return None
+        if allow_new_url and urls and not any(normalize_url(url) in allowed for url in urls):
+            return None
+        return {
+            "action": action,
+            "status": "ERROR",
+            "message": RESEARCH_CLOSED_MESSAGE,
+            "detail": {"research_closed": True},
         }
     return None
 
@@ -554,12 +568,14 @@ def build_adaptive_guidance(
     # fetched. Web calls are refused at dispatch, so do not suggest more research.
     if research_closed:
         return (
-            "RESEARCH PHASE CLOSED: web read/search is disabled for this mission "
+            "RESEARCH PHASE CLOSED: web search is disabled for this mission "
             "because the last research turns only repeated dead or already-fetched "
             "URLs. Write the final report NOW with WorkspaceFileWriteRequest from "
             "the sources you already fetched, cite only those fetched sources, "
             "verify the file, and call MissionCompleteRequest. Do not call "
-            "WebReadRequest or WebSearchRequest again."
+            "WebReadRequest or WebSearchRequest again EXCEPT a URL named in a "
+            "citation-fix message or a 'did you mean' suggestion; those are the "
+            "only way to repair an uncited claim. At most 5 other new URLs remain."
         )
 
     parts: list[str] = []
@@ -1626,6 +1642,182 @@ def _extract_tool_candidates(text: str) -> list:
 # before any tool action (e.g. a git commit/push) could run.
 _EXTRACT_MAX_REPAIR_DEPTH = 8
 
+_JSON_PARSE_FAILED = object()
+
+
+def _strip_trailing_commas(text: str) -> str:
+    """Remove commas before a closing bracket/brace (a common LLM JSON slip)."""
+    return re.sub(r",\s*([\]}])", r"\1", text)
+
+
+def _close_truncated_json(text: str) -> str:
+    """Close a truncated JSON object/array by appending missing brackets.
+
+    String-aware: brackets inside string values (file content, code) are ignored,
+    and a dangling backslash plus an open string are closed before the brackets.
+    """
+    in_string = False
+    escaped = False
+    stack: list[str] = []
+    for ch in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+        elif ch in "[{":
+            stack.append(ch)
+        elif ch in "]}" and stack:
+            stack.pop()
+    if not stack and not in_string:
+        return text
+    out = text
+    if in_string:
+        if out.endswith("\\") and not out.endswith("\\\\"):
+            out = out[:-1]
+        out += '"'
+    out += "".join("]" if opener == "[" else "}" for opener in reversed(stack))
+    return out
+
+
+def _tolerant_json_loads(text: str):
+    """Parse JSON with the repairs Raven needs in practice.
+
+    Tries strict JSON, trailing-comma stripping, escaping raw control characters
+    inside strings, and closing a truncated object/array. Returns
+    ``_JSON_PARSE_FAILED`` (not ``None``) when nothing parses, so a valid JSON
+    ``null`` cannot be confused with failure.
+    """
+    if not isinstance(text, str) or not text.strip():
+        return _JSON_PARSE_FAILED
+    attempts: list[str] = [text]
+    stripped = _strip_trailing_commas(text)
+    if stripped not in attempts:
+        attempts.append(stripped)
+    for base in list(attempts):
+        for candidate in (
+            _repair_json_control_chars(base),
+            _close_truncated_json(base),
+            _close_truncated_json(_repair_json_control_chars(base)),
+            _close_truncated_json(_repair_json_control_chars(_strip_trailing_commas(base))),
+        ):
+            if candidate not in attempts:
+                attempts.append(candidate)
+    for attempt in attempts:
+        try:
+            return json.loads(attempt)
+        except Exception:
+            continue
+    return _JSON_PARSE_FAILED
+
+
+_JSON_ESCAPES = {
+    '"': '"',
+    "\\": "\\",
+    "/": "/",
+    "b": "\b",
+    "f": "\f",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+}
+
+
+def _unescape_json_fragment(fragment: str) -> str:
+    """Decode escapes in a raw JSON string fragment, tolerating unescaped quotes."""
+    out: list[str] = []
+    i = 0
+    length = len(fragment)
+    while i < length:
+        ch = fragment[i]
+        if ch == "\\" and i + 1 < length:
+            nxt = fragment[i + 1]
+            if nxt == "u" and i + 5 < length:
+                try:
+                    out.append(chr(int(fragment[i + 2 : i + 6], 16)))
+                    i += 6
+                    continue
+                except ValueError:
+                    pass
+            if nxt in _JSON_ESCAPES:
+                out.append(_JSON_ESCAPES[nxt])
+                i += 2
+                continue
+            out.append(nxt)
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+_WORKSPACE_WRITE_RE = re.compile(
+    r'"(@type|action)"\s*:\s*"WorkspaceFileWriteRequest"',
+    re.IGNORECASE,
+)
+
+
+def _contains_workspace_write(text: str) -> bool:
+    """True when a reply is visibly trying to write a workspace file."""
+    return bool(_WORKSPACE_WRITE_RE.search(text or ""))
+
+
+def _salvage_workspace_write(text: str) -> dict | None:
+    """Recover a WorkspaceFileWriteRequest whose JSON is too malformed to parse.
+
+    Big reports regularly contain raw newlines and unescaped quotes in
+    ``content``. This finds the discriminator and path, then takes the raw text
+    between the opening content quote and the last quote whose remainder is only
+    JSON closers/commas/whitespace, decoding escapes best-effort.
+    """
+    if not _contains_workspace_write(text):
+        return None
+    match = _WORKSPACE_WRITE_RE.search(text)
+    region = text[match.end():]
+
+    path_match = re.search(r'"file_path"\s*:\s*"((?:[^"\\]|\\.)*)"', region, re.DOTALL)
+    if not path_match:
+        return None
+    file_path = _unescape_json_fragment(path_match.group(1)).strip()
+    if not file_path or file_path in (":", ".", "/"):
+        return None
+
+    content_match = re.search(r'"content"\s*:\s*"', region[path_match.end():], re.DOTALL)
+    if not content_match:
+        return None
+    start = match.end() + path_match.end() + content_match.end()
+
+    quotes: list[int] = []
+    escaped = False
+    for index in range(start, len(text)):
+        ch = text[index]
+        if escaped:
+            escaped = False
+        elif ch == "\\":
+            escaped = True
+        elif ch == '"':
+            quotes.append(index)
+    for quote in reversed(quotes):
+        if not re.fullmatch(r"[\s,\]\}]*", text[quote + 1:]):
+            continue
+        content = _unescape_json_fragment(text[start:quote])
+        if len(content.strip()) < 5:
+            return None
+        return _normalize_tool(
+            {
+                "@type": "WorkspaceFileWriteRequest",
+                "action": "WorkspaceFileWriteRequest",
+                "file_path": file_path,
+                "content": content,
+            }
+        )
+    return None
+
 
 def extract_action_json(text: str, _depth: int = 0) -> dict | None:
     """Extract and normalize the first tool call from arbitrary model output."""
@@ -1637,24 +1829,20 @@ def extract_action_json(text: str, _depth: int = 0) -> dict | None:
     # Priority 1: Properly fenced JSON block (allow optional closing fence)
     match = re.search(r"```json\s*(\{.*?\})(?:\s*```|$)", text, re.DOTALL)
     if match:
-        try:
-            return _normalize_tool(json.loads(match.group(1)))
-        except Exception:
-            try:
-                return _normalize_tool(json.loads(re.sub(r",\s*([\]}])", r"\1", match.group(1))))
-            except Exception:
-                pass
+        parsed = _tolerant_json_loads(match.group(1))
+        if parsed is not _JSON_PARSE_FAILED:
+            norm = _normalize_tool(parsed)
+            if norm:
+                return norm
 
     # Priority 1b: Unquoted fenced block (``` without json tag)
     match = re.search(r"```\s*\n\s*(\{.*?\})", text, re.DOTALL)
     if match:
-        try:
-            return _normalize_tool(json.loads(match.group(1)))
-        except Exception:
-            try:
-                return _normalize_tool(json.loads(re.sub(r",\s*([\]}])", r"\1", match.group(1))))
-            except Exception:
-                pass
+        parsed = _tolerant_json_loads(match.group(1))
+        if parsed is not _JSON_PARSE_FAILED:
+            norm = _normalize_tool(parsed)
+            if norm:
+                return norm
 
     # Priority 2: Collect all candidates (OpenAI tool_calls, XML, discriminator dicts, brace-depth)
     for cand in _extract_tool_candidates(text):
@@ -1666,14 +1854,18 @@ def extract_action_json(text: str, _depth: int = 0) -> dict | None:
     first_brace = text.find("{")
     last_brace = text.rfind("}")
     if first_brace != -1 and last_brace != -1 and last_brace > first_brace:
-        candidate = text[first_brace:last_brace + 1]
-        try:
-            return _normalize_tool(json.loads(candidate))
-        except Exception:
-            try:
-                return _normalize_tool(json.loads(re.sub(r",\s*([\]}])", r"\1", candidate)))
-            except Exception:
-                pass
+        parsed = _tolerant_json_loads(text[first_brace:last_brace + 1])
+        if parsed is not _JSON_PARSE_FAILED:
+            norm = _normalize_tool(parsed)
+            if norm:
+                return norm
+
+    # Priority 3c: a large WorkspaceFileWriteRequest whose JSON is malformed
+    # (raw newlines/unescaped quotes in ``content``). Recover it field-by-field
+    # rather than inventing a prose write with file_path=':'.
+    salvaged = _salvage_workspace_write(text)
+    if salvaged:
+        return salvaged
 
     # Priority 3b: Repair control chars leaked inside JSON strings (models
     # occasionally emit unescaped newlines/tabs inside a tool-call payload).
@@ -1715,29 +1907,15 @@ def extract_action_batch(text: str) -> list[dict] | None:
     last = text.rfind("]")
     if first != -1 and last != -1 and last > first:
         candidates.append(text[first : last + 1])
+    elif first != -1:
+        # Truncated array (the closing bracket never arrived): let the tolerant
+        # parser close it. Losing a 9 KB report write to one missing ']' is worse
+        # than accepting a best-effort parse.
+        candidates.append(text[first:])
 
     for raw in candidates:
-        parsed = None
-        # Attempt 1: strict parse. Attempt 2: strip trailing commas.
-        # Attempt 3: repair raw control chars (newlines/tabs) that leaked inside
-        # string values; REAL file content always contains literal newlines, so
-        # without this repair every batch of file-writes silently fails to parse
-        # and the loop falls back to a single tool call. This mirrors the repair
-        # already applied on the single-object path (extract_action_json).
-        for attempt in (
-            lambda s: s,
-            lambda s: re.sub(r",\s*([\]}])", r"\1", s),
-            lambda s: _repair_json_control_chars(s),
-            lambda s: _repair_json_control_chars(re.sub(r",\s*([\]}])", r"\1", s)),
-        ):
-            try:
-                candidate_parsed = json.loads(attempt(raw))
-            except Exception:
-                continue
-            if isinstance(candidate_parsed, list) and candidate_parsed:
-                parsed = candidate_parsed
-                break
-        if not isinstance(parsed, list) or not parsed:
+        parsed = _tolerant_json_loads(raw)
+        if parsed is _JSON_PARSE_FAILED or not isinstance(parsed, list) or not parsed:
             continue
         batch = []
         for item in parsed:
@@ -1750,6 +1928,14 @@ def extract_action_batch(text: str) -> list[dict] | None:
                 batch.append(norm)
         if batch:
             return batch
+
+    # Priority 3: an array-shaped reply whose file write did not parse as JSON at
+    # all (unescaped quotes/raw newlines inside content). Recover the write.
+    if first != -1 and _contains_workspace_write(text):
+        salvaged = _salvage_workspace_write(text)
+        if salvaged and _valid_structured_tool(salvaged):
+            log.info("[AgentLoop] Recovered a malformed WorkspaceFileWriteRequest from a batch reply.")
+            return [salvaged]
     return None
 
 
@@ -1858,6 +2044,8 @@ async def _execute_read_only_group(
     executed_signatures: dict[str, int] | None = None,
     dead_urls: set[str] | None = None,
     research_closed: bool = False,
+    allow_urls: set[str] | None = None,
+    allow_new_url_budget: int = 0,
 ) -> dict[str, Any]:
     """Run a contiguous read-only batch concurrently and combine one observation.
 
@@ -1880,6 +2068,8 @@ async def _execute_read_only_group(
     planned: list[dict[str, Any] | None] = [None] * len(calls)
     signatures_by_index: dict[int, str] = {}
     claimed_this_batch: dict[str, int] = {}
+    allowed_norm = {normalize_url(url) for url in (allow_urls or set())}
+    new_urls_used = 0
 
     for index, call in enumerate(calls):
         action = _normalized_action(call)
@@ -1887,17 +2077,29 @@ async def _execute_read_only_group(
             continue
         signature = read_only_signature(call)
         signatures_by_index[index] = signature
+        urls = _payload_urls(_call_payload(call))
+        is_named_allow = bool(urls) and all(normalize_url(url) in allowed_norm for url in urls)
+        grant_new = (
+            research_closed
+            and bool(urls)
+            and not is_named_allow
+            and new_urls_used < allow_new_url_budget
+        )
         refusal = research_call_refusal(
             call,
             executed_signatures=executed_signatures,
             dead_urls=dead_urls or set(),
             research_closed=research_closed,
             pending_signatures=claimed_this_batch,
+            allow_urls=allow_urls,
+            allow_new_url=grant_new,
         )
         if refusal is not None:
             planned[index] = refusal
         else:
             claimed_this_batch[signature] = current_iteration
+            if grant_new:
+                new_urls_used += 1
 
     async def run_one(call: dict) -> dict[str, Any]:
         action = _normalized_action(call)
@@ -1998,7 +2200,7 @@ async def _execute_read_only_group(
         "status": "SUCCESS" if not failed else "FAILURE",
         "message": f"{len(clean)} read-only tool(s) ran in parallel"
         + (f"; {len(failed)} failed" if failed else ""),
-        "detail": {_BATCH_RESULTS_KEY: clean},
+        "detail": {_BATCH_RESULTS_KEY: clean, "allow_budget_used": new_urls_used},
         "all_repeated": all_repeated,
         "repeated_count": repeated_count,
     }
@@ -4587,9 +4789,15 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     _dead_url_originals: dict[str, str] = {}
     _dead_url_suggestions: dict[str, list[dict]] = {}
     _mission_sources: dict[str, str] = {}
+    record_mission_source(_mission_sources, query)
     # URLs a WebSearch surfaced but the mission has not read: the fallback set a
     # stuck-research redirect points the model at.
     _search_result_urls: list[str] = []
+    # Closed research still permits citation-saving fetches: URLs named in a
+    # citation-fix message, "did you mean" suggestions, and a small budget of
+    # other new URLs.
+    _citation_fix_urls: set[str] = set()
+    _closed_web_budget = 5
     _research_guard = ResearchPhaseGuard()
     _pending_research_redirect: str | None = None
     _repeat_batch_detected = False
@@ -4720,6 +4928,23 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             if (path.rsplit(".", 1)[-1].lower() if "." in path else "") in _gated_doc_exts
         )
 
+    def _closed_web_allow_urls() -> set[str]:
+        """URLs closed research may still read: suggestions and citation fixes."""
+        urls = set(_citation_fix_urls)
+        for suggestions in _dead_url_suggestions.values():
+            for item in suggestions:
+                url = item.get("url") if isinstance(item, dict) else None
+                if url:
+                    urls.add(str(url))
+        return urls
+
+    def _remember_citation_fix_urls(feedback: object) -> None:
+        """Learn the exact URLs a citation-fix message tells the model to fetch."""
+        if not feedback:
+            return
+        for url in re.findall(r"https?://[^\s)\]}>,]+", str(feedback)):
+            _citation_fix_urls.add(url.rstrip(".,;"))
+
     async def _read_workspace_text(relative_path: str) -> str | None:
         if not workspace_id:
             return None
@@ -4778,17 +5003,28 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             log.warning(f"[AgentLoop] Could not append citations section to {relative_path}: {e}")
         return False
 
-    async def _citation_review() -> int:
-        """Check written research reports against fetched sources.
+    async def _citation_gate(
+        stopping: bool = False,
+    ) -> tuple[bool, bool, list, str | None]:
+        """The one citation decision every completion path must use.
 
-        Returns the number of unsupported claims that must hold completion. After
-        MAX_CITATION_HOLDS the mission may finish, with the remaining problems
-        appended to each report instead of holding forever.
+        Reads every gated report, verifies it against the fetched sources, and
+        returns ``(may_complete, unverified, problems, report_path)``.
+
+        * Citations OK: may_complete=True, unverified=False.
+        * Problems and hold budget left: may_complete=False; the caller must keep
+          working (or, for a completion phrase, ``continue`` the loop).
+        * Holds exhausted, or ``stopping=True`` (idle/loop/iteration-cap): the
+          remaining problems are appended as ``## Unverified citations`` and the
+          mission may complete with unverified=True.
+
+        A gated report only becomes a "verified artifact" here, never through a
+        cat/wc/grep inspection.
         """
-        nonlocal _citation_holds, _citation_section_appended
+        nonlocal _citation_holds, _citation_section_appended, _salvaged_report
 
         if not workspace_id or not _citations_required():
-            return 0
+            return True, False, [], None
         reports = _gated_report_paths()
         problems_by_report: dict[str, list] = {}
         for relative_path in reports:
@@ -4798,36 +5034,56 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             problems = verify_citations(text, _mission_sources, require_citations=True)
             if problems:
                 problems_by_report[relative_path] = problems
+            else:
+                _verified_files.add(relative_path)
         if not problems_by_report:
-            return 0
+            # A clean gate supersedes any earlier salvage decision; otherwise a
+            # stale flag would suppress the final summarization phase.
+            _salvaged_report = None
+            return True, False, [], None
 
-        _citation_holds += 1
-        all_problems = [problem for problems in problems_by_report.values() for problem in problems]
-        may_complete, to_append = citation_completion_decision(_citation_holds, all_problems)
-        if may_complete:
-            if to_append and not _citation_section_appended:
-                for relative_path, problems in problems_by_report.items():
-                    await _append_citation_section(relative_path, problems)
-                _citation_section_appended = True
-            return 0
+        all_problems = [
+            problem for problems in problems_by_report.values() for problem in problems
+        ]
+        for problem in all_problems:
+            _remember_citation_fix_urls(getattr(problem, "fix", ""))
+        if not stopping:
+            _citation_holds += 1
+        gate = citation_gate(all_problems, _citation_holds, stopping=stopping)
+        if not gate.may_complete:
+            for relative_path, problems in problems_by_report.items():
+                for problem in problems:
+                    log.warning(f"[AgentLoop] CITATION {relative_path}: {problem}")
 
-        for relative_path, problems in problems_by_report.items():
-            for problem in problems:
-                log.warning(f"[AgentLoop] CITATION {relative_path}: {problem}")
+            listed = 0
+            for relative_path, problems in problems_by_report.items():
+                for problem in problems:
+                    if listed >= 10:
+                        break
+                    action_log.append(f"CITATION {relative_path}: {problem}")
+                    listed += 1
+            action_log.append(
+                f"ITERATION {iter_num}: CITATION CHECK FAILED ({len(all_problems)} unsupported claim(s)). "
+                "Do not claim completion. Fetch https://raw.githubusercontent.com/<owner>/<repo>/<ref>/<path> "
+                "and cite exact lines, or remove the claim."
+            )
+            return False, False, all_problems, None
 
-        listed = 0
-        for relative_path, problems in problems_by_report.items():
-            for problem in problems:
-                if listed >= 10:
-                    break
-                action_log.append(f"CITATION {relative_path}: {problem}")
-                listed += 1
-        action_log.append(
-            f"ITERATION {iter_num}: CITATION CHECK FAILED ({len(all_problems)} unsupported claim(s)). "
-            "Do not claim completion. Fetch https://raw.githubusercontent.com/<owner>/<repo>/<ref>/<path> "
-            "and cite exact lines, or remove the claim."
+        if not _citation_section_appended:
+            for relative_path, problems in problems_by_report.items():
+                await _append_citation_section(relative_path, problems)
+            _citation_section_appended = True
+        report_path = (
+            _last_gated_report
+            if _last_gated_report in problems_by_report
+            else next(iter(problems_by_report))
         )
-        return len(all_problems)
+        _salvaged_report = report_path
+        log.warning(
+            f"[AgentLoop] Completing with {len(all_problems)} unverified citation(s) in "
+            f"{report_path}; appended '{UNVERIFIED_CITATIONS_HEADING}'."
+        )
+        return True, gate.unverified, all_problems, report_path
 
     async def _verify_written_report(relative_path: str) -> list:
         """Verify a freshly written gated report against fetched sources."""
@@ -5492,8 +5748,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         executed_signatures=_read_only_signatures,
                         dead_urls=_dead_urls,
                         research_closed=_research_guard.closed,
+                        allow_urls=_closed_web_allow_urls(),
+                        allow_new_url_budget=_closed_web_budget,
                     )
                     exec_data = _ro_combined
+                    _closed_web_budget -= int(
+                        ((_ro_combined.get("detail") or {}).get("allow_budget_used")) or 0
+                    )
+                    _closed_web_budget = max(0, _closed_web_budget)
                     _ro_results = (_ro_combined.get("detail") or {}).get(_BATCH_RESULTS_KEY) or []
                     _ro_successes = [r for r in _ro_results if not is_tool_failure(r)]
                     successful_tool_calls += len(_ro_successes)
@@ -5523,7 +5785,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             continue
                         if _act in ("websearchrequest", "webreadrequest", "webscraperequest", "webscraperrequest"):
                             _web_research_calls += 1
-                        _verified_files.update(non_code_verified_files(_act, _ro_payload, _written_files))
+                        _verified_files.update(non_code_verified_files(_act, _ro_payload, _written_files, cited_reports=_gated_report_paths()))
                     _observe_research_turn(_ro_group, _ro_results)
                     log.info(
                         f"[AgentLoop] Parallel read-only batch: {len(_ro_group)} call(s) "
@@ -5555,6 +5817,25 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 f"[AgentLoop] Guidance branch={_guidance_branch!r} | "
                 f"model returned {_returned_calls} tool call(s)"
             )
+
+            if not tool_data and _contains_workspace_write(ans):
+                # The reply clearly wants to write a file, but the JSON could not
+                # be recovered. Never fall through to prose recovery, which used
+                # to invent `file_path=':'`; ask for the write in smaller parts.
+                log.warning(
+                    "[AgentLoop] WorkspaceFileWriteRequest present but unparseable; "
+                    "asking the model to split the write."
+                )
+                action_log.append(
+                    f"ITERATION {iter_num}: Your WorkspaceFileWriteRequest could not be parsed. "
+                    "This usually means the 'content' string contains unescaped quotes or raw "
+                    "newlines, or the reply was truncated. Do NOT describe the write in prose. "
+                    "Re-send the file in smaller parts: first write the beginning with "
+                    "WorkspaceFileWriteRequest, then extend it with WorkspaceFilePatchRequest "
+                    "(old_text = the current tail of the file, new_text = that tail plus the "
+                    "next part)."
+                )
+                continue
 
             # FALLBACK: the local 35B model frequently emits a numbered prose
             # plan ("1. WorkspaceCreateRequest ... 2. GitOperationRequest action
@@ -5652,8 +5933,20 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 _still_open = _discipline.open_objectives()
                 _unverified_pending = pending_verification(_written_files, _verified_files)
                 _citation_problems = 0
-                if any(ind in _ans_l for ind in COMPLETION_INDICATORS):
-                    _citation_problems = await _citation_review()
+                _citation_salvage = None
+                if not _still_open and any(ind in _ans_l for ind in COMPLETION_INDICATORS):
+                    (
+                        _cite_may_complete,
+                        _cite_unverified,
+                        _cite_problems,
+                        _cite_path,
+                    ) = await _citation_gate()
+                    if _cite_may_complete and _cite_unverified and _cite_path:
+                        _citation_salvage = salvage_report_completion_text(
+                            _cite_path, _cite_problems
+                        )
+                    elif not _cite_may_complete:
+                        _citation_problems = len(_cite_problems)
                 _hold = completion_hold_kind(ans, _still_open, _unverified_pending)
                 if _citation_problems and _hold != "objectives":
                     # Citation problems outrank verification: a report full of
@@ -5688,6 +5981,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         f"failure, then say Mission complete."
                     )
                 elif _hold is None and any(ind in _ans_l for ind in COMPLETION_INDICATORS):
+                    if _citation_salvage:
+                        ans = _citation_salvage
+                        action_log.append(f"ITERATION {iter_num}: {ans}")
                     log.info(f"[AgentLoop] Completion signal detected in text reply after {successful_tool_calls} tool call(s). Terminating mission as complete.")
                     _completed_cleanly = True
                     await _clear_checkpoint()
@@ -5818,6 +6114,30 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             f"Finish them or drop them with a note, then call MissionCompleteRequest."
                         )
                     if _gate_ok:
+                        _cite_salvage = None
+                        if _citations_required() and _gated_report_paths():
+                            # A gated report is never "verified" by cat/wc/grep;
+                            # only the citation gate can clear it.
+                            (
+                                _cite_may_complete,
+                                _cite_unverified,
+                                _cite_problems,
+                                _cite_path,
+                            ) = await _citation_gate()
+                            if _cite_may_complete and _cite_unverified and _cite_path:
+                                _cite_salvage = salvage_report_completion_text(
+                                    _cite_path, _cite_problems
+                                )
+                            elif not _cite_may_complete:
+                                log.warning(
+                                    f"[AgentLoop] Stalled completion held: "
+                                    f"{len(_cite_problems)} citation problem(s) remain."
+                                )
+                                _gate_ok = False
+                    if _gate_ok:
+                        if _cite_salvage:
+                            ans = _cite_salvage
+                            action_log.append(f"ITERATION {iter_num}: {ans}")
                         log.info(f"[AgentLoop] {_consecutive_no_tool} consecutive no-tool replies after {successful_tool_calls} successful tool call(s) with a verified artifact and nothing queued; treating as completion.")
                         _completed_cleanly = True
                         await _clear_checkpoint()
@@ -7010,11 +7330,24 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         _skip_post = True
 
                 if not _skip_post and lookup_action in _REPEATABLE_WEB_ACTIONS:
+                    _web_urls = _payload_urls(payload)
+                    _web_allowed = {normalize_url(u) for u in _closed_web_allow_urls()}
+                    _web_named = bool(_web_urls) and all(
+                        normalize_url(u) in _web_allowed for u in _web_urls
+                    )
+                    _web_grant_new = (
+                        _research_guard.closed
+                        and bool(_web_urls)
+                        and not _web_named
+                        and _closed_web_budget > 0
+                    )
                     _refusal = research_call_refusal(
                         {"action": lookup_action, "payload": payload},
                         executed_signatures=_read_only_signatures,
                         dead_urls=_dead_urls,
                         research_closed=_research_guard.closed,
+                        allow_urls=_closed_web_allow_urls(),
+                        allow_new_url=_web_grant_new,
                     )
                     if _refusal is not None:
                         exec_data = _refusal
@@ -7022,6 +7355,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         log.info(
                             f"[AgentLoop] Refused {lookup_action}: {_refusal['message'][:120]}"
                         )
+                    elif _web_grant_new:
+                        _closed_web_budget -= 1
 
                 if not _skip_post:
                     async with shared_http_client() as client:
@@ -7330,8 +7665,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             _gated_this_turn = True
                             _last_gated_report = fp
                             _citation_ok_inspections = 0
+                            _citation_section_appended = False
                             _report_problems = await _verify_written_report(fp)
                             _report_feedback = citation_write_feedback(_report_problems)
+                            _remember_citation_fix_urls(_report_feedback)
                             action_log.append(f"ITERATION {iter_num}: {_report_feedback}")
                             if isinstance(exec_data, dict):
                                 _prefix = str(exec_data.get("message") or "").strip()
@@ -7385,9 +7722,12 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                 )
                         if is_verification_action(lookup_action, payload):
                             # A verification run clears the "unverified" state for
-                            # every written file (language-agnostic lint/test).
-                            _verified_files.update(_written_files)
-                        _verified_files.update(non_code_verified_files(lookup_action, payload, _written_files))
+                            # every written file (language-agnostic lint/test) —
+                            # except a gated report, which only a passing citation
+                            # check can verify.
+                            _cited = set(_gated_report_paths()) if _citations_required() else set()
+                            _verified_files.update(p for p in _written_files if p not in _cited)
+                        _verified_files.update(non_code_verified_files(lookup_action, payload, _written_files, cited_reports=_gated_report_paths()))
 
                         # --- POST-WRITE LINT HOOK ---
                         # MUST be in the success branch: lint only makes sense when
@@ -7479,21 +7819,29 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
         # --- MISSION DISCIPLINE: an accepted debrief ends the mission with its summary ---
         if _debrief_answer is not None:
-            _citation_problems = await _citation_review()
-            if _citation_problems:
+            (
+                _cite_may_complete,
+                _cite_unverified,
+                _cite_problems,
+                _cite_path,
+            ) = await _citation_gate()
+            if not _cite_may_complete:
                 log.warning(
-                    f"[AgentLoop] Debrief rejected: {_citation_problems} citation problem(s) remain."
+                    f"[AgentLoop] Debrief rejected: {len(_cite_problems)} citation problem(s) remain."
                 )
                 _debrief_answer = None
                 exec_data = {
                     "status": "ERROR",
                     "message": (
-                        f"MissionCompleteRequest held: {_citation_problems} citation problem(s). "
+                        f"MissionCompleteRequest held: {len(_cite_problems)} citation problem(s). "
                         "Fetch the cited sources (raw.githubusercontent.com for GitHub files) "
                         "and cite exact lines, or remove the claims."
                     ),
                 }
             else:
+                if _cite_unverified and _cite_path:
+                    _debrief_answer = salvage_report_completion_text(_cite_path, _cite_problems)
+                    action_log.append(f"ITERATION {iter_num}: {_debrief_answer}")
                 log.info(f"[AgentLoop] Debrief accepted after {successful_tool_calls} tool call(s); mission complete.")
                 ans = _debrief_answer
                 _completed_cleanly = True
@@ -7502,15 +7850,28 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
         # --- NUDGE TO FINISH: two inspections of a verified report end the mission ---
         if _pending_finish_report and report_nudge_finished(_citation_ok_inspections):
-            ans = cited_report_completion_text(_pending_finish_report)
-            log.info(
-                f"[AgentLoop] Citations were OK and the report was inspected twice; "
-                f"completing with {_pending_finish_report} as the deliverable."
-            )
-            action_log.append(f"ITERATION {iter_num}: {ans}")
-            _completed_cleanly = True
-            await _clear_checkpoint()
-            break
+            (
+                _cite_may_complete,
+                _cite_unverified,
+                _cite_problems,
+                _cite_path,
+            ) = await _citation_gate()
+            if _cite_may_complete:
+                if _cite_unverified and _cite_path:
+                    ans = salvage_report_completion_text(_cite_path, _cite_problems)
+                else:
+                    ans = cited_report_completion_text(_pending_finish_report)
+                log.info(
+                    f"[AgentLoop] Citations were OK and the report was inspected twice; "
+                    f"completing with {_pending_finish_report} as the deliverable."
+                )
+                action_log.append(f"ITERATION {iter_num}: {ans}")
+                _completed_cleanly = True
+                await _clear_checkpoint()
+                break
+            else:
+                _pending_finish_report = None
+                _citation_ok_inspections = 0
 
         # --- STAGNATION ESCALATION (OpenCode: stop blind retries, re-plan/ASK) ---
         # If the same step keeps failing, nudge once to change approach; if it
@@ -7610,26 +7971,23 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     # A mission stopped for looping or hitting the iteration cap used to throw
     # away a fully written report and end with no artifact. If a gated report
     # exists, append whatever could not be verified and complete with it.
-    if not _completed_cleanly and _citations_required():
+    if not _completed_cleanly and _citations_required() and _gated_report_paths():
         _reports = _gated_report_paths()
-        _salvage_path = _last_gated_report if _last_gated_report in _reports else (
-            _reports[0] if _reports else None
-        )
-        if _salvage_path:
-            _salvage_text = await _read_workspace_text(_salvage_path)
-            if _salvage_text is not None:
-                _salvage_problems = verify_citations(
-                    _salvage_text, _mission_sources, require_citations=True
-                )
-                if _salvage_problems:
-                    await _append_citation_section(_salvage_path, _salvage_problems)
-                _salvaged_report = _salvage_path
-                ans = salvage_report_completion_text(_salvage_path, _salvage_problems)
-                action_log.append(f"ITERATION {iter_num}: {ans}")
-                log.warning(
-                    f"[AgentLoop] Salvaged stopped mission with report {_salvage_path} "
-                    f"({len(_salvage_problems)} unverified claim(s))."
-                )
+        _salvage_path = _last_gated_report if _last_gated_report in _reports else _reports[0]
+        (
+            _cite_may_complete,
+            _cite_unverified,
+            _cite_problems,
+            _cite_path,
+        ) = await _citation_gate(stopping=True)
+        if _cite_may_complete:
+            _path = _cite_path or _salvage_path
+            ans = salvage_report_completion_text(_path, _cite_problems)
+            action_log.append(f"ITERATION {iter_num}: {ans}")
+            log.warning(
+                f"[AgentLoop] Salvaged stopped mission with report {_path} "
+                f"({len(_cite_problems)} unverified claim(s))."
+            )
 
 
     async def _persist_learning(

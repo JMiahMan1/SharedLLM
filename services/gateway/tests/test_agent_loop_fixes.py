@@ -11,11 +11,14 @@ from services.gateway.agent_loop import (
     detect_mission_loop,
     event_text,
     extract_action_batch,
+    extract_action_json,
     guidance_branch,
     is_report_inspection,
     is_verification_action,
     outcome_digest,
+    read_only_signature,
     report_nudge_finished,
+    research_call_refusal,
     salvage_report_completion_text,
 )
 from services.gateway.citations import CitationProblem
@@ -357,6 +360,96 @@ def test_extract_action_batch_fenced_with_newlines_and_tabs():
     assert batch is not None
     assert len(batch) == 2
     assert batch[0]["file_path"] == "m.py"
+
+
+def test_a_9kb_report_write_with_raw_newlines_and_quotes_parses():
+    """Mission #7: a 9,364-char JSON array carrying a corrected report was
+    dropped by both extractors because ``content`` had raw newlines and
+    unescaped quotes. The write must be recovered, not lost."""
+    lines = [
+        f'Line {i}: the source says "sendspin" and\ncontinues on the next line.'
+        for i in range(250)
+    ]
+    body = "# Corrected report\n\n" + "\n".join(lines)
+    text = (
+        '[\n{"@type": "WorkspaceFileWriteRequest", "file_path": "report.md", '
+        '"content": "' + body + '"},\n]'
+    )
+    assert len(text) > 9000
+
+    batch = extract_action_batch(text)
+    assert batch is not None, "the large malformed array must not be lost"
+    assert batch[0]["file_path"] == "report.md"
+    assert 'the source says "sendspin"' in batch[0]["content"]
+    assert len(batch[0]["content"]) > 8000
+
+    single = extract_action_json(text)
+    assert single is not None
+    assert single["file_path"] == "report.md"
+    assert len(single["content"]) > 8000
+
+
+def test_a_truncated_batch_array_is_closed_and_parsed():
+    text = (
+        '[{"@type": "WorkspaceFileWriteRequest", "file_path": "a.md", '
+        '"content": "first part of the report"'
+    )
+    batch = extract_action_batch(text)
+    assert batch is not None
+    assert batch[0]["file_path"] == "a.md"
+    assert batch[0]["content"] == "first part of the report"
+
+
+def test_prose_fallback_never_invents_a_colon_file_path():
+    from services.gateway.prose_tools import extract_action_prose
+
+    text = "1. WorkspaceFileWriteRequest file_path ':' content ':'\n"
+    assert extract_action_prose(text) is None
+
+
+def test_closed_research_allows_citation_fix_and_suggestion_urls_but_refuses_repeats():
+    cited = "https://raw.githubusercontent.com/Sendspin/aiosendspin/main/x.py"
+    other = "https://example.com/other"
+    call = {"@type": "WebReadRequest", "url": cited}
+
+    # Closed and not named anywhere: refused.
+    assert research_call_refusal(
+        call, executed_signatures={}, dead_urls=set(), research_closed=True
+    ) is not None
+    # A citation-fix / suggestion URL named by the pipeline is allowed.
+    assert research_call_refusal(
+        call,
+        executed_signatures={},
+        dead_urls=set(),
+        research_closed=True,
+        allow_urls={cited},
+    ) is None
+    # The same URL already fetched is still a repeat, even when allow-listed.
+    repeated = research_call_refusal(
+        call,
+        executed_signatures={read_only_signature(call): 4},
+        dead_urls=set(),
+        research_closed=True,
+        allow_urls={cited},
+    )
+    assert repeated is not None
+    assert repeated["detail"]["repeated"] is True
+    # A genuinely new URL is allowed only while the small budget remains.
+    new_call = {"@type": "WebReadRequest", "url": other}
+    assert research_call_refusal(
+        new_call,
+        executed_signatures={},
+        dead_urls=set(),
+        research_closed=True,
+        allow_new_url=True,
+    ) is None
+    assert research_call_refusal(
+        new_call,
+        executed_signatures={},
+        dead_urls=set(),
+        research_closed=True,
+        allow_new_url=False,
+    ) is not None
 
 
 def test_batch_drain_semantics_on_failure():
