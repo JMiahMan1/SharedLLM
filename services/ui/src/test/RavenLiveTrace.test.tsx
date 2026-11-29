@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import RavenLiveTrace from '../components/settings/RavenLiveTrace';
 import { FakeWebSocket } from '../test/fakes/FakeWebSocket';
