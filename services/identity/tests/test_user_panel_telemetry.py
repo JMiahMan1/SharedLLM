@@ -103,6 +103,7 @@ class TestNoOptInEventAllowlist:
                 "capability_miss",
                 "battery",
                 "guard_tamper",  # protection switched off: a state change, never content
+                "merged",  # an admin merged this device record into another
             }
         ) == NO_OPT_IN_EVENTS
 
