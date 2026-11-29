@@ -21,6 +21,7 @@ from services.identity.models import (
     Device,
     DeviceEvent,
     GuardUnlockRequest,
+    UnifiedPushRegistration,
 )
 from services.identity.tests.test_user_panel_devices import _client
 from services.identity.tests.test_user_panel_devices import session_fixture as session_fixture
@@ -48,6 +49,15 @@ def _device(session: Session, key: str, **over) -> Device:
 
 def _event(session: Session, key: str, event: str = "app_open") -> DeviceEvent:
     row = DeviceEvent(device_key=key, username="sam", event=event, extra="{}")
+    session.add(row)
+    session.commit()
+    return row
+
+
+def _push(session: Session, key: str, topic: str) -> UnifiedPushRegistration:
+    row = UnifiedPushRegistration(
+        username="sam", device_id=key, app="jarvis", token=f"token-{topic}", topic=topic,
+    )
     session.add(row)
     session.commit()
     return row
@@ -150,6 +160,28 @@ class TestMerge:
         )
         assert resp.status_code == 404
 
+    def test_the_merged_devices_push_registrations_are_removed(self, session: Session):
+        keep = _device(session, "keep-phone")
+        merge = _device(session, "merge-phone")
+        kept_push = _push(session, "keep-phone", "upkeep")
+        _push(session, "merge-phone", "upmerge")
+
+        # The admin is told the dead endpoints go before they confirm.
+        moves = device_identity._moves(session, keep, merge)
+        assert "1 push registration removed" in moves
+
+        resp = _client(session, "alex").post(
+            "/api/admin/devices/merge", json={"keep_key": "keep-phone", "merge_key": "merge-phone"}
+        )
+        assert resp.status_code == 200, resp.text
+        session.expire_all()
+        remaining = session.exec(
+            select(UnifiedPushRegistration).where(
+                UnifiedPushRegistration.device_id.in_(["keep-phone", "merge-phone"])
+            )
+        ).all()
+        assert [row.id for row in remaining] == [kept_push.id]
+
 
 class TestDelete:
     def test_the_key_is_revoked_and_references_are_removed(self, session: Session):
@@ -193,6 +225,19 @@ class TestDelete:
         _device(session, "archived-phone", archived_at="2025-01-01T00:00:00")
         resp = _client(session, "alex").delete("/api/admin/devices/archived-phone?confirm=true")
         assert resp.status_code == 200
+
+    def test_its_push_registrations_are_removed_and_counted(self, session: Session):
+        _device(session, "old-phone")
+        _device(session, "other-phone")
+        _push(session, "old-phone", "upold")
+        other_push = _push(session, "other-phone", "upother")
+
+        resp = _client(session, "alex").delete("/api/admin/devices/old-phone?confirm=true")
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["push_registrations"] == 1
+        session.expire_all()
+        remaining = session.exec(select(UnifiedPushRegistration)).all()
+        assert [row.id for row in remaining] == [other_push.id]
 
 
 class TestDuplicates:

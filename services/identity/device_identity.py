@@ -38,6 +38,7 @@ from services.identity.models import (
     Device,
     DeviceEvent,
     GuardUnlockRequest,
+    UnifiedPushRegistration,
 )
 
 log = logging.getLogger("identity.device_identity")
@@ -159,12 +160,21 @@ def _event_count(session: Session, device_key: str) -> int:
     return len(session.exec(select(DeviceEvent).where(DeviceEvent.device_key == device_key)).all())
 
 
+def _push_registration_count(session: Session, device_key: str) -> int:
+    return len(session.exec(
+        select(UnifiedPushRegistration).where(UnifiedPushRegistration.device_id == device_key)
+    ).all())
+
+
 def _moves(session: Session, keep: Device, merge: Device) -> list[str]:
     """What a merge in this direction would move, in words for the dialog."""
     moves: list[str] = []
     events = _event_count(session, merge.device_key)
     if events:
         moves.append(f"{events} history event{'s' if events != 1 else ''}")
+    push_registrations = _push_registration_count(session, merge.device_key)
+    if push_registrations:
+        moves.append(f"{push_registrations} push registration{'s' if push_registrations != 1 else ''} removed")
     added = sorted(set(_json_object(merge.capabilities)) - set(_json_object(keep.capabilities)))
     if added:
         moves.append("capabilities: " + ", ".join(added[:6]) + ("…" if len(added) > 6 else ""))
@@ -208,6 +218,12 @@ def merge_devices(session: Session, keep_key: str, merge_key: str, *, actor: str
         ).all():
             row.device_key = keep.device_key
             session.add(row)
+
+        # The merged install no longer exists: its push endpoints would post to
+        # a device that is gone. KEEP keeps its own live registrations.
+        session.exec(
+            delete(UnifiedPushRegistration).where(UnifiedPushRegistration.device_id == merge.device_key)
+        )
 
         # Keep the activity clock the physical device actually has: the newer
         # check-in and the older first sighting.
@@ -284,6 +300,10 @@ def delete_device(session: Session, device_key: str, *, actor: str, why: str = "
             row.device_key = None
             session.add(row)
         counts["conversations_unlinked"] = len(conversations)
+        result = session.exec(
+            delete(UnifiedPushRegistration).where(UnifiedPushRegistration.device_id == device_key)
+        )
+        counts["push_registrations"] = int(result.rowcount or 0)
 
         had_key = bool(device.agent_key_hash)
         device.agent_key_hash = ""
