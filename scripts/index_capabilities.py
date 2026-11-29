@@ -57,6 +57,7 @@ def index_capabilities():
         "TalkRequest": "Manages messaging, voice messages, and user presence via Nextcloud Talk.",
         "WebSearchRequest": "Performs a web search via the private search engine.",
         "WebReadRequest": "Fetches and converts a webpage to markdown.",
+        "SourceQuoteRequest": "Quote exact lines from a source fetched in this mission, with a citation.",
         "WebScraperRequest": "Scrapes product prices or dynamic web pages using Playwright or Camoufox with Vision OCR.",
         "BrowserAutomationRequest": "Opens a real web page in a headless browser, runs click/type/wait actions, and returns visible text plus optional screenshot.",
         "WorkspaceFileReadRequest": "CRITICAL: Reads a file from the local Git workspace. You HAVE access. Use this for CODE, SCRIPTS, and CONFIG. Do NOT use Storage tools for code.",
@@ -134,6 +135,18 @@ def index_capabilities():
                 "verification": {"title": "Verification", "type": "string", "description": "How it was checked, e.g. the test command and its result."},
             },
             "required": ["summary"],
+        }, indent=2),
+        "SourceQuoteRequest": json.dumps({
+            "title": "SourceQuoteRequest",
+            "type": "object",
+            "properties": {
+                "source": {"title": "Source", "type": "string", "description": "The fetched URL, a fetched file path, or mission://query."},
+                "start_line": {"title": "Start Line", "type": "integer", "description": "1-based inclusive start line."},
+                "end_line": {"title": "End Line", "type": "integer", "description": "1-based inclusive end line."},
+                "find": {"title": "Find", "type": "string", "description": "Text pattern to search for in the source."},
+                "context_lines": {"title": "Context Lines", "type": "integer", "description": "Lines of context around the find match."},
+            },
+            "required": ["source"],
         }, indent=2),
         "RavenMissionRequest": json.dumps({
             "title": "RavenMissionRequest",

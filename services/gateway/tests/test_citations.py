@@ -501,3 +501,201 @@ def test_a_stalled_completion_with_uncited_report_is_held_then_salvaged():
         updated = citations.append_unverified_section(report, list(gate.problems))
         assert citations.UNVERIFIED_CITATIONS_HEADING in updated
         assert "Cited URL was never fetched" in updated
+
+
+# ---------------------------------------------------------------- SourceQuoteRequest
+#
+# Mission #8 (Sendspin v11) rewrote its report three times but the same invented
+# fences survived every hold: "async def pon…" matched 2/9 fetched lines, another
+# block 1/7, another 0/6. The tool below must copy the real lines, and a report
+# being salvaged must never deliver invented code.
+
+SENDSPIN_CONNECTION = """import asyncio
+
+
+class Connection:
+    \"\"\"A websocket that keeps itself alive.\"\"\"
+
+    def __init__(self, ws):
+        self.ws = ws
+        self.closed = False
+
+    async def _keepalive_loop(self):
+        while not self.closed:
+            try:
+                await self.ws.ping()
+                await asyncio.sleep(15)
+            except ConnectionError:
+                self.closed = True
+                await self.reconnect()
+
+    async def reconnect(self):
+        self.ws = await self.ws.reconnect()
+        self.closed = False
+"""
+
+SENDSPIN_RAW = (
+    "https://raw.githubusercontent.com/Sendspin/aiosendspin/main/"
+    "src/sendspin/connection.py"
+)
+
+
+def _sendspin_sources() -> dict[str, str]:
+    sources: dict[str, str] = {}
+    citations.record_source(sources, SENDSPIN_RAW, SENDSPIN_CONNECTION)
+    return sources
+
+
+RAW_KEY = citations.normalize_url(SENDSPIN_RAW)
+
+
+def test_source_quote_returns_exact_lines_and_citation_string():
+    result = citations.quote_source(
+        _sendspin_sources(), SENDSPIN_RAW, start_line=12, end_line=19
+    )
+    assert result["status"] == "SUCCESS"
+    assert result["content"] == (
+        "        while not self.closed:\n"
+        "            try:\n"
+        "                await self.ws.ping()\n"
+        "                await asyncio.sleep(15)\n"
+        "            except ConnectionError:\n"
+        "                self.closed = True\n"
+        "                await self.reconnect()\n"
+    )
+    assert result["citation"] == f"{RAW_KEY}#L12-L19"
+    assert result["quote"].startswith("```python\n")
+    assert result["quote"].rstrip().endswith("```")
+
+
+def test_source_quote_find_mode_returns_context_around_the_symbol():
+    result = citations.quote_source(
+        _sendspin_sources(), SENDSPIN_RAW, find="def _keepalive_loop", context_lines=2
+    )
+    assert result["status"] == "SUCCESS"
+    assert (result["start_line"], result["end_line"]) == (9, 13)
+    assert "async def _keepalive_loop(self):" in "\n".join(result["content"].splitlines())
+    assert result["citation"] == f"{RAW_KEY}#L9-L13"
+
+
+def test_source_quote_refuses_a_source_the_mission_never_fetched():
+    result = citations.quote_source(
+        _sendspin_sources(),
+        "https://raw.githubusercontent.com/Sendspin/aiosendspin/main/src/sendspin/missing.py",
+        start_line=1,
+        end_line=3,
+    )
+    assert result["status"] == "ERROR"
+    assert "never fetched" in result["message"]
+    assert "SourceQuoteRequest" in result["message"]
+
+
+def test_unsourced_quote_hold_proposes_the_real_span_for_a_garbled_function():
+    # Mission #8 shape: the function was renamed and the body half-invented, so
+    # it fails the 60 % quote check, yet four real lines still overlap.
+    block = (
+        "```python\n"
+        "async def pon(self):\n"
+        "    while not self.closed:\n"
+        "        await self.ws.ping()\n"
+        "        await asyncio.sleep(15)\n"
+        "    return self.socket\n"
+        "    self.closed = True\n"
+        "    await self.flush()\n"
+        "```\n"
+    )
+    report = f"# Sendspin review\n\n## Findings\n\nThe loop is:\n\n{block}"
+    sources = _sendspin_sources()
+    problems = citations.verify_citations(report, sources)
+    unsourced = [p for p in problems if p.kind == "unsourced_code"]
+    assert len(unsourced) == 1
+    match = citations.find_quote_match(block.split("```")[1].split("\n", 1)[1], sources)
+    assert match is not None
+    assert "async def _keepalive_loop" in sources[RAW_KEY].splitlines()[match.start_line - 1]
+    hint = str(unsourced[0])
+    assert (
+        f"Replace this block with lines L{match.start_line}-L{match.end_line} of {RAW_KEY}"
+        in hint
+    )
+    assert "SourceQuoteRequest(" in hint
+
+
+def test_labeled_example_fence_is_not_treated_as_a_source_quote():
+    invented = (
+        "```python\n"
+        "async def pon(self):\n"
+        "    while self.alive:\n"
+        "        await self.send_heartbeat()\n"
+        "        await asyncio.sleep(9)\n"
+        "```\n"
+    )
+    for label in ("Example", "Suggested change", "Proposed fix", "Sketch", "Pseudo-code"):
+        report = f"# Report\n\n## Findings\n\n{label}:\n\n{invented}"
+        problems = citations.verify_citations(report, _sendspin_sources())
+        assert not any(p.kind == "unsourced_code" for p in problems), label
+    info_tagged = "# Report\n\n## Findings\n\n```example\n" + invented.split("\n", 1)[1]
+    assert not any(
+        p.kind == "unsourced_code"
+        for p in citations.verify_citations(info_tagged, _sendspin_sources())
+    )
+
+
+def test_unlabeled_invented_fence_is_still_flagged():
+    invented = (
+        "```python\n"
+        "async def pon(self):\n"
+        "    while self.alive:\n"
+        "        await self.send_heartbeat()\n"
+        "        await asyncio.sleep(9)\n"
+        "```\n"
+    )
+    report = f"# Report\n\n## Findings\n\n{invented}"
+    kinds = [p.kind for p in citations.verify_citations(report, _sendspin_sources())]
+    assert "unsourced_code" in kinds
+
+
+def test_salvage_replaces_invented_code_and_notes_the_correction():
+    block = (
+        "```python\n"
+        "async def pon(self):\n"
+        "    while not self.closed:\n"
+        "        await self.ws.ping()\n"
+        "        await asyncio.sleep(15)\n"
+        "    return self.socket\n"
+        "    self.closed = True\n"
+        "    await self.flush()\n"
+        "```\n"
+    )
+    report = f"# Sendspin review\n\n## Findings\n\nThe loop is:\n\n{block}"
+    sources = _sendspin_sources()
+    problems = citations.verify_citations(report, sources)
+    updated = citations.salvage_report(report, problems, sources)
+    assert "async def pon" not in updated
+    assert "async def _keepalive_loop" in updated
+    assert citations.CORRECTIONS_HEADING in updated
+    assert "Replaced an invented code block with lines L" in updated
+    assert RAW_KEY in updated
+
+
+def test_salvage_removes_an_invented_block_with_no_matching_fetched_span():
+    # Mission #8's worst fence matched 0/6 fetched lines. Nothing real can be
+    # substituted, so the delivered report drops it rather than shipping code
+    # that no source contains.
+    block = (
+        "```python\n"
+        "async def pon(self):\n"
+        "    self.queue = asyncio.Queue()\n"
+        "    while self.running:\n"
+        "        item = await self.queue.get()\n"
+        "        await self.dispatch(item)\n"
+        "    return self.queue\n"
+        "```\n"
+    )
+    report = f"# Report\n\n## Findings\n\n{block}"
+    sources = _sendspin_sources()
+    updated = citations.salvage_report(
+        report, citations.verify_citations(report, sources), sources
+    )
+    assert "async def pon" not in updated
+    assert "Removed an invented code quote" in updated
+    assert citations.CORRECTIONS_HEADING in updated

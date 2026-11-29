@@ -18,21 +18,24 @@ import aiohttp
 import redis.asyncio as redis
 
 from services.common.backend_health import BackendUnavailable, is_unreachable
-from services.gateway import local_ai
+from services.gateway import local_ai, source_store
 from services.gateway import reasoning_effort as reff
 from services.gateway.artifacts import create_artifact as create_artifact_record
 from services.gateway.citations import (
     CITATIONS_OK_MESSAGE,
+    MAX_SOURCE_BYTES,
+    MISSION_SOURCE_KEY,
     UNVERIFIED_CITATIONS_HEADING,
-    append_unverified_section,
     citation_gate,
     citation_write_feedback,
     citations_required,
     normalize_url,
+    quote_source,
     record_dead_source,
     record_mission_source,
     record_source,
     record_url_alias,
+    salvage_report,
     verify_citations,
 )
 from services.gateway.config import (
@@ -252,6 +255,31 @@ def _payload_urls(payload: object) -> list[str]:
     return list(dict.fromkeys(urls))
 
 
+def _remember_persisted_source(
+    persisted: list[dict] | None,
+    url: str,
+    text: str,
+    *,
+    resolved_url: str = "",
+    aliases: Iterable[str] = (),
+) -> None:
+    """Queue a fetched source for workspace persistence under ``.sources/``."""
+    if persisted is None:
+        return
+    key = normalize_url(url) or str(url or "").strip()
+    if not key:
+        return
+    clean_aliases = [normalize_url(alias) or str(alias).strip() for alias in aliases]
+    persisted.append(
+        {
+            "source": key,
+            "text": text,
+            "resolved_url": normalize_url(resolved_url) or key,
+            "aliases": list(dict.fromkeys(a for a in clean_aliases if a and a != key)),
+        }
+    )
+
+
 def record_fetched_sources(
     exec_data: object,
     action: object,
@@ -260,14 +288,21 @@ def record_fetched_sources(
     dead_urls: set[str] | None = None,
     dead_originals: dict[str, str] | None = None,
     resolved_urls: dict[str, str] | None = None,
-) -> None:
-    """Remember what a WebRead/WebScrape call actually fetched (or that it 404'd)."""
+    persisted: list[dict] | None = None,
+) -> list[dict]:
+    """Remember what a WebRead/WebScrape call actually fetched (or that it 404'd).
+
+    When ``persisted`` is supplied, every successful source is also queued there
+    (``{source, text, resolved_url, aliases}``) so the caller can write it to the
+    mission workspace and make it quotable after a restart.
+    """
+    queued: list[dict] = persisted if persisted is not None else []
     action_name = str(action or "").strip().lower()
     if action_name not in _WEB_READ_ACTIONS:
-        return
+        return queued
     urls = _payload_urls(payload)
     if not urls or not isinstance(exec_data, dict):
-        return
+        return queued
 
     detail = exec_data.get("detail")
     detail = detail if isinstance(detail, dict) else {}
@@ -293,9 +328,9 @@ def record_fetched_sources(
                 dead_urls.add(key)
             if dead_originals is not None and key:
                 dead_originals.setdefault(key, url)
-        return
+        return queued
     if status not in ("SUCCESS", "OK", "PARTIAL") or is_tool_failure(exec_data):
-        return
+        return queued
 
     text = detail.get("content") or detail.get("stdout")
     if not isinstance(text, str) or not text:
@@ -308,17 +343,252 @@ def record_fetched_sources(
             requested = urls[0]
         # The resolved URL is the real fetched source; the requested URL is an
         # alias so the report may cite either spelling.
-        record_source(sources, resolved, text)
+        stored = record_source(sources, resolved, text)
         record_url_alias(sources, requested, resolved)
+        if stored is not None:
+            _remember_persisted_source(
+                persisted,
+                resolved,
+                stored,
+                resolved_url=resolved,
+                aliases=(requested, *urls),
+            )
         if resolved_urls is not None:
             for url in (requested, *urls):
                 key = normalize_url(url)
                 if key:
                     resolved_urls[key] = resolved
-        return
+        return queued
 
     for url in urls:
-        record_source(sources, url, text)
+        stored = record_source(sources, url, text)
+        if stored is not None:
+            _remember_persisted_source(persisted, url, stored)
+    return queued
+
+
+def record_calibre_fetch_text(
+    exec_data: object,
+    action: object,
+    payload: object,
+    sources: dict[str, str],
+    persisted: list[dict] | None = None,
+) -> list[dict]:
+    """Remember Calibre ``fetch_text`` output as a quotable source.
+
+    Calibre prepends a human header ending in ``:\\n\\n``; the persisted file
+    holds only the fetched book/chapter text after it, so its line numbers match
+    what the model can cite. The synthetic source key is deterministic, which
+    lets a later fetch of the same chapter overwrite the same file.
+    """
+    queued: list[dict] = persisted if persisted is not None else []
+    if str(action or "").strip().lower() != "calibrerequest":
+        return queued
+    args = payload if isinstance(payload, dict) else {}
+    if str(args.get("action") or "").strip().lower() != "fetch_text":
+        return queued
+    if not isinstance(exec_data, dict):
+        return queued
+    if str(exec_data.get("status") or "").strip().upper() not in ("SUCCESS", "OK", "PARTIAL"):
+        return queued
+    if is_tool_failure(exec_data):
+        return queued
+
+    detail = exec_data.get("detail")
+    detail = detail if isinstance(detail, dict) else {}
+    message = str(exec_data.get("message") or "")
+    text = message.partition(":\n\n")[2] if ":\n\n" in message else message
+    if not text.strip():
+        return queued
+
+    book_id = detail.get("book_id")
+    if book_id is None or str(book_id).strip() == "":
+        label = str(detail.get("title") or args.get("query") or "").strip()
+        if not label:
+            return queued
+        book_id = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-") or "book"
+    key = f"calibre://book/{book_id}"
+    chapter = detail.get("chapter")
+    if isinstance(chapter, dict):
+        which = chapter.get("number") or chapter.get("title") or chapter.get("index")
+        if which is not None and str(which).strip():
+            label = re.sub(r"[^a-z0-9]+", "-", str(which).lower()).strip("-") or "chapter"
+            part = chapter.get("part") or args.get("part") or 1
+            key = f"{key}/chapter/{label}/part/{part}"
+
+    stored = record_source(sources, key, text)
+    if stored is not None:
+        _remember_persisted_source(persisted, key, stored)
+    return queued
+
+
+async def _workspace_read_raw(
+    workspace_id: str | None,
+    relative_path: str,
+    user_context: Mapping[str, Any] | None,
+    *,
+    max_bytes: int = MAX_SOURCE_BYTES + 10000,
+) -> str | None:
+    """Read one workspace file through the runtime's normal permission path."""
+    if not workspace_id:
+        return None
+    try:
+        async with shared_http_client() as client:
+            resp = await client.post(
+                f"{WORKSPACE_RUNTIME_SVC}/files/read",
+                json={
+                    "workspace_id": workspace_id,
+                    "relative_path": relative_path,
+                    "max_bytes": max_bytes,
+                    "user_context": dict(user_context or {}),
+                },
+                headers={"X-Internal-Secret": INTERNAL_SECRET},
+                timeout=aiohttp.ClientTimeout(total=20.0),
+            )
+            if resp.status != 200:
+                return None
+            body = await resp.json(content_type=None)
+            if isinstance(body, dict) and isinstance(body.get("content"), str):
+                return body["content"]
+    except Exception as exc:
+        log.warning(f"[AgentLoop] Could not read persisted source {relative_path}: {exc}")
+    return None
+
+
+async def _workspace_write_raw(
+    workspace_id: str | None,
+    relative_path: str,
+    content: str,
+    user_context: Mapping[str, Any] | None,
+) -> bool:
+    """Write one workspace file through the runtime's normal permission path."""
+    if not workspace_id:
+        return False
+    try:
+        async with shared_http_client() as client:
+            resp = await client.post(
+                f"{WORKSPACE_RUNTIME_SVC}/files/write",
+                json={
+                    "workspace_id": workspace_id,
+                    "relative_path": relative_path,
+                    "content": content,
+                    "create_parents": True,
+                    "user_context": dict(user_context or {}),
+                },
+                headers={"X-Internal-Secret": INTERNAL_SECRET},
+                timeout=aiohttp.ClientTimeout(total=30.0),
+            )
+            if resp.status == 200:
+                return True
+            log.warning(f"[AgentLoop] Could not persist {relative_path}: HTTP {resp.status}")
+    except Exception as exc:
+        log.warning(f"[AgentLoop] Could not persist {relative_path}: {exc}")
+    return False
+
+
+async def persist_source_records(
+    workspace_id: str | None,
+    records: Iterable[dict],
+    user_context: Mapping[str, Any] | None,
+) -> dict[str, str]:
+    """Write fetched sources + ``.sources/index.json`` into the workspace.
+
+    Returns ``{canonical_url: relative_file}`` for the current mission. Skipped
+    silently when the mission has no workspace (the in-memory store still works
+    for the current process).
+    """
+    items = [record for record in records if isinstance(record, dict)]
+    if not workspace_id or not items:
+        return {}
+    index = source_store.load_index(
+        await _workspace_read_raw(workspace_id, source_store.INDEX_PATH, user_context)
+    )
+    files: dict[str, str] = {}
+    for record in items:
+        key = str(record.get("source") or "").strip()
+        text = record.get("text")
+        if not key or not isinstance(text, str):
+            continue
+        entry = source_store.source_record(
+            key,
+            text,
+            resolved_url=str(record.get("resolved_url") or key),
+            aliases=record.get("aliases") or (),
+        )
+        if not await _workspace_write_raw(workspace_id, entry["file"], entry["text"], user_context):
+            continue
+        source_store.upsert_index(index, entry)
+        files[key] = entry["file"]
+
+    if not files:
+        return {}
+    if not await _workspace_write_raw(
+        workspace_id, source_store.INDEX_PATH, source_store.index_text(index), user_context
+    ):
+        return {}
+    await _workspace_write_raw(
+        workspace_id, source_store.GITIGNORE_PATH, source_store.SOURCE_GITIGNORE, user_context
+    )
+    # Also make the ignore visible to a repo-level `git add .`; a nested
+    # .sources/.gitignore protects against staging the sources themselves.
+    # Only touch a root .gitignore when there is already one or the workspace is
+    # a git repo: creating it earlier would suppress the default .gitignore that
+    # GitOperationRequest seeds when a code mission initializes its repo.
+    existing_ignore = await _workspace_read_raw(workspace_id, ".gitignore", user_context)
+    if existing_ignore is None:
+        repo_head = await _workspace_read_raw(
+            workspace_id, ".git/HEAD", user_context, max_bytes=4096
+        )
+        if repo_head is None:
+            return files
+        existing_ignore = ""
+    updated_ignore = source_store.ensure_gitignore(existing_ignore or "")
+    if updated_ignore != (existing_ignore or ""):
+        await _workspace_write_raw(workspace_id, ".gitignore", updated_ignore, user_context)
+    return files
+
+
+async def restore_sources_from_workspace(
+    workspace_id: str | None,
+    sources: dict[str, str],
+    user_context: Mapping[str, Any] | None,
+) -> dict[str, str]:
+    """Rebuild the in-memory source store from ``.sources/index.json``.
+
+    A gateway restart or resumed mission starts with an empty store. Re-reading
+    the persisted files restores the citation gate, SourceQuoteRequest, and any
+    later report verification. Returns ``{canonical_url: relative_file}``.
+    """
+    if not workspace_id:
+        return {}
+    index = source_store.load_index(
+        await _workspace_read_raw(workspace_id, source_store.INDEX_PATH, user_context)
+    )
+    files: dict[str, str] = {}
+    for key, record in index.items():
+        file_path = str(record.get("file") or source_store.source_path(key))
+        text = await _workspace_read_raw(workspace_id, file_path, user_context)
+        if text is None:
+            continue
+        if key == MISSION_SOURCE_KEY:
+            record_mission_source(sources, text)
+        else:
+            record_source(sources, key, text)
+            resolved = str(record.get("resolved_url") or key)
+            if resolved and resolved != key:
+                record_source(sources, resolved, text)
+            target = resolved or key
+            for alias in record.get("aliases") or ():
+                if alias:
+                    record_url_alias(sources, str(alias), target)
+        files[key] = file_path
+    return files
+
+
+def deliverable_entries(entries: Iterable[Any]) -> list[Any]:
+    """Drop persisted ``.sources`` files from artifact/listing results."""
+    return [entry for entry in entries if not source_store.is_source_entry(entry)]
+
 
 
 # ---------------------------------------------------------------- stuck research
@@ -597,6 +867,20 @@ def build_research_redirect_message(
     return "\n".join(lines)
 
 
+def _persisted_source_note(
+    source_files: Mapping[str, str] | None, *, limit: int = 5
+) -> str:
+    """List persisted source files for a research-closed/refusal message."""
+    files = list(dict.fromkeys((source_files or {}).values()))[:limit]
+    if not files:
+        return ""
+    return (
+        " Persisted source files: "
+        + ", ".join(files)
+        + " (SourceQuoteRequest quotes them exactly)."
+    )
+
+
 def research_call_refusal(
     call: object,
     *,
@@ -607,6 +891,7 @@ def research_call_refusal(
     allow_urls: set[str] | None = None,
     allow_new_url: bool = False,
     resolved_urls: Mapping[str, str] | None = None,
+    source_files: Mapping[str, str] | None = None,
 ) -> dict | None:
     """The synthetic refusal for a web call, or None when it may run.
 
@@ -680,7 +965,7 @@ def research_call_refusal(
         return {
             "action": action,
             "status": "ERROR",
-            "message": RESEARCH_CLOSED_MESSAGE,
+            "message": f"{RESEARCH_CLOSED_MESSAGE}{_persisted_source_note(source_files)}",
             "detail": {"research_closed": True},
         }
     return None
@@ -1198,6 +1483,9 @@ ALLOWED_TOOLS = {
     "workspaceportexposerequest", "workspace_expose_port", "expose_port", "port_expose",
     # Mission discipline: the objectives checklist and the debrief (services/gateway/mission_discipline.py).
     "missionobjectivesrequest", "missioncompleterequest",
+    # Quote exact lines from a source this mission already fetched. In-process;
+    # an absent name would be fuzzy-matched into an unrelated tool.
+    "sourcequoterequest",
     # Cross-harness delegation (services/gateway/harness_bridge.py). An absent
     # name is not refused: it is fuzzy-matched into an unrelated tool, so these
     # must be listed even though they dispatch in-process below.
@@ -2347,6 +2635,7 @@ READ_ONLY_ACTIONS = frozenset({
     "audiobookshelfrequest",
     "volumeinventoryrequest",
     "redisinspectrequest",
+    "sourcequoterequest",
 })
 
 #: Read-only verbs inside GitOperationRequest. `push`, `commit`, `reset`, etc.
@@ -2401,6 +2690,87 @@ def _is_read_only_call(call: dict | None) -> bool:
     return action in READ_ONLY_ACTIONS
 
 
+async def _source_quote_result(
+    payload: object,
+    sources: Mapping[str, str] | None,
+    *,
+    workspace_id: str | None = None,
+    user_context: Mapping[str, Any] | None = None,
+    source_files: Mapping[str, str] | None = None,
+) -> dict:
+    """Quote exact fetched lines, restoring persisted sources after a restart.
+
+    Reads the in-memory store first. If the source is missing (the gateway
+    restarted or the mission resumed), it re-reads ``.sources/index.json`` and
+    the persisted file, then retries. The result always names the persisted file
+    when one exists so WorkspaceFileReadRequest/grep can quote it too.
+    """
+    args = payload if isinstance(payload, dict) else {}
+    store = sources if isinstance(sources, dict) else dict(sources or {})
+    files = source_files if isinstance(source_files, dict) else dict(source_files or {})
+    kwargs = {
+        "start_line": args.get("start_line", args.get("start")),
+        "end_line": args.get("end_line", args.get("end")),
+        "find": args.get("find"),
+        "context_lines": args.get("context_lines", 15) or 15,
+    }
+    source_arg = str(args.get("source") or args.get("url") or "")
+    result = quote_source(store, source_arg, **kwargs)
+    if str(result.get("status") or "").upper() != "SUCCESS" and workspace_id:
+        try:
+            files.update(await restore_sources_from_workspace(workspace_id, store, user_context))
+        except Exception as exc:
+            log.warning(f"[AgentLoop] SourceQuoteRequest restore failed: {exc}")
+        result = quote_source(store, source_arg, **kwargs)
+
+    result = dict(result)
+    key = str(result.get("source") or "")
+    file_path = files.get(key)
+    if not file_path and workspace_id and key:
+        try:
+            index = source_store.load_index(
+                await _workspace_read_raw(workspace_id, source_store.INDEX_PATH, user_context)
+            )
+            record = index.get(key)
+            if record is None:
+                record = next(
+                    (item for item in index.values() if key in (item.get("aliases") or [])),
+                    None,
+                )
+            if record and record.get("file"):
+                file_path = str(record["file"])
+                files[key] = file_path
+        except Exception as exc:
+            log.warning(f"[AgentLoop] SourceQuoteRequest index lookup failed: {exc}")
+
+    message = str(result.get("message") or "")
+    if result.get("quote"):
+        message = f"{message}\n{result['quote']}"
+    if file_path and str(result.get("status") or "").upper() == "SUCCESS":
+        start = result.get("start_line")
+        end = result.get("end_line")
+        detail = result.get("detail") if isinstance(result.get("detail"), dict) else {}
+        result["file"] = file_path
+        result["file_lines"] = [start, end]
+        if detail:
+            result["detail"] = {**detail, "file": file_path, "file_lines": [start, end]}
+        try:
+            span = int(end) - int(start) + 1
+        except (TypeError, ValueError):
+            span = 1
+        message = (
+            f"{message}\nAlso at {file_path} lines L{start}-L{end}; "
+            f'WorkspaceFileReadRequest(file_path="{file_path}", offset_lines={int(start) - 1}, '
+            f"limit_lines={span}) reads the same text."
+        )
+    return {
+        "action": "sourcequoterequest",
+        "status": result.get("status") or "ERROR",
+        "message": message,
+        "detail": dict(result),
+    }
+
+
 def _read_only_run(calls: list[dict]) -> int:
     """Length of the leading contiguous run of read-only calls."""
     count = 0
@@ -2423,6 +2793,8 @@ async def _execute_read_only_group(
     allow_urls: set[str] | None = None,
     allow_new_url_budget: int = 0,
     resolved_urls: Mapping[str, str] | None = None,
+    sources: Mapping[str, str] | None = None,
+    source_files: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run a contiguous read-only batch concurrently and combine one observation.
 
@@ -2471,6 +2843,7 @@ async def _execute_read_only_group(
             allow_urls=allow_urls,
             allow_new_url=grant_new,
             resolved_urls=resolved_urls,
+            source_files=source_files,
         )
         if refusal is not None:
             planned[index] = refusal
@@ -2497,6 +2870,14 @@ async def _execute_read_only_group(
         if action == "workspacefilereadrequest":
             payload.setdefault("line_numbers", True)
             payload.setdefault("limit_lines", 300)
+        if action == "sourcequoterequest":
+            return await _source_quote_result(
+                payload,
+                sources,
+                workspace_id=workspace_id,
+                user_context=user_context,
+                source_files=source_files,
+            )
         base = RAG_SVC if action in ("contextsearchrequest", "ragsearchrequest") else EXECUTION_SVC
         endpoint = (
             "/rag/search"
@@ -5177,6 +5558,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     _resolved_urls: dict[str, str] = {}
     _mission_sources: dict[str, str] = {}
     record_mission_source(_mission_sources, query)
+    # canonical source URL -> persisted .sources/...txt path, for quote messages
+    _source_files: dict[str, str] = {}
     # URLs a WebSearch surfaced but the mission has not read: the fallback set a
     # stuck-research redirect points the model at.
     _search_result_urls: list[str] = []
@@ -5285,6 +5668,71 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         "api_key": creds.api_key,
     }
 
+    async def _persist_mission_query() -> None:
+        """Persist the mission prompt so the citation gate can quote it too."""
+        if not workspace_id:
+            return
+        query_text = _mission_sources.get(MISSION_SOURCE_KEY)
+        if not query_text:
+            return
+        try:
+            _source_files.update(
+                await persist_source_records(
+                    workspace_id,
+                    [{"source": MISSION_SOURCE_KEY, "text": query_text}],
+                    _citation_user_context,
+                )
+            )
+        except Exception as _pq_err:
+            log.warning(f"[AgentLoop] Could not persist mission query source: {_pq_err}")
+
+    # Resume/start with an existing workspace: rebuild the in-memory store so
+    # the citation gate and SourceQuoteRequest survive a gateway restart.
+    if workspace_id:
+        try:
+            _restored_files = await restore_sources_from_workspace(
+                workspace_id, _mission_sources, _citation_user_context
+            )
+            _source_files.update(_restored_files)
+            if _restored_files:
+                log.info(
+                    f"[AgentLoop] Restored {len(_restored_files)} persisted source(s) "
+                    f"from {source_store.INDEX_PATH}"
+                )
+        except Exception as _restore_err:
+            log.warning(f"[AgentLoop] Could not restore persisted sources: {_restore_err}")
+        await _persist_mission_query()
+
+    def _persisted_paths_note(text: object, *, limit: int = 5) -> str:
+        """Point a citation-fix message at the persisted file for its sources."""
+        haystack = str(text or "").lower()
+        if not haystack:
+            return ""
+        hits: list[str] = []
+        for key, file_path in _source_files.items():
+            if key and key.lower() in haystack and file_path not in hits:
+                hits.append(file_path)
+            if len(hits) >= limit:
+                break
+        if not hits:
+            return ""
+        return (
+            " Persisted source file(s): "
+            + ", ".join(hits)
+            + " (read them with WorkspaceFileReadRequest or quote them with SourceQuoteRequest)."
+        )
+
+    def _persisted_sources_note(*, limit: int = 5) -> str:
+        """A short list of the persisted source files for research-closed turns."""
+        files = list(dict.fromkeys(_source_files.values()))[:limit]
+        if not files:
+            return ""
+        return (
+            " Persisted source files: "
+            + ", ".join(files)
+            + " (SourceQuoteRequest quotes them exactly)."
+        )
+
     def _is_report_only() -> bool:
         """True when this mission's deliverables are documents, not code."""
         try:
@@ -5358,11 +5806,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         return None
 
     async def _append_citation_section(relative_path: str, problems: list) -> bool:
-        """Append the Unverified citations appendix once the hold budget is spent."""
+        """Salvage the report: replace invented quotes, then note what is left."""
         text = await _read_workspace_text(relative_path)
         if text is None or not workspace_id:
             return False
-        updated = append_unverified_section(text, problems)
+        updated = salvage_report(text, problems, _mission_sources)
         if updated == text:
             return False
         try:
@@ -5381,8 +5829,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 )
                 if resp.status == 200:
                     action_log.append(
-                        f"ITERATION {iter_num}: appended '{UNVERIFIED_CITATIONS_HEADING}' "
-                        f"to {relative_path} ({len(problems)} unsupported claim(s))."
+                        f"ITERATION {iter_num}: salvaged {relative_path} "
+                        f"({len(problems)} unsupported claim(s) reported; invented quotes replaced)."
                     )
                     return True
                 log.warning(f"[AgentLoop] Could not append citations section to {relative_path}: HTTP {resp.status}")
@@ -5447,12 +5895,16 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 for problem in problems:
                     if listed >= 10:
                         break
-                    action_log.append(f"CITATION {relative_path}: {problem}")
+                    action_log.append(
+                        f"CITATION {relative_path}: {problem}"
+                        f"{_persisted_paths_note(str(problem))}"
+                    )
                     listed += 1
             action_log.append(
                 f"ITERATION {iter_num}: CITATION CHECK FAILED ({len(all_problems)} unsupported claim(s)). "
                 "Do not claim completion. Fetch https://raw.githubusercontent.com/<owner>/<repo>/<ref>/<path> "
                 "and cite exact lines, or remove the claim."
+                f"{_persisted_sources_note()}"
             )
             return False, False, all_problems, None
 
@@ -5518,6 +5970,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             action_log.append(
                 f"RESEARCH CLOSED: {RESEARCH_CLOSED_MESSAGE}. Workspace reads, "
                 "workspace writes and shell remain allowed."
+                f"{_persisted_sources_note()}"
             )
 
 
@@ -6169,6 +6622,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         allow_urls=_closed_web_allow_urls(),
                         allow_new_url_budget=_closed_web_budget,
                         resolved_urls=_resolved_urls,
+                        sources=_mission_sources,
+                        source_files=_source_files,
                     )
                     exec_data = _ro_combined
                     _closed_web_budget -= int(
@@ -6184,6 +6639,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             f"ITERATION {iter_num}: all {len(_ro_group)} read-only calls in this batch "
                             "were already executed earlier. Do not repeat them; use the earlier results."
                         )
+                    _persist_records: list[dict] = []
                     for _ro_act_call, _ro_res in zip(_ro_group, _ro_results, strict=False):
                         _act = _normalized_action(_ro_act_call)
                         _ro_payload = (
@@ -6193,7 +6649,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         )
                         record_fetched_sources(
                             _ro_res, _act, _ro_payload, _mission_sources, _dead_urls,
-                            _dead_url_originals, _resolved_urls,
+                            _dead_url_originals, _resolved_urls, persisted=_persist_records,
+                        )
+                        record_calibre_fetch_text(
+                            _ro_res, _act, _ro_payload, _mission_sources,
+                            persisted=_persist_records,
                         )
                         record_dead_suggestions(_ro_res, _ro_payload, _dead_url_suggestions)
                         _search_result_urls.extend(
@@ -6205,6 +6665,15 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         if _act in ("websearchrequest", "webreadrequest", "webscraperequest", "webscraperrequest"):
                             _web_research_calls += 1
                         _verified_files.update(non_code_verified_files(_act, _ro_payload, _written_files, cited_reports=_gated_report_paths()))
+                    if _persist_records:
+                        try:
+                            _source_files.update(
+                                await persist_source_records(
+                                    workspace_id, _persist_records, _citation_user_context
+                                )
+                            )
+                        except Exception as _persist_err:
+                            log.warning(f"[AgentLoop] Could not persist batch sources: {_persist_err}")
                     _observe_research_turn(_ro_group, _ro_results)
                     log.info(
                         f"[AgentLoop] Parallel read-only batch: {len(_ro_group)} call(s) "
@@ -6510,6 +6979,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                     timeout=aiohttp.ClientTimeout(total=15.0),
                                 )
                                 _entries = (await _list.json()).get("entries") or [] if _list.status == 200 else []
+                                _entries = deliverable_entries(_entries)
                             if _entries:
                                 _gate_ok = True
                                 log.info(f"[AgentLoop] Workspace listing shows {len(_entries)} artifact(s); treating stalled media/graphics mission as complete.")
@@ -6935,6 +7405,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 **{name: ("", "in-process") for name in DELEGATION_ACTIONS},
                 "missionobjectivesrequest": ("", "in-process"),
                 "missioncompleterequest": ("", "in-process"),
+                "sourcequoterequest": ("", "in-process"),
                 "ravenrecallrequest": ("", "in-process"),
                 # Served in-process below (no HTTP): the path is for the logs.
                 **{name: ("", studio_tools.TOOL_PATHS[tool])
@@ -7217,6 +7688,15 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 elif lookup_action == "missioncompleterequest":
                     exec_data, _debrief_answer = _discipline.review_debrief(
                         payload, pending_verification(_written_files, _verified_files)
+                    )
+                    _skip_post = True
+                elif lookup_action == "sourcequoterequest":
+                    exec_data = await _source_quote_result(
+                        payload,
+                        _mission_sources,
+                        workspace_id=workspace_id,
+                        user_context=_citation_user_context,
+                        source_files=_source_files,
                     )
                     _skip_post = True
 
@@ -7792,6 +8272,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         allow_urls=_closed_web_allow_urls(),
                         allow_new_url=_web_grant_new,
                         resolved_urls=_resolved_urls,
+                        source_files=_source_files,
                     )
                     if _refusal is not None:
                         exec_data = _refusal
@@ -7961,6 +8442,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                     workspace_id = str(_created)
                                     created_workspaces.add(workspace_id)
                                     log.info(f"[AgentLoop] Adopted newly created workspace: {workspace_id}")
+                                    await _persist_mission_query()
                                     if mission_id:
                                         try:
                                             async with shared_http_client() as ws_client:
@@ -7992,10 +8474,24 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
                     # Sanitize execution results before any downstream use
                     exec_data = sanitize_for_llm(exec_data)
+                    _persist_records: list[dict] = []
                     record_fetched_sources(
                         exec_data, lookup_action, payload, _mission_sources, _dead_urls,
-                        _dead_url_originals, _resolved_urls,
+                        _dead_url_originals, _resolved_urls, persisted=_persist_records,
                     )
+                    record_calibre_fetch_text(
+                        exec_data, lookup_action, payload, _mission_sources,
+                        persisted=_persist_records,
+                    )
+                    if _persist_records:
+                        try:
+                            _source_files.update(
+                                await persist_source_records(
+                                    workspace_id, _persist_records, _citation_user_context
+                                )
+                            )
+                        except Exception as _persist_err:
+                            log.warning(f"[AgentLoop] Could not persist fetched sources: {_persist_err}")
                     if lookup_action in _REPEATABLE_WEB_ACTIONS and isinstance(exec_data, dict):
                         _web_detail = exec_data.get("detail")
                         _web_detail = _web_detail if isinstance(_web_detail, dict) else {}
@@ -8112,6 +8608,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             _citation_section_appended = False
                             _report_problems = await _verify_written_report(fp)
                             _report_feedback = citation_write_feedback(_report_problems)
+                            _report_feedback += _persisted_paths_note(_report_feedback)
                             _remember_citation_fix_urls(_report_feedback)
                             action_log.append(f"ITERATION {iter_num}: {_report_feedback}")
                             if isinstance(exec_data, dict):
