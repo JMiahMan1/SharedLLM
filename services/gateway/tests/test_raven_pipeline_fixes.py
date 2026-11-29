@@ -373,12 +373,12 @@ class TestSourceWiring:
         the is_verification_action block, not nested inside it."""
         src = inspect.getsource(agent_loop.AgentLoop)
         # The call should exist.
-        assert "non_code_verified_files(lookup_action, payload, _written_files)" in src
+        assert "non_code_verified_files(lookup_action, payload, _written_files, cited_reports=_gated_report_paths())" in src
         # It must NOT be indented inside the `if is_verification_action` block.
         # Find the line and check it's at the right indentation level.
         for line in src.splitlines():
             stripped = line.lstrip()
-            if "non_code_verified_files(lookup_action, payload, _written_files)" in stripped:
+            if "non_code_verified_files(lookup_action, payload, _written_files" in stripped:
                 # Should not be deeply indented (more than 24 spaces / 6 levels).
                 assert len(line) - len(stripped) <= 24, (
                     f"non_code_verified_files call appears nested inside "

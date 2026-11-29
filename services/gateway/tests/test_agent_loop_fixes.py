@@ -4,6 +4,8 @@ from services.gateway.agent_loop import (
     OllamaProvider,
     _has_valid_workspace_id,
     _next_batch_step,
+    _truncated_action_correction,
+    _truncated_write_correction,
     action_signature,
     build_adaptive_guidance,
     cited_report_completion_text,
@@ -11,11 +13,14 @@ from services.gateway.agent_loop import (
     detect_mission_loop,
     event_text,
     extract_action_batch,
+    extract_action_json,
     guidance_branch,
     is_report_inspection,
     is_verification_action,
     outcome_digest,
+    read_only_signature,
     report_nudge_finished,
+    research_call_refusal,
     salvage_report_completion_text,
 )
 from services.gateway.citations import CitationProblem
@@ -357,6 +362,222 @@ def test_extract_action_batch_fenced_with_newlines_and_tabs():
     assert batch is not None
     assert len(batch) == 2
     assert batch[0]["file_path"] == "m.py"
+
+
+def test_a_9kb_report_write_with_raw_newlines_and_quotes_parses():
+    """Mission #7: a 9,364-char JSON array carrying a corrected report was
+    dropped by both extractors because ``content`` had raw newlines and
+    unescaped quotes. The write must be recovered, not lost."""
+    lines = [
+        f'Line {i}: the source says "sendspin" and\ncontinues on the next line.'
+        for i in range(250)
+    ]
+    body = "# Corrected report\n\n" + "\n".join(lines)
+    text = (
+        '[\n{"@type": "WorkspaceFileWriteRequest", "file_path": "report.md", '
+        '"content": "' + body + '"},\n]'
+    )
+    assert len(text) > 9000
+
+    meta: dict = {}
+    batch = extract_action_batch(text, meta=meta)
+    assert batch is not None, "the large malformed array must not be lost"
+    assert not meta.get("truncated"), "a complete array must not be marked cut off"
+    assert batch[0]["file_path"] == "report.md"
+    assert 'the source says "sendspin"' in batch[0]["content"]
+    assert len(batch[0]["content"]) > 8000
+
+    single_meta: dict = {}
+    single = extract_action_json(text, meta=single_meta)
+    assert single is not None
+    assert not single_meta.get("truncated")
+    assert single["file_path"] == "report.md"
+    assert len(single["content"]) > 8000
+
+
+def test_a_complete_malformed_write_still_runs():
+    """Raw newlines/quotes plus a trailing comma are malformed, not truncated."""
+    text = (
+        '[{"@type": "WorkspaceFileWriteRequest", "file_path": "report.md", '
+        '"content": "# Report\n\nThe log says "sendspin" and\ncontinues."},\n]'
+    )
+    meta: dict = {}
+    batch = extract_action_batch(text, meta=meta)
+    assert batch is not None
+    assert not meta.get("truncated")
+    assert batch[0]["file_path"] == "report.md"
+    assert "sendspin" in batch[0]["content"]
+    assert "\n" in batch[0]["content"]
+
+
+def test_a_truncated_write_is_rejected_not_written_half_finished():
+    """A reply cut off mid-content must never persist a partial report.
+
+    Closing the open string/bracket makes the JSON parse, but treating that as
+    a complete write silently saved half a report as if it were the answer.
+    """
+    text = (
+        '[{"@type": "WorkspaceFileWriteRequest", "file_path": "a.md", '
+        '"content": "first part of the report"'
+    )
+    meta: dict = {}
+    batch = extract_action_batch(text, meta=meta)
+    assert batch is None, "a write recovered by closing a cut-off reply must not run"
+    assert meta["truncated"] is True
+    assert meta["truncated_write"] is True
+    assert meta["truncated_chars"] >= len(text)
+
+
+def test_cut_off_after_an_internal_quote_is_not_salvaged_as_complete():
+    """A report often contains quoted words; cutting off at one is still a cut."""
+    text = (
+        '[{"@type": "WorkspaceFileWriteRequest", "file_path": "report.md", '
+        '"content": "The log says "sendspin"'
+    )
+    meta: dict = {}
+    batch = extract_action_batch(text, meta=meta)
+    assert batch is None
+    assert meta.get("truncated_write") is True
+
+
+def test_a_truncated_write_is_rejected_by_the_single_extractor_too():
+    text = (
+        '{"@type": "WorkspaceFileWriteRequest", "file_path": "report.md", '
+        '"content": "# Report\\n\\nThis report is only half'
+    )
+    meta: dict = {}
+    action = extract_action_json(text, meta=meta)
+    assert action is None
+    assert meta.get("truncated_write") is True
+
+
+def test_truncated_array_still_runs_its_complete_read_only_members():
+    """Only writes are dangerous when cut off; complete reads are still useful."""
+    text = (
+        '[{"@type": "WorkspaceFileReadRequest", "file_path": "notes.md"}, '
+        '{"@type": "WorkspaceShellRequest", "command": "grep -n sendspin no'
+    )
+    meta: dict = {}
+    batch = extract_action_batch(text, meta=meta)
+    assert batch is not None
+    assert batch[0]["action"].lower() == "workspacefilereadrequest"
+    assert batch[0]["file_path"] == "notes.md"
+    assert meta["truncated"] is True
+    assert not meta.get("truncated_write")
+
+
+def test_stop_reason_length_blocks_even_a_complete_looking_write():
+    """Ollama's done_reason='length' is an independent cut-off signal."""
+    text = (
+        '{"@type": "WorkspaceFileWriteRequest", "file_path": "report.md", '
+        '"content": "# Complete-looking report\\n\\nAll sections here."}'
+    )
+    meta: dict = {}
+    action = extract_action_json(text, meta=meta, stop_reason="length")
+    assert action is None
+    assert meta["truncated_write"] is True
+
+
+def test_truncated_single_shell_call_is_not_executed():
+    """CI regression: closing a cut-off shell call must not run `git push`."""
+    text = '{"action": "WorkspaceShellRequest", "payload": {"command": "git push"'
+    meta: dict = {}
+    action = extract_action_json(text, meta=meta)
+    assert action is None
+    assert meta.get("truncated_action") is True
+    assert not meta.get("truncated_write")
+
+
+def test_truncated_array_returns_only_its_read_only_member():
+    text = (
+        '[{"@type": "WorkspaceFileReadRequest", "file_path": "notes.md"}, '
+        '{"@type": "WorkspaceShellRequest", "command": "git push"'
+    )
+    meta: dict = {}
+    batch = extract_action_batch(text, meta=meta)
+    assert batch is not None
+    assert len(batch) == 1
+    assert batch[0]["action"].lower() == "workspacefilereadrequest"
+    assert meta.get("truncated_action") is True
+
+
+def test_complete_malformed_shell_call_still_parses():
+    text = '{"action": "WorkspaceShellRequest", "payload": {"command": "git status"},}'
+    meta: dict = {}
+    action = extract_action_json(text, meta=meta)
+    assert action is not None
+    assert action["action"].lower() == "workspaceshellrequest"
+    assert not meta.get("truncated")
+
+
+def test_cut_off_action_correction_is_generic_and_names_char_count():
+    correction = _truncated_action_correction(500)
+    assert "reply was cut off after 500 characters" in correction
+    assert "read-only" in correction
+    assert "smaller" in correction
+
+
+def test_cut_off_correction_names_char_count_and_smaller_parts_not_a_missing_tool():
+    correction = _truncated_write_correction(9364)
+    assert "cut off after 9364 characters" in correction
+    assert "output limit" in correction
+    assert "WorkspaceFileWriteRequest" in correction
+    assert "smaller" in correction
+    # No WorkspaceFileAppendRequest exists in this registry; do not send the
+    # model after a tool the dispatcher cannot execute.
+    assert "WorkspaceFileAppendRequest" not in correction
+
+
+def test_prose_fallback_never_invents_a_colon_file_path():
+    from services.gateway.prose_tools import extract_action_prose
+
+    text = "1. WorkspaceFileWriteRequest file_path ':' content ':'\n"
+    assert extract_action_prose(text) is None
+
+
+def test_closed_research_allows_citation_fix_and_suggestion_urls_but_refuses_repeats():
+    cited = "https://raw.githubusercontent.com/Sendspin/aiosendspin/main/x.py"
+    other = "https://example.com/other"
+    call = {"@type": "WebReadRequest", "url": cited}
+
+    # Closed and not named anywhere: refused.
+    assert research_call_refusal(
+        call, executed_signatures={}, dead_urls=set(), research_closed=True
+    ) is not None
+    # A citation-fix / suggestion URL named by the pipeline is allowed.
+    assert research_call_refusal(
+        call,
+        executed_signatures={},
+        dead_urls=set(),
+        research_closed=True,
+        allow_urls={cited},
+    ) is None
+    # The same URL already fetched is still a repeat, even when allow-listed.
+    repeated = research_call_refusal(
+        call,
+        executed_signatures={read_only_signature(call): 4},
+        dead_urls=set(),
+        research_closed=True,
+        allow_urls={cited},
+    )
+    assert repeated is not None
+    assert repeated["detail"]["repeated"] is True
+    # A genuinely new URL is allowed only while the small budget remains.
+    new_call = {"@type": "WebReadRequest", "url": other}
+    assert research_call_refusal(
+        new_call,
+        executed_signatures={},
+        dead_urls=set(),
+        research_closed=True,
+        allow_new_url=True,
+    ) is None
+    assert research_call_refusal(
+        new_call,
+        executed_signatures={},
+        dead_urls=set(),
+        research_closed=True,
+        allow_new_url=False,
+    ) is not None
 
 
 def test_batch_drain_semantics_on_failure():
