@@ -1,18 +1,24 @@
 
 from services.gateway.agent_loop import (
+    CITATION_SALVAGE_PREFIX,
     OllamaProvider,
     _has_valid_workspace_id,
     _next_batch_step,
     action_signature,
     build_adaptive_guidance,
+    cited_report_completion_text,
     compose_timeout_partial_result,
     detect_mission_loop,
     event_text,
     extract_action_batch,
     guidance_branch,
+    is_report_inspection,
     is_verification_action,
     outcome_digest,
+    report_nudge_finished,
+    salvage_report_completion_text,
 )
+from services.gateway.citations import CitationProblem
 
 
 def test_a_streamed_content_part_becomes_its_text():
@@ -472,3 +478,69 @@ def test_workspace_create_guard_blocks_assigned_workspace_missions():
     assert _workspace_create_guard_message(None, "workspacecreaterequest") is None
     assert _workspace_create_guard_message("", "workspacecreaterequest") is None
     assert _workspace_create_guard_message("   ", "workspacecreaterequest") is None
+
+
+# ---------------------------------------------------------------- citation gate
+
+
+def test_report_inspection_recognises_file_read_and_shell_inspection():
+    report = "reports/sendspin.md"
+    assert is_report_inspection(
+        "workspacefilereadrequest", {"file_path": "reports/sendspin.md"}, report
+    )
+    assert is_report_inspection(
+        "workspacefilereadrequest", {"path": "sendspin.md"}, report
+    )
+    for command in (
+        "ls -la reports/sendspin.md",
+        "wc -l reports/sendspin.md",
+        "cat reports/sendspin.md | tail -100",
+        "head -40 sendspin.md",
+        "tail -100 sendspin.md",
+        "grep -n Source reports/sendspin.md",
+    ):
+        assert is_report_inspection(
+            "workspaceshellrequest", {"command": command}, report
+        ), command
+
+
+def test_report_inspection_ignores_other_work():
+    report = "reports/sendspin.md"
+    assert not is_report_inspection(
+        "workspacefilereadrequest", {"file_path": "reports/other.md"}, report
+    )
+    # git status contains no doc-inspection command.
+    assert not is_report_inspection(
+        "workspaceshellrequest", {"command": "git status"}, report
+    )
+    # A command that mentions the report but does real work is not inspection.
+    assert not is_report_inspection(
+        "workspaceshellrequest", {"command": "python build.py"}, report
+    )
+    assert not is_report_inspection("webreadrequest", {"url": "https://x"}, report)
+
+
+def test_two_report_inspections_finish_the_mission():
+    assert report_nudge_finished(0) is False
+    assert report_nudge_finished(1) is False
+    assert report_nudge_finished(2) is True
+
+
+def test_verified_report_completion_names_the_deliverable():
+    text = cited_report_completion_text("reports/sendspin.md")
+    assert "reports/sendspin.md" in text
+    assert "citations verify" in text
+
+
+def test_salvage_result_starts_with_the_warning_prefix_and_names_the_section():
+    problems = [
+        CitationProblem("uncited_section", "Uncited section: Protocol", "Cite it")
+    ]
+    text = salvage_report_completion_text("reports/sendspin.md", problems)
+    assert text.startswith(CITATION_SALVAGE_PREFIX)
+    assert "reports/sendspin.md" in text
+    assert "Unverified citations" in text
+    # With no remaining problems the mission completed normally, not with warnings.
+    assert not salvage_report_completion_text("reports/sendspin.md", []).startswith(
+        CITATION_SALVAGE_PREFIX
+    )
