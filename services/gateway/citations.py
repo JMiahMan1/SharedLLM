@@ -19,6 +19,11 @@ MAX_TOTAL_BYTES = 2 * 1024 * 1024
 # Sentinel stored instead of text when a URL was known to be a dead page.
 DEAD_SOURCE = "\x00__dead_page__"
 
+# A requested URL that auto-resolved to another: value is this prefix + the
+# resolved URL's normalized key. The citation layer expands it to the real text,
+# so citing either the requested or the resolved URL verifies.
+ALIAS_PREFIX = "\x00__alias__"
+
 # Synthetic source key holding the mission query. The user's own log lines and
 # requirements are legitimate evidence, so quoting them is a verified citation.
 MISSION_SOURCE_KEY = "mission://query"
@@ -145,6 +150,12 @@ def is_dead_source(text: str | None) -> bool:
     return text == DEAD_SOURCE
 
 
+def is_alias_source(text: str | None) -> bool:
+    """True when ``text`` points at another URL's fetched text."""
+
+    return isinstance(text, str) and text.startswith(ALIAS_PREFIX)
+
+
 def github_raw_url(url: str) -> str | None:
     """Return the raw.githubusercontent.com equivalent of a GitHub blob URL."""
 
@@ -197,7 +208,7 @@ def record_source(
     if not key:
         return
     existing = sources.get(key)
-    if existing is not None and not is_dead_source(existing):
+    if existing is not None and not is_dead_source(existing) and not is_alias_source(existing):
         return
 
     payload = str(text or "")
@@ -222,9 +233,45 @@ def record_dead_source(sources: dict[str, str], url: str) -> None:
     if not key:
         return
     existing = sources.get(key)
-    if existing is not None and not is_dead_source(existing):
+    if existing is not None and not is_dead_source(existing) and not is_alias_source(existing):
         return
     sources[key] = DEAD_SOURCE
+
+
+def record_url_alias(
+    sources: dict[str, str],
+    requested_url: str,
+    resolved_url: str,
+) -> None:
+    """Treat ``requested_url`` as an alias of a URL that was actually fetched.
+
+    A dead URL that auto-resolved to a working one is not unfetched: the report
+    may cite either spelling without the citation gate flagging it.
+    """
+
+    requested_key = normalize_url(requested_url)
+    resolved_key = normalize_url(resolved_url)
+    if not requested_key or not resolved_key or requested_key == resolved_key:
+        return
+    existing = sources.get(requested_key)
+    if existing is not None and not is_dead_source(existing) and not is_alias_source(existing):
+        return
+    if resolved_key not in sources:
+        return
+    sources[requested_key] = f"{ALIAS_PREFIX}{resolved_key}"
+
+
+def _resolved_alias_value(sources: dict[str, str], key: str) -> str | None:
+    """Follow an alias marker to the fetched text it points at (None if broken)."""
+    value = sources.get(key)
+    seen = {key}
+    while is_alias_source(value):
+        target = value[len(ALIAS_PREFIX):]
+        if target in seen:
+            return None
+        seen.add(target)
+        value = sources.get(target)
+    return value
 
 
 def record_mission_source(sources: dict[str, str], query: str | None) -> None:
@@ -493,7 +540,13 @@ def verify_citations(
     normalized_sources: dict[str, str] = {}
     for key, text in (sources or {}).items():
         normalized_sources.setdefault(normalize_url(key) or key, text)
-    sources = normalized_sources
+    # An auto-resolved URL is stored as an alias of the URL that was read; give
+    # both spellings the resolved URL's text so either can be cited.
+    sources = {
+        key: resolved
+        for key in normalized_sources
+        if (resolved := _resolved_alias_value(normalized_sources, key)) is not None
+    }
 
     # (a) Every cited URL must have been fetched, and must not be a dead page.
     for url in dict.fromkeys(_cited_urls(report)):

@@ -42,6 +42,20 @@ def test_record_source_accepts_raw_text_for_a_blob_url():
     assert sources[citations.normalize_url(raw)] == "x = 1\n"
 
 
+def test_requested_url_is_an_alias_of_the_auto_resolved_source():
+    sources: dict[str, str] = {}
+    requested = "https://github.com/acme/repo/blob/v2.10.9/pkg/mod.py"
+    resolved = "https://raw.githubusercontent.com/acme/repo/2.10.9/pkg/mod.py"
+    citations.record_source(sources, resolved, "x = 1\n")
+    citations.record_url_alias(sources, requested, resolved)
+
+    problems = citations.verify_citations(
+        f"See {requested} and {resolved}.", sources
+    )
+
+    assert problems == []
+
+
 def test_dead_source_is_remembered_and_a_real_fetch_replaces_it():
     sources: dict[str, str] = {}
     citations.record_dead_source(sources, "https://example.com/gone")

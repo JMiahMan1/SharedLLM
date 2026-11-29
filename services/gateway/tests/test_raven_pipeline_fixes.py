@@ -739,6 +739,36 @@ class TestRecordFetchedSources:
         assert key in dead
         assert is_dead_source(sources[key])
 
+    def test_auto_resolved_read_records_both_urls_and_the_mapping(self):
+        from services.gateway.citations import is_alias_source, verify_citations
+
+        sources: dict[str, str] = {}
+        requested = "https://github.com/acme/repo/blob/v2.10.9/pkg/mod.py"
+        resolved = "https://raw.githubusercontent.com/acme/repo/2.10.9/pkg/mod.py"
+        resolved_urls: dict[str, str] = {}
+        agent_loop.record_fetched_sources(
+            {
+                "status": "SUCCESS",
+                "detail": {
+                    "content": "x = 1",
+                    "requested_url": requested,
+                    "resolved_url": resolved,
+                    "resolution": "ref v2.10.9 -> 2.10.9",
+                },
+            },
+            "WebReadRequest",
+            {"url": requested},
+            sources,
+            resolved_urls=resolved_urls,
+        )
+
+        resolved_key = agent_loop.normalize_url(resolved)
+        assert sources[resolved_key] == "x = 1"
+        assert is_alias_source(sources[agent_loop.normalize_url(requested)])
+        assert resolved_urls[agent_loop.normalize_url(requested)] == resolved
+        assert verify_citations(f"See {requested}.", sources) == []
+        assert verify_citations(f"See {resolved}.", sources) == []
+
     def test_non_web_action_is_ignored(self):
         sources: dict[str, str] = {}
         agent_loop.record_fetched_sources(
@@ -1246,7 +1276,17 @@ class TestResearchPhaseGuard:
         "status": "ERROR",
         "detail": {"repeated": True, "dead_page": True},
     }
-    SUCCESS: ClassVar[dict] = {"status": "SUCCESS", "detail": {"content": "body"}}
+    SUCCESS: ClassVar[dict] = {
+        "status": "SUCCESS",
+        "detail": {"url": "https://example.test/read", "content": "useful body " * 40},
+    }
+    SEARCH: ClassVar[dict] = {
+        "status": "SUCCESS",
+        "detail": {
+            "results": [{"url": "https://example.test/result-a"}],
+            "formatted_content": "- A: https://example.test/result-a",
+        },
+    }
 
     def test_two_stuck_turns_do_not_close_but_nudge(self):
         guard = agent_loop.ResearchPhaseGuard()
@@ -1262,6 +1302,78 @@ class TestResearchPhaseGuard:
             guard.observe([self.REPEAT_DEAD])
         assert guard.consecutive_stuck == 4
         assert guard.closed is True
+
+    def test_mission_8_pattern_repeat_404_plus_failed_search_closes(self):
+        """A repeat 404 paired with a new-but-failed search is still a stall."""
+        repeat_404 = {
+            "status": "ERROR",
+            "detail": {
+                "url": (
+                    "https://github.com/music-assistant/server/blob/v2.10.9/"
+                    "src/music_assistant/server/managers/player_ctrl.py"
+                ),
+                "http_status": 404,
+                "dead_page": True,
+                "repeated": True,
+            },
+        }
+        failed_search = {"status": "FAILURE", "detail": {"results": []}}
+        guard = agent_loop.ResearchPhaseGuard()
+        for expected in (1, 2, 3):
+            assert guard.observe([repeat_404, failed_search]) == expected
+            assert guard.closed is False
+        assert guard.observe([repeat_404, failed_search]) == 4
+        assert guard.closed is True
+
+    def test_search_surfacing_only_already_seen_urls_is_stuck(self):
+        guard = agent_loop.ResearchPhaseGuard()
+        assert guard.observe([self.SEARCH]) == 0
+        # Same search again: SUCCESS, but every result URL was seen before.
+        assert guard.observe([dict(self.SEARCH)]) == 1
+
+    def test_search_with_one_new_url_counts_as_progress(self):
+        guard = agent_loop.ResearchPhaseGuard()
+        guard.observe([self.SEARCH])
+        guard.observe([dict(self.SEARCH)])
+        assert guard.consecutive_stuck == 1
+        wider = {
+            "status": "SUCCESS",
+            "detail": {
+                "results": [
+                    {"url": "https://example.test/result-a"},
+                    {"url": "https://example.test/result-b"},
+                ]
+            },
+        }
+        assert guard.observe([wider]) == 0
+
+    def test_reading_a_search_result_is_progress_even_though_it_was_listed(self):
+        guard = agent_loop.ResearchPhaseGuard()
+        assert guard.observe([self.SEARCH]) == 0
+        read = {
+            "status": "SUCCESS",
+            "detail": {
+                "url": "https://example.test/result-a",
+                "content": "the actual source text " * 40,
+            },
+        }
+        assert guard.observe([read]) == 0
+        # Re-reading the same source is not new content.
+        assert guard.observe([read]) == 1
+
+    def test_a_repeated_read_is_not_new_content(self):
+        guard = agent_loop.ResearchPhaseGuard()
+        repeated = dict(self.SUCCESS)
+        repeated["detail"] = {**self.SUCCESS["detail"], "repeated": True}
+        assert guard.observe([repeated]) == 1
+
+    def test_a_new_url_with_trivial_text_is_not_useful(self):
+        guard = agent_loop.ResearchPhaseGuard()
+        trivial = {
+            "status": "SUCCESS",
+            "detail": {"url": "https://example.test/empty", "content": "body"},
+        }
+        assert guard.observe([trivial]) == 1
 
     def test_any_real_success_resets_the_counter(self):
         guard = agent_loop.ResearchPhaseGuard()

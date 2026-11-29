@@ -23,7 +23,7 @@ from services.gateway.agent_loop import (
     research_call_refusal,
     salvage_report_completion_text,
 )
-from services.gateway.citations import CitationProblem
+from services.gateway.citations import CitationProblem, normalize_url
 
 
 def test_a_streamed_content_part_becomes_its_text():
@@ -578,6 +578,25 @@ def test_closed_research_allows_citation_fix_and_suggestion_urls_but_refuses_rep
         research_closed=True,
         allow_new_url=False,
     ) is not None
+
+
+def test_a_repeat_of_an_auto_resolved_url_names_the_resolved_url():
+    requested = "https://github.com/acme/repo/blob/v2.10.9/pkg/mod.py"
+    resolved = "https://raw.githubusercontent.com/acme/repo/2.10.9/pkg/mod.py"
+    call = {"@type": "WebReadRequest", "url": requested}
+
+    refusal = research_call_refusal(
+        call,
+        executed_signatures={read_only_signature(call): 6},
+        dead_urls=set(),
+        research_closed=False,
+        resolved_urls={normalize_url(requested): resolved},
+    )
+
+    assert refusal is not None
+    assert refusal["detail"]["repeated"] is True
+    assert f"Already fetched as {resolved} at iteration 6" in refusal["message"]
+    assert "dead" not in refusal["message"]
 
 
 def test_batch_drain_semantics_on_failure():
