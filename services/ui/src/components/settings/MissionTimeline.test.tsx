@@ -52,14 +52,46 @@ describe('MissionTimeline', () => {
     expect(pills[1]).toHaveTextContent('12 old messages');
   });
 
-  it('hides remembered payloads unless the audit view asks for them', async () => {
-    const { rerender } = render(<MissionTimeline events={events} />);
-    expect(screen.queryByText('{"task":"Explore the repository"}')).not.toBeInTheDocument();
-
-    rerender(<MissionTimeline events={events} showPayloads />);
-    const buttons = screen.getAllByRole('button', { name: /show payload/i });
-    await act(async () => { buttons[0].click(); });
+  it('shows payloads by default in the audit view', () => {
+    render(<MissionTimeline events={events} showPayloads />);
     expect(screen.getByText('{"task":"Explore the repository"}')).toBeInTheDocument();
+  });
+
+  it('shows a short payload with no toggle', () => {
+    render(
+      <MissionTimeline
+        events={[
+          { type: 'action', data: 'Execute something' },
+          { type: 'action_payload', data: '{"command":"run test"}' },
+          { type: 'result_success', data: { output: 'ok' } },
+        ]}
+        showPayloads
+      />,
+    );
+    expect(screen.getByText('{"command":"run test"}')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /show all/i })).not.toBeInTheDocument();
+  });
+
+  it('shows a long payload with Show all toggle', async () => {
+    const longPayload = 'x'.repeat(2000);
+    render(
+      <MissionTimeline
+        events={[
+          { type: 'action', data: 'Execute something' },
+          { type: 'action_payload', data: longPayload },
+          { type: 'result_success', data: { output: 'ok' } },
+        ]}
+        showPayloads
+      />,
+    );
+    expect(screen.getByText(longPayload)).toBeInTheDocument();
+    const button = screen.getByRole('button', { name: /show all \(2 KB\)/i });
+    expect(button).toBeInTheDocument();
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+
+    await act(async () => { button.click(); });
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Show less')).toBeInTheDocument();
   });
 
   it('still renders an old log with unknown event types', () => {
@@ -82,8 +114,8 @@ describe('MissionTimeline', () => {
     expect(screen.getByText('Nothing ran.')).toBeInTheDocument();
   });
 
-  it('renders tool steps with collapsible payloads', async () => {
-    const { container } = render(
+  it('renders tool steps with payloads visible', () => {
+    render(
       <MissionTimeline
         events={[
           { type: 'action', data: 'Execute something' },
@@ -97,13 +129,7 @@ describe('MissionTimeline', () => {
     const steps = screen.getAllByTestId('mission-step');
     const toolStep = steps.find((step) => step.dataset.kind === 'tool');
     expect(toolStep).toBeInTheDocument();
-
-    const button = toolStep?.querySelector('button');
-    expect(button).toBeInTheDocument();
-    expect(button).toHaveTextContent('Show payload');
-
-    await act(async () => { button?.click(); });
-    expect(screen.getByText('Hide payload')).toBeInTheDocument();
+    expect(screen.getByText('{"command":"run test"}')).toBeInTheDocument();
   });
 
   it('passes limit={Infinity} to show all events without truncation', () => {

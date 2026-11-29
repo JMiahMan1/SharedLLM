@@ -67,24 +67,27 @@ function statusLabel(kind: MissionEventKind, status: MissionEventStatus): string
 function CollapsiblePayload({ payload }: { payload: string }) {
   const [expanded, setExpanded] = useState(false);
   const lines = payload.split('\n');
-  const hasMore = lines.length > 3;
+  const shouldToggle = payload.length > 600 || lines.length > 10;
+  const kb = Math.max(1, Math.round(payload.length / 1024));
 
   return (
     <div className="mt-1.5">
-      <button
-        onClick={() => setExpanded(!expanded)}
-        className="flex items-center gap-1 min-h-11 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200 transition-colors w-full text-left border-l-2 border-yellow-500/40 pl-3 bg-yellow-500/5 rounded"
-        aria-expanded={expanded}
+      <pre
+        className={`overflow-auto whitespace-pre-wrap break-words overflow-x-auto border-l-2 border-yellow-500/40 pl-3 text-[10px] text-yellow-200/70 ${
+          expanded ? '' : 'max-h-40'
+        }`}
       >
-        {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-        <span className="truncate">
-          {expanded ? 'Hide payload' : hasMore ? `Show payload (${lines.length} lines)` : 'Show payload'}
-        </span>
-      </button>
-      {expanded && (
-        <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words border-l-2 border-yellow-500/40 pl-3 text-[10px] text-yellow-200/70">
-          {payload}
-        </pre>
+        {payload}
+      </pre>
+      {shouldToggle && (
+        <button
+          onClick={() => setExpanded(!expanded)}
+          className="flex items-center gap-1 min-h-11 sm:min-h-0 sm:py-1 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200 transition-colors w-full text-left border-l-2 border-yellow-500/40 pl-3 bg-yellow-500/5 rounded mt-1"
+          aria-expanded={expanded}
+        >
+          {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+          <span>{expanded ? 'Show less' : `Show all (${kb} KB)`}</span>
+        </button>
       )}
     </div>
   );
