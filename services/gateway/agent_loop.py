@@ -32,6 +32,7 @@ from services.gateway.citations import (
     record_dead_source,
     record_mission_source,
     record_source,
+    record_url_alias,
     verify_citations,
 )
 from services.gateway.config import (
@@ -258,6 +259,7 @@ def record_fetched_sources(
     sources: dict[str, str],
     dead_urls: set[str] | None = None,
     dead_originals: dict[str, str] | None = None,
+    resolved_urls: dict[str, str] | None = None,
 ) -> None:
     """Remember what a WebRead/WebScrape call actually fetched (or that it 404'd)."""
     action_name = str(action or "").strip().lower()
@@ -281,8 +283,12 @@ def record_fetched_sources(
     )
     if dead:
         for url in urls:
-            record_dead_source(sources, url)
             key = normalize_url(url)
+            # A URL that auto-resolved to a working one is not dead, even if a
+            # stale 404 for it arrives later.
+            if resolved_urls is not None and key in resolved_urls:
+                continue
+            record_dead_source(sources, url)
             if dead_urls is not None:
                 dead_urls.add(key)
             if dead_originals is not None and key:
@@ -294,6 +300,23 @@ def record_fetched_sources(
     text = detail.get("content") or detail.get("stdout")
     if not isinstance(text, str) or not text:
         text = json.dumps(detail, default=str) if detail else message
+
+    resolved = detail.get("resolved_url")
+    if isinstance(resolved, str) and resolved.strip():
+        requested = detail.get("requested_url")
+        if not isinstance(requested, str) or not requested.strip():
+            requested = urls[0]
+        # The resolved URL is the real fetched source; the requested URL is an
+        # alias so the report may cite either spelling.
+        record_source(sources, resolved, text)
+        record_url_alias(sources, requested, resolved)
+        if resolved_urls is not None:
+            for url in (requested, *urls):
+                key = normalize_url(url)
+                if key:
+                    resolved_urls[key] = resolved
+        return
+
     for url in urls:
         record_source(sources, url, text)
 
@@ -583,6 +606,7 @@ def research_call_refusal(
     pending_signatures: Mapping[str, int] | None = None,
     allow_urls: set[str] | None = None,
     allow_new_url: bool = False,
+    resolved_urls: Mapping[str, str] | None = None,
 ) -> dict | None:
     """The synthetic refusal for a web call, or None when it may run.
 
@@ -600,16 +624,33 @@ def research_call_refusal(
         return None
 
     urls = _payload_urls(_call_payload(call))
-    dead = [url for url in urls if normalize_url(url) in dead_urls] if dead_urls else []
+    dead = [
+        url for url in urls
+        if dead_urls
+        and normalize_url(url) in dead_urls
+        and not (resolved_urls and normalize_url(url) in resolved_urls)
+    ] if dead_urls else []
     signature = read_only_signature(call)
     prior = executed_signatures.get(signature)
     if prior is None and pending_signatures is not None:
         prior = pending_signatures.get(signature)
     if prior is not None:
-        message = (
-            f"Already fetched at iteration {prior} — use the earlier result; "
-            "do not repeat this call."
-        )
+        resolved = None
+        if resolved_urls:
+            for url in urls:
+                resolved = resolved_urls.get(normalize_url(url))
+                if resolved:
+                    break
+        if resolved:
+            message = (
+                f"Already fetched as {resolved} at iteration {prior} — use that "
+                "result; do not repeat this call."
+            )
+        else:
+            message = (
+                f"Already fetched at iteration {prior} — use the earlier result; "
+                "do not repeat this call."
+            )
         if dead:
             message += " That URL returned 404; it is dead."
         return {
@@ -2381,6 +2422,7 @@ async def _execute_read_only_group(
     research_closed: bool = False,
     allow_urls: set[str] | None = None,
     allow_new_url_budget: int = 0,
+    resolved_urls: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run a contiguous read-only batch concurrently and combine one observation.
 
@@ -2428,6 +2470,7 @@ async def _execute_read_only_group(
             pending_signatures=claimed_this_batch,
             allow_urls=allow_urls,
             allow_new_url=grant_new,
+            resolved_urls=resolved_urls,
         )
         if refusal is not None:
             planned[index] = refusal
@@ -5130,6 +5173,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     # dead URL -> the URL as requested, and -> its verified "did you mean" URLs.
     _dead_url_originals: dict[str, str] = {}
     _dead_url_suggestions: dict[str, list[dict]] = {}
+    # requested URL -> the working URL an auto-resolved read actually fetched.
+    _resolved_urls: dict[str, str] = {}
     _mission_sources: dict[str, str] = {}
     record_mission_source(_mission_sources, query)
     # URLs a WebSearch surfaced but the mission has not read: the fallback set a
@@ -6123,6 +6168,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         research_closed=_research_guard.closed,
                         allow_urls=_closed_web_allow_urls(),
                         allow_new_url_budget=_closed_web_budget,
+                        resolved_urls=_resolved_urls,
                     )
                     exec_data = _ro_combined
                     _closed_web_budget -= int(
@@ -6147,7 +6193,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         )
                         record_fetched_sources(
                             _ro_res, _act, _ro_payload, _mission_sources, _dead_urls,
-                            _dead_url_originals,
+                            _dead_url_originals, _resolved_urls,
                         )
                         record_dead_suggestions(_ro_res, _ro_payload, _dead_url_suggestions)
                         _search_result_urls.extend(
@@ -7745,6 +7791,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         research_closed=_research_guard.closed,
                         allow_urls=_closed_web_allow_urls(),
                         allow_new_url=_web_grant_new,
+                        resolved_urls=_resolved_urls,
                     )
                     if _refusal is not None:
                         exec_data = _refusal
@@ -7947,7 +7994,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     exec_data = sanitize_for_llm(exec_data)
                     record_fetched_sources(
                         exec_data, lookup_action, payload, _mission_sources, _dead_urls,
-                        _dead_url_originals,
+                        _dead_url_originals, _resolved_urls,
                     )
                     if lookup_action in _REPEATABLE_WEB_ACTIONS and isinstance(exec_data, dict):
                         _web_detail = exec_data.get("detail")

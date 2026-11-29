@@ -739,6 +739,36 @@ class TestRecordFetchedSources:
         assert key in dead
         assert is_dead_source(sources[key])
 
+    def test_auto_resolved_read_records_both_urls_and_the_mapping(self):
+        from services.gateway.citations import is_alias_source, verify_citations
+
+        sources: dict[str, str] = {}
+        requested = "https://github.com/acme/repo/blob/v2.10.9/pkg/mod.py"
+        resolved = "https://raw.githubusercontent.com/acme/repo/2.10.9/pkg/mod.py"
+        resolved_urls: dict[str, str] = {}
+        agent_loop.record_fetched_sources(
+            {
+                "status": "SUCCESS",
+                "detail": {
+                    "content": "x = 1",
+                    "requested_url": requested,
+                    "resolved_url": resolved,
+                    "resolution": "ref v2.10.9 -> 2.10.9",
+                },
+            },
+            "WebReadRequest",
+            {"url": requested},
+            sources,
+            resolved_urls=resolved_urls,
+        )
+
+        resolved_key = agent_loop.normalize_url(resolved)
+        assert sources[resolved_key] == "x = 1"
+        assert is_alias_source(sources[agent_loop.normalize_url(requested)])
+        assert resolved_urls[agent_loop.normalize_url(requested)] == resolved
+        assert verify_citations(f"See {requested}.", sources) == []
+        assert verify_citations(f"See {resolved}.", sources) == []
+
     def test_non_web_action_is_ignored(self):
         sources: dict[str, str] = {}
         agent_loop.record_fetched_sources(

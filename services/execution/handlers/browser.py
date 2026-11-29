@@ -45,10 +45,19 @@ _GITHUB_FILE_URL_RE = re.compile(
     r"(?P<kind>blob|tree|raw)/(?P<ref>[^/?#]+)/(?P<path>[^?#]+)",
     re.IGNORECASE,
 )
+_GITHUB_RAW_FILE_RE = re.compile(
+    r"^https?://raw\.githubusercontent\.com/(?P<owner>[^/]+)/(?P<repo>[^/]+)/"
+    r"(?P<ref>[^/?#]+)/(?P<path>[^?#]+)",
+    re.IGNORECASE,
+)
 _GITHUB_API = "https://api.github.com"
 #: One lookup call, and the whole "did you mean" attempt.
 _GITHUB_LOOKUP_TIMEOUT_S = 3.0
 _GITHUB_LOOKUP_TOTAL_S = 8.0
+#: A dead-link auto-resolve: the whole search, and the content fetches it may try.
+_AUTO_RESOLVE_TOTAL_S = 8.0
+_AUTO_RESOLVE_MAX_ATTEMPTS = 8
+_AUTO_RESOLVE_WEB_ATTEMPTS = 2
 _GITHUB_SUGGESTION_TTL_S = 600
 #: (owner, repo, kind, ref, path) -> (fetched_at, suggestions)
 _github_suggestion_cache: dict[tuple[str, str, str, str, str], tuple[float, list[dict]]] = {}
@@ -57,6 +66,9 @@ _GITHUB_TREE_TTL_S = 1800
 _GITHUB_TREE_TIMEOUT_S = 5.0
 #: (owner, repo, ref) -> (fetched_at, blob paths)
 _github_tree_cache: dict[tuple[str, str, str], tuple[float, list[str]]] = {}
+#: (owner, repo) -> (fetched_at, default branch); avoids a lookup per 404.
+_GITHUB_BRANCH_TTL_S = 1800
+_github_branch_cache: dict[tuple[str, str], tuple[float, str]] = {}
 #: "owner/repo" or "https://github.com/owner/repo" anywhere in a search query.
 _GITHUB_REPO_IN_QUERY_RE = re.compile(
     r"(?:https?://)?(?:www\.)?github\.com/(?P<uowner>[A-Za-z0-9][\w.-]*)/(?P<urepo>[A-Za-z0-9][\w.-]*)"
@@ -528,6 +540,311 @@ def _github_blob_raw_url(url: str) -> str | None:
     return f"https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{path}"
 
 
+@dataclass(frozen=True)
+class _GithubFile:
+    owner: str
+    repo: str
+    ref: str
+    path: str
+
+    @property
+    def raw_url(self) -> str:
+        return f"https://raw.githubusercontent.com/{self.owner}/{self.repo}/{self.ref}/{self.path}"
+
+
+def _github_file_from_url(url: str) -> _GithubFile | None:
+    """The owner/repo/ref/path a GitHub file URL names, or None for other URLs."""
+    raw_match = _GITHUB_RAW_FILE_RE.match((url or "").strip())
+    if raw_match:
+        return _GithubFile(
+            raw_match.group("owner"),
+            raw_match.group("repo"),
+            unquote(raw_match.group("ref")),
+            unquote(raw_match.group("path")).strip("/"),
+        )
+    match = _GITHUB_FILE_URL_RE.match((url or "").strip())
+    if not match or match.group("kind").lower() not in ("blob", "raw"):
+        return None
+    return _GithubFile(
+        match.group("owner"),
+        match.group("repo"),
+        unquote(match.group("ref")),
+        unquote(match.group("path")).strip("/"),
+    )
+
+
+def _with_resolution(
+    result: ExecutionResult,
+    req: WebReadRequest,
+    resolved_url: str,
+    why: str,
+) -> ExecutionResult:
+    """Return a successful read as an explicit auto-resolution of the dead URL."""
+    detail = dict(result.detail) if isinstance(result.detail, dict) else {}
+    detail["url"] = req.url
+    detail["requested_url"] = req.url
+    detail["resolved_url"] = resolved_url
+    detail["resolution"] = why
+    return ExecutionResult(
+        status="SUCCESS",
+        message=f"Requested URL was not found; read {resolved_url} instead ({why})",
+        service="web_read",
+        detail=detail,
+    )
+
+
+def _github_auto_candidates(info: _GithubFile) -> list[tuple[str, str]]:
+    """Raw URLs to try for a dead GitHub file, in the order the brief sets out.
+
+    a) the same path as a raw URL at the same ref;
+    b) a ``v``-prefixed/unprefixed ref (the default branch and main/master/dev
+       are added by the caller, since finding the default branch needs a lookup).
+    Tree matches, ``src/`` variants and wrong-owner suggestions are appended by
+    the caller.
+    """
+    candidates: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    def add(url: str, why: str) -> None:
+        if url and url not in seen:
+            seen.add(url)
+            candidates.append((url, why))
+
+    add(info.raw_url, "read as the raw file at the same ref")
+
+    if info.ref.lower().startswith("v") and len(info.ref) > 1:
+        add(
+            f"https://raw.githubusercontent.com/{info.owner}/{info.repo}/{info.ref[1:]}/{info.path}",
+            f"ref {info.ref} -> {info.ref[1:]}",
+        )
+    else:
+        add(
+            f"https://raw.githubusercontent.com/{info.owner}/{info.repo}/v{info.ref}/{info.path}",
+            f"ref {info.ref} -> v{info.ref}",
+        )
+    return candidates
+
+
+async def _fetch_resolved_text(
+    req: WebReadRequest,
+    url: str,
+    deadline: float,
+    attempts: list[int],
+    *,
+    max_attempts: int = _AUTO_RESOLVE_MAX_ATTEMPTS,
+) -> FetchedDocument | None:
+    """Fetch one candidate within the time/attempt budget (None on failure)."""
+    remaining = deadline - time.monotonic()
+    if attempts[0] >= max_attempts or remaining <= 0.2:
+        return None
+    attempts[0] += 1
+    try:
+        doc = await asyncio.wait_for(
+            _fetch_document(url, cookies=_auth_cookies(req)),
+            timeout=min(remaining, 6.0),
+        )
+    except Exception as e:
+        log.info(f"[browser/read] auto-resolve candidate failed for {url}: {e}")
+        return None
+    if doc.too_large or doc.status >= 400:
+        return None
+    return doc
+
+
+async def _autoresolve_github_file(
+    req: WebReadRequest,
+    info: _GithubFile,
+    deadline: float,
+) -> ExecutionResult | None:
+    """Try the GitHub alternatives; return the first real file content, or None."""
+    token = _github_token(req)
+    attempts = [0]
+    candidates = _github_auto_candidates(info)
+    seen = {url for url, _ in candidates}
+
+    def add(url: str, why: str) -> None:
+        if url and url not in seen:
+            seen.add(url)
+            candidates.append((url, why))
+
+    # b) The repo's default branch, then the conventional ones.
+    remaining = deadline - time.monotonic()
+    if remaining > 0.5:
+        try:
+            default_branch = await asyncio.wait_for(
+                _github_default_branch(info.owner, info.repo, token),
+                timeout=min(remaining, _GITHUB_LOOKUP_TIMEOUT_S),
+            )
+        except Exception:
+            default_branch = "main"
+        if default_branch and default_branch not in ("main", "master", "dev"):
+            add(
+                f"https://raw.githubusercontent.com/{info.owner}/{info.repo}/{default_branch}/{info.path}",
+                f"ref {info.ref} -> {default_branch} (default branch)",
+            )
+    for branch in ("main", "master", "dev"):
+        add(
+            f"https://raw.githubusercontent.com/{info.owner}/{info.repo}/{branch}/{info.path}",
+            f"ref {info.ref} -> {branch}",
+        )
+
+    # c) A leading ``src/`` added or removed.
+    if info.path.startswith("src/"):
+        trimmed = info.path[4:]
+        add(
+            f"https://raw.githubusercontent.com/{info.owner}/{info.repo}/{info.ref}/{trimmed}",
+            f"path {info.path} -> {trimmed}",
+        )
+    else:
+        prefixed = f"src/{info.path}"
+        add(
+            f"https://raw.githubusercontent.com/{info.owner}/{info.repo}/{info.ref}/{prefixed}",
+            f"path {info.path} -> {prefixed}",
+        )
+
+    # c) The same filename/path found in the repo tree, best fuzzy match first.
+    remaining = deadline - time.monotonic()
+    if remaining > 0.5:
+        try:
+            tree = await asyncio.wait_for(
+                _github_repo_tree(info.owner, info.repo, info.ref, token),
+                timeout=min(remaining, _GITHUB_TREE_TIMEOUT_S),
+            )
+        except Exception:
+            tree = []
+        for moved in rank_moved_paths(info.path, tree):
+            add(
+                f"https://raw.githubusercontent.com/{info.owner}/{info.repo}/{info.ref}/{moved}",
+                f"file moved to {moved}",
+            )
+
+    # d) A wrong owner/org, fixed by repository search (the #331 lookup).
+    remaining = deadline - time.monotonic()
+    if remaining > 0.5:
+        try:
+            suggestions = await asyncio.wait_for(
+                _github_suggestions_for_url(req.url, req),
+                timeout=min(remaining, _GITHUB_LOOKUP_TOTAL_S),
+            )
+        except Exception:
+            suggestions = []
+        for suggestion in suggestions or []:
+            if not isinstance(suggestion, dict):
+                continue
+            url = str(suggestion.get("url") or "").strip()
+            if not url:
+                continue
+            raw = _github_blob_raw_url(url) or url
+            if raw.startswith("https://raw.githubusercontent.com/"):
+                add(raw, str(suggestion.get("reason") or "found in another repository"))
+
+    for url, why in candidates:
+        doc = await _fetch_resolved_text(req, url, deadline, attempts)
+        if doc is None:
+            continue
+        text = doc.data.decode(_charset(doc.content_type), errors="replace")
+        if not text.strip():
+            continue
+        return ExecutionResult(
+            status="SUCCESS",
+            message=f"Requested URL was not found; read {url} instead ({why})",
+            service="web_read",
+            detail={
+                "url": req.url,
+                "requested_url": req.url,
+                "resolved_url": url,
+                "resolution": why,
+                "raw_url": url,
+                "title": doc.filename,
+                "content": _cap(_numbered(text)),
+                "line_count": len(text.splitlines()),
+                "content_type": _mime(doc.content_type),
+                "extraction": "github_raw_autoresolve",
+            },
+        )
+    return None
+
+
+def _web_auto_candidates(url: str) -> list[tuple[str, str]]:
+    """At most two cheap variants of an ordinary dead page: slash and https."""
+    parts = urlparse(url)
+    candidates: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    def add(value: str, why: str) -> None:
+        if value and value != url and value not in seen and len(candidates) < _AUTO_RESOLVE_WEB_ATTEMPTS:
+            seen.add(value)
+            candidates.append((value, why))
+
+    path = parts.path or "/"
+    if path != "/" and path.endswith("/"):
+        add(parts._replace(path=path.rstrip("/")).geturl(), "removed the trailing slash")
+    elif path != "/":
+        add(parts._replace(path=path + "/").geturl(), "added a trailing slash")
+    if parts.scheme.lower() == "http":
+        add(parts._replace(scheme="https").geturl(), "http -> https")
+    return candidates
+
+
+async def _autoresolve_web_page(
+    req: WebReadRequest,
+    deadline: float,
+) -> ExecutionResult | None:
+    """Try a trailing-slash and an https variant of an ordinary 404 page."""
+    attempts = [0]
+    for url, why in _web_auto_candidates(req.url):
+        doc = await _fetch_resolved_text(
+            req,
+            url,
+            deadline,
+            attempts,
+            max_attempts=_AUTO_RESOLVE_WEB_ATTEMPTS,
+        )
+        if doc is None:
+            continue
+        candidate_req = req.model_copy(update={"url": url})
+        if _is_html(doc):
+            page_html = doc.data.decode(_charset(doc.content_type), errors="replace")
+            title_match = re.search(r"<title[^>]*>(.*?)</title>", page_html, re.IGNORECASE | re.DOTALL)
+            title = re.sub(r"\s+", " ", title_match.group(1)).strip()[:200] if title_match else ""
+            markdown, how = _html_to_markdown(page_html, url, title)
+            markdown = _cap(markdown)
+            if not markdown.strip() or _looks_like_dead_page(title, markdown):
+                continue
+            return _with_resolution(
+                ExecutionResult(
+                    status="SUCCESS",
+                    message=f"Successfully read page: {title}",
+                    service="web_read",
+                    detail={"title": title, "content": markdown, "extraction": how},
+                ),
+                req,
+                url,
+                why,
+            )
+        result = await _document_result(candidate_req, doc)
+        if result is not None and str(result.status).upper() in ("SUCCESS", "OK"):
+            return _with_resolution(result, req, url, why)
+    return None
+
+
+async def _autoresolve_dead_url(req: WebReadRequest) -> ExecutionResult | None:
+    """Read a working alternative for a dead URL, within ~8 s. Never raises."""
+    deadline = time.monotonic() + _AUTO_RESOLVE_TOTAL_S
+    try:
+        info = _github_file_from_url(req.url)
+        if info is not None:
+            result = await _autoresolve_github_file(req, info, deadline)
+            if result is not None:
+                return result
+            # GitHub alternatives are exhausted; generic variants add nothing.
+            return None
+        return await _autoresolve_web_page(req, deadline)
+    except Exception as e:
+        log.info(f"[browser/read] auto-resolve skipped for {req.url}: {e}")
+        return None
+
+
 def _numbered(text: str) -> str:
     """Prefix every line with a fixed-width number so the model can cite it."""
     lines = text.splitlines()
@@ -654,9 +971,7 @@ async def _github_repo_tree(owner: str, repo: str, ref: str, token: str | None) 
             path = str(item.get("path") or "").strip("/")
             if path:
                 paths.append(path)
-    if data is not None:
-        # A failed fetch is retried next time rather than cached as "no files".
-        _github_tree_cache[key] = (now, paths)
+    _github_tree_cache[key] = (now, paths)
     return list(paths)
 
 
@@ -758,9 +1073,15 @@ def github_query_words(query: str) -> list[str]:
 
 
 async def _github_default_branch(owner: str, repo: str, token: str | None) -> str:
+    key = (owner.lower(), repo.lower())
+    now = time.time()
+    cached = _github_branch_cache.get(key)
+    if cached and now - cached[0] < _GITHUB_BRANCH_TTL_S:
+        return cached[1]
     data = await _github_api_json(f"/repos/{quote(owner)}/{quote(repo)}", token)
-    branch = str((data or {}).get("default_branch") or "").strip()
-    return branch or "main"
+    branch = str((data or {}).get("default_branch") or "").strip() or "main"
+    _github_branch_cache[key] = (now, branch)
+    return branch
 
 
 def _github_hit_result(hit: dict, default_repo: str, *, branch: str = "main") -> dict | None:
@@ -1087,6 +1408,9 @@ async def _http_status_result(req: WebReadRequest, http_status: int) -> Executio
     model; throttling and server errors are transient and may be retried.
     """
     if http_status in (404, 410):
+        resolved = await _autoresolve_dead_url(req)
+        if resolved is not None:
+            return resolved
         suggestions: list[dict] = []
         try:
             suggestions = await _github_suggestions_for_url(req.url, req)
