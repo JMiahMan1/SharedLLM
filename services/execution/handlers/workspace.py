@@ -131,18 +131,30 @@ def _error(message: str, detail: dict | None = None) -> ExecutionResult:
 
 _PY_MODULE_RE = re.compile(r"No module named ['\"]([^'\"]+)['\"]")
 _NODE_MODULE_RE = re.compile(r"Cannot find module ['\"]([^'\"]+)['\"]")
+#: A missing command is claimed only when the shell itself says so: an anchored
+#: "command not found" diagnostic (bash/zsh/dash/sh), never a free "not found"
+#: in a program's own error text such as git's "Remote branch X not found".
 _MISSING_COMMAND_RE = re.compile(
-    r"(?:command not found|not found):?\s*([A-Za-z0-9_.+-]+)|([A-Za-z0-9_.+-]+):\s*not found"
+    r"^(?:/bin/)?(?:ba|z|da)?sh: (?:line \d+: |\d+: )?(?P<shell_command>\S+): (?:command )?not found$"
+    r"|^(?P<bare_command>\S+): command not found$"
+    r"|^(?:ba|z|da)?sh: command not found: (?P<zsh_command>\S+)$",
+    re.MULTILINE,
 )
 
 
-def dependency_install_hint(stdout: str, stderr: str) -> str:
+def _missing_command(output: str) -> str | None:
+    match = _MISSING_COMMAND_RE.search(output)
+    return next((group for group in match.groups() if group), None) if match else None
+
+
+def dependency_install_hint(stdout: str, stderr: str, rc: int | None = None) -> str:
     """Name the install command when a failure is a missing dependency.
 
     Raven used to learn that a package was missing only by failing the same
-    command again. The hint is deliberately narrow: it reacts to the three
-    errors Python, Node and a shell actually emit, and says nothing when the
-    failure was a compile error or a genuine bug.
+    command again. The hint reacts to the errors Python, Node and a shell
+    actually emit: a missing command needs exit code 127 or an anchored shell
+    diagnostic, so an ordinary error mentioning "not found" (a missing git
+    branch, for instance) never turns into a false install hint.
     """
     output = f"{stdout or ''}\n{stderr or ''}"
     match = _PY_MODULE_RE.search(output)
@@ -153,11 +165,30 @@ def dependency_install_hint(stdout: str, stderr: str) -> str:
     if match:
         package = match.group(1)
         return f"Missing Node package '{package}'. Install it with `npm install {package}` and run the command again."
-    match = _MISSING_COMMAND_RE.search(output)
-    if match:
-        command = match.group(1) or match.group(2)
+    command = _missing_command(output)
+    if command:
         return f"The command '{command}' is not installed in the sandbox. Install it with the workspace's package manager before retrying."
+    if rc == 127:
+        return "A required command is not installed in the sandbox. Install it with the workspace's package manager before retrying."
     return ""
+
+
+def _stderr_tail(stderr: str, *, max_lines: int = 3, max_chars: int = 300) -> str:
+    """The last few non-empty stderr lines, trimmed and short for the headline."""
+    lines = [line.strip() for line in (stderr or "").splitlines() if line.strip()]
+    return "\n".join(lines[-max_lines:])[-max_chars:]
+
+
+def _shell_failure_message(rc: int, stdout: str, stderr: str) -> tuple[str, str]:
+    """Failure headline: the real stderr cause first, the install hint second."""
+    hint = dependency_install_hint(stdout, stderr, rc)
+    message = f"Command failed with exit code {rc}"
+    tail = _stderr_tail(stderr)
+    if tail:
+        message = f"{message}: {tail}"
+    if hint:
+        message = f"{message}. {hint}"
+    return message, hint
 
 async def _resolve_workspace_info(workspace_id: str | None, user_context: dict | None = None) -> tuple[str, dict]:
     """Resolves workspace path and details from workspace_runtime service.
@@ -1159,12 +1190,9 @@ async def handle_workspace_shell(req: WorkspaceShellRequest) -> ExecutionResult:
             return _ok(msg, detail)
         else:
             log.error(f"[WORKSPACE SHELL FAIL] command='{final_cmd}' rc={rc} cwd={abs_cwd}\nstdout: {safe_stdout}\nstderr: {safe_stderr}")
-            hint = dependency_install_hint(full_stdout, full_stderr)
+            message, hint = _shell_failure_message(rc, full_stdout, full_stderr)
             if hint:
                 detail["install_hint"] = hint
-            message = f"Command failed with exit code {rc}"
-            if hint:
-                message = f"{message}. {hint}"
             if safe_stdout != full_stdout or safe_stderr != full_stderr:
                 message = f"{message} (full output: {detail['full_output']})"
             return _fail(message, detail)
