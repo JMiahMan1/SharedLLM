@@ -858,6 +858,14 @@ _RAVEN_TOOL_TABLE: tuple[tuple, ...] = (
      "Set the mission's objective checklist at the start of a multi-step mission and update it as you go. "
      "Replaces the whole list (at most 12). A dropped objective needs a note saying why.",
      "payload fields: objectives (list of {id, text, status: pending|in_progress|done|dropped, note})."),
+    # Citation-safe quoting: reads the mission's own fetched-source store, so it
+    # can never invent code and needs no workspace or network call.
+    ("SourceQuoteRequest", SVC_GATEWAY, "POST", "/gateway/local", False,
+     "Copy the EXACT lines of a source this mission already fetched, as a ready-to-paste fenced block "
+     "plus its citation (url#Lstart-Lend). Use it instead of retyping code from memory; it errors if the "
+     "source was never fetched.",
+     "payload fields: source (the fetched URL, a fetched file path, or mission://query), then either "
+     "start_line and end_line (1-based, inclusive) or find (e.g. 'def _keepalive_loop') with context_lines."),
     ("MissionCompleteRequest", SVC_GATEWAY, "POST", "/gateway/local", False,
      "Finish the mission with a debrief. Accepted only when every objective is done or dropped with a note and "
      "every file you wrote has been linted or tested; a refusal says what is missing. The summary is the answer.",
@@ -903,6 +911,7 @@ SINGLE_TURN_EXCLUDED: dict[str, str] = {
     "StorageListRequest": "no service serves /execute/storage_list; it would always 404",
     "MissionObjectivesRequest": "a Raven mission's own checklist, handled inside the agent loop",
     "MissionCompleteRequest": "ends a Raven mission; handled inside the agent loop",
+    "SourceQuoteRequest": "quotes a Raven mission's fetched sources; handled inside the agent loop",
 }
 
 

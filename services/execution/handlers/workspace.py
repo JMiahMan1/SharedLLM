@@ -659,7 +659,13 @@ async def handle_workspace_search(req: WorkspaceSearchRequest) -> ExecutionResul
 
         # Build rg command. Search relative to the resolved path (cwd), not an
         # absolute arg, so it executes identically inside the sandbox container.
-        cmd = ["rg", "--json", "-i", "--max-count", "100", req.query, "."]
+        cmd = ["rg", "--json", "-i", "--max-count", "100"]
+        _search_rel = os.path.relpath(abs_search_path, ws_root).replace(os.sep, "/")
+        if _search_rel == ".sources" or _search_rel.startswith(".sources/"):
+            # .sources is intentionally git-ignored, but an explicit source
+            # search must still find (and quote) the persisted evidence.
+            cmd.append("--no-ignore")
+        cmd.extend([req.query, "."])
         if req.include:
             cmd.extend(["-g", req.include])
         if req.exclude:
@@ -780,6 +786,8 @@ async def handle_workspace_list(req: WorkspaceListRequest) -> ExecutionResult:
             p = line.strip()
             if p:
                 rel = os.path.relpath(os.path.realpath(os.path.join(abs_path, p)), root_real)
+                if rel == ".sources" or rel.startswith(".sources/"):
+                    continue
                 entries.append(rel)
                 if len(entries) >= req.max_entries:
                     break
@@ -1239,6 +1247,12 @@ async def handle_workspace_lint(req) -> ExecutionResult:
         abs_path = resolve_safe_path(req.path, ws_root)
         if not os.path.exists(abs_path):
             return _fail(f"File not found: {req.path}")
+        _rel_lint = os.path.relpath(abs_path, ws_root).replace(os.sep, "/")
+        if _rel_lint == ".sources" or _rel_lint.startswith(".sources/"):
+            return _ok(
+                "Skipped lint: .sources/ holds fetched citation evidence, not deliverables.",
+                {"path": req.path, "skipped": True, "lint_skipped": "internal_sources"},
+            )
 
         ext = os.path.splitext(req.path)[1].lower()
         forced = (req.linter or "").strip().lower()
