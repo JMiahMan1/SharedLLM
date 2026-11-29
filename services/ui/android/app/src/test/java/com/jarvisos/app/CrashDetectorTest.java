@@ -165,6 +165,30 @@ public class CrashDetectorTest {
     }
 
     @Test
+    public void impactAt22MphIsIgnoredWithSlowAtImpact() throws Exception {
+        // 10 m/s ≈ 22 mph, below the 25 mph family rule.
+        detector.setDriving(true);
+        for (long t = 0; t <= 10_000; t += 1000) fix(t, 10);
+        accel(10_500, 60);
+        assertFalse(detector.isPending());
+        JSONObject n = detector.takeIgnored();
+        assertNotNull(n);
+        assertEquals("slow_at_impact", n.getString("ignored"));
+    }
+
+    @Test
+    public void impactAt27MphIsACrash() {
+        // 12 m/s ≈ 27 mph, above the 25 mph family rule.
+        detector.setDriving(true);
+        for (long t = 0; t <= 10_000; t += 1000) fix(t, 12);
+        accel(10_500, 60);
+        assertTrue(detector.isPending());
+        CrashDetector.Result r = stopFrom(13_000, 15_000);
+        assertNotNull(r);
+        assertFalse(detector.isPending());
+    }
+
+    @Test
     public void fastSpeedMustBeRecent() {
         detector.setDriving(true);
         fix(0, 20);
@@ -471,5 +495,69 @@ public class CrashDetectorTest {
         JSONObject n = detector.takeIgnored();
         assertEquals("no_stop", n.getString("ignored"));
         assertFalse(n.getBoolean("gps_steady"));
+    }
+
+    // Speed at impact: newest, not top.
+
+    @Test
+    public void topSpeedNotRecentIsIgnoredAsSlowAtImpact() throws Exception {
+        // 20 m/s at t=0, then 10 m/s (22 mph) for the last 10 s: too slow to
+        // arm now, but fast enough to have alerted under the old rule.
+        detector.setDriving(true);
+        fix(0, 20);
+        for (long t = 1_000; t <= 10_000; t += 1_000) fix(t, 10);
+        accel(10_500, 60);
+        assertFalse(detector.isPending());
+        JSONObject n = detector.takeIgnored();
+        assertNotNull(n);
+        assertEquals("slow_at_impact", n.getString("ignored"));
+    }
+
+    @Test
+    public void aFiveGHitAtWalkingSpeedIsIgnoredWithoutARecord() {
+        // Only 1-3 m/s in the last 10 s: the old rule would not have alerted
+        // on this hit either, so there is nothing to keep as a slow hit.
+        detector.setDriving(true);
+        for (long t = 0; t <= 10_000; t += 1_000) fix(t, 1 + (t / 1_000) % 3);
+        assertNull(detector.onAccel(T0 + 10_500, 0, 0, 6 * G));  // 5 g beyond gravity
+        assertFalse(detector.isPending());
+        assertNull(detector.takeIgnored());
+    }
+
+    @Test
+    public void speedAtImpactEqualsCrashMinimumIsArmed() {
+        // 11.18 m/s ≈ 25 mph, exactly the family threshold.
+        detector.setDriving(true);
+        for (long t = 0; t <= 10_000; t += 1_000) fix(t, 11.18);
+        accel(10_500, 60);
+        assertTrue(detector.isPending());
+        CrashDetector.Result r = stopFrom(13_000, 15_000);
+        assertNotNull(r);
+        assertFalse(detector.isPending());
+    }
+
+    @Test
+    public void speedAtImpactJustBelowCrashMinimumIsIgnored() throws Exception {
+        // 11.1 m/s ≈ 24.8 mph, just under the 25 mph family rule.
+        detector.setDriving(true);
+        for (long t = 0; t <= 10_000; t += 1_000) fix(t, 11.1);
+        accel(10_500, 60);
+        assertFalse(detector.isPending());
+        JSONObject n = detector.takeIgnored();
+        assertNotNull(n);
+        assertEquals("slow_at_impact", n.getString("ignored"));
+    }
+
+    @Test
+    public void diagnosticsIncludeSpeedAtImpactMph() throws Exception {
+        detector.setDriving(true);
+        for (long t = 0; t <= 10_000; t += 1_000) fix(t, 20);
+        accel(10_500, 45);
+        CrashDetector.Result r = stopFrom(13_000, 15_000);
+        assertNotNull(r);
+        JSONObject d = r.diagnostics;
+        assertEquals(20.0, d.getJSONArray("fixes_before").getJSONArray(0).getDouble(1), 1e-9);
+        // speed_at_impact_mph matches speed_before_mph when the newest fix is the same as top.
+        assertEquals(r.speedBeforeMph, d.getDouble("speed_at_impact_mph"), 1e-9);
     }
 }
