@@ -71,6 +71,9 @@ class TestFlushToWorkspace:
         ws_id, path, content = written_content[0]
         assert ws_id == "ws-test"
         assert path == ".raven/events/mission-1-00000.jsonl"
+        # Each flushed chunk is JSON Lines: it ends with a newline so later
+        # chunks can be concatenated without joining two records together.
+        assert content.endswith("\n")
         lines = content.strip().split("\n")
         assert len(lines) == 2
         parsed = [json.loads(line) for line in lines]
