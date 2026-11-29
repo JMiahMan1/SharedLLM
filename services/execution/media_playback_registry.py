@@ -61,6 +61,20 @@ def get_az_timestamp_str() -> str:
     """Get ISO format timestamp in the configured (TZ) time zone."""
     return datetime.now(_household_tz()).isoformat()
 
+
+async def forget_user(username: str) -> int:
+    """Delete a person's saved playback row. Returns rows removed."""
+    db = await _get_conn()
+    cursor = await db.execute("DELETE FROM media_playback_states WHERE username = ?", (username,))
+    await db.commit()
+    return int(cursor.rowcount or 0)
+
+
+async def all_usernames() -> list[str]:
+    db = await _get_conn()
+    async with db.execute("SELECT username FROM media_playback_states") as cursor:
+        return [row[0] for row in await cursor.fetchall()]
+
 async def get_playback_state(username: str) -> dict[str, Any] | None:
     """Retrieve the persisted media playback state for a user."""
     db = await _get_conn()

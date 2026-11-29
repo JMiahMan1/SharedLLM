@@ -373,6 +373,7 @@ async def lifespan(app):
 
 def create_app():
     from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query
+    from pydantic import BaseModel
 
     async def require_internal(x_internal_secret: str | None = Header(None)):
         if not _internal_ok(x_internal_secret):
@@ -1014,6 +1015,147 @@ def create_app():
             raise HTTPException(status_code=422, detail="user and endpoint required")
         removed = await push.remove_subscription(user, endpoint)
         return {"status": "SUCCESS", "removed": removed}
+
+    # --- Deleting a person, and finding keys they left behind ----------------
+
+    class OrphanRequest(BaseModel):
+        usernames: list[str] = []
+        clean: bool = False
+
+    #: ``<prefix><username>`` or ``<prefix><username>:...``; the first
+    #: key segment after the prefix is the person.
+    _USER_PREFIXES = (
+        "tel:jobs:user:", "tel:reports:user:", "tel:notify:", "tel:activity:",
+        "tel:usage:", "tel:usagedev:", "tel:concerns:", "tel:concern-reviews:",
+        "tel:concern-image:", "tel:recap:", "tel:devhealth:", "tel:arrivals:",
+        "tel:push:sub:", "tel:push:fcm_token:", "tel:apps:devices:",
+        "tel:apps:inv:", "tel:apps:notified:", "tel:apps:mb-state:",
+        "tel:latest:", "telemetry:notify_once:", "tel:audio_seen:",
+        "tel:blocked_site_count:", "tel:blocked_site_sent:", "tel:video_call:frames:",
+        "tel:video_call:told:", "tel:recap_sent:", "app_updates:reminded:",
+        "email:settings:", "email:template:",
+    )
+
+    def _username_from_key(key: str) -> str | None:
+        for prefix in sorted(_USER_PREFIXES, key=len, reverse=True):
+            if key.startswith(prefix):
+                return key[len(prefix):].split(":", 1)[0] or None
+        return None
+
+    async def _purge_user(r, username: str) -> dict[str, int]:
+        name = (username or "").strip().lower()
+        counts: dict[str, int] = {}
+        if not name:
+            return counts
+
+        async def delete(keys: list[str]) -> None:
+            keys = sorted({key for key in keys if key})
+            if keys:
+                counts["keys"] = counts.get("keys", 0) + int(await r.delete(*keys) or 0)
+
+        pending: list[str] = []
+        for prefix in _USER_PREFIXES:
+            pending.append(f"{prefix}{name}")
+            async for key in r.scan_iter(match=f"{prefix}{name}:*", count=500):
+                pending.append(key)
+        await delete(pending)
+
+        # Jobs and reports also have their own record keys and queue entries.
+        job_ids = await r.smembers(f"tel:jobs:user:{name}")
+        for job_id in job_ids:
+            await delete([f"tel:job:{job_id}", f"tel:lock:{job_id}"])
+            await r.zrem("tel:queue", job_id)
+        report_ids = await r.zrange(f"tel:reports:user:{name}", 0, -1)
+        for report_id in report_ids:
+            await delete([f"tel:report:{report_id}"])
+
+        # Reverse indexes and shared sets: remove this person's membership.
+        async for key in r.scan_iter(match="tel:push:sub:endpoint:*", count=500):
+            value = await r.get(key)
+            if value in (name, username):
+                await delete([key])
+        async for key in r.scan_iter(match="tel:apps:mb-users:*", count=500):
+            await r.srem(key, name, username)
+        await r.hdel("ha:presence:all", name)
+
+        # Night health rows live under the device, with the person inside.
+        async for key in r.scan_iter(match="tel:night:*", count=500):
+            rows = await r.hgetall(key)
+            stale = []
+            for field, raw in rows.items():
+                try:
+                    if json.loads(raw).get("user") in (name, username):
+                        stale.append(field)
+                except Exception:
+                    continue
+            if stale:
+                await r.hdel(key, *stale)
+                counts["tel:night"] = counts.get("tel:night", 0) + len(stale)
+
+        # Waiting-install rows name the child inside the JSON.
+        async for key in r.scan_iter(match="tel:apps:waiting:*", count=500):
+            raw = await r.get(key)
+            if not raw:
+                continue
+            try:
+                rows = json.loads(raw)
+            except Exception:
+                continue
+            if not isinstance(rows, list):
+                continue
+            kept = [row for row in rows if not (isinstance(row, dict) and row.get("child") in (name, username))]
+            if len(kept) != len(rows):
+                counts["tel:apps:waiting"] = counts.get("tel:apps:waiting", 0) + (len(rows) - len(kept))
+                if kept:
+                    await r.set(key, json.dumps(kept))
+                else:
+                    await delete([key])
+        return counts
+
+    async def _orphans(r, known: set[str]) -> dict[str, list[str]]:
+        found: dict[str, set[str]] = {}
+        for prefix in _USER_PREFIXES:
+            async for key in r.scan_iter(match=f"{prefix}*", count=1000):
+                name = _username_from_key(key)
+                if name and name not in known:
+                    found.setdefault(prefix.rstrip(":"), set()).add(name)
+        async for key in r.scan_iter(match="tel:push:sub:endpoint:*", count=500):
+            value = await r.get(key)
+            if value and value not in known:
+                found.setdefault("tel:push:sub:endpoint", set()).add(value)
+        async for key in r.scan_iter(match="tel:apps:mb-users:*", count=500):
+            for value in await r.smembers(key):
+                if value and value not in known:
+                    found.setdefault("tel:apps:mb-users", set()).add(value)
+        async for key in r.scan_iter(match="tel:apps:waiting:*", count=500):
+            raw = await r.get(key)
+            try:
+                rows = json.loads(raw) if raw else []
+            except Exception:
+                rows = []
+            for row in rows if isinstance(rows, list) else []:
+                if isinstance(row, dict) and row.get("child") and row["child"] not in known:
+                    found.setdefault("tel:apps:waiting", set()).add(row["child"])
+        return {key: sorted(values) for key, values in found.items()}
+
+    @application.post("/internal/users/{username}/purge")
+    async def internal_purge_user(username: str, _: bool = Depends(require_internal)):
+        r = _redis()
+        return {"service": "telemetry", "username": username, "removed": await _purge_user(r, username)}
+
+    @application.post("/internal/orphans")
+    async def internal_orphans(body: OrphanRequest, _: bool = Depends(require_internal)):
+        known = {name.strip().lower() for name in body.usernames if name and name.strip()}
+        r = _redis()
+        orphans = await _orphans(r, known)
+        cleaned = 0
+        if body.clean:
+            for names in orphans.values():
+                for name in names:
+                    if name.lower() not in known:
+                        await _purge_user(r, name)
+                        cleaned += 1
+        return {"service": "telemetry", "orphans": orphans, "cleaned": cleaned}
 
     return application
 
