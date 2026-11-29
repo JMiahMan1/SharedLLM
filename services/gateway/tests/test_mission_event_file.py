@@ -1,12 +1,14 @@
 """Tests for MissionEventStream file-buffering (record_raw + flush_to_workspace)."""
 
 import asyncio
+import inspect
 import json
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from services.gateway.agent_loop import MissionEventStream
+from services.gateway import agent_loop
+from services.gateway.agent_loop import MissionEventStream, _event_log_result
 
 
 def _make_stream(mission_id: int = 1) -> MissionEventStream:
@@ -204,3 +206,64 @@ class TestIntegrationRecordAndFlush:
 
         assert flushed == [True]
         assert stream._file_bytes == 0
+
+
+class TestEventLogResult:
+    """_event_log_result scrubs credentials and swaps full_content for a pointer."""
+
+    def test_event_log_result_scrubs_and_points(self):
+        result = _event_log_result(
+            {
+                "status": "SUCCESS",
+                "detail": {
+                    "content": "x",
+                    "full_content": "A" * 100_000,
+                    "token": "sk-abcdefghijklmnopqrstuvwxyz123456",
+                },
+            },
+            [{"source": "https://e.com/a.py"}],
+        )
+        dumped = json.dumps(result)
+        # No 100 KB string anywhere
+        assert "AAAA" not in dumped  # 4 chars of the 100k-A string is enough proof
+        # full_content is a pointer, not the original value
+        assert result["detail"]["full_content"] == {
+            "saved_to": ".sources/",
+            "sources": ["https://e.com/a.py"],
+        }
+        # Credential token is gone
+        assert "sk-abcdefghijklmnopqrstuvwxyz123456" not in dumped
+
+    def test_event_log_result_no_sources(self):
+        result = _event_log_result(
+            {"status": "OK", "detail": {"full_content": "huge"}},
+            [],
+        )
+        assert result["detail"]["full_content"] == {"saved_to": "not saved"}
+
+
+class TestRecordRawSignature:
+    """record_raw takes (event_type, payload) — one arg raises TypeError."""
+
+    def test_record_raw_two_args_appends(self):
+        stream = _make_stream()
+        stream.record_raw("tool_result", {"a": 1})
+        assert len(stream._file_buf) == 1
+        assert stream._file_buf[0]["type"] == "tool_result"
+
+    def test_record_raw_one_arg_raises_typeerror(self):
+        stream = _make_stream()
+        with pytest.raises(TypeError):
+            stream.record_raw({"a": 1})
+
+
+class TestSourceIntegrity:
+    """Grep the source to confirm the expected call sites exist."""
+
+    def test_agent_loop_has_correct_record_raw_calls(self):
+        src = inspect.getsource(agent_loop.AgentLoop)
+        # The fixed call site should appear exactly once
+        assert src.count('events.record_raw("tool_result"') == 1
+        # Old patterns must be gone
+        assert "_raw_path" not in src
+        assert "_seq_path" not in src

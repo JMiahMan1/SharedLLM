@@ -1215,6 +1215,27 @@ def strip_full_content(obj: Any) -> Any:
         return [strip_full_content(item) for item in obj]
     return obj
 
+
+def _event_log_result(exec_data: Any, persisted: list[dict] | None) -> Any:
+    """A tool result for the mission event file: scrubbed, with full source text swapped for a pointer."""
+    sources = [rec.get("source") for rec in (persisted or []) if rec.get("source")]
+
+    def _swap(obj: Any) -> Any:
+        if isinstance(obj, dict):
+            out = {}
+            for k, v in obj.items():
+                if k == "full_content":
+                    out[k] = {"saved_to": ".sources/", "sources": sources} if sources else {"saved_to": "not saved"}
+                else:
+                    out[k] = _swap(v)
+            return out
+        if isinstance(obj, list):
+            return [_swap(item) for item in obj]
+        return obj
+
+    return _swap(sanitize_for_llm(exec_data))
+
+
 # --- HARDENED OLLAMA PROVIDER ---
 
 class MissionKilledError(Exception):
@@ -6233,11 +6254,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     timeout=aiohttp.ClientTimeout(total=10.0),
                 )
             log.info(f"[AgentLoop] Persisted output_log checkpoint ({len(summarized_log)} events)")
-            if events._file_bytes > 256_000:
-                try:
-                    await events.flush_to_workspace(workspace_id, _citation_user_context)
-                except Exception as _flush_e:
-                    log.warning(f"[AgentLoop] Failed to flush mission event file at checkpoint: {_flush_e}")
+            try:
+                await events.flush_to_workspace(workspace_id, _citation_user_context)
+            except Exception as _flush_e:
+                log.warning(f"[AgentLoop] Failed to flush mission event file at checkpoint: {_flush_e}")
         except Exception as e:
             log.warning(f"[AgentLoop] Failed to persist output_log checkpoint for mission {mission_id}: {e}")
 
@@ -6442,12 +6462,6 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     safe_exec_data["detail"] = _cap_batch_members(
                         safe_exec_data["detail"], _TOTAL_CAP,
                     )
-
-                # Record the raw event (with full_content) before capping/sanitizing
-                # so the complete tool output survives in the workspace file.
-                _raw_path = events.record_raw(safe_exec_data)
-                if _raw_path:
-                    safe_exec_data["full_content"] = {"saved_to": _raw_path}
 
                 # Sanitize credentials from execution results before feeding to LLM
                 safe_exec_data = sanitize_for_llm(safe_exec_data)
@@ -8647,10 +8661,13 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         exec_data, lookup_action, payload, _mission_sources, _dead_urls,
                         _dead_url_originals, _resolved_urls, persisted=_persist_records,
                     )
-                    # Record raw event (with full_content) before sanitizing.
-                    _seq_path = events.record_raw(exec_data)
-                    if _seq_path:
-                        exec_data["full_content"] = {"saved_to": _seq_path}
+                    # Full record for .raven/events: credentials scrubbed, full source text
+                    # replaced by a pointer (it is saved whole under .sources/).
+                    events.record_raw("tool_result", {
+                        "tool": lookup_action,
+                        "request": sanitize_for_llm(payload),
+                        "result": _event_log_result(exec_data, _persist_records),
+                    })
                     # Sanitize execution results before any downstream use
                     exec_data = sanitize_for_llm(exec_data)
                     record_calibre_fetch_text(
