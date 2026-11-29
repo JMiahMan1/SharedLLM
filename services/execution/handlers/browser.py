@@ -9,7 +9,8 @@ import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from urllib.parse import quote, unquote, urlencode, urlparse
+from html.parser import HTMLParser
+from urllib.parse import quote, unquote, urlencode, urljoin, urlparse, urlunparse
 
 import aiohttp
 import html2text
@@ -54,13 +55,27 @@ _GITHUB_API = "https://api.github.com"
 #: One lookup call, and the whole "did you mean" attempt.
 _GITHUB_LOOKUP_TIMEOUT_S = 3.0
 _GITHUB_LOOKUP_TOTAL_S = 8.0
-#: A dead-link auto-resolve: the whole search, and the content fetches it may try.
-_AUTO_RESOLVE_TOTAL_S = 8.0
+#: A dead-link auto-resolve: the whole walk, and the content fetches it may try.
+_AUTO_RESOLVE_TOTAL_S = 10.0
 _AUTO_RESOLVE_MAX_ATTEMPTS = 8
 _AUTO_RESOLVE_WEB_ATTEMPTS = 2
+#: The deterministic path walk: at most this many HTTP calls (cached GitHub
+#: listings do not spend it), this many consecutive skipped segments, and the
+#: similarity at which a listed entry is accepted as the requested segment.
+_PATH_WALK_MAX_REQUESTS = 10
+_PATH_WALK_MAX_SKIPS = 2
+_PATH_WALK_MATCH_THRESHOLD = 0.6
+_PATH_WALK_SUBTREE_THRESHOLD = 0.45
+_PATH_WALK_MAX_CANDIDATES = 3
 _GITHUB_SUGGESTION_TTL_S = 600
 #: (owner, repo, kind, ref, path) -> (fetched_at, suggestions)
 _github_suggestion_cache: dict[tuple[str, str, str, str, str], tuple[float, list[dict]]] = {}
+#: GitHub directory listings and ref names are shared by every walk.
+_GITHUB_CONTENTS_TTL_S = 1800
+#: (owner, repo, ref, path) -> (fetched_at, HTTP status, JSON body)
+_github_contents_cache: dict[tuple[str, str, str, str], tuple[float, int, object]] = {}
+#: (owner, repo, endpoint) -> (fetched_at, ref names)
+_github_ref_names_cache: dict[tuple[str, str, str], tuple[float, list[str]]] = {}
 #: A repo tree listing is shared by 404 suggestions and code-aware search.
 _GITHUB_TREE_TTL_S = 1800
 _GITHUB_TREE_TIMEOUT_S = 5.0
@@ -623,12 +638,12 @@ def _github_auto_candidates(info: _GithubFile) -> list[tuple[str, str]]:
     if info.ref.lower().startswith("v") and len(info.ref) > 1:
         add(
             f"https://raw.githubusercontent.com/{info.owner}/{info.repo}/{info.ref[1:]}/{info.path}",
-            f"ref {info.ref} -> {info.ref[1:]}",
+            f"ref {info.ref} not found -> {info.ref[1:]}",
         )
     else:
         add(
             f"https://raw.githubusercontent.com/{info.owner}/{info.repo}/v{info.ref}/{info.path}",
-            f"ref {info.ref} -> v{info.ref}",
+            f"ref {info.ref} not found -> v{info.ref}",
         )
     return candidates
 
@@ -709,12 +724,12 @@ async def _autoresolve_github_file(
             if default_branch and default_branch not in ("main", "master", "dev"):
                 add(
                     f"https://raw.githubusercontent.com/{info.owner}/{info.repo}/{default_branch}/{info.path}",
-                    f"ref {info.ref} -> {default_branch} (default branch)",
+                    f"ref {info.ref} not found -> {default_branch} (default branch)",
                 )
         for branch in ("main", "master", "dev"):
             add(
                 f"https://raw.githubusercontent.com/{info.owner}/{info.repo}/{branch}/{info.path}",
-                f"ref {info.ref} -> {branch}",
+                f"ref {info.ref} not found -> {branch}",
             )
 
     # c) A leading ``src/`` added or removed, at the resolved ref.
@@ -823,63 +838,775 @@ def _web_auto_candidates(url: str) -> list[tuple[str, str]]:
     return candidates
 
 
-async def _autoresolve_web_page(
+# --------------------------------------------------------------- PATH WALK
+#
+# A dead URL is not guessed at. We walk UP to the last level that still exists,
+# then DOWN one requested segment at a time, taking the closest entry the level
+# actually lists. Only when walking cannot match the tail do we search inside
+# the deepest valid directory. Every step is recorded in a plain trail so the
+# model can see exactly which alias was chosen.
+
+
+class _WalkBudget:
+    """The HTTP-call and wall-clock budget of one resolution."""
+
+    def __init__(self, deadline: float, max_requests: int = _PATH_WALK_MAX_REQUESTS) -> None:
+        self.deadline = deadline
+        self.max_requests = max_requests
+        self.requests = 0
+
+    @property
+    def remaining(self) -> float:
+        return self.deadline - time.monotonic()
+
+    def can_spend(self) -> bool:
+        return self.requests < self.max_requests and self.remaining > 0.2
+
+    def spend(self) -> bool:
+        if not self.can_spend():
+            return False
+        self.requests += 1
+        return True
+
+
+#: Short forms that mean the same segment in a source tree.
+_WALK_ABBREVIATIONS = {
+    "ctrl": "controller",
+    "mgr": "manager",
+    "cfg": "config",
+    "conf": "config",
+    "util": "utils",
+    "svc": "service",
+    "impl": "implementation",
+    # A manager and a controller are the same layer under different names.
+    "manager": "controller",
+}
+
+
+def _walk_tokens(name: str) -> list[str]:
+    """Comparison tokens for an entry name: lower, split, expanded, singular."""
+    clean = (name or "").strip()
+    if "." in clean:
+        clean = clean.rsplit(".", 1)[0]
+    tokens: list[str] = []
+    for raw in re.split(r"[-_.\s]+", clean.lower()):
+        if not raw:
+            continue
+        token = raw
+        if len(token) > 4 and token.endswith("ies"):
+            token = token[:-3] + "y"
+        elif len(token) > 3 and token.endswith("s"):
+            token = token[:-1]
+        token = _WALK_ABBREVIATIONS.get(token, token)
+        tokens.append(token)
+    return tokens
+
+
+def _walk_similarity(requested: str, candidate: str) -> float:
+    """How close one requested segment is to one listed entry name (0..1)."""
+    wanted = _walk_tokens(requested)
+    found = _walk_tokens(candidate)
+    if not wanted or not found:
+        return 0.0
+    wanted_set, found_set = set(wanted), set(found)
+    if wanted_set == found_set:
+        return 1.0
+    coverage = len(wanted_set & found_set) / len(wanted_set)
+    ratio = SequenceMatcher(None, "_".join(wanted), "_".join(found)).ratio()
+    prefix = any(
+        a != b and min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a))
+        for a in wanted_set
+        for b in found_set
+    )
+    return min(0.65 * coverage + 0.35 * ratio + (0.08 if prefix else 0.0), 0.99)
+
+
+def _walk_entry_name(entry: dict) -> str:
+    name = str(entry.get("name") or "").strip()
+    if name:
+        return name
+    return str(entry.get("path") or "").strip().rstrip("/").rsplit("/", 1)[-1]
+
+
+def _walk_entry_kind(entry: dict) -> str:
+    return str(entry.get("type") or "").strip().lower()
+
+
+def _walk_closest_entry(
+    segment: str,
+    entries: Iterable[dict],
+    *,
+    allow_files: bool,
+) -> tuple[dict | None, float]:
+    """The listed entry closest to ``segment``, or (None, best weak score)."""
+    best: dict | None = None
+    best_score = 0.0
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        kind = _walk_entry_kind(entry)
+        if kind not in ("file", "dir"):
+            continue
+        if kind == "file" and not allow_files:
+            continue
+        name = _walk_entry_name(entry)
+        if not name:
+            continue
+        score = _walk_similarity(segment, name)
+        if score > best_score or (
+            score == best_score
+            and best is not None
+            and name.lower() == segment.lower()
+        ):
+            best, best_score = entry, score
+    return best, best_score
+
+
+def _walk_subtree_score(requested_segments: list[str], candidate: str) -> float:
+    """How well a path inside the valid directory matches the remaining tail."""
+    wanted: set[str] = set()
+    for segment in requested_segments:
+        wanted.update(_walk_tokens(segment))
+    if not wanted:
+        return 0.0
+    parts = [part for part in candidate.strip("/").split("/") if part]
+    if not parts:
+        return 0.0
+    found: set[str] = set()
+    for part in parts:
+        found.update(_walk_tokens(part))
+    if not found:
+        return 0.0
+    coverage = len(wanted & found) / len(wanted)
+    ratio = SequenceMatcher(
+        None,
+        "_".join(sorted(wanted)),
+        "_".join(sorted(found)),
+    ).ratio()
+    name_hit = 1.0 if wanted & set(_walk_tokens(parts[-1])) else 0.0
+    return 0.55 * coverage + 0.30 * ratio + 0.10 * name_hit + 0.05 / len(parts)
+
+
+def _walk_rank_subtree(
+    requested_segments: list[str],
+    relative_paths: Iterable[str],
+    *,
+    limit: int = _PATH_WALK_MAX_CANDIDATES,
+    min_score: float = 0.0,
+) -> list[tuple[str, float]]:
+    scored: list[tuple[float, str]] = []
+    for path in relative_paths:
+        clean = str(path or "").strip("/")
+        if not clean:
+            continue
+        score = _walk_subtree_score(requested_segments, clean)
+        if score >= min_score:
+            scored.append((score, clean))
+    scored.sort(key=lambda item: (-item[0], len(item[1]), item[1]))
+    return [(path, score) for score, path in scored[:limit]]
+
+
+def _walk_ref_key(name: str) -> str:
+    """A ref name without its ``refs/...`` prefix and optional leading ``v``."""
+    clean = re.sub(r"^refs/(?:heads|tags)/", "", str(name or "").strip().lower())
+    return clean[1:] if clean.startswith("v") and len(clean) > 1 else clean
+
+
+def _walk_closest_ref(requested: str, names: Iterable[str]) -> str:
+    """The closest existing ref name, e.g. ``v2.10.9`` -> ``2.10.9``."""
+    wanted = _walk_ref_key(requested)
+    if not wanted:
+        return ""
+    choices = [str(name) for name in names if name]
+    for name in choices:
+        if name.lower() == (requested or "").lower():
+            return name
+    for name in choices:
+        if _walk_ref_key(name) == wanted:
+            return name
+    scored: list[tuple[float, int, str]] = []
+    for name in choices:
+        scored.append((SequenceMatcher(None, wanted, _walk_ref_key(name)).ratio(), -len(name), name))
+    scored.sort(reverse=True)
+    return scored[0][2] if scored and scored[0][0] >= 0.8 else ""
+
+
+async def _github_contents(
+    owner: str,
+    repo: str,
+    ref: str,
+    path: str,
+    token: str | None,
+    budget: _WalkBudget,
+) -> tuple[int, object | None]:
+    """GET the contents API for one level (list for a dir, dict for a file).
+
+    Returns ``(status, body)``; status 0 means the API could not be reached, so
+    the caller can fall back instead of treating the path as missing. Answers are
+    cached for 30 minutes, including 404s.
+    """
+    clean = (path or "").strip("/")
+    key = (owner.lower(), repo.lower(), (ref or "").lower(), clean.lower())
+    now = time.time()
+    cached = _github_contents_cache.get(key)
+    if cached and now - cached[0] < _GITHUB_CONTENTS_TTL_S:
+        return cached[1], cached[2]
+    if not budget.spend():
+        return 0, None
+    url = f"{_GITHUB_API}/repos/{quote(owner)}/{quote(repo)}/contents"
+    if clean:
+        url += "/" + quote(clean, safe="/")
+    url += f"?ref={quote(ref)}"
+    try:
+        status, body = await _github_http("GET", url, token)
+    except Exception:
+        return 0, None
+    data: object | None = None
+    if 200 <= status < 300:
+        try:
+            data = json.loads(body)
+        except (TypeError, ValueError):
+            data = None
+    _github_contents_cache[key] = (now, status, data)
+    return status, data
+
+
+async def _github_ref_names(
+    owner: str,
+    repo: str,
+    endpoint: str,
+    token: str | None,
+    budget: _WalkBudget,
+) -> list[str]:
+    """Tag or branch names, paged (two pages), cached for 30 minutes."""
+    key = (owner.lower(), repo.lower(), endpoint)
+    now = time.time()
+    cached = _github_ref_names_cache.get(key)
+    if cached and now - cached[0] < _GITHUB_CONTENTS_TTL_S:
+        return list(cached[1])
+
+    names: list[str] = []
+    answered = False
+    for page in (1, 2):
+        if not budget.spend():
+            break
+        try:
+            status, body = await _github_http(
+                "GET",
+                f"{_GITHUB_API}/repos/{quote(owner)}/{quote(repo)}/{endpoint}"
+                f"?per_page=100&page={page}",
+                token,
+            )
+        except Exception:
+            break
+        if status != 200:
+            answered = answered or status == 404
+            break
+        answered = True
+        try:
+            items = json.loads(body)
+        except (TypeError, ValueError):
+            break
+        if not isinstance(items, list):
+            break
+        for item in items:
+            if isinstance(item, dict) and item.get("name"):
+                names.append(str(item["name"]))
+        if len(items) < 100:
+            break
+    if answered:
+        _github_ref_names_cache[key] = (now, names)
+    return names
+
+
+async def _walk_resolve_ref(
+    owner: str,
+    repo: str,
+    requested: str,
+    token: str | None,
+    budget: _WalkBudget,
+) -> tuple[str, str | None]:
+    """The ref a URL meant: requested, closest tag/branch, or its v-toggle.
+
+    Listing tags and branches by name is the fix for the live case: the
+    requested tag ``v2.10.9`` does not exist, but ``2.10.9`` does.
+    """
+    status, _ = await _github_contents(owner, repo, requested, "", token, budget)
+    if 200 <= status < 300:
+        return requested, None
+    if status == 0:
+        # GitHub is unreachable; do not invent a ref from nothing.
+        return requested, None
+
+    tags = await _github_ref_names(owner, repo, "tags", token, budget)
+    chosen = _walk_closest_ref(requested, tags)
+    if chosen and chosen.lower() != (requested or "").lower():
+        return chosen, f"ref {requested} not found -> {chosen}"
+
+    branches = await _github_ref_names(owner, repo, "branches", token, budget)
+    chosen = _walk_closest_ref(requested, branches)
+    if chosen and chosen.lower() != (requested or "").lower():
+        return chosen, f"ref {requested} not found -> {chosen}"
+
+    for variant in _github_ref_variants(requested)[1:]:
+        variant_status, _ = await _github_contents(owner, repo, variant, "", token, budget)
+        if 200 <= variant_status < 300:
+            return variant, f"ref {requested} not found -> {variant}"
+
+    remaining = budget.remaining
+    if remaining > 0.5:
+        try:
+            branch = await asyncio.wait_for(
+                _github_default_branch(owner, repo, token),
+                timeout=min(remaining, _GITHUB_LOOKUP_TIMEOUT_S),
+            )
+        except Exception:
+            branch = ""
+        if branch and branch.lower() not in {
+            variant.lower() for variant in _github_ref_variants(requested)
+        }:
+            branch_status, _ = await _github_contents(owner, repo, branch, "", token, budget)
+            if 200 <= branch_status < 300:
+                return branch, f"ref {requested} not found -> {branch} (default branch)"
+    return requested, None
+
+
+def _walk_raw_url(owner: str, repo: str, ref: str, path: str) -> str:
+    return f"https://raw.githubusercontent.com/{owner}/{repo}/{quote(ref, safe='')}/{quote(path, safe='/')}"
+
+
+def _walk_github_result(
     req: WebReadRequest,
-    deadline: float,
-) -> ExecutionResult | None:
-    """Try a trailing-slash and an https variant of an ordinary 404 page."""
-    attempts = [0]
-    for url, why in _web_auto_candidates(req.url):
-        doc = await _fetch_resolved_text(
-            req,
-            url,
-            deadline,
-            attempts,
-            max_attempts=_AUTO_RESOLVE_WEB_ATTEMPTS,
+    doc: FetchedDocument,
+    raw_url: str,
+    trail: list[str],
+) -> ExecutionResult:
+    """Turn the first confirmed path into the same result shape reads already use."""
+    text = doc.data.decode(_charset(doc.content_type), errors="replace")
+    why = "; ".join(trail) if trail else "read as the raw file at the same ref"
+    return ExecutionResult(
+        status="SUCCESS",
+        message=f"Requested URL was not found; read {raw_url} instead ({why})",
+        service="web_read",
+        detail={
+            "url": req.url,
+            "requested_url": req.url,
+            "resolved_url": raw_url,
+            "resolution": why,
+            "raw_url": raw_url,
+            "title": doc.filename,
+            "content": _cap(_numbered(text)),
+            "line_count": len(text.splitlines()),
+            "content_type": _mime(doc.content_type),
+            "extraction": "github_raw_autoresolve",
+        },
+    )
+
+
+async def _walk_fetch_github(
+    req: WebReadRequest,
+    url: str,
+    budget: _WalkBudget,
+    attempts: list[int],
+    *,
+    max_attempts: int = _AUTO_RESOLVE_MAX_ATTEMPTS,
+) -> FetchedDocument | None:
+    """Fetch one raw file inside the shared walk budget."""
+    if attempts[0] >= max_attempts or not budget.spend():
+        return None
+    attempts[0] += 1
+    try:
+        doc = await asyncio.wait_for(
+            _fetch_document(url, cookies=_auth_cookies(req)),
+            timeout=min(max(budget.remaining, 0.2), 6.0),
         )
+    except Exception as e:
+        log.info(f"[browser/read] path walk candidate failed for {url}: {e}")
+        return None
+    if doc.too_large or doc.status >= 400:
+        return None
+    return doc
+
+
+def _walk_skip_trail(segment: str, current: str) -> str:
+    if current:
+        return f"'{segment}' not in {current}/ -> skipped"
+    return f"'{segment}' not found at repo root -> skipped"
+
+
+async def _walk_github(
+    req: WebReadRequest,
+    info: _GithubFile,
+    budget: _WalkBudget,
+) -> tuple[ExecutionResult | None, list[dict]]:
+    """Walk a dead GitHub file: fix the ref, go up, then down by closest match."""
+    token = _github_token(req)
+    trail: list[str] = []
+    candidates: list[dict] = []
+    attempts = [0]
+
+    ref, ref_note = await _walk_resolve_ref(info.owner, info.repo, info.ref, token, budget)
+    if ref_note:
+        trail.append(ref_note)
+
+    # Keep the raw-URL fetch as the first step: it is the cheapest proof that
+    # the same path exists once the ref is right.
+    raw_tries: list[tuple[str, str | None]] = []
+    if ref.lower() != (info.ref or "").lower():
+        raw_tries.append((_walk_raw_url(info.owner, info.repo, ref, info.path), None))
+    for url, note in raw_tries:
+        doc = await _walk_fetch_github(req, url, budget, attempts)
         if doc is None:
             continue
-        candidate_req = req.model_copy(update={"url": url})
-        if _is_html(doc):
-            page_html = doc.data.decode(_charset(doc.content_type), errors="replace")
-            title_match = re.search(r"<title[^>]*>(.*?)</title>", page_html, re.IGNORECASE | re.DOTALL)
-            title = re.sub(r"\s+", " ", title_match.group(1)).strip()[:200] if title_match else ""
-            markdown, how = _html_to_markdown(page_html, url, title)
-            markdown = _cap(markdown)
-            if not markdown.strip() or _looks_like_dead_page(title, markdown):
+        if note and note not in trail:
+            trail.append(note)
+        elif not trail:
+            trail.append("read as the raw file at the same ref")
+        return _walk_github_result(req, doc, url, trail), candidates
+
+    segments = [segment for segment in info.path.split("/") if segment]
+    root_status, root_data = await _github_contents(
+        info.owner, info.repo, ref, "", token, budget
+    )
+    if not (200 <= root_status < 300):
+        root_data = None
+    entries: list[dict] | None = (
+        [entry for entry in root_data if isinstance(entry, dict)]
+        if isinstance(root_data, list)
+        else None
+    )
+    current = ""
+    depth = 0
+    if entries is not None and segments:
+        parent = "/".join(segments[:-1])
+        parent_status, parent_data = await _github_contents(
+            info.owner, info.repo, ref, parent, token, budget
+        )
+        if 200 <= parent_status < 300 and isinstance(parent_data, list):
+            depth = len(segments) - 1
+            current = parent
+            entries = [entry for entry in parent_data if isinstance(entry, dict)]
+
+    if entries is None or not segments:
+        # No listing to walk (GitHub API unreachable or the path has no
+        # segments): use the old cheap variants rather than failing the read.
+        legacy = await _autoresolve_github_file(req, info, budget.deadline)
+        return legacy, candidates
+
+    remaining = segments[depth:]
+    skips_in_a_row = 0
+    while remaining:
+        segment = remaining[0]
+        is_last = len(remaining) == 1
+        entry, score = _walk_closest_entry(segment, entries, allow_files=is_last)
+        if entry is not None and score >= _PATH_WALK_MATCH_THRESHOLD:
+            name = _walk_entry_name(entry)
+            kind = _walk_entry_kind(entry)
+            entry_path = f"{current}/{name}" if current else name
+            if kind == "file" and is_last:
+                if name.lower() != segment.lower():
+                    trail.append(f"'{segment}' -> closest '{name}'")
+                doc = await _walk_fetch_github(
+                    req,
+                    _walk_raw_url(info.owner, info.repo, ref, entry_path),
+                    budget,
+                    attempts,
+                )
+                if doc is not None:
+                    return _walk_github_result(
+                        req,
+                        doc,
+                        _walk_raw_url(info.owner, info.repo, ref, entry_path),
+                        trail,
+                    ), candidates
+                break
+            if kind == "dir":
+                current = entry_path
+                remaining.pop(0)
+                skips_in_a_row = 0
+                if name.lower() != segment.lower():
+                    trail.append(f"'{segment}' -> closest '{name}'")
+                listing_status, listing = await _github_contents(
+                    info.owner, info.repo, ref, current, token, budget
+                )
+                if not (200 <= listing_status < 300 and isinstance(listing, list)):
+                    break
+                entries = [item for item in listing if isinstance(item, dict)]
                 continue
-            return _with_resolution(
-                ExecutionResult(
-                    status="SUCCESS",
-                    message=f"Successfully read page: {title}",
-                    service="web_read",
-                    detail={"title": title, "content": markdown, "extraction": how},
-                ),
+        if not is_last and skips_in_a_row < _PATH_WALK_MAX_SKIPS:
+            trail.append(_walk_skip_trail(segment, current))
+            remaining.pop(0)
+            skips_in_a_row += 1
+            continue
+        break
+
+    if not remaining:
+        return None, candidates
+
+    # The remaining tail cannot be walked segment by segment. Search only the
+    # subtree of the deepest valid directory, so a renamed file inside a
+    # renamed directory is ranked against the whole tail at once.
+    tree = await _github_repo_tree(info.owner, info.repo, ref, token)
+    prefix = f"{current}/" if current else ""
+    relative = [path[len(prefix):] for path in tree if path.startswith(prefix)]
+    ranked = _walk_rank_subtree(
+        remaining,
+        relative,
+        min_score=_PATH_WALK_SUBTREE_THRESHOLD,
+    )
+    for path, _score in ranked:
+        url = _walk_raw_url(info.owner, info.repo, ref, f"{prefix}{path}")
+        candidates.append(
+            {
+                "url": url,
+                "reason": f"closest match in {current or 'the repo root'}",
+            }
+        )
+    if ranked:
+        path = ranked[0][0]
+        full_path = f"{prefix}{path}"
+        tail = "/".join(remaining)
+        doc = await _walk_fetch_github(
+            req,
+            _walk_raw_url(info.owner, info.repo, ref, full_path),
+            budget,
+            attempts,
+        )
+        if doc is not None:
+            trail.append(f"'{tail}' -> '{path}'")
+            return _walk_github_result(
                 req,
-                url,
-                why,
-            )
-        result = await _document_result(candidate_req, doc)
-        if result is not None and str(result.status).upper() in ("SUCCESS", "OK"):
-            return _with_resolution(result, req, url, why)
+                doc,
+                _walk_raw_url(info.owner, info.repo, ref, full_path),
+                trail,
+            ), candidates
+
+    # Nothing was readable; keep the best 3 candidates from the walk.
+    existing = {item["url"] for item in candidates}
+    for suggestion in await _github_suggestions_for_url(req.url, req):
+        if len(candidates) >= _PATH_WALK_MAX_CANDIDATES:
+            break
+        url = str((suggestion or {}).get("url") or "")
+        if url and url not in existing:
+            candidates.append(suggestion)
+            existing.add(url)
+    return None, candidates[:_PATH_WALK_MAX_CANDIDATES]
+
+
+class _LinkParser(HTMLParser):
+    """Collect the ``href`` values on a page for the generic site walk."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.links: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if tag.lower() != "a":
+            return
+        href = dict(attrs).get("href")
+        if href:
+            self.links.append(href)
+
+
+def _page_links(html: str, base_url: str) -> list[str]:
+    """Same-site absolute links on a page, in document order, de-duplicated."""
+    parser = _LinkParser()
+    try:
+        parser.feed(html)
+    except Exception:
+        return []
+    base = urlparse(base_url)
+    links: list[str] = []
+    seen: set[str] = set()
+    for href in parser.links:
+        absolute = urljoin(base_url, href)
+        parsed = urlparse(absolute)
+        if parsed.scheme not in ("http", "https") or parsed.netloc != base.netloc:
+            continue
+        clean = urlunparse(parsed._replace(query="", fragment=""))
+        if clean not in seen:
+            seen.add(clean)
+            links.append(clean)
+    return links
+
+
+def _path_segments(url: str) -> list[str]:
+    return [unquote(segment) for segment in urlparse(url).path.split("/") if segment]
+
+
+async def _walk_fetch_page(
+    req: WebReadRequest,
+    url: str,
+    budget: _WalkBudget,
+) -> FetchedDocument | None:
+    if not budget.spend():
+        return None
+    try:
+        return await asyncio.wait_for(
+            _fetch_document(url, cookies=_auth_cookies(req)),
+            timeout=min(max(budget.remaining, 0.2), 6.0),
+        )
+    except Exception as e:
+        log.info(f"[browser/read] path walk page failed for {url}: {e}")
+        return None
+
+
+async def _walk_page_result(
+    req: WebReadRequest,
+    doc: FetchedDocument,
+    resolved_url: str,
+    why: str,
+) -> ExecutionResult | None:
+    """Read one resolved web page or file, or None when it is a dead page."""
+    if doc.too_large or doc.status >= 400:
+        return None
+    if _is_html(doc):
+        page_html = doc.data.decode(_charset(doc.content_type), errors="replace")
+        title_match = re.search(r"<title[^>]*>(.*?)</title>", page_html, re.IGNORECASE | re.DOTALL)
+        title = re.sub(r"\s+", " ", title_match.group(1)).strip()[:200] if title_match else ""
+        markdown, how = _html_to_markdown(page_html, resolved_url, title)
+        markdown = _cap(markdown)
+        if not markdown.strip() or _looks_like_dead_page(title, markdown):
+            return None
+        return _with_resolution(
+            ExecutionResult(
+                status="SUCCESS",
+                message=f"Successfully read page: {title}",
+                service="web_read",
+                detail={"title": title, "content": markdown, "extraction": how},
+            ),
+            req,
+            resolved_url,
+            why,
+        )
+    result = await _document_result(req.model_copy(update={"url": resolved_url}), doc)
+    if result is not None and str(result.status).upper() in ("SUCCESS", "OK"):
+        return _with_resolution(result, req, resolved_url, why)
     return None
 
 
-async def _autoresolve_dead_url(req: WebReadRequest) -> ExecutionResult | None:
-    """Read a working alternative for a dead URL, within ~8 s. Never raises."""
+async def _walk_web(
+    req: WebReadRequest,
+    budget: _WalkBudget,
+) -> tuple[ExecutionResult | None, list[dict]]:
+    """Walk a dead ordinary page: cheap variants first, then its own links."""
+    candidates: list[dict] = []
+    for url, why in _web_auto_candidates(req.url):
+        doc = await _walk_fetch_page(req, url, budget)
+        if doc is None:
+            continue
+        result = await _walk_page_result(req, doc, url, why)
+        if result is not None:
+            return result, candidates
+
+    parts = urlparse(req.url)
+    segments = _path_segments(req.url)
+    if not segments:
+        return None, candidates
+
+    trail: list[str] = []
+    anchor_url = ""
+    anchor_html = ""
+    depth = 0
+    # Walk up one segment at a time until a level answers with a real page.
+    for level in range(len(segments) - 1, -1, -1):
+        path = "/" + "/".join(quote(part, safe="") for part in segments[:level])
+        if level:
+            path += "/"
+        url = urlunparse(parts._replace(path=path, query="", fragment=""))
+        if url == req.url:
+            continue
+        doc = await _walk_fetch_page(req, url, budget)
+        if doc is None or doc.too_large or doc.status >= 400 or not _is_html(doc):
+            continue
+        anchor_url = url
+        anchor_html = doc.data.decode(_charset(doc.content_type), errors="replace")
+        depth = level
+        break
+
+    if not anchor_url:
+        return None, candidates
+
+    current_segments = segments[:depth]
+    remaining = segments[depth:]
+    page_links = _page_links(anchor_html, anchor_url)
+    skips_in_a_row = 0
+
+    while remaining:
+        segment = remaining[0]
+        best_url = ""
+        best_name = ""
+        best_score = 0.0
+        for link in page_links:
+            link_segments = _path_segments(link)
+            if len(link_segments) <= len(current_segments):
+                continue
+            if [part.lower() for part in link_segments[: len(current_segments)]] != [
+                part.lower() for part in current_segments
+            ]:
+                continue
+            next_name = link_segments[len(current_segments)]
+            score = _walk_similarity(segment, next_name)
+            if score > best_score:
+                best_url, best_name, best_score = link, next_name, score
+        if best_url and best_score >= _PATH_WALK_MATCH_THRESHOLD:
+            if best_name.lower() != segment.lower():
+                trail.append(f"'{segment}' -> closest '{best_name}'")
+            remaining.pop(0)
+            skips_in_a_row = 0
+            current_segments = _path_segments(best_url)[: len(current_segments) + 1]
+            doc = await _walk_fetch_page(req, best_url, budget)
+            if doc is None or doc.too_large or doc.status >= 400:
+                break
+            if remaining:
+                if not _is_html(doc):
+                    break
+                page_links = _page_links(
+                    doc.data.decode(_charset(doc.content_type), errors="replace"),
+                    best_url,
+                )
+                anchor_url = best_url
+                continue
+            result = await _walk_page_result(req, doc, best_url, "; ".join(trail))
+            if result is not None:
+                return result, candidates
+            break
+
+        if best_url and len(candidates) < _PATH_WALK_MAX_CANDIDATES:
+            candidates.append(
+                {
+                    "url": best_url,
+                    "reason": f"closest link for '{segment}'",
+                }
+            )
+        if remaining and skips_in_a_row < _PATH_WALK_MAX_SKIPS:
+            trail.append(_walk_skip_trail(segment, "/".join(current_segments)))
+            remaining.pop(0)
+            skips_in_a_row += 1
+            continue
+        break
+
+    return None, candidates[:_PATH_WALK_MAX_CANDIDATES]
+
+
+async def _walk_dead_url(req: WebReadRequest) -> tuple[ExecutionResult | None, list[dict]]:
+    """Resolve a dead URL by walking its path. Never raises."""
     deadline = time.monotonic() + _AUTO_RESOLVE_TOTAL_S
+    budget = _WalkBudget(deadline)
     try:
         info = _github_file_from_url(req.url)
         if info is not None:
-            result = await _autoresolve_github_file(req, info, deadline)
-            if result is not None:
-                return result
-            # GitHub alternatives are exhausted; generic variants add nothing.
-            return None
-        return await _autoresolve_web_page(req, deadline)
+            return await _walk_github(req, info, budget)
+        return await _walk_web(req, budget)
     except Exception as e:
-        log.info(f"[browser/read] auto-resolve skipped for {req.url}: {e}")
-        return None
+        log.info(f"[browser/read] path walk skipped for {req.url}: {e}")
+        return None, []
+
+
+async def _autoresolve_dead_url(req: WebReadRequest) -> ExecutionResult | None:
+    """Read a working alternative for a dead URL, within the walk budget. Never raises."""
+    result, _candidates = await _walk_dead_url(req)
+    return result
 
 
 def _numbered(text: str) -> str:
@@ -1026,7 +1753,7 @@ def _github_ref_variants(ref: str) -> list[str]:
 
 def _ref_change_why(requested: str, chosen: str) -> str | None:
     if chosen and chosen.lower() != (requested or "").lower():
-        return f"ref {requested} -> {chosen}"
+        return f"ref {requested} not found -> {chosen}"
     return None
 
 
@@ -1552,14 +2279,17 @@ async def _http_status_result(req: WebReadRequest, http_status: int) -> Executio
     model; throttling and server errors are transient and may be retried.
     """
     if http_status in (404, 410):
-        resolved = await _autoresolve_dead_url(req)
+        resolved, walk_candidates = await _walk_dead_url(req)
         if resolved is not None:
             return resolved
-        suggestions: list[dict] = []
-        try:
-            suggestions = await _github_suggestions_for_url(req.url, req)
-        except Exception as e:  # a failed lookup must never fail the read
-            log.info(f"[browser/read] suggestion lookup skipped: {e}")
+        suggestions: list[dict] = [
+            item for item in walk_candidates if isinstance(item, dict) and item.get("url")
+        ][:_PATH_WALK_MAX_CANDIDATES]
+        if not suggestions:
+            try:
+                suggestions = await _github_suggestions_for_url(req.url, req)
+            except Exception as e:  # a failed lookup must never fail the read
+                log.info(f"[browser/read] suggestion lookup skipped: {e}")
         return _dead_page_result(req, http_status, suggestions)
     if http_status in (401, 403):
         return ExecutionResult(

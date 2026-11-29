@@ -107,7 +107,7 @@ async def test_missing_v_ref_is_fixed_before_the_moved_file_is_searched(monkeypa
     assert result.detail["requested_url"] == REQUESTED
     assert result.detail["resolved_url"] == MOVED_RAW
     # Both fixes are reported: the tag changed and the file moved.
-    assert "ref v2.10.9 -> 2.10.9" in result.message
+    assert "ref v2.10.9 not found -> 2.10.9" in result.message
     assert f"file moved to {MOVED_PATH}" in result.message
     assert "5| line 5" in result.detail["content"]
     assert result.detail["extraction"] == "github_raw_autoresolve"
