@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from urllib.parse import unquote
 
 import pytest
@@ -36,8 +37,11 @@ LIVE_TRAIL = (
 )
 
 
-def _req(url: str = REQUESTED) -> WebReadRequest:
-    return WebReadRequest(user_context=UserContext(user="tester"), url=url)
+def _req(url: str = REQUESTED, github_token: str | None = None) -> WebReadRequest:
+    return WebReadRequest(
+        user_context=UserContext(user="tester", github_token=github_token),
+        url=url,
+    )
 
 
 def _entries(*names: str) -> list[dict]:
@@ -76,9 +80,11 @@ class _Github:
         self.tree = tree or []
         self.default_branch = default_branch
         self.calls: list[tuple[str, str]] = []
+        self.tokens: list[str | None] = []
 
     async def __call__(self, method, url, token, *, timeout=browser._GITHUB_LOOKUP_TIMEOUT_S):
         self.calls.append((method, url))
+        self.tokens.append(token)
         if "/git/trees/" in url:
             return 200, json.dumps({"tree": [{"type": "blob", "path": path} for path in self.tree]}).encode()
         if re.search(r"/tags(?:\?|$)", url):
@@ -300,3 +306,100 @@ async def test_budget_exhaustion_returns_an_error_with_walk_candidates(monkeypat
     assert result.detail["dead_page"] is True
     assert 1 <= len(result.detail["suggestions"]) <= 3
     assert "Did you mean:" in result.message
+
+
+async def test_the_walk_sends_the_users_github_token(monkeypatch):
+    requested = f"https://github.com/{OWNER}/{REPO}/blob/main/pkg/ctrl.py"
+    raw = f"https://raw.githubusercontent.com/{OWNER}/{REPO}/main/pkg/controller.py"
+    _patch_fetch(monkeypatch, {raw: BODY})
+    github = _Github(
+        contents={
+            ("main", ""): _entries("pkg"),
+            ("main", "pkg"): _entries("controller.py"),
+        }
+    )
+    monkeypatch.setattr(browser, "_github_http", github)
+
+    result = await browser.handle_web_read(_req(requested, github_token="user-secret"))
+
+    assert result.status == "SUCCESS"
+    assert result.detail["resolution"] == "'ctrl.py' -> closest 'controller.py'"
+    assert github.tokens
+    assert all(token == "user-secret" for token in github.tokens)
+
+
+class _RateLimitedGithub:
+    """GitHub answers every API call with an exhausted rate limit."""
+
+    def __init__(self, reset: int = 1893456000) -> None:
+        self.reset = reset
+        self.calls: list[str] = []
+
+    async def __call__(self, method, url, token, *, timeout=browser._GITHUB_LOOKUP_TIMEOUT_S):
+        self.calls.append(url)
+        headers = {
+            "x-ratelimit-remaining": "0",
+            "x-ratelimit-reset": str(self.reset),
+        }
+        return 403, b'{"message":"API rate limit exceeded for 203.0.113.7."}', headers
+
+
+async def test_a_rate_limited_walk_tries_the_raw_fallbacks(monkeypatch):
+    requested = f"https://github.com/{OWNER}/{REPO}/blob/v1.2.3/src/pkg/file.py"
+    raw = f"https://raw.githubusercontent.com/{OWNER}/{REPO}/main/src/pkg/file.py"
+    calls = _patch_fetch(monkeypatch, {raw: BODY})
+    github = _RateLimitedGithub()
+    monkeypatch.setattr(browser, "_github_http", github)
+
+    result = await browser.handle_web_read(_req(requested))
+
+    assert result.status == "SUCCESS"
+    assert result.detail["resolved_url"] == raw
+    assert result.detail["resolution"] == "ref v1.2.3 not found -> main"
+    assert raw in calls
+    assert len(github.calls) + len(calls) <= browser._PATH_WALK_MAX_REQUESTS
+
+
+async def test_a_rate_limited_walk_says_when_github_resets(monkeypatch):
+    requested = f"https://github.com/{OWNER}/{REPO}/blob/v1.2.3/src/pkg/file.py"
+    _patch_fetch(monkeypatch, {})  # every raw fallback is a 404
+    github = _RateLimitedGithub()
+    monkeypatch.setattr(browser, "_github_http", github)
+
+    result = await browser.handle_web_read(_req(requested))
+
+    assert result.status == "ERROR"
+    assert "URL not found" in result.message
+    assert "rate-limited until 2030-01-01 00:00 UTC" in result.message
+    assert "deeper path walk could not run" in result.message
+    assert result.detail["rate_limited"] is True
+
+
+async def test_a_rate_limited_response_is_not_cached_as_missing(monkeypatch):
+    responses = [
+        (
+            403,
+            b'{"message":"API rate limit exceeded"}',
+            {"x-ratelimit-remaining": "0", "x-ratelimit-reset": "1893456000"},
+        ),
+        (200, json.dumps(_entries("pkg")).encode(), {}),
+    ]
+    calls: list[str] = []
+
+    async def fake(method, url, token, *, timeout=browser._GITHUB_LOOKUP_TIMEOUT_S):
+        calls.append(url)
+        return responses.pop(0)
+
+    monkeypatch.setattr(browser, "_github_http", fake)
+    budget = browser._WalkBudget(time.monotonic() + 5)
+
+    with pytest.raises(browser._GithubRateLimited):
+        await browser._github_contents(OWNER, REPO, "main", "", None, budget)
+
+    key = (OWNER, REPO, "main", "")
+    assert key not in browser._github_contents_cache
+
+    status, data = await browser._github_contents(OWNER, REPO, "main", "", None, budget)
+    assert status == 200
+    assert data == _entries("pkg")
+    assert len(calls) == 2

@@ -1055,13 +1055,14 @@ async def _github_contents(
 
     Returns ``(status, body)``; status 0 means the API could not be reached, so
     the caller can fall back instead of treating the path as missing. Answers are
-    cached for 30 minutes, including 404s.
+    cached for 30 minutes, including 404s; a rate-limit refusal raises
+    ``_GithubRateLimited`` and is never cached as a missing directory.
     """
     clean = (path or "").strip("/")
     key = (owner.lower(), repo.lower(), (ref or "").lower(), clean.lower())
     now = time.time()
     cached = _github_contents_cache.get(key)
-    if cached and now - cached[0] < _GITHUB_CONTENTS_TTL_S:
+    if cached and now - cached[0] < _GITHUB_CONTENTS_TTL_S and cached[1] not in (403, 429):
         return cached[1], cached[2]
     if not budget.spend():
         return 0, None
@@ -1070,9 +1071,13 @@ async def _github_contents(
         url += "/" + quote(clean, safe="/")
     url += f"?ref={quote(ref)}"
     try:
-        status, body = await _github_http("GET", url, token)
+        status, body, headers = _github_response(await _github_http("GET", url, token))
     except Exception:
         return 0, None
+    limited = _github_rate_limit_reset(status, body, headers)
+    if limited is not None:
+        # A refusal is not a missing directory: never cache it as a 404 answer.
+        raise _GithubRateLimited(limited)
     data: object | None = None
     if 200 <= status < 300:
         try:
@@ -1103,14 +1108,19 @@ async def _github_ref_names(
         if not budget.spend():
             break
         try:
-            status, body = await _github_http(
-                "GET",
-                f"{_GITHUB_API}/repos/{quote(owner)}/{quote(repo)}/{endpoint}"
-                f"?per_page=100&page={page}",
-                token,
+            status, body, headers = _github_response(
+                await _github_http(
+                    "GET",
+                    f"{_GITHUB_API}/repos/{quote(owner)}/{quote(repo)}/{endpoint}"
+                    f"?per_page=100&page={page}",
+                    token,
+                )
             )
         except Exception:
             break
+        limited = _github_rate_limit_reset(status, body, headers)
+        if limited is not None:
+            raise _GithubRateLimited(limited)
         if status != 200:
             answered = answered or status == 404
             break
@@ -1246,15 +1256,101 @@ def _walk_skip_trail(segment: str, current: str) -> str:
     return f"'{segment}' not found at repo root -> skipped"
 
 
+def _rate_limited_raw_candidates(info: _GithubFile) -> list[tuple[str, str]]:
+    """Cheap raw.githubusercontent.com fallbacks when the GitHub API refuses us.
+
+    Raw downloads are not API-rate-limited, so these can still rescue a read:
+    the ``v``-toggled ref, main/master, then adding or dropping a leading
+    ``src/``. Each entry is one raw GET.
+    """
+    candidates: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    def add(url: str, why: str) -> None:
+        if url and url not in seen:
+            seen.add(url)
+            candidates.append((url, why))
+
+    refs = _github_ref_variants(info.ref)
+    toggled = refs[1] if len(refs) > 1 else ""
+    if toggled and toggled.lower() != info.ref.lower():
+        add(
+            _walk_raw_url(info.owner, info.repo, toggled, info.path),
+            f"ref {info.ref} not found -> {toggled}",
+        )
+    for branch in ("main", "master"):
+        if branch.lower() != info.ref.lower():
+            add(
+                _walk_raw_url(info.owner, info.repo, branch, info.path),
+                f"ref {info.ref} not found -> {branch}",
+            )
+    for ref in refs:
+        if not ref:
+            continue
+        variant = info.path[4:] if info.path.startswith("src/") else f"src/{info.path}"
+        if variant and variant != info.path:
+            why = f"path {info.path} -> {variant}"
+            if ref.lower() != info.ref.lower():
+                why = f"ref {info.ref} not found -> {ref}; {why}"
+            add(_walk_raw_url(info.owner, info.repo, ref, variant), why)
+    add(info.raw_url, "read as the raw file at the same ref")
+    return candidates
+
+
+async def _walk_github_rate_limited(
+    req: WebReadRequest,
+    info: _GithubFile,
+    budget: _WalkBudget,
+    trail: list[str],
+    candidates: list[dict],
+    reset: float | None,
+) -> tuple[ExecutionResult | None, list[dict]]:
+    """Try raw fallbacks after a rate-limited API, then explain the limit."""
+    attempts = [0]
+    for url, why in _rate_limited_raw_candidates(info):
+        doc = await _walk_fetch_github(req, url, budget, attempts)
+        if doc is None:
+            continue
+        step = why
+        if step not in trail:
+            trail.append(step)
+        return _walk_github_result(req, doc, url, trail), candidates
+
+    when = _rate_limit_until_text(reset)
+    result = _dead_page_result(req, 404, candidates[:_PATH_WALK_MAX_CANDIDATES])
+    detail = dict(result.detail or {})
+    detail["rate_limited"] = True
+    detail["rate_limited_until"] = when
+    message = (
+        f"{result.message} The GitHub API is rate-limited until {when}, "
+        "so the deeper path walk could not run."
+    )
+    return result.model_copy(update={"message": message, "detail": detail}), candidates
+
+
 async def _walk_github(
     req: WebReadRequest,
     info: _GithubFile,
     budget: _WalkBudget,
 ) -> tuple[ExecutionResult | None, list[dict]]:
-    """Walk a dead GitHub file: fix the ref, go up, then down by closest match."""
-    token = _github_token(req)
+    """Walk a dead GitHub file, falling back to raw when the API is exhausted."""
     trail: list[str] = []
     candidates: list[dict] = []
+    try:
+        return await _walk_github_api(req, info, budget, trail, candidates)
+    except _GithubRateLimited as e:
+        return await _walk_github_rate_limited(req, info, budget, trail, candidates, e.reset)
+
+
+async def _walk_github_api(
+    req: WebReadRequest,
+    info: _GithubFile,
+    budget: _WalkBudget,
+    trail: list[str],
+    candidates: list[dict],
+) -> tuple[ExecutionResult | None, list[dict]]:
+    """Walk a dead GitHub file: fix the ref, go up, then down by closest match."""
+    token = _github_token(req)
     attempts = [0]
 
     ref, ref_note = await _walk_resolve_ref(info.owner, info.repo, info.ref, token, budget)
@@ -1690,7 +1786,7 @@ async def _github_http(
     token: str | None,
     *,
     timeout: float = _GITHUB_LOOKUP_TIMEOUT_S,
-) -> tuple[int, bytes]:
+) -> tuple[int, bytes, dict[str, str]]:
     """One GitHub HTTP call. A thin seam so tests can mock the network."""
     headers = {
         "Accept": "application/vnd.github+json",
@@ -1703,13 +1799,56 @@ async def _github_http(
         aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as session,
         session.request(method, url, headers=headers, allow_redirects=True) as resp,
     ):
-        return resp.status, await resp.read()
+        body = await resp.read()
+        return resp.status, body, {key.lower(): value for key, value in resp.headers.items()}
+
+
+def _github_response(result: tuple) -> tuple[int, bytes, dict[str, str]]:
+    """Normalise a mocked 2-tuple response or the real 3-tuple one."""
+    if len(result) >= 3:
+        return result[0], result[1], dict(result[2] or {})
+    return result[0], result[1], {}
+
+
+class _GithubRateLimited(Exception):
+    """GitHub refused the API call; the cheap raw fallbacks can still run."""
+
+    def __init__(self, reset: float | None = None) -> None:
+        super().__init__("GitHub API rate limit exceeded")
+        self.reset = reset
+
+
+def _github_rate_limit_reset(
+    status: int,
+    body: bytes,
+    headers: dict[str, str],
+) -> float | None:
+    """The reset timestamp when this response means "rate limited", else None."""
+    if status not in (403, 429):
+        return None
+    remaining = str(headers.get("x-ratelimit-remaining") or "").strip()
+    text = body.decode("utf-8", errors="replace").lower() if isinstance(body, bytes) else str(body or "").lower()
+    if status == 403 and remaining != "0" and "api rate limit exceeded" not in text and "secondary rate limit" not in text:
+        return None
+    raw = str(headers.get("x-ratelimit-reset") or "").strip()
+    try:
+        return float(raw) if raw else 0.0
+    except ValueError:
+        return 0.0
+
+
+def _rate_limit_until_text(reset: float | None) -> str:
+    if not reset:
+        return "GitHub's next reset"
+    return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(reset))
 
 
 async def _github_api_json(path: str, token: str | None) -> dict | None:
     """GET an api.github.com path; None on any failure (lookups are best-effort)."""
     try:
-        status, body = await _github_http("GET", f"{_GITHUB_API}{path}", token)
+        status, body, _headers = _github_response(
+            await _github_http("GET", f"{_GITHUB_API}{path}", token)
+        )
     except Exception:
         return None
     if not 200 <= status < 300:
@@ -1733,14 +1872,32 @@ async def _github_repo_tree(owner: str, repo: str, ref: str, token: str | None) 
     if cached and now - cached[0] < _GITHUB_TREE_TTL_S:
         return list(cached[1])
     data = None
+    async def fetch() -> dict | None:
+        try:
+            status, body, headers = _github_response(
+                await _github_http(
+                    "GET",
+                    f"{_GITHUB_API}/repos/{quote(owner)}/{quote(repo)}/git/trees/{quote(ref)}?recursive=1",
+                    token,
+                )
+            )
+        except Exception:
+            return None
+        limited = _github_rate_limit_reset(status, body, headers)
+        if limited is not None:
+            raise _GithubRateLimited(limited)
+        if not 200 <= status < 300:
+            return None
+        try:
+            parsed = json.loads(body)
+        except (TypeError, ValueError):
+            return None
+        return parsed if isinstance(parsed, dict) else None
+
     try:
-        data = await asyncio.wait_for(
-            _github_api_json(
-                f"/repos/{quote(owner)}/{quote(repo)}/git/trees/{quote(ref)}?recursive=1",
-                token,
-            ),
-            timeout=_GITHUB_TREE_TIMEOUT_S,
-        )
+        data = await asyncio.wait_for(fetch(), timeout=_GITHUB_TREE_TIMEOUT_S)
+    except _GithubRateLimited:
+        raise
     except Exception:
         data = None
     paths: list[str] = []
@@ -2150,7 +2307,7 @@ async def _github_path_exists(
         return data is not None
     raw_url = f"https://raw.githubusercontent.com/{full_name}/{ref}/{clean_path}"
     try:
-        status, _ = await _github_http("HEAD", raw_url, token)
+        status, _body, _headers = _github_response(await _github_http("HEAD", raw_url, token))
     except Exception:
         return False
     return 200 <= status < 400
