@@ -395,19 +395,50 @@ def _resolved_alias_target(sources: dict[str, str], key: str) -> str:
     return key
 
 
-def _source_path_suffix_key(sources: dict[str, str], file_ref: str) -> str | None:
-    """The canonical key of a fetched file resolved by path suffix."""
-    want = (file_ref or "").replace("\\", "/").strip().strip("`\"'").lstrip("./").lower()
-    if not want:
-        return None
+def _matched_suffix_keys(
+    sources: dict[str, str], want: str, base_name: str | None
+) -> list[str]:
+    """Canonical keys of recorded sources whose path matches ``want``.
+
+    A key matches when its path equals ``want``, ends with ``/want``, or — when
+    ``base_name`` is given — its last path component equals that name. Alias
+    keys collapse onto the target they point at, so an alias and its target
+    count once. More than one distinct target is ambiguity: the callers must
+    refuse rather than which of the two recorded files a citation meant.
+    """
+
+    matches: list[str] = []
+    targets: set[str] = set()
     for key, text in sources.items():
         if is_dead_source(text):
             continue
         path = urlsplit(key).path.lower().lstrip("/")
-        if path == want or path.endswith("/" + want):
-            target = _resolved_alias_target(sources, key)
-            return target if not is_dead_source(sources.get(target)) else key
-    return None
+        ok = (
+            path == want
+            or (bool(want) and path.endswith("/" + want))
+            or (base_name is not None and path.rsplit("/", 1)[-1] == base_name)
+        )
+        if not ok:
+            continue
+        target = _resolved_alias_target(sources, key)
+        if target in targets:
+            continue
+        targets.add(target)
+        matches.append(target if not is_dead_source(sources.get(target)) else key)
+    return matches
+
+
+def _source_path_suffix_key(sources: dict[str, str], file_ref: str) -> str | None:
+    """The canonical key of a fetched file resolved by path suffix.
+
+    Two recorded files matching the same suffix are ambiguous: refuse.
+    """
+
+    want = (file_ref or "").replace("\\", "/").strip().strip("`\"'").lstrip("./").lower()
+    if not want:
+        return None
+    matches = _matched_suffix_keys(sources, want, None)
+    return matches[0] if len(matches) == 1 else None
 
 
 def resolve_quote_source(
@@ -728,17 +759,17 @@ def _fragment_refs(report_md: str) -> list[tuple[str, int, int, str]]:
 
 
 def _source_file(sources: dict[str, str], file_ref: str) -> str | None:
+    """Resolve ``file_ref`` by path suffix (or basename) to a source's text.
+
+    Several recorded files matching the same reference are ambiguous: refuse
+    rather than verify a citation that may point at the wrong file.
+    """
+
     want = file_ref.replace("\\", "/").lstrip("./").lower()
     if not want:
         return None
-    want_name = want.rsplit("/", 1)[-1]
-    for key, text in sources.items():
-        if is_dead_source(text):
-            continue
-        path = urlsplit(key).path.lower()
-        if path.endswith("/" + want) or path.rsplit("/", 1)[-1] == want_name:
-            return text
-    return None
+    matches = _matched_suffix_keys(sources, want, want.rsplit("/", 1)[-1])
+    return sources.get(matches[0]) if len(matches) == 1 else None
 
 
 def _source_file_suffix(sources: dict[str, str], file_ref: str) -> str | None:
@@ -747,19 +778,15 @@ def _source_file_suffix(sources: dict[str, str], file_ref: str) -> str | None:
     A citation of ``aiosendspin/server/server.py`` must match the raw URL of
     that exact file. Matching any fetched file with the same basename would let
     ``src/player/__init__.py`` pass just because some other ``__init__.py`` was
-    fetched, which is precisely the wrong source.
+    fetched, which is precisely the wrong source. Two recorded files matching
+    the same suffix are ambiguous: refuse.
     """
 
     want = file_ref.replace("\\", "/").strip().strip("`\"'").lstrip("./").lower()
     if not want:
         return None
-    for key, text in sources.items():
-        if is_dead_source(text):
-            continue
-        path = urlsplit(key).path.lower().lstrip("/")
-        if path == want or path.endswith("/" + want):
-            return text
-    return None
+    matches = _matched_suffix_keys(sources, want, None)
+    return sources.get(matches[0]) if len(matches) == 1 else None
 
 
 def _backticked_code_paths(text: str) -> list[str]:
