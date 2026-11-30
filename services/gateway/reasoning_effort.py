@@ -146,6 +146,39 @@ def for_harness(
     return EFFORT_MEDIUM_LOW
 
 
+def harness_thinks(
+    harness: str | None,
+    *,
+    speech_stream: bool = False,
+    budget_path: str = "",
+) -> bool:
+    """Whether this harness may keep the model's reasoning on.
+
+    The harness name is normalised exactly as :func:`for_harness` normalises it,
+    and is matched against ``THINKING_HARNESSES``. Voice is never allowed to
+    think -- spoken replies have to stay fast, even if ``voice`` is configured.
+    ``show_thinking`` is deliberately not an input here: whether reasoning is
+    visible to the user is a separate decision from whether the model reasons.
+    """
+    h = str(harness or "").strip().lower()
+    bp = str(budget_path or "").strip().lower()
+    if speech_stream or bp == "voice" or h in ("voice", "lookup"):
+        return False
+    if not h:
+        return False
+
+    from services.gateway import config as gateway_config
+
+    configured = set(gateway_config.thinking_harnesses())
+    # CONFIG mirrors the startup value; include it so callers that replace the
+    # dict (rather than the env) still get the same answer.
+    mirrored = gateway_config.CONFIG.get("thinking_harnesses") or ()
+    if isinstance(mirrored, str):
+        mirrored = mirrored.split(",")
+    configured.update(str(name).strip().lower() for name in mirrored)
+    return h in configured
+
+
 def _message_text(content: Any) -> str:
     """The text of one message's ``content`` (a string or OpenAI content parts)."""
     if isinstance(content, str):

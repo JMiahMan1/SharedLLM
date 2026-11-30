@@ -1670,6 +1670,10 @@ class OllamaProvider(BaseLLMProvider):
         self.last_done_reason = None
         opts = dict(options or {})
         effort = opts.pop("reasoning_effort", None)
+        harness = opts.pop("harness", None)
+        budget_path = opts.pop("budget_path", "")
+        speech_stream = bool(opts.pop("speech_stream", False))
+        opts.pop("capture_thinking", None)  # this provider keeps reasoning internal
         raw_priority = opts.pop("priority", None)
         request_source = str(opts.pop("request_source", None) or "shared-llm/app")
         headers = {"X-Request-Source": request_source}
@@ -1677,6 +1681,11 @@ class OllamaProvider(BaseLLMProvider):
             with contextlib.suppress(TypeError, ValueError):
                 headers["X-Priority"] = str(int(raw_priority))
         show_thinking = opts.get("show_thinking", False)
+        harness_thinks = reff.harness_thinks(
+            harness,
+            speech_stream=speech_stream,
+            budget_path=budget_path,
+        )
 
         payload = {
             "model": model,
@@ -1685,7 +1694,12 @@ class OllamaProvider(BaseLLMProvider):
             "options": opts
         }
         reff.attach_chat_template_effort(payload, effort)
-        if not show_thinking:
+        if harness_thinks:
+            payload["think"] = True
+            payload["enable_thinking"] = True
+            opts["think"] = True
+            opts["enable_thinking"] = True
+        elif not show_thinking:
             payload["think"] = False
             payload["enable_thinking"] = False
             opts["think"] = False
@@ -3483,6 +3497,51 @@ def event_text(data: Any) -> str:
         if isinstance(text, str):
             return text
     return str(data)
+
+
+def mission_inference_options(
+    vram_params: dict[str, Any],
+    *,
+    mission_thinks: bool,
+    show_thinking: bool = False,
+) -> dict[str, Any]:
+    """Options for one Raven mission inference, pure enough to unit-test.
+
+    With ``THINKING_HARNESSES`` unset this is byte-for-byte the old option set,
+    so the provider still forces reasoning off. When Raven is configured, the
+    harness is identified and hidden reasoning is captured for the workspace
+    event log; the caller's ``show_thinking`` never controls the model's budget.
+    """
+    options: dict[str, Any] = {
+        **vram_params,
+        "reasoning_effort": reff.for_harness("raven"),
+        "slot_wait_timeout": 300,
+    }
+    if mission_thinks:
+        options.update({
+            "harness": "raven",
+            "enable_thinking": True,
+            "include_reasoning": True,
+            "capture_thinking": True,
+            "show_thinking": show_thinking,
+        })
+    return options
+
+
+def _mission_phase_options(*, include_reasoning: bool = False, **base: Any) -> dict[str, Any]:
+    """Options for Raven's short plan/summary/reflection utility calls.
+
+    Unlike the main mission inference, these calls always force thinking off:
+    a reasoning model can spend the whole 512-token / 30-second budget on hidden
+    thinking and return empty content, losing the plan, summary or lesson.
+    ``THINKING_HARNESSES`` never changes this option set; reasoning stays on
+    only for the main mission step inference.
+    """
+    options = dict(base)
+    options["enable_thinking"] = False
+    if include_reasoning:
+        options["include_reasoning"] = False
+    return options
 
 
 def compose_timeout_partial_result(
@@ -6097,6 +6156,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     # 3. Detect model capabilities (thinking/reasoning support) and configure accordingly
     model_name_lower = selected_model.lower()
     is_thinking_capable = any(kw in model_name_lower for kw in ["qwen3", "qwen2.5", "deepseek-r1", "qwq"])
+    # A configured harness keeps reasoning on for the main mission inference,
+    # regardless of the name heuristic; show_thinking still only controls whether
+    # that reasoning is shown. The short plan/summary/reflection calls always
+    # force it off (see _mission_phase_options).
+    mission_thinks = reff.harness_thinks("raven")
 
     # 4. Enhance system prompt with current date/time and RAG context
     now = datetime.now().strftime("%A, %B %d, %Y at %I:%M %p %Z")
@@ -6127,11 +6191,12 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         ]),
         "stream": False,
         "options": {
-            "enable_thinking": is_thinking_capable and show_thinking,
-            "include_reasoning": is_thinking_capable and show_thinking,
+            "enable_thinking": (is_thinking_capable and show_thinking) or mission_thinks,
+            "include_reasoning": (is_thinking_capable and show_thinking) or mission_thinks,
             "show_thinking": show_thinking,
             "temperature": 0.0,
             "reasoning_effort": reff.for_harness("raven"),
+            **({"harness": "raven", "capture_thinking": True} if mission_thinks else {}),
         },
     }
 
@@ -6247,7 +6312,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             provider,
             selected_model,
             plan_prompt,
-            {"temperature": 0.1, "num_predict": 512, "enable_thinking": False, "include_reasoning": False},
+            _mission_phase_options(temperature=0.1, num_predict=512, include_reasoning=True),
         )
         generated_plan = plan_data.get("message", {}).get("content", "").strip()
         if generated_plan:
@@ -7193,11 +7258,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             vram_params = mission_vram_params
                             # Autonomous missions get the deepest thinking budget; keep
                             # the level constant for every turn to preserve the prefix.
-                            ollama_payload["options"] = {
-                                **vram_params,
-                                "reasoning_effort": reff.for_harness("raven"),
-                                "slot_wait_timeout": 300,
-                            }
+                            # capture_thinking routes hidden reasoning into
+                            # chunk_logger -> .raven/events; it is never put
+                            # into the conversation history.
+                            ollama_payload["options"] = mission_inference_options(
+                                vram_params,
+                                mission_thinks=mission_thinks,
+                                show_thinking=show_thinking,
+                            )
                             log.info(f"[AgentLoop] Inference options: {vram_params}")
                             log.info(f"[AgentLoop] Executing inference (Attempt {retry_count + 1}/{MAX_INFERENCE_RETRIES}) for {model_to_use}")
 
@@ -7232,7 +7300,12 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             # Handle thinking-capable models: some models put their entire response
                             # in the thinking/reasoning block when content is empty.
                             msg = data.get("message", {})
-                            ans = (msg.get("content") or msg.get("thinking") or msg.get("reasoning") or "").strip()
+                            # Content wins outright: reasoning may only stand in
+                            # when the model produced no answer at all, and it is
+                            # never written into the conversation as the answer.
+                            ans = (msg.get("content") or "").strip()
+                            if not ans:
+                                ans = (msg.get("thinking") or msg.get("reasoning") or "").strip()
                             # Provider stop reason: Ollama/llama-server report
                             # ``done_reason: "length"`` when num_predict cut the
                             # reply off; OpenAI-compatible providers use
@@ -9919,7 +9992,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             ]
             try:
                 async with asyncio.timeout(30.0):
-                    data = await execute_inference(provider, selected_model, summary_prompt, {"temperature": 0.0, "enable_thinking": False})
+                    data = await execute_inference(provider, selected_model, summary_prompt, _mission_phase_options(temperature=0.0))
                     ans = data.get("message", {}).get("content", "").strip() or ans
             except Exception as e:
                 log.warning(f"[AgentLoop] Summarization phase (empty-ans path) failed: {e}")
@@ -9930,7 +10003,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             ]
             try:
                 async with asyncio.timeout(30.0):
-                    data = await execute_inference(provider, selected_model, summary_prompt, {"temperature": 0.0, "enable_thinking": False})
+                    data = await execute_inference(provider, selected_model, summary_prompt, _mission_phase_options(temperature=0.0))
                     ans = data.get("message", {}).get("content", ans)
             except Exception as e:
                 log.warning(f"[AgentLoop] Summarization phase failed: {e}")
@@ -9972,7 +10045,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     "Then, after a blank line, write 1-3 sentences of evidence/context."
                 )},
             ]
-            reflection_data = await execute_inference(provider, selected_model, reflection_prompt, {"temperature": 0.1, "enable_thinking": False})
+            reflection_data = await execute_inference(provider, selected_model, reflection_prompt, _mission_phase_options(temperature=0.1))
             reflection_summary = reflection_data.get("message", {}).get("content", "").strip()
             if reflection_summary:
                 _parsed = _parse_lesson_marker(reflection_summary)

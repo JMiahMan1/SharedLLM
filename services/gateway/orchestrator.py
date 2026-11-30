@@ -3028,6 +3028,12 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
         "temperature": 0.0,
         "num_predict": 2048,
         "show_thinking": show_thinking,
+        # The provider uses these (the same values for_harness receives) to
+        # decide whether this harness may reason. They are popped before the
+        # backend request, so this adds nothing to the model payload.
+        "harness": harness,
+        "budget_path": budget_path,
+        "speech_stream": bool(speech_stream),
         "priority": effective_priority,
         "request_source": req_source,
         # Constant for this harness's whole conversation, so alpaca's KV prefix

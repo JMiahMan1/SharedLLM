@@ -295,6 +295,15 @@ class OllamaProvider(BaseLLMProvider):
         # so `options` stays exactly what the backend expects, then attach it to
         # chat_template_kwargs below.
         effort = opts.pop("reasoning_effort", None)
+        # Harness routing lives in options so every caller that already passes
+        # for_harness(...) can identify itself. Pop before the payload is built:
+        # the backend must only see options it understands.
+        harness = opts.pop("harness", None)
+        budget_path = opts.pop("budget_path", "")
+        speech_stream = bool(opts.pop("speech_stream", False))
+        # Opt-in: a caller with a durable event log (Raven's .raven/events) asks
+        # for hidden reasoning chunks even when show_thinking is false.
+        capture_thinking = bool(opts.pop("capture_thinking", False))
         raw_priority = opts.pop("priority", None)
         priority_int: int | None = None
         if raw_priority is not None:
@@ -318,6 +327,11 @@ class OllamaProvider(BaseLLMProvider):
                     raise SlotBusyError(f"No slots available within {effective_timeout}s")
 
         show_thinking = opts.get("show_thinking", False)
+        harness_thinks = reasoning_effort.harness_thinks(
+            harness,
+            speech_stream=speech_stream,
+            budget_path=budget_path,
+        )
 
         payload = {
             "model": model,
@@ -332,7 +346,15 @@ class OllamaProvider(BaseLLMProvider):
         if queue_timeout:
             payload["queue_timeout"] = float(queue_timeout)
         opts.pop("queue_timeout", None)
-        if not show_thinking:
+        if harness_thinks:
+            # The harness opted into reasoning. show_thinking only decides
+            # whether that reasoning is shown to the user, never whether the
+            # model is allowed to produce it.
+            payload["think"] = True
+            payload["enable_thinking"] = True
+            opts["think"] = True
+            opts["enable_thinking"] = True
+        elif not show_thinking:
             payload["think"] = False
             payload["enable_thinking"] = False
             opts["think"] = False
@@ -425,7 +447,7 @@ class OllamaProvider(BaseLLMProvider):
                             clean_piece, think_from_piece = think_filter.process_with_thinking(piece)
                             full_thinking = thinking_piece or think_from_piece
 
-                            if show_thinking and full_thinking and chunk_callback:
+                            if (show_thinking or capture_thinking) and full_thinking and chunk_callback:
                                 await chunk_callback({"type": "thinking", "text": full_thinking})
 
                             if clean_piece:
@@ -456,7 +478,7 @@ class OllamaProvider(BaseLLMProvider):
                         thinking_piece = msg.get("thinking") or ""
                         clean_piece, think_from_piece = think_filter.process_with_thinking(piece)
                         full_thinking = thinking_piece or think_from_piece
-                        if show_thinking and full_thinking and chunk_callback:
+                        if (show_thinking or capture_thinking) and full_thinking and chunk_callback:
                             await chunk_callback({"type": "thinking", "text": full_thinking})
                         if clean_piece:
                             full_content += clean_piece
@@ -466,7 +488,7 @@ class OllamaProvider(BaseLLMProvider):
                         log.error(f"Error parsing trailing streaming chunk: {e} | Raw: {tail!r}")
 
                 tail_clean, tail_think = think_filter.flush_both()
-                if show_thinking and tail_think and chunk_callback:
+                if (show_thinking or capture_thinking) and tail_think and chunk_callback:
                     await chunk_callback({"type": "thinking", "text": tail_think})
                 if tail_clean:
                     full_content += tail_clean
@@ -532,6 +554,17 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         chunk_callback: Callable[[str], Awaitable[None]] | None = None
     ) -> str:
         from services.gateway.main import shared_http_client
+
+        options = dict(options or {})
+        harness = options.pop("harness", None)
+        budget_path = options.pop("budget_path", "")
+        speech_stream = bool(options.pop("speech_stream", False))
+        capture_thinking = bool(options.pop("capture_thinking", False))
+        harness_thinks = reasoning_effort.harness_thinks(
+            harness,
+            speech_stream=speech_stream,
+            budget_path=budget_path,
+        )
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
@@ -545,8 +578,11 @@ class OpenAICompatibleProvider(BaseLLMProvider):
             "temperature": options.get("temperature", 0.7) if options else 0.7,
             "stream": bool(chunk_callback)
         }
-        # Forward enable_thinking if set; it disables qwen3-style extended reasoning
-        if options and "enable_thinking" in options:
+        # Forward enable_thinking if set; it disables qwen3-style extended reasoning.
+        # A harness configured to think wins over a caller-supplied False.
+        if harness_thinks:
+            payload["enable_thinking"] = True
+        elif "enable_thinking" in options:
             payload["enable_thinking"] = options["enable_thinking"]
 
         self.last_finish_reason = None
@@ -612,6 +648,10 @@ class OpenAICompatibleProvider(BaseLLMProvider):
 
                             if reasoning:
                                 full_reasoning += reasoning
+                                # Hidden reasoning is never shown to the user, but
+                                # a caller with a durable log may capture it.
+                                if capture_thinking and chunk_callback:
+                                    await chunk_callback({"type": "thinking", "text": reasoning})
 
                             if content:
                                 full_content += content
