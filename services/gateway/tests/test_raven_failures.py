@@ -320,10 +320,29 @@ def test_the_detector_catches_alternating_dead_ends():
     assert "repeated" in reason
 
 
-def test_the_detector_catches_one_error_from_different_calls():
-    history = [(f"workspaceshellrequest::'cmd {i}'", False, "permission denied") for i in range(4)]
+def test_four_different_calls_with_a_bare_exit_code_are_exploration():
+    history = [
+        (f"workspaceshellrequest::'rg term{i}'", False, "Command failed with exit code N")
+        for i in range(4)
+    ]
 
-    assert agent_loop.detect_mission_loop(history) == "looping: error 'permission denied' repeated 4 times"
+    assert agent_loop.detect_mission_loop(history) is None
+
+
+def test_two_alternating_calls_with_a_bare_exit_code_are_a_loop():
+    history = [
+        (f"workspaceshellrequest::'rg term{i % 2}'", False, "Command failed with exit code N")
+        for i in range(4)
+    ]
+
+    assert agent_loop.detect_mission_loop(history) == "looping: error 'Command failed with exit code N' repeated 4 times"
+
+
+def test_one_call_failing_four_times_is_a_loop():
+    sig = "workspaceshellrequest::'rg term'"
+    history = [(sig, False, "Command failed with exit code N")] * 4
+
+    assert agent_loop.detect_mission_loop(history) == "looping: error 'Command failed with exit code N' repeated 4 times"
 
 
 def test_edit_and_test_cycles_are_not_a_loop():

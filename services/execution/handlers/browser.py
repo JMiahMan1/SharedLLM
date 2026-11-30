@@ -147,8 +147,35 @@ async def _get_searxng_url() -> str:
 DEFAULT_ENGINES = "google,bing,duckduckgo"
 DEFAULT_LANGUAGE = "en"
 DEFAULT_CATEGORY = "general"
-DEFAULT_SAFESAFERCH = 0
+#: SearXNG's strict level: web search is family-safe unless a caller asks otherwise.
+DEFAULT_SAFESEARCH = 2
+#: Web results are never unfiltered, even if a caller asks for 0.
+MIN_SAFESEARCH = 1
 BROADER_ENGINES = "google,bing,duckduckgo,startpage,brave,google news"
+
+
+async def _safesearch_for(req: WebSearchRequest) -> int:
+    """SearXNG ``safesearch`` for this request: at least moderate, strict for a child.
+
+    Video search already has a per-user level (``video_safety.safe_search_level``):
+    a household setting an admin can relax only for a recognised adult. Web search
+    uses that same level when no value was requested, but never sends SearXNG's
+    "off" (0), and never relaxes for a child or an unrecognised speaker. An
+    explicit value wins, raised to the moderate floor.
+    """
+    from services.execution.video_safety import SEARXNG_SAFESEARCH, is_minor, safe_search_level
+
+    if req.safesearch is not None:
+        value = max(MIN_SAFESEARCH, req.safesearch)
+    else:
+        try:
+            level = await safe_search_level(req.user_context)
+        except Exception:  # Identity unreachable: stay strict, never relax on an error
+            log.warning("[browser/search] could not read the household safe-search level; using strict")
+            level = "strict"
+        value = max(MIN_SAFESEARCH, SEARXNG_SAFESEARCH.get(level, DEFAULT_SAFESEARCH))
+    return DEFAULT_SAFESEARCH if is_minor(req.user_context) else value
+
 
 async def handle_web_search(req: WebSearchRequest) -> ExecutionResult:
     """
@@ -210,7 +237,7 @@ async def _searxng_json_search(req: WebSearchRequest) -> ExecutionResult | None:
         "format": "json",
         "categories": req.category or DEFAULT_CATEGORY,
         "language": req.language or DEFAULT_LANGUAGE,
-        "safesearch": req.safesearch if req.safesearch is not None else DEFAULT_SAFESAFERCH,
+        "safesearch": await _safesearch_for(req),
         "pageno": req.pageno or 1,
     }
     # Default to a tested set of engines so an unconfigured instance still
@@ -298,7 +325,8 @@ async def _playwright_fallback(req: WebSearchRequest) -> ExecutionResult:
         browser = await p.chromium.launch(headless=True)
         page = await browser.new_page()
 
-        search_url = f"{searxng_url}/search?q={req.query}"
+        search_params = urlencode({"q": req.query, "safesearch": await _safesearch_for(req)})
+        search_url = f"{searxng_url}/search?{search_params}"
         await page.goto(search_url, wait_until="networkidle")
 
         results = await page.evaluate("""

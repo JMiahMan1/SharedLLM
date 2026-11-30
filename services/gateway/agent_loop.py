@@ -3363,7 +3363,10 @@ def detect_mission_loop(
     ``history`` holds ``(signature, succeeded, error_digest)`` per tool call.
     Unlike :func:`detect_repetitive_action` the repeats need not be
     consecutive: alternating between two dead ends (read, fail, read, fail) is
-    the loop that used to run all the way to the iteration cap.
+    the loop that used to run all the way to the iteration cap. A shared error
+    alone is not enough when three or more different calls produced it (many
+    unsuccessful searches share a content-free "exit code" message): that is
+    exploration, unless one call alone repeated the error ``same_error`` times.
     """
     recent = history[-window:]
     calls: dict[str, int] = {}
@@ -3375,13 +3378,18 @@ def detect_mission_loop(
         sig, count = max(calls.items(), key=lambda item: item[1])
         if count >= same_call:
             return f"looping: {sig[:120]} repeated {count} times"
-    errors: dict[str, int] = {}
-    for _sig, ok, err in recent:
+    errors: dict[str, dict[str, int]] = {}
+    for sig, ok, err in recent:
         if not ok and err:
-            errors[err] = errors.get(err, 0) + 1
-    if errors:
-        err, count = max(errors.items(), key=lambda item: item[1])
-        if count >= same_error:
+            per_sig = errors.setdefault(err, {})
+            per_sig[sig] = per_sig.get(sig, 0) + 1
+    for err, per_sig in errors.items():
+        count = sum(per_sig.values())
+        if count < same_error:
+            continue
+        # A dead end retried, or two alternating dead ends, is a loop. Three or
+        # more different calls sharing a generic error are exploration.
+        if max(per_sig.values()) >= same_error or len(per_sig) <= 2:
             return f"looping: error '{err[:80]}' repeated {count} times"
     return None
 
