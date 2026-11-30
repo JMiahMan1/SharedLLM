@@ -80,11 +80,17 @@ _EXT = (
 _FILE = r"[\w./@+\-]+"
 
 # A tilde is a guessed line location only when tied to a line reference: after
-# "line(s)" (optionally ":"), directly before "L" + digits, or after a file
-# path and ":" / "#". A bare "~395" is ordinary prose ("waits ~15 seconds").
+# "line(s)" (optionally ":") even when markdown emphasis/code wraps the word or
+# its colon, directly before "L" + digits, or after a file path and ":" / "#".
+# A bare "~395" is ordinary prose ("waits ~15 seconds"). Underscores are word
+# characters to regex, so the leading edge uses an alphanumeric lookbehind
+# instead of \b to keep `_line_` while still excluding words like "deadline".
+_TILDE_MD_MARKER = r"(?:`+|_{1,2}|\*{1,2})"
 _TILDE_LINE_RANGE = r"\d+(?:\s*-\s*(?:L\s*)?\d+)?"
 _TILDE_LINE_RE = re.compile(
-    rf"(?:\blines?\s*:?\s*~\s*(?:L\s*)?{_TILDE_LINE_RANGE}"
+    rf"(?:(?<![A-Za-z0-9]){_TILDE_MD_MARKER}?\s*lines?\s*"
+    rf"{_TILDE_MD_MARKER}?\s*:?\s*{_TILDE_MD_MARKER}?\s*"
+    rf"~\s*(?:L\s*)?{_TILDE_LINE_RANGE}"
     rf"|~\s*L\s*{_TILDE_LINE_RANGE}"
     rf"|{_FILE}\.{_EXT}(?::|#)\s*~\s*(?:L\s*)?{_TILDE_LINE_RANGE})"
     r"(?!\.\d)",

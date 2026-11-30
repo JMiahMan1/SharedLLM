@@ -188,6 +188,10 @@ def test_tilde_tied_to_a_line_reference_is_a_guessed_location():
         "~L395",
         "connection.py:~395",
         "src/a.py#~L10",
+        "- **Line:** ~395",
+        "**Lines:** ~10-20",
+        "*line* ~395",
+        "`line` ~395",
     ):
         problems = _problems(f"See {claim} for the handler.")
         assert any(p.kind == "hedged" for p in problems), claim
