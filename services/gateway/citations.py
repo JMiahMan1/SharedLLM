@@ -455,6 +455,40 @@ def _source_quote_call(
     return f"SourceQuoteRequest({json.dumps(payload, ensure_ascii=False)})"
 
 
+# A find string with any of these is worth trying as a regex if it did not match
+# literally. `|` is the common case (models ask for "ping|pong|keepalive").
+_REGEX_FIND_CHARS = frozenset("|*+?()[]{}^$\\.")
+
+
+def _quote_find_matches(
+    lines: list[str], needle: str, lo: int, hi: int
+) -> tuple[list[int], bool]:
+    """0-based indices in ``lo..hi`` (1-based, inclusive) matching *needle*.
+
+    Returns the matches and whether the regex fallback found them. A literal,
+    case-insensitive match always wins; regex is only tried when the literal is
+    absent and the string looks like a pattern. An invalid pattern is ignored
+    rather than raised, so a half-typed regex degrades to literal-only.
+    """
+    folded = needle.casefold()
+    normalized = _normalize_line(needle).casefold()
+    literal = [
+        index
+        for index in range(lo - 1, hi)
+        if folded in lines[index].casefold()
+        or (normalized and normalized in _normalize_line(lines[index]).casefold())
+    ]
+    if literal:
+        return literal, False
+    if not any(char in needle for char in _REGEX_FIND_CHARS):
+        return [], False
+    try:
+        pattern = re.compile(needle, re.IGNORECASE)
+    except re.error:
+        return [], False
+    return [index for index in range(lo - 1, hi) if pattern.search(lines[index])], True
+
+
 def quote_source(
     sources: dict[str, str],
     source: str,
@@ -468,8 +502,12 @@ def quote_source(
 
     ``source`` is a URL the mission fetched, ``mission://query``, or a fetched
     file path. Give either ``start_line``/``end_line`` (1-based, inclusive) or
-    ``find`` (a literal snippet such as ``def _keepalive_loop``); find mode
-    returns ``context_lines`` lines on each side of the match.
+    ``find`` (a literal snippet such as ``def _keepalive_loop``, or a regex such
+    as ``ping|pong|keepalive``). Find mode is case-insensitive, searches only
+    inside a given range, and returns up to the first 10 matches with context
+    and their line numbers. When nothing matches but the range is valid, the
+    range is returned with a note so the model gets lines instead of an error
+    it can only retry.
     """
     raw_source = str(source or "").strip()
     resolved = resolve_quote_source(sources, raw_source)
@@ -487,45 +525,101 @@ def quote_source(
     if not lines:
         return {"status": "ERROR", "message": f"Fetched source {key} has no text to quote."}
 
-    if find is not None and str(find).strip():
-        needle = str(find)
-        needle_norm = _normalize_line(needle)
-        found = None
-        for index, line in enumerate(lines):
-            if needle in line or (needle_norm and needle_norm in _normalize_line(line)):
-                found = index
-                break
-        if found is None:
-            return {
-                "status": "ERROR",
-                "message": f"'{needle}' was not found in {key}. Use start_line/end_line with a range inside 1-{len(lines)}.",
-            }
-        half = max(0, int(context_lines))
-        start = max(1, found + 1 - half)
-        end = min(len(lines), found + 1 + half)
-    else:
+    range_given = start_line is not None or end_line is not None
+    lo = hi = None
+    if range_given:
         try:
-            start = int(start_line) if start_line is not None else 0
-            end = int(end_line) if end_line is not None else start
+            lo = int(start_line) if start_line is not None else 0
+            hi = int(end_line) if end_line is not None else lo
         except (TypeError, ValueError):
             return {
                 "status": "ERROR",
                 "message": "start_line and end_line must be integers (1-based, inclusive).",
             }
-        if start < 1 or end < start or end > len(lines):
+        if lo < 1 or hi < lo or hi > len(lines):
             return {
                 "status": "ERROR",
-                "message": f"Line range L{start or '?'}-L{end or '?'} is outside {key} (1-{len(lines)}).",
+                "message": f"Line range L{lo or '?'}-L{hi or '?'} is outside {key} (1-{len(lines)}).",
             }
+
+    needle = str(find) if find is not None and str(find).strip() else ""
+    note = ""
+    matched_lines: list[int] = []
+    plain_single = False
+    if needle:
+        try:
+            half = max(0, int(context_lines))
+        except (TypeError, ValueError):
+            half = 15
+        found, used_regex = _quote_find_matches(
+            lines, needle, lo if lo is not None else 1, hi if hi is not None else len(lines)
+        )
+        if not found:
+            if not range_given:
+                return {
+                    "status": "ERROR",
+                    "message": f"'{needle}' was not found in {key}. Use start_line/end_line with a range inside 1-{len(lines)}.",
+                }
+            # A dead end the model cannot fix by retrying the same call: hand
+            # back the lines it already asked for instead of another error.
+            note = f"'{needle}' was not found; showing L{lo}-L{hi} instead."
+            start, end = lo, hi
+        else:
+            matched_lines = [index + 1 for index in found]
+            if len(found) == 1 and not used_regex:
+                # Preserve the original single-literal result exactly, including
+                # its message and context, now with case-insensitive matching.
+                plain_single = True
+                start = max(lo if lo is not None else 1, found[0] + 1 - half)
+                end = min(hi if hi is not None else len(lines), found[0] + 1 + half)
+            else:
+                # Several matches: one exact span covers the first 10 matches
+                # plus their context; the message lists every shown line number
+                # and how many there were in total. If that span would be too
+                # large, quote only a window around the first match so the model
+                # can ask for any other match by start_line/end_line.
+                shown = found[:10]
+                start = max(lo if lo is not None else 1, shown[0] + 1 - half)
+                end = min(hi if hi is not None else len(lines), shown[-1] + 1 + half)
+                max_span = max(2 * half + 1, 120)
+                if end - start + 1 > max_span:
+                    start = max(lo if lo is not None else 1, shown[0] + 1 - half)
+                    end = min(hi if hi is not None else len(lines), shown[0] + 1 + half)
+                    note = (
+                        "Matches are far apart; showing a window around the first match. "
+                        "Ask for any other match by start_line/end_line."
+                    )
+    else:
+        start = lo if lo is not None else 0
+        end = hi if hi is not None else start
 
     body = "\n".join(lines[start - 1:end])
     citation = f"{key}#L{start}-L{end}"
     language = _fence_language(key)
-    return {
+    if needle and matched_lines and not plain_single:
+        shown_numbers = matched_lines[:10]
+        listed = ", ".join(f"L{n}" for n in shown_numbers)
+        found_note = (
+            f"Found {len(matched_lines)} match{'es' if len(matched_lines) != 1 else ''} "
+            f"for '{needle}' in {key}: {listed}"
+        )
+        if len(matched_lines) > len(shown_numbers):
+            found_note += f" (showing first {len(shown_numbers)} of {len(matched_lines)})"
+        matched_text = "\n".join(f"L{n}: {lines[n - 1].strip()}" for n in shown_numbers)
+        message = (
+            f"{found_note}.\nMatching lines:\n{matched_text}\n"
+            f"Paste the fenced block and cite {citation}."
+        )
+        if note:
+            message = f"{note}\n{message}"
+    else:
+        message = f"Exact lines L{start}-L{end} of {key}. Paste the fenced block and cite {citation}."
+        if note:
+            message = f"{note} {message}"
+
+    result = {
         "status": "SUCCESS",
-        "message": (
-            f"Exact lines L{start}-L{end} of {key}. Paste the fenced block and cite {citation}."
-        ),
+        "message": message,
         "source": key,
         "start_line": start,
         "end_line": end,
@@ -533,6 +627,11 @@ def quote_source(
         "quote": _fence(body, language),
         "content": body,
     }
+    if needle:
+        result["find"] = needle
+        result["match_count"] = len(matched_lines)
+        result["matches"] = matched_lines
+    return result
 
 
 def record_mission_source(sources: dict[str, str], query: str | None) -> None:
