@@ -1266,6 +1266,169 @@ def _event_log_result(exec_data: Any, persisted: list[dict] | None) -> Any:
     return _swap(sanitize_for_llm(exec_data))
 
 
+#: Document extensions whose presence can satisfy a mission's written deliverable.
+GATED_DOC_EXTS = frozenset({"md", "txt", "rst"})
+_GATED_DOC_EXT_PATTERN = "|".join(sorted(GATED_DOC_EXTS))
+_REQUIRED_DELIVERABLE_RE = re.compile(
+    rf"(?<![\w/])((?:\./)?(?:[\w.-]+/)*[\w.-]+\.(?:{_GATED_DOC_EXT_PATTERN}))\b",
+    re.IGNORECASE,
+)
+_WRITE_INTENT_WORDS = frozenset({
+    "write", "writes", "written", "save", "saved", "create", "creates",
+    "produce", "output", "generate", "put", "store", "export",
+})
+_NEGATING_WORDS = frozenset({"not", "never", "dont", "don't", "without", "avoid", "skip"})
+_REFERENCE_WORDS = frozenset({"of", "from", "about", "regarding", "using", "with", "per", "via", "on"})
+_SENTENCE_BREAK_RE = re.compile(r"[.!?;]\s+|\n+")
+_WORD_RE = re.compile(r"[A-Za-z0-9_'-]+")
+_DELIVERY_PREPOSITION_RE = re.compile(r"\b(?:as|to|into)\s*$", re.IGNORECASE)
+
+
+def _has_write_intent(words: list[str], *, window: int | None = None) -> bool:
+    """Whether any non-negated write verb appears in (part of) the token list."""
+    start = max(0, len(words) - window) if window else 0
+    for index in range(len(words) - 1, start - 1, -1):
+        if words[index] in _WRITE_INTENT_WORDS and not any(
+            word in _NEGATING_WORDS for word in words[max(0, index - 2):index]
+        ):
+            return True
+    return False
+
+
+def _asks_to_write(prefix: str) -> bool:
+    """Whether the text before a document name asks for that document to be made."""
+    words = [word.lower() for word in _WORD_RE.findall(prefix)]
+    if words and words[-1] in _REFERENCE_WORDS:
+        return False  # "write a summary of README.md" mentions a source, not a target.
+    if _has_write_intent(words, window=8):
+        return True
+    # A longer instruction can still name its target with "as/to/into <name>".
+    return bool(_DELIVERY_PREPOSITION_RE.search(prefix)) and _has_write_intent(words[:-1])
+
+
+def required_deliverables(query: str) -> list[str]:
+    """Document paths a mission explicitly asks to write, not merely mention.
+
+    Detects path-like tokens with one of the gated document extensions (the same
+    set the citation gate reads). Within a sentence, a name counts only when a
+    write-intent verb appears in the eight words before it, or when an
+    "as/to/into <name>" phrase follows such a verb. Normalizes
+    quotes/backticks/trailing punctuation, preserves order without duplicates,
+    and keeps no mission-specific filenames.
+    """
+    found: list[str] = []
+    for sentence in _SENTENCE_BREAK_RE.split(str(query or "")):
+        for match in _REQUIRED_DELIVERABLE_RE.finditer(sentence):
+            if not _asks_to_write(sentence[:match.start()]):
+                continue
+            path = match.group(1).strip("\"'`").rstrip(".,;:!?)]}>")
+            if path.startswith("./"):
+                path = path[2:]
+            extension = path.rsplit(".", 1)[-1].lower()
+            path = f"{path[: -(len(extension) + 1)]}.{extension}" if extension else path
+            if path not in found:
+                found.append(path)
+    return found
+
+
+async def missing_required_deliverable(
+    query: str,
+    read_workspace_text: Callable[[str], Awaitable[str | None]],
+    *,
+    citations_required: bool = False,
+    gated_reports: Iterable[str] = (),
+    written_files: Iterable[str] = (),
+) -> str | None:
+    """First document the mission must write that is absent from its workspace.
+
+    ``read_workspace_text`` returns ``None`` for a missing/unreadable file and a
+    string (possibly empty) for an existing one. A path also counts as present
+    when one of ``written_files`` shares its basename (case-insensitively), so a
+    copy written in a subfolder satisfies the requirement. When a mission demands
+    citations but names no document, at least one gated report must be written.
+    """
+    written_basenames = {
+        os.path.basename(str(path)).lower() for path in written_files if path
+    }
+    paths = required_deliverables(query)
+    for path in paths:
+        if os.path.basename(path).lower() in written_basenames:
+            continue
+        if await read_workspace_text(path) is None:
+            return path
+    if not paths and citations_required and not any(gated_reports):
+        return "a cited report"
+    return None
+
+
+def _payload_for_action_log(payload: object) -> object:
+    """Deep-copied payload with credential keys redacted, as in the single path."""
+    if payload is None:
+        return None
+    log_payload = json.loads(json.dumps(payload))
+
+    def redact(node: object) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in ("github_token", "gitlab_token", "git_token", "api_key", "ha_token", "nextcloud_pass"):
+                    node[key] = "[REDACTED]"
+                else:
+                    redact(value)
+        elif isinstance(node, list):
+            for item in node:
+                redact(item)
+
+    redact(log_payload)
+    return log_payload
+
+
+def _tool_result_message(result: Any) -> str:
+    if isinstance(result, dict):
+        message = result.get("message")
+        if message:
+            return str(message)
+        return "Error" if is_tool_failure(result) else "Success"
+    return "Success" if result is None else str(result)
+
+
+async def announce_read_only_batch(
+    calls: list[dict],
+    stream_event: Callable[[str, str], Awaitable[Any]],
+) -> None:
+    """Emit the same action/action_payload events as a sequential tool call."""
+    for call in calls:
+        name = _normalized_action(call)
+        await stream_event("action", f"Executing Tool: {name}")
+        await stream_event("action_payload", json.dumps(_payload_for_action_log(_call_payload(call)), indent=2))
+
+
+async def record_read_only_batch_members(
+    calls: list[dict],
+    results: list[Any],
+    events: Any,
+    stream_event: Callable[[str, str], Awaitable[Any]],
+    *,
+    persisted_by_member: list[list[dict]] | None = None,
+    batch_persisted: list[dict] | None = None,
+) -> None:
+    """Record one tool_result/result event per member of a parallel read batch."""
+    for index, (call, result) in enumerate(zip(calls, results, strict=False)):
+        persisted = (
+            persisted_by_member[index]
+            if persisted_by_member and index < len(persisted_by_member)
+            else batch_persisted
+        )
+        events.record_raw("tool_result", {
+            "tool": _normalized_action(call),
+            "request": sanitize_for_llm(_call_payload(call)),
+            "result": _event_log_result(result, persisted),
+        })
+        await stream_event(
+            "result_error" if is_tool_failure(result) else "result_success",
+            _tool_result_message(result),
+        )
+
+
 # --- HARDENED OLLAMA PROVIDER ---
 
 class MissionKilledError(Exception):
@@ -5732,7 +5895,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     _pending_finish_report: str | None = None
     _salvaged_report: str | None = None
     _completed_cleanly = False
-    _gated_doc_exts = {"md", "txt", "rst"}
+    _gated_doc_exts = set(GATED_DOC_EXTS)
     # Anti-shrink: per-path set of H2 headings whose sections carried verified
     # citations in a previous gate check; a rewrite that drops one must be told
     # to restore it.
@@ -5899,7 +6062,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 return bool(_report_only(query))
         except Exception:
             pass
-        docs = {"md", "txt", "rst"}
+        docs = GATED_DOC_EXTS
         written = {path for path in _written_files if path}
         if not written:
             return False
@@ -5961,6 +6124,22 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         except Exception as e:
             log.warning(f"[AgentLoop] Could not read {relative_path} for citation check: {e}")
         return None
+
+    async def _missing_deliverable() -> str | None:
+        """Name of a required document that has not actually been written."""
+        missing = await missing_required_deliverable(
+            query,
+            _read_workspace_text,
+            citations_required=_citations_required(),
+            gated_reports=_gated_report_paths(),
+            written_files=_written_files,
+        )
+        if missing:
+            action_log.append(
+                f"ITERATION {iter_num}: The mission is not complete: {missing} has not been written. "
+                "Write it (with citations) before finishing."
+            )
+        return missing
 
     async def _append_citation_section(relative_path: str, problems: list) -> bool:
         """Salvage the report: replace invented quotes, then note what is left."""
@@ -6830,6 +7009,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         "gitlab_token": getattr(creds, "gitlab_token", None),
                         "git_token": getattr(creds, "git_token", None),
                     }
+                    # Every member of a parallel batch gets the same action/
+                    # action_payload stream events a sequential call would emit.
+                    await announce_read_only_batch(_ro_group, stream_event)
                     _ro_combined = await _execute_read_only_group(
                         _ro_group,
                         user_context=_ro_ctx,
@@ -6859,6 +7041,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             "were already executed earlier. Do not repeat them; use the earlier results."
                         )
                     _persist_records: list[dict] = []
+                    _member_persist: list[list[dict]] = []
                     for _ro_act_call, _ro_res in zip(_ro_group, _ro_results, strict=False):
                         _act = _normalized_action(_ro_act_call)
                         _ro_payload = (
@@ -6866,14 +7049,17 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             if isinstance(_ro_act_call.get("payload"), dict)
                             else _ro_act_call
                         )
+                        _member_records: list[dict] = []
                         record_fetched_sources(
                             _ro_res, _act, _ro_payload, _mission_sources, _dead_urls,
-                            _dead_url_originals, _resolved_urls, persisted=_persist_records,
+                            _dead_url_originals, _resolved_urls, persisted=_member_records,
                         )
                         record_calibre_fetch_text(
                             _ro_res, _act, _ro_payload, _mission_sources,
-                            persisted=_persist_records,
+                            persisted=_member_records,
                         )
+                        _member_persist.append(_member_records)
+                        _persist_records.extend(_member_records)
                         record_dead_suggestions(_ro_res, _ro_payload, _dead_url_suggestions)
                         _search_result_urls.extend(
                             url for url in search_result_urls(_ro_res)
@@ -6884,6 +7070,16 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         if _act in ("websearchrequest", "webreadrequest", "webscraperequest", "webscraperrequest"):
                             _web_research_calls += 1
                         _verified_files.update(non_code_verified_files(_act, _ro_payload, _written_files, cited_reports=_gated_report_paths()))
+                    # One on-record tool_result/result event per batch member,
+                    # not just one combined observation for the whole group.
+                    await record_read_only_batch_members(
+                        _ro_group,
+                        _ro_results,
+                        events,
+                        stream_event,
+                        persisted_by_member=_member_persist,
+                        batch_persisted=_persist_records,
+                    )
                     if _persist_records:
                         try:
                             _source_files.update(
@@ -7083,6 +7279,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     # Citation problems outrank verification: a report full of
                     # unsupported claims is worse than one that was never linted.
                     _hold = "citations"
+                # A completion signal never wins over a missing deliverable.
+                if (
+                    _hold is not None or any(ind in _ans_l for ind in COMPLETION_INDICATORS)
+                ) and await _missing_deliverable():
+                    _hold = "deliverable"
                 if _hold == "objectives":
                     # Objectives were set and are not all done: words alone do not end it.
                     log.info(f"[AgentLoop] Completion phrase with open objectives {_still_open}; asking for the debrief.")
@@ -7110,6 +7311,12 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         f"written and never verified: {', '.join(_unverified_pending)}. Run the standard "
                         f"static check and the real test/selftest for the language you wrote, fix any "
                         f"failure, then say Mission complete."
+                    )
+                elif _hold == "deliverable":
+                    # Fall through to the idle nudge below: the runaway guard
+                    # still ends a mission that never writes the deliverable.
+                    log.warning(
+                        "[AgentLoop] Completion phrase but a required deliverable has not been written; holding."
                     )
                 elif _hold is None and any(ind in _ans_l for ind in COMPLETION_INDICATORS):
                     if _citation_salvage:
@@ -7245,6 +7452,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             f"ITERATION {iter_num}: Objectives still open: {', '.join(_discipline.open_objectives())}. "
                             f"Finish them or drop them with a note, then call MissionCompleteRequest."
                         )
+                    if _gate_ok and await _missing_deliverable():
+                        _gate_ok = False
                     if _gate_ok:
                         _cite_salvage = None
                         if _citations_required() and _gated_report_paths():
@@ -7280,9 +7489,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 # for MAX_IDLE_NUDGES consecutive no-tool replies (runaway guard).
                 if _consecutive_no_tool >= MAX_IDLE_NUDGES:
                     log.error(f"[AgentLoop] {_consecutive_no_tool} consecutive no-tool replies after {successful_tool_calls} tool call(s). Terminating to prevent runaway.")
+                    _never_written = await _missing_deliverable()
                     ans = (
                         "ERROR: Agent stalled: produced no tool calls for several turns after making progress. "
-                        "Last response: " + (ans[:200] if ans else "empty")
+                        + (
+                            f"Mission FAILED: required deliverable never written: {_never_written}. "
+                            if _never_written else ""
+                        )
+                        + "Last response: " + (ans[:200] if ans else "empty")
                         + "\n\nPOSSIBLE CAUSES:\n"
                         "- The model got confused by its own output and needs a fresh prompt\n"
                         "- A tool call was syntactically invalid and was silently ignored\n"
@@ -8505,20 +8719,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
                 if not _skip_post:
                     async with shared_http_client() as client:
-                        # Secure Log Redaction
-                        log_payload = json.loads(json.dumps(payload)) # Deep copy
-                        def redact(d):
-                            if isinstance(d, dict):
-                                for k, v in d.items():
-                                    if k in ["github_token", "gitlab_token", "git_token", "api_key", "ha_token", "nextcloud_pass"]:
-                                        d[k] = "[REDACTED]"
-                                    else:
-                                        redact(v)
-                            elif isinstance(d, list):
-                                for item in d:
-                                    redact(item)
-                        redact(log_payload)
-
+                        # Secure Log Redaction (shared with the parallel batch path)
+                        log_payload = _payload_for_action_log(payload)
                         await stream_event("action_payload", json.dumps(log_payload, indent=2))
                         log.info(f"[AgentLoop] Sending payload to {endpoint}: {json.dumps(log_payload)}")
                         # WorkspaceSettingsUpdateRequest must PATCH the existing
@@ -8995,7 +9197,18 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 _cite_problems,
                 _cite_path,
             ) = await _citation_gate()
-            if not _cite_may_complete:
+            _missing = await _missing_deliverable() if _cite_may_complete else None
+            if _missing:
+                log.warning(f"[AgentLoop] Debrief rejected: {_missing} has not been written.")
+                _debrief_answer = None
+                exec_data = {
+                    "status": "ERROR",
+                    "message": (
+                        f"MissionCompleteRequest held: {_missing} has not been written. "
+                        "Write it (with citations) before finishing."
+                    ),
+                }
+            elif not _cite_may_complete:
                 log.warning(
                     f"[AgentLoop] Debrief rejected: {len(_cite_problems)} citation problem(s) remain."
                 )
@@ -9026,7 +9239,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 _cite_problems,
                 _cite_path,
             ) = await _citation_gate()
-            if _cite_may_complete:
+            _missing = await _missing_deliverable() if _cite_may_complete else None
+            if _cite_may_complete and not _missing:
                 if _cite_unverified and _cite_path:
                     ans = salvage_report_completion_text(_cite_path, _cite_problems)
                 else:
@@ -9141,7 +9355,12 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     # A mission stopped for looping or hitting the iteration cap used to throw
     # away a fully written report and end with no artifact. If a gated report
     # exists, append whatever could not be verified and complete with it.
-    if not _completed_cleanly and _citations_required() and _gated_report_paths():
+    if (
+        not _completed_cleanly
+        and _citations_required()
+        and _gated_report_paths()
+        and not await _missing_deliverable()
+    ):
         _reports = _gated_report_paths()
         _salvage_path = _last_gated_report if _last_gated_report in _reports else _reports[0]
         (
