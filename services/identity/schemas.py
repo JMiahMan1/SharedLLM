@@ -530,7 +530,7 @@ class RavenMissionCreate(BaseModel):
     target_container: str | None = None
     error_summary: str | None = None
     proposed_mission: str
-    coding_model: str = "Qwen3.6-35B-A3B-MTP-GGUF/Qwen3.6-35B-A3B-UD-Q4_K_M"
+    coding_model: str = ""  # Empty resolves to the coding_model Identity setting at execution time
     user_id: int | None = None
     queued_at: str | None = None
     workspace_id: str | None = None

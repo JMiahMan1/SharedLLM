@@ -142,6 +142,10 @@ _TEST_ENV_DEFAULTS = {
     "ASSISTANT_MODEL": "test-model:q4_k_m",
     "CODING_MODEL": "test-model:q4_k_m",
     "LIBRARIAN_MODEL": "test-model:q4_k_m",
+    # Local model kinds: the owning service health reports these; no code picks
+    # one. The values mirror .env.example so an unset test setting is obvious.
+    "RERANK_MODEL": "Xenova/ms-marco-MiniLM-L-6-v2",
+    "STT_MODEL": "base",
     "DEFAULT_TTS_VOICE": "af_heart",
     # Third-party integrations: dummies. The live URLs and tokens belong in
     # .env, never in a test run.

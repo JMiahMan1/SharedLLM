@@ -245,7 +245,10 @@ async def test_a_picture_message_keeps_the_words_that_came_with_it(monkeypatch):
 @pytest.mark.asyncio
 async def test_a_picture_sent_by_the_child_is_not_called_incoming(monkeypatch):
     async def _settings(_session):
-        return {"vision_ocr_proxy_url": "http://vision.test"}
+        return {
+            "vision_ocr_proxy_url": "http://vision.test",
+            "vision_ocr_model": "vision-from-settings",
+        }
 
     async def _chat(_session, url, payload, timeout_s, background=False):
         return '{"concern": true, "category": "violence", "level": "severe", "description": "a knife", "reason": "weapon"}'

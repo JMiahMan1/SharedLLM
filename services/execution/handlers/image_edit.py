@@ -17,6 +17,7 @@ try:
 except ImportError:  # pragma: no cover - dev fallback
     from services.execution.schemas import ExecutionResult
 
+from services.common import model_settings as _model_cfg
 from services.config import IDENTITY_SVC_URL, INTERNAL_SECRET, WORKSPACE_RUNTIME_SVC_URL
 from services.execution.handlers import vision_ocr
 from services.execution.handlers.workspace import (
@@ -203,24 +204,37 @@ async def _resolve_model_and_proxy(
     changed without changing photo edits. No silent defaults: the third value
     names the missing setting and how to set it, and is None when both are known.
     """
+    setting = "model override"
     model = (model_override or "").strip()
     if not model and (purpose or "").strip() == "family_drawing":
+        setting = "family_drawing_edit_model (or image_edit_model)"
         model = (await get_family_drawing_edit_model() or "").strip()
-    if not model:
-        model = (await get_image_edit_model() or "").strip()
     if not model:
         setting = (
             "family_drawing_edit_model or image_edit_model"
             if purpose == "family_drawing"
             else "image_edit_model"
         )
+        model = (await get_image_edit_model() or "").strip()
+    if not model:
         return "", "", (
             f"no {setting} configured. Set it in Settings > AI & Compute."
         )
     proxy_url = (proxy_override or "").strip() or (await vision_ocr.get_ollama_url() or "")
     if not proxy_url:
         return model, "", "no LLM proxy URL configured. Set llm_local_url in Settings > AI & Compute."
-    return model, proxy_url.rstrip("/"), None
+    base = proxy_url.rstrip("/")
+    try:
+        import aiohttp
+        async with aiohttp.ClientSession() as session:
+            installed = await _model_cfg.fetch_installed_models(session, base)
+    except Exception as exc:  # an unreachable server cannot confirm a bad name
+        log.debug("image edit model check skipped: %s", exc)
+        installed = None
+    error = _model_cfg.check_setting_model(setting, model, installed)
+    if error:
+        return "", "", f"{error}. Set {setting} in Settings > AI & Compute."
+    return model, base, None
 
 
 async def _request_edit(

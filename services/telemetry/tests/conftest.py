@@ -20,6 +20,15 @@ def pinned_guardian_clock(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_model_server_check(monkeypatch):
+    """Guardian tests stub the chat call, not a live /v1/models endpoint."""
+    async def unknown(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(guardian._model_cfg, "fetch_installed_models", unknown)
+
+
+@pytest.fixture(autouse=True)
 def no_identity(monkeypatch):
     async def unreachable(session, path, params=None):
         raise RuntimeError("identity is not reachable in tests")

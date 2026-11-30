@@ -82,7 +82,8 @@ def test_nomic_document_prefix_on_ingest_and_query_prefix_on_search(tmp_path, mo
     assert seen[0] == ["search_query: my note about lamps"]
 
 
-def test_task_prefix_is_applied_exactly_once():
+def test_task_prefix_is_applied_exactly_once(monkeypatch):
+    monkeypatch.setattr(rag_main, "EMBEDDING_MODEL", "nomic-ai/nomic-embed-text-v1.5")
     assert rag_main._with_task_prefix("search_document: already", "document") == "search_document: already"
     assert rag_main._with_task_prefix("search_query: already", "query") == "search_query: already"
     assert rag_main._with_task_prefix("plain", "query") == "search_query: plain"

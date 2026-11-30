@@ -35,6 +35,7 @@ from services.common import device_noun as _device_noun
 from services.common import guardian_recap as _recap
 from services.common import health_coach as _health_coach
 from services.common import ma_identity, spotify
+from services.common import model_settings as _model_settings
 from services.common import notify as _notify
 from services.common import nutrition_label as _nutrition_label
 from services.common import recipe_ocr as _recipe_ocr
@@ -204,6 +205,7 @@ from services.gateway.orchestrator import (
     get_llm_settings,
     is_watch_calendar_query,
     is_watch_weather_query,
+    resolve_stt_model,
     watch_calendar_answer,
     watch_weather_answer,
 )
@@ -663,7 +665,7 @@ def _parse_llm_json_object(raw: Any) -> Any:
 async def get_assistant_model():
     settings = await get_llm_settings()
     active = settings.get("active_llm_provider", "ollama")
-    model = settings.get("assistant_model")
+    model = _model_settings.resolve_text_model(settings, "assistant_model")
     if not model:
         available_models = {k: v for k, v in settings.items() if "model" in k.lower() and v}
         log.error(f"[get_assistant_model] No assistant model found. active_provider={active}. Available models: {available_models}")
@@ -676,7 +678,7 @@ async def get_assistant_model():
 async def get_coding_model():
     settings = await get_llm_settings()
     active = settings.get("active_llm_provider", "ollama")
-    model = settings.get("coding_model")
+    model = _model_settings.resolve_text_model(settings, "coding_model")
     if not model:
         available_models = {k: v for k, v in settings.items() if "model" in k.lower() and v}
         log.error(f"[get_coding_model] No coding model found. active_provider={active}. Available models: {available_models}")
@@ -693,7 +695,7 @@ async def resolve_current_coding_model() -> str:
     on the model selected in the UI right now, never a frozen or fallback value.
     """
     settings = await get_all_settings()
-    model = settings.get("coding_model")
+    model = _model_settings.resolve_text_model(settings, "coding_model")
     if not model:
         raise RuntimeError(
             "No coding model configured. Set coding_model in Identity settings "
@@ -723,7 +725,7 @@ async def get_resident_model() -> str | None:
 async def get_librarian_model():
     settings = await get_llm_settings()
     active = settings.get("active_llm_provider", "ollama")
-    model = settings.get("librarian_model")
+    model = _model_settings.resolve_text_model(settings, "librarian_model")
     if not model:
         available_models = {k: v for k, v in settings.items() if "model" in k.lower() and v}
         log.error(f"[get_librarian_model] No librarian model found. active_provider={active}. Available models: {available_models}")
@@ -742,9 +744,9 @@ async def get_telemetry_model():
     """
     settings = await get_llm_settings()
     model = (
-        settings.get("telemetry_model")
-        or settings.get("librarian_model")
-        or settings.get("coding_model")
+        _model_settings.resolve_text_model(settings, "telemetry_model")
+        or _model_settings.resolve_text_model(settings, "librarian_model")
+        or _model_settings.resolve_text_model(settings, "coding_model")
     )
     if not model:
         log.warning(
@@ -946,6 +948,18 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         log.critical(f"[ConfigValidation] Failed to validate config: {e}")
         _config_validation_result = None
+    # Every model setting is reported here, once per bad row. Enforcement happens
+    # at each feature; a blank or uninstalled model must never become a silent 404.
+    try:
+        for row in await _checked_model_settings(settings):
+            if row.get("status") != "ok":
+                detail = f" effective={row['effective_model']!r}" if "effective_model" in row else ""
+                log.warning(
+                    "[ModelSettings] %s=%r is %s%s; set it in Identity > AI & Compute",
+                    row["key"], row.get("value", ""), row.get("status"), detail,
+                )
+    except Exception as e:  # non-fatal: the admin check can be retried
+        log.warning("[ModelSettings] startup check could not run: %s", e)
     # The online fallback for allowlisted public features (cloud_fallback.py): read once.
     # An unknown feature name raises here and stops startup with the name in the message.
     try:
@@ -14297,7 +14311,6 @@ async def openai_embeddings(request: Request):
     await _require_identity_from_request(request)
     try:
         body = await request.json()
-        model = body.get("model", "default")
         input_data = body.get("input", "")
 
         # input_data can be a string or a list of strings
@@ -14308,6 +14321,9 @@ async def openai_embeddings(request: Request):
             inputs = input_data
 
         settings = await get_all_settings()
+        model = str(body.get("model") or settings.get("embedding_model") or "").strip()
+        if not model:
+            return JSONResponse({"error": "embedding_model is not set in Identity settings"}, status_code=503)
         ollama_url = _get(settings, "llm_local_url")
         if not ollama_url:
             return JSONResponse({"error": "Ollama not configured"}, status_code=503)
@@ -14379,7 +14395,7 @@ async def dispatch_admin_mission(id: int, creds: dict) -> dict:
 
         # Push job
         assert job_queue is not None, "Job queue not initialized"
-        mission_model = target["coding_model"]
+        mission_model = str(target.get("coding_model") or "").strip() or await resolve_current_coding_model()
         if target["mission_type"] == "admin_fix":
             # System-triggered repair missions always run on the coding model
             # currently selected in the config DB, never a stale frozen value.
@@ -15457,6 +15473,41 @@ async def raven_mission_stream(websocket: WebSocket, id_or_slug: str, token: str
 
 # ---- Config Endpoints ----
 
+
+async def _checked_model_settings(settings: dict) -> list[dict]:
+    """Check every model setting against the model server(s) that serve it."""
+    local_url = str(_get(settings, "llm_local_url") or "").strip()
+    vision_url = str(_get(settings, "vision_ocr_proxy_url") or "").strip()
+    async with shared_http_client() as client:
+        installed = await _model_settings.fetch_installed_models(client, local_url)
+        rows = _model_settings.check_model_settings(settings, installed)
+        if vision_url and vision_url.rstrip("/") != local_url.rstrip("/"):
+            vision_installed = await _model_settings.fetch_installed_models(client, vision_url)
+            rows = [
+                _model_settings.recheck_row(row, vision_installed)
+                if row.get("key") == "vision_ocr_model" else row
+                for row in rows
+            ]
+    return rows
+
+
+@app.get("/api/admin/model-settings/check")
+async def check_model_settings(request: Request):
+    """Admin check: every model setting vs. the models the proxy actually serves."""
+    await _require_admin(request)
+    settings = await get_all_settings()
+    rows = await _checked_model_settings(settings)
+    bad = [row["key"] for row in rows if row.get("status") != "ok"]
+    return {
+        "status": "SUCCESS" if not bad else "DEGRADED",
+        "summary": _model_settings.summary(rows),
+        "model_server": str(_get(settings, "llm_local_url") or ""),
+        "vision_proxy": str(_get(settings, "vision_ocr_proxy_url") or ""),
+        "settings": rows,
+        "empty_or_invalid": bad,
+    }
+
+
 @app.get("/api/config/status")
 async def get_config_status(request: Request):
     """Return detailed configuration validation status."""
@@ -15470,11 +15521,17 @@ async def get_config_status(request: Request):
         except Exception as e:
             return {"status": "ERROR", "message": f"Failed to validate config: {e}"}
 
+    try:
+        model_rows = await _checked_model_settings(await get_all_settings())
+        model_summary = _model_settings.summary(model_rows)
+    except Exception as e:
+        model_summary = f"model settings could not be checked: {e}"
     return {
         "status": "OK" if _config_validation_result.is_functional else "CRITICAL",
         "functional": _config_validation_result.is_functional,
         "degraded": _config_validation_result.is_degraded,
         "summary": _config_validation_result.summary(),
+        "model_settings": model_summary,
         "critical_failures": _config_validation_result.critical_failures,
         "required_failures": _config_validation_result.required_failures,
         "optional_failures": _config_validation_result.optional_failures,
@@ -20377,8 +20434,12 @@ async def post_voice_listen(request: Request):
     if len(audio) > _VOICE_MAX_AUDIO_BYTES:
         raise HTTPException(status_code=413, detail="That recording is too long.")
 
+    try:
+        stt_model = await resolve_stt_model(str(body.get("model") or ""))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     upload = aiohttp.FormData()
-    upload.add_field("model", str(body.get("model") or "base")[:32])
+    upload.add_field("model", stt_model)
     upload.add_field("language", str(body.get("language") or "en")[:16])
     upload.add_field("file", audio, filename="turn.wav",
                      content_type=str(body.get("mime") or "audio/wav")[:64])
@@ -20459,7 +20520,10 @@ async def transcribe_audio(request: Request):
     audio_file = form.get("audio")
     if not isinstance(audio_file, UploadFile):
         raise HTTPException(status_code=400, detail="An audio file is required.")
-    model = form.get("model") or "base"
+    try:
+        model = await resolve_stt_model(str(form.get("model") or ""))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     language = form.get("language") or "en"
 
     upload = aiohttp.FormData()
