@@ -4889,11 +4889,30 @@ def should_persist_learning(result: str) -> bool:
     return True
 
 
+def _is_file_or_path_token(text: str, start: int, end: int) -> bool:
+    """Whether a matched id is part of a file name or path, not a workspace mention.
+
+    A prompt asking for ``raven-project-report.md`` must not resolve the
+    ``raven-project-report`` workspace; neither should a path component.
+    """
+    if start > 0 and text[start - 1] in "/\\":
+        return True
+    if end < len(text) and text[end] in "/\\":
+        return True
+    return bool(
+        end + 1 < len(text) and text[end] == "." and (text[end + 1].isalnum() or text[end + 1] == "_")
+    )
+
+
 def _mentions_workspace(query: str, workspace_id: str) -> bool:
     """Whether ``query`` names ``workspace_id`` as a whole word (any case)."""
     if len(workspace_id) < 3:
         return False
-    return re.search(rf"(?<![\w-]){re.escape(workspace_id)}(?![\w-])", query, re.IGNORECASE) is not None
+    pattern = rf"(?<![\w-]){re.escape(workspace_id)}(?![\w-])"
+    return any(
+        not _is_file_or_path_token(query, match.start(), match.end())
+        for match in re.finditer(pattern, query, re.IGNORECASE)
+    )
 
 
 async def resolve_mission_workspace(
@@ -4983,10 +5002,13 @@ async def resolve_mission_workspace(
         except Exception as e:
             log.warning(f"[workspace] Auto-detect mentioned workspace failed: {e}")
 
-        # Extract explicitly specified workspace ID candidate (e.g. raven-curriculum-12345) from prompt text
-        import re
-        matches = re.findall(r"\b(raven-[a-zA-Z0-9_-]+)\b", query)
-        for cand in matches:
+        # Extract explicitly specified workspace ID candidate (e.g. raven-curriculum-12345) from prompt text.
+        # Skip file names like ``raven-project-report.md`` and path components: those are
+        # output names, not requests to resume a workspace.
+        for match in re.finditer(r"\b(raven-[a-zA-Z0-9_-]+)\b", query):
+            if _is_file_or_path_token(query, match.start(1), match.end(1)):
+                continue
+            cand = match.group(1)
             if cand != "default" and len(cand) >= 5:
                 ws = await _resolve_one(cand)
                 if ws:
@@ -5090,6 +5112,140 @@ def _workspace_create_guard_message(assigned_ws: str | None, action: str) -> str
             "operations."
         )
     return None
+
+
+async def _existing_workspace_ids() -> set[str] | None:
+    """All workspace ids, or None when lookup fails (keep prior behavior)."""
+    try:
+        async with shared_http_client() as client:
+            res = await client.get(
+                f"{WORKSPACE_RUNTIME_SVC}/workspaces/internal/ids",
+                headers={"X-Internal-Secret": INTERNAL_SECRET},
+                timeout=aiohttp.ClientTimeout(total=10.0),
+            )
+            if res.status != 200:
+                log.warning(f"[workspace] id list answered HTTP {res.status}")
+                return None
+            data = await res.json()
+            ids = data.get("ids") if isinstance(data, dict) else None
+            if not isinstance(ids, list):
+                return None
+            return {str(item) for item in ids if item}
+    except Exception as e:
+        log.warning(f"[workspace] id list failed: {e}")
+        return None
+
+
+def _fresh_workspace_suffix(mission_id: str | None) -> str:
+    """Mission-scoped suffix for a workspace id that already exists."""
+    raw = str(mission_id).strip() if mission_id else uuid.uuid4().hex[:16]
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", raw).strip("-")
+    return slug or uuid.uuid4().hex[:16]
+
+
+async def _fresh_workspace_id(
+    requested_id: str,
+    mission_id: str | None,
+    created_workspaces: set[str],
+    renamed_workspaces: dict[str, str],
+) -> tuple[str, str | None]:
+    """Return the id to create and the old id it replaced, if any.
+
+    Every mission writes into a fresh workspace unless it was explicitly told
+    to reuse one. ``POST /workspaces`` is idempotent, so reusing an existing id
+    would silently inherit its old files. A first call for an existing id gets
+    ``<id>-<mission id>``; retries by this same mission stay on that id.
+    """
+    requested = str(requested_id)
+    if requested in renamed_workspaces:
+        return renamed_workspaces[requested], None
+    if requested in created_workspaces:
+        return requested, None
+
+    existing = await _existing_workspace_ids()
+    if existing is None or requested not in existing:
+        return requested, None
+
+    base = _fresh_workspace_suffix(mission_id)
+    candidate = f"{requested}-{base}"
+    if existing is not None:
+        while candidate in existing:
+            candidate = f"{requested}-{base}-{uuid.uuid4().hex[:4]}"
+    renamed_workspaces[requested] = candidate
+    return candidate, requested
+
+
+def _fresh_workspace_message(original_id: str, new_id: str) -> str:
+    """The single sentence returned to the model when an id was made fresh."""
+    return f"Workspace {original_id} already exists from an earlier run; created {new_id} for this mission."
+
+
+def _created_workspace_id(exec_data: dict | None, payload: dict | None) -> str | None:
+    """The workspace id the loop should adopt from a create response."""
+    workspace = (exec_data or {}).get("workspace")
+    if isinstance(workspace, dict) and workspace.get("id"):
+        return str(workspace["id"])
+    if isinstance(workspace, str) and workspace:
+        return workspace
+    if isinstance(payload, dict):
+        created = payload.get("id") or payload.get("workspace_id")
+        if created:
+            return str(created)
+    return None
+
+
+async def _prepare_workspace_create_payload(
+    payload: dict,
+    *,
+    owner_user: str,
+    mission_id: str | None,
+    assigned_ws: str | None,
+    created_workspaces: set[str],
+    renamed_workspaces: dict[str, str],
+) -> tuple[dict, str | None, str | None]:
+    """Normalize a WorkspaceCreateRequest and make an existing id mission-fresh.
+
+    Returns ``(payload, replaced_id, new_id)``. ``replaced_id`` is set only on
+    the first create for a pre-existing id so the tool result can tell the
+    model which id to use from then on.
+    """
+    wid = payload.get("id") or payload.get("workspace_id")
+    display = (
+        payload.get("display_name")
+        or payload.get("name")
+        or payload.get("displayName")
+        or str(wid or "")
+    )
+    if not wid:
+        wid = display
+    if wid:
+        slug = re.sub(r"[^a-zA-Z0-9_\-]+", "-", str(wid).strip().lower()).strip("-")
+        if slug:
+            wid = slug
+    if not wid:
+        wid = uuid.uuid4().hex[:16]
+
+    replaced_id = None
+    if not _workspace_create_guard_message(assigned_ws, "workspacecreaterequest"):
+        wid, replaced_id = await _fresh_workspace_id(
+            str(wid), mission_id, created_workspaces, renamed_workspaces
+        )
+
+    display_final = str(display) if display else str(wid)
+    if replaced_id and display_final == replaced_id:
+        display_final = str(wid)
+    return (
+        {
+            "id": str(wid),
+            "display_name": display_final,
+            "scope": payload.get("scope") or "user",
+            "owner_user": owner_user,
+            "description": payload.get("description") or "",
+            "is_default": False,
+        },
+        replaced_id,
+        str(wid) if replaced_id else None,
+    )
 
 
 def _extract_repo_name_from_cmd(cmd: str | None) -> str | None:
@@ -5893,6 +6049,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     # repo-creation guardrail can allow only Raven-created workspaces (fail-closed).
     starting_ws_id = workspace_id
     created_workspaces: set[str] = set()
+    # Original workspace id -> fresh id used by this mission. Keeps retries of
+    # WorkspaceCreateRequest idempotent without adopting an earlier run's files.
+    renamed_workspaces: dict[str, str] = {}
 
     # 1. Fetch dynamic settings and resolve active provider/model
     settings = await get_dynamic_llm_settings()
@@ -8153,31 +8312,19 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 # WorkspaceCreateRequest: the runtime's `Workspace` model rejects extra
                 # keys (e.g. user_context) and REQUIRES `id` + `display_name`. Build a
                 # clean payload so creation always succeeds and we can adopt the real id.
+                # An id left over from an earlier run is made mission-specific here.
                 _skip_user_context = False
+                _fresh_from: str | None = None
+                _fresh_to: str | None = None
                 if lookup_action == "workspacecreaterequest" and isinstance(payload, dict):
-                    _wid = payload.get("id") or payload.get("workspace_id")
-                    _display = (
-                        payload.get("display_name")
-                        or payload.get("name")
-                        or payload.get("displayName")
-                        or str(_wid or "")
+                    payload, _fresh_from, _fresh_to = await _prepare_workspace_create_payload(
+                        payload,
+                        owner_user=creds.user,
+                        mission_id=mission_id,
+                        assigned_ws=starting_ws_id,
+                        created_workspaces=created_workspaces,
+                        renamed_workspaces=renamed_workspaces,
                     )
-                    if not _wid:
-                        _wid = _display
-                    if _wid:
-                        _slug = re.sub(r"[^a-zA-Z0-9_\-]+", "-", str(_wid).strip().lower()).strip("-")
-                        if _slug:
-                            _wid = _slug
-                    if not _wid:
-                        _wid = uuid.uuid4().hex[:16]
-                    payload = {
-                        "id": str(_wid),
-                        "display_name": str(_display) if _display else str(_wid),
-                        "scope": payload.get("scope") or "user",
-                        "owner_user": creds.user,
-                        "description": payload.get("description") or "",
-                        "is_default": False,
-                    }
                     _skip_user_context = True
 
                 # ALWAYS inject user_context. Pydantic schemas require it for validation.
@@ -9025,6 +9172,15 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             # item assignment`.
                             if not isinstance(exec_data, dict):
                                 exec_data = {"status": "SUCCESS", "message": "", "detail": {}}
+                            # Tell the model the id it must use from now on when we had
+                            # to move it off an earlier run's workspace.
+                            if (
+                                _fresh_from
+                                and _fresh_to
+                                and resp.status < 400
+                                and str(exec_data.get("status") or "").upper() != "ERROR"
+                            ):
+                                exec_data["message"] = _fresh_workspace_message(_fresh_from, _fresh_to)
                             # Auto-wire the git 'origin' remote whenever a repo_url is
                             # bound via WorkspaceSettingsUpdateRequest. workspace_runtime
                             # only STORES repo_url (it never runs `git remote add`), so
@@ -9090,13 +9246,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             # Adopt a freshly-created workspace as the mission's working
                             # workspace so later file/git tool calls run inside it.
                             if lookup_action == "workspacecreaterequest" and isinstance(exec_data, dict):
-                                _created = (exec_data.get("workspace") or {}).get("id")
                                 # Fallback: even if the runtime returned an unexpected
                                 # shape (e.g. idempotent "already existed" with a
                                 # different envelope), adopt the id Raven requested so
                                 # it always has a working sandbox to operate out of.
-                                if not _created and isinstance(payload, dict):
-                                    _created = payload.get("id") or payload.get("workspace_id")
+                                _created = _created_workspace_id(exec_data, payload)
                                 if _created:
                                     workspace_id = str(_created)
                                     created_workspaces.add(workspace_id)
