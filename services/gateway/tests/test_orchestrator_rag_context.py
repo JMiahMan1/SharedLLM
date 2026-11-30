@@ -28,6 +28,30 @@ def test_long_context_is_capped_with_a_marker():
     assert len(result) <= orchestrator.MAX_RAG_CONTEXT_CHARS + len(_MARKER)
 
 
+def test_workspace_memory_keeps_the_newest_entries():
+    entries = [
+        f"## 2026-11-{i:02d}T00:00:00\n\n{'x' * 1000}\n**RULE:** lesson-{i}\n"
+        for i in range(1, 11)
+    ]
+    entries[0] = entries[0].replace("**RULE:**", "OLDEST_MARKER **RULE:**")
+    entries[-1] = entries[-1].replace("**RULE:**", "NEWEST_MARKER **RULE:**")
+    memory = "\n".join(entries)
+    assert len(memory) > 8000
+
+    tail = orchestrator._newest_memory_tail(memory)
+
+    assert len(tail) <= 8000
+    assert "NEWEST_MARKER" in tail
+    assert "OLDEST_MARKER" not in tail
+    # The cut lands on an entry heading, not in the middle of a lesson.
+    assert tail.startswith("## ")
+
+
+def test_short_workspace_memory_is_unchanged():
+    memory = "## 2026-11-30T00:00:00\n\nA short lesson."
+    assert orchestrator._newest_memory_tail(memory) == memory
+
+
 async def test_chat_orchestration_can_skip_the_curriculum(monkeypatch):
     seen = {}
 
