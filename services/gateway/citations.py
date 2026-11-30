@@ -72,9 +72,35 @@ _GITHUB_BLOB_RE = re.compile(
 _URL_RE = re.compile(r"https?://[^\s<>)\]\"'`]+", re.IGNORECASE)
 _FRAGMENT_LINES_RE = re.compile(r"#L(?P<start>\d+)(?:\s*-\s*L?(?P<end>\d+))?", re.IGNORECASE)
 
+_EXT = (
+    r"(?:py|pyi|js|jsx|ts|tsx|go|rs|java|kt|rb|php|lua|c|cc|cpp|h|hpp|cs|"
+    r"swift|scala|sh|bash|zsh|sql|md|txt|rst|json|ya?ml|toml|ini|cfg|html|"
+    r"css|scss|vue|svelte|xml)"
+)
+_FILE = r"[\w./@+\-]+"
+
+# A tilde is a guessed line location only when tied to a line reference: after
+# "line(s)" (optionally ":") even when markdown emphasis/code wraps the word or
+# its colon, directly before "L" + digits, or after a file path and ":" / "#".
+# A bare "~395" is ordinary prose ("waits ~15 seconds"). Underscores are word
+# characters to regex, so the leading edge uses an alphanumeric lookbehind
+# instead of \b to keep `_line_` while still excluding words like "deadline".
+_TILDE_MD_MARKER = r"(?:`+|_{1,2}|\*{1,2})"
+_TILDE_LINE_RANGE = r"\d+(?:\s*-\s*(?:L\s*)?\d+)?"
+_TILDE_LINE_RE = re.compile(
+    rf"(?:(?<![A-Za-z0-9]){_TILDE_MD_MARKER}?\s*lines?\s*"
+    rf"{_TILDE_MD_MARKER}?\s*:?\s*{_TILDE_MD_MARKER}?\s*"
+    rf"~\s*(?:L\s*)?{_TILDE_LINE_RANGE}"
+    rf"|~\s*L\s*{_TILDE_LINE_RANGE}"
+    rf"|{_FILE}\.{_EXT}(?::|#)\s*~\s*(?:L\s*)?{_TILDE_LINE_RANGE})"
+    r"(?!\.\d)",
+    re.IGNORECASE,
+)
+
 _HEDGE_RE = re.compile(
     r"(?:approximate(?:ly)?\s+location|approximately\s+line|around\s+line|"
-    r"~\s*line|likely\s+(?:in|at)|probably\s+(?:in|at))",
+    r"~\s*line|likely\s+(?:in|at)|probably\s+(?:in|at))"
+    rf"|{_TILDE_LINE_RE.pattern}",
     re.IGNORECASE,
 )
 
@@ -141,12 +167,6 @@ _HEADING_RE = re.compile(r"^##\s+(?P<title>.+?)\s*$")
 # The message the agent loop repeats when a report is ready to submit.
 CITATIONS_OK_MESSAGE = "CITATIONS OK — call MissionCompleteRequest now."
 
-_EXT = (
-    r"(?:py|pyi|js|jsx|ts|tsx|go|rs|java|kt|rb|php|lua|c|cc|cpp|h|hpp|cs|"
-    r"swift|scala|sh|bash|zsh|sql|md|txt|rst|json|ya?ml|toml|ini|cfg|html|"
-    r"css|scss|vue|svelte|xml)"
-)
-_FILE = r"[\w./@+\-]+"
 _FILE_LINE_RE = re.compile(
     rf"(?P<file>{_FILE}\.{_EXT}):(?P<start>\d+)(?:\s*[-\u2013]\s*(?P<end>\d+))?",
     re.IGNORECASE,
@@ -920,6 +940,7 @@ def _has_location_ref(text: str) -> bool:
         _FILE_MENTION_RE.search(text)
         or _LINE_MENTION_RE.search(text)
         or _FRAGMENT_LINES_RE.search(text)
+        or _TILDE_LINE_RE.search(text)
     )
 
 
