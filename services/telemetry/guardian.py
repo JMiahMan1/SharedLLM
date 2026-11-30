@@ -30,6 +30,7 @@ from typing import Any
 import aiohttp
 
 from services.common import concern_monitor, concern_review, device_noun, guardian_recap, notice_links, video_calls
+from services.common import model_settings as _model_cfg
 from services.common.backend_health import BackendUnavailable
 from services.telemetry import app_updates, llm, notices, store
 from services.telemetry.config import EXECUTION_SVC, INTERNAL_SECRET
@@ -203,10 +204,40 @@ async def _model_settings(session) -> dict[str, str]:
     if _settings_cache and _settings_cache[0] > time.monotonic():
         return _settings_cache[1]
     found = await notices.identity_settings(
-        session, ("llm_local_url", "guardian_monitor_model", "vision_ocr_proxy_url", "vision_ocr_model")
+        session,
+        (
+            "llm_local_url", "guardian_monitor_model", "vision_ocr_proxy_url",
+            "vision_ocr_model", "stt_model",
+        ),
     )
     _settings_cache = (time.monotonic() + SETTINGS_CACHE_SECONDS, found)
     return found
+
+
+async def _vision_choice(
+    session, settings: dict[str, str]
+) -> tuple[str, str, str]:
+    """Model, endpoint and skip reason for a vision check.
+
+    No model name is invented here. A blank setting skips the check with a
+    reason; a model the proxy does not advertise is reported by setting name.
+    """
+    model = str(settings.get("vision_ocr_model") or "").strip()
+    setting = "vision_ocr_model"
+    if not model:
+        model = str(settings.get("guardian_monitor_model") or "").strip()
+        setting = "guardian_monitor_model"
+    if not model:
+        return "", "", "vision_ocr_model is not set (guardian_monitor_model is empty too)"
+    url = str(settings.get("vision_ocr_proxy_url") or settings.get("llm_local_url") or "").strip()
+    if not url:
+        return model, "", "no vision endpoint configured (llm_local_url is not set)"
+    installed = await _model_cfg.fetch_installed_models(session, url)
+    error = _model_cfg.check_setting_model(setting, model, installed)
+    if error:
+        log.warning("media vision check skipped: %s", error)
+        return "", "", error
+    return model, url.rstrip("/"), ""
 
 
 async def scan_media_item(
@@ -235,10 +266,9 @@ async def scan_media_item(
         log.warning("media scan: model settings could not be read: %s", exc)
         raise MediaScanUnavailable(f"model settings could not be read: {exc}") from exc
 
-    url = settings.get("vision_ocr_proxy_url") or settings.get("llm_local_url") or ""
-    model = settings.get("vision_ocr_model") or settings.get("guardian_monitor_model") or "qwen2.5-vl:7b"
-    if not url:
-        log.info("media scan: no vision endpoint configured")
+    model, url, reason = await _vision_choice(session, settings)
+    if reason:
+        log.info("media scan skipped: %s", reason)
         return None
 
     payload = {
@@ -325,9 +355,9 @@ _AUDIO_SUFFIX = {
     "audio/webm": ".webm",
 }
 
-#: Whisper's smallest model transcribes a phone voice note well and runs on the
-#: CPU without taking the card from the household.
-AUDIO_WHISPER_MODEL = "base"
+#: The Whisper model is the ``stt_model`` Identity setting (seeded from .env).
+#: There is deliberately no model literal here: an unset setting stops the scan
+#: with a reason instead of loading an assumed model.
 
 
 def audio_file_name(mime_type: str, file_name: str = "") -> str:
@@ -356,6 +386,18 @@ async def transcribe_audio(session, audio: bytes, mime_type: str, file_name: str
     its own temporary file when it is done. A 501 (no Whisper in that image) is
     an unavailability, not a verdict: the phone keeps the clip.
     """
+    try:
+        settings = await _model_settings(session)
+        model = str(settings.get("stt_model") or "").strip()
+    except Exception as exc:
+        log.debug("audio scan: stt_model could not be read from Identity: %s", exc)
+        model = ""
+    if not model:
+        from services import config as cfg
+        model = str(getattr(cfg, "STT_MODEL", "") or "").strip()
+    if not model:
+        raise AudioScanUnavailable("stt_model is not set. Set it in Identity settings or .env STT_MODEL.")
+
     form = aiohttp.FormData()
     form.add_field(
         "file",
@@ -363,7 +405,7 @@ async def transcribe_audio(session, audio: bytes, mime_type: str, file_name: str
         filename=audio_file_name(mime_type, file_name),
         content_type=(mime_type or "audio/mp4"),
     )
-    form.add_field("model", AUDIO_WHISPER_MODEL)
+    form.add_field("model", model)
     form.add_field("language", "en")
     url = f"{EXECUTION_SVC.rstrip('/')}/execute/stt/transcribe"
     try:
@@ -455,10 +497,9 @@ async def verify_media_frame(session, category: str, image_b64: str) -> dict[str
         settings = await _model_settings(session)
     except Exception as exc:
         return {"confirmed": False, "reason": f"second check unavailable: model settings could not be read ({exc})", "model": ""}
-    url = settings.get("vision_ocr_proxy_url") or settings.get("llm_local_url") or ""
-    model = settings.get("vision_ocr_model") or settings.get("guardian_monitor_model") or "qwen2.5-vl:7b"
-    if not url:
-        return {"confirmed": False, "reason": "second check unavailable: no vision endpoint configured", "model": model}
+    model, url, reason = await _vision_choice(session, settings)
+    if reason:
+        return {"confirmed": False, "reason": f"second check unavailable: {reason}", "model": ""}
     payload = {
         "model": model,
         "messages": concern_review.media_verify_messages(category, image_b64),

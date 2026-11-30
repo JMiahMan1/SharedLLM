@@ -8858,13 +8858,23 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 if lookup_action == "sttrequest" and isinstance(payload, dict):
                     _stt_path = payload.get("file_path") or payload.get("path") or payload.get("audio_file")
                     _stt_ws = payload.get("workspace_id") or workspace_id
-                    _stt_model = payload.get("model") or "base"
+                    try:
+                        from services.gateway.orchestrator import resolve_stt_model
+                        _stt_model = await resolve_stt_model(str(payload.get("model") or ""))
+                    except Exception as _me:
+                        _stt_model = ""
+                        log.warning("[AgentLoop] STT model setting unavailable: %s", _me)
                     _stt_lang = payload.get("language") or "en"
                     _stt_uc = payload.get("user_context") or _uc
                     if not _stt_path:
                         exec_data = {
                             "status": "ERROR",
                             "message": "STTRequest requires a 'file_path' (workspace-relative audio file, e.g. 'scripture_day_01.wav').",
+                        }
+                    elif not _stt_model:
+                        exec_data = {
+                            "status": "ERROR",
+                            "message": "STTRequest has no model: set stt_model in Identity settings or pass 'model'.",
                         }
                     else:
                         try:

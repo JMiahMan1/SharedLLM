@@ -3995,10 +3995,11 @@ export const api = {
   },
 
   // Speech-to-Text
-  async transcribeAudio(audioBlob: Blob, model = 'base', language = 'en'): Promise<{ status: string; transcript: string }> {
+  async transcribeAudio(audioBlob: Blob, model = '', language = 'en'): Promise<{ status: string; transcript: string }> {
     const formData = new FormData();
     formData.append('audio', audioBlob, 'recording.wav');
-    formData.append('model', model);
+    // No code-side model name: the gateway resolves stt_model when this is empty.
+    if (model) formData.append('model', model);
     formData.append('language', language);
     const resp = await apiClient.post('/api/stt/transcribe', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
