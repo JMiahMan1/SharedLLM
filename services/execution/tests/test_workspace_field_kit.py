@@ -350,6 +350,75 @@ async def test_shell_truncation_reports_file(tmp_ws):
 
 
 @pytest.mark.asyncio
+async def test_shell_no_matches_is_a_result(tmp_ws):
+    """A search exiting 1 with no diagnostic found nothing: that is a result."""
+    with patch("services.execution.handlers.workspace._resolve_workspace_info", _resolve(tmp_ws)), \
+         patch("services.execution.handlers.workspace._sandbox_run", new_callable=AsyncMock,
+               return_value=(1, "", "")):
+        r = await handle_workspace_shell(_shell_req("cd /w && rg -n foo src/"))
+    assert r.status == "SUCCESS"
+    assert r.message.startswith("No matches:")
+    assert "rg -n foo src/" in r.message
+    assert r.detail["matches"] == 0
+    assert r.detail["stdout"] == "" and r.detail["stderr"] == ""
+
+
+@pytest.mark.asyncio
+async def test_shell_git_grep_no_matches_is_a_result(tmp_ws):
+    with patch("services.execution.handlers.workspace._resolve_workspace_info", _resolve(tmp_ws)), \
+         patch("services.execution.handlers.workspace._sandbox_run", new_callable=AsyncMock,
+               return_value=(1, "", "")):
+        r = await handle_workspace_shell(_shell_req("git grep foo"))
+    assert r.status == "SUCCESS"
+    assert r.detail["matches"] == 0
+
+
+@pytest.mark.asyncio
+async def test_shell_search_error_exit_code_stays_a_failure(tmp_ws):
+    stderr = "grep: f: No such file or directory"
+    with patch("services.execution.handlers.workspace._resolve_workspace_info", _resolve(tmp_ws)), \
+         patch("services.execution.handlers.workspace._sandbox_run", new_callable=AsyncMock,
+               return_value=(2, "", stderr)):
+        r = await handle_workspace_shell(_shell_req("grep x f"))
+    assert r.status == "FAILURE"
+    assert stderr in r.message
+    assert "matches" not in r.detail
+
+
+@pytest.mark.asyncio
+async def test_shell_search_with_stderr_is_a_failure(tmp_ws):
+    stderr = "rg: src/: No such file or directory"
+    with patch("services.execution.handlers.workspace._resolve_workspace_info", _resolve(tmp_ws)), \
+         patch("services.execution.handlers.workspace._sandbox_run", new_callable=AsyncMock,
+               return_value=(1, "", stderr)):
+        r = await handle_workspace_shell(_shell_req("rg foo src/"))
+    assert r.status == "FAILURE"
+    assert stderr in r.message
+
+
+@pytest.mark.asyncio
+async def test_shell_search_pipeline_stays_unchanged(tmp_ws):
+    with patch("services.execution.handlers.workspace._resolve_workspace_info", _resolve(tmp_ws)), \
+         patch("services.execution.handlers.workspace._sandbox_run", new_callable=AsyncMock,
+               return_value=(0, "hits", "")):
+        r = await handle_workspace_shell(_shell_req("rg foo | head -5"))
+    assert r.status == "SUCCESS"
+    assert r.message.startswith("Command executed successfully")
+    assert "matches" not in r.detail
+
+
+@pytest.mark.asyncio
+async def test_shell_non_search_error_stays_a_failure(tmp_ws):
+    stderr = "ls: missing: No such file or directory"
+    with patch("services.execution.handlers.workspace._resolve_workspace_info", _resolve(tmp_ws)), \
+         patch("services.execution.handlers.workspace._sandbox_run", new_callable=AsyncMock,
+               return_value=(2, "", stderr)):
+        r = await handle_workspace_shell(_shell_req("ls missing"))
+    assert r.status == "FAILURE"
+    assert stderr in r.message
+
+
+@pytest.mark.asyncio
 async def test_plain_reads_stay_plain_for_other_callers(tmp_ws):
     """Raven memory and other service reads must not get line numbers mixed into the text."""
     (tmp_ws / "raven_memory.md").write_text("lesson one\nlesson two\n")
