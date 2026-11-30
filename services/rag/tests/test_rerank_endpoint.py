@@ -16,6 +16,12 @@ class FakeCrossEncoder:
         return [float(len(set(query.split()) & set(t.split()))) for t in texts]
 
 
+@pytest.fixture(autouse=True)
+def configured_rerank_model(monkeypatch):
+    # Unit tests do not run the lifespan that loads this from Identity settings.
+    monkeypatch.setattr(rag_main, "RERANK_MODEL", "rerank-from-settings")
+
+
 @pytest.fixture
 def encoder(monkeypatch):
     fake = FakeCrossEncoder()

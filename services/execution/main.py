@@ -3457,6 +3457,12 @@ async def health():
     from services import config as _runtime_config
     from services.config import IDENTITY_SVC_URL as _identity_url
 
+    # STT is a local model kind: its owning service reports the configured
+    # setting here; the admin model-settings check does not probe Whisper.
+    checks["stt_model"] = "ok" if getattr(_runtime_config, "STT_MODEL", "") else "not set"
+    if not getattr(_runtime_config, "STT_MODEL", ""):
+        soft_degraded = True
+
     async def _identity_health_check():
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=1.5)) as client:
             r = await client.get(f"{_identity_url.rstrip('/')}/health")
@@ -4283,7 +4289,7 @@ _AUDIO_SUFFIX = {
 def _whisper_suffix(filename: str | None, content_type: str | None) -> str:
     """The container whisper should decode, taken from what the caller sent."""
     if filename:
-        stem, dot, ext = filename.rpartition(".")
+        _stem, dot, ext = filename.rpartition(".")
         if dot and 1 <= len(ext) <= 5 and ext.isalnum():
             return "." + ext.lower()
     kind = (content_type or "").split(";")[0].strip().lower()
@@ -4301,10 +4307,24 @@ def _whisper_model(module: object, name: str) -> object:
         return cached
 
 
+def _stt_model(requested: str | None) -> str:
+    """The caller's model, else the stt_model setting resolved into config.
+
+    No service code names a Whisper model. An empty setting fails visibly rather
+    than loading an assumed one.
+    """
+    from services import config as cfg
+
+    model = str(requested or "").strip() or str(cfg.STT_MODEL or "").strip()
+    if not model:
+        raise RuntimeError("stt_model is not set. Set it in Identity settings or .env STT_MODEL.")
+    return model[:32]
+
+
 @app.post("/execute/stt/transcribe")
 async def transcribe_audio(
     file: UploadFile = File(...),
-    model: str = Form("base"),
+    model: str = Form(""),
     language: str = Form("en"),
 ):
     """Transcribe audio file using Whisper STT."""
@@ -4318,6 +4338,11 @@ async def transcribe_audio(
             status_code=501,
             content={"status": "FAILURE", "message": "Whisper not installed. Run: pip install openai-whisper"}
         )
+
+    try:
+        model = _stt_model(model)
+    except RuntimeError as exc:
+        return JSONResponse(status_code=503, content={"status": "FAILURE", "message": str(exc)})
 
     content = await file.read()
     suffix = _whisper_suffix(file.filename, file.content_type)
@@ -4367,7 +4392,10 @@ async def transcribe_workspace_audio(request: Request):
     file_path = body.get("file_path") or body.get("path") or body.get("filename") or body.get("audio_file")
     workspace_id = body.get("workspace_id")
     user_context = body.get("user_context") or {"user": "", "is_admin": True}
-    model = body.get("model") or "base"
+    try:
+        model = _stt_model(body.get("model"))
+    except RuntimeError as exc:
+        return _fail(str(exc), "stt")
     language = body.get("language") or "en"
 
     if not file_path:

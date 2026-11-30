@@ -199,6 +199,8 @@ GIT_WEBHOOK_SECRET = os.getenv("GIT_WEBHOOK_SECRET")
 ANNOUNCEMENT_BLACKLIST = os.getenv("ANNOUNCEMENT_BLACKLIST")
 LOCAL_NOTES_ROOT = os.getenv("LOCAL_NOTES_ROOT")
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL")
+RERANK_MODEL = os.getenv("RERANK_MODEL")
+STT_MODEL = os.getenv("STT_MODEL")
 FAST_PATH_THRESHOLD = _safe_float("FAST_PATH_THRESHOLD", 0.85)
 MODELS_DIR = os.getenv("MODELS_DIR")
 TEMP_MEDIA_DIR = os.getenv("TEMP_MEDIA_DIR")
@@ -529,6 +531,8 @@ async def resolve_runtime_config(
         "upstream_dns": "UPSTREAM_DNS",
         "dns_poll_interval": "DNS_POLL_INTERVAL",
         "embedding_model": "EMBEDDING_MODEL",
+        "rerank_model": "RERANK_MODEL",
+        "stt_model": "STT_MODEL",
         "fast_path_threshold": "FAST_PATH_THRESHOLD",
         "temp_media_dir": "TEMP_MEDIA_DIR",
         "execution_external_host": "EXECUTION_EXTERNAL_HOST",
