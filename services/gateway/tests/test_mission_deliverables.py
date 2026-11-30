@@ -91,6 +91,7 @@ def test_every_completion_path_checks_deliverables():
     assert src.count("await _missing_deliverable()") >= 6
     assert "The mission is not complete:" in src
     assert "deliverable never written" in src
+    assert "MISSION STOPPED: required deliverable never written" in src
 
 
 def test_read_only_batch_announces_each_member():
