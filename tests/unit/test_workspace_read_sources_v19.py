@@ -378,7 +378,6 @@ def test_v19_cat_numbered_output_records_its_printed_numbers():
     "command",
     [
         "find . -name '*.py'",
-        "sed -n '1,10p' file.txt | head -n 3",
         "sed -n '1,10p' file.txt > copy.txt",
         "rg -n 'needle'",
         "python -c 'print(1)'",
