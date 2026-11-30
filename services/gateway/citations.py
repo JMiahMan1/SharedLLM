@@ -72,9 +72,24 @@ _GITHUB_BLOB_RE = re.compile(
 _URL_RE = re.compile(r"https?://[^\s<>)\]\"'`]+", re.IGNORECASE)
 _FRAGMENT_LINES_RE = re.compile(r"#L(?P<start>\d+)(?:\s*-\s*L?(?P<end>\d+))?", re.IGNORECASE)
 
-# A tilde in front of a line number (~395, ~L395, lines ~10-20) is a guess,
-# not a citation. It needs the digits: "~" alone is a shell home directory.
-_TILDE_LINE_RE = re.compile(r"~\s*(?:L\s*)?\d+(?:\s*-\s*(?:L\s*)?\d+)?", re.IGNORECASE)
+_EXT = (
+    r"(?:py|pyi|js|jsx|ts|tsx|go|rs|java|kt|rb|php|lua|c|cc|cpp|h|hpp|cs|"
+    r"swift|scala|sh|bash|zsh|sql|md|txt|rst|json|ya?ml|toml|ini|cfg|html|"
+    r"css|scss|vue|svelte|xml)"
+)
+_FILE = r"[\w./@+\-]+"
+
+# A tilde is a guessed line location only when tied to a line reference: after
+# "line(s)" (optionally ":"), directly before "L" + digits, or after a file
+# path and ":" / "#". A bare "~395" is ordinary prose ("waits ~15 seconds").
+_TILDE_LINE_RANGE = r"\d+(?:\s*-\s*(?:L\s*)?\d+)?"
+_TILDE_LINE_RE = re.compile(
+    rf"(?:\blines?\s*:?\s*~\s*(?:L\s*)?{_TILDE_LINE_RANGE}"
+    rf"|~\s*L\s*{_TILDE_LINE_RANGE}"
+    rf"|{_FILE}\.{_EXT}(?::|#)\s*~\s*(?:L\s*)?{_TILDE_LINE_RANGE})"
+    r"(?!\.\d)",
+    re.IGNORECASE,
+)
 
 _HEDGE_RE = re.compile(
     r"(?:approximate(?:ly)?\s+location|approximately\s+line|around\s+line|"
@@ -146,12 +161,6 @@ _HEADING_RE = re.compile(r"^##\s+(?P<title>.+?)\s*$")
 # The message the agent loop repeats when a report is ready to submit.
 CITATIONS_OK_MESSAGE = "CITATIONS OK — call MissionCompleteRequest now."
 
-_EXT = (
-    r"(?:py|pyi|js|jsx|ts|tsx|go|rs|java|kt|rb|php|lua|c|cc|cpp|h|hpp|cs|"
-    r"swift|scala|sh|bash|zsh|sql|md|txt|rst|json|ya?ml|toml|ini|cfg|html|"
-    r"css|scss|vue|svelte|xml)"
-)
-_FILE = r"[\w./@+\-]+"
 _FILE_LINE_RE = re.compile(
     rf"(?P<file>{_FILE}\.{_EXT}):(?P<start>\d+)(?:\s*[-\u2013]\s*(?P<end>\d+))?",
     re.IGNORECASE,
