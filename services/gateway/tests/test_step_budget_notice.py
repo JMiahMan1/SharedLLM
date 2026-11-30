@@ -39,6 +39,30 @@ def test_10_step_cap_uses_the_last_five_rule():
     assert "5 of 10 steps left" in step_budget_notice(5, 10, [])
 
 
+def test_time_budget_fires_with_plenty_of_steps_and_names_the_minutes():
+    notice = step_budget_notice(10, 60, ["write report.md"], seconds_left=240, seconds_total=3000)
+    assert "BUDGET: about 4 minutes and 50 steps left." in notice
+    assert "Still to do: write report.md." in notice
+    assert "Finish and verify the deliverable now." in notice
+
+
+def test_both_budgets_plenty_stays_quiet():
+    assert step_budget_notice(10, 60, [], seconds_left=3000, seconds_total=3000) is None
+
+
+def test_time_budget_uses_the_larger_of_five_minutes_and_a_quarter():
+    assert step_budget_notice(10, 60, [], seconds_left=751, seconds_total=3000) is None
+    assert step_budget_notice(10, 60, [], seconds_left=300, seconds_total=60) is not None
+    assert "about 5 minutes" in step_budget_notice(10, 60, [], seconds_left=300, seconds_total=60)
+
+
+def test_time_budget_under_two_minutes_is_final():
+    notice = step_budget_notice(10, 60, [], seconds_left=90, seconds_total=3000)
+    assert notice.startswith("FINAL ")
+    assert "BUDGET: about 1 minutes and 50 steps left." in notice
+    assert "Write or finish the deliverable in THIS step." in notice
+
+
 def _guidance(**kwargs) -> str:
     base = dict(
         workspace_id="ws-1",

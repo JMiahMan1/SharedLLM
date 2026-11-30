@@ -72,9 +72,14 @@ _GITHUB_BLOB_RE = re.compile(
 _URL_RE = re.compile(r"https?://[^\s<>)\]\"'`]+", re.IGNORECASE)
 _FRAGMENT_LINES_RE = re.compile(r"#L(?P<start>\d+)(?:\s*-\s*L?(?P<end>\d+))?", re.IGNORECASE)
 
+# A tilde in front of a line number (~395, ~L395, lines ~10-20) is a guess,
+# not a citation. It needs the digits: "~" alone is a shell home directory.
+_TILDE_LINE_RE = re.compile(r"~\s*(?:L\s*)?\d+(?:\s*-\s*(?:L\s*)?\d+)?", re.IGNORECASE)
+
 _HEDGE_RE = re.compile(
     r"(?:approximate(?:ly)?\s+location|approximately\s+line|around\s+line|"
-    r"~\s*line|likely\s+(?:in|at)|probably\s+(?:in|at))",
+    r"~\s*line|likely\s+(?:in|at)|probably\s+(?:in|at))"
+    rf"|{_TILDE_LINE_RE.pattern}",
     re.IGNORECASE,
 )
 
@@ -920,6 +925,7 @@ def _has_location_ref(text: str) -> bool:
         _FILE_MENTION_RE.search(text)
         or _LINE_MENTION_RE.search(text)
         or _FRAGMENT_LINES_RE.search(text)
+        or _TILDE_LINE_RE.search(text)
     )
 
 

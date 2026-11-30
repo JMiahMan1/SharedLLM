@@ -22,6 +22,7 @@ from services.gateway.agent_loop import (
     report_nudge_finished,
     research_call_refusal,
     salvage_report_completion_text,
+    should_persist_learning,
 )
 from services.gateway.citations import CitationProblem, normalize_url
 
@@ -792,6 +793,30 @@ def test_salvage_result_starts_with_the_warning_prefix_and_names_the_section():
     assert not salvage_report_completion_text("reports/sendspin.md", []).startswith(
         CITATION_SALVAGE_PREFIX
     )
+
+
+def test_salvage_with_only_line_problems_is_still_completed_with_a_warning():
+    problems = [
+        CitationProblem("line_range_mismatch", "Line citation connection.py:395 is wrong", "Cite L42")
+    ]
+    text = salvage_report_completion_text("reports/sendspin.md", problems)
+    assert text.startswith(CITATION_SALVAGE_PREFIX)
+    assert "Unverified citations" in text
+    assert "ERROR:" not in text
+
+
+def test_salvage_with_an_unanswered_question_fails_instead_of_completing():
+    problems = [
+        CitationProblem("required_item", "Not answered: What is the ping interval?", "Add a section"),
+        CitationProblem("line_range_mismatch", "Line citation connection.py:395 is wrong", "Cite L42"),
+    ]
+    text = salvage_report_completion_text("reports/sendspin.md", problems)
+    assert text.startswith("ERROR: ")
+    assert "Partial report kept at reports/sendspin.md: 1 required question(s) not answered:" in text
+    assert "What is the ping interval?" in text
+    # The worker maps ERROR: results to status=failed (should_persist_learning
+    # rejects them), while the report file and its unverified section stay put.
+    assert should_persist_learning(text) is False
 
 
 def test_source_quote_tool_is_registered_read_only_and_batches_in_process():

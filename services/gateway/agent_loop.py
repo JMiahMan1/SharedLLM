@@ -1033,19 +1033,42 @@ def _step_budget_threshold(max_iterations: int) -> int:
     return max(5, math.ceil(max_iterations * 0.25))
 
 
-def step_budget_notice(iteration: int, max_iterations: int, remaining_work: list[str]) -> str | None:
-    """Countdown of the remaining steps, once the budget is nearly spent.
+def _time_budget_threshold(seconds_total: float | None) -> float:
+    """The last quarter of the clock, or five minutes, whichever is larger."""
+    return 300.0 if seconds_total is None else max(300.0, 0.25 * seconds_total)
+
+
+def _time_budget_low(seconds_left: float | None, seconds_total: float | None) -> bool:
+    """True when the clock, rather than the step count, is nearly spent."""
+    return seconds_left is not None and seconds_left <= _time_budget_threshold(seconds_total)
+
+
+def step_budget_notice(
+    iteration: int,
+    max_iterations: int,
+    remaining_work: list[str],
+    seconds_left: float | None = None,
+    seconds_total: float | None = None,
+) -> str | None:
+    """Countdown of whichever budget is about to run out: steps or clock.
 
     ``iteration`` is 1-based (as in AgentLoop's logs), so ``left`` counts the
     steps still available after the current one. Nothing is returned until the
-    last quarter of the budget (or the last five steps if larger). Short
-    ``remaining_work`` labels let the model see what is actually missing; a
-    pure function keeps the wording unit-testable.
+    last quarter of the step budget (or the last five steps, whichever is
+    larger) or the last quarter of the clock (or five minutes, whichever is
+    larger). When the clock is the binding budget the notice names the minutes
+    left as well as the steps. Short ``remaining_work`` labels let the model see
+    what is actually missing; a pure function keeps the wording unit-testable.
     """
     left = max_iterations - iteration
-    if left > _step_budget_threshold(max_iterations):
+    time_low = _time_budget_low(seconds_left, seconds_total)
+    if left > _step_budget_threshold(max_iterations) and not time_low:
         return None
-    parts = [f"STEP BUDGET: {left} of {max_iterations} steps left."]
+    if time_low:
+        minutes = max(1, math.floor(max(0.0, float(seconds_left)) / 60))
+        parts = [f"BUDGET: about {minutes} minutes and {left} steps left."]
+    else:
+        parts = [f"STEP BUDGET: {left} of {max_iterations} steps left."]
     if remaining_work:
         parts.append(
             "Still to do: "
@@ -1053,12 +1076,12 @@ def step_budget_notice(iteration: int, max_iterations: int, remaining_work: list
             + ". Write it now with WorkspaceFileWriteRequest (or the tool that produces it); "
             "stop gathering more material unless a missing fact blocks it."
         )
-    final_steps = left <= 3
+    final = left <= 3 or (seconds_left is not None and seconds_left <= 120)
     parts.append(
-        "Write or finish the deliverable in THIS step." if final_steps else "Finish and verify the deliverable now."
+        "Write or finish the deliverable in THIS step." if final else "Finish and verify the deliverable now."
     )
     notice = " ".join(parts)
-    return f"FINAL STEPS: {notice}" if final_steps else notice
+    return f"FINAL STEPS: {notice}" if final else notice
 
 
 def build_adaptive_guidance(
@@ -4667,12 +4690,47 @@ def cited_report_completion_text(report_path: str) -> str:
     )
 
 
+def _unanswered_required_items(problems: list) -> list[str]:
+    """Required questions a salvage report never answered (``Not answered: …``)."""
+    unanswered: list[str] = []
+    for problem in problems or []:
+        if isinstance(problem, dict):
+            kind = problem.get("kind")
+            message = str(problem.get("message") or "")
+        else:
+            kind = getattr(problem, "kind", None)
+            message = str(getattr(problem, "message", problem) or "")
+        if kind == "required_item":
+            item = message.removeprefix("Not answered: ").strip()
+        elif message.startswith("Not answered: "):
+            item = message[len("Not answered: "):].strip()
+        else:
+            continue
+        if item:
+            unanswered.append(item)
+    return unanswered
+
+
 def salvage_report_completion_text(report_path: str, problems: list) -> str:
-    """The result text when a stopped mission keeps its report anyway."""
+    """The result text when a stopped mission keeps its report anyway.
+
+    A report that is missing required answers is not a completed mission: the
+    artifact is kept, but the result starts with ``ERROR: `` so the caller
+    records the mission as failed. Only unverifiable claims still count as the
+    old "completed with unverified citations" outcome.
+    """
     problems = list(problems or [])
     if not problems:
         return cited_report_completion_text(report_path)
     heading = UNVERIFIED_CITATIONS_HEADING.lstrip("# ").strip()
+    unanswered = _unanswered_required_items(problems)
+    if unanswered:
+        items = "; ".join(unanswered)
+        return (
+            f"ERROR: Partial report kept at {report_path}: {len(unanswered)} "
+            f"required question(s) not answered: {items}. "
+            f"See the '{heading}' section for the remaining problems."
+        )
     return (
         f"{CITATION_SALVAGE_PREFIX} {report_path} was saved and kept as the mission "
         f"artifact, but {len(problems)} claim(s) could not be verified against "
@@ -6818,11 +6876,27 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             _repeating = detect_no_progress(_recent_shell_runs, window=NO_PROGRESS_WINDOW)
             _repeating = _repeating or _repeat_batch_detected
             _repeat_batch_detected = False
-            # Count down the STEPS left, not just the clock. Compute what is still
-            # missing only once the notice will fire, to keep earlier turns cheap.
+            # Count down whichever budget is about to run out: steps or clock.
+            # Compute what is still missing only once the notice will fire, to
+            # keep earlier turns cheap. Use the same values as _elapsed_frac.
+            _seconds_left = (
+                max(0.0, raven_max_total - elapsed_total)
+                if math.isfinite(raven_max_total)
+                else None
+            )
+            _seconds_total = raven_max_total if math.isfinite(raven_max_total) else None
             _step_notice: str | None = None
-            if max_iterations - iter_num <= _step_budget_threshold(max_iterations):
-                _step_notice = step_budget_notice(iter_num, max_iterations, await _remaining_step_work())
+            if (
+                max_iterations - iter_num <= _step_budget_threshold(max_iterations)
+                or _time_budget_low(_seconds_left, _seconds_total)
+            ):
+                _step_notice = step_budget_notice(
+                    iter_num,
+                    max_iterations,
+                    await _remaining_step_work(),
+                    seconds_left=_seconds_left,
+                    seconds_total=_seconds_total,
+                )
                 if _step_notice:
                     action_log.append(f"ITERATION {iter_num}: {_step_notice}")
             _guidance = build_adaptive_guidance(
