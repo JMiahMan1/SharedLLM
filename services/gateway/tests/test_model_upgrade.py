@@ -2,6 +2,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from services.gateway.agent_loop import mission_stopped_early
 from services.gateway.background_worker import RavenWorker
 
 
@@ -59,6 +60,34 @@ class TestModelUpgrade:
         result = "Mission did not accomplish meaningful work. Result: failed to produce valid tool"
         payload = {"_retry_count": 0}
         assert self.worker._should_upgrade_model(result, payload) is True
+
+    def test_partial_report_is_stopped_and_never_upgraded(self):
+        result = (
+            "ERROR: Partial report kept at r.md: 2 required question(s) not answered: "
+            "why it is blocked locally"
+        )
+        payload = {"_retry_count": 0}
+        assert mission_stopped_early(result) is True
+        assert self.worker._should_upgrade_model(result, payload) is False
+
+    def test_pydantic_validation_error_triggers_upgrade(self):
+        result = "1 validation error for X\nfield required (type=value_error.missing)"
+        payload = {"_retry_count": 0}
+        assert self.worker._should_upgrade_model(result, payload) is True
+
+    def test_ordinary_words_are_not_schema_errors(self):
+        result = "the clock is local"
+        payload = {"_retry_count": 0}
+        assert self.worker._should_upgrade_model(result, payload) is False
+
+    def test_stopped_stall_with_missing_deliverable_never_upgrades(self):
+        result = (
+            "MISSION STOPPED: required deliverable never written: r.md. "
+            "ERROR: Agent stalled: produced no tool calls for several turns."
+        )
+        payload = {"_retry_count": 0}
+        assert mission_stopped_early(result) is True
+        assert self.worker._should_upgrade_model(result, payload) is False
 
 
 class TestDynamicModelSelection:

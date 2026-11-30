@@ -17,6 +17,7 @@ from services.gateway.agent_loop import (
     guidance_branch,
     is_report_inspection,
     is_verification_action,
+    mission_stopped_early,
     outcome_digest,
     read_only_signature,
     report_nudge_finished,
@@ -817,6 +818,9 @@ def test_salvage_with_an_unanswered_question_fails_instead_of_completing():
     # The worker maps ERROR: results to status=failed (should_persist_learning
     # rejects them), while the report file and its unverified section stay put.
     assert should_persist_learning(text) is False
+    # A partial report is a stopped mission, not a candidate for a bigger-model
+    # retry: the worker fails it directly via mission_stopped_early.
+    assert mission_stopped_early(text) is True
 
 
 def test_source_quote_tool_is_registered_read_only_and_batches_in_process():

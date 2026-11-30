@@ -1454,20 +1454,28 @@ class RavenWorker:
             return False  # Only one retry allowed
 
         result_lower = result.lower()
-        schema_error_indicators = [
-            "422",
-            "schema error",
-            "field required",
-            "missing",
-            "loc",
-            "validation error",
-            "no valid tool call",
-            "failed to produce valid tool",
-            "agent failed to produce",
-            "produced no tool calls",
-        ]
-        if any(indicator in result_lower for indicator in schema_error_indicators):
+        # Bare substrings such as "loc" or "missing" also match ordinary prose
+        # ("clock", "local", "blocked", "missing section"), so only match real
+        # tool/schema validation errors.
+        schema_error_patterns = (
+            r"\b422\b",
+            r"schema error",
+            r"field required",
+            r"validation error",
+            r"no valid tool call",
+            r"failed to produce valid tool",
+            r"agent failed to produce",
+            r"'loc':",
+            r"\bloc\b.*\bmsg\b",
+        )
+        if any(re.search(pattern, result_lower) for pattern in schema_error_patterns):
             log.warning("[Worker] Schema error detected; candidate for model upgrade")
+            return True
+
+        # An idle stall is a tool-call symptom only when it is not already a
+        # stopped/failed-deliverable result; mission_stopped_early handles those.
+        if "produced no tool calls" in result_lower and not mission_stopped_early(result):
+            log.warning("[Worker] No tool calls produced; candidate for model upgrade")
             return True
 
         # Also detect when model just writes garbage instead of using tools

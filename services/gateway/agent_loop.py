@@ -4669,13 +4669,15 @@ COMPLETION_INDICATORS = [
 
 
 #: How a mission's result starts when it was stopped before finishing its work:
-#: a kill or cancel, the worker's time limit, or every inference retry failing.
-#: Such a result is a failure however long it is.
+#: a kill or cancel, the worker's time limit, every inference retry failing, or
+#: a salvage report kept with required answers still missing. Such a result is
+#: a failure however long it is.
 MISSION_STOPPED_PREFIXES = (
     "mission terminated",
     "mission aborted",
     "mission stopped",
     "system error:",
+    "error: partial report",
 )
 
 #: How a salvage-on-stop result starts when the report could not be fully cited.
@@ -7686,11 +7688,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     log.error(f"[AgentLoop] {_consecutive_no_tool} consecutive no-tool replies after {successful_tool_calls} tool call(s). Terminating to prevent runaway.")
                     _never_written = await _missing_deliverable()
                     ans = (
-                        "ERROR: Agent stalled: produced no tool calls for several turns after making progress. "
-                        + (
-                            f"Mission FAILED: required deliverable never written: {_never_written}. "
+                        (
+                            f"MISSION STOPPED: required deliverable never written: {_never_written}. "
                             if _never_written else ""
                         )
+                        + "ERROR: Agent stalled: produced no tool calls for several turns after making progress. "
                         + "Last response: " + (ans[:200] if ans else "empty")
                         + "\n\nPOSSIBLE CAUSES:\n"
                         "- The model got confused by its own output and needs a fresh prompt\n"
