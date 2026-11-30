@@ -5003,6 +5003,29 @@ MISSION_STOPPED_PREFIXES = (
 #: How a salvage-on-stop result starts when the report could not be fully cited.
 CITATION_SALVAGE_PREFIX = "COMPLETED WITH UNVERIFIED CITATIONS:"
 
+#: How long the end-of-run salvage write may take. The live local model (Bonsai
+#: 27B) needs up to 234 s for 3072 tokens, so a 6144-token write cannot finish
+#: inside the old 120 s cap. Override with ``RAVEN_SALVAGE_TIMEOUT_S``.
+SALVAGE_WRITE_TIMEOUT_S = 600.0
+SALVAGE_WRITE_TIMEOUT_ENV = "RAVEN_SALVAGE_TIMEOUT_S"
+
+
+def salvage_write_timeout_s() -> float:
+    """The salvage write timeout, with the env override read at call time.
+
+    Invalid values (non-numeric, zero, negative, NaN/inf) fall back to
+    ``SALVAGE_WRITE_TIMEOUT_S`` rather than disabling or inverting the cap.
+    """
+    raw = os.environ.get(SALVAGE_WRITE_TIMEOUT_ENV)
+    if raw is not None and raw.strip():
+        try:
+            value = float(raw)
+        except ValueError:
+            value = 0.0
+        if math.isfinite(value) and value > 0:
+            return value
+    return SALVAGE_WRITE_TIMEOUT_S
+
 
 def cited_report_completion_text(report_path: str) -> str:
     """The result text when a verified report is the mission deliverable."""
@@ -10274,12 +10297,16 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         ),
                     },
                 ]
-                async with asyncio.timeout(120.0):
+                async with asyncio.timeout(salvage_write_timeout_s()):
                     _salvage_data = await execute_inference(
                         provider,
                         selected_model,
                         _salvage_messages,
-                        _mission_phase_options(temperature=0.0, num_predict=6144),
+                        _mission_phase_options(
+                            temperature=0.0,
+                            num_predict=6144,
+                            slot_wait_timeout=300,
+                        ),
                     )
                 _salvage_content = str((_salvage_data.get("message") or {}).get("content") or "")
             except Exception as _sw_e:

@@ -343,3 +343,21 @@ class TestEventShardsSurviveTheWholeMission:
             assert line in combined
         for _, content in writer.written:
             assert len(content) <= 400 or content.count("Agent loop") == 1
+
+
+class TestSalvageWriteTimeout:
+    def test_default_is_ten_minutes(self, monkeypatch):
+        monkeypatch.delenv(agent_loop.SALVAGE_WRITE_TIMEOUT_ENV, raising=False)
+        assert agent_loop.SALVAGE_WRITE_TIMEOUT_S == 600.0
+        assert agent_loop.salvage_write_timeout_s() == 600.0
+
+    def test_env_override_is_read_at_call_time(self, monkeypatch):
+        monkeypatch.setenv(agent_loop.SALVAGE_WRITE_TIMEOUT_ENV, "900")
+        assert agent_loop.salvage_write_timeout_s() == 900.0
+        monkeypatch.setenv(agent_loop.SALVAGE_WRITE_TIMEOUT_ENV, "45.5")
+        assert agent_loop.salvage_write_timeout_s() == 45.5
+
+    def test_invalid_env_values_fall_back_to_default(self, monkeypatch):
+        for bad in ("", "   ", "soon", "0", "-5", "nan", "inf"):
+            monkeypatch.setenv(agent_loop.SALVAGE_WRITE_TIMEOUT_ENV, bad)
+            assert agent_loop.salvage_write_timeout_s() == 600.0
