@@ -20,6 +20,14 @@ MAX_TOTAL_BYTES = 2 * 1024 * 1024
 # Sentinel stored instead of text when a URL was known to be a dead page.
 DEAD_SOURCE = "\x00__dead_page__"
 
+# A workspace/sandbox read only proves the lines the mission actually saw. Such
+# a source keeps its real lines in place and fills every unshown line with this
+# marker, so a later citation of an unshown line is refused. The trailing
+# sentinel distinguishes a partially observed workspace file from a full web
+# fetch without shifting any real line number.
+UNREAD_LINE = "\x00__workspace_line_not_read__"
+WORKSPACE_READ_TAIL = "\x00__workspace_read__"
+
 # A requested URL that auto-resolved to another: value is this prefix + the
 # resolved URL's normalized key. The citation layer expands it to the real text,
 # so citing either the requested or the resolved URL verifies.
@@ -218,6 +226,30 @@ def is_alias_source(text: str | None) -> bool:
     """True when ``text`` points at another URL's fetched text."""
 
     return isinstance(text, str) and text.startswith(ALIAS_PREFIX)
+
+
+def is_workspace_read_source(text: str | None) -> bool:
+    """True when ``text`` was recorded from workspace/sandbox reads."""
+
+    return isinstance(text, str) and bool(text) and text.splitlines()[-1] == WORKSPACE_READ_TAIL
+
+
+def unseen_lines(text: str | None, start: int, end: int) -> list[int]:
+    """Line numbers in ``[start, end]`` that no recorded read displayed.
+
+    Web fetches and SourceQuote results have full text, so nothing is unseen.
+    Workspace reads use :data:`UNREAD_LINE` for every line the mission did not
+    see; asking for those lines is never enough to verify a citation.
+    """
+
+    if not is_workspace_read_source(text):
+        return []
+    lines = (text or "").splitlines()[:-1]
+    missing: list[int] = []
+    for number in range(max(1, start), min(end, len(lines)) + 1):
+        if lines[number - 1] == UNREAD_LINE:
+            missing.append(number)
+    return missing
 
 
 def github_raw_url(url: str) -> str | None:
@@ -522,6 +554,9 @@ def quote_source(
         }
     key, text = resolved
     lines = text.splitlines()
+    if is_workspace_read_source(text):
+        # The trailing sentinel is bookkeeping, not a source line.
+        lines = lines[:-1]
     if not lines:
         return {"status": "ERROR", "message": f"Fetched source {key} has no text to quote."}
 
@@ -541,6 +576,15 @@ def quote_source(
                 "status": "ERROR",
                 "message": f"Line range L{lo or '?'}-L{hi or '?'} is outside {key} (1-{len(lines)}).",
             }
+        missing = unseen_lines(text, lo, hi)
+        if missing:
+            return {
+                "status": "ERROR",
+                "message": (
+                    f"Lines {_unseen_note(missing)} of {key} were not shown by any workspace read. "
+                    "Read those lines again before quoting them."
+                ),
+            }
 
     needle = str(find) if find is not None and str(find).strip() else ""
     note = ""
@@ -551,8 +595,11 @@ def quote_source(
             half = max(0, int(context_lines))
         except (TypeError, ValueError):
             half = 15
+        searchable = [
+            "" if line == UNREAD_LINE else line for line in lines
+        ]
         found, used_regex = _quote_find_matches(
-            lines, needle, lo if lo is not None else 1, hi if hi is not None else len(lines)
+            searchable, needle, lo if lo is not None else 1, hi if hi is not None else len(lines)
         )
         if not found:
             if not range_given:
@@ -905,16 +952,38 @@ def salvage_report(
 
 
 def _line_count(text: str) -> int:
-    return len(text.splitlines()) or 1
+    lines = text.splitlines()
+    if is_workspace_read_source(text):
+        lines = lines[:-1]
+    return len(lines) or 1
 
 
 def _fmt_range(start: int, end: int) -> str:
     return str(start) if start == end else f"{start}-{end}"
 
 
+def _unseen_note(numbers: list[int]) -> str:
+    """Compact ``L1, L3-L5`` description of lines no mission read displayed."""
+
+    if not numbers:
+        return ""
+    spans: list[str] = []
+    first = previous = numbers[0]
+    for number in numbers[1:]:
+        if number == previous + 1:
+            previous = number
+            continue
+        spans.append(f"L{first}" if first == previous else f"L{first}-L{previous}")
+        first = previous = number
+    spans.append(f"L{first}" if first == previous else f"L{first}-L{previous}")
+    return ", ".join(spans)
+
+
 def _source_lines(text: str, start: int, end: int, tolerance: int = 3) -> list[str]:
     """Return the source lines in ``[start-tolerance, end+tolerance]`` (1-based)."""
     all_lines = text.splitlines()
+    if is_workspace_read_source(text):
+        all_lines = all_lines[:-1]
     lo = max(1, start - tolerance)
     hi = min(len(all_lines), end + tolerance)
     return all_lines[lo - 1:hi]
@@ -1167,7 +1236,10 @@ def find_quote_match(
         resolved_text = sources.get(key)
         if resolved_text is None or is_dead_source(resolved_text):
             continue
-        source_lines = resolved_text.splitlines()
+        source_lines = [
+            "" if line in (UNREAD_LINE, WORKSPACE_READ_TAIL) else line
+            for line in resolved_text.splitlines()
+        ]
         normalized = [_normalize_line(line) for line in source_lines]
         if not source_lines:
             continue
@@ -1365,6 +1437,16 @@ def verify_citations(
                 f"Line citation {label} exceeds the fetched file ({length} lines).",
                 f"Cite a line range within 1-{length}, or fetch the current file and re-check the lines.",
             )
+            continue
+        # A workspace read is evidence only for the lines it displayed.
+        missing = unseen_lines(source, start, end)
+        if missing:
+            add(
+                "unseen_line_source",
+                f"Line citation {label} was not shown by any read ({_unseen_note(missing)}).",
+                "Read those exact lines again (WorkspaceFileReadRequest with offset_lines, "
+                "or a shell read such as sed -n 'A,Bp' FILE), then cite them or remove the claim.",
+            )
 
     # Line fragments (#L120-L140) on an existing fetched URL.
     for url, start, end, raw in dict.fromkeys(_fragment_refs(report)):
@@ -1389,6 +1471,14 @@ def verify_citations(
                 f"Line locator {raw} on {url} exceeds the fetched file ({length} lines).",
                 f"Cite a line range within 1-{length}, or fetch the current file and re-check the lines.",
             )
+            continue
+        missing = unseen_lines(source, start, end)
+        if missing:
+            add(
+                "unseen_line_source",
+                f"Line locator {raw} on {url} was not shown by any read ({_unseen_note(missing)}).",
+                "Read those exact lines again, then cite them or remove the line citation.",
+            )
 
     # (b2) Line citations within bounds must have their quoted code actually
     # present in the cited range (±3 lines tolerance).
@@ -1398,6 +1488,8 @@ def verify_citations(
             continue
         length = _line_count(source)
         if start < 1 or end < start or end > length:
+            continue
+        if unseen_lines(source, start, end):
             continue
         # Find the section containing this citation and its fenced blocks.
         cited_lines = _source_lines(source, start, end, tolerance=3)
@@ -1425,6 +1517,8 @@ def verify_citations(
             continue
         length = _line_count(source)
         if start < 1 or end < start or end > length:
+            continue
+        if unseen_lines(source, start, end):
             continue
         cited_lines = _source_lines(source, start, end, tolerance=3)
         matched, actual_line = _has_matching_fence(report, url, start, end, cited_lines, source)
@@ -1460,7 +1554,7 @@ def verify_citations(
         for text in sources.values()
         if not is_dead_source(text)
         for line in text.splitlines()
-        if _normalize_line(line)
+        if line not in (UNREAD_LINE, WORKSPACE_READ_TAIL) and _normalize_line(line)
     ]
     for fence_match, info, block in _fenced_blocks(report):
         if _is_labeled_example(report, fence_match, info):

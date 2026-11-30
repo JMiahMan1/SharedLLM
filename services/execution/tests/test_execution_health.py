@@ -70,7 +70,10 @@ def test_the_rag_probe_does_not_wait_on_the_shared_pool(client: TestClient):
     assert resp.status_code == 200, body
 
 
-def test_every_dependency_still_gets_asked(client: TestClient):
+def test_every_dependency_still_gets_asked(client: TestClient, monkeypatch):
+    # Health reports the local STT setting: pin it so the expected check does
+    # not depend on the runner's environment.
+    monkeypatch.setattr("services.config.STT_MODEL", "test-stt-model")
     body = client.get("/health", headers=HEADERS).json()
     assert body["checks"] == {
         "redis": "ok",
@@ -78,6 +81,7 @@ def test_every_dependency_still_gets_asked(client: TestClient):
         "rag": "ok",
         "storage": "ok",
         "home_assistant": "ok",
+        "stt_model": "ok",
     }
 
 
