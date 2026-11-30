@@ -19,7 +19,7 @@ import aiohttp
 import redis.asyncio as redis
 
 from services.common.backend_health import BackendUnavailable, is_unreachable
-from services.gateway import local_ai, source_store
+from services.gateway import local_ai, source_store, workspace_read_sources
 from services.gateway import reasoning_effort as reff
 from services.gateway.artifacts import create_artifact as create_artifact_record
 from services.gateway.citations import (
@@ -459,6 +459,36 @@ def record_calibre_fetch_text(
     stored = record_source(sources, key, text)
     if stored is not None:
         _remember_persisted_source(persisted, key, stored)
+    return queued
+
+
+def record_workspace_read_sources(
+    exec_data: object,
+    action: object,
+    payload: object,
+    sources: dict[str, str],
+    persisted: list[dict] | None = None,
+) -> list[dict]:
+    """Remember the exact lines a workspace/sandbox read displayed.
+
+    A file read or a shell read such as ``sed -n 'A,Bp' FILE`` is evidence for
+    those lines alone. Unshown lines are recorded as placeholders so the
+    citation gate can tell a read from a full fetch.
+    """
+
+    queued: list[dict] = persisted if persisted is not None else []
+    if not isinstance(exec_data, dict) or is_tool_failure(exec_data):
+        return queued
+    if str(exec_data.get("status") or "").strip().upper() not in ("SUCCESS", "OK", "PARTIAL"):
+        return queued
+    detail = exec_data.get("detail")
+    if not isinstance(detail, dict):
+        return queued
+    name = str(action or "").strip().lower()
+    if name == "workspacefilereadrequest":
+        workspace_read_sources.record_workspace_file_read(sources, payload, detail, queued)
+    elif name == "workspaceshellrequest":
+        workspace_read_sources.record_workspace_shell_read(sources, payload, detail, queued)
     return queued
 
 
@@ -1028,9 +1058,31 @@ def research_call_refusal(
     return None
 
 
+#: Once this much of either budget is spent, a missing deliverable gets an
+#: explicit "write it now" instruction on every remaining step.
+DELIVERABLE_WRITE_NOW_FRACTION = 0.75
+
+
 def _step_budget_threshold(max_iterations: int) -> int:
     """The last quarter of the step budget, or five steps, whichever is larger."""
     return max(5, math.ceil(max_iterations * 0.25))
+
+
+def _deliverable_budget_due(
+    iteration: int,
+    max_iterations: int,
+    seconds_left: float | None,
+    seconds_total: float | None,
+) -> bool:
+    """True once 75% of the step or time budget has been used."""
+
+    used_steps = iteration / max(1, max_iterations)
+    if used_steps >= DELIVERABLE_WRITE_NOW_FRACTION:
+        return True
+    if seconds_left is None or seconds_total is None or seconds_total <= 0:
+        return False
+    used_time = (float(seconds_total) - float(seconds_left)) / float(seconds_total)
+    return used_time >= DELIVERABLE_WRITE_NOW_FRACTION
 
 
 def _time_budget_threshold(seconds_total: float | None) -> float:
@@ -1049,6 +1101,7 @@ def step_budget_notice(
     remaining_work: list[str],
     seconds_left: float | None = None,
     seconds_total: float | None = None,
+    missing_deliverables: Iterable[str] = (),
 ) -> str | None:
     """Countdown of whichever budget is about to run out: steps or clock.
 
@@ -1059,6 +1112,8 @@ def step_budget_notice(
     larger). When the clock is the binding budget the notice names the minutes
     left as well as the steps. Short ``remaining_work`` labels let the model see
     what is actually missing; a pure function keeps the wording unit-testable.
+    Once three quarters of a budget is gone, a named deliverable that still does
+    not exist gets an unambiguous instruction to write it immediately.
     """
     left = max_iterations - iteration
     time_low = _time_budget_low(seconds_left, seconds_total)
@@ -1076,6 +1131,15 @@ def step_budget_notice(
             + ". Write it now with WorkspaceFileWriteRequest (or the tool that produces it); "
             "stop gathering more material unless a missing fact blocks it."
         )
+    missing = [str(path).strip() for path in missing_deliverables if str(path).strip()]
+    if missing and _deliverable_budget_due(
+        iteration, max_iterations, seconds_left, seconds_total
+    ):
+        for path in missing:
+            parts.append(
+                f"Write {path} now with what you have; you can keep researching and "
+                "revise it afterwards."
+            )
     final = left <= 3 or (seconds_left is not None and seconds_left <= 120)
     parts.append(
         "Write or finish the deliverable in THIS step." if final else "Finish and verify the deliverable now."
@@ -6525,15 +6589,20 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             log.warning(f"[AgentLoop] Could not read {relative_path} for citation check: {e}")
         return None
 
-    async def _missing_deliverable() -> str | None:
-        """Name of a required document that has not actually been written."""
-        missing = await missing_required_deliverable(
+    async def _missing_deliverable_names() -> list[str]:
+        """Every required document that has not actually been written."""
+        return await missing_required_deliverables(
             query,
             _read_workspace_text,
             citations_required=_citations_required(),
             gated_reports=_gated_report_paths(),
             written_files=_written_files,
         )
+
+    async def _missing_deliverable() -> str | None:
+        """Name of a required document that has not actually been written."""
+        names = await _missing_deliverable_names()
+        missing = names[0] if names else None
         if missing:
             action_log.append(
                 f"ITERATION {iter_num}: The mission is not complete: {missing} has not been written. "
@@ -6541,19 +6610,13 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             )
         return missing
 
-    async def _remaining_step_work() -> list[str]:
+    async def _remaining_step_work(missing: list[str] | None = None) -> list[str]:
         """Short labels for work still missing, shown with the step countdown.
 
         Only called once the countdown fires. Required-item matching is left to
         the citation gate's ``verify_required_items`` helper.
         """
-        work = await missing_required_deliverables(
-            query,
-            _read_workspace_text,
-            citations_required=_citations_required(),
-            gated_reports=_gated_report_paths(),
-            written_files=_written_files,
-        )
+        work = list(missing) if missing is not None else await _missing_deliverable_names()
         reports = _gated_report_paths()
         if _required_items and reports:
             listed: set[int] = set()
@@ -7156,12 +7219,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 max_iterations - iter_num <= _step_budget_threshold(max_iterations)
                 or _time_budget_low(_seconds_left, _seconds_total)
             ):
+                _missing_documents = await _missing_deliverable_names()
                 _step_notice = step_budget_notice(
                     iter_num,
                     max_iterations,
-                    await _remaining_step_work(),
+                    await _remaining_step_work(_missing_documents),
                     seconds_left=_seconds_left,
                     seconds_total=_seconds_total,
+                    missing_deliverables=_missing_documents,
                 )
                 if _step_notice:
                     action_log.append(f"ITERATION {iter_num}: {_step_notice}")
@@ -7524,6 +7589,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             _dead_url_originals, _resolved_urls, persisted=_member_records,
                         )
                         record_calibre_fetch_text(
+                            _ro_res, _act, _ro_payload, _mission_sources,
+                            persisted=_member_records,
+                        )
+                        record_workspace_read_sources(
                             _ro_res, _act, _ro_payload, _mission_sources,
                             persisted=_member_records,
                         )
@@ -9374,6 +9443,12 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     record_fetched_sources(
                         exec_data, lookup_action, payload, _mission_sources, _dead_urls,
                         _dead_url_originals, _resolved_urls, persisted=_persist_records,
+                    )
+                    # Workspace/sandbox reads count as sources only for the lines
+                    # their output actually showed.
+                    record_workspace_read_sources(
+                        exec_data, lookup_action, payload, _mission_sources,
+                        persisted=_persist_records,
                     )
                     # Full record for .raven/events: credentials scrubbed, full source text
                     # replaced by a pointer (it is saved whole under .sources/).
