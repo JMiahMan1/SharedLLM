@@ -180,6 +180,36 @@ def test_around_line_and_likely_in_are_hedged():
     assert any(p.kind == "hedged" for p in _problems("The handler is likely in connection.py."))
 
 
+def test_tilde_tied_to_a_line_reference_is_a_guessed_location():
+    for claim in (
+        "line ~395",
+        "Line: ~395",
+        "lines ~10-20",
+        "~L395",
+        "connection.py:~395",
+        "src/a.py#~L10",
+        "- **Line:** ~395",
+        "**Lines:** ~10-20",
+        "*line* ~395",
+        "`line` ~395",
+    ):
+        problems = _problems(f"See {claim} for the handler.")
+        assert any(p.kind == "hedged" for p in problems), claim
+
+
+def test_bare_tilde_is_not_a_guessed_location():
+    for claim in (
+        "~15 seconds",
+        "~2.5 GB",
+        "about ~30 users",
+        "~5 minutes",
+        "~/.config/x",
+        "~/.config/file.",
+        "Compare a ~ b.",
+    ):
+        assert not any(p.kind == "hedged" for p in _problems(f"Waits {claim}.")), claim
+
+
 def test_hedge_without_a_location_reference_is_not_flagged():
     assert _problems("This will likely improve in the next release.") == []
 
