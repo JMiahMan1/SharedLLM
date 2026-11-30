@@ -211,6 +211,7 @@ async def complete(
     temperature: float = DEFAULT_TEMPERATURE,
     context_chars: int = DEFAULT_CONTEXT_CHARS,
     timeout: float = DEFAULT_TIMEOUT_S,
+    harness: str | None = None,
 ) -> Completion:
     """Ask the local model once, bounded in prompt size, tokens and wall clock."""
     provider, chosen, settings = await _resolve(model)
@@ -231,6 +232,11 @@ async def complete(
         "priority": PRIORITY_LOW,
         "request_source": "shared-llm/trainer",
     }
+    if harness:
+        # Self-Fix identifies as "selffix" (the name for_harness uses), so
+        # THINKING_HARNESSES can keep its reasoning on without changing every
+        # other trainer call.
+        options["harness"] = harness
 
     started = time.monotonic()
     try:

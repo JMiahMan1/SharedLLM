@@ -50,6 +50,7 @@ Names: `IDENTITY`, `EXECUTION`, `RAG`, `STORAGE`, `LOGGING`,
 | `git_url`, `git_user`, `git_token` | `GIT_*` | System git identity |
 | `audiobookshelf_url`, `audiobookshelf_user`, `audiobookshelf_pass` | `AUDIOBOOKSHELF_*` | |
 | `assistant_model`, `coding_model`, `librarian_model`, `default_model` | `*_MODEL` | Model roles |
+| | `THINKING_HARNESSES` | Comma-separated harnesses that keep the model's reasoning on (`raven`, `mission`, `selffix`, `workspace`, `satellite`, `voice`, `lookup`); default empty, so every request asks for no reasoning as before. Voice turns and lookups never think, even when listed. `show_thinking` only controls whether reasoning is shown to the user, not whether the model reasons. |
 | `embedding_model`, `fast_path_threshold` | | Fast-path router |
 | `default_tts_voice`, `temp_media_dir` | | TTS |
 | `mass_config_entry_id` | | Music Assistant config entry |
@@ -63,6 +64,12 @@ Names: `IDENTITY`, `EXECUTION`, `RAG`, `STORAGE`, `LOGGING`,
 | `upstream_dns`, `dns_poll_interval` | | DNS |
 | `execution_external_host` | | Host used in links to execution media |
 | | `VOICE_STT_UPSTREAM`, `VOICE_STT_PORT` | Voice recognition for Home Assistant: the Wyoming speech-to-text server that transcribes (`host:port`, or several comma-separated, tried in order with a logged fallback; unset turns it off) and the port Jarvis listens on for Home Assistant (10310); see `docs/VOICE_RECOGNITION.md` |
+
+`THINKING_HARNESSES` is gateway-only and read from `.env` at each call (not
+seeded into Identity). A configured harness leaves the model's reasoning on;
+`show_thinking` decides only whether that reasoning is shown or streamed. Raven
+missions write hidden reasoning to the mission's `.raven/events` log, never into
+the LLM conversation. Voice replies and lookups stay fast and never think.
 
 Feature settings read directly from Identity by the service that uses them
 (not through `resolve_runtime_config`) include `dns_mappings`,
