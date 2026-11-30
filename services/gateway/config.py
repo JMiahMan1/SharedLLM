@@ -16,8 +16,8 @@ from services.config import (
     BIBLE_SVC_URL,
     CONTROL_PLANE_URL,
     EXECUTION_SVC_URL,
-    GEO_SVC_URL,
     GARDEN_SVC_URL,
+    GEO_SVC_URL,
     HEALTH_SVC_URL,
     IDENTITY_SVC_URL,
     LLM_URL,
@@ -212,9 +212,29 @@ EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL")
 PHRASEBOOK_PATH = os.getenv("PHRASEBOOK_PATH")
 TIMEZONE = os.getenv("TIMEZONE")  # Resolved at runtime from Identity settings
 
+
+def thinking_harnesses() -> frozenset[str]:
+    """Harness names allowed to keep the model's reasoning on (env, per call).
+
+    Names match ``reasoning_effort.for_harness``: ``raven``, ``mission``,
+    ``selffix``, ``workspace``, ``satellite``, ``voice``, ``lookup``. Empty by
+    default: every request still asks the model to skip reasoning, exactly as
+    before this setting existed. Read per call so a deployment can change it
+    without restarting the gateway.
+    """
+    return frozenset(
+        name.strip().lower()
+        for name in os.getenv("THINKING_HARNESSES", "").split(",")
+        if name.strip()
+    )
+
+
+THINKING_HARNESSES = thinking_harnesses()
+
 # --- CONFIG dict for backward compat (resolved at runtime from Identity) ---
 CONFIG = {
     "assistant_model": os.getenv("ASSISTANT_MODEL"),
     "librarian_model": os.getenv("LIBRARIAN_MODEL"),
     "coding_model": os.getenv("CODING_MODEL"),
+    "thinking_harnesses": THINKING_HARNESSES,
 }
