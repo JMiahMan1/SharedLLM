@@ -25,6 +25,24 @@ def test_required_deliverables_finds_named_documents():
     assert required_deliverables("Investigate the websocket server and summarise it in chat") == []
 
 
+def test_required_deliverables_only_names_documents_asked_to_write():
+    assert required_deliverables("Read README.md and summarize it") == []
+    assert required_deliverables("See notes.txt for details") == []
+    assert required_deliverables("Write a summary of README.md and save it as summary.md") == [
+        "summary.md"
+    ]
+    assert required_deliverables("Do not edit CHANGELOG.md; write the summary as summary.md") == [
+        "summary.md"
+    ]
+    assert required_deliverables("Without touching draft.md, write the result as final.md") == [
+        "final.md"
+    ]
+    assert required_deliverables(
+        "Write the report as raven-x-report.md in the mission workspace"
+    ) == ["raven-x-report.md"]
+    assert required_deliverables("save it to docs/notes.md") == ["docs/notes.md"]
+
+
 def test_missing_required_deliverable_blocks_until_file_is_written():
     async def absent(_path: str) -> str | None:
         return None
@@ -35,6 +53,22 @@ def test_missing_required_deliverable_blocks_until_file_is_written():
     assert asyncio.run(missing_required_deliverable("Write report.md", absent)) == "report.md"
     assert asyncio.run(missing_required_deliverable("Write docs/notes.md", absent)) == "docs/notes.md"
     assert asyncio.run(missing_required_deliverable("Write report.md", present)) is None
+
+
+def test_missing_required_deliverable_accepts_a_written_copy_in_a_subfolder():
+    async def absent(_path: str) -> str | None:
+        return None
+
+    assert asyncio.run(
+        missing_required_deliverable(
+            "Write report.md",
+            absent,
+            written_files=["reports/report.md"],
+        )
+    ) is None
+    assert asyncio.run(
+        missing_required_deliverable("Write report.md", absent, written_files=["notes.md"])
+    ) == "report.md"
 
 
 def test_missing_required_deliverable_falls_back_to_a_gated_report():

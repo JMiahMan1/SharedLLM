@@ -1273,24 +1273,61 @@ _REQUIRED_DELIVERABLE_RE = re.compile(
     rf"(?<![\w/])((?:\./)?(?:[\w.-]+/)*[\w.-]+\.(?:{_GATED_DOC_EXT_PATTERN}))\b",
     re.IGNORECASE,
 )
+_WRITE_INTENT_WORDS = frozenset({
+    "write", "writes", "written", "save", "saved", "create", "creates",
+    "produce", "output", "generate", "put", "store", "export",
+})
+_NEGATING_WORDS = frozenset({"not", "never", "dont", "don't", "without", "avoid", "skip"})
+_REFERENCE_WORDS = frozenset({"of", "from", "about", "regarding", "using", "with", "per", "via", "on"})
+_SENTENCE_BREAK_RE = re.compile(r"[.!?;]\s+|\n+")
+_WORD_RE = re.compile(r"[A-Za-z0-9_'-]+")
+_DELIVERY_PREPOSITION_RE = re.compile(r"\b(?:as|to|into)\s*$", re.IGNORECASE)
+
+
+def _has_write_intent(words: list[str], *, window: int | None = None) -> bool:
+    """Whether any non-negated write verb appears in (part of) the token list."""
+    start = max(0, len(words) - window) if window else 0
+    for index in range(len(words) - 1, start - 1, -1):
+        if words[index] in _WRITE_INTENT_WORDS and not any(
+            word in _NEGATING_WORDS for word in words[max(0, index - 2):index]
+        ):
+            return True
+    return False
+
+
+def _asks_to_write(prefix: str) -> bool:
+    """Whether the text before a document name asks for that document to be made."""
+    words = [word.lower() for word in _WORD_RE.findall(prefix)]
+    if words and words[-1] in _REFERENCE_WORDS:
+        return False  # "write a summary of README.md" mentions a source, not a target.
+    if _has_write_intent(words, window=8):
+        return True
+    # A longer instruction can still name its target with "as/to/into <name>".
+    return bool(_DELIVERY_PREPOSITION_RE.search(prefix)) and _has_write_intent(words[:-1])
 
 
 def required_deliverables(query: str) -> list[str]:
-    """Document paths a mission explicitly asks to produce.
+    """Document paths a mission explicitly asks to write, not merely mention.
 
     Detects path-like tokens with one of the gated document extensions (the same
-    set the citation gate reads), normalizes quotes/backticks/trailing punctuation,
-    and preserves order without duplicates. No mission-specific filenames here.
+    set the citation gate reads). Within a sentence, a name counts only when a
+    write-intent verb appears in the eight words before it, or when an
+    "as/to/into <name>" phrase follows such a verb. Normalizes
+    quotes/backticks/trailing punctuation, preserves order without duplicates,
+    and keeps no mission-specific filenames.
     """
     found: list[str] = []
-    for match in _REQUIRED_DELIVERABLE_RE.finditer(str(query or "")):
-        path = match.group(1).strip("\"'`").rstrip(".,;:!?)]}>")
-        if path.startswith("./"):
-            path = path[2:]
-        extension = path.rsplit(".", 1)[-1].lower()
-        path = f"{path[: -(len(extension) + 1)]}.{extension}" if extension else path
-        if path not in found:
-            found.append(path)
+    for sentence in _SENTENCE_BREAK_RE.split(str(query or "")):
+        for match in _REQUIRED_DELIVERABLE_RE.finditer(sentence):
+            if not _asks_to_write(sentence[:match.start()]):
+                continue
+            path = match.group(1).strip("\"'`").rstrip(".,;:!?)]}>")
+            if path.startswith("./"):
+                path = path[2:]
+            extension = path.rsplit(".", 1)[-1].lower()
+            path = f"{path[: -(len(extension) + 1)]}.{extension}" if extension else path
+            if path not in found:
+                found.append(path)
     return found
 
 
@@ -1300,15 +1337,23 @@ async def missing_required_deliverable(
     *,
     citations_required: bool = False,
     gated_reports: Iterable[str] = (),
+    written_files: Iterable[str] = (),
 ) -> str | None:
     """First document the mission must write that is absent from its workspace.
 
     ``read_workspace_text`` returns ``None`` for a missing/unreadable file and a
-    string (possibly empty) for an existing one. When a mission demands citations
-    but names no document, at least one gated report must have been written.
+    string (possibly empty) for an existing one. A path also counts as present
+    when one of ``written_files`` shares its basename (case-insensitively), so a
+    copy written in a subfolder satisfies the requirement. When a mission demands
+    citations but names no document, at least one gated report must be written.
     """
+    written_basenames = {
+        os.path.basename(str(path)).lower() for path in written_files if path
+    }
     paths = required_deliverables(query)
     for path in paths:
+        if os.path.basename(path).lower() in written_basenames:
+            continue
         if await read_workspace_text(path) is None:
             return path
     if not paths and citations_required and not any(gated_reports):
@@ -6087,6 +6132,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             _read_workspace_text,
             citations_required=_citations_required(),
             gated_reports=_gated_report_paths(),
+            written_files=_written_files,
         )
         if missing:
             action_log.append(
