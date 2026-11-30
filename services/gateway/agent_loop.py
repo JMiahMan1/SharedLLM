@@ -1524,6 +1524,28 @@ async def record_read_only_batch_members(
         )
 
 
+async def _record_internal_call(
+    action_name: str,
+    payload: object,
+    exec_data: Any,
+    events: Any,
+    stream_event: Callable[[str, str], Awaitable[Any]],
+) -> None:
+    """Put a gateway-handled tool call on the same record as a posted tool.
+
+    Tools handled in-loop set ``_skip_post`` and therefore bypass the HTTP block
+    that normally emits the live ``action_payload`` and the full
+    ``tool_result`` event. Emit both here so Inspect and ``.raven/events`` can
+    see what the gateway did, with the same redaction as the posted path.
+    """
+    await stream_event("action_payload", json.dumps(_payload_for_action_log(payload), indent=2))
+    events.record_raw("tool_result", {
+        "tool": action_name,
+        "request": sanitize_for_llm(payload),
+        "result": _event_log_result(exec_data, None),
+    })
+
+
 # --- HARDENED OLLAMA PROVIDER ---
 
 class MissionKilledError(Exception):
@@ -8228,26 +8250,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 if lookup_action in DELEGATION_ACTIONS:
                     _delegation_input = dict(payload) if isinstance(payload, dict) else {}
                     _delegation_input.pop("user_context", None)
-                    _delegation_text = str(
-                        _delegation_input.get("goal")
-                        or _delegation_input.get("prompt")
-                        or _delegation_input.get("query")
-                        or _delegation_input.get("question")
-                        or _delegation_input.get("message")
-                        or ""
-                    )
-                    try:
-                        _display_payload = sanitize_for_llm({
-                            **_delegation_input,
-                            "@type": action_name,
-                            "task": _delegation_text,
-                        })
-                        await stream_event(
-                            "action_payload",
-                            json.dumps(_display_payload, default=str),
-                        )
-                    except Exception as _payload_exc:
-                        log.debug(f"[AgentLoop] delegation payload log skipped: {_payload_exc}")
+                    # The shared skip-post hook below emits this call's
+                    # action_payload (once, through _payload_for_action_log).
 
                     _subagent_forward = None
                     if lookup_action == "delegatesubagentrequest":
@@ -8913,6 +8917,15 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         )
                     elif _web_grant_new:
                         _closed_web_budget -= 1
+
+                if _skip_post:
+                    # Gateway-handled tools never reach the HTTP block below, so
+                    # record them at the point where the skipped path rejoins
+                    # the common flow (once per call, before exec_data is
+                    # sanitized or overwritten by the debrief checks).
+                    await _record_internal_call(
+                        lookup_action, payload, exec_data, events, stream_event
+                    )
 
                 if not _skip_post:
                     async with shared_http_client() as client:
