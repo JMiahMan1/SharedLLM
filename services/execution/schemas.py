@@ -6,7 +6,7 @@ Strict validation is the primary defense against malformed gateway payloads.
 import typing
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 def _accepts_none(annotation: Any) -> bool:
@@ -972,10 +972,26 @@ class WebSearchRequest(BaseRequest):
     category: str | None = Field(None, description="Search category: general, images, videos, news, music, files, it, science, social_media")
     engines: str | None = Field(None, description="Comma-separated engine list (e.g. 'google,bing,duckduckgo')")
     time_range: str | None = Field(None, description="Time filter: day, week, month, year")
-    safesearch: int | None = Field(None, ge=0, le=2, description="Safe search level: 0=off, 1=moderate, 2=strict")
+    # None follows the household level (strict by default); an explicit 0 is accepted
+    # from callers but raised to 1, because web results are never unfiltered.
+    safesearch: int | None = Field(
+        None, ge=0, le=2,
+        description="SearXNG safe search: 1=moderate (minimum), 2=strict (default); 0 is raised to 1. "
+                    "Null uses the household level, strict for children.",
+    )
     language: str | None = Field("en", description="Locale code for results (e.g. 'en', 'de', 'fr')")
     pageno: int | None = Field(None, ge=1, description="Page number for pagination")
     max_results: int | None = Field(None, description="Maximum number of results to return")
+
+    @field_validator("safesearch", mode="before")
+    @classmethod
+    def _raise_safesearch_floor(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        try:
+            return max(1, int(value))
+        except (TypeError, ValueError):
+            return value
 
 class WebReadRequest(BaseRequest):
     """Fetches a URL and returns its readable text: a web page's main content as
