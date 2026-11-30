@@ -1277,6 +1277,28 @@ def deliverable_deadline_gate(
     )
 
 
+def salvage_write_instruction(
+    deliverable: str,
+    *,
+    citations_required: bool,
+) -> str:
+    """The instruction that asks the model to write a missing deliverable.
+
+    Only missions whose reports must carry verified citations are asked for a
+    source per claim, because a citation demand on a plan, letter, sermon or
+    code mission would invite invented references. Everything else is asked to
+    use only the facts already gathered. One shared helper keeps the wording
+    identical for every mission type.
+    """
+    instruction = (
+        f"Write {deliverable} now as a single WorkspaceFileWriteRequest using "
+        "only facts from the findings below"
+    )
+    if citations_required:
+        return instruction + "; cite a source (file:line or URL) for each claim."
+    return instruction + "."
+
+
 def salvage_write_from_reply(reply: str | None, deliverable: str) -> str | None:
     """Accept ONLY a single-file write to the deliverable path.
 
@@ -10291,9 +10313,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         "role": "user",
                         "content": (
                             f"Mission: {query}\n\nFindings from the steps so far:\n"
-                            f"{_salvage_findings}\n\nWrite {_salvage_path} now as a single "
-                            "WorkspaceFileWriteRequest using only facts from the findings below; "
-                            "cite file:line for each claim."
+                            f"{_salvage_findings}\n\n"
+                            f"{salvage_write_instruction(_salvage_path, citations_required=_citations_required())}"
                         ),
                     },
                 ]

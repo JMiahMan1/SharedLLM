@@ -113,8 +113,9 @@ _HEDGE_RE = re.compile(
 )
 
 # A query that asks for evidence makes citations mandatory, not merely optional.
+# "a URL for every claim" is the same demand as "cite every claim", so URL counts.
 _REQUIRED_CITATION_RE = re.compile(
-    r"\bcite[ds]?\b|\bcitations?\b|\bline numbers?\b|\bsources?\b|\bwith references\b",
+    r"\bcite[ds]?\b|\bcitations?\b|\bline numbers?\b|\bsources?\b|\bwith references\b|\burls?\b",
     re.IGNORECASE,
 )
 

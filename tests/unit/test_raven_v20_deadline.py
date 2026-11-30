@@ -186,9 +186,7 @@ class TestSalvageWrite:
 
     def test_salvage_block_pins_the_brief_in_the_loop(self):
         src = _agent_loop_source()
-        assert "Write {_salvage_path} now as a single" in src
-        assert "WorkspaceFileWriteRequest using only facts from the findings below;" in src
-        assert "cite file:line for each claim." in src
+        assert "salvage_write_instruction(_salvage_path, citations_required=_citations_required())" in src
         assert "num_predict=6144" in src
         assert 'if _budget_exit in ("time", "steps")' in src
         assert "_salvage_attempted = True" in src
