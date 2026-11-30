@@ -12,6 +12,7 @@ from typing import Any, cast
 
 import aiohttp
 
+from services import config as runtime_config
 from services.common.backend_health import BackendUnavailable
 from services.common.circuit_breaker import CircuitOpenError, get_breaker
 from services.common.rag_collections import HOME_DEVICES, canonical_collection
@@ -419,7 +420,11 @@ _DEFAULTS = cast(dict[str, str], {
     "raven_check_interval": "300",
     "raven_error_threshold": "5",
     "timezone": "",  # Resolved at runtime from Identity settings
-    "embedding_model": "nomic-ai/nomic-embed-text-v1.5",
+    # Env is seed-only. These values come from services.config (itself seeded
+    # from .env) and are replaced by Identity settings as soon as they load.
+    "embedding_model": runtime_config.EMBEDDING_MODEL or "",
+    "rerank_model": runtime_config.RERANK_MODEL or "",
+    "stt_model": runtime_config.STT_MODEL or "",
 })
 
 async def get_all_settings() -> dict[str, str]:
@@ -456,6 +461,33 @@ async def get_all_settings() -> dict[str, str]:
             return fetched
 
     return await get_cached_settings(_fetch, dict(_DEFAULTS))
+
+
+async def resolve_stt_model(explicit: str = "") -> str:
+    """The Whisper model for one STT request, from the request or Identity.
+
+    There is no code-side model name: a caller may name one, otherwise the
+    ``stt_model`` setting is required. ``services.config.STT_MODEL`` is the
+    env-seeded value already resolved from that setting at startup; using it as
+    the last resort keeps tests and fresh installs deterministic without a
+    hidden fallback in service code.
+    """
+    chosen = str(explicit or "").strip()
+    if chosen:
+        return chosen[:32]
+    try:
+        settings = await get_all_settings()
+        chosen = str(settings.get("stt_model") or "").strip()
+    except Exception as exc:
+        log.warning("stt_model could not be read from Identity: %s", exc)
+        chosen = ""
+    if not chosen:
+        chosen = str(runtime_config.STT_MODEL or "").strip()
+    if not chosen:
+        raise RuntimeError("stt_model is not set. Set it in Identity > AI & Compute or .env STT_MODEL.")
+    return chosen[:32]
+
+
 def _as_meta_dict(value):
     """Normalise a RAG hit's metadata into a dict.
 

@@ -452,6 +452,9 @@ def seed_from_env(session: Session, force: bool = False) -> int:
         "CODING_MODEL": "coding_model",
         "LIBRARIAN_MODEL": "librarian_model",
         "TELEMETRY_MODEL": "telemetry_model",
+        "EMBEDDING_MODEL": "embedding_model",
+        "RERANK_MODEL": "rerank_model",
+        "STT_MODEL": "stt_model",
     }
     for env_key, global_key in env_models.items():
         env_val = os.getenv(env_key)

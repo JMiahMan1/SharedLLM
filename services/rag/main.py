@@ -57,7 +57,6 @@ from services.shared.info_endpoint import info_router
 log = logging.getLogger("rag")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [%(name)s] %(message)s")
 
-DEFAULT_EMBEDDING_MODEL = "nomic-ai/nomic-embed-text-v1.5"
 DEFAULT_EMBEDDING_DIM = 768
 
 EMBED_BATCH_SIZE: int = 128
@@ -75,12 +74,12 @@ embedder = None
 #: question (Deuteronomy 6:2's "fear the LORD" for "worry") sink and drop out.
 #: Chosen by measurement on the live Bible (MiniLM-L-12 ranked about the same
 #: at twice the time; bge-reranker-base took six times as long).
-RERANK_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2"
+RERANK_MODEL = ""  # Set from the rerank_model setting in the lifespan
 RERANK_MAX_TEXTS = 64
 RERANK_MAX_CHARS = 2_000
 reranker = None
 _reranker_lock = threading.Lock()
-EMBEDDING_MODEL = DEFAULT_EMBEDDING_MODEL
+EMBEDDING_MODEL = ""  # Set from the embedding_model setting in the lifespan
 EMBEDDING_DIM = DEFAULT_EMBEDDING_DIM
 
 
@@ -215,15 +214,20 @@ def _self_rss_mib() -> int:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global conn, adapter, embedder, EMBEDDING_MODEL, EMBEDDING_DIM, BACKEND
+    global conn, adapter, embedder, EMBEDDING_MODEL, EMBEDDING_DIM, BACKEND, RERANK_MODEL
     from services import config as cfg
     from services.config import resolve_runtime_config
 
-    # Resolve runtime config (sets cfg.EMBEDDING_MODEL from Identity).
+    # Resolve runtime config (sets cfg.EMBEDDING_MODEL/RERANK_MODEL from Identity).
     await resolve_runtime_config()
 
-    EMBEDDING_MODEL = cfg.EMBEDDING_MODEL or DEFAULT_EMBEDDING_MODEL
-    log.info(f"Initializing RAG Service. Embedding model: {EMBEDDING_MODEL}")
+    EMBEDDING_MODEL = str(cfg.EMBEDDING_MODEL or "").strip()
+    RERANK_MODEL = str(cfg.RERANK_MODEL or "").strip()
+    if not EMBEDDING_MODEL:
+        raise RuntimeError("embedding_model is not set. Set it in Identity settings or .env EMBEDDING_MODEL.")
+    if not RERANK_MODEL:
+        raise RuntimeError("rerank_model is not set. Set it in Identity settings or .env RERANK_MODEL.")
+    log.info(f"Initializing RAG Service. Embedding model: {EMBEDDING_MODEL}, rerank model: {RERANK_MODEL}")
 
     os.makedirs(os.path.dirname(db.RAG_DB_PATH) or ".", exist_ok=True)
 
@@ -1097,16 +1101,22 @@ async def embed_texts(req: EmbedRequest):
 def _get_reranker():
     """The cross-encoder, loaded once (on first use, or by the warm-up at start)."""
     global reranker
-    if reranker is None:
-        with _reranker_lock:
-            if reranker is None:
-                from fastembed.rerank.cross_encoder import TextCrossEncoder
+    if reranker is not None:
+        return reranker
+    if not RERANK_MODEL:
+        raise RuntimeError("rerank_model is not set. Set it in Identity settings or .env RERANK_MODEL.")
+    with _reranker_lock:
+        if reranker is None:
+            from fastembed.rerank.cross_encoder import TextCrossEncoder
 
-                reranker = TextCrossEncoder(model_name=RERANK_MODEL)
+            reranker = TextCrossEncoder(model_name=RERANK_MODEL)
     return reranker
 
 
 def _warm_reranker() -> None:
+    if not RERANK_MODEL:
+        log.warning("Reranker not loaded: rerank_model is not set in Identity settings")
+        return
     try:
         _get_reranker()
         log.info("Reranker ready: %s", RERANK_MODEL)
@@ -3722,6 +3732,9 @@ def health():
         "start_time": START_TIME,
         "backend": BACKEND,
         "embedding_dim": EMBEDDING_DIM,
+        # Local model kinds: the owning service reports the setting it loaded.
+        "embedding_model": EMBEDDING_MODEL,
+        "rerank_model": RERANK_MODEL,
     }
 
 
