@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import math
 import mimetypes
 import os
 import re
@@ -41,6 +42,7 @@ from services.gateway.citations import (
     salvage_report,
     verified_section_headings,
     verify_citations,
+    verify_required_items,
 )
 from services.gateway.config import (
     CONTROL_PLANE_URL,
@@ -1026,6 +1028,39 @@ def research_call_refusal(
     return None
 
 
+def _step_budget_threshold(max_iterations: int) -> int:
+    """The last quarter of the step budget, or five steps, whichever is larger."""
+    return max(5, math.ceil(max_iterations * 0.25))
+
+
+def step_budget_notice(iteration: int, max_iterations: int, remaining_work: list[str]) -> str | None:
+    """Countdown of the remaining steps, once the budget is nearly spent.
+
+    ``iteration`` is 1-based (as in AgentLoop's logs), so ``left`` counts the
+    steps still available after the current one. Nothing is returned until the
+    last quarter of the budget (or the last five steps if larger). Short
+    ``remaining_work`` labels let the model see what is actually missing; a
+    pure function keeps the wording unit-testable.
+    """
+    left = max_iterations - iteration
+    if left > _step_budget_threshold(max_iterations):
+        return None
+    parts = [f"STEP BUDGET: {left} of {max_iterations} steps left."]
+    if remaining_work:
+        parts.append(
+            "Still to do: "
+            + "; ".join(remaining_work)
+            + ". Write it now with WorkspaceFileWriteRequest (or the tool that produces it); "
+            "stop gathering more material unless a missing fact blocks it."
+        )
+    final_steps = left <= 3
+    parts.append(
+        "Write or finish the deliverable in THIS step." if final_steps else "Finish and verify the deliverable now."
+    )
+    notice = " ".join(parts)
+    return f"FINAL STEPS: {notice}" if final_steps else notice
+
+
 def build_adaptive_guidance(
     *,
     workspace_id: object,
@@ -1035,6 +1070,8 @@ def build_adaptive_guidance(
     repeating: bool,
     web_research_calls: int = 0,
     research_closed: bool = False,
+    deliverable_kind: str = "code",
+    step_notice: str | None = None,
 ) -> str:
     """Build the per-iteration guidance the PIPELINE injects to steer the LLM.
 
@@ -1050,10 +1087,14 @@ def build_adaptive_guidance(
         repeating: True when the pipeline detected a no-progress repeat.
         web_research_calls: how many web-research calls have been made this mission.
         research_closed: True when repeated dead-URL research closed the web phase.
+        deliverable_kind: "report" for a document/citation mission (write, don't
+            push); "code" keeps the commit-and-push advice for code missions.
+        step_notice: step-budget countdown, appended LAST so it is always shown.
     """
     # 0) Research is closed: the only useful move left is writing from what was
     # fetched. Web calls are refused at dispatch, so do not suggest more research.
     if research_closed:
+        notice = f"\n\n{step_notice}" if step_notice else ""
         return (
             "RESEARCH PHASE CLOSED: web search is disabled for this mission "
             "because the last research turns only repeated dead or already-fetched "
@@ -1063,6 +1104,7 @@ def build_adaptive_guidance(
             "WebReadRequest or WebSearchRequest again EXCEPT a URL named in a "
             "citation-fix message or a 'did you mean' suggestion; those are the "
             "only way to repair an uncited claim. At most 5 other new URLs remain."
+            + notice
         )
 
     parts: list[str] = []
@@ -1085,12 +1127,20 @@ def build_adaptive_guidance(
         )
 
     # 3) Budget awareness: past 70% of the time budget, converge and ship.
+    # Research/writing missions must finish the document, not push to GitHub.
     if elapsed_frac >= 0.7:
-        parts.append(
-            "You are past 70% of your time budget. STOP polishing: commit and "
-            "PUSH what already works to GitHub now, then emit your LEARNED "
-            "lesson. A working pushed repo beats an unfinished perfect one."
-        )
+        if deliverable_kind == "report":
+            parts.append(
+                "You are past 70% of your time budget. Stop gathering: write the "
+                "missing parts of the deliverable from the sources you already "
+                "have, verify it, then finish."
+            )
+        else:
+            parts.append(
+                "You are past 70% of your time budget. STOP polishing: commit and "
+                "PUSH what already works to GitHub now, then emit your LEARNED "
+                "lesson. A working pushed repo beats an unfinished perfect one."
+            )
 
     # 4) Web-research convergence nudge: if the model keeps searching but writes
     # nothing, tell it to stop researching and start delivering.
@@ -1128,6 +1178,8 @@ def build_adaptive_guidance(
                     "files (source, tests, README, pyproject/config) in one array."
                 )
 
+    if step_notice:
+        parts.append(step_notice)
     return "\n\n".join(parts)
 
 
@@ -1331,15 +1383,15 @@ def required_deliverables(query: str) -> list[str]:
     return found
 
 
-async def missing_required_deliverable(
+async def missing_required_deliverables(
     query: str,
     read_workspace_text: Callable[[str], Awaitable[str | None]],
     *,
     citations_required: bool = False,
     gated_reports: Iterable[str] = (),
     written_files: Iterable[str] = (),
-) -> str | None:
-    """First document the mission must write that is absent from its workspace.
+) -> list[str]:
+    """All documents the mission must write that are absent from its workspace.
 
     ``read_workspace_text`` returns ``None`` for a missing/unreadable file and a
     string (possibly empty) for an existing one. A path also counts as present
@@ -1351,14 +1403,34 @@ async def missing_required_deliverable(
         os.path.basename(str(path)).lower() for path in written_files if path
     }
     paths = required_deliverables(query)
+    missing: list[str] = []
     for path in paths:
         if os.path.basename(path).lower() in written_basenames:
             continue
         if await read_workspace_text(path) is None:
-            return path
+            missing.append(path)
     if not paths and citations_required and not any(gated_reports):
-        return "a cited report"
-    return None
+        missing.append("a cited report")
+    return missing
+
+
+async def missing_required_deliverable(
+    query: str,
+    read_workspace_text: Callable[[str], Awaitable[str | None]],
+    *,
+    citations_required: bool = False,
+    gated_reports: Iterable[str] = (),
+    written_files: Iterable[str] = (),
+) -> str | None:
+    """First document the mission must write that is absent from its workspace."""
+    missing = await missing_required_deliverables(
+        query,
+        read_workspace_text,
+        citations_required=citations_required,
+        gated_reports=gated_reports,
+        written_files=written_files,
+    )
+    return missing[0] if missing else None
 
 
 def _payload_for_action_log(payload: object) -> object:
@@ -6075,6 +6147,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         """True when this mission's reports must carry verified citations."""
         return citations_required(query, _is_report_only())
 
+    def _guidance_deliverable_kind() -> str:
+        """Report missions must write a document; code missions ship code."""
+        return "report" if required_deliverables(query) or _citations_required() else "code"
+
     def _gated_report_paths() -> list[str]:
         """Report files in this mission that are subject to the citation gate."""
         return sorted(
@@ -6140,6 +6216,42 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 "Write it (with citations) before finishing."
             )
         return missing
+
+    async def _remaining_step_work() -> list[str]:
+        """Short labels for work still missing, shown with the step countdown.
+
+        Only called once the countdown fires. Required-item matching is left to
+        the citation gate's ``verify_required_items`` helper.
+        """
+        work = await missing_required_deliverables(
+            query,
+            _read_workspace_text,
+            citations_required=_citations_required(),
+            gated_reports=_gated_report_paths(),
+            written_files=_written_files,
+        )
+        reports = _gated_report_paths()
+        if _required_items and reports:
+            listed: set[int] = set()
+            for relative_path in reports:
+                text = await _read_workspace_text(relative_path)
+                if text is None:
+                    continue
+                problems = verify_required_items(text, _required_items, _mission_sources)
+                for problem in problems:
+                    if problem.kind != "required_item" or not problem.message.startswith("Not answered: "):
+                        continue
+                    unanswered = problem.message[len("Not answered: "):]
+                    for index, item in enumerate(_required_items, 1):
+                        if index in listed or " ".join(item[:200].split()) != unanswered:
+                            continue
+                        label = " ".join(item.split())
+                        if len(label) > 60:
+                            label = label[:57].rstrip() + "..."
+                        work.append(f"answer question {index} ({label})")
+                        listed.add(index)
+                        break
+        return work
 
     async def _append_citation_section(relative_path: str, problems: list) -> bool:
         """Salvage the report: replace invented quotes, then note what is left."""
@@ -6706,6 +6818,13 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             _repeating = detect_no_progress(_recent_shell_runs, window=NO_PROGRESS_WINDOW)
             _repeating = _repeating or _repeat_batch_detected
             _repeat_batch_detected = False
+            # Count down the STEPS left, not just the clock. Compute what is still
+            # missing only once the notice will fire, to keep earlier turns cheap.
+            _step_notice: str | None = None
+            if max_iterations - iter_num <= _step_budget_threshold(max_iterations):
+                _step_notice = step_budget_notice(iter_num, max_iterations, await _remaining_step_work())
+                if _step_notice:
+                    action_log.append(f"ITERATION {iter_num}: {_step_notice}")
             _guidance = build_adaptive_guidance(
                 workspace_id=workspace_id,
                 files_written=len(_written_files),
@@ -6714,6 +6833,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 repeating=_repeating,
                 web_research_calls=_web_research_calls,
                 research_closed=_research_guard.closed,
+                deliverable_kind=_guidance_deliverable_kind(),
+                step_notice=_step_notice,
             )
             _guidance_branch = guidance_branch(
                 workspace_id=workspace_id,
