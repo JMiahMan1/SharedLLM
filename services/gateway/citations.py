@@ -113,8 +113,12 @@ _HEDGE_RE = re.compile(
 )
 
 # A query that asks for evidence makes citations mandatory, not merely optional.
+# "a URL for every claim" is the same demand as "cite every claim", so a URL
+# *per claim* counts. The bare word "URL" does not: "find the URL of the school
+# calendar" is an ordinary lookup, not a demand for cited evidence.
 _REQUIRED_CITATION_RE = re.compile(
-    r"\bcite[ds]?\b|\bcitations?\b|\bline numbers?\b|\bsources?\b|\bwith references\b",
+    r"\bcite[ds]?\b|\bcitations?\b|\bline numbers?\b|\bsources?\b|\bwith references\b"
+    r"|\burls?\s+for\s+(?:each|every|all)\b|\bwith\s+(?:source\s+)?urls?\b",
     re.IGNORECASE,
 )
 
