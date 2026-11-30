@@ -205,6 +205,32 @@ def _truncate_rag_context(rag_context: str) -> str:
         + "\n\n[Retrieved context truncated to fit the model window.]"
     )
 
+
+def _newest_memory_tail(text: str, limit: int = 8000) -> str:
+    """The newest ``limit`` characters of a journal, starting at an entry.
+
+    raven_memory.md is append-only (newest at the end), and its entries start
+    with ``## <timestamp>``. Slicing the first 8000 characters kept the oldest
+    entries and silently dropped every recent lesson, so take the tail and move
+    its start forward to the next entry boundary instead of cutting prose.
+    """
+    text = (text or "").strip()
+    if len(text) <= limit:
+        return text
+    tail = text[-limit:]
+    if tail.startswith("## "):
+        return tail
+    boundary = tail.find("\n## ")
+    if boundary >= 0:
+        return tail[boundary + 1 :]
+    boundary = tail.find("\n\n")
+    if boundary >= 0:
+        return tail[boundary + 2 :]
+    newline = tail.find("\n")
+    if newline >= 0:
+        return tail[newline + 1 :]
+    return tail
+
 # Vocabulary that means "the answer is probably in something I have read", which
 # is what a Calibre library of 3,000 books holds.
 #
@@ -1703,7 +1729,7 @@ async def _fetch_rag_context(
                         rag_context += (
                             "\n[WORKSPACE_MEMORY: this workspace's prior lessons. Read and "
                             "APPLY these to avoid repeating past work]\n"
-                            + _mem.strip()[:8000]
+                            + _newest_memory_tail(_mem)
                             + "\n"
                         )
         except Exception as _me:

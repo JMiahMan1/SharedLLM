@@ -113,7 +113,7 @@ async def test_dream_compacts_oversized_lessons(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_dream_prunes_superseded_lessons(tmp_path):
+async def test_dream_flags_superseded_lessons_for_review_instead_of_deleting(tmp_path):
     conn = _install_fakes(tmp_path)
     keep = await _ingest("Use the current approach", "keeper", "lesson-keep", 0.9)
     old = await _ingest("Old approach superseded", "old version", "lesson-old", 0.5)
@@ -127,9 +127,30 @@ async def test_dream_prunes_superseded_lessons(tmp_path):
     report = await rag_main.dream_learnings()
 
     assert report["status"] == "SUCCESS"
-    assert report["pruned"] == [old]
+    assert report["flagged_for_review"] == [old]
     items = await _learnings()
-    assert [i["id"] for i in items] == [keep]
+    # Nothing was deleted: the superseded row survives, flagged for a person.
+    assert {i["id"] for i in items} == {keep, old}
+    stale = next(i for i in items if i["id"] == old)
+    assert stale["metadata"]["status"] == "review"
+    assert keep in stale["metadata"]["review_reason"]
+
+
+@pytest.mark.asyncio
+async def test_dream_makes_no_web_request(tmp_path, monkeypatch):
+    _install_fakes(tmp_path)
+
+    def explode(*args, **kwargs):
+        raise AssertionError("dreaming must not send lesson text to the network")
+
+    monkeypatch.setattr(rag_main.urllib.request, "urlopen", explode)
+    await _ingest("Keep household data at home", "local only", "lesson-local", 0.8)
+
+    report = await rag_main.dream_learnings()
+
+    assert report["status"] == "SUCCESS"
+    lesson = (await _learnings())[0]
+    assert "web_context" not in lesson["metadata"]
 
 
 @pytest.mark.asyncio
@@ -164,5 +185,5 @@ async def test_dream_keeps_unrelated_lessons(tmp_path):
 
     assert report["compacted"] == []
     assert report["merged"] == {}
-    assert report["pruned"] == []
+    assert report["flagged_for_review"] == []
     assert report["kept"] == 2

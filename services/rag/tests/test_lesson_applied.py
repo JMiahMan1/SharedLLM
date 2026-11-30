@@ -61,6 +61,7 @@ async def test_structured_lesson_roundtrip_and_applied_bump(tmp_path):
                 "confidence": 0.92,
                 "supersedes": ["lesson-old1", "lesson-old2"],
                 "tags": ["git", "branch"],
+                "type": "learning",
             },
         )
     )
@@ -150,7 +151,12 @@ async def test_lesson_edit_and_delete_cannot_reach_other_collections(tmp_path):
 async def test_a_lesson_can_still_be_edited_and_deleted(tmp_path):
     conn = _install_fakes(tmp_path)
     resp = await rag_main.ingest(
-        IngestRequest(user_id="default", content="Old rule", collection_name="system_learnings", metadata={"topic": "t"})
+        IngestRequest(
+            user_id="default",
+            content="Old rule",
+            collection_name="system_learnings",
+            metadata={"topic": "t", "type": "learning"},
+        )
     )
     lesson_id = resp["id"]
 

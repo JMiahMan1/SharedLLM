@@ -50,6 +50,7 @@ from services.common.secrets import secret_matches
 from services.config import INTERNAL_SECRET
 from services.rag import db, topics
 from services.rag import sim as sim_store
+from services.rag.lesson_kinds import LESSON_TYPES, is_lesson, lesson_type
 from services.rag.schemas import IngestRequest, SearchRequest, SearchResponse, SearchResultItem
 from services.rag.store import VectorStoreAdapter, build_adapter
 from services.shared.info_endpoint import info_router
@@ -1156,10 +1157,32 @@ async def rerank_texts(req: RerankRequest):
     return {"model": RERANK_MODEL, "scores": scores}
 
 
+def _refuse_non_lesson(collection: str, metadata: Any) -> None:
+    """Keep ``system_learnings`` a lesson store, not a dumping ground.
+
+    Redis chat transcripts, job payloads and log dumps used to be written here
+    with their own ``metadata.type`` values. Rejecting anything outside the
+    allow-list keeps household chat text out of the lesson index before it is
+    embedded or searchable.
+    """
+    name = canonical_collection(collection) or collection
+    if name != "system_learnings" or is_lesson(metadata):
+        return
+    found = lesson_type(metadata) or "missing"
+    raise HTTPException(
+        status_code=422,
+        detail=(
+            "system_learnings accepts lessons only: metadata.type must be one of "
+            f"{', '.join(sorted(LESSON_TYPES))} (got {found})"
+        ),
+    )
+
+
 @app.post("/rag/ingest", dependencies=[Depends(require_internal)])
 async def ingest(req: IngestRequest):
     import uuid
 
+    _refuse_non_lesson(req.collection_name, req.metadata)
     meta = dict(req.metadata)
     meta["user_id"] = req.user_id.lower()
     doc_id = meta.get("id") or str(uuid.uuid4())
@@ -1471,6 +1494,32 @@ def _lesson_priority_score(d: dict) -> float:
     ) * recency_factor
 
 
+def _mark_lesson_for_review(doc_id: str, *, reason: str) -> bool:
+    """Flag a lesson for human review instead of deleting it.
+
+    ``system_learnings`` may be the household's only copy of a hard-won rule;
+    a supersedes reference is evidence to check, not permission to erase it.
+    """
+    row = _conn().execute(
+        "SELECT metadata FROM rag_items WHERE id = ?", [doc_id]
+    ).fetchone()
+    if row is None:
+        return False
+    try:
+        meta = json.loads(row["metadata"] or "{}")
+    except Exception:
+        meta = {}
+    if not isinstance(meta, dict):
+        meta = {}
+    meta["status"] = "review"
+    meta["review_reason"] = reason
+    meta["reviewed_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    _conn().execute(
+        "UPDATE rag_items SET metadata = ? WHERE id = ?", [json.dumps(meta), doc_id]
+    )
+    return True
+
+
 @app.post("/rag/dream", dependencies=[Depends(require_internal)])
 async def dream_learnings(
     user_id: str = "default",
@@ -1487,9 +1536,10 @@ async def dream_learnings(
       2. MERGE: lessons sharing the same ``rule`` are consolidated: the
          highest-confidence (tie: newest) lesson survives and absorbs the
          others' applied/usage counts and ids into ``supersedes``.
-      3. PRUNE: any lesson referenced by another's ``supersedes`` list is
-         deleted (outdated information is removed).
-    Returns a dream report of what was compacted/merged/pruned.
+      3. REVIEW: any lesson referenced by another's ``supersedes`` list is
+         marked ``metadata.status = "review"`` rather than deleted, so a person
+         can decide whether the new lesson really replaces the old one.
+    Returns a dream report of what was compacted/merged/flagged for review.
     """
     try:
         target_user = user_id.lower()
@@ -1516,33 +1566,9 @@ async def dream_learnings(
         ]
         reviewed = len(docs)
 
-        # Pass 0: WEB SEARCH. Enrich lessons with real-world context.
-        web_searched: list[str] = []
-        seen_rules: set[str] = set()
-        for d in docs:
-            parsed: dict[str, Any] = {}
-            if d["content"].strip().startswith("{"):
-                with suppress(Exception):
-                    parsed = json.loads(d["content"])
-            rule = parsed.get("rule", parsed.get("topic", ""))
-            if not rule or rule in seen_rules:
-                continue
-            seen_rules.add(rule)
-            if len(seen_rules) > 10:
-                break
-            try:
-                web_results = _search_web(rule, num_results=3)
-            except Exception:
-                web_results = []
-            if web_results:
-                meta = d["metadata"] if isinstance(d.get("metadata"), dict) else {}
-                meta["web_context"] = web_results
-                _conn().execute(
-                    "UPDATE rag_items SET metadata = ? WHERE id = ? AND user_id = ?",
-                    [json.dumps(meta), d["id"], target_user],
-                )
-                web_searched.append(d["id"])
-        _conn().commit()
+        # Dreaming never searches the web. Lesson text comes from mission
+        # reflections and is not scrubbed, so sending it to an external search
+        # host would leak household material; consolidation stays local.
 
         # Pass 1: COMPACT oversized JSON lessons.
         compacted: list[str] = []
@@ -1613,16 +1639,21 @@ async def dream_learnings(
         if deleted:
             _delete_items(list(deleted))
 
-        # Pass 3: PRUNE lessons referenced by another lesson's supersedes.
-        pruned: list[str] = []
-        referenced: set[str] = set()
+        # Pass 3: REVIEW lessons referenced by another lesson's supersedes.
+        # A supersedes entry is a claim, not proof; keep the row and let a
+        # person confirm it before anything is removed.
+        flagged_for_review: list[str] = []
+        referenced: dict[str, str] = {}
         for d in docs:
-            referenced.update(d["supersedes"])
-        for doc_id in referenced:
-            if doc_id not in deleted and _item_exists(doc_id):
-                pruned.append(doc_id)
-        if pruned:
-            _delete_items(pruned)
+            for doc_id in d["supersedes"]:
+                referenced.setdefault(doc_id, d["id"])
+        for doc_id, referrer in referenced.items():
+            if doc_id in deleted:
+                continue
+            if _mark_lesson_for_review(
+                doc_id, reason=f"listed in {referrer}'s supersedes"
+            ):
+                flagged_for_review.append(doc_id)
         _conn().commit()
 
         # Pass 4: VALIDATE. Check structural integrity of surviving lessons
@@ -1633,7 +1664,7 @@ async def dream_learnings(
         validation_checklist: list[dict] = []
         all_remaining: list[dict] = []
         for d in docs:
-            if d["id"] in deleted or d["id"] in pruned:
+            if d["id"] in deleted:
                 continue
             all_remaining.append(d)
             parsed: dict[str, Any] = {}
@@ -1700,7 +1731,7 @@ async def dream_learnings(
             "reviewed": reviewed,
             "compacted": compacted,
             "merged": merged,
-            "pruned": pruned,
+            "flagged_for_review": flagged_for_review,
             "kept": kept,
             "degraded": degraded,
             "validation_checklist": validation_checklist,
@@ -2109,108 +2140,22 @@ def _redis() -> redis.Redis | None:
             return None
     return _redis_client
 
-def _search_web(query: str, num_results: int = 3) -> list[dict[str, str]]:
-    try:
-        url = f"https://html.duckduckgo.com/html/?q={urllib.parse.quote(query)}"
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            html = resp.read().decode("utf-8", errors="ignore")
-        import re as _re
-        results = []
-        for m in _re.finditer(r'<a[^>]+class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', html):
-            href = m.group(1)
-            title = _re.sub(r"<[^>]+>", "", m.group(2))
-            results.append({"title": title, "url": href})
-            if len(results) >= num_results:
-                break
-        for m in _re.finditer(r'<a[^>]+href="(http[^"]+)"[^>]*>(.*?)</a>', html):
-            href = m.group(1)
-            title = _re.sub(r"<[^>]+>", "", m.group(2))
-            if not any(r["url"] == href for r in results):
-                results.append({"title": title, "url": href})
-                if len(results) >= num_results:
-                    break
-        return results
-    except Exception as e:
-        log.warning(f"[websearch] {e}")
-        return []
-
-
-def _ingest_redis_data(user_id: str = "default") -> dict:
-    client = _redis()
-    if client is None:
-        return {"status": "ERROR", "message": "Redis not available"}
-    target_user = user_id.lower()
-    now = int(time.time())
-    now_ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    ingested = 0
-    source_counts: dict[str, int] = {}
-    try:
-        for key in client.keys("jarvis:talk:last_msg:*"):
-            try:
-                data = client.get(key)
-                if not data:
-                    continue
-                content = data[:5000] if isinstance(data, str) else str(data)[:5000]
-                doc_id = f"redis-chat:{key}"
-                meta = {
-                    "id": doc_id, "topic": "redis-chat-history",
-                    "rule": f"Chat history from {key}",
-                    "type": "redis_chat_history",
-                    "source": key,
-                    "user_id": target_user,
-                    "indexed_at": now_ts,
-                }
-                _add_item("system_learnings", doc_id, target_user, content, meta, now, now_ts)
-                ingested += 1
-                source_counts["chat_history"] = source_counts.get("chat_history", 0) + 1
-            except Exception:
-                continue
-        total_logs = client.zcard("logs:entries")
-        if total_logs > 0:
-            logs = client.zrange("logs:entries", 0, min(99, total_logs-1))
-            content = "\n".join(str(entry) for entry in logs if entry)[:5000]
-            doc_id = "redis-logs:entries"
-            meta = {
-                "id": doc_id, "topic": "redis-system-logs",
-                "rule": "System logs from Redis",
-                "type": "redis_logs",
-                "source": "logs:entries",
-                "user_id": target_user,
-                "indexed_at": now_ts,
-            }
-            _add_item("system_learnings", doc_id, target_user, content, meta, now, now_ts)
-            ingested += 1
-            source_counts["logs"] = source_counts.get("logs", 0) + 1
-        for key in client.keys("raven:job:*"):
-            try:
-                data = client.get(key)
-                if not data:
-                    continue
-                content = data[:5000] if isinstance(data, str) else str(data)[:5000]
-                doc_id = f"redis-job:{key}"
-                meta = {
-                    "id": doc_id, "topic": "raven-job-data",
-                    "rule": f"Job data from {key}",
-                    "type": "redis_jobs",
-                    "source": key,
-                    "user_id": target_user,
-                    "indexed_at": now_ts,
-                }
-                _add_item("system_learnings", doc_id, target_user, content, meta, now, now_ts)
-                ingested += 1
-                source_counts["jobs"] = source_counts.get("jobs", 0) + 1
-            except Exception:
-                continue
-        _conn().commit()
-    except Exception as e:
-        log.error(f"[redis] ingest failed: {e}")
-    return {"status": "SUCCESS", "ingested": ingested, "sources": source_counts}
-
 @app.post("/rag/ingest/redis", dependencies=[Depends(require_internal)])
 async def ingest_redis(payload: dict):
-    user_id = payload.get("user_id", "default")
-    return _ingest_redis_data(user_id)
+    """Refuse Redis chat/job/log dumps: they are not lessons.
+
+    This endpoint used to copy ``jarvis:talk:last_msg:*`` transcripts, job
+    payloads and log lines into ``system_learnings``. That put household chat
+    text in the lesson index; no caller in this repository uses it, and the
+    collection is now lesson-only.
+    """
+    raise HTTPException(
+        status_code=422,
+        detail=(
+            "Redis chat history, job data and log entries are not lessons; "
+            "system_learnings accepts lessons only"
+        ),
+    )
 
 
 @app.get("/rag/indexed-paths", dependencies=[Depends(require_internal)])
@@ -2262,6 +2207,10 @@ async def sync_files(payload: dict):
 
     if not chunks:
         return {"status": "SUCCESS", "count": 0}
+    if collection_name == "system_learnings":
+        for chunk in chunks:
+            if isinstance(chunk, dict):
+                _refuse_non_lesson(collection_name, chunk.get("metadata") or {})
 
     now_ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     now = int(time.time())
