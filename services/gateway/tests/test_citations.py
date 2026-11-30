@@ -636,6 +636,39 @@ def test_source_quote_handles_long_source_lines_800_to_810():
     assert result["citation"] == f"{citations.normalize_url(long_url)}#L800-L810"
 
 
+def test_source_quote_far_apart_matches_quote_first_window():
+    source = "\n".join(f"line {i}" for i in range(1, 2001))
+    source = source.splitlines()
+    source[39] = "needle_here"
+    source[1839] = "needle_here"
+    url = "https://example.test/far.py"
+    sources: dict[str, str] = {}
+    citations.record_source(sources, url, "\n".join(source))
+    result = citations.quote_source(sources, url, find="needle_here", context_lines=15)
+    assert result["status"] == "SUCCESS"
+    assert result["end_line"] - result["start_line"] + 1 <= 2 * 15 + 1
+    assert result["start_line"] <= 40 <= result["end_line"]
+    assert "L40" in result["message"]
+    assert "L1840" in result["message"]
+    assert "needle_here" in result["message"]
+
+
+def test_source_quote_close_matches_keep_one_span():
+    source = "\n".join(f"line {i}" for i in range(1, 201))
+    source = source.splitlines()
+    source[39] = "needle_here"
+    source[49] = "needle_here"
+    url = "https://example.test/close.py"
+    sources: dict[str, str] = {}
+    citations.record_source(sources, url, "\n".join(source))
+    result = citations.quote_source(sources, url, find="needle_here", context_lines=15)
+    assert result["status"] == "SUCCESS"
+    assert result["start_line"] <= 40
+    assert result["end_line"] >= 50
+    assert "L40" in result["message"]
+    assert "L50" in result["message"]
+
+
 def test_unsourced_quote_hold_proposes_the_real_span_for_a_garbled_function():
     # Mission #8 shape: the function was renamed and the body half-invented, so
     # it fails the 60 % quote check, yet four real lines still overlap.

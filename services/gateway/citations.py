@@ -575,10 +575,20 @@ def quote_source(
             else:
                 # Several matches: one exact span covers the first 10 matches
                 # plus their context; the message lists every shown line number
-                # and how many there were in total.
+                # and how many there were in total. If that span would be too
+                # large, quote only a window around the first match so the model
+                # can ask for any other match by start_line/end_line.
                 shown = found[:10]
                 start = max(lo if lo is not None else 1, shown[0] + 1 - half)
                 end = min(hi if hi is not None else len(lines), shown[-1] + 1 + half)
+                max_span = max(2 * half + 1, 120)
+                if end - start + 1 > max_span:
+                    start = max(lo if lo is not None else 1, shown[0] + 1 - half)
+                    end = min(hi if hi is not None else len(lines), shown[0] + 1 + half)
+                    note = (
+                        "Matches are far apart; showing a window around the first match. "
+                        "Ask for any other match by start_line/end_line."
+                    )
     else:
         start = lo if lo is not None else 0
         end = hi if hi is not None else start
@@ -600,6 +610,8 @@ def quote_source(
             f"{found_note}.\nMatching lines:\n{matched_text}\n"
             f"Paste the fenced block and cite {citation}."
         )
+        if note:
+            message = f"{note}\n{message}"
     else:
         message = f"Exact lines L{start}-L{end} of {key}. Paste the fenced block and cite {citation}."
         if note:
