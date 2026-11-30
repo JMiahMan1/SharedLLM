@@ -27,6 +27,10 @@ from services.gateway import citations
 _TRUNCATION_MARKER = "...[TRUNCATED"
 _NUMBERED_PREFIX_RE = re.compile(r"^\s*(\d+)\s*(?:\||\t)\s?(.*)$")
 _GREP_HIT_RE = re.compile(r"^(?:(?P<path>.+?):)?(?P<line>\d+):")
+# ``grep -n`` on the single file a sed/head read produced prints only
+# ``LINE:content``; the content may itself start with digits and a colon, so
+# the path-prefixed pattern above must not be used there.
+_NUMBERED_HIT_RE = re.compile(r"^(?P<line>\d+):(?P<text>.*)$")
 _SED_RANGE_RE = re.compile(r"^(?P<start>\d+)(?:,(?P<end>\d+))?p$")
 
 # Operators a compound command is split on. Two-character operators are always
@@ -36,6 +40,12 @@ _PIPE_OPS = ("|",)
 _QUOTE_CHARS = ("'", '"', "`")
 _SUBSTITUTION_OPS = ("$(", "${")
 _CLOSERS = {"'": "'", '"': '"', "`": "`", "$(": ")", "${": "}"}
+
+# Commands that never show mission source lines. A compound command routinely
+# runs one of these next to the reads the mission meant, so the segment is
+# ignored instead of failing the whole command. Their output is still opaque:
+# it makes the surrounding stream unsynchronised until the next echo marker.
+_NON_READ_SEGMENTS = frozenset({"git", "ls", "wc", "sort"})
 
 # cwd chain states for a read segment. A ``str`` is the resolvable directory
 # chain so far (absolute, or a relative tail when no base cwd is known).
@@ -72,9 +82,9 @@ class _Limiter:
 
 @dataclass(frozen=True)
 class _Segment:
-    """One ordered command segment: a read, an echo/printf marker, or cd."""
+    """One ordered command segment: a read, an echo/printf marker, cd or other."""
 
-    kind: str  # "read" | "echo" | "cd"
+    kind: str  # "read" | "echo" | "cd" | "other"
     spec: _ReadSpec | None = None
     marker: str | None = None
     limiters: tuple[_Limiter, ...] = ()
@@ -241,11 +251,52 @@ def _has_option(args: list[str], name: str) -> bool:
     return False
 
 
+def _head_tail(args: list[str]) -> tuple[int, str] | None:
+    """The ``(count, path)`` a head/tail read showed, or None when unusable."""
+
+    count: int | None = None
+    path: str | None = None
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg == "-n":
+            if index + 1 >= len(args) or not args[index + 1].isdigit():
+                return None
+            count = int(args[index + 1])
+            index += 2
+            continue
+        if re.fullmatch(r"-n\d+", arg):
+            count = int(arg[2:])
+            index += 1
+            continue
+        if re.fullmatch(r"-\d+", arg):
+            count = int(arg[1:])
+            index += 1
+            continue
+        if not arg.startswith("-") and path is None:
+            path = arg
+        index += 1
+    if not path:
+        return None
+    return (count if count is not None else 10, path)
+
+
+def _is_regex_range(script: str) -> bool:
+    """``/start/,/end/p`` sed ranges match lines by pattern instead of number."""
+
+    if not script.startswith("/") or not script.endswith("p") or "," not in script:
+        return False
+    first, second = script.split(",", 1)
+    return first.startswith("/") and second.startswith("/")
+
+
 def _parse_read_tokens(tokens: list[str]) -> _ReadSpec | None:
     """Parse one simple file-reading command the mission is allowed to use."""
 
     binary = os.path.basename(tokens[0]).lower()
-    args = tokens[1:]
+    # Redirections such as ``2>/dev/null`` survive shlex as one token; they do
+    # not name a file, so they are not operands.
+    args = [arg for arg in tokens[1:] if not any(char in arg for char in "><")]
 
     if binary == "sed":
         if not _has_option(args, "-n"):
@@ -253,11 +304,16 @@ def _parse_read_tokens(tokens: list[str]) -> _ReadSpec | None:
         script = _option_value(args, "-n")
         if not script or any(part.startswith("-") for part in args if part not in (script, "-n")):
             return None
-        match = _SED_RANGE_RE.match(script)
-        if not match:
-            return None
         path = args[-1] if not args[-1].startswith("-") and args[-1] != script else ""
         if args.count(script) + args.count("-n") + int(bool(path)) != len(args):
+            return None
+        if path and _is_regex_range(script):
+            # ``sed -n '/start/,/end/p`` matches lines by pattern, so the window
+            # it shows cannot be attributed to real line numbers without the file.
+            # Yield the read but record nothing rather than invent a window.
+            return _ReadSpec("sed", (path,), start=None, end=None)
+        match = _SED_RANGE_RE.match(script)
+        if not match:
             return None
         start = int(match.group("start"))
         end = int(match.group("end") or start)
@@ -266,13 +322,11 @@ def _parse_read_tokens(tokens: list[str]) -> _ReadSpec | None:
         return _ReadSpec("sed", (path,), start=start, end=end) if path else None
 
     if binary in ("head", "tail"):
-        value = _option_value(args, "-n")
-        if value is None or not value.isdigit():
+        parsed = _head_tail(args)
+        if parsed is None:
             return None
-        paths = [arg for arg in args if arg not in {value, "-n"} and not arg.startswith("-")]
-        if len(paths) != 1:
-            return None
-        return _ReadSpec(binary, (paths[0],), count=int(value))
+        count, path = parsed
+        return _ReadSpec(binary, (path,), count=count)
 
     if binary == "cat":
         numbered = "-n" in args
@@ -390,7 +444,8 @@ def _parse_limiter(tokens: list[str]) -> _Limiter | None:
     args = tokens[1:]
     if binary in ("head", "tail"):
         count = _line_count_option(args)
-        return _Limiter(binary, count) if count is not None else None
+        # head/tail show ten lines by default; the shell default still limits.
+        return _Limiter(binary, count if count is not None else 10)
     if binary == "cut":
         return _Limiter("cut", None)
     if binary in ("grep", "rg"):
@@ -435,6 +490,12 @@ def _parse_chain(command: object, base: object) -> list[_Segment] | None:
             if marker is None:
                 return None
             segments.append(_Segment("echo", marker=marker))
+            continue
+        if binary in _NON_READ_SEGMENTS:
+            # git/ls/wc/sort segments never show mission source lines, but their
+            # output still sits in the shared stream, so keep a placeholder that
+            # stops the neighbouring reads from being attributed by position.
+            segments.append(_Segment("other"))
             continue
         spec = _parse_read_tokens(tokens)
         if spec is None:
@@ -488,7 +549,11 @@ def _observe_sequential(
     observed: dict[int, str] = {}
 
     if spec.kind == "sed":
-        base = spec.start or 1
+        if spec.start is None:
+            # A pattern range's first line number is unknown without the file,
+            # so nothing in its output can be mapped back to a real line.
+            return observed
+        base = spec.start
         for offset, text in enumerate(head_lines):
             observed[base + offset] = text
         if tail_lines and spec.end is not None:
@@ -633,6 +698,12 @@ def _shown_window(
         return spec, None
     if spec.kind == "tail":
         return None  # the window's own end is unknown: never attribute a crop
+    if spec.kind == "sed" and spec.start is None:
+        return None  # a regex range has no attributable window
+    if spec.kind in ("sed", "head") and any(limiter.kind in ("grep", "rg") for limiter in limiters):
+        # The read's lines went through a grep filter, which numbered its input,
+        # so the lines the mission saw are the hits at their window positions.
+        return spec, spec.end if spec.kind == "sed" else spec.count
     if spec.kind == "sed":
         window_start, window_end = spec.start, spec.end
     elif spec.kind == "head":
@@ -667,8 +738,11 @@ def _isolate_outputs(
 
     Each read's output ends where the next echo/printf marker line begins.
     Reads with no marker between them share one continuous stream, so neither
-    is isolated. Once a marker fails to match, the remaining output belongs to
-    several segments at once and nothing later can be attributed.
+    is isolated. A non-read segment's output has an unknown length, so it
+    desynchronises the stream until the next marker line can be found; an
+    unnumbered read next to it records nothing, while the reads after that
+    marker still do. A grep hit names its own file and line, so it survives.
+    Once a marker cannot be found at all, nothing later can be attributed.
     """
 
     lines = output.splitlines()
@@ -682,23 +756,47 @@ def _isolate_outputs(
         if previous >= 0 and chain[previous].kind == "read":
             pieces[previous] = None
             pieces[index] = None
+
+    def _has_other(start: int, stop: int) -> bool:
+        return any(chain[k].kind == "other" for k in range(start, stop))
+
     pos = 0
-    broken = False
+    synced = True
     for index, segment in enumerate(chain):
-        if segment.kind == "echo":
-            if not broken and pos < len(lines) and lines[pos] == segment.marker:
-                pos += 1
-            else:
-                broken = True
+        if segment.kind == "other":
+            synced = False
             continue
-        if segment.kind != "read" or broken:
+        if segment.kind == "echo":
+            if synced and pos < len(lines) and lines[pos] == segment.marker:
+                pos += 1
+                continue
+            # The stream is out of step (a non-read segment printed an unknown
+            # number of lines, or a marker did not match). The marker itself is
+            # still a dependable boundary, so resynchronise on it.
+            found = next(
+                (k for k in range(pos, len(lines)) if lines[k] == segment.marker),
+                None,
+            )
+            if found is None:
+                return [None] * len(chain)
+            pos = found + 1
+            synced = True
+            continue
+        if segment.kind != "read":
+            continue
+        if not synced and segment.spec is not None and segment.spec.kind not in (
+            "rg",
+            "grep",
+        ):
+            # An unnumbered read's first line cannot be placed in the stream
+            # after opaque output; a grep hit names its own file and line.
             continue
         follow = next(
             (k for k in range(index + 1, len(chain)) if chain[k].kind == "echo"),
             None,
         )
         if follow is None:
-            if pieces[index] is not None:
+            if pieces[index] is not None and not _has_other(index + 1, len(chain)):
                 pieces[index] = lines[pos:]
             pos = len(lines)
             continue
@@ -707,9 +805,8 @@ def _isolate_outputs(
             None,
         )
         if boundary is None:
-            broken = True  # where this read's output ends is unknown
-            continue
-        if pieces[index] is not None:
+            return [None] * len(chain)  # where this read's output ends is unknown
+        if pieces[index] is not None and not _has_other(index + 1, follow):
             pieces[index] = lines[pos:boundary]
         pos = boundary
     return [None if piece is _PENDING else piece for piece in pieces]
@@ -727,7 +824,26 @@ def _segment_observations(
     if spec.kind in ("rg", "grep"):
         cwd = segment.chain if isinstance(segment.chain, str) else None
         relative_ok = segment.chain is not _BROKEN_CHAIN
+        # The piece is the pipeline's own stdout, so a trailing head/tail has
+        # already cropped it: applying the limiter again would be redundant.
         return _observed_by_path(spec, text, cwd, total_lines, relative_ok)
+    if spec.kind in ("sed", "head") and any(limiter.kind in ("grep", "rg") for limiter in segment.limiters):
+        # The read's window was filtered through grep, which numbered its input,
+        # so a hit at position n is the read's window line ``n`` counting from the
+        # window's first line. Limit pipes after the grep still narrow the hits.
+        path = _resolve_read_path(spec.paths[0] if spec.paths else "", segment.chain)
+        if not path:
+            return {}
+        base = spec.start if spec.kind == "sed" else 1
+        hits: list[tuple[str, int, str]] = []
+        for line in text.splitlines():
+            match = _NUMBERED_HIT_RE.match(line)
+            if not match:
+                continue
+            hits.append((path, base + int(match.group("line")) - 1, match.group("text")))
+        kept = _limit_hits(hits, segment.limiters)
+        observed = {number: content for _hit_path, number, content in kept}
+        return {path: observed}
     resolved = _resolve_read_path(spec.paths[0] if spec.paths else "", segment.chain)
     if not resolved:
         return {}
