@@ -328,6 +328,7 @@ async def _ask(
         max_tokens=max_tokens or answer_tokens(source),
         context_chars=context_chars,
         timeout=300.0,
+        harness="selffix",
     )
     result.model = completion.model
     return completion.text
