@@ -96,6 +96,29 @@ class TestWebResearchMission:
         assert "only facts from the findings" in prompt
 
 
+class TestOnlyAUrlPerClaimDemandRequiresCitations:
+    """The word "URL" alone is a lookup, not a demand for sourced evidence."""
+
+    def test_a_url_for_every_claim_requires_citations(self):
+        assert citations.citations_required(
+            "Write the report with a URL for every claim"
+        )
+
+    def test_urls_for_each_claim_requires_citations(self):
+        assert citations.citations_required("Include URLs for each claim")
+
+    def test_finding_a_url_does_not_require_citations(self):
+        assert not citations.citations_required("find the URL of the school calendar")
+
+    def test_summarising_a_url_does_not_require_citations(self):
+        assert not citations.citations_required(
+            "summarize this URL: https://example.com"
+        )
+
+    def test_sending_a_url_does_not_require_citations(self):
+        assert not citations.citations_required("send me the URL")
+
+
 class TestWritingMissionWithoutCitations:
     """A sermon is a document, but it cites no sources."""
 
