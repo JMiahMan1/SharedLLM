@@ -121,3 +121,65 @@ def test_skip_post_path_can_reach_tool_result_record():
 
     skip, _ = _branches()
     assert _calls(skip, "_record_internal_call")
+
+
+def test_skip_post_hook_feeds_loop_history_and_emits_one_result():
+    skip, posted = _branches()
+    helper_calls = _calls(skip, "_record_internal_call")
+    assert len(helper_calls) == 1
+    keywords = {kw.arg for kw in helper_calls[0].keywords}
+    assert "loop_history" in keywords
+    assert "emit_result" in keywords
+    # The posted path keeps its own appends and its own single result event.
+    assert not _calls(posted, "_record_internal_call")
+
+
+def test_five_identical_failing_internal_calls_report_a_loop():
+    """The Sendspin v18 shape: the same SourceQuote dead end twenty times.
+
+    Before this fix those calls bypassed the HTTP block and never reached
+    detect_mission_loop, so the mission ran to the iteration cap.
+    """
+    payload = {
+        "@type": "SourceQuoteRequest",
+        "source": ".../aiosendspin/client/connection.py",
+        "start_line": 1,
+        "end_line": 500,
+        "find": "ping|pong|keepalive",
+    }
+    exec_data = {"status": "ERROR", "message": "'ping|pong|keepalive' was not found"}
+    history: list[tuple[str, bool, str]] = []
+    events = MagicMock()
+    emitted, stream_event = _collector()
+    for _ in range(5):
+        asyncio.run(
+            agent_loop._record_internal_call(
+                "sourcequoterequest", payload, exec_data, events, stream_event,
+                loop_history=history,
+            )
+        )
+
+    sig = agent_loop.action_signature("sourcequoterequest", payload)
+    digest = agent_loop.error_digest(exec_data)
+    assert history == [(sig, False, digest)] * 5
+    reason = agent_loop.detect_mission_loop(history)
+    assert reason is not None
+    assert reason.startswith("looping:")
+    assert [kind for kind, _ in emitted].count("result_error") == 5
+    assert not [kind for kind, _ in emitted if kind == "result_success"]
+    assert events.record_raw.call_count == 5
+
+
+def test_successful_internal_call_emits_one_success_result_event():
+    emitted, stream_event = _collector()
+    asyncio.run(
+        agent_loop._record_internal_call(
+            "missionobjectivesrequest",
+            {"@type": "MissionObjectivesRequest", "objectives": ["one"]},
+            {"status": "SUCCESS", "message": "Objectives recorded."},
+            MagicMock(),
+            stream_event,
+        )
+    )
+    assert [kind for kind, _ in emitted] == ["action_payload", "result_success"]
+    assert emitted[-1][1] == "Objectives recorded."

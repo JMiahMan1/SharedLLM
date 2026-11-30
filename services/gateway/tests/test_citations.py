@@ -1413,3 +1413,119 @@ def test_v13_numbered_source_answers_item_1_but_not_2_or_3():
     assert any("single-core" in m.lower() for m in messages)
     assert len([m for m in messages if "universal_player" in m.lower()]) == 1
     assert len([m for m in messages if "single-core" in m.lower()]) == 1
+
+
+# ------------------------------------------------------------ find-mode SourceQuote
+# Sendspin v18 asked for find="ping|pong|keepalive" plus a line range twenty
+# times. A literal-only find called that "not found" and ignored the range, so
+# the model retried the identical dead end all mission.
+
+
+FIND_URL = "https://example.test/find.py"
+FIND_TEXT = "\n".join([
+    "line 1: preamble",
+    "line 2: PING uppercase",
+    "line 3: nothing",
+    "line 4: pong lower",
+    "line 5: nothing",
+    "line 6: KeepAlive mixed",
+    "line 7: tail",
+])
+
+
+def _find_sources() -> dict[str, str]:
+    sources: dict[str, str] = {}
+    citations.record_source(sources, FIND_URL, FIND_TEXT)
+    return sources
+
+
+def test_source_quote_alternation_finds_any_word_and_counts_matches():
+    result = citations.quote_source(
+        _find_sources(), FIND_URL,
+        find="ping|pong|keepalive", start_line=1, end_line=7, context_lines=0,
+    )
+    assert result["status"] == "SUCCESS"
+    assert result["matches"] == [2, 4, 6]
+    assert result["match_count"] == 3
+    assert "3 matches" in result["message"]
+    for line_no in (2, 4, 6):
+        assert f"L{line_no}:" in result["message"]
+    assert "PING uppercase" in result["content"]
+    assert "pong lower" in result["content"]
+    assert "KeepAlive mixed" in result["content"]
+
+
+def test_source_quote_find_is_case_insensitive():
+    result = citations.quote_source(_find_sources(), FIND_URL, find="KEEPALIVE", context_lines=1)
+    assert result["status"] == "SUCCESS"
+    assert (result["start_line"], result["end_line"]) == (5, 7)
+    assert "KeepAlive mixed" in result["content"]
+
+
+def test_source_quote_find_searches_only_inside_the_given_range():
+    result = citations.quote_source(
+        _find_sources(), FIND_URL,
+        find="ping|pong|keepalive", start_line=3, end_line=5, context_lines=0,
+    )
+    assert result["status"] == "SUCCESS"
+    assert result["matches"] == [4]
+    assert result["content"] == "line 4: pong lower"
+
+
+def test_source_quote_not_found_with_range_returns_the_range_with_a_note():
+    result = citations.quote_source(
+        _find_sources(), FIND_URL, find="absent", start_line=2, end_line=4
+    )
+    assert result["status"] == "SUCCESS"
+    assert result["message"].startswith("'absent' was not found; showing L2-L4 instead.")
+    assert result["content"] == (
+        "line 2: PING uppercase\nline 3: nothing\nline 4: pong lower"
+    )
+    assert (result["start_line"], result["end_line"]) == (2, 4)
+
+
+def test_source_quote_invalid_regex_falls_back_to_literal_handling():
+    # With a range it degrades to the same useful note as any other miss...
+    result = citations.quote_source(
+        _find_sources(), FIND_URL, find="(foo", start_line=2, end_line=3
+    )
+    assert result["status"] == "SUCCESS"
+    assert result["message"].startswith("'(foo' was not found; showing L2-L3 instead.")
+
+    # ...and without one it reports the miss instead of raising re.error.
+    missed = citations.quote_source(_find_sources(), FIND_URL, find="(foo")
+    assert missed["status"] == "ERROR"
+    assert "was not found" in missed["message"]
+
+    literal_sources: dict[str, str] = {}
+    citations.record_source(literal_sources, FIND_URL, "first\n(foo here\nlast\n")
+    found = citations.quote_source(literal_sources, FIND_URL, find="(foo", context_lines=0)
+    assert found["status"] == "SUCCESS"
+    assert found["content"] == "(foo here"
+
+
+def test_source_quote_plain_literal_keeps_its_original_result():
+    result = citations.quote_source(
+        _sendspin_sources(), SENDSPIN_RAW, find="def _keepalive_loop", context_lines=2
+    )
+    assert result["status"] == "SUCCESS"
+    assert (result["start_line"], result["end_line"]) == (9, 13)
+    assert result["citation"] == f"{RAW_KEY}#L9-L13"
+    assert result["message"] == (
+        f"Exact lines L9-L13 of {RAW_KEY}. Paste the fenced block and cite {RAW_KEY}#L9-L13."
+    )
+
+
+def test_source_quote_find_shows_at_most_ten_matches():
+    many = "\n".join(f"ping {n}" for n in range(1, 13))
+    sources: dict[str, str] = {}
+    citations.record_source(sources, FIND_URL, many)
+    result = citations.quote_source(
+        sources, FIND_URL, find="ping", start_line=1, end_line=12, context_lines=0
+    )
+    assert result["status"] == "SUCCESS"
+    assert result["match_count"] == 12
+    assert len(result["matches"]) == 12
+    assert "showing first 10 of 12" in result["message"]
+    assert "L10:" in result["message"]
+    assert "L11:" not in result["message"]

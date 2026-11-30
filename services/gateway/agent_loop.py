@@ -1530,13 +1530,19 @@ async def _record_internal_call(
     exec_data: Any,
     events: Any,
     stream_event: Callable[[str, str], Awaitable[Any]],
+    *,
+    loop_history: list[tuple[str, bool, str]] | None = None,
+    emit_result: bool = True,
 ) -> None:
     """Put a gateway-handled tool call on the same record as a posted tool.
 
     Tools handled in-loop set ``_skip_post`` and therefore bypass the HTTP block
-    that normally emits the live ``action_payload`` and the full
-    ``tool_result`` event. Emit both here so Inspect and ``.raven/events`` can
-    see what the gateway did, with the same redaction as the posted path.
+    that normally emits the live ``action_payload``, the full ``tool_result``
+    event, the result stream event, and the ``detect_mission_loop`` history.
+    Emit all of those here so Inspect, ``.raven/events``, the live trace, and the
+    loop guard see what the gateway did, with the same redaction as the posted
+    path. Callers that already emitted a result event (delegation) can suppress
+    it with ``emit_result=False``; only one event is ever emitted per call.
     """
     await stream_event("action_payload", json.dumps(_payload_for_action_log(payload), indent=2))
     events.record_raw("tool_result", {
@@ -1544,6 +1550,18 @@ async def _record_internal_call(
         "request": sanitize_for_llm(payload),
         "result": _event_log_result(exec_data, None),
     })
+    if loop_history is not None:
+        # Same tuple shape, signature and failure digest as the posted path in
+        # AgentLoop: an in-loop tool that fails over and over must reach the
+        # guard instead of spinning until the iteration cap.
+        failed = is_tool_failure(exec_data)
+        sig = action_signature(action_name, payload if isinstance(payload, dict) else None)
+        loop_history.append((sig, not failed, error_digest(exec_data) if failed else ""))
+    if emit_result:
+        await stream_event(
+            "result_error" if is_tool_failure(exec_data) else "result_success",
+            _tool_result_message(exec_data),
+        )
 
 
 # --- HARDENED OLLAMA PROVIDER ---
@@ -8305,7 +8323,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         _consecutive_no_tool = 0
                         _sig = action_signature(action_name, payload)
                         _recent_actions.append((_sig, True))
-                        _loop_history.append((_sig, True, ""))
+                        # Loop history is appended by _record_internal_call below,
+                        # in the shared skip-post hook, so this call is recorded
+                        # exactly once like every other in-loop tool.
                         if len(_recent_actions) > 12:
                             _recent_actions = _recent_actions[-12:]
                     action_log.append(f"Step {iter_num}: {action} -> {_summary[:500]}")
@@ -8924,7 +8944,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     # the common flow (once per call, before exec_data is
                     # sanitized or overwritten by the debrief checks).
                     await _record_internal_call(
-                        lookup_action, payload, exec_data, events, stream_event
+                        lookup_action,
+                        payload,
+                        exec_data,
+                        events,
+                        stream_event,
+                        loop_history=_loop_history,
+                        # Delegation already streamed its own result above.
+                        emit_result=lookup_action not in DELEGATION_ACTIONS,
                     )
 
                 if not _skip_post:
