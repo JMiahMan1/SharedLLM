@@ -1148,6 +1148,160 @@ def step_budget_notice(
     return f"FINAL STEPS: {notice}" if final else notice
 
 
+#: Once this much of either budget is spent, only writing the missing
+#: deliverable is allowed: every other tool call is refused.
+DELIVERABLE_HARD_FRACTION = 0.85
+
+#: Actions that can create a new file at a given path. A patch request edits
+#: an existing file, which is not enough to bring a missing deliverable into
+#: existence; the multi-file edit can, because one of its per-file writes may
+#: target the deliverable.
+DELIVERABLE_WRITE_ACTIONS = frozenset(
+    {
+        "workspacefilewriterequest",
+        "multifileeditrequest",
+    }
+)
+
+#: Model-supplied aliases (from the Tier 1 maps and the fuzzy tiers) that end
+#: up dispatched as one of the DELIVERABLE_WRITE_ACTIONS.
+_WRITE_ACTION_ALIASES = {
+    "write": "workspacefilewriterequest",
+    "writefile": "workspacefilewriterequest",
+    "filewriterequest": "workspacefilewriterequest",
+    "workspacefilewrite": "workspacefilewriterequest",
+    "workspacefilewriterequests": "workspacefilewriterequest",
+    "multifileedit": "multifileeditrequest",
+    "multiedit": "multifileeditrequest",
+}
+
+_PSEUDO_DELIVERABLE_PATHS = frozenset({"a cited report"})
+
+
+def _gate_write_actions(action_name: object) -> str:
+    """Normalize a raw action string the dispatch layer will resolve later."""
+    normalized = re.sub(r"[\s_]+", "", str(action_name or "")).lower()
+    return _WRITE_ACTION_ALIASES.get(normalized, normalized)
+
+
+def _deliverable_deadline_due(
+    iteration: int,
+    max_iterations: int,
+    seconds_left: float | None,
+    seconds_total: float | None,
+) -> bool:
+    """True once 85% of the step or time budget has been used."""
+
+    used_steps = iteration / max(1, max_iterations)
+    if used_steps >= DELIVERABLE_HARD_FRACTION:
+        return True
+    if seconds_left is None or seconds_total is None or seconds_total <= 0:
+        return False
+    used_time = (float(seconds_total) - float(seconds_left)) / float(seconds_total)
+    return used_time >= DELIVERABLE_HARD_FRACTION
+
+
+def _norm_deliverable_path(path: str) -> str:
+    """Lower-cased workspace path without a leading ``./`` or slashes."""
+    cleaned = str(path).strip().strip('"').strip("'").replace("\\", "/")
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    return cleaned.lstrip("/").strip().lower()
+
+
+def _tool_write_paths(action_name: str, payload: object) -> list[str]:
+    """Every workspace path the given action would (re)write, best effort."""
+    if action_name not in DELIVERABLE_WRITE_ACTIONS or not isinstance(payload, dict):
+        return []
+    paths: list[str] = []
+    direct = payload.get("file_path") or payload.get("path")
+    if isinstance(direct, str) and direct.strip():
+        paths.append(direct)
+    edits = payload.get("edits")
+    if isinstance(edits, list):
+        for edit in edits:
+            if isinstance(edit, dict):
+                per_file = edit.get("file_path") or edit.get("path")
+                if isinstance(per_file, str) and per_file.strip():
+                    paths.append(per_file)
+    return paths
+
+
+def _path_matches_deliverable(candidate: object, deliverable: object) -> bool:
+    """A write satisfies a deliverable by equal path or equal basename."""
+    cand = _norm_deliverable_path(candidate or "")
+    deliv = _norm_deliverable_path(deliverable or "")
+    if not cand or not deliv:
+        return False
+    if cand == deliv:
+        return True
+    cand_base = cand.rsplit("/", 1)[-1]
+    deliv_base = deliv.rsplit("/", 1)[-1]
+    return cand_base == deliv_base
+
+
+def deliverable_deadline_gate(
+    *,
+    deadline_due: bool,
+    missing_deliverables: Iterable[str] = (),
+    action_name: object = None,
+    payload: object = None,
+) -> str | None:
+    """Pure hard-deadline gate for a candidate tool call.
+
+    Once ``deadline_due`` is set (85% of the step or time budget used) and a
+    required deliverable is still missing, every tool call except a write that
+    creates that deliverable is refused: the refusal names the path and says
+    only the write is allowed now, because re-reading files that were already
+    read serves nothing at that point.
+
+    Returns ``None`` when the call may proceed (deadline not due, nothing
+    missing, or the call is a write of the deliverable), else the refusal text.
+    """
+    missing = [
+        str(path).strip()
+        for path in missing_deliverables
+        if str(path).strip() and str(path).strip() not in _PSEUDO_DELIVERABLE_PATHS
+    ]
+    if not deadline_due or not missing:
+        return None
+    target = missing[0]
+    write_paths = _tool_write_paths(_gate_write_actions(action_name), payload)
+    if any(_path_matches_deliverable(path, target) for path in write_paths):
+        return None
+    return (
+        f"REFUSED at the hard deadline: the required deliverable {target} does not "
+        f"exist yet. Only a write that creates {target} (WorkspaceFileWriteRequest) "
+        f"is executed now; re-reading files you already read is not needed. Nothing "
+        f"else is allowed until the deliverable is written."
+    )
+
+
+def salvage_write_from_reply(reply: str | None, deliverable: str) -> str | None:
+    """Accept ONLY a single-file write to the deliverable path.
+
+    The end-of-run salvage inference may answer with anything; only a
+    WorkspaceFileWriteRequest (or an accepted alias) whose target matches
+    ``deliverable`` is usable. Returns the file content to persist, else
+    ``None`` (the attempt is logged and never retried).
+    """
+    call = extract_action_json(str(reply or ""))
+    if not call:
+        return None
+    action = _gate_write_actions(_normalized_action(call))
+    if action != "workspacefilewriterequest":
+        return None
+    payload = _call_payload(call)
+    if not isinstance(payload, dict):
+        return None
+    if not any(
+        _path_matches_deliverable(path, deliverable)
+        for path in _tool_write_paths(action, payload)
+    ):
+        return None
+    return str(payload.get("content") or "")
+
+
 def build_adaptive_guidance(
     *,
     workspace_id: object,
@@ -4841,6 +4995,9 @@ MISSION_STOPPED_PREFIXES = (
     "mission stopped",
     "system error:",
     "error: partial report",
+    # v20: the loop ended on a step/time cap and even the dedicated salvage
+    # write could not create the required deliverable.
+    "required deliverable",
 )
 
 #: How a salvage-on-stop result starts when the report could not be fully cited.
@@ -5624,6 +5781,44 @@ def mission_time_limit(settings: dict | None) -> float:
     return float("inf") if limit <= 0 else limit
 
 
+#: One .raven/events shard file holds at most this many characters, so a long
+#: mission that never hits a checkpoint cannot end up with an unwritable file.
+RAVEN_EVENT_SHARD_BYTES = 512_000
+
+#: Flush the event buffer once this much raw text is pending, even between
+#: audit checkpoints, so iterations are not lost to a later crash.
+RAVEN_EVENT_FLUSH_BYTES = 400_000
+
+
+def _event_json(event_obj: object) -> str:
+    """Serialize one mission event, never raising.
+
+    Anything json cannot express (a set, bytes, an arbitrary object) becomes a
+    string with ``default=str``; a still-failing object degrades to ``repr``,
+    because losing a whole shard to one malformed event is what once cut a
+    mission's event log off after every iteration so far.
+    """
+    try:
+        return json.dumps(event_obj, default=str)
+    except Exception:
+        try:
+            return json.dumps(
+                {"type": "data", "data": f"<unserializable event: {event_obj!r}>"},
+                default=str,
+            )
+        except Exception:
+            return f"<unserializable event: {event_obj!r}>"
+
+
+def _event_json_bytes(event_obj: object) -> int:
+    """Size of the serialized event, with a string fallback on failure."""
+    text = _event_json(event_obj)
+    try:
+        return len(text)
+    except Exception:
+        return 0
+
+
 class MissionEventStream:
     """A mission's audit log and live stream (Redis history + pub/sub).
 
@@ -5674,12 +5869,12 @@ class MissionEventStream:
     async def _write(self, msg_obj: dict) -> None:
         self.audit_log.append(msg_obj)
         self._file_buf.append(msg_obj)
-        self._file_bytes += len(json.dumps(msg_obj))
+        self._file_bytes += _event_json_bytes(msg_obj)
         global _stream_redis
         if not _stream_redis:
             _stream_redis = redis.from_url(REDIS_URL, decode_responses=True)
         try:
-            msg_str = json.dumps(msg_obj)
+            msg_str = _event_json(msg_obj)
             history_key = f"raven:mission:history:{self.mission_id}"
             await _stream_redis.rpush(history_key, msg_str)  # type: ignore[reportGeneralTypeIssues]
             await _stream_redis.ltrim(history_key, -MISSION_HISTORY_MAX, -1)
@@ -5695,27 +5890,53 @@ class MissionEventStream:
         bytes are saved separately under ``.sources/`` and this buffer tracks
         what happened for the workspace-level event log.
         """
-        self._file_buf.append({"type": event_type, "data": payload, "timestamp": time.time()})
-        self._file_bytes += len(json.dumps(self._file_buf[-1]))
+        entry = {"type": event_type, "data": payload, "timestamp": time.time()}
+        self._file_buf.append(entry)
+        self._file_bytes += _event_json_bytes(entry)
 
     async def flush_to_workspace(self, workspace_id, user_context) -> None:
         """Write the file buffer as JSON Lines to ``.raven/events/``.
 
-        Never raises; a failed write keeps the buffer for the next try.
+        Never raises. Each shard (capped by ``RAVEN_EVENT_SHARD_BYTES``) is
+        written at its own seq; only the events whose shards actually landed
+        leave the buffer, so a failed write retries later without losing what
+        an earlier shard already persisted or dropping past events. One
+        unserializable event degrades to a string stub instead of poisoning
+        every later flush — that once cut a mission's event log off mid-run.
         Seq only goes up so earlier chunks are never overwritten.
         """
         if not self.mission_id or not workspace_id or not self._file_buf:
             return
         try:
-            seq = self._file_seq
-            self._file_seq += 1
-            lines = "\n".join(json.dumps(ev) for ev in self._file_buf) + "\n"
-            filename = f".raven/events/mission-{self.mission_id}-{seq:05d}.jsonl"
-            if not await _workspace_write_raw(workspace_id, filename, lines, user_context):
-                log.warning(f"[AgentLoop] Failed to flush mission events to {filename}; buffer retained")
-                return
-            self._file_buf.clear()
-            self._file_bytes = 0
+            texts = [_event_json(ev) for ev in self._file_buf]
+            written = 0
+            idx = 0
+            while idx < len(texts):
+                seq = self._file_seq
+                shard: list[str] = []
+                size = 0
+                taken = 0
+                while idx < len(texts):
+                    text_len = len(texts[idx])
+                    if shard and size + text_len + 1 > RAVEN_EVENT_SHARD_BYTES:
+                        break
+                    shard.append(texts[idx])
+                    size += text_len + 1
+                    taken += 1
+                    idx += 1
+                lines = "\n".join(shard) + "\n"
+                filename = f".raven/events/mission-{self.mission_id}-{seq:05d}.jsonl"
+                if not await _workspace_write_raw(workspace_id, filename, lines, user_context):
+                    log.warning(
+                        f"[AgentLoop] Failed to flush mission events to {filename}; "
+                        f"{len(texts) - written} events retained for retry"
+                    )
+                    break
+                self._file_seq += 1
+                written += taken
+            if written:
+                del self._file_buf[:written]
+                self._file_bytes = sum(_event_json_bytes(ev) for ev in self._file_buf)
         except Exception as e:
             log.warning(f"[AgentLoop] flush_to_workspace failed: {e}")
 
@@ -6355,6 +6576,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     _pending_finish_report: str | None = None
     _salvaged_report: str | None = None
     _completed_cleanly = False
+    _budget_exit: str | None = None  # 'time' | 'steps' when the loop exits on a cap
+    _salvage_attempted = False  # one bounded end-of-run write attempt
+    _deliverable_failed = False  # the deliverable was still missing after salvage
     _gated_doc_exts = set(GATED_DOC_EXTS)
     # Anti-shrink: per-path set of H2 headings whose sections carried verified
     # citations in a previous gate check; a rewrite that drops one must be told
@@ -6970,12 +7194,17 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     timeout=aiohttp.ClientTimeout(total=10.0),
                 )
             log.info(f"[AgentLoop] Persisted output_log checkpoint ({len(summarized_log)} events)")
+        except Exception as e:
+            log.warning(f"[AgentLoop] Failed to persist output_log checkpoint for mission {mission_id}: {e}")
+        finally:
+            # The workspace event file is flushed even when the PATCH above
+            # fails: a check-in that only propagated to Redis but never wrote
+            # the .raven/events shard once ended the mission's event log
+            # mid-flight (iterations after ~50 went missing).
             try:
                 await events.flush_to_workspace(workspace_id, _citation_user_context)
             except Exception as _flush_e:
                 log.warning(f"[AgentLoop] Failed to flush mission event file at checkpoint: {_flush_e}")
-        except Exception as e:
-            log.warning(f"[AgentLoop] Failed to persist output_log checkpoint for mission {mission_id}: {e}")
 
     # Reconstruct history if resuming/refining from output_log or history_log
     prior_conversation_turns = []
@@ -7089,6 +7318,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 f"ERROR: Raven job exceeded time limit of {raven_max_total}s. "
                 f"Partial result: {_partial_result}"
             )
+            _budget_exit = "time"
             await _clear_checkpoint()
             break
 
@@ -7128,6 +7358,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
         if iter_num % RAVEN_AUDIT_CHECKPOINT_EVERY == 0:
             await _persist_audit_checkpoint()
+        elif events._file_bytes >= RAVEN_EVENT_FLUSH_BYTES:
+            # Between checkpoints a large pending event buffer is written out
+            # anyway: a mission that crashed past the next checkpoint once lost
+            # every iteration after the last shard.
+            await events.flush_to_workspace(workspace_id, _citation_user_context)
 
         heartbeat_stop = asyncio.Event()
 
@@ -7215,6 +7450,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             )
             _seconds_total = raven_max_total if math.isfinite(raven_max_total) else None
             _step_notice: str | None = None
+            _missing_documents: list[str] = []
             if (
                 max_iterations - iter_num <= _step_budget_threshold(max_iterations)
                 or _time_budget_low(_seconds_left, _seconds_total)
@@ -7230,6 +7466,12 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 )
                 if _step_notice:
                     action_log.append(f"ITERATION {iter_num}: {_step_notice}")
+            # Hard deadline: past 85% of either budget only writing the
+            # missing deliverable is allowed (see the gate below).
+            _gate_due = _deliverable_deadline_due(
+                iter_num, max_iterations, _seconds_left, _seconds_total
+            )
+            _gate_missing = _missing_documents if _gate_due else []
             _guidance = build_adaptive_guidance(
                 workspace_id=workspace_id,
                 files_written=len(_written_files),
@@ -7331,7 +7573,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                 mission_thinks=mission_thinks,
                                 show_thinking=show_thinking,
                             )
-                            log.info(f"[AgentLoop] Inference options: {vram_params}")
+                            log.info(f"[AgentLoop] Inference options: {ollama_payload['options']}")
                             log.info(f"[AgentLoop] Executing inference (Attempt {retry_count + 1}/{MAX_INFERENCE_RETRIES}) for {model_to_use}")
 
                             async def chunk_logger(chunk: Any):
@@ -7515,6 +7757,35 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 )
                 action_log.append(f"ITERATION {iter_num}: {_cut_off_correction}")
                 _extraction_meta["_correction_logged"] = True
+            # Hard-deadline gate: past 85% of either budget, with a required
+            # deliverable still missing, only a write creating that deliverable
+            # is executed; anything else (reads, shells, patches of other
+            # files) is refused here, before the batch members fan out.
+            if _gate_due and _gate_missing:
+                _gate_call = batch[0] if batch else None
+                if _gate_call is not None:
+                    _gate_refusal = deliverable_deadline_gate(
+                        deadline_due=True,
+                        missing_deliverables=_gate_missing,
+                        action_name=_normalized_action(_gate_call),
+                        payload=_call_payload(_gate_call),
+                    )
+                    if _gate_refusal:
+                        log.warning(
+                            f"[AgentLoop] Deliverable hard deadline: refusing {_normalized_action(_gate_call)!r} "
+                            f"at iteration {iter_num}/{max_iterations}: {_gate_refusal}"
+                        )
+                        pending_batch.clear()
+                        action_log.append(f"ITERATION {iter_num}: {_gate_refusal}")
+                        await _record_internal_call(
+                            _normalized_action(_gate_call) or "unknown",
+                            _call_payload(_gate_call),
+                            {"status": "REFUSED", "message": _gate_refusal},
+                            events,
+                            stream_event,
+                        )
+                        await stream_event("system", f"ITERATION {iter_num}: {_gate_refusal}")
+                        continue
             if batch:
                 # Parallel read-only batch: when the model asks for two or more
                 # consecutive read-only calls (reads/searches/git status/logs),
@@ -8259,6 +8530,33 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             action_log.append(f"ITERATION {iter_num}: {action_name}: {no_hub['message']}")
             exec_data = no_hub
             continue
+
+        # Shared hard-deadline gate for the single call the model produced and
+        # for each batch-continuation call: past 85% of the budget only a
+        # write creating the missing deliverable runs; the remaining queued
+        # batch steps are discarded with it.
+        if _gate_due and _gate_missing:
+            _gate_refusal = deliverable_deadline_gate(
+                deadline_due=True,
+                missing_deliverables=_gate_missing,
+                action_name=action_name,
+                payload=_call_payload(tool_data),
+            )
+            if _gate_refusal:
+                log.warning(
+                    f"[AgentLoop] Deliverable hard deadline: refusing {action_name!r} "
+                    f"at iteration {iter_num}/{max_iterations}: {_gate_refusal}"
+                )
+                pending_batch.clear()
+                action_log.append(f"ITERATION {iter_num}: {_gate_refusal}")
+                await _record_internal_call(
+                    action_name,
+                    _call_payload(tool_data),
+                    {"status": "REFUSED", "message": _gate_refusal},
+                    events,
+                    stream_event,
+                )
+                continue
 
         await stream_event("action", f"Executing Tool: {action_name}")
         log.info(f"[AgentLoop] Dispatching action: {action_name}")
@@ -9899,6 +10197,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 await _clear_checkpoint()
                 break
 
+    else:
+        # Normal exhaustion: the step cap was reached without a clean completion.
+        # (for-else at 4 spaces: runs only when the loop exhausts its range
+        # without hitting any break/return.)
+        _budget_exit = "steps"
 
     # --- SALVAGE ON STOP: keep a report that was already written ---
     # A mission stopped for looping or hitting the iteration cap used to throw
@@ -9927,6 +10230,108 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 f"({len(_cite_problems)} unverified claim(s))."
             )
 
+    # --- SALVAGE WRITE: one bounded end-of-run attempt to create the deliverable ---
+    # v20: Mission 6 ended 60/60 with the required report still missing because
+    # every remaining step went to reads. Before the summarization phase, give
+    # the model ONE dedicated inference to write the missing deliverable from
+    # the findings gathered so far. Only a write to that path is executed;
+    # anything else is ignored and the attempt is logged, never retried.
+    if _budget_exit in ("time", "steps") and not _completed_cleanly and not _salvage_attempted:
+        _salvage_attempted = True
+        _salvage_missing = [
+            p for p in await _missing_deliverable_names() if p not in _PSEUDO_DELIVERABLE_PATHS
+        ]
+        if _salvage_missing:
+            _salvage_path = _salvage_missing[0]
+            action_log.append(
+                f"ITERATION {iter_num}: Salvage write attempt: writing {_salvage_path} now."
+            )
+            log.info(
+                f"[AgentLoop] Salvage write attempt for {_salvage_path} "
+                f"(budget exit: {_budget_exit})."
+            )
+            try:
+                _salvage_ctx_s, _salvage_ctx_r = await _compress_context()
+                _salvage_findings = (_salvage_ctx_s + "\n\n" + _salvage_ctx_r).strip() or "\n".join(
+                    action_log
+                )
+                if len(_salvage_findings) > 8000:
+                    _salvage_findings = (
+                        _salvage_findings[:4000] + "\n...\n" + _salvage_findings[-4000:]
+                    )
+                _salvage_messages = [
+                    {
+                        "role": "system",
+                        "content": "You are Raven. Write the REQUIRED deliverable now.",
+                    },
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Mission: {query}\n\nFindings from the steps so far:\n"
+                            f"{_salvage_findings}\n\nWrite {_salvage_path} now as a single "
+                            "WorkspaceFileWriteRequest using only facts from the findings below; "
+                            "cite file:line for each claim."
+                        ),
+                    },
+                ]
+                async with asyncio.timeout(120.0):
+                    _salvage_data = await execute_inference(
+                        provider,
+                        selected_model,
+                        _salvage_messages,
+                        _mission_phase_options(temperature=0.0, num_predict=6144),
+                    )
+                _salvage_content = str((_salvage_data.get("message") or {}).get("content") or "")
+            except Exception as _sw_e:
+                _salvage_content = ""
+                log.warning(f"[AgentLoop] Salvage inference failed: {_sw_e}")
+
+            # Accept ONLY a single-file write to the deliverable path.
+            _salvage_text = salvage_write_from_reply(_salvage_content, _salvage_path)
+            if _salvage_text is not None:
+                _salvage_written = await _workspace_write_raw(
+                    workspace_id, _salvage_path, _salvage_text, _citation_user_context
+                )
+                if _salvage_written:
+                    _written_files.add(_salvage_path)
+                    action_log.append(
+                        f"ITERATION {iter_num}: Salvage write created {_salvage_path} "
+                        f"({len(_salvage_text)} chars)."
+                    )
+                    log.info(f"[AgentLoop] Salvage write created {_salvage_path}.")
+                    _salvage_problems = await _verify_written_report(_salvage_path)
+                    if _salvage_problems:
+                        action_log.append(
+                            f"ITERATION {iter_num}: Post-write check on {_salvage_path}: "
+                            + " ".join(_salvage_problems)
+                        )
+                        log.warning(
+                            f"[AgentLoop] Salvage report {_salvage_path}: {len(_salvage_problems)} "
+                            "post-write problem(s)."
+                        )
+                else:
+                    action_log.append(f"ITERATION {iter_num}: Salvage write of {_salvage_path} failed.")
+                    log.warning(f"[AgentLoop] Salvage write of {_salvage_path} was not persisted.")
+            else:
+                action_log.append(
+                    f"ITERATION {iter_num}: Salvage write got no usable write call for {_salvage_path}."
+                )
+                log.warning(
+                    f"[AgentLoop] Salvage reply was not a write to {_salvage_path}; discarding it."
+                )
+
+            # Truthful status: the deliverable must exist now, or the mission failed.
+            _still_missing = [
+                p for p in await _missing_deliverable_names() if p not in _PSEUDO_DELIVERABLE_PATHS
+            ]
+            if _still_missing:
+                _deliverable_failed = True
+                ans = f"Required deliverable {_still_missing[0]} was not written"
+                log.error(f"[AgentLoop] Mission ends failed: {ans}")
+            else:
+                log.info(
+                    f"[AgentLoop] Salvage write satisfied the required deliverable {_salvage_path}."
+                )
 
     async def _persist_learning(
             summary: str,
@@ -10060,7 +10465,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     if len(bounded_log) > 8000:
         bounded_log = bounded_log[:8000] + "\n...[truncated]"
 
-    if not _salvaged_report and (successful_tool_calls > 0 or is_messy) and (
+    # A failed deliverable is returned verbatim; a summary off the action log
+    # would read like an accomplishment while the required file is missing.
+    if not _salvaged_report and not _deliverable_failed and (successful_tool_calls > 0 or is_messy) and (
         extract_action_json(ans) or len(ans.strip()) < 30 or is_messy
     ):
         # If the last response still looks like a tool call or is very short/messy, force a clean summary
