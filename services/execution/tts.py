@@ -9,6 +9,7 @@ import numpy as np
 
 from services import config as _config
 from services.common.backend_health import BackendHealth, Settings
+from services.common.spoken_text import plain_speech
 from services.config import MODELS_DIR
 from services.execution import piper_tts
 
@@ -612,6 +613,10 @@ async def text_to_speech(text: str, voice: str | None = None, storybook: bool = 
     not documented as safe to drive from several threads at once. The lock
     makes the queue explicit rather than leaving it to chance.
     """
+    if not storybook:
+        # Every caller that speaks here gets plain spoken sentences: the engine never hears
+        # Markdown, links or symbols outside what it can voice. (A storybook narrates its own way.)
+        text = plain_speech(text)
     engine = get_tts_engine()
     chosen = voice or _config.DEFAULT_TTS_VOICE
     if piper_tts.is_piper_voice(chosen):
