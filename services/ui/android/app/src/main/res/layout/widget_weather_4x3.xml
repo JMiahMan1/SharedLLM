@@ -1,0 +1,332 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/wx_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/wx_scene_card"
+    android:clipToOutline="true">
+
+    <ImageView
+        android:id="@+id/wx_scene_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
+
+    <LinearLayout
+        android:id="@+id/wx_content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/wx_icon"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:importantForAccessibility="no"
+                android:scaleType="fitCenter"
+                android:src="@drawable/mi_place"
+                android:tint="#BAE6FD" />
+
+            <TextView
+                android:id="@+id/wx_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.08"
+                android:maxLines="1"
+                android:text="WEATHER"
+                android:textColor="#E2E8F0"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/wx_cache_age"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text=""
+                android:textColor="#CBD5E1"
+                android:textSize="10sp"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/wx_refresh"
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:contentDescription="Refresh"
+                android:scaleType="fitCenter"
+                android:src="@drawable/mi_refresh"
+                android:tint="#CBD5E1" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/wx_now_icon"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:importantForAccessibility="no"
+                android:scaleType="fitCenter"
+                android:src="@drawable/wx_clear"
+                android:tint="#FDE68A" />
+
+            <TextView
+                android:id="@+id/wx_temp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:fontFamily="sans-serif-black"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="--"
+                android:textColor="#F8FAFC"
+                android:textSize="34sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/wx_label"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text=""
+                    android:textColor="#F8FAFC"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/wx_range"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text=""
+                    android:textColor="#E2E8F0"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/wx_feels"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text=""
+                    android:textColor="#CBD5E1"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/wx_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text=""
+            android:textColor="#BAE6FD"
+            android:textSize="11sp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/wx_hours"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:background="@drawable/wx_glass_tile"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingTop="5dp"
+            android:paddingBottom="5dp">
+
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+                <TextView android:id="@+id/wx_h1_time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1" android:textColor="#CBD5E1" android:textSize="9sp" />
+                <ImageView android:id="@+id/wx_h1_icon" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginTop="2dp" android:importantForAccessibility="no" android:scaleType="fitCenter" />
+                <TextView android:id="@+id/wx_h1_temp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:includeFontPadding="false" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="11sp" android:textStyle="bold" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+                <TextView android:id="@+id/wx_h2_time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1" android:textColor="#CBD5E1" android:textSize="9sp" />
+                <ImageView android:id="@+id/wx_h2_icon" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginTop="2dp" android:importantForAccessibility="no" android:scaleType="fitCenter" />
+                <TextView android:id="@+id/wx_h2_temp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:includeFontPadding="false" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="11sp" android:textStyle="bold" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+                <TextView android:id="@+id/wx_h3_time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1" android:textColor="#CBD5E1" android:textSize="9sp" />
+                <ImageView android:id="@+id/wx_h3_icon" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginTop="2dp" android:importantForAccessibility="no" android:scaleType="fitCenter" />
+                <TextView android:id="@+id/wx_h3_temp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:includeFontPadding="false" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="11sp" android:textStyle="bold" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+                <TextView android:id="@+id/wx_h4_time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1" android:textColor="#CBD5E1" android:textSize="9sp" />
+                <ImageView android:id="@+id/wx_h4_icon" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginTop="2dp" android:importantForAccessibility="no" android:scaleType="fitCenter" />
+                <TextView android:id="@+id/wx_h4_temp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:includeFontPadding="false" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="11sp" android:textStyle="bold" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+                <TextView android:id="@+id/wx_h5_time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1" android:textColor="#CBD5E1" android:textSize="9sp" />
+                <ImageView android:id="@+id/wx_h5_icon" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginTop="2dp" android:importantForAccessibility="no" android:scaleType="fitCenter" />
+                <TextView android:id="@+id/wx_h5_temp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:includeFontPadding="false" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="11sp" android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/wx_astro_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="13dp"
+                android:layout_height="13dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/wx_sunrise"
+                android:tint="#FDE68A" />
+
+            <TextView
+                android:id="@+id/wx_sunrise_time"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="--"
+                android:textColor="#E2E8F0"
+                android:textSize="10sp" />
+
+            <ImageView
+                android:layout_width="13dp"
+                android:layout_height="13dp"
+                android:layout_marginStart="10dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/wx_sunset"
+                android:tint="#FDBA74" />
+
+            <TextView
+                android:id="@+id/wx_sunset_time"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="--"
+                android:textColor="#E2E8F0"
+                android:textSize="10sp" />
+
+            <ImageView
+                android:id="@+id/wx_moon_icon"
+                android:layout_width="13dp"
+                android:layout_height="13dp"
+                android:layout_marginStart="10dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/wx_moon_2"
+                android:tint="#E2E8F0" />
+
+            <TextView
+                android:id="@+id/wx_moon_label"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text=""
+                android:textColor="#CBD5E1"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/wx_daily"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="5dp"
+            android:layout_weight="1"
+            android:background="@drawable/wx_glass_tile"
+            android:orientation="vertical"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:paddingTop="5dp"
+            android:paddingBottom="5dp">
+
+            <LinearLayout android:id="@+id/wx_d1_row" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal">
+                <TextView android:id="@+id/wx_d1_day" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="11sp" />
+                <TextView android:id="@+id/wx_d1_rain" android:layout_width="34dp" android:layout_height="wrap_content" android:gravity="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="#93C5FD" android:textSize="10sp" />
+                <ImageView android:id="@+id/wx_d1_icon" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginStart="8dp" android:importantForAccessibility="no" android:scaleType="fitCenter" />
+                <TextView android:id="@+id/wx_d1_range" android:layout_width="64dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:gravity="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="11sp" android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/wx_d2_row" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal">
+                <TextView android:id="@+id/wx_d2_day" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="11sp" />
+                <TextView android:id="@+id/wx_d2_rain" android:layout_width="34dp" android:layout_height="wrap_content" android:gravity="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="#93C5FD" android:textSize="10sp" />
+                <ImageView android:id="@+id/wx_d2_icon" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginStart="8dp" android:importantForAccessibility="no" android:scaleType="fitCenter" />
+                <TextView android:id="@+id/wx_d2_range" android:layout_width="64dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:gravity="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="11sp" android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/wx_d3_row" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal">
+                <TextView android:id="@+id/wx_d3_day" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="11sp" />
+                <TextView android:id="@+id/wx_d3_rain" android:layout_width="34dp" android:layout_height="wrap_content" android:gravity="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="#93C5FD" android:textSize="10sp" />
+                <ImageView android:id="@+id/wx_d3_icon" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginStart="8dp" android:importantForAccessibility="no" android:scaleType="fitCenter" />
+                <TextView android:id="@+id/wx_d3_range" android:layout_width="64dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:gravity="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="11sp" android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/wx_d4_row" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal">
+                <TextView android:id="@+id/wx_d4_day" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="11sp" />
+                <TextView android:id="@+id/wx_d4_rain" android:layout_width="34dp" android:layout_height="wrap_content" android:gravity="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="#93C5FD" android:textSize="10sp" />
+                <ImageView android:id="@+id/wx_d4_icon" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginStart="8dp" android:importantForAccessibility="no" android:scaleType="fitCenter" />
+                <TextView android:id="@+id/wx_d4_range" android:layout_width="64dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:gravity="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="11sp" android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/wx_d5_row" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal">
+                <TextView android:id="@+id/wx_d5_day" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="11sp" />
+                <TextView android:id="@+id/wx_d5_rain" android:layout_width="34dp" android:layout_height="wrap_content" android:gravity="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="#93C5FD" android:textSize="10sp" />
+                <ImageView android:id="@+id/wx_d5_icon" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginStart="8dp" android:importantForAccessibility="no" android:scaleType="fitCenter" />
+                <TextView android:id="@+id/wx_d5_range" android:layout_width="64dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:gravity="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="#F8FAFC" android:textSize="11sp" android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/wx_status"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#B30B1020"
+        android:gravity="center"
+        android:maxLines="3"
+        android:padding="14dp"
+        android:text=""
+        android:textColor="#E2E8F0"
+        android:textSize="12sp"
+        android:visibility="gone" />
+</FrameLayout>

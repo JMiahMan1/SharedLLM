@@ -26,6 +26,8 @@ import aiohttp
 log = logging.getLogger("weather")
 
 DEFAULT_API_URL = "https://api.open-meteo.com"
+#: Bump when the parsed forecast payload shape changes so older cached entries are treated as misses.
+_CACHE_VERSION = 2
 #: Hours of hourly forecast kept (reminders look at most this far ahead).
 HOURLY_HOURS = 48
 FORECAST_DAYS = 7
@@ -439,6 +441,7 @@ def parse_forecast(raw: dict, *, units: str = "imperial", now: float | None = No
 
     u = UNITS[units_for(units)]
     out = {
+        "cache_version": _CACHE_VERSION,
         "source": "open-meteo",
         "location": {
             "name": name or "Home",
