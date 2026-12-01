@@ -14701,6 +14701,47 @@ def _mission_owner_id(creds: dict) -> int:
     )
 
 
+async def _resolve_mission_owner_id(creds: dict) -> int:
+    """The numeric Identity id of the person who owns a new mission.
+
+    A mission is owned by a real person. Callers that resolved through Identity
+    already carry the numeric id (``id`` / ``user_id``); callers that only named a
+    person -- a workspace chat handing a task to Raven via the delegation bridge
+    carries the username -- get it resolved here, with the same
+    ``resolve_identity({"rag_user": name})`` call the mission API route uses, so
+    the owner is the person and not a bare name that fails the "real user" check.
+
+    The household, the anonymous identity, an empty name, or a username Identity
+    does not know still fall through to the 400 refusal in ``_mission_owner_id``.
+    """
+    for key in ("user_id", "id"):
+        value = creds.get(key)
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, int):
+            return value
+        if isinstance(value, str) and value.strip().isdigit():
+            return int(value.strip())
+    who = str(creds.get("user") or "").strip()
+    if who and who.lower() not in ("household", "anonymous"):
+        resolved: Any = None
+        try:
+            resolved = await resolve_identity({"rag_user": who})
+        except HTTPException:
+            resolved = None
+        owner = None
+        if isinstance(resolved, dict):
+            owner = resolved.get("id")
+        elif resolved is not None and not isinstance(resolved, bool):
+            owner = _identity_cred_dict(resolved).get("id")
+        if isinstance(owner, bool) or owner is None:
+            owner = None
+        if owner is not None:
+            creds["id"] = int(owner)
+            return int(owner)
+    return _mission_owner_id(creds)
+
+
 async def _mission_creds_from_request(request: Request) -> Any:
     """Credentials of the person acting on a mission (every /api/raven/missions route).
 
@@ -14763,7 +14804,10 @@ async def _enqueue_user_mission(
     # "user_id". A mission is owned by a real person: the household and
     # anonymous identities have no id, and their name ("household") sent as
     # user_id was answered 422 by Identity after the request had been accepted.
-    owner_user = _mission_owner_id(creds)
+    # Callers that only named a person (a workspace chat handing a task to
+    # Raven carries the username) resolve that name to the numeric id here, so
+    # the mission is owned by the person and not refused as "not one".
+    owner_user = await _resolve_mission_owner_id(creds)
 
     mission_payload = {
         "slug": slug,

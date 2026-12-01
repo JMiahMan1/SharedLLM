@@ -6,6 +6,8 @@ was answered 422 after the request had been accepted. It is now a 400 at the
 gateway, before anything is dispatched.
 """
 
+from contextlib import asynccontextmanager
+
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -107,6 +109,118 @@ def test_a_mission_owner_must_be_a_real_user_id(creds):
 def test_a_mission_owner_id_is_accepted_as_int_or_digits():
     assert gateway_main._mission_owner_id({"id": 3}) == 3
     assert gateway_main._mission_owner_id({"user_id": "12"}) == 12
+
+
+async def test_a_workspace_chat_username_is_resolved_to_the_mission_owner(monkeypatch):
+    """A workspace chat hands Raven a username-only creds dict; it resolves to that person."""
+
+    async def _resolve(payload: dict):
+        if payload.get("rag_user") == "alex" or payload.get("user_id") == 7:
+            return {"user": "alex", "id": 7, "is_admin": False}
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    monkeypatch.setattr(gateway_main, "resolve_identity", _resolve)
+
+    creds: dict = {"user": "alex"}
+    assert await gateway_main._resolve_mission_owner_id(creds) == 7
+    assert creds["id"] == 7
+
+    # A caller that already carries the numeric id keeps it; no re-resolution.
+    assert await gateway_main._resolve_mission_owner_id({"user": "alex", "id": 3}) == 3
+
+
+@pytest.mark.parametrize(
+    "creds",
+    [
+        {"user": "household", "id": None},
+        {"user": "anonymous"},
+        {"user": "alex", "id": "not-a-number"},
+        {"user": "nobody"},
+    ],
+)
+async def test_a_mission_owner_must_still_be_a_real_user_id(monkeypatch, creds):
+    async def _resolve(payload: dict):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    monkeypatch.setattr(gateway_main, "resolve_identity", _resolve)
+
+    with pytest.raises(HTTPException) as exc:
+        await gateway_main._resolve_mission_owner_id(creds)
+    assert exc.value.status_code == 400
+    assert "X-User-Id" in exc.value.detail
+
+
+class _FakeMissionResponse:
+    status = 200
+
+    def __init__(self, payload: dict):
+        self._payload = payload
+
+    async def json(self):
+        return self._payload
+
+    async def text(self):
+        return "ok"
+
+
+class _FakeMissionClient:
+    def __init__(self) -> None:
+        self.posted = {}
+
+    async def post(self, url, json=None, headers=None):
+        self.posted["mission"] = json
+        return _FakeMissionResponse({"id": 99})
+
+    async def patch(self, url, json=None, headers=None):
+        return _FakeMissionResponse({})
+
+
+class _FakeJobQueue:
+    def __init__(self) -> None:
+        self.jobs = []
+
+    async def enqueue_job(self, user_id, job):
+        self.jobs.append((user_id, job))
+        return "job-99"
+
+
+async def test_a_workspace_chat_mission_is_dispatched_owned_by_the_resolved_user(monkeypatch):
+    """The real enqueue path: username-only creds still produce a mission for that person."""
+
+    async def _resolve(payload: dict):
+        if payload.get("rag_user") == "alex" or payload.get("user_id") == 7:
+            return {"user": "alex", "id": 7, "is_admin": False}
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    async def _settings():
+        return {"coding_model": "coder"}
+
+    async def _prompt(query: str) -> str:
+        return "system"
+
+    monkeypatch.setattr(gateway_main, "resolve_identity", _resolve)
+    monkeypatch.setattr(gateway_main, "get_llm_settings", _settings)
+    monkeypatch.setattr(gateway_main, "_build_raven_system_prompt", _prompt)
+    client = _FakeMissionClient()
+
+    @asynccontextmanager
+    async def _fake_borrow():
+        yield client
+
+    monkeypatch.setattr(gateway_main, "borrow_http_client", _fake_borrow)
+    queue = _FakeJobQueue()
+    monkeypatch.setattr(gateway_main, "job_queue", queue)
+
+    mission = await gateway_main._enqueue_user_mission(
+        query="build a thing",
+        system="system",
+        creds={"user": "alex"},
+        coding_model="coder",
+        job_queue_override=queue,
+    )
+
+    assert mission["status"] == "queued"
+    assert client.posted["mission"]["user_id"] == 7
 
 
 def test_reading_a_mission_as_an_internal_caller_also_needs_x_user_id(client):
