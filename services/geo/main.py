@@ -1053,6 +1053,8 @@ async def _replace_resent_fix(r, entity_id: str, clean_id: str, point: dict, enc
 
 ZONE_EXIT_MARGIN_M = 50.0
 PRESENCE_REPEAT_S = 600
+PRESENCE_GROUP_WINDOW_S = float(os.getenv("PRESENCE_GROUP_WINDOW_S", "90"))
+PRESENCE_GROUP_KEY_PREFIX = "geo:presence_group:"
 #: An arrival counts once the person is still there this long after the
 #: first fix inside: driving past a saved place puts one fix inside it, and
 #: that used to tell the family they had arrived.
@@ -1306,70 +1308,241 @@ async def _place_alert(r, entity_id: str) -> dict:
     return {"important": bool(zone.get("important")), "notify": list(zone.get("notify") or [])}
 
 
-async def _notify_presence(r, person: str, kind: str, zone: dict) -> None:
+def _format_presence_names(names: list[str]) -> str:
+    """Format an Oxford-comma-free natural list of people."""
+    if not names:
+        return ""
+    if len(names) == 1:
+        return names[0]
+    if len(names) == 2:
+        return f"{names[0]} and {names[1]}"
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def _geofence_alert_on(child_info: dict | None, zone_id: str, kind: str) -> bool:
+    if not child_info:
+        return False
+    zone_alert = (child_info.get("geofence_alerts") or {}).get(zone_id) or {}
+    return bool((kind == "arrived" and zone_alert.get("arrive")) or (kind == "departed" and zone_alert.get("depart")))
+
+
+def _presence_group_key(zone_id: str, kind: str) -> str:
+    return f"{PRESENCE_GROUP_KEY_PREFIX}{zone_id}:{kind}"
+
+
+async def _iter_presence_group_keys(r) -> list[str]:
+    if hasattr(r, "scan_iter"):
+        return [
+            k.decode() if isinstance(k, bytes) else k
+            async for k in r.scan_iter(match=f"{PRESENCE_GROUP_KEY_PREFIX}*")
+        ]
+    if hasattr(r, "keys"):
+        return [
+            k.decode() if isinstance(k, bytes) else k
+            for k in (await r.keys(f"{PRESENCE_GROUP_KEY_PREFIX}*") or [])
+        ]
+    return []
+
+
+async def _flush_presence_group(r, key: str, now: float | None = None, *, replace: bool = False) -> bool:
+    """Send one grouped presence notice per eligible viewer for a (zone, kind) window."""
+    raw = await r.get(key)
+    if not raw:
+        return False
+    try:
+        group = json.loads(raw)
+    except (ValueError, TypeError):
+        return False
+    members = group.get("members") or []
+    if group.get("flushed") or not members:
+        return False
+
+    ts = time.time() if now is None else float(now)
+    zone = group["zone"]
+    zone_id = zone["entity_id"]
+    kind = group["kind"]
+    window_id = str(group.get("window_id") or int(ts))
+    window = max(0.0, float(PRESENCE_GROUP_WINDOW_S))
+    ttl_s = max(int(window * 2), 60) if window > 0 else 60
+
+    group["flushed"] = True
+    group["flushed_at"] = ts
+    await r.set(key, json.dumps(group), ex=ttl_s)
+
+    children = await _guardian_children_cached()
+    place = await _place_alert(r, zone_id)
+    chosen = set(place.get("notify") or []) if place.get("important") else set()
+    minors = set(children)
+
+    co_by_person: dict[str, set[str]] = {}
+    for m in members:
+        p = m["person"]
+        co_by_person.setdefault(p, set()).update(m.get("co_travelers") or ())
+    for p, others in list(co_by_person.items()):
+        for o in others:
+            co_by_person.setdefault(o, set()).add(p)
+
+    candidates = set(await _alert_recipients(r))
+    for m in members:
+        c_info = children.get(m["person"])
+        if _geofence_alert_on(c_info, zone_id, kind):
+            candidates.update(c_info.get("parents") or [])
+
+    tag = f"presence:{zone_id}:{kind}:{window_id}"
+    for viewer in sorted(candidates):
+        visible = []
+        is_safety = False
+        is_geofence = False
+        for m in members:
+            person = m["person"]
+            if viewer == person or viewer in co_by_person.get(person, ()):
+                continue
+            c_info = children.get(person)
+            geofence_parent = bool(
+                _geofence_alert_on(c_info, zone_id, kind)
+                and viewer in ((c_info or {}).get("parents") or [])
+            )
+            if geofence_parent:
+                visible.append(m)
+                is_safety = True
+                is_geofence = True
+                continue
+            if viewer in minors and not (place.get("important") and viewer in chosen):
+                continue
+            if not await _viewer_may_see(viewer, person):
+                continue
+            visible.append(m)
+            if place.get("important") and (not chosen or viewer in chosen):
+                is_safety = True
+
+        if not visible:
+            continue
+
+        who = _format_presence_names([m["name"] for m in visible])
+        title = f"{who} arrived at {zone['name']}" if kind == "arrived" else f"{who} left {zone['name']}"
+        body = ""
+        if kind == "departed" and zone_id != "zone.home":
+            etas = {m.get("eta_body", "") for m in visible}
+            if len(etas) == 1:
+                body = next(iter(etas))
+
+        category = "family_safety" if is_safety else "family_presence"
+        url = notify.link("wander", person=visible[0]["person"])
+        data = {
+            "person": visible[0]["person"],
+            "people": [m["person"] for m in visible],
+            "zone": zone_id,
+            "event": kind,
+        }
+        if is_geofence:
+            data["geofence"] = True
+        kwargs: dict = {"priority": 4} if is_safety else {}
+        if replace:
+            kwargs["replace"] = True
+        await _send_notice(notify.notice(
+            viewer, category, title, body, link=url, data=data, tag=tag,
+            actions=[notify.view_action(url, "Map")], **kwargs,
+        ))
+    return True
+
+
+async def _flush_presence_group_later(r, key: str, delay_s: float) -> None:
+    try:
+        if delay_s > 0:
+            await asyncio.sleep(delay_s)
+        await _flush_presence_group(r, key)
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        log.warning(f"[Geo] Presence group flush failed for {key}: {e}")
+
+
+async def _sweep_presence_groups(r, now: float | None = None, *, reschedule: bool = False) -> int:
+    """Flush any pending presence groups whose window elapsed (e.g. across a restart)."""
+    ts = time.time() if now is None else float(now)
+    flushed = 0
+    for key in await _iter_presence_group_keys(r):
+        raw = await r.get(key)
+        if not raw:
+            continue
+        try:
+            group = json.loads(raw)
+        except (ValueError, TypeError):
+            continue
+        if group.get("flushed") or not group.get("members"):
+            continue
+        flush_at = float(group.get("flush_at") or 0)
+        if ts >= flush_at:
+            if await _flush_presence_group(r, key, now=ts):
+                flushed += 1
+        elif reschedule:
+            _spawn(_flush_presence_group_later(r, key, flush_at - ts))
+    return flushed
+
+
+async def _notify_presence(r, person: str, kind: str, zone: dict, now: float | None = None) -> None:
     dedupe = f"geo:presence_notified:{person}:{zone['entity_id']}:{kind}"
     if not await r.set(dedupe, "1", ex=PRESENCE_REPEAT_S, nx=True):
         return
+    ts = time.time() if now is None else float(now)
     name = person.title()
     child_info = (await _guardian_children_cached()).get(person)
     if child_info and child_info.get("display_name"):
         name = child_info["display_name"]
     # People sharing this drive do not need a per-person notice for the
     # arrival or departure they just experienced themselves.
-    co_travelers = await _co_travelers(r, person)
-    if kind == "arrived":
-        title, body = f"{name} arrived at {zone['name']}", ""
+    co_travelers = sorted(await _co_travelers(r, person))
+    eta_body = ""
+    if kind == "departed" and zone["entity_id"] != "zone.home":
+        try:
+            eta = await compute_eta(person, "home")
+            if not eta.get("arrived"):
+                eta_body = f"Home in about {max(1, round(eta['duration_s'] / 60))} min by road."
+        except HTTPException:
+            pass
+
+    member = {
+        "person": person,
+        "name": name,
+        "co_travelers": co_travelers,
+        "eta_body": eta_body,
+    }
+    window = max(0.0, float(PRESENCE_GROUP_WINDOW_S))
+    key = _presence_group_key(zone["entity_id"], kind)
+    raw = await r.get(key)
+    group = None
+    if raw:
+        with contextlib.suppress(ValueError, TypeError):
+            candidate = json.loads(raw)
+            opened_at = float(candidate.get("opened_at") or 0)
+            if window > 0 and ts < opened_at + 2 * window:
+                group = candidate
+
+    is_new = group is None
+    if is_new:
+        group = {
+            "zone": zone,
+            "kind": kind,
+            "window_id": str(int(ts)),
+            "opened_at": ts,
+            "flush_at": ts + window,
+            "flushed": False,
+            "members": [member],
+        }
     else:
-        title, body = f"{name} left {zone['name']}", ""
-        if zone["entity_id"] != "zone.home":
-            try:
-                eta = await compute_eta(person, "home")
-                if not eta.get("arrived"):
-                    body = f"Home in about {max(1, round(eta['duration_s'] / 60))} min by road."
-            except HTTPException:
-                pass
+        if not any(m.get("person") == person for m in group.get("members") or []):
+            group.setdefault("members", []).append(member)
 
-    # Child-specific geofence alerts (Batch 7):
-    # Parents configure arrival/departure alerts for places (School, Home, Activities) per child.
-    notified_parents = set()
-    data = {"person": person, "zone": zone["entity_id"], "event": kind}
-    url = notify.link("wander", person=person)
-    if child_info:
-        alerts = child_info.get("geofence_alerts") or {}
-        zone_alert = alerts.get(zone["entity_id"]) or {}
-        alert_on = (kind == "arrived" and zone_alert.get("arrive")) or (kind == "departed" and zone_alert.get("depart"))
-        if alert_on:
-            child_label = child_info.get("display_name") or name
-            geo_title = f"{child_label} arrived at {zone['name']}" if kind == "arrived" else f"{child_label} left {zone['name']}"
-            for parent in child_info.get("parents") or []:
-                if parent == person or parent in co_travelers:
-                    continue
-                notified_parents.add(parent)
-                await _send_notice(notify.notice(
-                    parent, "family_safety", geo_title, body, link=url, priority=4, data={**data, "geofence": True},
-                    tag=f"geofence:{person}:{zone['entity_id']}", actions=[notify.view_action(url, "Map")]
-                ))
-
-    # An important place (a school) is a family_safety notice for the people
-    # chosen for it; everyone else gets the ordinary arrival or departure.
-    place = await _place_alert(r, zone["entity_id"])
-    chosen = set(place.get("notify") or []) if place.get("important") else set()
-    # Children and teens do not hear where everyone else comes and goes,
-    # unless a parent named them on an important place's list.
-    minors = set(await _guardian_children_cached())
-    for viewer in await _alert_recipients(r):
-        if viewer == person or viewer in notified_parents or viewer in co_travelers or not await _viewer_may_see(viewer, person):
-            continue
-        if viewer in minors and not (place.get("important") and viewer in chosen):
-            continue
-        if place.get("important") and (not chosen or viewer in chosen):
-            await _send_notice(notify.notice(
-                viewer, "family_safety", title, body, link=url, priority=4, data=data,
-                tag=f"place:{person}", actions=[notify.view_action(url, "Map")]))
-        else:
-            await _send_notice(notify.notice(
-                viewer, "family_presence", title, body, link=url, data=data,
-                tag=f"presence:{person}", actions=[notify.view_action(url, "Map")]))
+    ttl_s = max(int(window * 2), 60) if window > 0 else 60
+    if window <= 0 or group.get("flushed") or ts >= float(group.get("flush_at") or 0):
+        was_flushed = bool(group.get("flushed"))
+        group["flushed"] = False
+        await r.set(key, json.dumps(group), ex=ttl_s)
+        await _flush_presence_group(r, key, now=ts, replace=was_flushed)
+    else:
+        await r.set(key, json.dumps(group), ex=ttl_s)
+        if is_new:
+            _spawn(_flush_presence_group_later(r, key, window))
 
 
 async def _send_notice(payload: dict) -> bool:
@@ -3497,12 +3670,26 @@ NOTICE_SWEEP_S = 300
 async def _notice_sweeper() -> None:
     """Notices that come from time passing rather than from a fix: long stops
     somewhere unknown and the Sunday evening step summary."""
+    try:
+        r = await get_redis()
+        if r:
+            await _sweep_presence_groups(r, reschedule=True)
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        log.warning(f"[Geo] _sweep_presence_groups startup failed: {e}")
     while True:
         await asyncio.sleep(NOTICE_SWEEP_S)
         r = await get_redis()
         if not r:
             continue
-        for job in (_migrate_presence_switches, _sweep_long_stops, _sweep_visit_stays, _sweep_weekly_summaries):
+        for job in (
+            _migrate_presence_switches,
+            _sweep_presence_groups,
+            _sweep_long_stops,
+            _sweep_visit_stays,
+            _sweep_weekly_summaries,
+        ):
             try:
                 await job(r)
             except asyncio.CancelledError:
