@@ -1350,6 +1350,10 @@ _RESEARCH_BLOCK_ACTIONS = frozenset(
         "webreadrequest",
         "webscraperequest",
         "webscraperrequest",
+        "workspacefilereadrequest",
+        "workspacesearchrequest",
+        "workspacelistrequest",
+        "workspaceshellrequest",
     }
 )
 
@@ -3089,6 +3093,10 @@ def _salvage_workspace_write(text: str) -> dict | None:
             escaped = True
         elif ch == '"':
             quotes.append(index)
+    sibling_key_re = re.compile(
+        r'",\s*"(?:workspace_id|local_path|action|@type|expected_sha256|overwrite|encoding|file_path|path)"\s*:',
+        re.IGNORECASE,
+    )
     for quote in reversed(quotes):
         tail = text[quote + 1:]
         if not re.fullmatch(r"[\s,\]\}]*", tail):
@@ -3098,7 +3106,13 @@ def _salvage_workspace_write(text: str) -> dict | None:
         # right after an internal quote in the report), so never salvage it.
         if not re.search(r"[\]}]", tail):
             continue
-        content = _unescape_json_fragment(text[start:quote])
+        raw_content = text[start:quote]
+        # Trim off any leaked trailing top-level sibling key that was folded into
+        # the content by an unterminated JSON string (e.g. '", "workspace_id": ...').
+        leak = sibling_key_re.search(raw_content)
+        if leak:
+            raw_content = raw_content[: leak.start()]
+        content = _unescape_json_fragment(raw_content)
         if len(content.strip()) < 5:
             return None
         return _normalize_tool(
@@ -10276,6 +10290,16 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                     await _autowire_created_repo(workspace_id, creds, _repo_cmd, exec_data)
 
                     _step_failed = is_tool_failure(exec_data)
+                    # Bug 4: refresh section progress immediately after a successful deliverable write/patch
+                    if lookup_action in ("workspacefilewriterequest", "workspacefilepatchrequest", "multifileeditrequest") and not _step_failed:
+                        try:
+                            if _deliverable_wants_sections() and workspace_id:
+                                _progress = await _deliverable_progress_map()
+                                _total_all = sum(t for t, _a, _p in _progress.values())
+                                _answered_all = sum(_a for _t, _a, _p in _progress.values())
+                                await _persist_sections_state(_total_all, _answered_all)
+                        except Exception as _ps_e:
+                            log.warning(f"[AgentLoop] Failed to refresh section state after write: {_ps_e}")
 
                     # Record sources BEFORE scrubbing so full_content survives for
                     # persistence; sanitize only after that point.
@@ -11203,6 +11227,15 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     # Clear checkpoint on successful completion
     await _clear_checkpoint()
 
+    # Bug 4: refresh sections state before returning (completion/salvage)
+    try:
+        if _deliverable_wants_sections() and workspace_id:
+            _progress = await _deliverable_progress_map()
+            _total_all = sum(t for t, _a, _p in _progress.values())
+            _answered_all = sum(_a for _t, _a, _p in _progress.values())
+            await _persist_sections_state(_total_all, _answered_all)
+    except Exception as _ps_e:
+        log.warning(f"[AgentLoop] Failed to refresh section state before return: {_ps_e}")
     return ans
 
 
