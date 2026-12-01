@@ -325,6 +325,22 @@ def test_writing_gate_refuses_research_until_a_section_is_filled():
     ) is None
 
 
+def test_writing_gate_refuses_local_workspace_reads_during_escalation():
+    refusal = _sections_gate(
+        "workspacefilereadrequest", pending=list(THREE_SECTIONS), payload={"file_path": "x"}
+    )
+    assert refusal is not None
+    assert "pending sections" in refusal.lower() or "fill them" in refusal.lower()
+
+
+def test_writing_gate_refuses_workspace_shell_during_escalation():
+    refusal = _sections_gate(
+        "workspaceshellrequest", pending=list(THREE_SECTIONS), payload={"command": "ls"}
+    )
+    assert refusal is not None
+    assert "pending sections" in refusal.lower() or "fill them" in refusal.lower()
+
+
 def test_writing_gate_refuses_everything_but_a_deliverable_fill_at_the_hard_deadline():
     refusal = _sections_gate(
         "webreadrequest", pending=list(THREE_SECTIONS), deadline_due=True

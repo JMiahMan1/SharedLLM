@@ -61,7 +61,9 @@ from services.gateway.orchestrator import process_full_orchestration  # noqa: E4
 log = logging.getLogger("gateway.background_worker")
 
 
-async def _capture_mission_artifacts(mission_id: str, workspace_id: str | None) -> str | None:
+async def _capture_mission_artifacts(
+    mission_id: str, workspace_id: str | None, payload: dict[str, Any] | None = None
+) -> str | None:
     """Snapshot the mission workspace file listing as a JSON string of artifacts.
 
     Best-effort: returns None (skipped) when the mission has no workspace or the
@@ -69,6 +71,12 @@ async def _capture_mission_artifacts(mission_id: str, workspace_id: str | None) 
     """
     if not workspace_id:
         return None
+    owner = _mission_owner(payload or {})
+    if owner:
+        creds = (payload or {}).get("creds") or {}
+        user_context = {"user": owner, "is_admin": bool(creds.get("is_admin"))}
+    else:
+        user_context = {"user": "default", "is_admin": False}
     try:
         async with _shared_http_client() as client:
             resp = await client.post(
@@ -79,7 +87,7 @@ async def _capture_mission_artifacts(mission_id: str, workspace_id: str | None) 
                     "recursive": True,
                     "include_dirs": False,
                     "max_entries": 500,
-                    "user_context": {"user": "default", "is_admin": False},
+                    "user_context": user_context,
                 },
                 headers={"X-Internal-Secret": INTERNAL_SECRET},
                 timeout=20,
@@ -1373,7 +1381,7 @@ class RavenWorker:
                                     workspace_id = (await mission_resp.json()).get("workspace_id")
                             except Exception as ws_e:
                                 log.warning(f"[Worker] Could not fetch workspace_id for mission {mission_id}: {ws_e}")
-                        artifacts = await _capture_mission_artifacts(mission_id, workspace_id)
+                        artifacts = await _capture_mission_artifacts(mission_id, workspace_id, payload=payload)
                         await client.patch(
                             f"{IDENTITY_SVC}/api/raven/missions/{mission_id}",
                             json={"status": status, "result": result_str, "completed_at": completed_iso, "duration": duration, "artifacts": artifacts},
@@ -1455,7 +1463,7 @@ class RavenWorker:
                         completed_iso = datetime.now(UTC).isoformat()
                         duration = int(time.time() - started_ts) if started_ts else None
                         fail_workspace_id = payload.get("workspace_id")
-                        fail_artifacts = await _capture_mission_artifacts(mission_id, fail_workspace_id)
+                        fail_artifacts = await _capture_mission_artifacts(mission_id, fail_workspace_id, payload=payload)
                         await client.patch(
                             f"{IDENTITY_SVC}/api/raven/missions/{mission_id}",
                             json={"status": "failed", "result": str(e), "completed_at": completed_iso, "duration": duration, "artifacts": fail_artifacts},
