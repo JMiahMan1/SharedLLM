@@ -2,8 +2,8 @@
 """Family game nights: scheduling, invites, RSVP, reminders, cancellation.
 
 The handler is exercised against fakeredis with ``backend`` calls captured, so
-these tests run the real flow (create → CalendarRequest add → invites → RSVP →
-reminders → cancel → calendar delete) without a Nextcloud, Skylight or
+these tests run the real flow (create -> CalendarRequest add -> invites -> RSVP ->
+reminders -> cancel -> calendar delete) without a Nextcloud, Skylight or
 telemetry behind them.
 """
 from __future__ import annotations

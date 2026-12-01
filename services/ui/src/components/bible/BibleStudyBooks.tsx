@@ -68,7 +68,7 @@ export default function BibleStudyBooks({
 
   // Show every imported study book that has readable sections. Hiding books
   // without author metadata made a perfectly good PDF look as if the import
-  // had failed; the author is optional, the book is not. Admin › Bible still
+  // had failed; the author is optional, the book is not. Admin > Bible still
   // owns deletion, so a bad import is removed there rather than silently
   // disappearing from the shelf.
   const studyBooks = (books.data?.books ?? []).filter((item) => item.chapter_count > 0);
@@ -117,11 +117,11 @@ export default function BibleStudyBooks({
           onClick={() => setBook(null)}
           className="min-h-9 text-xs text-slate-400"
         >
-          ← All study books
+          &lt;- All study books
         </button>
         {detail.isLoading ? (
           <p className="flex items-center gap-2 text-xs text-slate-500">
-            <Loader2 size={13} className="animate-spin" /> Opening {book.title}…
+            <Loader2 size={13} className="animate-spin" /> Opening {book.title}...
           </p>
         ) : (
           <p className="text-xs text-rose-300">
@@ -139,9 +139,9 @@ export default function BibleStudyBooks({
         Study books
       </h2>
       {books.isLoading ? (
-        <p className="text-xs text-slate-500">Loading…</p>
+        <p className="text-xs text-slate-500">Loading...</p>
       ) : studyBooks.length === 0 ? (
-        <p className="text-xs text-slate-500">No study books yet. Import one in Admin › Bible.</p>
+        <p className="text-xs text-slate-500">No study books yet. Import one in Admin &gt; Bible.</p>
       ) : (
         <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {studyBooks.map((item) => (
@@ -157,7 +157,7 @@ export default function BibleStudyBooks({
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs text-slate-200">{item.title}</span>
                   <span className="block truncate text-[10px] text-slate-500">
-                    {item.author.trim() ? `${item.author.trim()} · ` : ''}
+                    {item.author.trim() ? `${item.author.trim()} | ` : ''}
                     {item.chapter_count} sections
                   </span>
                 </span>

@@ -48,7 +48,7 @@ function EntryView({
   if (entry.isLoading) {
     return (
       <p className="flex items-center gap-2 py-6 text-sm text-slate-400">
-        <Loader2 size={14} className="animate-spin" /> Opening {strongs}…
+        <Loader2 size={14} className="animate-spin" /> Opening {strongs}...
       </p>
     );
   }
@@ -69,8 +69,8 @@ function EntryView({
           <StrongsChip strongs={first.strongs} />
           <span className="text-[11px] uppercase tracking-wide text-slate-500">
             {languageLabel(first.language)}
-            {first.part_of_speech ? ` · ${first.part_of_speech}` : ''}
-            {first.gk ? ` · GK ${first.gk}` : ''}
+            {first.part_of_speech ? ` | ${first.part_of_speech}` : ''}
+            {first.gk ? ` | GK ${first.gk}` : ''}
           </span>
         </div>
         {first.lemma && (
@@ -95,7 +95,7 @@ function EntryView({
       {first.usage.length > 0 && (
         <section>
           <h4 className="mb-1.5 text-[11px] uppercase tracking-wider text-slate-500">
-            KJV translation count · {first.usage_total}
+            KJV translation count | {first.usage_total}
           </h4>
           <div className="flex flex-wrap gap-1.5" data-testid="bible-word-usage">
             {first.usage.map((u) => (
@@ -142,7 +142,7 @@ function EntryView({
             disabled={entry.isFetchingNextPage}
             className="mt-2 min-h-11 rounded-xl border border-white/10 px-3 text-xs text-sky-200 hover:bg-white/5"
           >
-            {entry.isFetchingNextPage ? 'Loading…' : `Show more (${verses.length} of ${first.occurrences.total})`}
+            {entry.isFetchingNextPage ? 'Loading...' : `Show more (${verses.length} of ${first.occurrences.total})`}
           </button>
         )}
       </section>
@@ -241,7 +241,7 @@ export default function WordStudyPanel({
           )}
           <p className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold text-amber-300">
             <Languages size={15} aria-hidden />
-            <span className="truncate">{current ? `Strong's ${current}` : searched ? `“${searched}”` : `Word study${reference ? ` · ${reference}` : ''}`}</span>
+            <span className="truncate">{current ? `Strong's ${current}` : searched ? `"${searched}"` : `Word study${reference ? ` | ${reference}` : ''}`}</span>
           </p>
           <button type="button" onClick={onClose} aria-label="Close word study" className="min-h-11 min-w-11 flex items-center justify-center rounded-xl text-slate-400 hover:text-white">
             <X size={16} />
@@ -271,9 +271,9 @@ export default function WordStudyPanel({
           <EntryView key={current} strongs={current} onOpenRef={onOpenRef} />
         ) : searched ? (
           hits.isLoading ? (
-            <p className="flex items-center gap-2 text-sm text-slate-400"><Loader2 size={14} className="animate-spin" /> Searching…</p>
+            <p className="flex items-center gap-2 text-sm text-slate-400"><Loader2 size={14} className="animate-spin" /> Searching...</p>
           ) : (hits.data?.results.length ?? 0) === 0 ? (
-            <p className="text-sm text-slate-400">No entry matches “{searched}”.</p>
+            <p className="text-sm text-slate-400">No entry matches "{searched}".</p>
           ) : (
             <ul className="space-y-1" data-testid="bible-word-hits">
               {hits.data?.results.map((hit) => (
@@ -287,7 +287,7 @@ export default function WordStudyPanel({
           )
         ) : reference ? (
           words.isLoading ? (
-            <p className="flex items-center gap-2 text-sm text-slate-400"><Loader2 size={14} className="animate-spin" /> Reading the words…</p>
+            <p className="flex items-center gap-2 text-sm text-slate-400"><Loader2 size={14} className="animate-spin" /> Reading the words...</p>
           ) : (words.data?.words.length ?? 0) === 0 ? (
             <p className="text-sm text-slate-400" data-testid="bible-word-none">
               The concordance has no numbered words for {reference}. Search for a word above.

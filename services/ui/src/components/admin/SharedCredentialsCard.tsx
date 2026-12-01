@@ -120,7 +120,7 @@ export const SharedCredentialsCard: FC<{ username: string; isAdmin: boolean; isS
   if (isLoading) {
     return (
       <div className="p-4 glass-card border-white/5 bg-white/5 rounded-xl text-xs text-slate-400">
-        Loading shared service access…
+        Loading shared service access...
       </div>
     );
   }
@@ -176,7 +176,7 @@ export const SharedCredentialsCard: FC<{ username: string; isAdmin: boolean; isS
         <p className="text-[9px] text-slate-500">
           Last changed by <span className="font-mono">{data.granted_by}</span>
           {data.granted_at ? ` on ${new Date(data.granted_at).toLocaleString()}` : ''}
-          {data.note ? `: “${data.note}”` : ''}
+          {data.note ? `: "${data.note}"` : ''}
         </p>
       ) : null}
 
@@ -205,7 +205,7 @@ export const SharedCredentialsCard: FC<{ username: string; isAdmin: boolean; isS
             className="glass-button min-h-11 px-3 text-[10px] font-black uppercase tracking-widest flex items-center gap-2 disabled:opacity-40"
           >
             <KeyRound size={14} />
-            {tokens.isPending ? 'Filing tokens…' : 'Give everyone their own Audiobookshelf token'}
+            {tokens.isPending ? 'Filing tokens...' : 'Give everyone their own Audiobookshelf token'}
           </button>
           <p className="text-[10px] text-slate-500 leading-relaxed">
             Audiobookshelf keeps one token per account. This copies each account&apos;s own token onto the
@@ -238,7 +238,7 @@ export const SharedCredentialsCard: FC<{ username: string; isAdmin: boolean; isS
               className="glass-button min-h-11 px-3 text-[10px] font-black uppercase tracking-widest flex items-center gap-2 disabled:opacity-40"
             >
               <UserPlus size={14} />
-              {provision.isPending ? 'Setting accounts up…' : 'Create missing Audiobookshelf accounts'}
+              {provision.isPending ? 'Setting accounts up...' : 'Create missing Audiobookshelf accounts'}
             </button>
             <p className="text-[10px] text-slate-500 leading-relaxed">
               Anyone in this household without an Audiobookshelf account gets one with this password (they can

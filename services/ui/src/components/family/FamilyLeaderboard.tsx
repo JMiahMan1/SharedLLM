@@ -97,7 +97,7 @@ function PlayerGames({
                 )}
                 <span className="font-mono text-xs font-bold text-amber-200">{row.my_best.toLocaleString()}</span>
                 <span className="w-16 shrink-0 text-right text-[10px] text-slate-400">
-                  {row.my_rank ? `#${row.my_rank}` : '-'} · {row.my_plays} {row.my_plays === 1 ? 'play' : 'plays'}
+                  {row.my_rank ? `#${row.my_rank}` : '-'} | {row.my_plays} {row.my_plays === 1 ? 'play' : 'plays'}
                 </span>
               </li>
             );
@@ -213,7 +213,7 @@ function PlayerRow({
           <span className="mt-0.5 block text-[11px] text-slate-400">
             {played ? (
               <>
-                👑 {player.crowns} · 🏅 {player.podiums} · {player.games_scored}{' '}
+                👑 {player.crowns} | 🏅 {player.podiums} | {player.games_scored}{' '}
                 {player.games_scored === 1 ? 'game' : 'games'}
               </>
             ) : (

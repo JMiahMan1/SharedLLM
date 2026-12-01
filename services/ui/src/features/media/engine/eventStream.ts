@@ -2,7 +2,7 @@ import { getServerOrigin } from '../../../lib/serverUrl';
 import { ensureMediaToken } from '../../../lib/mediaToken';
 import type { MediaEvent } from '../store/ingest';
 
-/** Poll this often while the stream is down (§7.2). */
+/** Poll this often while the stream is down (Section 7.2). */
 export const FALLBACK_POLL_MS = 10_000;
 /** Start polling once the stream has been down this long. */
 export const FALLBACK_AFTER_MS = 5_000;
@@ -32,7 +32,7 @@ export async function mediaEventsUrl(): Promise<string | null> {
 }
 
 /**
- * The server's media event stream (SSE, §7.2): a snapshot of every player on
+ * The server's media event stream (SSE, Section 7.2): a snapshot of every player on
  * connect, then player and queue changes as they happen, so remote outputs
  * update within a second instead of on the next poll.
  *

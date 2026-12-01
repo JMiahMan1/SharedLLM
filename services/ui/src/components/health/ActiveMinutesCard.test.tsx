@@ -56,7 +56,7 @@ beforeEach(() => vi.clearAllMocks());
 
 describe('activeMinutesLine', () => {
   it('reads the week against the target', () => {
-    expect(activeMinutesLine(week())).toBe('70 active minutes of 150 · 80 to go this week.');
+    expect(activeMinutesLine(week())).toBe('70 active minutes of 150 | 80 to go this week.');
     expect(activeMinutesLine(week({ total_minutes: 160 }))).toBe('160 active minutes: your 150-minute week is done.');
     expect(activeMinutesLine(week({ target_minutes: null }))).toBe('70 active minutes so far this week.');
     expect(activeMinutesLine(week({ total_minutes: null }))).toBe('Nothing recorded this week yet.');
@@ -87,7 +87,7 @@ describe('ActiveMinutesCard', () => {
     fireEvent.change(screen.getByLabelText('Workout time'), { target: { value: '07:00' } });
     fireEvent.click(screen.getByText('Add to calendar'));
     await waitFor(() =>
-      expect(api.addCalendarEvent).toHaveBeenCalledWith({ summary: '🏃 Run · 30 min', start_time: '2026-10-22 07:00' }),
+      expect(api.addCalendarEvent).toHaveBeenCalledWith({ summary: '🏃 Run | 30 min', start_time: '2026-10-22 07:00' }),
     );
   });
 

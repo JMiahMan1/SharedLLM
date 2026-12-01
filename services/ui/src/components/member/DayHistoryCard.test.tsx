@@ -46,7 +46,7 @@ describe('DayHistoryCard', () => {
     expect(home).toHaveTextContent('1 h 5 min');
     expect(school).toHaveTextContent('2Lincoln Elementary');
     expect(screen.getByTestId('day-history-trip')).toHaveTextContent('Home to Lincoln Elementary');
-    expect(screen.getByTestId('day-history-trip')).toHaveTextContent('4.3 mi · 15 min · top 45 mph');
+    expect(screen.getByTestId('day-history-trip')).toHaveTextContent('4.3 mi | 15 min | top 45 mph');
     expect(api.getPersonDay).toHaveBeenCalledWith('leo', localDay());
   });
 

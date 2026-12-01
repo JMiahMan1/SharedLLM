@@ -51,7 +51,7 @@ public final class MediaStatus {
      * {@code /execute/media/transport} accepts only {@code pause}/{@code resume}
      * for play/pause (it rejects {@code play_pause}), so the button resolves
      * against the state the widget is already showing. Next/previous map
-     * straight through ({@code next_track} → {@code next}).
+     * straight through ({@code next_track} -> {@code next}).
      */
     public static String transportCommand(String button, boolean playing) {
         if ("play_pause".equals(button)) return playing ? "pause" : "resume";

@@ -1,4 +1,4 @@
-"""P2-T26 / §7.3: per-user MA player scope on WS /api/ma-jsonrpc.
+"""P2-T26 / Section 7.3: per-user MA player scope on WS /api/ma-jsonrpc.
 
 Physical players map onto HA ``media_player.mass_<id>`` entities and are
 checked against Identity's device assignments; the browser's own web player

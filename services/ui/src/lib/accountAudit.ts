@@ -41,7 +41,7 @@ export function describeEvent(event: AccountAuditEvent): string {
 
 export function describeChange(change: AccountAuditEvent['changes'][number]): string {
   const name = FIELD_LABELS[change.field] ?? change.field.replace(/_/g, ' ');
-  if (change.to !== undefined && typeof change.to === 'boolean') return `${name} → ${change.to ? 'on' : 'off'}`;
-  if (Array.isArray(change.to)) return `${name} → ${change.to.length ? change.to.join(', ') : 'none'}`;
+  if (change.to !== undefined && typeof change.to === 'boolean') return `${name} to ${change.to ? 'on' : 'off'}`;
+  if (Array.isArray(change.to)) return `${name} to ${change.to.length ? change.to.join(', ') : 'none'}`;
   return `${name} ${change.change}`;
 }

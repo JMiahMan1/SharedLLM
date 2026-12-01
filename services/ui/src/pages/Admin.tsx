@@ -326,7 +326,7 @@ const Admin = () => {
     enabled: activeTab === 'users',
   });
   const roleNames = (user: UserProfile) =>
-    (roleCatalog?.roles ?? []).filter((r) => user.role_ids?.includes(r.id)).map((r) => r.name).join(' · ');
+    (roleCatalog?.roles ?? []).filter((r) => user.role_ids?.includes(r.id)).map((r) => r.name).join(' | ');
 
   const { data: devices = [] } = useQuery<DeviceAssignment[]>({
     queryKey: ['devices'],
@@ -988,7 +988,7 @@ const Admin = () => {
                   <p className="text-sm font-semibold text-amber-300">Discovery Warnings</p>
                   <ul className="mt-1 space-y-1">
                     {discoveryWarnings.map((w, i) => (
-                      <li key={i} className="text-xs text-amber-200/80">• {w}</li>
+                      <li key={i} className="text-xs text-amber-200/80">- {w}</li>
                     ))}
                   </ul>
                 </div>
@@ -999,7 +999,7 @@ const Admin = () => {
                   <p className="text-sm font-semibold text-red-300">Discovery Errors</p>
                   <ul className="mt-1 space-y-1">
                     {discoveryErrors.map((e, i) => (
-                      <li key={i} className="text-xs text-red-200/80">• {e}</li>
+                      <li key={i} className="text-xs text-red-200/80">- {e}</li>
                     ))}
                   </ul>
                 </div>
@@ -1061,7 +1061,7 @@ const Admin = () => {
                 aria-label="Star recipient"
                 className="glass-input px-3 py-2 text-sm min-h-11 pointer-coarse:min-h-11"
               >
-                <option value="">Choose a person…</option>
+                <option value="">Choose a person...</option>
                 {users.map((user) => (
                   <option key={user.username} value={user.username}>
                     {user.full_name || user.username} (@{user.username})
@@ -2057,7 +2057,7 @@ const Admin = () => {
                                disabled={isRestarting || isUpdating}
                                className={`glass-button min-h-11 px-3 text-[10px] font-black uppercase tracking-widest ${hasDownloadedUpdate ? 'border-emerald-500/50 text-emerald-400' : ''}`}
                              >
-                               <RefreshCw size={12} className={isRestarting ? 'animate-spin' : ''} /> {isRestarting ? 'Restarting…' : hasDownloadedUpdate ? 'Apply Update' : 'Restart'}
+                               <RefreshCw size={12} className={isRestarting ? 'animate-spin' : ''} /> {isRestarting ? 'Restarting...' : hasDownloadedUpdate ? 'Apply Update' : 'Restart'}
                              </button>
                              {showPullAndRestart && (
                                <button
@@ -2069,7 +2069,7 @@ const Admin = () => {
                                  disabled={isUpdating || isRestarting || pullAndRestartMutation.isPending}
                                  className={`glass-button min-h-11 px-3 text-[10px] font-black uppercase tracking-widest ${hasUpdate ? 'border-orange-500/50 text-orange-400' : 'border-indigo-500/50 text-indigo-400'}`}
                                >
-                                 <ArrowUpCircle size={12} className={isUpdating ? 'animate-spin' : ''} /> {isUpdating ? 'Updating…' : 'Update & Restart'}
+                                 <ArrowUpCircle size={12} className={isUpdating ? 'animate-spin' : ''} /> {isUpdating ? 'Updating...' : 'Update & Restart'}
                                </button>
                              )}
                              {!showPullAndRestart && (
@@ -2311,7 +2311,7 @@ const Admin = () => {
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               className="glass-input min-h-11 w-full"
-              placeholder="••••••••"
+              placeholder="********"
               autoFocus
             />
           </div>

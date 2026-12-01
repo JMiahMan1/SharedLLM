@@ -60,7 +60,7 @@ function useRecorder() {
 }
 
 function statusLine(s: VoiceStatus): string {
-  if (s.enrolled) return `Enrolled · ${s.samples} recording${s.samples === 1 ? '' : 's'}`;
+  if (s.enrolled) return `Enrolled | ${s.samples} recording${s.samples === 1 ? '' : 's'}`;
   if (s.samples) return `${s.samples} of ${s.min_samples} recordings`;
   return 'Not set up';
 }
@@ -176,7 +176,7 @@ export default function VoiceSignaturePanel() {
     return <div className="glass-panel rounded-2xl p-5 text-sm text-red-300">Could not load your voice profile.</div>;
   }
   if (!status) {
-    return <div className="glass-panel rounded-2xl p-5 text-sm text-slate-400">Loading your voice profile…</div>;
+    return <div className="glass-panel rounded-2xl p-5 text-sm text-slate-400">Loading your voice profile...</div>;
   }
 
   const busy = purpose !== null || enroll.isPending || test.isPending || forget.isPending;
@@ -223,18 +223,18 @@ export default function VoiceSignaturePanel() {
           <p className="text-[10px] uppercase tracking-widest text-slate-500 font-semibold">
             {status.enrolled ? 'Optional: one more recording' : `Recording ${status.samples + 1} of ${status.min_samples}: read this aloud`}
           </p>
-          <p className="mt-2 text-base sm:text-lg text-white leading-snug" data-testid="voice-phrase">“{phrase}”</p>
+          <p className="mt-2 text-base sm:text-lg text-white leading-snug" data-testid="voice-phrase">"{phrase}"</p>
         </div>
       )}
 
       {purpose && (
         <p className="text-sm text-red-300 flex items-center gap-2" role="status">
           <span className="h-2 w-2 rounded-full bg-red-400 animate-pulse" />
-          {purpose === 'enroll' ? 'Recording' : 'Listening'}… {seconds}s
+          {purpose === 'enroll' ? 'Recording' : 'Listening'}... {seconds}s
         </p>
       )}
       {(enroll.isPending || test.isPending) && (
-        <p className="text-sm text-slate-400" role="status">Working out your voice signature…</p>
+        <p className="text-sm text-slate-400" role="status">Working out your voice signature...</p>
       )}
       {problem && (
         <p className="text-sm text-red-300" role="alert" data-testid="voice-problem">
@@ -286,8 +286,8 @@ export default function VoiceSignaturePanel() {
       <p className="text-xs text-slate-500 leading-relaxed">
         Each recording is turned into a voice signature on this server and the audio is thrown away. Nothing is sent to an outside service.
         {status.enrolled
-          ? ' You can also refresh it by voice: say “Hey Jarvis, learn my voice” at a satellite, then talk normally for three commands.'
-          : ' Once enrolled, you can say “Hey Jarvis, learn my voice” at a satellite to add three more samples by talking normally.'}
+          ? ' You can also refresh it by voice: say "Hey Jarvis, learn my voice" at a satellite, then talk normally for three commands.'
+          : ' Once enrolled, you can say "Hey Jarvis, learn my voice" at a satellite to add three more samples by talking normally.'}
       </p>
     </div>
   );

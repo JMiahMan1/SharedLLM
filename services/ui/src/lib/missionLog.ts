@@ -200,7 +200,7 @@ function payloadSummary(payload: string | undefined): string {
     const value = obj[key];
     if (typeof value === 'string' && value.trim()) {
       const text = value.trim();
-      return text.length > 120 ? `${text.slice(0, 120)}…` : text;
+      return text.length > 120 ? `${text.slice(0, 120)}...` : text;
     }
   }
   return '';
@@ -245,7 +245,7 @@ function buildStep(
   // With no recognised tool name there is no card title to carry the line, so
   // keep the event's own text rather than silently dropping an old log's action.
   if (!detail && !name) detail = rawActionText;
-  if (detail.length > 240) detail = `${detail.slice(0, 240)}…`;
+  if (detail.length > 240) detail = `${detail.slice(0, 240)}...`;
 
   return {
     events,

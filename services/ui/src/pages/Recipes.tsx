@@ -460,7 +460,7 @@ export default function Recipes() {
             </div>
             <div className="space-y-4">
               <p className="text-sm text-slate-300">{draftRecipe.note}</p>
-              <p className="text-xs text-slate-500">Serves {draftRecipe.servings} · {draftRecipe.ingredients.join(', ')}</p>
+              <p className="text-xs text-slate-500">Serves {draftRecipe.servings} | {draftRecipe.ingredients.join(', ')}</p>
               <div className="h-48 overflow-y-auto text-sm text-slate-200 whitespace-pre-wrap font-mono bg-slate-900/50 rounded-lg p-3 border border-white/10">
                 {draftRecipe.markdown}
               </div>

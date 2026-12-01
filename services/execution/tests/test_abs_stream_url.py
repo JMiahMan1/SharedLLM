@@ -4,7 +4,7 @@ The raw ABS JWT used to be embedded in the stream URL
 (``.../stream?format=mp4&token=<abs key>``), which devices persist in their
 history (HA records media_content_id). The URL handed to the device must
 instead route through the gateway with a short-lived signed media token
-(``?user=...&mt=...``, §7.4) that expires.
+(``?user=...&mt=...``, Section 7.4) that expires.
 
 Since ABS 2.x playback is session-based the device URL is built by
 ``get_session_track_url`` (``/api/media/stream/abs-session/{session}/{track}``);

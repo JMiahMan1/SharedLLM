@@ -104,7 +104,7 @@ public final class MaterialIcons {
         d.setTint(color);
     }
 
-    /** dp → px for icon grid cells. */
+    /** dp -> px for icon grid cells. */
     public static int dp(Resources res, float dp) {
         return Math.round(TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, dp, res.getDisplayMetrics()));

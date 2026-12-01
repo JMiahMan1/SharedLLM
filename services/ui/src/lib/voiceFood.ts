@@ -24,7 +24,7 @@ const NUMBER_WORDS: Record<string, number> = {
 const MEALS: Meal[] = ['breakfast', 'lunch', 'dinner', 'snack'];
 const FILLER = /^(i\s+(had|ate|have|just\s+had)|for\s+\w+\s+i\s+had|log|add|some|with)\s+/;
 
-/** The meal named in the sentence ("…for lunch"), if any. */
+/** The meal named in the sentence ("...for lunch"), if any. */
 export function spokenMeal(text: string): Meal | null {
   const lower = text.toLowerCase();
   return MEALS.find((meal) => new RegExp(`\\b${meal}\\b`).test(lower)) ?? null;

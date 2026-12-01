@@ -17,7 +17,7 @@ const placeName = (l: TripLocation | undefined | null) => l?.zone || l?.name || 
 
 function eventSummary(e: DrivingEventCounts): string {
   const parts = EVENT_ROWS.filter((r) => e[r.key]).map((r) => `${e[r.key]} ${r.label.toLowerCase()}`);
-  return parts.length ? parts.join(' · ') : 'No events';
+  return parts.length ? parts.join(' | ') : 'No events';
 }
 
 /**

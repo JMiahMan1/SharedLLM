@@ -26,7 +26,7 @@ const SOURCE_LABELS: Record<Source, string> = {
 };
 
 /**
- * Admin › Bible › Books: import ordinary books (PDF, EPUB, MOBI/AZW3, DOCX,
+ * Admin > Bible > Books: import ordinary books (PDF, EPUB, MOBI/AZW3, DOCX,
  * text) for devotionals and study. A book is not a Bible translation, so this
  * panel never asks for a translation code and never runs the 66-book
  * completeness check. A book imported before the cleanup normaliser (or any
@@ -172,7 +172,7 @@ export default function BibleBooksPanel() {
         ) : null}
         {listing.isLoading ? (
           <div className="flex items-center gap-2 text-xs text-slate-500">
-            <Loader2 size={14} className="animate-spin" /> Reading the shelf…
+            <Loader2 size={14} className="animate-spin" /> Reading the shelf...
           </div>
         ) : listing.isError ? (
           <p className="text-xs text-rose-300">{errorText(listing.error, 'Could not read that shelf.')}</p>
@@ -318,7 +318,7 @@ export default function BibleBooksPanel() {
       <div>
         <p className="mb-1 text-[11px] uppercase tracking-wider text-slate-500">Imported books</p>
         {books.isLoading ? (
-          <p className="text-xs text-slate-500">Loading…</p>
+          <p className="text-xs text-slate-500">Loading...</p>
         ) : (books.data?.books ?? []).length === 0 ? (
           <p className="text-xs text-slate-500">No books imported yet.</p>
         ) : (
@@ -332,9 +332,9 @@ export default function BibleBooksPanel() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs text-slate-200">{book.title}</p>
                   <p className="truncate text-[10px] text-slate-500">
-                    {book.author || 'Unknown author'} · {book.kind === 'devotional' ? 'Daily Devotions' : 'Bible study'} ·{' '}
-                    {book.chapter_count} sections · {book.source}
-                    {(book.format_version ?? 0) === 0 ? ' · raw import' : ''}
+                    {book.author || 'Unknown author'} | {book.kind === 'devotional' ? 'Daily Devotions' : 'Bible study'} |{' '}
+                    {book.chapter_count} sections | {book.source}
+                    {(book.format_version ?? 0) === 0 ? ' | raw import' : ''}
                   </p>
                 </div>
                 {book.reformattable !== false ? (

@@ -113,7 +113,7 @@ function useTabLock(player: SharedPlayer) {
 
 /**
  * The lock screen, notification and media keys follow this device's playback
- * (§6.7). Metadata changes with the track; the scrubber with the position.
+ * (Section 6.7). Metadata changes with the track; the scrubber with the position.
  */
 function useOsMediaSession(player: SharedPlayer) {
   // Artwork URLs are signed with the media token; re-apply once it arrives.

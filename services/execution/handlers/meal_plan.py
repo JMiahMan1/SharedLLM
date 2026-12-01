@@ -2,7 +2,7 @@
 """Plan a dinner into the week's meal-plan note from a spoken request.
 
 The plan is plain markdown in Nextcloud at ``Recipes/Meal plan.md``: a
-``#meal-plan`` tag and one checklist line per day (``- [ ] Tue · Chicken
+``#meal-plan`` tag and one checklist line per day (``- [ ] Tue - Chicken
 Chili``). The Recipes page owns that format (``services/ui/src/lib/mealPlan.ts``
 -> ``parseMealPlan`` / ``buildMealPlan``); this handler mirrors it line for line
 so the assistant writes exactly what the page reads back.
@@ -48,9 +48,9 @@ _WEEKDAY_ALIASES = {
 #: "today" / "tonight" / "tomorrow" resolved against the local date.
 _RELATIVE_DAYS = {"today": 0, "tonight": 0, "tomorrow": 1}
 
-#: A stored day line: ``- [ ] Tue · Chicken Chili`` (the ``·`` and title are optional).
+#: A stored day line: ``- [ ] Tue - Chicken Chili`` (the ``-`` and title are optional).
 _DAY_LINE = re.compile(
-    r"^-\s*\[([ xX])\]\s*(Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:\s*·\s*(.*?))?\s*$",
+    r"^-\s*\[([ xX])\]\s*(Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:\s*[-\u00b7]\s*(.*?))?\s*$",
     re.IGNORECASE,
 )
 
@@ -60,17 +60,17 @@ _DAY_WORD = re.compile(
     r"\b(?:" + "|".join(sorted(_WEEKDAY_ALIASES, key=len, reverse=True)) + r"|today|tonight|tomorrow)\b",
     re.IGNORECASE,
 )
-#: The verb a spoken request opens with ("add a …", "plan …", "put …").
+#: The verb a spoken request opens with ("add a ...", "plan ...", "put ...").
 _LEAD = re.compile(
     r"^\s*(?:please\s+)?(?:can\s+you\s+|could\s+you\s+)?"
     r"(?:add|plan|put|schedule|make|set\s+up|throw)\s+",
     re.IGNORECASE,
 )
-#: A preposition left dangling once the day word is removed ("… to Tuesday").
+#: A preposition left dangling once the day word is removed ("... to Tuesday").
 _TRAILING_PREPOSITION = re.compile(r"(?:^|\s+)(?:for|to|on|this|next|the)\s*$", re.IGNORECASE)
 #: An article the phrase opens with ("a slow-cooker meal").
 _ARTICLE = re.compile(r"^\s*(?:a|an|the|some|my|our)\s+", re.IGNORECASE)
-#: A generic noun the phrase ends with ("… meal", "… dinner").
+#: A generic noun the phrase ends with ("... meal", "... dinner").
 _TAIL_NOUN = re.compile(r"\s+(?:meal|dinner|dish|recipe|menu|please)\s*$", re.IGNORECASE)
 _EDGES = re.compile(r"^[\s,.;:!?]+|[\s,.;:!?]+$")
 
@@ -115,7 +115,7 @@ def parse_recipe_name(text: str | None) -> str:
     """
     cleaned = _DAY_WORD.sub(" ", text or "")
     cleaned = _LEAD.sub("", cleaned)
-    # "… to Tuesday" leaves a dangling preposition, and "… on the menu" leaves
+    # "... to Tuesday" leaves a dangling preposition, and "... on the menu" leaves
     # a phrase; strip either end, repeatedly, until neither applies.
     while True:
         before = cleaned
@@ -164,7 +164,7 @@ def match_recipe_title(name: str, titles: list[str]) -> str:
 
 def _day_line(day: str, title: str | None, cooked: bool) -> str:
     mark = "x" if cooked else " "
-    return f"- [{mark}] {day}" + (f" · {title}" if title else "")
+    return f"- [{mark}] {day}" + (f" - {title}" if title else "")
 
 
 def apply_meal(body: str | None, day: str, title: str, cooked: bool | None = None) -> str:

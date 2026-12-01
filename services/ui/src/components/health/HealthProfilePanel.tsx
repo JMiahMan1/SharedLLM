@@ -490,9 +490,9 @@ export default function HealthProfilePanel() {
                 {formatMeasure(key, sample.value, sample.unit)}
               </p>
               <p className="text-[10px] text-slate-500">
-                {formatDayLabel(sample.recorded_at.slice(0, 10))} · {healthSourceName(sample.source)}
+                {formatDayLabel(sample.recorded_at.slice(0, 10))} | {healthSourceName(sample.source)}
                 {key === 'resting_hr' && summaryQuery.data?.resting_hr_baseline
-                  ? ` · baseline ${Math.round(summaryQuery.data.resting_hr_baseline)} bpm`
+                  ? ` | baseline ${Math.round(summaryQuery.data.resting_hr_baseline)} bpm`
                   : ''}
               </p>
               <button
@@ -527,7 +527,7 @@ export default function HealthProfilePanel() {
             </div>
             {historyQuery.isLoading && (
               <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-400">
-                <Loader2 size={12} className="animate-spin" /> Loading readings…
+                <Loader2 size={12} className="animate-spin" /> Loading readings...
               </p>
             )}
             {historyQuery.isError && (
@@ -558,7 +558,7 @@ export default function HealthProfilePanel() {
                       {formatMeasure(historyFor, sample.value, sample.unit)}
                     </span>
                     <span className="text-[10px] text-slate-500">
-                      {formatDayLabel(sample.recorded_at.slice(0, 10))} · {healthSourceName(sample.source)}
+                      {formatDayLabel(sample.recorded_at.slice(0, 10))} | {healthSourceName(sample.source)}
                     </span>
                     <button
                       type="button"
@@ -676,7 +676,7 @@ export default function HealthProfilePanel() {
                 key={`${entry.viewer}-${entry.scope}`}
                 className="flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 text-[10px] capitalize text-slate-300"
               >
-                {entry.viewer} · {entry.scope}
+                {entry.viewer} | {entry.scope}
                 <button
                   type="button"
                   aria-label={`Stop sharing ${entry.scope} with ${entry.viewer}`}
@@ -699,7 +699,7 @@ export default function HealthProfilePanel() {
               onChange={(event) => setShareViewer(event.target.value)}
               className="glass-input mt-1 h-10 min-w-32 px-2 text-xs capitalize pointer-coarse:h-11"
             >
-              <option value="">Choose…</option>
+              <option value="">Choose...</option>
               {family.map((member) => (
                 <option key={member.username} value={member.username}>
                   {member.display_name || member.username}

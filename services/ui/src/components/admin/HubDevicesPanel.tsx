@@ -119,7 +119,7 @@ export const HubDevicesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
       </div>
 
       {isError && <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200">{errorText(error, 'Could not load the devices')}</p>}
-      {isPending && <p className="text-sm text-slate-400">Loading…</p>}
+      {isPending && <p className="text-sm text-slate-400">Loading...</p>}
       {!isPending && !isError && !shown.length && (
         <p className="rounded-2xl border border-white/5 bg-white/5 px-4 py-6 text-center text-sm text-slate-500">
           {devices.length ? 'None of this kind.' : 'No devices from HomeHub yet. Refresh to read them now.'}
@@ -136,8 +136,8 @@ export const HubDevicesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
               </p>
               <p className="mt-0.5 truncate text-xs text-slate-400">
                 {KIND_WORDS[d.kind]}
-                {d.hub_area ? ` · ${d.hub_area}` : ''}
-                {d.model ? ` · ${d.model}` : ''}
+                {d.hub_area ? ` | ${d.hub_area}` : ''}
+                {d.model ? ` | ${d.model}` : ''}
               </p>
             </div>
             <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:w-[28rem]">

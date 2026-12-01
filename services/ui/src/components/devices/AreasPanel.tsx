@@ -115,7 +115,7 @@ export default function AreasPanel() {
 
   return (
     <SetupSection title="Rooms & floors" icon={DoorOpen} testId="areas">
-      {(areas.isLoading || floors.isLoading) && <p className="p-4 text-sm text-slate-500">Loading rooms…</p>}
+      {(areas.isLoading || floors.isLoading) && <p className="p-4 text-sm text-slate-500">Loading rooms...</p>}
       {error && <p className="p-4 text-sm text-amber-300/90" role="alert">{failureText(error)}</p>}
 
       <div className="border-b border-white/5" data-testid="floors">

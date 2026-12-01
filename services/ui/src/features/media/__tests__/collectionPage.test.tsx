@@ -46,7 +46,7 @@ describe('CollectionPage (P5-T4)', () => {
     renderAt('/media/album/library/1');
     expect(await screen.findByRole('heading', { name: 'Neon Nights', level: 1 })).toBeInTheDocument();
     expect(asked).toEqual(['library://album/1']);
-    expect(screen.getByText(/3 songs · 10:40/)).toBeInTheDocument();
+    expect(screen.getByText(/3 songs | 10:40/)).toBeInTheDocument();
     const tracks = within(screen.getByRole('list', { name: 'Tracks' }));
     expect(tracks.getAllByRole('listitem')).toHaveLength(3);
     expect(tracks.getByText('2')).toBeInTheDocument();
@@ -91,7 +91,7 @@ describe('CollectionPage (P5-T4)', () => {
   it('says when an item is gone, when tracks could not load, and when it all failed', async () => {
     server.use(http.get('/api/media/item', () => HttpResponse.json({ detail: 'nope' }, { status: 404 })));
     const a = renderAt('/media/album/library/404');
-    expect(await screen.findByText('This album isn’t in your library', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText('This album isn\'t in your library', {}, { timeout: 5000 })).toBeInTheDocument();
     a.unmount();
 
     server.use(http.get('/api/media/item', () => HttpResponse.json({ ...albumFixture, children: [], errors: { ma: 'Music Assistant is unreachable: TimeoutError', abs: null } })));
@@ -101,7 +101,7 @@ describe('CollectionPage (P5-T4)', () => {
 
     server.use(http.get('/api/media/item', () => HttpResponse.json({ detail: 'x' }, { status: 502 })));
     renderAt('/media/album/library/1');
-    expect(await screen.findByText('Couldn’t load this album', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText('Couldn\'t load this album', {}, { timeout: 5000 })).toBeInTheDocument();
   });
 
   it('shows skeletons while loading', async () => {

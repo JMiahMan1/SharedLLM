@@ -74,7 +74,7 @@ function CameraPopup({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
-        {camerasQuery.isPending && <p role="status" className="mt-3 text-sm text-slate-300">Loading cameras from Home Hub…</p>}
+        {camerasQuery.isPending && <p role="status" className="mt-3 text-sm text-slate-300">Loading cameras from Home Hub...</p>}
         {camerasQuery.isError && (
           <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-950/50 p-3 text-sm text-red-100">
             <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden />
@@ -99,7 +99,7 @@ function CameraPopup({ onClose }: { onClose: () => void }) {
                   {snapshot ? (
                     <img src={snapshot} alt={`${camera.name} live view`} className="mt-2 aspect-video w-full rounded-lg bg-slate-950 object-cover" />
                   ) : (
-                    <p role="status" className="mt-2 text-xs text-slate-300">Waiting for a signed camera token…</p>
+                    <p role="status" className="mt-2 text-xs text-slate-300">Waiting for a signed camera token...</p>
                   )}
                 </div>
               );
@@ -278,7 +278,7 @@ export default function DisplayKiosk() {
       <div className="mx-auto flex max-w-[1600px] flex-col gap-4 sm:gap-5">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-300">Jarvis · smart display</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-300">Jarvis | smart display</p>
             <p data-testid="kiosk-clock" className="text-4xl font-light tabular-nums text-white sm:text-5xl lg:text-6xl">{time}</p>
             <p data-testid="kiosk-date" className="text-sm text-slate-300 sm:text-base">{date}</p>
           </div>
@@ -318,7 +318,7 @@ export default function DisplayKiosk() {
         <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <section data-testid="kiosk-weather" className="min-w-[280px] rounded-2xl border border-slate-700/70 bg-slate-900/80 p-4">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-300"><Cloud size={17} aria-hidden /> Weather</h2>
-            {weather.isPending && <p role="status" className="mt-2 text-sm text-slate-300">Loading forecast…</p>}
+            {weather.isPending && <p role="status" className="mt-2 text-sm text-slate-300">Loading forecast...</p>}
             {weather.isError && (
               <p role="alert" className="mt-2 text-sm text-red-200">
                 Forecast unavailable: {messageError(weather.error)}
@@ -335,7 +335,7 @@ export default function DisplayKiosk() {
 
           <section data-testid="active-timers" className="min-w-[280px] rounded-2xl border border-slate-700/70 bg-slate-900/80 p-4 sm:col-span-2">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-300"><Clock size={17} aria-hidden /> Active timers</h2>
-            {timersQuery.isPending && <p role="status" className="mt-2 text-sm text-slate-300">Loading timers…</p>}
+            {timersQuery.isPending && <p role="status" className="mt-2 text-sm text-slate-300">Loading timers...</p>}
             {timersQuery.isError && (
               <p role="alert" className="mt-2 text-sm text-red-200">Timers unavailable: {messageError(timersQuery.error)}</p>
             )}
@@ -451,11 +451,11 @@ export default function DisplayKiosk() {
                 <CameraOff size={16} className="mt-0.5 shrink-0" aria-hidden /> {cameraError}
               </p>
             )}
-            {call && <p className="mt-1 text-xs text-indigo-200">{call.name} · {call.status}</p>}
+            {call && <p className="mt-1 text-xs text-indigo-200">{call.name} | {call.status}</p>}
             {activeCalls.map((active) => (
               <p key={active.token} className="mt-1 truncate text-sm text-white">
-                {active.caller ? `${active.caller} → ` : ''}{active.name}
-                {active.video ? ' · video' : ' · audio'}
+                {active.caller ? `${active.caller} to ` : ''}{active.name}
+                {active.video ? ' | video' : ' | audio'}
               </p>
             ))}
             {activeCalls.length === 0 && !call && (
@@ -534,9 +534,9 @@ export default function DisplayKiosk() {
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-xs font-bold uppercase tracking-widest text-emerald-300">Listening · {voiceDevice.name}</p>
+                <p className="text-xs font-bold uppercase tracking-widest text-emerald-300">Listening | {voiceDevice.name}</p>
                 {voiceDevice.lastHeard && (
-                  <p data-testid="voice-transcript" className="mt-1 text-lg font-semibold">“{voiceDevice.lastHeard}”</p>
+                  <p data-testid="voice-transcript" className="mt-1 text-lg font-semibold">"{voiceDevice.lastHeard}"</p>
                 )}
                 {voiceDevice.lastReply && (
                   <p data-testid="voice-reply" className="mt-1 text-base text-amber-200">Jarvis: {voiceDevice.lastReply}</p>

@@ -885,7 +885,7 @@ def _passage(text: str, start: int, end: int, chars: int = PASSAGE_CHARS) -> str
         cuts = [cut for cut in (text.find("\n", end, right), text.find(" ", end, right)) if cut >= 0]
         if cuts:
             right = min(cuts)
-    return ("…" if left > 0 else "") + text[left:right].strip() + ("…" if right < len(text) else "")
+    return ("..." if left > 0 else "") + text[left:right].strip() + ("..." if right < len(text) else "")
 
 
 def find_passages(

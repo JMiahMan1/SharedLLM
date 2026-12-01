@@ -615,7 +615,7 @@ final class GuardScreenView {
         };
         ask.setOnClickListener(v -> {
             ask.setEnabled(false);
-            ask.setText("Asking…");
+            ask.setText("Asking...");
             error.setText("");
             String note = why.getText().toString().trim();
             int minutes = chosen[0];
@@ -628,7 +628,7 @@ final class GuardScreenView {
                         error.setText(problem);
                         return;
                     }
-                    ask.setText("Waiting for a parent…");
+                    ask.setText("Waiting for a parent...");
                     waiting.setText(UnlockAnswer.describe(UnlockAnswer.PENDING, null));
                     main.postDelayed(poll[0], 3000);
                 });
@@ -659,7 +659,7 @@ final class GuardScreenView {
         codeRow.addView(useCode, codeLp);
         useCode.setOnClickListener(v -> {
             useCode.setEnabled(false);
-            useCode.setText("Checking…");
+            useCode.setText("Checking...");
             error.setText("");
             String code = offline.getText().toString().trim();
             new Thread(() -> {
@@ -893,9 +893,9 @@ final class GuardScreenView {
         Button send = primaryButton(context, pal, "Send request");
         send.setOnClickListener(v -> {
             send.setEnabled(false);
-            send.setText("Sending…");
+            send.setText("Sending...");
             status.setTextColor(pal.textSecondary);
-            status.setText("Asking…");
+            status.setText("Asking...");
             String why = note.getText().toString().trim();
             new Thread(() -> {
                 String problem = GuardApi.askMoreTime(context, minutes[0], why);
@@ -937,9 +937,9 @@ final class GuardScreenView {
         Button send = primaryButton(context, pal, "Ask a parent");
         send.setOnClickListener(v -> {
             send.setEnabled(false);
-            send.setText("Asking…");
+            send.setText("Asking...");
             status.setTextColor(pal.textSecondary);
-            status.setText("Asking…");
+            status.setText("Asking...");
             String why = note.getText().toString().trim();
             new Thread(() -> {
                 String problem = GuardApi.askParent(context, "app_unblock", pkg, appName, why);
@@ -987,9 +987,9 @@ final class GuardScreenView {
                 return;
             }
             send.setEnabled(false);
-            send.setText("Sending…");
+            send.setText("Sending...");
             status.setTextColor(pal.textSecondary);
-            status.setText("Sending…");
+            status.setText("Sending...");
             new Thread(() -> {
                 String problem = GuardApi.messageParents(context, text);
                 new Handler(Looper.getMainLooper()).post(() -> {

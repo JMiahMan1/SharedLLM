@@ -68,7 +68,7 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
   return (
     <Modal isOpen={missionId != null} onClose={close} title={`Mission #${missionId ?? ''}`} size="3xl">
       <div className="overflow-y-auto p-4 sm:p-6 space-y-5 text-left">
-        {isLoading && <p className="text-sm text-slate-500">Loading mission…</p>}
+        {isLoading && <p className="text-sm text-slate-500">Loading mission...</p>}
         {isError && <p className="text-sm text-red-400">This mission could not be loaded.</p>}
         {mission && (
           <>
@@ -166,7 +166,7 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
                   disabled={!refinePrompt.trim() || refine.isPending}
                   className="glass-button min-h-11 px-4 text-[10px] font-black uppercase tracking-widest text-indigo-300 disabled:opacity-50"
                 >
-                  {refine.isPending ? 'Sending…' : 'Refine'}
+                  {refine.isPending ? 'Sending...' : 'Refine'}
                 </button>
               </div>
             </div>
@@ -248,7 +248,7 @@ function MissionArtifacts({ workspaceId }: { workspaceId: string }) {
   };
 
   if (error) return <p className="text-red-400 text-xs p-2">{error}</p>;
-  if (!entries) return <p className="text-slate-500 text-xs p-2">Loading files…</p>;
+  if (!entries) return <p className="text-slate-500 text-xs p-2">Loading files...</p>;
   if (entries.length === 0) return <p className="text-slate-500 text-xs p-2">No files in this workspace.</p>;
 
   return (

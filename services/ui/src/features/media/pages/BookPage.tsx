@@ -21,7 +21,7 @@ export const SKIP_BACK = 15;
 export const SKIP_FORWARD = 30;
 
 /**
- * An audiobook (§4.2): cover, author, series, length, how far in, Resume,
+ * An audiobook (Section 4.2): cover, author, series, length, how far in, Resume,
  * the chapters (a tap plays from that chapter) and the description. While the
  * book is what the selected output plays, −15 s / +30 s sit here too, and on
  * this device the speed. "Mark finished" saves it as done in Audiobookshelf.
@@ -51,8 +51,8 @@ export default function BookPage() {
       <div className="space-y-4">
         <BackToLibrary to="/media/library/audiobooks" label="Audiobooks" />
         {notFound
-          ? <EmptyState title="This book isn’t in your library" action={{ label: 'Go to your library', to: '/media/library/audiobooks' }} />
-          : <ErrorRetry title="Couldn’t load this book" detail={isAxiosError(q.error) && q.error.response ? errorText(q.error, 'Your audiobook server did not answer.') : 'Your audiobook server did not answer.'} onRetry={() => void q.refetch()} />}
+          ? <EmptyState title="This book isn't in your library" action={{ label: 'Go to your library', to: '/media/library/audiobooks' }} />
+          : <ErrorRetry title="Couldn't load this book" detail={isAxiosError(q.error) && q.error.response ? errorText(q.error, 'Your audiobook server did not answer.') : 'Your audiobook server did not answer.'} onRetry={() => void q.refetch()} />}
       </div>
     );
   }
@@ -130,7 +130,7 @@ export default function BookPage() {
           <p className={`text-xs font-medium uppercase tracking-wide ${muted}`}>Audiobook</p>
           <h1 className={`text-[clamp(1.5rem,4vw,2.25rem)] font-bold leading-tight ${text}`}>{book.name}</h1>
           <p className={`text-sm ${muted}`}>
-            {[book.artist, book.album, duration ? formatDuration(duration) : ''].filter(Boolean).join(' · ')}
+            {[book.artist, book.album, duration ? formatDuration(duration) : ''].filter(Boolean).join(' | ')}
           </p>
           {progress > 0 ? (
             <div className="max-w-md space-y-1">
@@ -138,7 +138,7 @@ export default function BookPage() {
                 <div className="h-full rounded-full bg-[var(--site-accent)]" style={{ width: `${Math.round(progress * 100)}%` }} />
               </div>
               <p className={`text-xs ${muted}`}>
-                {progress >= 1 ? 'Finished' : `${Math.round(progress * 100)}% listened${duration ? ` · ${formatTimeLeft(progress * duration, duration)}` : ''}`}
+                {progress >= 1 ? 'Finished' : `${Math.round(progress * 100)}% listened${duration ? ` | ${formatTimeLeft(progress * duration, duration)}` : ''}`}
               </p>
             </div>
           ) : null}

@@ -47,7 +47,7 @@ public final class BibleHub {
         if (label.isEmpty()) return new Continue("Start reading", "Open the Bible", null);
         int verse = pos.optInt("verse", 0);
         String ref = verse > 1 && chapter > 0 ? label + ":" + verse : label;
-        return new Continue(label, verse > 1 ? "Verse " + verse + " · pick up here" : "Pick up where you left off", ref);
+        return new Continue(label, verse > 1 ? "Verse " + verse + ", pick up here" : "Pick up where you left off", ref);
     }
 
     /** Today's reading in the first active plan: "Psalm 23" with "Day 12 of 90". */
@@ -67,7 +67,7 @@ public final class BibleHub {
         int days = plan.optInt("days", 0);
         int behind = plan.optInt("behind", 0);
         String caption = (day > 0 && days > 0 ? "Day " + day + " of " + days : name)
-                + (behind > 0 ? " · " + behind + " behind" : "");
+                + (behind > 0 ? ", " + behind + " behind" : "");
         return new Plan(value, caption, first.isEmpty() ? null : first);
     }
 }

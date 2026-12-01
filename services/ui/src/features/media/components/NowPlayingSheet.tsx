@@ -62,7 +62,7 @@ export default function NowPlayingSheet({
   // The URL is signed with the media token, so re-render when it arrives.
   useMediaToken();
   const art = proxiedImage(player?.mediaImage, imageWidth(380));
-  // The cover's colour, readable on the dark sheet (§6.5); the theme's otherwise.
+  // The cover's colour, readable on the dark sheet (Section 6.5); the theme's otherwise.
   const accentVars = accentStyle(useArtworkAccent(player?.mediaImage));
 
   const [favorite, setFavorite] = useState<{ uri: string; value: boolean } | null>(null);
@@ -502,7 +502,7 @@ export default function NowPlayingSheet({
                 >
                   <Timer size={16} aria-hidden />
                   <span className="max-w-[38vw] truncate">
-                    {sleepAt !== null ? `${sleepLabel} · ${formatDuration(sleepLeft)}` : 'Sleep timer'}
+                    {sleepAt !== null ? `${sleepLabel} | ${formatDuration(sleepLeft)}` : 'Sleep timer'}
                   </span>
                 </button>
               </div>

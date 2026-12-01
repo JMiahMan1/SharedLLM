@@ -64,7 +64,7 @@ beforeEach(() => {
   serveHome({ recent: [mediaItem({ name: 'Worship Mix', uri: 'library://playlist/5', media_type: 'playlist' })] });
 });
 
-/** The card's "…" menu, where Play next and Add to queue live (P5-T7). */
+/** The card's "..." menu, where Play next and Add to queue live (P5-T7). */
 async function openMenu() {
   await userEvent.click(await screen.findByRole('button', { name: 'More for Worship Mix' }));
   return within(await screen.findByRole('menu'));

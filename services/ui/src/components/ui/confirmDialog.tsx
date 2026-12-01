@@ -23,7 +23,7 @@ export interface ConfirmOptions {
  * rest of the app. Focus starts on Cancel - the safe answer - and Escape, the
  * backdrop and the close button all answer "no".
  *
- *   if (await confirmDialog({ title: 'Erase this device?', body: '…', confirmLabel: 'Erase', danger: true })) {
+ *   if (await confirmDialog({ title: 'Erase this device?', body: '...', confirmLabel: 'Erase', danger: true })) {
  *     wipe.mutate();
  *   }
  */

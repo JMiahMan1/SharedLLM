@@ -68,14 +68,14 @@ export const LESSONS: Lesson[] = [
     topic: 'nutrition',
     title: 'Snacks that come in pairs',
     body: 'A snack that pairs a fruit or vegetable with some protein, like apple and peanut butter or carrots and hummus, lasts longer than either on its own.',
-    tryToday: 'Plan tomorrow’s snack as a pair.',
+    tryToday: 'Plan tomorrow\'s snack as a pair.',
   },
   {
     id: 'cook-together',
     topic: 'nutrition',
     title: 'Cook it together',
     body: 'People who help make a meal are more willing to try it. Washing, stirring and measuring are good jobs for younger cooks; older ones can follow a whole recipe.',
-    tryToday: 'Give someone a job in tonight’s dinner.',
+    tryToday: 'Give someone a job in tonight\'s dinner.',
   },
   {
     id: 'sleep-same-time',
@@ -110,7 +110,7 @@ export const LESSONS: Lesson[] = [
     topic: 'sleep',
     title: 'How much sleep?',
     body: 'Children need more sleep than adults: school-age children about 9 to 12 hours, teenagers about 8 to 10, and most adults at least 7. Feeling rested during the day is a good sign.',
-    tryToday: 'Work back from your wake-up time to find tonight’s bedtime.',
+    tryToday: 'Work back from your wake-up time to find tonight\'s bedtime.',
   },
   {
     id: 'move-every-hour',
@@ -130,7 +130,7 @@ export const LESSONS: Lesson[] = [
     id: 'move-play',
     topic: 'movement',
     title: 'Play counts',
-    body: 'Movement does not have to be a workout. Tag, dancing in the kitchen, biking to a friend’s house and gardening all count.',
+    body: 'Movement does not have to be a workout. Tag, dancing in the kitchen, biking to a friend\'s house and gardening all count.',
     tryToday: 'Do something active together as a family for 15 minutes.',
   },
   {

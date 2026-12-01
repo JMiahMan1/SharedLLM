@@ -2,7 +2,7 @@ import { proxiedImage } from '../../../lib/mediaImage';
 
 /**
  * The OS media session (lock screen, notification, hardware media keys) for
- * this device's playback (§6.7, BUG-56). Kept apart from React so the rules
+ * this device's playback (Section 6.7, BUG-56). Kept apart from React so the rules
  * are testable: artwork always goes through the image proxy, the position is
  * reported for the system scrubber, and everything is cleared when nothing is
  * loaded.

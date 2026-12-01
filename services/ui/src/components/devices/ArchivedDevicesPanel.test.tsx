@@ -51,7 +51,7 @@ describe('deviceArchive helpers', () => {
   });
 
   it('names where a device comes from', () => {
-    expect(sourceText(plug)).toBe('Tasmota · Garage');
+    expect(sourceText(plug)).toBe('Tasmota | Garage');
     expect(sourceText(tablet)).toBe("Tablet, sam's");
   });
 
@@ -77,7 +77,7 @@ describe('ArchivedDevicesPanel', () => {
     const rows = await screen.findAllByTestId('archived-device');
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent('Garage plug');
-    expect(rows[0]).toHaveTextContent('Tasmota · Garage');
+    expect(rows[0]).toHaveTextContent('Tasmota | Garage');
     expect(within(rows[0]).getByTestId('archived-deletion')).toHaveTextContent(/unless it comes back/);
     expect(within(rows[1]).getByTestId('archived-last-seen')).toHaveTextContent('d ago');
     expect(screen.getByText('2 archived')).toBeInTheDocument();

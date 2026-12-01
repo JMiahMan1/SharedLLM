@@ -26,7 +26,7 @@ const TABS: Array<{ id: Tab; label: string; empty: string }> = [
 ];
 
 /**
- * The library (§4.1, UX-18): one tab per kind, paged 50 at a time as it
+ * The library (Section 4.1, UX-18): one tab per kind, paged 50 at a time as it
  * scrolls (no cap), and Audiobookshelf's libraries, each opening to its
  * books or podcasts. The tab is the URL (`/media/library/albums`), so it can
  * be linked to and back works.
@@ -79,8 +79,8 @@ function MaTab({ tab, label, empty }: { tab: LibraryTab; label: string; empty: s
   const items = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
   const problem = serviceProblem('Music Assistant', q.data?.pages[0]?.errors.ma);
   if (q.isLoading) return <RowSkeletons label={`Loading ${label.toLowerCase()}`} />;
-  if (q.isError) return <ErrorRetry title={`Couldn’t load ${label.toLowerCase()}`} detail="The media service did not answer." onRetry={() => void q.refetch()} />;
-  if (problem && !items.length) return <ErrorRetry title={`Couldn’t load ${label.toLowerCase()}`} detail={problem} onRetry={() => void q.refetch()} />;
+  if (q.isError) return <ErrorRetry title={`Couldn't load ${label.toLowerCase()}`} detail="The media service did not answer." onRetry={() => void q.refetch()} />;
+  if (problem && !items.length) return <ErrorRetry title={`Couldn't load ${label.toLowerCase()}`} detail={problem} onRetry={() => void q.refetch()} />;
   if (!items.length) return <EmptyState title={empty} detail="Add music in your music library and it shows up here." />;
   return (
     <ItemList
@@ -96,7 +96,7 @@ function MaTab({ tab, label, empty }: { tab: LibraryTab; label: string; empty: s
 function FavoritesTab({ empty }: { empty: string }) {
   const q = useMediaFavorites();
   if (q.isLoading) return <RowSkeletons label="Loading favorites" />;
-  if (q.isError) return <ErrorRetry title="Couldn’t load favorites" detail="The media service did not answer." onRetry={() => void q.refetch()} />;
+  if (q.isError) return <ErrorRetry title="Couldn't load favorites" detail="The media service did not answer." onRetry={() => void q.refetch()} />;
   const problem = serviceProblem('Music Assistant', q.data?.errors.ma);
   const items = q.data?.items ?? [];
   return (
@@ -118,9 +118,9 @@ function BooksTab({ empty }: { empty: string }) {
 
   if (!libraryId) {
     if (libraries.isLoading) return <RowSkeletons label="Loading libraries" />;
-    if (libraries.isError) return <ErrorRetry title="Couldn’t load your audiobook libraries" detail="The media service did not answer." onRetry={() => void libraries.refetch()} />;
+    if (libraries.isError) return <ErrorRetry title="Couldn't load your audiobook libraries" detail="The media service did not answer." onRetry={() => void libraries.refetch()} />;
     const problem = serviceProblem('Audiobookshelf', libraries.data?.pages[0]?.errors.abs);
-    if (problem) return <ErrorRetry title="Couldn’t load your audiobook libraries" detail={problem} onRetry={() => void libraries.refetch()} />;
+    if (problem) return <ErrorRetry title="Couldn't load your audiobook libraries" detail={problem} onRetry={() => void libraries.refetch()} />;
     if (!list.length) return <EmptyState title={empty} detail="Connect your audiobook server in settings." action={{ label: 'Open settings', to: '/identity' }} />;
     return (
       <ul className="space-y-1" aria-label="Audiobook libraries">
@@ -151,8 +151,8 @@ function BooksTab({ empty }: { empty: string }) {
       </button>
       {current ? <h2 className={`text-lg font-semibold ${text}`}>{current.name}</h2> : null}
       {books.isLoading ? <RowSkeletons label="Loading books" />
-        : books.isError ? <ErrorRetry title="Couldn’t load this library" detail="The media service did not answer." onRetry={() => void books.refetch()} />
-          : problem ? <ErrorRetry title="Couldn’t load this library" detail={problem} onRetry={() => void books.refetch()} />
+        : books.isError ? <ErrorRetry title="Couldn't load this library" detail="The media service did not answer." onRetry={() => void books.refetch()} />
+          : problem ? <ErrorRetry title="Couldn't load this library" detail={problem} onRetry={() => void books.refetch()} />
             : !items.length ? <EmptyState title="This library is empty" />
               : <ItemList items={items} label={current?.name ?? 'Books'} />}
     </>

@@ -78,7 +78,7 @@ export function DaysSection({ data, days, reminders }: { data: BelovedData; days
             </span>
             <span className="min-w-0 flex-1">
               <span className="block break-words font-semibold text-white">{day.name}</span>
-              <span className="block text-xs text-slate-400">{countdownLabel(day.inDays)} · {dayLabel(day.date)}</span>
+              <span className="block text-xs text-slate-400">{countdownLabel(day.inDays)} | {dayLabel(day.date)}</span>
             </span>
             <BelovedWeather day={day.date} compact />
             {day.recordId && (
@@ -142,7 +142,7 @@ export function TodaySection({ data, today }: { data: BelovedData; today: Ymd })
         <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">{dayLabel(today)}</span>
         <h3 className="mt-1 font-serif text-xl font-semibold text-white">{content.devotion.title}</h3>
         <blockquote className="mt-3 border-l-2 border-rose-400/50 pl-3 font-serif text-[15px] leading-relaxed text-rose-50" data-testid="beloved-verse-text">
-          {verse.loading ? 'Loading…' : verse.failed ? 'The verse could not be loaded; open the Bible to read it.' : verse.text}
+          {verse.loading ? 'Loading...' : verse.failed ? 'The verse could not be loaded; open the Bible to read it.' : verse.text}
           <cite className="mt-1 block text-xs font-semibold not-italic text-rose-200">{content.devotion.ref}</cite>
         </blockquote>
         <p className="mt-3 text-sm leading-relaxed text-slate-200" data-testid="beloved-reflection">{content.devotion.reflection}</p>
@@ -233,7 +233,7 @@ export function NotesSection({ data }: { data: BelovedData }) {
       <section>
         <Heading>Love notes</Heading>
         <form onSubmit={sendNote} className="space-y-2">
-          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={4000} placeholder={`Write something for ${spouseName}…`}
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={4000} placeholder={`Write something for ${spouseName}...`}
             aria-label="Love note" data-testid="beloved-note-input" className="glass-input w-full resize-y text-base sm:text-sm" />
           <button type="submit" disabled={busy || !note.trim()} data-testid="beloved-note-send" className={`${primary} w-full`}>
             <Send size={15} aria-hidden /> Send note
@@ -251,7 +251,7 @@ export function NotesSection({ data }: { data: BelovedData }) {
                 </ExpandableSpouseItem>
               )}
               <span className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-300">
-                <span className="min-w-0 truncate">{n.own ? 'You' : n.byName} · {stampLabel(n.at)}</span>
+                <span className="min-w-0 truncate">{n.own ? 'You' : n.byName} | {stampLabel(n.at)}</span>
                 {n.own && <ReadMarker read={hasRead(data.activity, 'note', n.at, spouseUsername)} />}
                 {n.own && (
                   <button type="button" aria-label="Delete note" onClick={() => void run(() => data.remove('note', n.id), 'Could not delete')}
@@ -300,8 +300,8 @@ export function NotesSection({ data }: { data: BelovedData }) {
               )}
               <span className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400">
                 <span className="min-w-0 break-words">
-                  {p.own ? 'You' : p.byName}{whoFor(p.record) ? ` · for ${whoFor(p.record)}` : ' · for both of you'}
-                  {prayedCount(p.record) > 0 && ` · prayed ${prayedCount(p.record)} ${prayedCount(p.record) === 1 ? 'time' : 'times'}`}
+                  {p.own ? 'You' : p.byName}{whoFor(p.record) ? ` | for ${whoFor(p.record)}` : ' | for both of you'}
+                  {prayedCount(p.record) > 0 && ` | prayed ${prayedCount(p.record)} ${prayedCount(p.record) === 1 ? 'time' : 'times'}`}
                 </span>
                 {p.own && <ReadMarker read={hasRead(data.activity, 'prayer', p.at, spouseUsername)} />}
               </span>
@@ -390,7 +390,7 @@ export function DatesSection({ data }: { data: BelovedData }) {
                     </ExpandableSpouseItem>
                   )}
                   <span className="flex flex-wrap items-center gap-x-2 text-xs text-slate-300">
-                    <span className="min-w-0 break-words">{i.own ? 'You suggested it' : `${i.byName} suggested it`} · {stampLabel(i.at)}</span>
+                    <span className="min-w-0 break-words">{i.own ? 'You suggested it' : `${i.byName} suggested it`} | {stampLabel(i.at)}</span>
                     {i.own && <ReadMarker read={hasRead(data.activity, 'idea', i.at, spouseUsername)} />}
                   </span>
                 </span>

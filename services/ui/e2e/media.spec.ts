@@ -63,7 +63,7 @@ test.describe('@live Device Selector: Rendering', () => {
 
   test('@live device cards show device name and room', async ({ page }) => {
     // Each device card has a name + room name derived from entity_id
-    // e.g. "guest_room_tv" → room = "guest room"
+    // e.g. "guest_room_tv" -> room = "guest room"
     const panel = page.locator('.glass-panel:has(h2:text("Select Device"))');
     const cards = panel.locator('button');
     await expect(cards.first()).toBeVisible();

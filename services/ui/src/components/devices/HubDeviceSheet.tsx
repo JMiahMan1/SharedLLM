@@ -542,7 +542,7 @@ export default function HubDeviceSheet({ deviceId, summary, areas, onClose }: {
         <div className="min-w-0">
           <h2 className="line-clamp-2 break-words text-lg font-bold leading-tight text-white">{name}</h2>
           <p className={`mt-0.5 truncate text-sm ${offline ? 'text-rose-200' : 'text-slate-400'}`} data-testid="detail-status">
-            {[head?.area || 'No room', line].filter(Boolean).join(' · ')}
+            {[head?.area || 'No room', line].filter(Boolean).join(' | ')}
           </p>
         </div>
       </div>

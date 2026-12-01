@@ -30,9 +30,9 @@ describe('familyChallenge', () => {
     const lines = text.split('\n');
     expect(lines[0]).toBe('Go team');
     expect(lines[2]).toMatch(/^🏆 Family challenge: Water goal days - 5 days this week/);
-    expect(lines[3]).toBe('1. Sam · 5 of 5 days ✓');
-    expect(lines[4]).toBe('2. dad · 2 of 5 days');
-    expect(lines[5]).toBe('Join it on Health → Today.');
+    expect(lines[3]).toBe('1. Sam | 5 of 5 days ✓');
+    expect(lines[4]).toBe('2. dad | 2 of 5 days');
+    expect(lines[5]).toBe('Join it on Health > Today.');
   });
 
   it('says a standing is not known rather than zero when steps could not be read', () => {
@@ -40,7 +40,7 @@ describe('familyChallenge', () => {
     expect(standingLabel(row, 4, 'days')).toBe('not available right now');
     expect(standingLabel({ ...row, unavailable: false }, 4, 'days')).toBe('0 of 4 days');
     const steps = challenge({ kind: 'step_days', title: 'Step goal days', target_days: 4, leaderboard: [row] });
-    expect(challengeShareText(steps)).toContain('1. kid · not available right now');
+    expect(challengeShareText(steps)).toContain('1. kid | not available right now');
   });
 
   it('says when nobody has joined', () => {
@@ -48,6 +48,6 @@ describe('familyChallenge', () => {
   });
 
   it('previews the challenge in one line', () => {
-    expect(challengeSharePreview(challenge())).toBe('Water goal days: 5 days this week · 2 joined');
+    expect(challengeSharePreview(challenge())).toBe('Water goal days: 5 days this week | 2 joined');
   });
 });

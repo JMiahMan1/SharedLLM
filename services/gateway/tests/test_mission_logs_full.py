@@ -325,7 +325,7 @@ def test_get_mission_logs_403_for_non_owner_non_admin(auth_headers, monkeypatch)
 
 
 def test_get_mission_logs_merges_redis_after_last_file_timestamp(auth_headers, monkeypatch):
-    """File events (timestamps 1,2) + Redis events (2,3) → logs 1,2,3, source='full'."""
+    """File events (timestamps 1,2) + Redis events (2,3) -> logs 1,2,3, source='full'."""
     file_lines = [
         json.dumps({"type": "action", "timestamp": 1, "data": "step1"}),
         json.dumps({"type": "action", "timestamp": 2, "data": "step2"}),

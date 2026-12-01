@@ -81,7 +81,7 @@ def message_context(metadata: dict[str, Any] | None) -> dict[str, Any] | None:
 def message_summary(context: dict[str, Any] | None, *, with_text: bool = True) -> str:
     """One line naming who the message was from or to, and what came with it.
 
-    ``From Alex (MMS) · Message: "..."`` reads the same in a vision prompt, a
+    ``From Alex (MMS) | Message: "..."`` reads the same in a vision prompt, a
     stored concern and a parent's push notification, so the three never
     disagree about what the child was looking at.
     """
@@ -95,7 +95,7 @@ def message_summary(context: dict[str, Any] | None, *, with_text: bool = True) -
         line += f", in a group with {', '.join(context['group'][:4])}"
     text = context.get("message_text")
     if with_text and text:
-        line += f' · Message: "{text}"'
+        line += f' | Message: "{text}"'
     return line
 
 

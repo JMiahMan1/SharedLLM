@@ -117,7 +117,7 @@ export function shoppingShareText(body: string, note?: string): string {
     list = '🛒 The shopping list is empty.';
   } else {
     list = `🛒 Shopping list:\n${shown.join('\n')}`;
-    if (more > 0) list += `\n…and ${more} more.`;
+    if (more > 0) list += `\n...and ${more} more.`;
   }
   return withShareNote(list, note);
 }

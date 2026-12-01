@@ -330,7 +330,7 @@ export function providerLabel(source: string | undefined | null): string | null 
   return source === 'jarvis_identity' ? 'From Jarvis' : `From ${source}`;
 }
 
-/** What the last sync did, in a line: "3 users · 1 added · 2 people linked". */
+/** What the last sync did, in a line: "3 users | 1 added | 2 people linked". */
 export function syncSummary(sync: ProviderSync | null | undefined): string {
   if (!sync) return 'Not synced yet';
   if (!sync.ok) return `Last sync failed: ${sync.error || 'no answer'}`;
@@ -344,5 +344,5 @@ export function syncSummary(sync: ProviderSync | null | undefined): string {
   add(sync.persons_created, sync.persons_created === 1 ? 'person added' : 'people added');
   add(sync.persons_linked, sync.persons_linked === 1 ? 'person linked' : 'people linked');
   add(sync.trackers_attached, sync.trackers_attached === 1 ? 'phone attached' : 'phones attached');
-  return parts.join(' · ');
+  return parts.join(' | ');
 }

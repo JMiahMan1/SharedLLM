@@ -330,7 +330,7 @@ describe('LiveFamilyMap', () => {
     renderMap();
     await waitFor(() => {
       expect(screen.getByTestId('live-map-count')).toHaveTextContent(
-        '1 sharing location · 1 last seen'
+        '1 sharing location | 1 last seen'
       );
     });
   });

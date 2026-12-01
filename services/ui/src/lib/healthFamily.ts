@@ -1,5 +1,5 @@
 /**
- * Text for what family members shared with the viewer (Health → Today).
+ * Text for what family members shared with the viewer (Health > Today).
  *
  * The server projects a shared cycle as phase and next period only; this
  * turns that into one line and never asks for more.
@@ -15,7 +15,7 @@ export function sharedCycleLine(cycle: HealthFamilyPerson['cycle'] | undefined):
   if (days !== null) {
     parts.push(days >= 0 ? `next period in ${days} day${days === 1 ? '' : 's'}` : 'period expected');
   }
-  return parts.join(' · ');
+  return parts.join(' | ');
 }
 
 /** "8:10 PM", or "Tue 8:10 PM" when it was not today. */
@@ -50,10 +50,10 @@ export function sharedFastingLine(
       );
     }
     if (active.intention) parts.push(`praying for ${active.intention}`);
-    return parts.join(' · ');
+    return parts.join(' | ');
   }
   if (last?.ended_at) {
-    return `Not fasting · last fast ${formatMinutes(last.elapsed_minutes)}, ended ${clockTime(last.ended_at, now)}`;
+    return `Not fasting | last fast ${formatMinutes(last.elapsed_minutes)}, ended ${clockTime(last.ended_at, now)}`;
   }
   return 'Not fasting';
 }

@@ -62,7 +62,7 @@ time.sleep(5)
 
 after_off = get_full_state(MEDIA_PLAYER)
 if after_off:
-    print(f"  State: {initial.get('state')} → {after_off.get('state')}")
+    print(f"  State: {initial.get('state')} -> {after_off.get('state')}")
     print(f"  Last Changed: {after_off.get('last_changed')}")
     if initial.get('last_changed') != after_off.get('last_changed'):
         print("  ✅ State timestamp CHANGED - HA is receiving updates!")
@@ -82,7 +82,7 @@ time.sleep(10)
 
 after_on = get_full_state(MEDIA_PLAYER)
 if after_on:
-    print(f"  State: {after_off.get('state')} → {after_on.get('state')}")
+    print(f"  State: {after_off.get('state')} -> {after_on.get('state')}")
     print(f"  Last Changed: {after_on.get('last_changed')}")
     if after_off.get('last_changed') != after_on.get('last_changed'):
         print("  ✅ State timestamp CHANGED - HA is receiving updates!")

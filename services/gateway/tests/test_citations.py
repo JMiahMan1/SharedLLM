@@ -536,7 +536,7 @@ def test_a_stalled_completion_with_uncited_report_is_held_then_salvaged():
 # ---------------------------------------------------------------- SourceQuoteRequest
 #
 # Mission #8 (Sendspin v11) rewrote its report three times but the same invented
-# fences survived every hold: "async def pon…" matched 2/9 fetched lines, another
+# fences survived every hold: "async def pon..." matched 2/9 fetched lines, another
 # block 1/7, another 0/6. The tool below must copy the real lines, and a report
 # being salvaged must never deliver invented code.
 
@@ -979,7 +979,7 @@ SENDSPIN_QUERY = (
 
 
 def test_all_three_sendspin_items_answered_with_verified_citations():
-    """All three required items answered → no required_item problems."""
+    """All three required items answered -> no required_item problems."""
     report = (
         "# Sendspin report\n\n"
         "## 1. Keepalive\n\n"
@@ -1004,7 +1004,7 @@ def test_all_three_sendspin_items_answered_with_verified_citations():
 
 
 def test_sendspin_query_drops_unverified_section_and_returns_three_problems():
-    """Only a generic verified section → all three items are Not answered."""
+    """Only a generic verified section -> all three items are Not answered."""
     report = (
         "# Sendspin report\n\n"
         "## Overview\n\n"
@@ -1282,7 +1282,7 @@ def test_line_range_mismatch_passes_when_code_is_in_range():
 
 def test_line_range_mismatch_fails_when_code_is_outside_range():
     """Negative test: when the quoted code is not in the cited range (±tolerance), line_range_mismatch is raised."""
-    # 20 filler lines so L1-L3 (expanded ±3 → L1-L6) does not reach the code at L18-L20.
+    # 20 filler lines so L1-L3 (expanded ±3 -> L1-L6) does not reach the code at L18-L20.
     source = "\n".join(f"filler line {i}" for i in range(1, 19))
     source += "\nasync def connect(self):\n    self.socket = await open_socket()\n    return self.socket\n"
     report = (
@@ -1303,7 +1303,7 @@ def test_line_range_mismatch_fails_when_code_is_outside_range():
 
 
 def test_line_range_mismatch_passes_when_no_fence_exists():
-    """No fence → no mismatch, even if the cited lines have no matching content."""
+    """No fence -> no mismatch, even if the cited lines have no matching content."""
     report = (
         "# Report\n\n"
         "The implementation is at https://example.com/mod.py#L1-L3.\n"
@@ -1322,7 +1322,7 @@ V13_NUMBERED_SOURCE = "\n".join(
 
 
 def test_numbered_source_correct_range_passes():
-    """Correct cited range on a numbered source → no line_range_mismatch."""
+    """Correct cited range on a numbered source -> no line_range_mismatch."""
     report = (
         "# Report\n\n"
         "```python\n"
@@ -1339,7 +1339,7 @@ def test_numbered_source_correct_range_passes():
 
 
 def test_numbered_source_wrong_range_reports_actual_line():
-    """Wrong cited range on a numbered source → reports 'it is at L341'."""
+    """Wrong cited range on a numbered source -> reports 'it is at L341'."""
     report = (
         "## Analysis\n\n"
         "```python\n"

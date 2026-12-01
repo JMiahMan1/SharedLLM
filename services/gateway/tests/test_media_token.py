@@ -1,4 +1,4 @@
-"""Tests for signed media tokens (§7.4): services/shared/media_token.py and
+"""Tests for signed media tokens (Section 7.4): services/shared/media_token.py and
 POST /api/media/token."""
 import time
 
@@ -38,7 +38,7 @@ def test_verify_rejects_wrong_user():
 def test_device_token_ttl_is_12_hours():
     """Device-facing URLs (8888 file server, ABS gateway streams) carry a
     longer-lived token: devices fetch these URLs for hours with no way to
-    refresh the mt= param (plan §7.4 assumes a UI refresh)."""
+    refresh the mt= param (plan Section 7.4 assumes a UI refresh)."""
     from services.shared.media_token import DEVICE_TOKEN_TTL_SECONDS
 
     assert DEVICE_TOKEN_TTL_SECONDS == 43200

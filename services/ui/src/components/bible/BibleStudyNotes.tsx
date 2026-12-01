@@ -202,7 +202,7 @@ export default function BibleStudyNotes({
                         data-testid={`bible-study-edition-${entry.code}`}
                       >
                         {entry.name}
-                        {entry.note_count ? ` · ${entry.note_count}` : ''}
+                        {entry.note_count ? ` | ${entry.note_count}` : ''}
                       </button>
                     );
                   })}
@@ -254,7 +254,7 @@ export default function BibleStudyNotes({
                       data-testid={`bible-study-kind-${kind}`}
                     >
                       {KIND_LABELS[kind]}
-                      {data.available_kinds[kind] ? ` · ${data.available_kinds[kind]}` : ''}
+                      {data.available_kinds[kind] ? ` | ${data.available_kinds[kind]}` : ''}
                     </button>
                   );
                 })}
@@ -285,7 +285,7 @@ export default function BibleStudyNotes({
                           data-testid="bible-study-note-provenance"
                         >
                           {note.version_name}
-                          {note.edition_name ? ` · ${note.edition_name}` : ''}
+                          {note.edition_name ? ` | ${note.edition_name}` : ''}
                         </span>
                       )}
                     </span>

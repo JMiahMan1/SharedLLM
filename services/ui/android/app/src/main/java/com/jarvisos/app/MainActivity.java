@@ -208,7 +208,7 @@ registerPlugin(CommsPlugin.class);
                 String domain = dot > 0 ? entity.substring(0, dot) : "";
                 WidgetApi.haService(app, domain, resolved, entity);
                 WidgetUpdater.onMain(() -> Toast.makeText(app,
-                    "✓ " + resolved + " → " + entity, Toast.LENGTH_SHORT).show());
+                    "✓ " + resolved + " to " + entity, Toast.LENGTH_SHORT).show());
             } catch (Exception e) {
                 final String msg = e.getMessage() != null ? e.getMessage() : "Command failed";
                 WidgetUpdater.onMain(() -> Toast.makeText(app,

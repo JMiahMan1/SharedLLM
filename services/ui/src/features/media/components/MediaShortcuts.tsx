@@ -11,8 +11,8 @@ import { nextRepeat } from '../engine/adapters/PlayerAdapter';
 
 const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ['Space'], label: 'Play or pause' },
-  { keys: ['←', '→'], label: 'Seek 5 seconds (Shift: 30 seconds)' },
-  { keys: ['↑', '↓'], label: 'Volume up or down by 5%' },
+  { keys: ['Left', 'Right'], label: 'Seek 5 seconds (Shift: 30 seconds)' },
+  { keys: ['Up', 'Down'], label: 'Volume up or down by 5%' },
   { keys: ['M'], label: 'Mute or unmute' },
   { keys: ['N'], label: 'Next track' },
   { keys: ['P'], label: 'Previous track' },

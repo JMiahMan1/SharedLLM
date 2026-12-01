@@ -113,7 +113,7 @@ def compute(
     hr_hour_minutes: dict[str, int] = defaultdict(int)
     if heart_rate:
         if hr_max is None:
-            notes.append("Heart-rate minutes need your birth year in Health → Health.")
+            notes.append("Heart-rate minutes need your birth year in Health -> Health.")
         else:
             per_minute: dict[str, float] = {}
             for sample in heart_rate:

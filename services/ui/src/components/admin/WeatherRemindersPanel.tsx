@@ -497,7 +497,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
       </div>
 
       <div className="max-h-[28rem] space-y-3 overflow-y-auto pr-2">
-        {isPending && <p className="text-xs text-slate-400">Loading weather reminders…</p>}
+        {isPending && <p className="text-xs text-slate-400">Loading weather reminders...</p>}
         {error && (
           <p className="text-xs text-red-300">
             Could not load weather reminders: {error instanceof Error ? error.message : 'unknown error'}
@@ -516,10 +516,10 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
                   {rule.title}
                 </p>
                 <p className="mt-1 text-xs text-slate-400">
-                  {kind.label} · {kind.thresholdLabel.toLowerCase()} {threshold}{unitSuffix(kind.measure, units)}
-                  {' · '}next {rule.hours ?? kind.hours} h · {placeName(rule)} ·{' '}
+                  {kind.label} | {kind.thresholdLabel.toLowerCase()} {threshold}{unitSuffix(kind.measure, units)}
+                  {' | '}next {rule.hours ?? kind.hours} h | {placeName(rule)} |{' '}
                   {rule.notify === false ? 'no notice' : rule.people.length ? rule.people.map((p) => `@${p}`).join(', ') : 'everyone'}
-                  {(rule.actions ?? []).map((a) => ` · ${actionLabel(a)}`).join('')}
+                  {(rule.actions ?? []).map((a) => ` | ${actionLabel(a)}`).join('')}
                 </p>
                 {rule.note && <p className="mt-1 truncate text-[11px] text-slate-500">{rule.note}</p>}
               </div>

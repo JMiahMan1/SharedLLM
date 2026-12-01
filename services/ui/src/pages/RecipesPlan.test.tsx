@@ -54,10 +54,10 @@ function recipe(title: string, extra: Partial<CookbookRecipe> = {}): CookbookRec
 
 const BODIES: Record<string, string> = {
   'Chicken Chili': '## Ingredients\n- [ ] 1 tsp cumin\n- [ ] 2 cups beans',
-  Pancakes: '## Ingredients\n- [ ] 2 cups flour\n\n## Nutrition\n*Per serving - foodcom:* 300 kcal · 9 g fat · 45 g carbs · 8 g protein',
+  Pancakes: '## Ingredients\n- [ ] 2 cups flour\n\n## Nutrition\n*Per serving - foodcom:* 300 kcal \u00b7 9 g fat \u00b7 45 g carbs \u00b7 8 g protein',
 };
 
-let planText = '#meal-plan\n\n- [ ] Mon · Chicken Chili';
+let planText = '#meal-plan\n\n- [ ] Mon \u00b7 Chicken Chili';
 let listText: string | null = null;
 
 function renderWeek(tab = 'week') {
@@ -74,7 +74,7 @@ function renderWeek(tab = 'week') {
 describe('Recipes week plan', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    planText = '#meal-plan\n\n- [ ] Mon · Chicken Chili';
+    planText = '#meal-plan\n\n- [ ] Mon \u00b7 Chicken Chili';
     listText = null;
     m.getMe.mockResolvedValue({ username: 'mom', is_admin: false } as never);
     m.getHealthProfile.mockResolvedValue({ kid_mode: false } as never);
@@ -120,7 +120,7 @@ describe('Recipes week plan', () => {
     const body = m.writeNote.mock.calls[0][0];
     expect(body.title).toBe('Meal plan');
     expect(body.category).toBe(RECIPES_DIR);
-    expect(body.content).toContain('- [x] Mon · Chicken Chili');
+    expect(body.content).toContain('- [x] Mon \u00b7 Chicken Chili');
   });
 
   it('fills the empty days with surprise picks', async () => {
@@ -130,12 +130,12 @@ describe('Recipes week plan', () => {
     fireEvent.click(screen.getByRole('button', { name: /fill the gaps/i }));
     await waitFor(() => expect(m.writeNote).toHaveBeenCalled());
     const content = m.writeNote.mock.calls[0][0].content;
-    for (const day of PLAN_DAYS) expect(content).toMatch(new RegExp(`${day} · \\S`));
-    expect(content).toContain('Mon · Chicken Chili');
+    for (const day of PLAN_DAYS) expect(content).toMatch(new RegExp(`${day} \u00b7 \\S`));
+    expect(content).toContain('Mon \u00b7 Chicken Chili');
   });
 
   it('builds the shopping list from the week, leaving cooked dinners off', async () => {
-    planText = '#meal-plan\n\n- [x] Mon · Chicken Chili\n- [ ] Tue · Pancakes';
+    planText = '#meal-plan\n\n- [x] Mon \u00b7 Chicken Chili\n- [ ] Tue \u00b7 Pancakes';
     renderWeek();
     await waitFor(() => expect(screen.getByTestId('plan-day-Tue')).toHaveTextContent('Pancakes'));
     fireEvent.click(screen.getByRole('button', { name: /build shopping list/i }));
@@ -155,13 +155,13 @@ describe('Recipes week plan', () => {
     await waitFor(() => expect(m.sendTalkMessage).toHaveBeenCalled());
     const sent = m.sendTalkMessage.mock.calls[0][0];
     expect(sent.token).toBe('room-1');
-    expect(sent.message).toContain('Mon · Chicken Chili');
+    expect(sent.message).toContain('Mon | Chicken Chili');
   });
 
   it("logs tonight's dinner, and ticks it cooked in the saved plan", async () => {
     const today = planDayOf();
     const tomorrow = PLAN_DAYS[(PLAN_DAYS.indexOf(today) + 1) % 7];
-    planText = `#meal-plan\n\n- [ ] ${today} · Pancakes\n- [ ] ${tomorrow} · Pancakes`;
+    planText = `#meal-plan\n\n- [ ] ${today} \u00b7 Pancakes\n- [ ] ${tomorrow} \u00b7 Pancakes`;
     m.addFood.mockResolvedValue({} as never);
     renderWeek();
     // Only today's card offers it.
@@ -171,7 +171,7 @@ describe('Recipes week plan', () => {
     expect(screen.getByTestId('log-recipe-per-serving')).toHaveTextContent('300 kcal');
     expect(screen.getByTestId('log-recipe-mark-cooked')).toBeChecked();
     fireEvent.click(screen.getByTestId('log-recipe-submit'));
-    await waitFor(() => expect(m.writeNote).toHaveBeenCalledWith(expect.objectContaining({ title: 'Meal plan', content: expect.stringContaining(`- [x] ${today} · Pancakes`) })));
+    await waitFor(() => expect(m.writeNote).toHaveBeenCalledWith(expect.objectContaining({ title: 'Meal plan', content: expect.stringContaining(`- [x] ${today} \u00b7 Pancakes`) })));
   });
 
   it('pushes the week to Skylight, one dated sitting per planned dinner', async () => {

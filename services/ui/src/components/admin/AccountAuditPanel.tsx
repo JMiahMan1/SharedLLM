@@ -49,7 +49,7 @@ export default function AccountAuditPanel({ users }: { users: string[] }) {
 
       {isFetching && events.length === 0 ? (
         <p className="flex items-center gap-2 text-sm text-slate-400">
-          <Loader2 size={14} className="animate-spin" /> Loading…
+          <Loader2 size={14} className="animate-spin" /> Loading...
         </p>
       ) : events.length === 0 ? (
         <p className="text-sm text-slate-500">No account activity recorded yet. Changes from now on will appear here.</p>
@@ -69,12 +69,12 @@ export default function AccountAuditPanel({ users }: { users: string[] }) {
                   </time>
                 </div>
                 {event.changes.length > 0 ? (
-                  <p className="mt-1 text-xs text-slate-300 [overflow-wrap:anywhere]">{event.changes.map(describeChange).join(' · ')}</p>
+                  <p className="mt-1 text-xs text-slate-300 [overflow-wrap:anywhere]">{event.changes.map(describeChange).join(' | ')}</p>
                 ) : (
                   event.action.startsWith('user.') && <p className="mt-1 text-xs text-slate-500">Saved with no changes</p>
                 )}
                 <p className="mt-1 font-mono text-[10px] text-slate-500">
-                  {[event.source, event.client, event.note].filter(Boolean).join(' · ')}
+                  {[event.source, event.client, event.note].filter(Boolean).join(' | ')}
                 </p>
               </li>
             );

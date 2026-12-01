@@ -8,7 +8,7 @@ import {
 } from './client';
 
 /**
- * Media queries with the shared defaults (§6.3): a minute of freshness, one
+ * Media queries with the shared defaults (Section 6.3): a minute of freshness, one
  * retry, and no refetch just because the window regained focus. Every hook
  * keys through `mediaKeys`, so screens that ask for the same thing share it.
  */

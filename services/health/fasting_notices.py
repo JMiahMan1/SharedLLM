@@ -60,7 +60,7 @@ async def _reading_version(client: aiohttp.ClientSession, username: str | None) 
 
 
 async def verse_text(ref: str, username: str | None = None) -> str:
-    """``“…” (Psalm 51:17, NKJV)``: the passage's opening words from the family's
+    """``"..." (Psalm 51:17, NKJV)``: the passage's opening words from the family's
     Bible, in the person's own translation; the reference alone if it cannot be read."""
     from services import config
 
@@ -82,8 +82,8 @@ async def verse_text(ref: str, username: str | None = None) -> str:
     if not text:
         return ref
     if len(text) > 300:
-        text = text[:297].rsplit(" ", 1)[0] + "…"
-    return f"“{text}” ({data.get('reference') or ref}, {str(data.get('version') or '').upper()})".replace(", )", ")")
+        text = text[:297].rsplit(" ", 1)[0] + "..."
+    return f'"{text}" ({data.get("reference") or ref}, {str(data.get("version") or "").upper()})'.replace(", )", ")")
 
 
 async def shared_started(fast: dict, owner: str, viewers: list[str]) -> int:

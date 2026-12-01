@@ -120,7 +120,7 @@ export function ExcelViewer({ url }: ExcelViewerProps) {
 
   return (
     <div className="h-full w-full overflow-auto custom-scrollbar bg-white p-4 text-slate-900">
-      {loading && <div className="text-slate-400 text-sm p-4">Loading spreadsheet…</div>}
+      {loading && <div className="text-slate-400 text-sm p-4">Loading spreadsheet...</div>}
       {error && <div className="text-red-500 text-sm p-4">Spreadsheet error: {error}</div>}
       {sheets.map((s) => (
         <div key={s.name} className="mb-6">

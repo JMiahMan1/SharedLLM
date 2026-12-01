@@ -900,7 +900,7 @@ test.describe('@live E2E Recursive UI Crawler', () => {
         const href = (await link.getAttribute('href').catch(() => '') || '').replace(UI_URL, '');
         const description = text || href;
 
-        await test.step(`Sidebar link: "${description}" → ${href}`, async () => {
+        await test.step(`Sidebar link: "${description}" -> ${href}`, async () => {
           report.totalClicks++;
 
           const { clickable, reason } = await isClickable(link);

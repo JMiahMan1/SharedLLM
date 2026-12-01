@@ -125,7 +125,7 @@ export default function TrainerPane() {
                 key={bucket}
                 className="rounded-lg border border-white/10 bg-black/20 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-slate-400"
               >
-                {bucket} · {count}
+                {bucket} | {count}
               </span>
             ))}
           </div>
@@ -194,7 +194,7 @@ export default function TrainerPane() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-lg font-black uppercase tracking-tight text-white">Last report</h3>
             <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">
-              {report.model || 'no model recorded'} · {passRateLabel(report.totals.pass_rate)} of{' '}
+              {report.model || 'no model recorded'} | {passRateLabel(report.totals.pass_rate)} of{' '}
               {report.totals.cases} cases
             </span>
           </div>
@@ -254,7 +254,7 @@ export default function TrainerPane() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-black uppercase tracking-wider">{proposal.title}</span>
                 <span className="text-[10px] font-black uppercase tracking-widest opacity-70">
-                  {proposal.kind} · p{proposal.priority}
+                  {proposal.kind} | p{proposal.priority}
                 </span>
               </div>
               <p className="mt-1 text-[11px] text-slate-300">{proposal.detail}</p>
@@ -318,7 +318,7 @@ function HostCard({
               : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
           }`}
         >
-          {verdict.ready ? 'ready' : 'busy'} · {verdict.label}
+          {verdict.ready ? 'ready' : 'busy'} | {verdict.label}
         </span>
       </div>
 
@@ -338,12 +338,12 @@ function HostCard({
             or the setting is changed.
           </span>
         ) : null}
-        {hardware?.context_length ? ` · ${hardware.context_length} token context` : ''}
-        {hardware?.base_url ? ` · ${hardware.base_url}` : ''}
+        {hardware?.context_length ? ` | ${hardware.context_length} token context` : ''}
+        {hardware?.base_url ? ` | ${hardware.base_url}` : ''}
       </p>
       <p className="mt-1 text-[11px] text-slate-400">
         Benchmark: <span className="text-slate-300">{benchmarkLine(benchmarks)}</span>
-        {benchmarks?.chosen_model ? ` · ${benchmarks.chosen_model}` : ''}
+        {benchmarks?.chosen_model ? ` | ${benchmarks.chosen_model}` : ''}
       </p>
       {[...(hardware?.errors ?? []), modelsError, benchmarksError].filter(Boolean).length ? (
         <ul className="mt-2 list-disc pl-5 text-[11px] text-amber-300">
@@ -464,7 +464,7 @@ function WrittenWorks() {
       {drafted ? (
         <div className="mt-4 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3">
           <p className="text-xs font-bold text-emerald-200">
-            {drafted.title} · {drafted.words} words · {drafted.path}
+            {drafted.title} | {drafted.words} words | {drafted.path}
           </p>
           {drafted.notes.length ? (
             <ul className="mt-1 list-disc pl-5 text-[11px] text-amber-300">

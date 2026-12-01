@@ -537,7 +537,7 @@ export default function PrivateSlideshow({
           <p className="truncate text-sm font-semibold">{item.own ? 'You' : item.actorName || 'Your partner'}</p>
           <p className="truncate text-xs tabular-nums text-white/70" data-testid="private-slideshow-position">
             {position + 1} of {order.length}
-            {settings.shuffle ? ' · shuffled' : ''}
+            {settings.shuffle ? ' | shuffled' : ''}
           </p>
         </div>
         <button

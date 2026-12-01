@@ -381,7 +381,7 @@ const AdminPinManager = ({
               disabled={saving}
               className="w-full py-3 rounded-xl bg-purple-500/30 border border-purple-500/30 text-white font-medium hover:bg-purple-500/40 transition-colors disabled:opacity-50"
             >
-              {saving ? 'Saving…' : 'Save PIN'}
+              {saving ? 'Saving...' : 'Save PIN'}
             </button>
 
             {configured && (
@@ -458,7 +458,7 @@ const NotificationsRow = () => {
   };
 
   const description = native
-    ? 'Notices arrive as Android notifications. Choose which kinds below, or tune each one in Android Settings › Apps › Jarvis › Notifications.'
+    ? 'Notices arrive as Android notifications. Choose which kinds below, or tune each one in Android Settings > Apps > Jarvis > Notifications.'
     : !supported
       ? 'This browser cannot receive push notifications. Alerts still appear under the bell in the header.'
       : state === 'denied'
@@ -627,7 +627,7 @@ const AppUpdatesSection = () => {
     remoteVersion?: string;
     releaseNotes?: string;
     hasUpdate?: boolean;
-  }>({ version: '', gitSha: '…' });
+  }>({ version: '', gitSha: '...' });
   // A tap can start an async install; the component may be gone before it
   // settles, and setting state then is a teardown error (and a promise left
   // unhandled). Keep every late callback from touching this instance.
@@ -791,7 +791,7 @@ const AppUpdatesSection = () => {
             {updateInfo.remoteSha && updateInfo.remoteSha !== 'unknown' && (
               <p className="text-[10px] text-slate-500 font-mono mt-1 break-all">
                 Server: {buildLabel(updateInfo.remoteVersion, apk?.apkVersionCode, updateInfo.remoteSha)}
-                {lastChecked && ` · checked ${lastChecked.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
+                {lastChecked && ` | checked ${lastChecked.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
               </p>
             )}
             {updateInfo.releaseNotes && updateInfo.hasUpdate && (
@@ -917,7 +917,7 @@ const AppUpdatesSection = () => {
                 aria-live="polite"
                 className="text-[11px] text-amber-200/80"
               >
-                Checking what this build can do…
+                Checking what this build can do...
               </p>
             ) : apkPhase === 'downloading' ? (
               <div
@@ -927,7 +927,7 @@ const AppUpdatesSection = () => {
                 aria-live="polite"
               >
                 <div className="flex items-center justify-between text-[11px] font-semibold text-amber-100">
-                  <span>Downloading update…</span>
+                  <span>Downloading update...</span>
                   <span>{progress?.percent ?? 0}%</span>
                 </div>
                 <div className="h-1.5 w-full rounded-full bg-amber-500/20 overflow-hidden">
@@ -971,7 +971,7 @@ const AppUpdatesSection = () => {
                 className="px-3 py-1.5 rounded-xl bg-emerald-500/25 text-emerald-100 hover:bg-emerald-500/35 border border-emerald-500/50 text-xs font-bold flex items-center gap-1.5 pointer-coarse:min-h-11"
               >
                 {apkPhase === 'installing' ? <Loader2 size={13} className="animate-spin" /> : <PackageCheck size={13} />}
-                <span>{apkPhase === 'installing' ? 'Opening installer…' : 'Install'}</span>
+                <span>{apkPhase === 'installing' ? 'Opening installer...' : 'Install'}</span>
               </button>
             ) : canVerify ? (
               <button

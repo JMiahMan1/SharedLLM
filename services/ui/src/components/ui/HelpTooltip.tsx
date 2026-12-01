@@ -108,7 +108,7 @@ const HelpTooltip: React.FC<HelpTooltipProps> = ({ docName, sectionTitle, label 
                 }}
                 className="text-xs text-indigo-400 hover:text-indigo-300 font-medium transition-colors"
               >
-                View Full Documentation →
+                View Full Documentation
               </button>
             </div>
           </div>

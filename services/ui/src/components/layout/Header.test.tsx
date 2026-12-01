@@ -142,7 +142,7 @@ describe('Header notifications bell', () => {
   });
 
   it('shows a notice in full and opens where it points when tapped', async () => {
-    const long = 'Peter went up to pray at the sixth hour (Acts 10:9). Pray the Lord\'s Prayer, then read Psalm 63:1-8: “O God, You are my God; early will I seek You; my soul thirsts for You.” (Psalm 63:1, NKJV)';
+    const long = 'Peter went up to pray at the sixth hour (Acts 10:9). Pray the Lord\'s Prayer, then read Psalm 63:1-8: "O God, You are my God; early will I seek You; my soul thirsts for You." (Psalm 63:1, NKJV)';
     vi.mocked(api.getTelemetryNotifications).mockResolvedValueOnce({
       notifications: [
         { id: 'p1', kind: 'fast_prayer', title: 'Sixth hour: time to pray', body: long, created_at: '2026-11-02T19:05:00+00:00', read: false, data: { url: '/bible?ref=Psalm%2063%3A1-8' } },

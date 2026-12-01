@@ -121,7 +121,7 @@ public class HealthWidget extends AppWidgetProvider {
             } else {
                 views.setTextViewText(R.id.health_goal, "steps today");
             }
-            views.setTextViewText(R.id.health_sub, "Avg " + fmt.format(avg) + " a day · " + days.size()
+            views.setTextViewText(R.id.health_sub, "Avg " + fmt.format(avg) + " a day, " + days.size()
                     + (days.size() == 1 ? " day" : " days"));
             // The chart: one bar per day, today's in the accent (heights need Android 12+).
             int offset = SPARK_IDS.length - days.size();
@@ -151,7 +151,7 @@ public class HealthWidget extends AppWidgetProvider {
         return views;
     }
 
-    /** "2026-11-08" → "S" (the weekday's initial). */
+    /** "2026-11-08" -> "S" (the weekday's initial). */
     static String dayInitial(String isoDay) {
         try {
             java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);

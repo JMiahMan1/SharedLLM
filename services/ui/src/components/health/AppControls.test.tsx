@@ -40,7 +40,7 @@ describe('AppControls (a parent)', () => {
       requests: [{ id: 1, username: 'kid', kind: 'app', target: 'com.mojang.minecraftpe', label: 'Minecraft', note: '', status: 'pending', until: null, decided_by: null, created_at: 'x', decided_at: null }],
     });
     wrap({ app_limits: { [YT]: 90 }, blocked_apps: [ROBLOX] });
-    await waitFor(() => expect(screen.getByTestId(`app-row-${YT}`)).toHaveTextContent('1 h today · 1 h 10 min this week'));
+    await waitFor(() => expect(screen.getByTestId(`app-row-${YT}`)).toHaveTextContent('1 h today | 1 h 10 min this week'));
     expect(screen.getByTestId(`app-state-${YT}`)).toHaveTextContent('limited to 90 min');
     expect(screen.getByTestId(`app-state-${ROBLOX}`)).toHaveTextContent('blocked');
     expect(await screen.findByTestId('app-state-com.mojang.minecraftpe')).toHaveTextContent('awaiting approval');
@@ -63,7 +63,7 @@ describe('AppControls (a parent)', () => {
     expect(sent).not.toHaveProperty('paused');
   });
 
-  it('sets and clears an app’s daily minutes', async () => {
+  it('sets and clears an app\'s daily minutes', async () => {
     wrap({ app_limits: { [YT]: 30 } });
     const input = await screen.findByLabelText(/Daily minutes for/);
     expect(input).toHaveValue(30);

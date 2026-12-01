@@ -151,7 +151,7 @@ export default function BibleDailyWidget({ settingsButton, userSettings }: IActi
               <CalendarDays size={13} className="text-sky-300 shrink-0" />
               <span className="min-w-0 flex-1">
                 <span className="block text-[10px] uppercase tracking-wider text-slate-500 truncate">
-                  {p.name} · {p.percent}%{p.behind ? ` · ${p.behind} behind` : ''}
+                  {p.name} | {p.percent}%{p.behind ? ` | ${p.behind} behind` : ''}
                 </span>
                 <span className="block text-xs text-slate-300 truncate">{p.today?.readings.map((r) => r.ref).join(', ')}</span>
               </span>

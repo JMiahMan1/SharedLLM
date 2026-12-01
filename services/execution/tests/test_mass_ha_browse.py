@@ -75,7 +75,7 @@ async def test_get_library_unwraps_service_response_and_normalizes_type():
 
 @pytest.mark.asyncio
 async def test_get_library_omits_config_entry_id_when_unset():
-    """No entry id → field omitted (not sent as empty); type still normalized."""
+    """No entry id -> field omitted (not sent as empty); type still normalized."""
     from services.execution.handlers import mass_ha_client
 
     mock_call = AsyncMock(

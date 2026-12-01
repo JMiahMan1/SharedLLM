@@ -544,7 +544,7 @@ class TestMaLibraryUriEndpointRequiresAuth:
     with no Authorization header at all, and for `Bearer sk-not-a-real-key`. That
     handed an unauthenticated caller a window onto the whole ABS library index
     (titles, covers, item ids). The gate must be `_require_authenticated`, which
-    uses `_acting_identity` → `_resolve_strict_identity` and has no fallback.
+    uses `_acting_identity` -> `_resolve_strict_identity` and has no fallback.
     """
 
     def _resolver(self, monkeypatch):

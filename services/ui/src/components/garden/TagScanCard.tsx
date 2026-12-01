@@ -76,8 +76,8 @@ export function TagScanCard({ tagId, onDismiss }: { tagId: string; onDismiss: ()
             {target.target_kind === 'plant'
               ? target.plant?.species_ref
               : `${target.location?.plant_count ?? 0} plants in this bed`}
-            {target.due_today ? ' · care is due today' : target.next_due_at ? ` · next ${new Date(target.next_due_at).toLocaleDateString()}` : ''}
-            {moisture !== null ? ` · soil ${moisture}%` : ''}
+            {target.due_today ? ' | care is due today' : target.next_due_at ? ` | next ${new Date(target.next_due_at).toLocaleDateString()}` : ''}
+            {moisture !== null ? ` | soil ${moisture}%` : ''}
           </p>
         </div>
         <button type="button" onClick={onDismiss} aria-label="Dismiss tag" className="min-h-11 min-w-11 inline-flex items-center justify-center text-slate-400 hover:text-white">

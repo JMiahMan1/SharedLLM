@@ -29,15 +29,15 @@ export function challengeShareText(challenge: HealthChallenge, nameOf: NameOf = 
   const head = `🏆 Family challenge: ${challenge.title} - ${challenge.target_days} ${challenge.unit} this week (${formatDayLabel(challenge.week_start)} - ${formatDayLabel(challenge.week_end)})`;
   const lines = challenge.leaderboard.map(
     (row, index) =>
-      `${index + 1}. ${nameOf(row.user_id)} · ${standingLabel(row, challenge.target_days, challenge.unit)}${row.reached ? ' ✓' : ''}`,
+      `${index + 1}. ${nameOf(row.user_id)} | ${standingLabel(row, challenge.target_days, challenge.unit)}${row.reached ? ' ✓' : ''}`,
   );
   const body = lines.length > 0 ? `${head}\n${lines.join('\n')}` : `${head}\nNobody has joined yet.`;
-  const withJoin = `${body}\nJoin it on Health → Today.`;
+  const withJoin = `${body}\nJoin it on Health > Today.`;
   return withShareNote(withJoin, note);
 }
 
 /** The short preview line the share sheet shows. */
 export function challengeSharePreview(challenge: HealthChallenge): string {
   const joined = challenge.leaderboard.length;
-  return `${challenge.title}: ${challenge.target_days} ${challenge.unit} this week · ${joined} joined`;
+  return `${challenge.title}: ${challenge.target_days} ${challenge.unit} this week | ${joined} joined`;
 }

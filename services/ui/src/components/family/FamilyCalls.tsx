@@ -230,7 +230,7 @@ export default function FamilyCalls() {
 
       {isLoading && conversations.length === 0 && (
         <p className="flex items-center gap-2 px-1 text-sm text-slate-400" data-testid="family-calls-loading">
-          <Loader2 size={15} className="animate-spin" /> Loading conversations…
+          <Loader2 size={15} className="animate-spin" /> Loading conversations...
         </p>
       )}
 
@@ -284,8 +284,8 @@ export default function FamilyCalls() {
                       : conversation.can_start_call === false
                         ? 'Not available to call right now'
                         : group
-                          ? 'Family group · audio and video'
-                          : 'Direct call · audio and video'}
+                          ? 'Family group | audio and video'
+                          : 'Direct call | audio and video'}
                 </p>
               </div>
               <button
@@ -307,7 +307,7 @@ export default function FamilyCalls() {
               >
                 {busy ? <Loader2 size={15} className="animate-spin" /> : <Phone size={15} />}
                 {busy || inThisCall || active
-                  ? (busy ? 'Calling…' : inThisCall ? 'Open' : 'Join')
+                  ? (busy ? 'Calling...' : inThisCall ? 'Open' : 'Join')
                   // On the narrowest phones the icon alone, so the conversation's name keeps its room.
                   : <span className="max-[379px]:sr-only">Call</span>}
               </button>
@@ -348,7 +348,7 @@ export default function FamilyCalls() {
           </div>
 
           {entitiesLoading && echoRooms.length === 0 && (
-            <p className="flex items-center gap-2 px-1 text-sm text-slate-400">Loading Echo rooms…</p>
+            <p className="flex items-center gap-2 px-1 text-sm text-slate-400">Loading Echo rooms...</p>
           )}
 
           {entitiesError && (
@@ -426,7 +426,7 @@ export default function FamilyCalls() {
                       }`}
                     >
                       {busy ? <Loader2 size={15} className="animate-spin" /> : <Phone size={15} />}
-                      {busy ? 'Calling…' : status === 'DND' ? 'DND' : status === 'Offline' ? 'Offline' : 'Drop In'}
+                      {busy ? 'Calling...' : status === 'DND' ? 'DND' : status === 'Offline' ? 'Offline' : 'Drop In'}
                     </button>
                   )}
                 </div>

@@ -32,7 +32,7 @@ function NoteBody({ body }: { body: string }) {
   return (
     <>
       <p className="text-[12px] leading-relaxed text-slate-300 whitespace-pre-wrap">
-        {long && !open ? `${body.slice(0, PREVIEW_CHARS).trimEnd()}…` : body}
+        {long && !open ? `${body.slice(0, PREVIEW_CHARS).trimEnd()}...` : body}
       </p>
       {long && (
         <button
@@ -123,7 +123,7 @@ export default function ChapterNotes({
       </div>
       {counts.length > 0 && (
         <p className="text-[11px] text-slate-500">
-          {counts.map(([kind, n]) => `${n} ${KIND_LABELS[kind as BibleStudyNoteKind] ?? kind}`).join(' · ')}
+          {counts.map(([kind, n]) => `${n} ${KIND_LABELS[kind as BibleStudyNoteKind] ?? kind}`).join(' | ')}
         </p>
       )}
       <ul className="space-y-2 lg:max-h-[36rem] lg:overflow-y-auto lg:pr-1">

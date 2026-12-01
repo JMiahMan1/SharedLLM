@@ -23,7 +23,7 @@ export function PrivateAudioBubble({ token, payload, vault }: { token: string; p
   return (
     <span className="block" {...noSave} data-testid="private-audio">
       <span className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold opacity-85">
-        <Mic size={12} aria-hidden /> Voice message{payload.duration ? ` · ${audioLength(payload.duration)}` : ''}
+        <Mic size={12} aria-hidden /> Voice message{payload.duration ? ` | ${audioLength(payload.duration)}` : ''}
       </span>
       <audio
         controls

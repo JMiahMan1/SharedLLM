@@ -155,7 +155,7 @@ export default function RecipeEditor({
       </fieldset>
 
       <label className={label}>
-        Ingredients <span className="font-normal normal-case tracking-normal text-slate-500">(one per line, amount first: “1 ½ cups flour”)</span>
+        Ingredients <span className="font-normal normal-case tracking-normal text-slate-500">(one per line, amount first: "1 ½ cups flour")</span>
         <textarea value={ingredients} onChange={(event) => setIngredients(event.target.value)} aria-label="Ingredients" rows={8} className="glass-input mt-1 w-full resize-y px-3 py-2 text-base normal-case tracking-normal text-white sm:text-sm" />
       </label>
       <label className={label}>
@@ -168,7 +168,7 @@ export default function RecipeEditor({
       </label>
       <label className={label}>
         Source
-        <input value={doc.source} onChange={(event) => set('source', event.target.value)} aria-label="Source" placeholder="Grandma, a cookbook, a link…" className="glass-input mt-1 min-h-11 w-full px-3 text-base normal-case tracking-normal text-white sm:text-sm" />
+        <input value={doc.source} onChange={(event) => set('source', event.target.value)} aria-label="Source" placeholder="Grandma, a cookbook, a link..." className="glass-input mt-1 min-h-11 w-full px-3 text-base normal-case tracking-normal text-white sm:text-sm" />
       </label>
       {suggesting && (
         <label className={label}>

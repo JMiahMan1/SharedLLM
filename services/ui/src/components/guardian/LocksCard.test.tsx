@@ -100,7 +100,7 @@ describe('LocksCard', () => {
   });
 
   it('explains an ending in words a parent uses', () => {
-    expect(lockWhen(at(3), at(2))).toMatch(/→/);
+    expect(lockWhen(at(3), at(2))).toMatch(/ to /);
     expect(lockEnding(session(), [])).toBe('ended: Dad gave extra time');
     expect(lockEnding(session({ how: 'parent_unlock' }), [])).toBe('ended: unlocked by Dad');
     expect(lockEnding(session({ how: 'offline_code' }), [])).toBe("ended: unlocked with a parent's offline code");

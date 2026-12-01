@@ -31,7 +31,7 @@ export function TodayStrip({
       <ul className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-sm text-slate-100">
         {phrases.map((phrase, i) => (
           <li key={`${i}-${phrase}`} className="flex min-w-0 items-center gap-2" data-testid="beloved-today-item">
-            {i > 0 && <span aria-hidden className="text-rose-300/60">·</span>}
+            {i > 0 && <span aria-hidden className="text-rose-300/60">|</span>}
             <span className="min-w-0">{phrase}</span>
           </li>
         ))}

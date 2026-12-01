@@ -44,6 +44,6 @@ describe('InterlinearAdminSection', () => {
     await waitFor(() => expect(screen.getByTestId('bible-admin-interlinear-log')).toHaveTextContent('notes.txt is not UTF-8 text.'));
     expect(screen.getByTestId('bible-admin-interlinear-log')).toHaveTextContent('Imported 3768 verses');
     expect(apiMock.uploadBibleInterlinear).toHaveBeenCalledTimes(2);
-    expect(await screen.findByText(/1,071 verses · 1 NT and 0 OT books/)).toBeInTheDocument();
+    expect(await screen.findByText(/1,071 verses | 1 NT and 0 OT books/)).toBeInTheDocument();
   });
 });

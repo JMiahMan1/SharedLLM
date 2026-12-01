@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-End-to-end test: Big Buck Bunny → Fireplace Video
+End-to-end test: Big Buck Bunny -> Fireplace Video
 Tests the full application flow through the chat API
 """
 import time

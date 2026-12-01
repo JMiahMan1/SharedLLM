@@ -5,7 +5,7 @@ const s = (domain: string, state: string, device_class: string | null = null, un
   ({ domain, state, device_class, unit, role: domain });
 
 describe('camera controls', () => {
-  it('drops the camera’s own name from a control’s name', () => {
+  it('drops the camera\'s own name from a control\'s name', () => {
     expect(shortName('Backyard Camera 1 Person', 'Backyard Camera 1')).toBe('Person');
     expect(shortName('Garage Door', 'Garage Camera')).toBe('Garage Door');
     expect(shortName('Garage Siren', 'Garage Camera')).toBe('Garage Siren');

@@ -143,7 +143,7 @@ function formatModified(mtime?: string): string {
 /**
  * Shortens a long name in the middle so the extension and the start of the
  * name both survive. CSS ellipsis only trims the end, which on a phone can
- * leave two files looking identical ("very-long-report-hop…" / "very-long-report-hq…").
+ * leave two files looking identical ("very-long-report-hop..." / "very-long-report-hq...").
  */
 function middleTruncate(name: string, max = 30): string {
   if (name.length <= max) return name;
@@ -151,7 +151,7 @@ function middleTruncate(name: string, max = 30): string {
   const ext = dot > 0 ? name.slice(dot) : '';
   const head = Math.max(6, max - ext.length - 6);
   const tailLength = Math.max(4, max - head - ext.length - 1);
-  return `${name.slice(0, head)}…${name.slice(-(tailLength + ext.length))}`;
+  return `${name.slice(0, head)}...${name.slice(-(tailLength + ext.length))}`;
 }
 
 function downloadBlob(url: string, filename: string) {
@@ -992,7 +992,7 @@ export default function WorkspaceIDE({
   // in a VSCode-style Problems panel at the bottom of the editor.
   const validateFile = useCallback(async () => {
     if (!active || active.kind !== 'text') return;
-    setProblems((p) => ({ ...p, open: true, text: 'Running validation…', count: 0 }));
+    setProblems((p) => ({ ...p, open: true, text: 'Running validation...', count: 0 }));
     try {
       const res = await api.workspaceLint({ workspace_id: workspace.id, path: active.path });
       const text = res?.output ?? JSON.stringify(res);
@@ -1283,11 +1283,11 @@ export default function WorkspaceIDE({
         return;
       }
       setToolBusy(true);
-      setToolOutput(`Syncing with Nextcloud ${workspace.nextcloud_path}…`);
+      setToolOutput(`Syncing with Nextcloud ${workspace.nextcloud_path}...`);
       try {
         const { result } = await api.syncWorkspace(workspace.id, direction ? { direction } : {});
         const lines = [
-          `Direction: ${result.direction}  ⇄  ${result.remote_root}`,
+          `Direction: ${result.direction}  <->  ${result.remote_root}`,
           `Uploaded ${result.uploaded.length}, downloaded ${result.downloaded.length}, ` +
             `deleted here ${result.deleted_local.length}, deleted in Nextcloud ${result.deleted_remote.length}`,
           ...result.conflicts.map((c) => `CONFLICT ${c.path}: Nextcloud version saved as ${c.remote_copy}`),
@@ -1398,7 +1398,7 @@ export default function WorkspaceIDE({
   const testEsphomeConfig = useCallback(async (filePath?: string) => {
     const targetPath = filePath || active?.path;
     if (!targetPath) return;
-    setProblems({ open: true, text: `Validating ESPHome config in ${targetPath}…`, count: 0 });
+    setProblems({ open: true, text: `Validating ESPHome config in ${targetPath}...`, count: 0 });
     try {
       const res = await api.validateWorkspaceEsphome(workspace.id, targetPath);
       const text = (res as { output?: string })?.output ?? res?.message ?? JSON.stringify(res);
@@ -1592,7 +1592,7 @@ export default function WorkspaceIDE({
       const res = await api.workspaceEditImage(workspace.id, {
         prompt:
           sdPrompt.trim() ||
-          'Copy the face from the donor photo onto the person in this photo, matching skin tone and lighting, and keep this photo’s background, pose, clothing and framing.',
+          'Copy the face from the donor photo onto the person in this photo, matching skin tone and lighting, and keep this photo\'s background, pose, clothing and framing.',
         image_path: active.path,
         face_image_path: faceDonor,
         output_path: rel,
@@ -2137,7 +2137,7 @@ export default function WorkspaceIDE({
               {uploadProgress && (
                 <div className="px-2 py-1.5 border-b border-white/5 text-[11px] text-slate-400" role="status">
                   <div className="flex justify-between mb-1">
-                    <span>Uploading…</span>
+                    <span>Uploading...</span>
                     <span>
                       {uploadProgress.total ? Math.round((uploadProgress.sent / uploadProgress.total) * 100) : 100}%
                     </span>
@@ -2169,7 +2169,7 @@ export default function WorkspaceIDE({
                 )}
                 {loadingFiles && entries.length === 0 ? (
                   <div className="flex items-center justify-center py-8 text-slate-500 text-sm">
-                    <Loader2 size={16} className="animate-spin mr-2" /> Loading…
+                    <Loader2 size={16} className="animate-spin mr-2" /> Loading...
                   </div>
                 ) : entries.length === 0 ? (
                   <div className="px-3 py-8 text-center text-slate-600 text-xs">Empty folder</div>
@@ -2180,7 +2180,7 @@ export default function WorkspaceIDE({
                       formatModified(entry.mtime),
                     ]
                       .filter(Boolean)
-                      .join(' · ');
+                      .join(' | ');
                     return (
                       <div
                         key={entry.path}
@@ -2297,7 +2297,7 @@ export default function WorkspaceIDE({
                 value={commitMsg}
                 onChange={(e) => setCommitMsg(e.target.value)}
                 aria-label="Commit message"
-                placeholder="Commit message…"
+                placeholder="Commit message..."
                 disabled={!gitEnabled}
                 className="w-full px-2 py-1.5 text-xs rounded bg-black/40 border border-white/10 focus:border-indigo-500 outline-none disabled:opacity-40"
               />
@@ -2353,7 +2353,7 @@ export default function WorkspaceIDE({
                 onClick={() => void syncNextcloud()}
                 disabled={toolBusy || !workspace.nextcloud_path}
                 className="flex items-center justify-center gap-1.5 py-2 text-sm rounded bg-white/5 hover:bg-white/10 disabled:opacity-40 pointer-coarse:min-h-11"
-                title={workspace.nextcloud_path ? `⇄ ${workspace.nextcloud_path}` : 'No Nextcloud folder configured'}
+                title={workspace.nextcloud_path ? `<-> ${workspace.nextcloud_path}` : 'No Nextcloud folder configured'}
               >
                 <CloudUpload size={14} /> {usesNextcloud ? 'Sync with Nextcloud' : 'Back up to Nextcloud'}
               </button>
@@ -2460,7 +2460,7 @@ export default function WorkspaceIDE({
               <div className="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-1" aria-label="Chats in this workspace">
                 {chatsLoading && chats.length === 0 ? (
                   <div className="flex items-center justify-center py-6 text-slate-500 text-sm">
-                    <Loader2 size={16} className="animate-spin mr-2" /> Loading…
+                    <Loader2 size={16} className="animate-spin mr-2" /> Loading...
                   </div>
                 ) : chats.length === 0 ? (
                   <p className="px-3 py-6 text-center text-slate-600 text-xs">No chats yet. Ask something above to start one.</p>
@@ -2500,7 +2500,7 @@ export default function WorkspaceIDE({
                   <p className="px-1 pb-1 text-[10px] uppercase tracking-wide text-slate-500">Raven missions</p>
                   {missionsLoading ? (
                     <div className="flex items-center justify-center py-4 text-slate-500 text-xs">
-                      <Loader2 size={14} className="animate-spin mr-2" /> Loading…
+                      <Loader2 size={14} className="animate-spin mr-2" /> Loading...
                     </div>
                   ) : missions.length === 0 ? (
                     <p className="px-2 py-2 text-[11px] text-slate-600">No missions yet. Pick Raven in a chat to start one.</p>
@@ -2515,7 +2515,7 @@ export default function WorkspaceIDE({
                         {m.last_llm_reply && (
                           <div className="mt-1.5 text-[11px] text-slate-300 bg-black/30 rounded p-1.5 max-h-24 overflow-y-auto custom-scrollbar whitespace-pre-wrap">
                             {m.last_llm_reply.slice(0, 400)}
-                            {m.last_llm_reply.length > 400 && '…'}
+                            {m.last_llm_reply.length > 400 && '...'}
                           </div>
                         )}
                       </div>
@@ -2527,7 +2527,7 @@ export default function WorkspaceIDE({
                         value={refineInput}
                         onChange={(e) => setRefineInput(e.target.value)}
                         aria-label="Refine last mission"
-                        placeholder={`Refine last mission #${missions[0].id}…`}
+                        placeholder={`Refine last mission #${missions[0].id}...`}
                         className="flex-1 bg-black/40 border border-white/10 rounded-lg px-2 py-1.5 text-xs text-white placeholder-slate-600 focus:border-indigo-500 outline-none"
                       />
                       <button
@@ -2619,7 +2619,7 @@ export default function WorkspaceIDE({
                   <span className="min-w-0 flex-1 truncate text-sm text-slate-200" title={active.kind === 'chat' ? active.content : active.path}>
                     {active.kind === 'chat' ? active.content || 'Chat' : active.path.split('/').pop()}
                   </span>
-                  {active.dirty && <span className="shrink-0 text-[10px] text-amber-400">●</span>}
+                  {active.dirty && <span className="shrink-0 text-[10px] text-amber-400">*</span>}
                   {canSaveActive && (
                     <button
                       type="button"
@@ -2671,7 +2671,7 @@ export default function WorkspaceIDE({
                     <span className="truncate max-w-[160px]">{t.kind === 'chat' ? t.content || 'Chat' : t.path.split('/').pop()}</span>
                     {t.dirty && (
                       <span className="text-amber-400 text-[10px] leading-none" title="Unsaved changes">
-                        ●
+                        *
                       </span>
                     )}
                     <button
@@ -2722,7 +2722,7 @@ export default function WorkspaceIDE({
                         value={sdPrompt}
                         onChange={(e) => setSdPrompt(e.target.value)}
                         aria-label="Image prompt"
-                        placeholder="Prompt for generate / edit / face swap…"
+                        placeholder="Prompt for generate / edit / face swap..."
                         rows={3}
                         className="w-full bg-black/40 border border-white/10 rounded-lg px-2 py-1.5 text-xs text-white placeholder-slate-600 focus:border-indigo-500 outline-none resize-none"
                       />
@@ -2900,7 +2900,7 @@ export default function WorkspaceIDE({
                           className="flex items-center justify-center gap-1.5 py-2 text-xs rounded bg-white/5 hover:bg-white/10 disabled:opacity-40 text-slate-200 w-full"
                         >
                           {ocrBusy ? <Loader2 size={13} className="animate-spin" /> : <ScanText size={13} />}
-                          {ocrBusy ? 'Reading text…' : 'Extract text from image'}
+                          {ocrBusy ? 'Reading text...' : 'Extract text from image'}
                         </button>
                         {ocrResult && (
                           <div className="mt-2 rounded-lg bg-black/40 border border-white/10 p-2 text-xs text-slate-300">
@@ -2921,7 +2921,7 @@ export default function WorkspaceIDE({
                       </div>
                       {sdBusy && (
                         <div className="flex items-center gap-1.5 text-xs text-slate-400">
-                          <Loader2 size={13} className="animate-spin" /> Processing…
+                          <Loader2 size={13} className="animate-spin" /> Processing...
                         </div>
                       )}
                       <p className="text-[10px] text-slate-600 leading-relaxed">
@@ -2936,7 +2936,7 @@ export default function WorkspaceIDE({
                     <div className="flex items-center gap-2 min-w-0">
                       <FileText size={14} className="text-indigo-400 shrink-0" />
                       <span className="text-sm text-slate-300 truncate">{active.path}</span>
-                      {active.dirty && <span className="text-[10px] text-amber-400">● unsaved</span>}
+                      {active.dirty && <span className="text-[10px] text-amber-400">* unsaved</span>}
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -3013,7 +3013,7 @@ export default function WorkspaceIDE({
                     <div className="flex items-center gap-2 min-w-0">
                       <FileText size={14} className="text-indigo-400 shrink-0" />
                       <span className="text-sm text-slate-300 truncate">{active.path}</span>
-                      {active.dirty && <span className="text-[10px] text-amber-400">● unsaved</span>}
+                      {active.dirty && <span className="text-[10px] text-amber-400">* unsaved</span>}
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button onClick={() => setVimMode((v) => !v)} className={cn('px-2.5 py-1.5 text-xs font-medium rounded', vimMode ? 'bg-emerald-600/30 text-emerald-300 hover:bg-emerald-600/50' : 'bg-white/10 hover:bg-white/20 text-slate-200')} title="Toggle VIM keybindings">
@@ -3322,7 +3322,7 @@ export default function WorkspaceIDE({
               {(branches.length ? branches : gitStatus?.branch ? [gitStatus.branch] : []).map((b) => (
                 <option key={b} value={b} className="bg-[#0d1222] text-slate-200">{b}</option>
               ))}
-              <option value="__new__" className="bg-[#0d1222] text-slate-200">+ New branch…</option>
+              <option value="__new__" className="bg-[#0d1222] text-slate-200">+ New branch...</option>
             </select>
           ) : (
             'no git repo'
@@ -3417,7 +3417,7 @@ export default function WorkspaceIDE({
                   className="w-full glass-input bg-black/40 px-3 py-2 text-xs text-slate-200"
                   data-testid="ws-flash-device-select"
                 >
-                  <option value="">Select an ESPHome device…</option>
+                  <option value="">Select an ESPHome device...</option>
                   {(esphomeDevs ?? []).map((d) => (
                     <option key={d.name} value={d.name}>
                       {d.friendly_name || d.name} ({d.host}:{d.port || 6053})
@@ -3474,7 +3474,7 @@ export default function WorkspaceIDE({
                 data-testid="ws-flash-confirm-btn"
               >
                 {flashing ? <Loader2 size={13} className="animate-spin" /> : <Zap size={13} />}
-                {flashing ? 'Flashing…' : 'Flash Firmware (OTA)'}
+                {flashing ? 'Flashing...' : 'Flash Firmware (OTA)'}
               </button>
             </div>
           </div>

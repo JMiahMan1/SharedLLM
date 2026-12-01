@@ -461,10 +461,10 @@ describe('a meal of several things', () => {
     addFood.mockResolvedValue({} as never);
     renderWithClient(<HealthNutrition onNavigate={() => {}} />);
 
-    expect(await screen.findByTestId('meal-total-breakfast')).toHaveTextContent('3 items · 510 kcal');
+    expect(await screen.findByTestId('meal-total-breakfast')).toHaveTextContent('3 items | 510 kcal');
     fireEvent.click(within(screen.getByTestId('meal-breakfast')).getByText('Add'));
     const panel = screen.getByTestId('add-food-panel');
-    expect(within(panel).getByTestId('add-food-so-far')).toHaveTextContent('In Breakfast so far · 510 kcal');
+    expect(within(panel).getByTestId('add-food-so-far')).toHaveTextContent('In Breakfast so far | 510 kcal');
     fireEvent.click(screen.getByText('By hand'));
     fireEvent.change(screen.getByPlaceholderText('Food name'), { target: { value: 'Orange juice' } });
     fireEvent.change(screen.getByLabelText('Calories'), { target: { value: '110' } });
@@ -507,7 +507,7 @@ describe('HealthToday family sharing', () => {
     });
     renderWithClient(<HealthToday onNavigate={() => {}} />);
 
-    expect(await screen.findByText('Cycle: Luteal · next period in 8 days')).toBeInTheDocument();
+    expect(await screen.findByText('Cycle: Luteal | next period in 8 days')).toBeInTheDocument();
     expect(screen.getByText('Before the next period')).toBeInTheDocument();
     expect(screen.getByText('Keep the plans flexible.')).toBeInTheDocument();
   });
@@ -544,9 +544,9 @@ describe('HealthToday family sharing', () => {
     renderWithClient(<HealthToday onNavigate={() => {}} />);
 
     const mom = await screen.findByTestId('shared-mom');
-    expect(within(mom).getByText('Slept 7h 30m · 81/100')).toBeInTheDocument();
+    expect(within(mom).getByText('Slept 7h 30m | 81/100')).toBeInTheDocument();
     expect(within(mom).getByText('1,420 kcal logged')).toBeInTheDocument();
-    expect(within(mom).getByText('Cycle: Follicular · next period in 19 days')).toBeInTheDocument();
+    expect(within(mom).getByText('Cycle: Follicular | next period in 19 days')).toBeInTheDocument();
     // A kid-mode viewer gets no number from the server, so none is drawn.
     expect(within(screen.getByTestId('shared-sam')).getByText('Food logged today')).toBeInTheDocument();
   });

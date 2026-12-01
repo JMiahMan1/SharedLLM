@@ -75,7 +75,7 @@ describe('TasmotaTemplateSection', () => {
     renderSection();
     const current = await screen.findByTestId('template-current');
     expect(current).toHaveTextContent('Now: Generic (not in use; it runs the Generic module)');
-    expect(current).toHaveTextContent('ESP8266EX · drives nothing yet');
+    expect(current).toHaveTextContent('ESP8266EX | drives nothing yet');
     const rows = screen.getAllByTestId('template-suggestion');
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent('KAUF BLF15 A15 5W RGBCCT bulb');

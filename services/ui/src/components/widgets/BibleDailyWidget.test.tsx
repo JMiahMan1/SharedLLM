@@ -196,7 +196,7 @@ describe('BibleDailyWidget plans and memory', () => {
     );
     renderWidget();
     const plan = await screen.findByTestId('bible-daily-plan-john-21');
-    expect(plan).toHaveTextContent('John in 21 Days · 24% · 1 behind');
+    expect(plan).toHaveTextContent('John in 21 Days | 24% | 1 behind');
     fireEvent.click(plan);
     expect(navigate).toHaveBeenCalledWith('/bible?ref=John%206');
     fireEvent.click(screen.getByTestId('bible-daily-memory'));

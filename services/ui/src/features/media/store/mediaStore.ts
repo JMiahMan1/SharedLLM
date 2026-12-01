@@ -8,7 +8,7 @@ import {
 } from './ingest';
 
 /**
- * The media store (§6.3): which output the controls drive, what every remote
+ * The media store (Section 6.3): which output the controls drive, what every remote
  * output is doing, and the media overlays' open state. Components read it
  * with selectors; the only writers are `ingest` (status poll, Music Assistant
  * player list, event stream) and the actions below.
@@ -22,7 +22,7 @@ export type SheetName = 'nowPlaying' | 'queue' | 'output';
 
 export const MAX_RECENT_SEARCHES = 10;
 
-/** An Audiobookshelf book started from this app, whose progress is written back (§7.5). */
+/** An Audiobookshelf book started from this app, whose progress is written back (Section 7.5). */
 export interface AbsSession {
   itemId: string;
   title: string;
@@ -159,7 +159,7 @@ export const useMediaStore = create<MediaStoreState>()(
       name: 'jarvis_media',
       version: 1,
       storage: createJSONStorage(() => safeStorage),
-      // Only the choices worth keeping across a restart (§6.3).
+      // Only the choices worth keeping across a restart (Section 6.3).
       partialize: (s) => ({
         activeOutputId: s.activeOutputId,
         userPickedOutput: s.userPickedOutput,

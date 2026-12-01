@@ -1,4 +1,4 @@
-/** Plain-language copy shared by the media screens (§3.5). */
+/** Plain-language copy shared by the media screens (Section 3.5). */
 
 /** Human copy for a service failure ("Music Assistant is unreachable"). */
 export function serviceProblem(service: 'Music Assistant' | 'Audiobookshelf', message: string | null | undefined): string | null {

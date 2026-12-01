@@ -498,7 +498,7 @@ describe('Notes (Keep-style)', () => {
 
     // The seeded list renders on the first paint, so nothing shows a spinner.
     expect(screen.getByText('Snapshot note')).toBeInTheDocument();
-    expect(screen.queryByText('Loading your notes…')).not.toBeInTheDocument();
+    expect(screen.queryByText('Loading your notes...')).not.toBeInTheDocument();
   });
 
   it('keeps the list in a snapshot for the next visit', async () => {
@@ -522,7 +522,7 @@ describe('Notes (Keep-style)', () => {
     await screen.findByText('Trip ideas');
     await user.click(screen.getByRole('button', { name: 'Move Trip ideas to trash' }));
     const undoToast = await screen.findByTestId('undo-toast');
-    expect(undoToast).toHaveTextContent('Moved to trash “Trip ideas”');
+    expect(undoToast).toHaveTextContent('Moved to trash "Trip ideas"');
     await user.click(within(undoToast).getByRole('button', { name: 'Undo' }));
 
     await waitFor(() => expect(notesMoveCalls.length).toBe(2));

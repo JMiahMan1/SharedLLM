@@ -197,7 +197,7 @@ const NOTES = { status: 'SUCCESS', detail: { notes: [
 ] } };
 
 const MEAL_PLAN = ['#meal-plan', '', ...['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
-  .map((d, i) => `- [${i < 2 ? 'x' : ' '}] ${d} · ${i % 2 ? 'Tacos' : 'Slow cooker chicken and dumplings with the garden green beans on the side'}`)].join('\n');
+  .map((d, i) => `- [${i < 2 ? 'x' : ' '}] ${d} | ${i % 2 ? 'Tacos' : 'Slow cooker chicken and dumplings with the garden green beans on the side'}`)].join('\n');
 
 const LOGS = [
   { timestamp: iso(-3), service: 'gateway', level: 'ERROR', message: 'INFO: 192.0.2.4:5000 - "GET /api/some/very/long/path/that/keeps/going/and/going HTTP/1.1" 500 Internal Server Error' },

@@ -150,7 +150,7 @@ export default function FamilyDropInSettings() {
           </button>
         </div>
       )}
-      {!data && !error && <p className="px-1 text-xs text-slate-500">Loading…</p>}
+      {!data && !error && <p className="px-1 text-xs text-slate-500">Loading...</p>}
 
       {overOtherApps === false && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-2" data-testid="drop-in-setup">

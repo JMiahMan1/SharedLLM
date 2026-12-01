@@ -25,11 +25,11 @@ function episodeLine(e: Episode): string {
   if (e.played) parts.push('Played');
   else if (e.progress && e.duration) parts.push(formatTimeLeft(e.progress * e.duration, e.duration) ?? '');
   else if (e.duration) parts.push(`${Math.round(e.duration / 60)} min`);
-  return parts.filter(Boolean).join(' · ');
+  return parts.filter(Boolean).join(' | ');
 }
 
 /**
- * A podcast (§4.2, BUG-43): cover, description and its episodes newest
+ * A podcast (Section 4.2, BUG-43): cover, description and its episodes newest
  * first, each with its date, length and whether it was played (or how much
  * is left), and Play latest. An Audiobookshelf podcast (`/media/podcast/<id>`)
  * plays through the episode URIs Music Assistant gives it
@@ -58,8 +58,8 @@ export default function PodcastPage() {
       <div className="space-y-4">
         <BackToLibrary to="/media/library/podcasts" label="Podcasts" />
         {notFound
-          ? <EmptyState title="This podcast isn’t in your library" action={{ label: 'Go to your library', to: '/media/library/podcasts' }} />
-          : <ErrorRetry title="Couldn’t load this podcast" detail="The media service did not answer." onRetry={() => void detail.refetch()} />}
+          ? <EmptyState title="This podcast isn't in your library" action={{ label: 'Go to your library', to: '/media/library/podcasts' }} />
+          : <ErrorRetry title="Couldn't load this podcast" detail="The media service did not answer." onRetry={() => void detail.refetch()} />}
       </div>
     );
   }
@@ -118,7 +118,7 @@ export default function PodcastPage() {
         <h2 id="episodes" className={`text-lg font-semibold ${text}`}>Episodes</h2>
         {childProblem ? <PartialNotice>{childProblem}</PartialNotice> : null}
         {episodesLoading ? <RowSkeletons label="Loading episodes" />
-          : episodesFailed ? <ErrorRetry title="Couldn’t load the episodes" detail="Your music library could not find this podcast." onRetry={() => void absEpisodes.refetch()} />
+          : episodesFailed ? <ErrorRetry title="Couldn't load the episodes" detail="Your music library could not find this podcast." onRetry={() => void absEpisodes.refetch()} />
             : !episodes.length ? (childProblem ? null : <EmptyState title="No episodes yet" />)
               : (
                 <ul aria-label="Episodes" className="space-y-1">

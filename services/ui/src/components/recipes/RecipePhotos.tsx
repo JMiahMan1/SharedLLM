@@ -61,7 +61,7 @@ export default function RecipePhotos({
   const addUrl = async () => {
     const address = url.trim();
     if (!/^https?:\/\//i.test(address)) {
-      toast.error('Paste the photo’s web address (https://…)');
+      toast.error('Paste the photo\'s web address (https://...)');
       return;
     }
     if (await run('add', () => api.cookbookPhoto({ path, action: 'add', url: address }), 'Photo added')) {
@@ -126,7 +126,7 @@ export default function RecipePhotos({
             onKeyDown={(event) => {
               if (event.key === 'Enter') void addUrl();
             }}
-            placeholder="https://… (a photo’s address)"
+            placeholder="https://... (a photo's address)"
             aria-label="Photo web address"
             type="url"
             className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base sm:text-sm"

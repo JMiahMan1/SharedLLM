@@ -127,7 +127,7 @@ export default function FocusReader({
       >
         {loading && verses.length === 0 && (
           <p className="py-10 text-center text-sm text-[var(--page-muted)]" data-testid="bible-focus-loading">
-            Opening the chapter…
+            Opening the chapter...
           </p>
         )}
         {verses.map((verse) => {

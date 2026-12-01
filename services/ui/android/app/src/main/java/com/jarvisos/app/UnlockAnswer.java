@@ -85,7 +85,7 @@ final class UnlockAnswer {
     static String describe(String status, String decidedBy) {
         switch (status) {
             case PENDING:
-                return "Asked. Waiting for a parent to answer on their phone…";
+                return "Asked. Waiting for a parent to answer on their phone...";
             case APPROVED:
                 return "A parent said yes.";
             case DENIED:

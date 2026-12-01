@@ -197,7 +197,7 @@ MEAL = {
 def test_themealdb_maps_a_meal_into_the_import_shape():
     recipe = recipe_import._themealdb_recipe(MEAL)
     assert recipe["title"] == "Chocolate Gateau"
-    assert recipe["description"] == "Dessert · French"
+    assert recipe["description"] == "Dessert | French"
     assert recipe["ingredients"] == ["175g Butter", "200g Dark Chocolate"]
     assert recipe["instructions"] == ["Preheat the oven.", "Melt the butter.", "Bake."]
     assert recipe["source_url"] == "https://www.themealdb.com/meal/52772"
@@ -248,7 +248,7 @@ def _meal_hit(**overrides):
     hit = {
         "id": "52772",
         "title": "Chocolate Gateau",
-        "description": "Dessert · French",
+        "description": "Dessert | French",
         "image": None,
         "ingredients": ["175g Butter"],
         "instructions": ["Bake."],

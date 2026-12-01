@@ -150,7 +150,7 @@ export const WeatherIntegrationsPanel: FC = () => {
         <h4 className="mb-2 flex items-center gap-2 text-sm font-semibold text-white">
           <TrendingUp size={14} className="text-emerald-300" /> What the weather is doing to things
         </h4>
-        {insights.isPending && !unavailable && <p className="text-xs text-slate-500">Reading the last 60 days…</p>}
+        {insights.isPending && !unavailable && <p className="text-xs text-slate-500">Reading the last 60 days...</p>}
         {insights.data && insightLines.length === 0 && (
           <p className="text-xs text-slate-500">
             Nothing clear yet. Insights appear once a few days are recorded with different weather.
@@ -183,7 +183,7 @@ export const WeatherIntegrationsPanel: FC = () => {
             maxLength={60}
             className="glass-input bg-black/30"
           />
-          <EntitySearchDropdown value={entity} onChange={setEntity} placeholder="Sensor or switch…" testId="weather-metric-entity" />
+          <EntitySearchDropdown value={entity} onChange={setEntity} placeholder="Sensor or switch..." testId="weather-metric-entity" />
           <select value={mode} onChange={(e) => setMode(e.target.value as WeatherMetricMode)} aria-label="How to read it" className="glass-input bg-black/30">
             {MODES.map((m) => <option key={m} value={m}>{METRIC_MODES[m].label}</option>)}
           </select>
@@ -204,7 +204,7 @@ export const WeatherIntegrationsPanel: FC = () => {
               <span className="min-w-0 text-xs text-slate-300">
                 <span className="font-semibold text-white">{m.label}</span>
                 <span className="block truncate text-slate-500 sm:inline">
-                  {' '}{m.entity_id} · {METRIC_MODES[m.mode].label}{unitOf(m.unit ?? '')}
+                  {' '}{m.entity_id} | {METRIC_MODES[m.mode].label}{unitOf(m.unit ?? '')}
                 </span>
               </span>
               <button
@@ -286,7 +286,7 @@ export const WeatherIntegrationsPanel: FC = () => {
                 <span className="font-mono text-white">{h.service}{h.path}</span>
                 <span className="block text-slate-500">
                   {h.events.map((e) => WEATHER_EVENTS[e]).join(', ')}
-                  {h.filter?.kinds?.length ? ` · ${h.filter.kinds.join(', ')}` : ''}
+                  {h.filter?.kinds?.length ? ` | ${h.filter.kinds.join(', ')}` : ''}
                 </span>
               </span>
               <button

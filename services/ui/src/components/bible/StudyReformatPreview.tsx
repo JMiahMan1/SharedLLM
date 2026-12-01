@@ -12,7 +12,7 @@ import type { StudyReformatPreview as Preview } from '../../types/api';
  * Nothing changes until Apply: the preview shows the sections before and after,
  * a sample of the new layout, how much of the old wording is still there and
  * where each old section (and anyone's place in it) moves to. Used from
- * Admin › Bible and from a book's page actions.
+ * Admin > Bible and from a book's page actions.
  */
 interface Props {
   bookId: number;
@@ -74,7 +74,7 @@ export default function StudyReformatPreview({ bookId, title, onApplied }: Props
             data-testid="study-reformat-preview"
           >
             {preview.isPending ? <Loader2 size={15} className="animate-spin" /> : <Wand2 size={15} />}
-            {preview.isPending ? 'Reading the book…' : 'Preview'}
+            {preview.isPending ? 'Reading the book...' : 'Preview'}
           </button>
         </div>
       ) : null}
@@ -130,7 +130,7 @@ export default function StudyReformatPreview({ bookId, title, onApplied }: Props
             <ul className="max-h-48 space-y-0.5 overflow-y-auto">
               {data.mapping.map((entry) => (
                 <li key={entry.old_ordinal} className="truncate">
-                  {entry.old_label || `Section ${entry.old_ordinal}`} → {entry.label}
+                  {entry.old_label || `Section ${entry.old_ordinal}`} to {entry.label}
                 </li>
               ))}
             </ul>

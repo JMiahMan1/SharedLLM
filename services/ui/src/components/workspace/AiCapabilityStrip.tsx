@@ -27,7 +27,7 @@ export default function AiCapabilityStrip({ capabilities, loading, onRefresh }: 
   if (loading && capabilities.length === 0) {
     return (
       <div className="flex items-center gap-2 px-3 py-2 text-[11px] text-slate-400">
-        <Loader2 size={12} className="animate-spin" /> Checking AI tools…
+        <Loader2 size={12} className="animate-spin" /> Checking AI tools...
       </div>
     );
   }

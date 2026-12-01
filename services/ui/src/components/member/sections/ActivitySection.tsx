@@ -69,9 +69,9 @@ function TimelineCard({ username, name }: { username: string; name: string }) {
                   <span className="shrink-0 text-[10px] text-slate-500">{new Date(e.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
                   <span className="min-w-0 break-words text-slate-200" data-testid={comms ? 'member-comms-line' : undefined}>
                     {comms ? comms.title : e.item || e.feature}
-                    {comms?.length ? <span className="text-slate-400"> · {comms.length}</span> : null}
-                    {comms?.number ? <span className="text-slate-500"> · {comms.number}</span> : null}
-                    {!comms && e.action && e.action !== 'view' ? <span className="text-slate-500"> · {e.action}</span> : null}
+                    {comms?.length ? <span className="text-slate-400"> | {comms.length}</span> : null}
+                    {comms?.number ? <span className="text-slate-500"> | {comms.number}</span> : null}
+                    {!comms && e.action && e.action !== 'view' ? <span className="text-slate-500"> | {e.action}</span> : null}
                   </span>
                 </span>
                 {body && (

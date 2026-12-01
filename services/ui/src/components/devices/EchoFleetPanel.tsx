@@ -190,7 +190,7 @@ export default function EchoFleetPanel({ states: providedStates, onDropIn }: Ech
         </div>
       </div>
 
-      {loading && <p role="status" className="rounded-xl bg-slate-800/60 p-4 text-sm text-slate-300">Loading Home Hub states…</p>}
+      {loading && <p role="status" className="rounded-xl bg-slate-800/60 p-4 text-sm text-slate-300">Loading Home Hub states...</p>}
       {loadError && (
         <p role="alert" className="flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-950/50 p-4 text-sm text-red-100">
           <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden />

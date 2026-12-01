@@ -225,7 +225,7 @@ async def test_fetch_text_without_a_chapter_returns_the_contents_and_first_page(
 async def test_find_returns_chapter_part_and_a_passage(monkeypatch):
     found = _resp({
         "book": {"id": 7}, "format": "EPUB", "source": "epub-nav", "query": "the wound",
-        "matches": [{**CHAPTER_LIST[5], "part": 2, "parts": 3, "passage": "…Every man carries a wound.…"}],
+        "matches": [{**CHAPTER_LIST[5], "part": 2, "parts": 3, "passage": "...Every man carries a wound...."}],
         "scanned": 3, "total": 7, "timed_out": False, "limit": 5,
     })
     fake = _install(monkeypatch, _identity(), _shelf(), found)
@@ -234,7 +234,7 @@ async def test_find_returns_chapter_part_and_a_passage(monkeypatch):
     )
     assert result.status == "SUCCESS", result.message
     assert "Found 1 passage(s) in Wild at Heart by John Eldredge matching 'the wound'" in result.message
-    assert "chapter 4: The Wound (part 2 of 3): …Every man carries a wound.…" in result.message
+    assert "chapter 4: The Wound (part 2 of 3): ...Every man carries a wound...." in result.message
     assert result.detail["matches"][0]["part"] == 2 and result.detail["scanned"] == 3
     post = fake.calls[-1]
     assert post["url"] == "http://storage:8005/calibre/books/7/find"

@@ -99,7 +99,7 @@ export function TraceDetail({ trace, onBack }: { trace: Trace; onBack: () => voi
             {trace.steps.map((s) => (
               <li key={`${s.index}-${s.at}`} className="rounded-lg border border-white/5 px-3 py-2" style={{ marginLeft: `${Math.min(s.depth, 4) * 12}px` }}>
                 <p className="text-sm text-white">{s.alias || s.summary}</p>
-                <p className="text-[11px] text-slate-500">{s.kind} · {clock(s.at)}</p>
+                <p className="text-[11px] text-slate-500">{s.kind} | {clock(s.at)}</p>
                 {s.error && <p className="text-xs text-red-300">{s.error}</p>}
               </li>
             ))}

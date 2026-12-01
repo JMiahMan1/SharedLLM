@@ -75,7 +75,7 @@ export function ActiveOutputCard() {
       }
     : {
         title: detail?.name && maItemUri === shown?.item?.uri ? detail.name : shown?.item?.title,
-        artist: [shown?.item?.artist, shown?.item?.album].filter(Boolean).join(' · '),
+        artist: [shown?.item?.artist, shown?.item?.album].filter(Boolean).join(' | '),
         coverUrl: proxiedImage(shown?.item?.image, imageWidth(80)),
         state: remote?.status === 'buffering' ? 'playing' : remote?.status ?? 'idle',
         position: remotePosition,
@@ -94,18 +94,18 @@ export function ActiveOutputCard() {
   ) : player.connectionState === 'CONNECTED' ? (
     <p className={status}>Playing on this device</p>
   ) : player.connectionState === 'CONNECTING' ? (
-    <p className={status}>Connecting this device…</p>
+    <p className={status}>Connecting this device...</p>
   ) : player.connectionState === 'RECONNECTING' ? (
     <p className={status} role="status">
-      Connection lost. Reconnecting{player.reconnectAttempts ? ` (try ${player.reconnectAttempts} of ${player.maxReconnectAttempts})` : ''}…
+      Connection lost. Reconnecting{player.reconnectAttempts ? ` (try ${player.reconnectAttempts} of ${player.maxReconnectAttempts})` : ''}...
     </p>
   ) : player.connectionState === 'FAILED' ? (
     <div className={`flex flex-wrap items-center justify-center gap-2 ${status}`} role="alert">
-      <span>Couldn’t connect this device. {player.error || ''}</span>
+      <span>Couldn't connect this device. {player.error || ''}</span>
       <button type="button" onClick={() => void player.reconnect()} className={action}>Try again</button>
     </div>
   ) : (
-    <p className={status}>Plays through this device’s speakers or headphones</p>
+    <p className={status}>Plays through this device's speakers or headphones</p>
   );
   const remoteFooter = (
     <p className={`${status} truncate`}>

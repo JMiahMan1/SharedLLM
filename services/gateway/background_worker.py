@@ -448,7 +448,7 @@ class RavenWorker:
                         json={"status": "queued"},
                         headers={"X-Internal-Secret": INTERNAL_SECRET}
                     )
-                    log.warning(f"[RavenWorker] Recovered orphaned mission #{mid} → re-enqueued (will resume from checkpoint)")
+                    log.warning(f"[RavenWorker] Recovered orphaned mission #{mid} -> re-enqueued (will resume from checkpoint)")
         except Exception as e:
             log.warning(f"[RavenWorker] Orphan recovery failed (non-critical): {e}")
 
@@ -1398,7 +1398,7 @@ class RavenWorker:
                             # mission, check if it involved benchmark or
                             # curriculum learning and trigger dreaming so
                             # newly applied lessons get consolidated and
-                            # validated. Creates a verify→learn→re-verify
+                            # validated. Creates a verify->learn->re-verify
                             # self-improvement loop.
                             try:
                                 _q = str(payload.get("query") or "").lower()
@@ -1521,7 +1521,7 @@ class RavenWorker:
 
         Two mechanisms:
         1. Any mission with ``depends_on_mission_id == completed_mission_id`` that
-           is still ``pending`` gets enqueued now (status → queued).
+           is still ``pending`` gets enqueued now (status -> queued).
         2. If the completed mission itself declared a ``next_mission_query``, a
            brand-new follow-up mission is created and enqueued.
 
@@ -1725,7 +1725,7 @@ class RavenWorker:
         Queries Ollama's /api/tags, filters to the same model family (prefix before
         the first ':' or '--'), and picks the largest by size. Returns the current
         model unchanged if no same-family upgrade exists, so the UI-configured
-        default model is always respected and cross-family jumps (e.g. qwen → ornith)
+        default model is always respected and cross-family jumps (e.g. qwen -> ornith)
         never happen.
         """
         def _family(name: str) -> str:
@@ -1770,7 +1770,7 @@ class RavenWorker:
         payload["model"] = upgrade_model
 
         retry_count = payload["_retry_count"]
-        log.warning(f"[Worker] Upgrading mission {mission_id} from {original_model} → {upgrade_model} (retry {retry_count})")
+        log.warning(f"[Worker] Upgrading mission {mission_id} from {original_model} -> {upgrade_model} (retry {retry_count})")
 
         async with _shared_http_client() as client:
             await client.patch(

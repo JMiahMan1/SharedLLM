@@ -5,16 +5,16 @@ These tests hit the actual gateway at JARVIS_LIVE_URL (or localhost:11435)
 and verify the full Raven mission lifecycle works end-to-end with real LLM inference.
 
 User Cases:
-1. Code Audit: Lint → Read → Patch → Lint → Commit
-2. Git Sync & Conflict Resolution: Status → Pull → Report
-3. Log Analysis & Debugging: Docker logs → Identify error → Fix
-4. Dependency Update: Read requirements → Search → Update
-5. File Conversion: Search files → Shell convert
-6. System Health Check: Docker status → Service checks → Report
-7. Error Recovery: Tool fails → Retry with correction
-8. Context-Driven Investigation: ContextSearch → Follow-up action
-9. Multi-Step Refactoring: Search → Read multiple → Patch → Commit
-10. Infrastructure Repair: Check Docker → Restart → Verify
+1. Code Audit: Lint -> Read -> Patch -> Lint -> Commit
+2. Git Sync & Conflict Resolution: Status -> Pull -> Report
+3. Log Analysis & Debugging: Docker logs -> Identify error -> Fix
+4. Dependency Update: Read requirements -> Search -> Update
+5. File Conversion: Search files -> Shell convert
+6. System Health Check: Docker status -> Service checks -> Report
+7. Error Recovery: Tool fails -> Retry with correction
+8. Context-Driven Investigation: ContextSearch -> Follow-up action
+9. Multi-Step Refactoring: Search -> Read multiple -> Patch -> Commit
+10. Infrastructure Repair: Check Docker -> Restart -> Verify
 
 Additionally tests:
 - extract_action_json() parsing with real LLM output formats
@@ -46,7 +46,7 @@ RAVEN_REFLECTION_PROMPT = _env.get(f"PROMPT_{PROMPT_RAVEN_REFLECTION}", "")
 # GATEWAY CONFIGURATION
 # ============================================================================
 
-# Try multiple gateway endpoints in order: remote → public → Caddy → local
+# Try multiple gateway endpoints in order: remote -> public -> Caddy -> local
 # JARVIS_LIVE_URL names a deployed gateway (e.g. http://<server>:11435); there is no
 # real default, so without it only a local gateway is tried.
 GATEWAY_ENDPOINTS = [
@@ -308,7 +308,7 @@ async def test_coder_model_available():
 async def test_mission_create_and_poll_completion():
     """
     Case 1: Create a mission, poll until completion, verify result.
-    Tests the full Raven pipeline: create → queue → execute → result.
+    Tests the full Raven pipeline: create -> queue -> execute -> result.
     """
     resp = httpx.post(
         f"{GATEWAY_URL}/api/raven/missions",

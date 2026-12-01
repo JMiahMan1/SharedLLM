@@ -136,8 +136,8 @@ test.describe('teacher traces in the Training tab', () => {
     await expect(card.getByTestId('teacher-health')).toContainText('5/10 passed');
     await expect(card.getByTestId('teacher-failures')).toContainText('the gateway answered 502');
     await expect(card.getByTestId('raven-failures')).toContainText('Learned from 5');
-    await expect(card.getByTestId('raven-failures')).toContainText('loop · 3');
-    await expect(card.getByTestId('raven-failures')).not.toContainText('infrastructure ·');
+    await expect(card.getByTestId('raven-failures')).toContainText('loop | 3');
+    await expect(card.getByTestId('raven-failures')).not.toContainText('infrastructure |');
     await expect(card.getByTestId('raven-failures-trend')).toContainText('60% (+40 points since the first run)');
     await expect(card.getByTestId('teacher-score')).toContainText('50%');
     await expect(card.getByTestId('teacher-trend')).toContainText('+20 points since the first run');
@@ -145,7 +145,7 @@ test.describe('teacher traces in the Training tab', () => {
     const rows = card.getByTestId('teacher-trace');
     await expect(rows).toHaveCount(3);
     await expect(rows.nth(0)).toContainText('Fix the off-by-one');
-    await expect(rows.nth(0)).toContainText('masked · 4 masked');
+    await expect(rows.nth(0)).toContainText('masked | 4 masked');
     await expect(rows.nth(0)).toContainText('test case');
     const dropped = rows.nth(2);
     await expect(dropped).toContainText('dropped: session touched secrets');

@@ -61,11 +61,11 @@ _STRIKE_RE = re.compile(r"~~(\S(?:[^~]*\S)?)~~")
 
 _AMP_ENTITY_RE = re.compile(r"&amp;", re.I)
 _AMP_RE = re.compile(r"\s*&+\s*")
-_ARROW_RE = re.compile(r"-{1,2}>|=>|→|➔|➜|➤|➟|⇒|⇨|⟶|↦")
+_ARROW_RE = re.compile(r"-{1,2}>|=>|\u2192|\u2794|\u279c|➤|➟|\u21d2|\u21e8|\u27f6|\u21a6")
 _SLASH_RE = re.compile(r"(?<=[^\s/])\s+/\s+(?=[^\s/])")
 
 _HEADING_RE = re.compile(r"(#{1,6})\s+(.+?)\s*#*\s*$")
-_BULLET_RE = re.compile(r"([-*+•‣\u2043]|\d{1,3}[.)])[ \t]+(.+)$")
+_BULLET_RE = re.compile(r"([-*+\u2022\u2023\u2043]|\d{1,3}[.)])[ \t]+(.+)$")
 
 # Pictographs, emoji, flags (with their joiners, selectors and zero-width marks) say nothing aloud.
 _EMOJI_RE = re.compile(

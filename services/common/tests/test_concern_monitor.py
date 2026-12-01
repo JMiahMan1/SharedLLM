@@ -68,4 +68,4 @@ def test_a_hit_carries_wider_context_and_its_source_item():
     assert hit["item"] == "Unknown"
     assert "want to die" in hit["excerpt"] and "want to die" in hit["context"]
     assert len(hit["context"]) > len(hit["excerpt"])
-    assert hit["context"].startswith("…") and hit["context"].endswith("…")
+    assert hit["context"].startswith("...") and hit["context"].endswith("...")

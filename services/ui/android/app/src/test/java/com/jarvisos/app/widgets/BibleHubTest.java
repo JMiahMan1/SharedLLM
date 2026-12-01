@@ -35,7 +35,7 @@ public class BibleHubTest {
                 .put(new JSONObject().put("ref", "Psalm 24"))))));
         BibleHub.Plan p = BibleHub.todaysPlan(plans);
         assertEquals("Psalm 23 +1", p.value);
-        assertEquals("Day 12 of 30 · 2 behind", p.caption);
+        assertEquals("Day 12 of 30, 2 behind", p.caption);
         assertEquals("Psalm 23", p.ref);
     }
 

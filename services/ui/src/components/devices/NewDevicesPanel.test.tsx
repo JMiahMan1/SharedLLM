@@ -55,7 +55,7 @@ describe('NewDevicesPanel', () => {
     expect(within(rows[0]).getByRole('button', { name: 'Add Porch Bulb' })).toBeInTheDocument();
     expect(within(rows[1]).queryByRole('button', { name: /^Add/ })).toBeNull();
     expect(within(rows[1]).getByText(/not supported yet/)).toBeInTheDocument();
-    expect(screen.queryByText('Old Bulb · WiZ')).toBeNull();
+    expect(screen.queryByText('Old Bulb | WiZ')).toBeNull();
   });
 
   it('a locked Tasmota says it needs its web password and asks for it when added', async () => {

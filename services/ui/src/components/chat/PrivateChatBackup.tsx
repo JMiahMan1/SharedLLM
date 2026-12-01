@@ -93,11 +93,11 @@ export function PrivateChatExportSheet({ token, vault, onBack, onClose }: { toke
         </Notice>
         <button type="button" onClick={() => void save('file')} disabled={Boolean(busy)} className={primary} data-testid="private-backup-save">
           {busy === 'file' ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} aria-hidden />}
-          {busy === 'file' ? 'Making the backup…' : 'Save the backup file'}
+          {busy === 'file' ? 'Making the backup...' : 'Save the backup file'}
         </button>
         <button type="button" onClick={() => void save('page')} disabled={Boolean(busy)} className={secondary} data-testid="private-backup-page">
           {busy === 'page' ? <Loader2 size={15} className="animate-spin" /> : <FileLock2 size={15} aria-hidden />}
-          {busy === 'page' ? 'Making the page…' : 'Save as an encrypted page'}
+          {busy === 'page' ? 'Making the page...' : 'Save as an encrypted page'}
         </button>
         <p className="text-xs leading-relaxed text-slate-400">
           The page is one file that opens in a web browser and asks for the password. The backup file can be put back into Jarvis from
@@ -320,7 +320,7 @@ export function OpenPrivateBackup({
             </button>
             <button type="submit" disabled={busy || !password} className={primary} data-testid="private-backup-unlock">
               {busy ? <Loader2 size={15} className="animate-spin" /> : <Lock size={15} aria-hidden />}
-              {busy ? 'Opening…' : 'Open'}
+              {busy ? 'Opening...' : 'Open'}
             </button>
           </div>
         </form>
@@ -561,7 +561,7 @@ function KeepsakeView({
                       >
                         <p className="mb-0.5 text-xs text-slate-400">
                           <span className="font-semibold text-slate-200">{displayName(names, message.by)}</span> {timeLabel(message.at)}
-                          {message.edit && <span> · Edited</span>}
+                          {message.edit && <span> | Edited</span>}
                         </p>
                         {quoted && !quoted.deleted && (
                           <p className="mb-1 truncate border-l-2 border-white/20 pl-2 text-xs text-slate-400">
@@ -706,7 +706,7 @@ function RestoreSheet({
       ? `Putting pictures back: ${progress.done} of ${progress.total}`
       : progress.step === 'messages'
         ? `Putting messages back: part ${progress.done} of ${progress.total}`
-        : 'Starting…'
+        : 'Starting...'
     : '';
 
   return (
@@ -746,7 +746,7 @@ function RestoreSheet({
           </button>
           <button type="button" onClick={() => void run(Boolean(merge))} disabled={busy} className={primary} data-testid={merge ? 'private-restore-merge-confirm' : 'private-restore-start'}>
             {busy ? <Loader2 size={15} className="animate-spin" /> : <RotateCcw size={15} aria-hidden />}
-            {busy ? 'Restoring…' : merge ? 'Merge the backup' : 'Restore'}
+            {busy ? 'Restoring...' : merge ? 'Merge the backup' : 'Restore'}
           </button>
         </div>
       </div>

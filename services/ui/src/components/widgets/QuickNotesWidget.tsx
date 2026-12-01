@@ -204,7 +204,7 @@ const QuickNotesWidget = ({ settingsButton }: IWidgetProps) => {
             className="glass-button w-full px-4 py-2 text-sm text-blue-400 hover:text-blue-300"
           >
             {saving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
-            {saving ? 'Saving…' : 'Save Note'}
+            {saving ? 'Saving...' : 'Save Note'}
           </button>
         </div>
       </div>

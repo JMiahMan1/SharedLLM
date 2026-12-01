@@ -209,7 +209,7 @@ export default function HealthSleep() {
               <p className="text-2xl font-bold text-white">{formatMinutes(lastNight.duration_minutes)}</p>
               <p className="text-xs text-slate-400">
                 {sleepWindowLabel(lastNight.bedtime, lastNight.wake_time) ?? 'Times not recorded'}
-                {lastNight.quality ? ` · felt ${QUALITY_WORDS[lastNight.quality]}` : ''}
+                {lastNight.quality ? ` | felt ${QUALITY_WORDS[lastNight.quality]}` : ''}
               </p>
               <p className="mt-1 text-[11px] text-slate-500">
                 {sourceLabel(lastNight.source, true)}
@@ -391,8 +391,8 @@ export default function HealthSleep() {
                   </p>
                   <p className="text-[10px] text-slate-500">
                     {sleepWindowLabel(session.bedtime, session.wake_time) ?? 'Times not recorded'}
-                    {session.quality ? ` · felt ${QUALITY_WORDS[session.quality]}` : ''}
-                    {' · '}
+                    {session.quality ? ` | felt ${QUALITY_WORDS[session.quality]}` : ''}
+                    {' | '}
                     {sourceLabel(session.source)}
                   </p>
                 </div>

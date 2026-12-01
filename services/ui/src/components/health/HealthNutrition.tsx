@@ -274,7 +274,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                 {nutritionQuery.isError
                   ? 'Could not load today'
                   : !nutrition
-                    ? 'Loading…'
+                    ? 'Loading...'
                     : nutrition.logged
                       ? `${nutrition.entries_count} ${nutrition.entries_count === 1 ? 'thing' : 'things'} logged`
                       : 'Nothing logged yet'}
@@ -296,7 +296,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                     ? 'Today\'s totals are unknown'
                     : nutrition
                       ? calorieSummary(nutrition)
-                      : 'Loading…'}
+                      : 'Loading...'}
                 </p>
               </>
             )}
@@ -363,8 +363,8 @@ export default function HealthNutrition({ onNavigate }: Props) {
         )}
         {nutrition && nutrition.logged && (
           <p className="mt-3 text-[10px] text-slate-500">
-            {nutrition.entries_count} {nutrition.entries_count === 1 ? 'entry' : 'entries'} ·{' '}
-            Protein {Math.round(nutrition.totals.protein_g)}g · Carbs {Math.round(nutrition.totals.carbs_g)}g · Fat{' '}
+            {nutrition.entries_count} {nutrition.entries_count === 1 ? 'entry' : 'entries'} |{' '}
+            Protein {Math.round(nutrition.totals.protein_g)}g | Carbs {Math.round(nutrition.totals.carbs_g)}g | Fat{' '}
             {Math.round(nutrition.totals.fat_g)}g
           </p>
         )}
@@ -381,7 +381,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
           {(nutrition?.meals[addingMeal]?.entries.length ?? 0) > 0 && (
             <div className="mt-2 rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2" data-testid="add-food-so-far">
               <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                In {MEAL_LABELS[addingMeal]} so far{kid ? '' : ` · ${Math.round(nutrition?.meals[addingMeal]?.calories ?? 0)} kcal`}
+                In {MEAL_LABELS[addingMeal]} so far{kid ? '' : ` | ${Math.round(nutrition?.meals[addingMeal]?.calories ?? 0)} kcal`}
               </p>
               <ul className="mt-1 space-y-0.5 text-[11px] text-slate-300">
                 {nutrition?.meals[addingMeal]?.entries.map((entry: FoodEntry) => (
@@ -436,7 +436,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                   type="search"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Oats, yoghurt, bread…"
+                  placeholder="Oats, yoghurt, bread..."
                   aria-label="Search foods"
                   className="glass-input h-10 min-w-0 flex-1 px-3 text-sm pointer-coarse:h-11"
                 />
@@ -482,8 +482,8 @@ export default function HealthNutrition({ onNavigate }: Props) {
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-xs font-medium text-slate-200">{item.name}</span>
                           <span className="block truncate text-[10px] text-slate-500">
-                            {item.source === 'usda_fdc' ? (item.brand ? `USDA · ${item.brand}` : 'USDA') : item.brand}
-                            {kid ? '' : item.per_100g.calories !== null ? ` · ${Math.round(item.per_100g.calories)} kcal / 100g` : ' · no calorie data'}
+                            {item.source === 'usda_fdc' ? (item.brand ? `USDA | ${item.brand}` : 'USDA') : item.brand}
+                            {kid ? '' : item.per_100g.calories !== null ? ` | ${Math.round(item.per_100g.calories)} kcal / 100g` : ' | no calorie data'}
                           </span>
                         </span>
                         <Plus size={15} className="shrink-0 text-purple-300" />
@@ -500,7 +500,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
               <p className="text-sm font-semibold text-white">{selected.name}</p>
               <p className="text-[11px] text-slate-500">
                 {selected.brand}
-                {!kid && selected.per_100g.calories !== null ? ` · ${Math.round(selected.per_100g.calories)} kcal / 100g` : ''}
+                {!kid && selected.per_100g.calories !== null ? ` | ${Math.round(selected.per_100g.calories)} kcal / 100g` : ''}
               </p>
               {selected.portions && selected.portions.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1.5" data-testid="food-portion-chips">
@@ -554,7 +554,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                     data-testid="confirm-add-food"
                     className="glass-button min-h-10 px-3 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
                   >
-                    {addFood.isPending ? 'Adding…' : 'Add'}
+                    {addFood.isPending ? 'Adding...' : 'Add'}
                   </button>
                 </div>
               </div>
@@ -569,7 +569,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
               </p>
               <label className="glass-button flex min-h-11 cursor-pointer items-center justify-center gap-2 text-xs font-semibold">
                 {readPhoto.isPending ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />}
-                {readPhoto.isPending ? 'Reading the label…' : 'Take or choose a photo'}
+                {readPhoto.isPending ? 'Reading the label...' : 'Take or choose a photo'}
                 <input
                   type="file"
                   accept="image/*"
@@ -670,7 +670,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                   disabled={addFood.isPending}
                   className="glass-button ml-auto min-h-10 px-4 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
                 >
-                  {addFood.isPending ? 'Adding…' : 'Add food'}
+                  {addFood.isPending ? 'Adding...' : 'Add food'}
                 </button>
               </div>
             </div>
@@ -698,7 +698,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                 disabled={lookup.isPending || !barcode.trim()}
                 className="glass-button min-h-10 px-3 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
               >
-                {lookup.isPending ? 'Looking…' : 'Look up'}
+                {lookup.isPending ? 'Looking...' : 'Look up'}
               </button>
             </form>
           )}
@@ -746,8 +746,8 @@ export default function HealthNutrition({ onNavigate }: Props) {
                 <span>{MEAL_LABELS[meal]}</span>
                 {entries.length > 0 && (
                   <span className="ml-1.5 text-[11px] font-medium text-slate-400" data-testid={`meal-total-${meal}`}>
-                    · {entries.length} {entries.length === 1 ? 'item' : 'items'}
-                    {kid ? '' : ` · ${Math.round(nutrition?.meals[meal]?.calories ?? 0).toLocaleString()} kcal`}
+                    | {entries.length} {entries.length === 1 ? 'item' : 'items'}
+                    {kid ? '' : ` | ${Math.round(nutrition?.meals[meal]?.calories ?? 0).toLocaleString()} kcal`}
                   </span>
                 )}
               </h3>
@@ -768,14 +768,14 @@ export default function HealthNutrition({ onNavigate }: Props) {
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-medium text-slate-200">
                         {entry.name}
-                        {entry.brand ? <span className="ml-1 text-slate-500">· {entry.brand}</span> : null}
+                        {entry.brand ? <span className="ml-1 text-slate-500">| {entry.brand}</span> : null}
                       </p>
                       <p className="text-[10px] text-slate-500">
                         {kid
                           ? entry.servings !== 1
                             ? `${entry.servings} servings`
                             : '1 serving'
-                          : `${Math.round(entry.calories * entry.servings)} kcal${entry.servings !== 1 ? ` · ${entry.servings} servings` : ''} · P ${Math.round(entry.protein_g * entry.servings)}g C ${Math.round(entry.carbs_g * entry.servings)}g F ${Math.round(entry.fat_g * entry.servings)}g`}
+                          : `${Math.round(entry.calories * entry.servings)} kcal${entry.servings !== 1 ? ` | ${entry.servings} servings` : ''} | P ${Math.round(entry.protein_g * entry.servings)}g C ${Math.round(entry.carbs_g * entry.servings)}g F ${Math.round(entry.fat_g * entry.servings)}g`}
                       </p>
                     </div>
                     {entry.density && !kid && (

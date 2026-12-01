@@ -63,7 +63,7 @@ export default function ClimateControl({ e, send, disabled }: ControlProps) {
           <Thermometer size={20} className="text-orange-300" aria-hidden />
           <div>
             <p className="text-2xl font-semibold tabular-nums text-white">{current != null ? `${current}°` : '--'}</p>
-            <p className="text-xs text-slate-400">Now{action ? ` · ${words(action)}` : ''}</p>
+            <p className="text-xs text-slate-400">Now{action ? ` | ${words(action)}` : ''}</p>
           </div>
         </div>
         {humidity != null && (

@@ -84,7 +84,7 @@ test.describe('video call checks', () => {
     const run = await open(page, '/family/member/jordan', 'member-concerns');
     const card = page.getByTestId('member-concerns');
     await card.scrollIntoViewIfNeeded();
-    await expect(card.getByTestId('concern-video-call')).toContainText('Video call · Chrome (facetime.apple.com)');
+    await expect(card.getByTestId('concern-video-call')).toContainText('Video call | Chrome (facetime.apple.com)');
     await expect(card.getByTestId('concern-alert-state')).toHaveText('Unsure, not sent');
     await expect(card.getByTestId('concern-second-check')).toContainText('did not agree');
     await expect(card.getByTestId('concern-review')).toBeVisible();

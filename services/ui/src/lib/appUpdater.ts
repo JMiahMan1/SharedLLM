@@ -710,14 +710,14 @@ export async function downloadAndInstallApk(apkUrl: string): Promise<void> {
   try {
     const can = await ApkInstall.canInstall();
     if (!can.allowed) {
-      toast('Turn on “Install unknown apps” for Jarvis OS, then tap Install again.', {
+      toast('Turn on "Install unknown apps" for Jarvis OS, then tap Install again.', {
         id: 'apk-install',
         duration: 9000,
       });
       await ApkInstall.openInstallSettings();
       return;
     }
-    toast.loading('Downloading update…', { id: 'apk-install', duration: 60000 });
+    toast.loading('Downloading update...', { id: 'apk-install', duration: 60000 });
     await ApkInstall.installApk({ url: apkUrl });
     toast.success('Installer opened. Tap Install.', { id: 'apk-install', duration: 5000 });
   } catch (err) {
@@ -891,7 +891,7 @@ export function __resetAutoApk(): void {
 
 
 /**
- * "v1.7.0 · build 799 · 39a8de3": the version name alone does not tell two builds apart (the
+ * "v1.7.0 | build 799 | 39a8de3": the version name alone does not tell two builds apart (the
  * name changes only on a release, the build number on every APK), so all three are shown.
  * Parts that are unknown are left out.
  */
@@ -900,5 +900,5 @@ export function buildLabel(version?: string, build?: number, gitSha?: string): s
   if (version) parts.push(`v${version.replace(/^v/, '')}`);
   if (typeof build === 'number' && build > 0) parts.push(`build ${build}`);
   if (gitSha && gitSha !== 'unknown') parts.push(gitSha.slice(0, 9));
-  return parts.join(' \u00b7 ') || '\u2026';
+  return parts.join(' | ') || '...';
 }

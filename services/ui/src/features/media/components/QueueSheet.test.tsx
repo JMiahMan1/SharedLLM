@@ -90,7 +90,7 @@ describe('QueueSheet', () => {
     expect(await screen.findByText('First Song')).toBeTruthy();
     expect(await screen.findByText('Second Song')).toBeTruthy();
     expect(await screen.findByText('Third Song')).toBeTruthy();
-    expect(screen.getByText('Playing · Artist One')).toBeTruthy();
+    expect(screen.getByText('Playing | Artist One')).toBeTruthy();
   });
 
   it('shows the track title when Music Assistant sends "Artist - Track" as the item name', async () => {
@@ -116,7 +116,7 @@ describe('QueueSheet', () => {
 
     expect(await screen.findByText('Fourth Song')).toBeTruthy();
     expect(screen.queryByText('Artist One - Fourth Song')).toBeNull();
-    expect(screen.getByText('Playing · Artist One')).toBeTruthy();
+    expect(screen.getByText('Playing | Artist One')).toBeTruthy();
   });
 
   it('removes an item through the queue API', async () => {

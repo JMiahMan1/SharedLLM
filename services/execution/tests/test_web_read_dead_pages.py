@@ -1,7 +1,7 @@
 """WebReadRequest must tell the model when a page is dead, and read raw GitHub.
 
 A 404 page used to come back as ``SUCCESS`` ("Successfully read page: File not
-found · GitHub"), so a mission kept re-fetching a dead URL and citing the 404
+found | GitHub"), so a mission kept re-fetching a dead URL and citing the 404
 boilerplate. GitHub blob URLs are now read from raw.githubusercontent.com with
 line numbers so a report can cite exact lines.
 """
@@ -193,7 +193,7 @@ async def test_github_file_not_found_title_is_an_error(monkeypatch):
         monkeypatch,
         _Page(
             html="<html><body>Not the page you are looking for.</body></html>",
-            title="File not found · GitHub",
+            title="File not found \u00b7 GitHub",
         ),
     )
 

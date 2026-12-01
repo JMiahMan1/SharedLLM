@@ -129,7 +129,7 @@ describe('Weather page', () => {
 
     // Detail tiles including AQI and sun arc
     expect(screen.getByTestId('tile-uv')).toHaveTextContent('5');
-    expect(screen.getByTestId('tile-wind')).toHaveTextContent('S · Gusts 14 mph');
+    expect(screen.getByTestId('tile-wind')).toHaveTextContent('S | Gusts 14 mph');
     expect(screen.getByTestId('tile-humidity')).toHaveTextContent('58%');
     expect(screen.getByTestId('tile-pressure')).toHaveTextContent('1016');
     expect(screen.getByTestId('tile-visibility')).toHaveTextContent('10 mi');

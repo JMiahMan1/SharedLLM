@@ -196,7 +196,7 @@ export default function MessageThread({
               disabled={loadingEarlier}
               className="min-h-11 rounded-full bg-white/5 px-4 text-xs font-medium text-slate-300 hover:bg-white/10 disabled:opacity-60"
             >
-              {loadingEarlier ? 'Loading…' : 'Show earlier messages'}
+              {loadingEarlier ? 'Loading...' : 'Show earlier messages'}
             </button>
           </div>
         )}
@@ -264,7 +264,7 @@ export default function MessageThread({
                 ))}
               </span>
             </div>
-            <span className="mb-1 text-[11px] text-slate-500">Jarvis is thinking…</span>
+            <span className="mb-1 text-[11px] text-slate-500">Jarvis is thinking...</span>
           </div>
         )}
 
@@ -530,7 +530,7 @@ function Run({
 
 function Receipt({ state }: { state: ReturnType<typeof receiptFor> }) {
   if (state === 'failed') return null;
-  if (state === 'sending') return <span data-testid="receipt">Sending…</span>;
+  if (state === 'sending') return <span data-testid="receipt">Sending...</span>;
   if (state === 'read')
     return (
       <span className="inline-flex items-center gap-0.5 font-semibold text-purple-300" data-testid="receipt">

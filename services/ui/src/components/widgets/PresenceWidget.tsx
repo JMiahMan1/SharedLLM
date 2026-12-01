@@ -123,12 +123,12 @@ const PresenceWidget = ({ settingsButton }: IWidgetProps) => {
       >
         <div className="flex items-baseline gap-2">
           <span className="text-2xl font-bold text-white">
-            {loading ? '…' : liveCount}
+            {loading ? '...' : liveCount}
           </span>
           <span className="text-xs text-slate-400">
             {liveCount === 1 ? 'person live' : 'people live'}
             {members.length > liveCount && !loading
-              ? ` · ${members.length - liveCount} not reporting`
+              ? ` | ${members.length - liveCount} not reporting`
               : ''}
           </span>
         </div>
@@ -173,7 +173,7 @@ const PresenceWidget = ({ settingsButton }: IWidgetProps) => {
                     <EtaHome userId={member.userId} />
                   )}
                   <span className="ml-auto text-slate-500 shrink-0 tabular-nums">
-                    {STATUS_TEXT[member.freshness]} · {ageLabel(member.ageMs)}
+                    {STATUS_TEXT[member.freshness]} | {ageLabel(member.ageMs)}
                   </span>
                 </li>
               );
@@ -188,7 +188,7 @@ const PresenceWidget = ({ settingsButton }: IWidgetProps) => {
             </p>
             <p className="text-xs text-slate-200 truncate">
               {formatTripLocation(latestTrip.start_location, 'Unknown start')}
-              {' → '}
+              {' to '}
               {formatTripLocation(latestTrip.end_location, 'Unknown')}
             </p>
             <p className="mt-0.5 text-[11px] text-slate-500 flex items-center gap-1.5 flex-wrap">
@@ -202,7 +202,7 @@ const PresenceWidget = ({ settingsButton }: IWidgetProps) => {
                 {formatMiles(latestTrip.distance_miles ?? 0)} mi
               </span>
               <span>{relativeTime(latestTrip.start_time)}</span>
-              <span>· {displayName(latestTrip)}</span>
+              <span>| {displayName(latestTrip)}</span>
             </p>
             {canEditTrip && (
               <p className="mt-1 text-[10px] text-slate-500">

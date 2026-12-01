@@ -14,7 +14,7 @@ import { confirmDialog } from '../ui/confirmDialog';
 const TARGETS = [1, 2, 3, 4, 5, 6, 7];
 
 /**
- * The weekly family challenge (Health hub Phase 7) on Health → Today.
+ * The weekly family challenge (Health hub Phase 7) on Health > Today.
  *
  * An adult starts one for the week; anyone joins. Standings are the days each
  * member's own logs counted - water goal, sleep need, a recipe dinner or
@@ -124,7 +124,7 @@ export default function FamilyChallengeCard() {
                         </span>
                         <span className="shrink-0 tabular-nums text-slate-400">
                           {standingLabel(row, challenge.target_days, challenge.unit)}
-                          {row.guideline_goal ? ' · guideline goal' : ''}
+                          {row.guideline_goal ? ' | guideline goal' : ''}
                         </span>
                       </div>
                       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/[0.06]">

@@ -242,4 +242,4 @@ def test_output_is_trimmed_from_the_start():
     trimmed = runtime.tail("a" * 100 + "THE END", 20)
 
     assert trimmed.endswith("THE END")
-    assert trimmed.startswith("[…")
+    assert trimmed.startswith("[...")

@@ -136,15 +136,15 @@ describe('presenting an export', () => {
     expect(weights.groups[2].items.map((i) => i.title)).toContain('Weight 70 kg');
     expect(weights.groups[2].items.find((i) => i.title === 'Weight 70 kg')?.subtitle).toBe('1 Jan 2026, 7:00');
     expect(firstItem('health', 'sleep').title).toBe('7 h 45 min, night of 2 Jan 2026');
-    expect(firstItem('health', 'sleep').subtitle).toBe('22:30 to 6:15 · 91% efficient · Good quality');
+    expect(firstItem('health', 'sleep').subtitle).toBe('22:30 to 6:15 | 91% efficient | Good quality');
     const highlight = find('bible', 'marks')!.groups[0].items[0];
     expect(highlight.title).toBe('John 3:16-17');
-    expect(highlight.subtitle).toBe('Yellow highlight · KJV · 9 Jan 2026');
+    expect(highlight.subtitle).toBe('Yellow highlight | KJV | 9 Jan 2026');
     expect(highlight.swatch).toBe('#facc15');
     expect(find('bible', 'marks')!.groups[0].items[1].title).toBe('Psalms 23:1');
     expect(firstItem('geo', 'trips').title).toBe('Home to Corner Cafe');
     expect(firstItem('geo', 'trips').subtitle).toContain('20 km');
-    expect(firstItem('health', 'food').subtitle).toBe('Breakfast · 2 Jan 2026 · 300 kcal · 2 servings');
+    expect(firstItem('health', 'food').subtitle).toBe('Breakfast | 2 Jan 2026 | 300 kcal | 2 servings');
     expect(firstItem('health', 'recipe_ratings')).toMatchObject({ title: 'Chicken Pot Pie', subtitle: '★★★★☆' });
   });
 

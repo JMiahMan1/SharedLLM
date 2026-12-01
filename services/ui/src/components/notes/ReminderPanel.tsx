@@ -77,11 +77,11 @@ function PlaceReminderSection({
       </p>
       {zonesQuery.isLoading ? (
         <p className="flex items-center gap-2 text-xs text-slate-400" role="status">
-          <Loader2 size={13} className="animate-spin" /> Loading the family’s places…
+          <Loader2 size={13} className="animate-spin" /> Loading the family's places...
         </p>
       ) : zonesQuery.isError ? (
         <p className="text-xs text-rose-300" role="alert">
-          {errorText(zonesQuery.error, 'Could not load the family’s places')}
+          {errorText(zonesQuery.error, 'Could not load the family\'s places')}
         </p>
       ) : places.length === 0 ? (
         <p className="text-xs text-slate-400">No places yet. Places are the zones set up in the home hub (Wander lists them).</p>
@@ -137,7 +137,7 @@ function PlaceReminderSection({
       )}
       <p className="text-[11px] text-slate-500">
         Goes off on your next arrival or departure, from the location your phone or tablet shares with the family (Location set
-        to “Allow all the time”). Only you get it.
+        to "Allow all the time"). Only you get it.
       </p>
     </div>
   );

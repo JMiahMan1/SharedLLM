@@ -485,7 +485,7 @@ declare module 'axios' {
     skipAuthRedirect?: boolean;
     /**
      * Background calls (status polling, heartbeats): a failure is retried by
-     * the caller's own schedule, so no "Reconnecting…" or "Cannot reach"
+     * the caller's own schedule, so no "Reconnecting..." or "Cannot reach"
      * toast is shown for it (UX-45).
      */
     silent?: boolean;
@@ -4226,7 +4226,7 @@ export const api = {
     tts_enabled?: boolean;
     esphome_script?: string;
     flash_screen?: boolean;
-    /** The app page the notice opens, e.g. a note's `/notes?note=…` (in-app paths only). */
+    /** The app page the notice opens, e.g. a note's `/notes?note=...` (in-app paths only). */
     url?: string;
   }): Promise<ExecutionResponse> {
     const resp = await apiClient.post('/api/communication/timers', payload);
@@ -5635,7 +5635,7 @@ export const api = {
     return resp.data;
   },
 
-  // Jarvis Trainer (Admin → Lab → Training): what the local model can do, how
+  // Jarvis Trainer (Admin > Lab -> Training): what the local model can do, how
   // well it does it, and what the last cycle decided to improve.
   async trainerCatalog(): Promise<TrainerCatalog> {
     const resp = await apiClient.get('/api/trainer/catalog');

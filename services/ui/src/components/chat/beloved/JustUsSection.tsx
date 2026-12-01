@@ -135,11 +135,11 @@ export function JustUsSection({
         ) : (
           <span className="mt-1 flex items-baseline gap-2">
             <span className="text-4xl font-bold tabular-nums text-indigo-100" data-testid="justus-since-days">{since}</span>
-            <span className="text-sm text-slate-300">{since === 1 ? 'day since' : 'days since'} · {sinceLabel(since)}</span>
+            <span className="text-sm text-slate-300">{since === 1 ? 'day since' : 'days since'} | {sinceLabel(since)}</span>
           </span>
         )}
         <span className="mt-2 block text-sm text-slate-300" data-testid="justus-counts">
-          This month: {countIn(data.view, today, today.y, today.m)} · This year: {countIn(data.view, today, today.y)}
+          This month: {countIn(data.view, today, today.y, today.m)} | This year: {countIn(data.view, today, today.y)}
         </span>
       </Card>
 
@@ -233,7 +233,7 @@ export function JustUsSection({
         <Card testId="justus-selected">
           <span className="text-xs font-semibold uppercase tracking-wide text-indigo-200/80">
             {longDayLabel(selectedDay)}
-            {onSelected.length > 1 && <span className="ml-1 normal-case text-rose-200" data-testid="justus-selected-count">· marked {onSelected.length} times</span>}
+            {onSelected.length > 1 && <span className="ml-1 normal-case text-rose-200" data-testid="justus-selected-count">| marked {onSelected.length} times</span>}
           </span>
           {dayNumber(selectedDay) >= dayNumber(today) && <BelovedWeather day={selectedDay} night />}
           <ul className="mt-1 space-y-1.5">
@@ -305,7 +305,7 @@ export function JustUsSection({
               <li key={p.id} className="rounded-2xl border border-rose-300/15 bg-rose-500/[0.07] p-3" data-testid="justus-plan">
                 <span className="block break-words font-semibold text-white">{eveningIdea(p.record.idea)?.title ?? 'An evening for the two of you'}</span>
                 <span className="block text-xs text-slate-300">
-                  {dayLabel(day)}{p.record.time ? ` at ${p.record.time}` : ''} · {p.own ? 'You planned it' : `${p.byName} planned it`}
+                  {dayLabel(day)}{p.record.time ? ` at ${p.record.time}` : ''} | {p.own ? 'You planned it' : `${p.byName} planned it`}
                 </span>
                 <BelovedWeather day={day} night={wantsNightSky(p.record.time, p.record.idea)} />
                 {p.record.note && <span className="mt-1 block whitespace-pre-wrap break-words text-sm text-slate-100">{p.record.note}</span>}

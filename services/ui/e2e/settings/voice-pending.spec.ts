@@ -76,7 +76,7 @@ test.describe('voice taught at a satellite waits for approval', () => {
 
     expect(calls).toEqual([]);
     await pending.getByRole('button', { name: /It was me/ }).click();
-    await expect(panel.getByTestId('voice-status')).toHaveText('Enrolled · 4 recordings');
+    await expect(panel.getByTestId('voice-status')).toHaveText('Enrolled | 4 recordings');
     await expect(panel.getByTestId('voice-pending')).toHaveCount(0);
     expect(calls).toEqual([`POST /api/users/me/voice/pending/${HELD.id}`]);
     expect(errors).toEqual([]);

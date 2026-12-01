@@ -246,7 +246,7 @@ export function ExportSheet({ onClose, person }: { onClose: () => void; person?:
             className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-purple-600 text-sm font-semibold text-white disabled:opacity-50"
           >
             {phase === 'working' ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
-            {phase === 'working' ? `Encrypting… ${bytes ? megabytes(bytes) : ''}` : 'Export and save'}
+            {phase === 'working' ? `Encrypting... ${bytes ? megabytes(bytes) : ''}` : 'Export and save'}
           </button>
           <p className="text-center text-xs text-slate-500">At least {MIN_EXPORT_PASSWORD} characters. A short sentence is easy to remember and hard to guess.</p>
         </form>
@@ -388,7 +388,7 @@ export function OpenExportSheet({ onClose }: { onClose: () => void }) {
             className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-purple-600 text-sm font-semibold text-white disabled:opacity-50"
           >
             {busy ? <Loader2 size={15} className="animate-spin" /> : <KeyRound size={15} />}
-            {busy ? 'Opening…' : 'Open'}
+            {busy ? 'Opening...' : 'Open'}
           </button>
         </form>
       )}
@@ -463,7 +463,7 @@ export function OpenExportSheet({ onClose }: { onClose: () => void }) {
               className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-purple-600 px-3 text-sm font-semibold text-white disabled:opacity-50"
             >
               {busy ? <Loader2 size={15} className="animate-spin" /> : <RotateCcw size={15} />}
-              {busy ? 'Restoring…' : 'Restore'}
+              {busy ? 'Restoring...' : 'Restore'}
             </button>
           </div>
         </div>
@@ -527,8 +527,8 @@ function CountsTable({ rows }: { rows: RestoreResult[] }) {
             <p className="text-xs text-rose-200">{r.error}</p>
           ) : (
             <p className="text-xs text-slate-300">
-              {r.counts.add} new · {r.counts.update} updated · {r.counts.conflict} newer here · {r.counts.unchanged} already the same
-              {r.counts.skipped ? ` · ${r.counts.skipped} kept for reading only` : ''}
+              {r.counts.add} new | {r.counts.update} updated | {r.counts.conflict} newer here | {r.counts.unchanged} already the same
+              {r.counts.skipped ? ` | ${r.counts.skipped} kept for reading only` : ''}
             </p>
           )}
         </li>
@@ -602,7 +602,7 @@ function CollectionList({ collection }: { collection: PresentedCollection }) {
             <div key={`${g.label}-${gi}`} className="space-y-2">
               {g.label && (
                 <p className="pt-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  {g.label} <span className="font-normal normal-case tracking-normal text-slate-500">· {g.count}</span>
+                  {g.label} <span className="font-normal normal-case tracking-normal text-slate-500">| {g.count}</span>
                 </p>
               )}
               {g.items.map((item, ii) => (

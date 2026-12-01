@@ -26,7 +26,7 @@ describe('ChatComposer harness modes', () => {
     expect(hint).toHaveTextContent('Background mission');
 
     const input = screen.getByLabelText('Workspace prompt');
-    expect(input).toHaveAttribute('placeholder', 'Describe a task for Raven to run in this workspace…');
+    expect(input).toHaveAttribute('placeholder', 'Describe a task for Raven to run in this workspace...');
     expect(screen.getByRole('button', { name: 'Send as Raven Mission' })).toBeInTheDocument();
 
     await user.type(input, 'Fix the lint failure{Enter}');

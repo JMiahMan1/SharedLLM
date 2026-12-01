@@ -120,7 +120,7 @@ const ActiveMediaWidget = ({ userSettings, onMediaStop, settingsButton }: IActiv
       {!loaded && !view ? (
         statusError ? (
           <div className="flex flex-1 items-center justify-center" role="status">
-            <p className="text-sm text-[var(--site-text-muted)]">Couldn’t load media</p>
+            <p className="text-sm text-[var(--site-text-muted)]">Couldn't load media</p>
           </div>
         ) : (
           <div className="flex flex-1 items-center justify-center" role="status" aria-label="Loading media">

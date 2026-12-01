@@ -45,10 +45,10 @@ export default function GuidanceCard({ username, name }: { username: string; nam
               <p className="text-xs font-semibold text-white">{p.title}</p>
               <p className="text-xs leading-relaxed text-slate-300">{p.prayer}</p>
               <blockquote className="rounded-r-lg border-l-2 border-amber-400/50 bg-amber-400/[0.06] px-3 py-1.5 text-[11px] italic text-amber-200/95">
-                “{p.verse}” - <span className="not-italic font-medium text-amber-300/90">{p.ref}</span>
+                "{p.verse}" - <span className="not-italic font-medium text-amber-300/90">{p.ref}</span>
               </blockquote>
               <p className="rounded-lg bg-white/[0.04] px-2.5 py-2 text-[11px] text-slate-300">
-                <span className="font-semibold text-slate-200">Try:</span> “{p.starter}”
+                <span className="font-semibold text-slate-200">Try:</span> "{p.starter}"
               </p>
               <button
                 type="button"
@@ -75,7 +75,7 @@ export default function GuidanceCard({ username, name }: { username: string; nam
           </label>
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={!draft.text.trim()} onClick={() => setSharing(true)} className="glass-button min-h-11 px-3.5 text-xs font-semibold disabled:opacity-50">
-              Send in chat…
+              Send in chat...
             </button>
             <button type="button" onClick={() => setDraft(null)} className="min-h-11 rounded-xl px-3.5 text-xs text-slate-400 hover:bg-white/5 hover:text-white">
               Discard

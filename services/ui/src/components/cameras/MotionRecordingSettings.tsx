@@ -50,7 +50,7 @@ function CameraCard({ camera, value, limits, onChange }: {
           onChange={(on) => onChange({ enabled: on })} />
       </div>
       <p className="text-[11px] text-slate-400">
-        {blocked ? `Can’t record: ${camera.unavailable_reason}.` : cameraStatusLine({ ...camera, settings: value })}
+        {blocked ? `Can't record: ${camera.unavailable_reason}.` : cameraStatusLine({ ...camera, settings: value })}
       </p>
       {value.enabled && !blocked && (
         <div className="space-y-3">
@@ -155,14 +155,14 @@ export default function MotionRecordingSettings() {
       void queryClient.invalidateQueries({ queryKey: ['cameras'] });  // a camera may now have a Recordings tab
       toast.success('Motion recording saved');
     },
-    onError: (err) => toast.error(errorText(err, 'Couldn’t save motion recording')),
+    onError: (err) => toast.error(errorText(err, 'Couldn\'t save motion recording')),
   });
 
   if (settings.isLoading) {
     return <div className="flex justify-center py-6" role="status" aria-label="Loading"><Loader2 className="animate-spin text-slate-500" /></div>;
   }
   if (!settings.data) {
-    return <p className="text-sm text-red-300">{errorText(settings.error, 'Couldn’t read the motion recording settings')}</p>;
+    return <p className="text-sm text-red-300">{errorText(settings.error, 'Couldn\'t read the motion recording settings')}</p>;
   }
   const s = settings.data;
   const cameras = recordableCameras(s);
@@ -184,7 +184,7 @@ export default function MotionRecordingSettings() {
           {s.household_account && (
             <button type="button" aria-pressed={form.account === 'household'}
               onClick={() => setForm({ ...form, account: 'household' })} className={choice(form.account === 'household')}>
-              <span className="block text-sm">Jarvis’s Nextcloud</span>
+              <span className="block text-sm">Jarvis's Nextcloud</span>
               <span className="block break-all text-[11px] text-slate-400">
                 {s.household_account.username} at {s.household_account.url}
               </span>
@@ -239,8 +239,8 @@ export default function MotionRecordingSettings() {
         {save.isPending ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}Save
       </button>
       <p className="text-[11px] text-slate-500">
-        Each clip starts a few seconds before the motion and shows in the camera’s Recordings tab. Motion is seen
-        by comparing pictures, so lights switching on are ignored; a camera’s motion sensor can drive automations.
+        Each clip starts a few seconds before the motion and shows in the camera's Recordings tab. Motion is seen
+        by comparing pictures, so lights switching on are ignored; a camera's motion sensor can drive automations.
       </p>
     </div>
   );

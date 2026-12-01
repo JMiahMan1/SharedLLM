@@ -141,7 +141,7 @@ export default function VerseActionSheet({
   });
   const tokens = wordForWord.data?.tokens ?? [];
   const linkError = (q: typeof blbVerse) =>
-    q.error ? `Blue Letter Bible link unavailable: ${q.error instanceof Error ? q.error.message : 'unknown error'}` : 'Loading link…';
+    q.error ? `Blue Letter Bible link unavailable: ${q.error instanceof Error ? q.error.message : 'unknown error'}` : 'Loading link...';
   const blbTapped = () => void api.recordBibleEvent('blb_link_tap', verse.reference).catch(() => undefined);
 
   const own = marksOnVerse(marks, verse);
@@ -251,7 +251,7 @@ export default function VerseActionSheet({
       const body = await api.addBibleMemory({ ref: verse.reference });
       void trigger('success');
       return body.added?.length
-        ? `Added to your memory verses. Practise it from Bible › Memorize.`
+        ? `Added to your memory verses. Practise it from Bible > Memorize.`
         : 'Already on your memory list.';
     });
 
@@ -515,7 +515,7 @@ export default function VerseActionSheet({
           ) : (
             <button
               type="button"
-              onClick={() => setStatus(interlinear.isLoading ? 'Loading interlinear…' : linkError(blbInterlinear))}
+              onClick={() => setStatus(interlinear.isLoading ? 'Loading interlinear...' : linkError(blbInterlinear))}
               className={`${ACTION_CLASS} opacity-60`}
               data-testid="bible-action-interlinear"
             >

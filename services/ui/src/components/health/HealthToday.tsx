@@ -241,7 +241,7 @@ export default function HealthToday({ onNavigate }: Props) {
       {sharing && (
         <ShareToChatSheet
           reference="My day"
-          text={healthDayLines({ summary, steps: steps.hasData ? steps.today : null }).join(' · ') || 'Just getting started today.'}
+          text={healthDayLines({ summary, steps: steps.hasData ? steps.today : null }).join(' | ') || 'Just getting started today.'}
           heading="Share your day to chat"
           previewIcon="💚"
           buildMessage={(note) => healthDayShareText({ summary, steps: steps.hasData ? steps.today : null }, note)}
@@ -353,11 +353,11 @@ export default function HealthToday({ onNavigate }: Props) {
                 <p className="text-[11px] text-slate-500">
                   {sleepWindowLabel(sleep.last_night.bedtime, sleep.last_night.wake_time) ??
                     (sleep.last_night.quality ? `Felt ${sleep.last_night.quality}/5` : 'Times not recorded')}
-                  {' · '}
+                  {' | '}
                   {healthSourceName(sleep.last_night.source)}
                 </p>
                 {sleep.score && (
-                  <p className="mt-1 text-[11px] text-slate-400">{sleep.score.label} · {sleep.score.detail}</p>
+                  <p className="mt-1 text-[11px] text-slate-400">{sleep.score.label} | {sleep.score.detail}</p>
                 )}
               </>
             ) : (

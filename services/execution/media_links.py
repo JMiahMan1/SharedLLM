@@ -3,7 +3,7 @@
 
 Media URLs are fetched header-less by devices (HA, Roku, browsers), so the
 only credential they can present is a short-lived signed media token in the
-query string (§7.4 of docs/MEDIA_OVERHAUL.md): ``?user=...&mt=...``.
+query string (Section 7.4 of docs/MEDIA_OVERHAUL.md): ``?user=...&mt=...``.
 """
 from urllib.parse import quote
 

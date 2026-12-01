@@ -3,7 +3,7 @@ from __future__ import annotations
 
 
 def app_link(value: object) -> str | None:
-    """An in-app path a notice may open (``/notes?note=…``), or None.
+    """An in-app path a notice may open (``/notes?note=...``), or None.
 
     Only a path inside the app is kept: no scheme, no ``//host``, no
     backslashes, so a stored reminder can never send someone off-site.

@@ -94,7 +94,7 @@ export default function TeacherTracesCard() {
       {summary?.health ? (
         <div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-3" data-testid="teacher-health">
           <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">
-            Runs on its own · last pass {summary.health.last_pass_at ? new Date(summary.health.last_pass_at).toLocaleString() : 'not yet'}
+            Runs on its own | last pass {summary.health.last_pass_at ? new Date(summary.health.last_pass_at).toLocaleString() : 'not yet'}
           </p>
           <ul className="mt-2 space-y-1">
             {healthRows(summary.health).map((row) => (
@@ -120,8 +120,8 @@ export default function TeacherTracesCard() {
         <div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-3" data-testid="raven-failures">
           <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Raven's own failed missions</p>
           <p className="mt-1 text-[11px] text-slate-300">
-            Learned from {summary.raven_failures.learned_from} · {summary.raven_failures.lessons} avoid lessons ·{' '}
-            {summary.raven_failures.cases} test cases · {summary.raven_failures.infrastructure} outages left out
+            Learned from {summary.raven_failures.learned_from} | {summary.raven_failures.lessons} avoid lessons |{' '}
+            {summary.raven_failures.cases} test cases | {summary.raven_failures.infrastructure} outages left out
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             {failureKinds(summary.raven_failures.by_kind).map((item) => (
@@ -129,7 +129,7 @@ export default function TeacherTracesCard() {
                 key={item.kind}
                 className="rounded-lg border border-white/10 bg-black/20 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-slate-400"
               >
-                {item.label} · {item.count}
+                {item.label} | {item.count}
               </span>
             ))}
           </div>
@@ -150,7 +150,7 @@ export default function TeacherTracesCard() {
       <p className="mt-2 text-[11px] text-slate-400" data-testid="teacher-trend">
         Local model on teacher tasks: {trend.change}
         {trend.runs ? ` (${trend.runs} run${trend.runs === 1 ? '' : 's'})` : ''}
-        {summary ? ` · ${summary.traces.masked_values} values masked, ${summary.traces.dropped_steps} steps removed` : ''}
+        {summary ? ` | ${summary.traces.masked_values} values masked, ${summary.traces.dropped_steps} steps removed` : ''}
       </p>
 
       {summary?.scores.length ? (
@@ -173,7 +173,7 @@ export default function TeacherTracesCard() {
                 />
               </div>
               <span className="w-20 shrink-0 text-right text-[10px] font-black text-slate-400">
-                {row.passed}/{row.cases} · {passRateLabel(row.pass_rate)}
+                {row.passed}/{row.cases} | {passRateLabel(row.pass_rate)}
               </span>
             </li>
           ))}
@@ -209,7 +209,7 @@ export default function TeacherTracesCard() {
       </div>
       {exported ? (
         <p className="mt-2 break-all text-[11px] text-slate-400" data-testid="teacher-export">
-          Last export ({exported.format}): {exported.train_rows} train / {exported.eval_rows} eval rows ·{' '}
+          Last export ({exported.format}): {exported.train_rows} train / {exported.eval_rows} eval rows |{' '}
           {exported.paths.train}
         </p>
       ) : null}
@@ -252,12 +252,12 @@ export default function TeacherTracesCard() {
             </div>
             <p className="mt-1 break-words text-[11px] text-slate-400">
               <span className={`font-black uppercase ${outcomeTone(row.outcome)}`}>{row.outcome}</span>
-              {' · '}
-              {row.model || 'unknown model'} · {row.source}
-              {row.started_at ? ` · ${new Date(row.started_at).toLocaleDateString()}` : ''}
-              {row.step_count ? ` · ${row.step_count} steps` : ''}
-              {row.lesson_id ? ' · lesson written' : ''}
-              {row.case_id ? ' · test case' : ''}
+              {' | '}
+              {row.model || 'unknown model'} | {row.source}
+              {row.started_at ? ` | ${new Date(row.started_at).toLocaleDateString()}` : ''}
+              {row.step_count ? ` | ${row.step_count} steps` : ''}
+              {row.lesson_id ? ' | lesson written' : ''}
+              {row.case_id ? ' | test case' : ''}
             </p>
           </li>
         ))}

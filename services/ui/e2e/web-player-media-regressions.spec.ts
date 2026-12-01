@@ -81,7 +81,7 @@ test.describe('@live Web Player media regressions', () => {
     if (!await card.isVisible({ timeout: 5000 }).catch(() => false)) test.skip();
 
     // The cover <img alt="Cover art"> must actually load pixels. This is the
-    // exact regression: coverRaw was null → only the gradient + Music icon.
+    // exact regression: coverRaw was null -> only the gradient + Music icon.
     const coverImg = card.locator('img[alt="Cover art"]').first();
     await expect(coverImg).toBeVisible({ timeout: 15000 });
     const loaded = await coverImg.evaluate((el: HTMLImageElement) => {

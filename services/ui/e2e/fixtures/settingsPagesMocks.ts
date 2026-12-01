@@ -76,7 +76,7 @@ const ROLES = {
 };
 
 const COMPANIONS = [
-  { device_key: 'phone-1', kind: 'phone', label: 'Parent’s phone with a long label for small screens', owner_username: 'parent',
+  { device_key: 'phone-1', kind: 'phone', label: 'Parent\'s phone with a long label for small screens', owner_username: 'parent',
     registered_by: 'self', model: 'Pixel 7', manufacturer: 'Google', os_version: 'Android 15', app_version: '1.42.0',
     last_ip_address: '192.0.2.40', last_seen_at: iso(-3), first_seen_at: iso(-60 * 24 * 30),
     battery: { at: iso(-5), pct: 64, usb: false } },
@@ -96,9 +96,9 @@ const DROP_IN = {
   ],
   settings: [
     { username: 'parent', name: LONG_PERSON, minor: false, allow_from: ['mom'], configured: true, can_edit: true,
-      devices: [{ device_key: 'phone-1', label: 'Parent’s phone with a long label for small screens', kind: 'phone', drop_in: true, drop_in_video: false }] },
+      devices: [{ device_key: 'phone-1', label: 'Parent\'s phone with a long label for small screens', kind: 'phone', drop_in: true, drop_in_video: false }] },
     { username: 'kid', name: 'Kid', minor: true, allow_from: ['parent', 'mom'], configured: true, can_edit: true,
-      devices: [{ device_key: 'tablet-2', label: 'Kid’s tablet', kind: 'tablet', drop_in: true, drop_in_video: true }] },
+      devices: [{ device_key: 'tablet-2', label: 'Kid\'s tablet', kind: 'tablet', drop_in: true, drop_in_video: true }] },
     { username: 'robin', name: 'Robin Anneliese Featherstonehaugh-Worthington', minor: true, allow_from: [], configured: false,
       can_edit: true, devices: [] },
   ],
@@ -230,7 +230,7 @@ const BIBLE_ADMIN: Record<string, unknown> = {
       state: 'needs attention', reason: 'The translation cannot be told from the title.', installed_at: null }] },
   '/api/bible/admin/library/concordances': { installed: { installed: true, entries: 14000, occurrences: 300000, source: 'test' },
     books: [{ id: 3, title: 'Test Concordance', authors: ['Test Author'], file: 'c.epub', state: 'installed', reason: '' }],
-    job: { state: 'idle', book_id: null, title: '', message: '' }, tags: ['Concordance', 'Strong’s'] },
+    job: { state: 'idle', book_id: null, title: '', message: '' }, tags: ['Concordance', 'Strong\'s'] },
 };
 
 const GET: Record<string, unknown> = {

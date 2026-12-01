@@ -56,7 +56,7 @@ def build_digest(member: str, due_tasks: list[dict]) -> dict | None:
         for task in tasks:
             name = task.get("nickname") or task.get("common_name") or task.get("plant_id")
             action = task.get("action", "care")
-            lines.append(f"    • {name}: {action}")
+            lines.append(f"    - {name}: {action}")
 
     plant_ids = [t["plant_id"] for t in due_tasks]
     single_id = plant_ids[0] if len(plant_ids) == 1 else None

@@ -1831,7 +1831,7 @@ class OllamaProvider(BaseLLMProvider):
         # thousands of tokens on num_ctx=32k-64k can take well over a minute
         # before the first token streams). The old `min(to, 60)` fired sock_read
         # mid-prefill, the inner streaming loop retried (range(3)), and each retry
-        # RESTARTED the whole request → re-prefilled → timed out again. This is
+        # RESTARTED the whole request -> re-prefilled -> timed out again. This is
         # exactly why raising num_ctx made missions *slower* and produced the
         # tell-tale 30s-quantised "inference completed in 150006ms / 240011ms"
         # stalls: they were stacked prefill timeouts + retries, not real
@@ -4795,7 +4795,7 @@ async def execute_inference_with_kill(
     try:
         return await inf_task
     except asyncio.CancelledError:
-        # Cancelled by the watcher → confirm the flag and abort the mission.
+        # Cancelled by the watcher -> confirm the flag and abort the mission.
         try:
             flagged = await _is_kill_flag_set(mission_id)
         except Exception:
@@ -5058,7 +5058,7 @@ def cited_report_completion_text(report_path: str) -> str:
 
 
 def _unanswered_required_items(problems: list) -> list[str]:
-    """Required questions a salvage report never answered (``Not answered: …``)."""
+    """Required questions a salvage report never answered (``Not answered: ...``)."""
     unanswered: list[str] = []
     for problem in problems or []:
         if isinstance(problem, dict):
@@ -8034,7 +8034,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         f"from non-JSON model output."
                     )
 
-        # Normalize alternative schemas: { "name": "...", "parameters": {...} } → { "action": "...", "payload": {...} }
+        # Normalize alternative schemas: { "name": "...", "parameters": {...} } -> { "action": "...", "payload": {...} }
         if tool_data:
             # Handle "tool", "operation", or "command" keys used as "action"
             if "tool" in tool_data and "action" not in tool_data:
@@ -8107,7 +8107,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             # "mission complete", "successfully created <repo>"). Treat this as a
             # genuine completion signal and terminate cleanly; do NOT keep
             # nudging a correctly-finished agent to emit more tool calls, which
-            # would loop it into "complete → re-prompt → complete" for
+            # would loop it into "complete -> re-prompt -> complete" for
             # MAX_IDLE_NUDGES turns.
             if successful_tool_calls > 0 and ans:
                 _ans_l = ans.lower()
@@ -8385,7 +8385,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             continue
 
         # Tool Name Resolution Pipeline
-        # 1. Normalize: strip underscores/spaces, lowercase → canonical form
+        # 1. Normalize: strip underscores/spaces, lowercase -> canonical form
         # 2. Short-alias lookup for semantic names (read_file, shell, etc.)
         # 3. Regex pattern matching for common hallucinations
         # 4. Fuzzy match fallback with helpful error message
@@ -8535,7 +8535,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 matches = difflib.get_close_matches(action_name, list(ALLOWED_TOOLS), n=1, cutoff=0.6)
                 if matches:
                     action_name = matches[0]
-                    log.info(f"[AgentLoop] Fuzzy-matched '{raw_action}' → '{action_name}'")
+                    log.info(f"[AgentLoop] Fuzzy-matched '{raw_action}' -> '{action_name}'")
                 else:
                     # Build a helpful tool table for the LLM
                     tool_categories = {
