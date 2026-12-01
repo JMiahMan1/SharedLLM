@@ -1,11 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CloudOff, CloudSun, Droplets, Wind, Zap } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { AlertTriangle, CloudOff, CloudSun, Droplets, Sun, Wind, Zap } from 'lucide-react';
 import type { IWidgetProps } from '../../types/widget';
 import { useWeather } from '../../hooks/useWeather';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useIntegrations } from '../../hooks/useIntegrations';
-import { dayLabel, hourLabel, round, type WeatherHeadsUp } from '../../lib/weather';
+import {
+  dayLabel, hourLabel, planningHints, round,
+  type MoonPhase, type WeatherHeadsUp,
+} from '../../lib/weather';
 import { WeatherGlyph } from './WeatherGlyph';
 
 /**
@@ -83,7 +87,7 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
   const header = (
     <div className="flex shrink-0 items-center justify-between gap-2">
       <div className="flex min-w-0 items-center gap-2">
-        <CloudSun size={16} className="shrink-0 text-sky-300" aria-hidden="true" />
+        <Sun size={16} className="shrink-0 text-sky-300" aria-hidden="true" />
         <h3 className="truncate text-sm font-bold text-white">
           Weather{data?.location?.name && data.location.name !== 'Home' ? ` · ${data.location.name}` : ''}
         </h3>
@@ -128,17 +132,48 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
 
   const { current, units } = data;
   const today = data.daily[0];
-  const hours = data.hourly.slice(1, 13);
   const roomy = size !== 'small';
   const showWeek = size === 'wide' || size === 'tall';
   const heads = data.heads_up ?? [];
+  const hours = data.hourly.slice(0, 12);
+  const weekDays = data.daily.slice(0, 5);
+  const hints = planningHints(data, 0);
+  const hintDisplay = roomy && hints.length > 0 ? (
+    <p className="truncate text-[11px] text-sky-200/90" data-testid="weather-widget-hint">{hints[0]}</p>
+  ) : null;
+
+  const isDay = Boolean(current.is_day);
+  const moonPhase: MoonPhase | undefined = today?.moon_phase
+    ? {
+        phase: today.moon_phase,
+        illumination: today.moon_illumination ?? 50,
+        age_days: today.moon_age_days ?? 0,
+      }
+    : current.moon_phase
+      ? {
+          phase: current.moon_phase,
+          illumination: current.moon_illumination ?? 50,
+          age_days: current.moon_age_days ?? 0,
+        }
+      : undefined;
 
   return (
     <div className="glass-panel flex h-full flex-col gap-3 overflow-hidden rounded-2xl p-4" data-testid="weather-widget">
       {header}
 
-      <div className="flex shrink-0 items-center gap-3">
-        <WeatherGlyph icon={current.icon} isDay={current.is_day} size={roomy ? 40 : 32} />
+      <Link
+        to="/weather"
+        aria-label="Open full weather forecast"
+        className="flex min-h-[44px] shrink-0 items-center gap-3 rounded-xl transition-colors hover:bg-white/5"
+        data-testid="weather-widget-link"
+      >
+        <WeatherGlyph
+          icon={current.icon}
+          isDay={isDay}
+          size={roomy ? 40 : 32}
+          label={current.label}
+          moonPhase={moonPhase}
+        />
         <div className="min-w-0">
           <p className="text-3xl font-bold leading-none text-white" data-testid="weather-now">
             {round(current.temp)}{units.temp}
@@ -161,11 +196,9 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
             </p>
           </div>
         )}
-      </div>
+      </Link>
 
-      {!roomy && heads[0] && (
-        <p className="truncate text-[11px] font-semibold text-amber-200">{heads[0].title}</p>
-      )}
+      {hintDisplay}
 
       {roomy && (
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
@@ -174,10 +207,11 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
           {hours.length > 0 && (
             <ol className="flex touch-pan-x gap-3 overflow-x-auto pb-1" aria-label="Next 12 hours">
               {hours.map((h) => {
+                const hDay = h.is_day == null ? true : Boolean(h.is_day);
                 return (
                   <li key={h.ts} className="flex w-10 shrink-0 flex-col items-center gap-1 text-center">
                     <span className="text-[10px] text-slate-500">{hourLabel(h.ts, data.utc_offset_seconds)}</span>
-                    <WeatherGlyph icon={h.icon} label={h.label} />
+                    <WeatherGlyph icon={h.icon} isDay={hDay} label={h.label} moonPhase={moonPhase} />
                     <span className="text-xs font-semibold text-white">{round(h.temp)}°</span>
                     <span className={`text-[10px] ${(h.precip_prob ?? 0) >= 50 ? 'text-sky-300' : 'text-slate-500'}`}>
                       {round(h.precip_prob)}%
@@ -190,7 +224,7 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
 
           {showWeek && (
             <ul className="space-y-1" aria-label="This week">
-              {data.daily.map((d, i) => {
+              {weekDays.map((d, i) => {
                 return (
                   <li key={d.date} className="flex items-center gap-2 text-xs">
                     <span className="w-10 shrink-0 text-slate-400">{dayLabel(d.date, i)}</span>
@@ -208,6 +242,10 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
 
           {size === 'tall' && isAdmin && anyHub && <EnergyLine />}
         </div>
+      )}
+
+      {!roomy && heads.length > 0 && (
+        <p className="truncate text-[11px] text-amber-200">{heads[0].title}</p>
       )}
 
       {data.stale && (

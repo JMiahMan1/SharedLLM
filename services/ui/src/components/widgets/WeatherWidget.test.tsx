@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { http, HttpResponse } from 'msw';
 import type { ReactElement } from 'react';
 import WeatherWidget from './WeatherWidget';
@@ -46,7 +47,9 @@ function renderWidget(size: WidgetSize): ReturnType<typeof render> {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const ui: ReactElement = (
     <QueryClientProvider client={client}>
-      <WeatherWidget settingsButton={null} userSettings={settings(size)} onTogglePin={() => {}} />
+      <MemoryRouter>
+        <WeatherWidget settingsButton={null} userSettings={settings(size)} onTogglePin={() => {}} />
+      </MemoryRouter>
     </QueryClientProvider>
   );
   return render(ui);
@@ -95,5 +98,19 @@ describe('WeatherWidget', () => {
     renderWidget('medium');
     // The hook retries once (about a second) before showing the error.
     expect(await screen.findByRole('status', {}, { timeout: 4000 })).toHaveTextContent(/No home location for the forecast/);
+  });
+
+  it('links to /weather, shows a planning hint, and renders moon glyph at night', async () => {
+    const nightForecast: WeatherResponse = {
+      ...forecast,
+      current: { ...forecast.current, icon: 'clear', is_day: false, label: 'Clear' },
+      hints: ['Best outdoor window 9 AM–1 PM.'],
+    };
+    server.use(http.get('/api/weather', () => HttpResponse.json(nightForecast)));
+    renderWidget('medium');
+    const link = await screen.findByTestId('weather-widget-link');
+    expect(link).toHaveAttribute('href', '/weather');
+    expect(link.querySelector('[data-testid="moon-phase-glyph"]')).toBeInTheDocument();
+    expect(screen.getByTestId('weather-widget-hint')).toHaveTextContent('Best outdoor window 9 AM–1 PM.');
   });
 });
