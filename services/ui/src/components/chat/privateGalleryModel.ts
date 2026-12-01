@@ -5,6 +5,7 @@
 // directly. Nothing here is stored: it is rebuilt from what was decrypted, and
 // dropped on lock.
 import { mayAnimate } from '../../lib/animatedImage';
+import type { GalleryItemStats } from '../../lib/beloved/activity';
 import type { EditRecipe } from '../../lib/photoEdit/recipe';
 import {
   MAX_GALLERY_MARK_BLOBS,
@@ -244,14 +245,31 @@ export function stampLabel(at: number): string {
   return new Date(at * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-/** What the gallery is showing: everything, only photos, only videos, or only voice notes. */
-export type GalleryFilter = 'all' | 'photos' | 'videos' | 'audio';
+/** What the gallery is showing: everything, only photos, only videos, only voice notes, or favourites. */
+export type GalleryFilter = 'all' | 'photos' | 'videos' | 'audio' | 'favourites';
 
-export function filterGallery(items: GalleryItem[], filter: GalleryFilter): GalleryItem[] {
+/** How the gallery is ordered: newest first by day, or most viewed across both spouses. */
+export type GallerySort = 'recent' | 'most_viewed';
+
+export function filterGallery(
+  items: GalleryItem[],
+  filter: GalleryFilter,
+  stats?: Record<string, GalleryItemStats>,
+): GalleryItem[] {
   if (filter === 'photos') return items.filter((item) => !item.video && !item.audio);
   if (filter === 'videos') return items.filter((item) => item.video);
   if (filter === 'audio') return items.filter((item) => item.audio);
+  if (filter === 'favourites') return items.filter((item) => Boolean(stats?.[item.blob]?.favourited));
   return items;
+}
+
+export function sortGallery(
+  items: GalleryItem[],
+  sort: GallerySort,
+  stats?: Record<string, GalleryItemStats>,
+): GalleryItem[] {
+  if (sort !== 'most_viewed') return items;
+  return [...items].sort((a, b) => (stats?.[b.blob]?.total_views ?? 0) - (stats?.[a.blob]?.total_views ?? 0) || b.when - a.when);
 }
 
 /** Panoramas and tall screenshots are cropped rather than allowed to make a row a sliver. */

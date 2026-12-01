@@ -25,6 +25,28 @@ export interface BelovedPrefs {
   encourage_hour: number;
 }
 
+export type BelovedMediaAction = 'view' | 'save';
+
+export interface BelovedMediaEvent {
+  views: number;
+  first_viewed_at: number | null;
+  last_viewed_at: number | null;
+  saved: boolean;
+  saved_at: number | null;
+}
+
+export interface GalleryItemViewInfo {
+  count: number;
+  last_viewed_at: number;
+}
+
+export interface GalleryItemStats {
+  views: Record<string, GalleryItemViewInfo>;
+  favourites: Record<string, boolean>;
+  total_views: number;
+  favourited: boolean;
+}
+
 export const DEFAULT_BELOVED_PREFS: BelovedPrefs = { share_activity: true, encouragements: true, encourage_hour: 19 };
 
 const PHRASES: Readonly<Record<BelovedSeenWhat, string>> = {

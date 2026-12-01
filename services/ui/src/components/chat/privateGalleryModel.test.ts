@@ -13,6 +13,7 @@ import {
   inGallery,
   markRecords,
   padded,
+  sortGallery,
   startCandidates,
   startRecords,
   groupByDay,
@@ -448,5 +449,25 @@ describe('a voice note in the gallery', () => {
       me,
     );
     expect(items[0].comments.map((c) => c.text)).toEqual(['that was lovely']);
+  });
+
+  it('filters favourites and sorts by most viewed across both spouses', () => {
+    const items = buildGallery(
+      [msg(1, 'sam', day(2026, 11, 1)), msg(2, 'alex', day(2026, 11, 2)), msg(3, 'sam', day(2026, 11, 3))],
+      {
+        '1': { t: 'image', blob: 'a', mime: 'image/jpeg' },
+        '2': { t: 'image', blob: 'b', mime: 'image/jpeg' },
+        '3': { t: 'image', blob: 'c', mime: 'image/jpeg' },
+      },
+      me,
+    );
+    const stats = {
+      a: { views: { alex: { count: 4, last_viewed_at: 10 }, sam: { count: 2, last_viewed_at: 20 } }, favourites: { sam: true }, total_views: 6, favourited: true },
+      b: { views: { alex: { count: 1, last_viewed_at: 10 } }, favourites: {}, total_views: 1, favourited: false },
+      c: { views: { sam: { count: 9, last_viewed_at: 30 } }, favourites: { alex: true }, total_views: 9, favourited: true },
+    };
+    expect(filterGallery(items, 'favourites', stats).map((i) => i.blob)).toEqual(['c', 'a']);
+    expect(sortGallery(items, 'most_viewed', stats).map((i) => i.blob)).toEqual(['c', 'a', 'b']);
+    expect(sortGallery(items, 'recent', stats).map((i) => i.blob)).toEqual(['c', 'b', 'a']);
   });
 });

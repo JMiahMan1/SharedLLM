@@ -34,7 +34,14 @@ import { configureBackupKeys, type BackupKeyUpload } from '../lib/privateChatBac
 import type { RestoreBatch, RestoreClient, RestoreCounts } from '../lib/privateChatBackupFile';
 import type { FirmwareReport } from '../lib/firmware';
 import type { BelovedKind, BelovedOverview, SealedRecord } from '../lib/beloved/records';
-import type { BelovedActivityEntry, BelovedPrefs, BelovedSeenWhat } from '../lib/beloved/activity';
+import type {
+  BelovedActivityEntry,
+  BelovedMediaAction,
+  BelovedMediaEvent,
+  BelovedPrefs,
+  BelovedSeenWhat,
+  GalleryItemStats,
+} from '../lib/beloved/activity';
 import type { FreshPosition } from '../lib/freshPosition';
 import type { MusicAssistantStatus } from '../lib/musicAssistant';
 import type { HouseholdTimezone, HouseholdTimezoneUpdate } from '../lib/householdTimezone';
@@ -5155,6 +5162,47 @@ export const api = {
 
   async setBelovedPrefs(token: string, prefs: Partial<BelovedPrefs>): Promise<BelovedPrefs> {
     const resp = await apiClient.put(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/prefs`, prefs);
+    return resp.data;
+  },
+
+  async getBelovedMediaEvents(token: string): Promise<{ me: string; events: Record<string, BelovedMediaEvent> }> {
+    const resp = await apiClient.get(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/media-events`);
+    return resp.data;
+  },
+
+  async recordBelovedMediaEvent(
+    token: string,
+    messageId: number,
+    action: BelovedMediaAction,
+  ): Promise<{ recorded: boolean; notified: boolean; event: BelovedMediaEvent | null }> {
+    const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/media-event`, {
+      message_id: messageId,
+      action,
+    });
+    return resp.data;
+  },
+
+  async getGalleryStats(token: string): Promise<{ me: string; items: Record<string, GalleryItemStats> }> {
+    const resp = await apiClient.get(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/gallery-stats`);
+    return resp.data;
+  },
+
+  async recordGalleryView(token: string, itemId: string): Promise<GalleryItemStats & { item_id: string }> {
+    const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/gallery-stats/view`, {
+      item_id: itemId,
+    });
+    return resp.data;
+  },
+
+  async toggleGalleryFavourite(
+    token: string,
+    itemId: string,
+    favourite?: boolean,
+  ): Promise<GalleryItemStats & { item_id: string }> {
+    const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/gallery-stats/favourite`, {
+      item_id: itemId,
+      ...(favourite !== undefined ? { favourite } : {}),
+    });
     return resp.data;
   },
 
