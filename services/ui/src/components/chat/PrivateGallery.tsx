@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Check, CheckSquare, ImageMinus, ImagePlus, Images, Loader2, MessageSquare, Mic, Play, Trash2, X } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, CheckSquare, Flame, Heart, ImageMinus, ImagePlus, Images, Loader2, MessageSquare, Mic, Play, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
+import type { GalleryItemStats } from '../../lib/beloved/activity';
 import { isSealedMessage, type PrivateVault } from '../../lib/privateChatCrypto';
 import { MAX_ATTACHMENT_BYTES, timeLabel, type TalkMessage } from './chatModel';
 import {
@@ -16,10 +17,12 @@ import {
   knownAspect,
   removable,
   shownPicture,
+  sortGallery,
   stampLabel,
   startCandidates,
   type GalleryFilter,
   type GalleryItem,
+  type GallerySort,
   type Opened,
 } from './privateGalleryModel';
 import { recordMembership, useGalleryEntries, useMembership, writeGalleryStart } from './useGalleryMembership';
@@ -63,6 +66,7 @@ export default function PrivateGallery({
   onClose,
   onChanged,
   onDelete,
+  belovedAllowed = true,
 }: {
   token: string;
   vault: PrivateVault;
@@ -74,7 +78,66 @@ export default function PrivateGallery({
   onClose: () => void;
   onChanged: () => void;
   onDelete: (messageId: number, blobs?: string[]) => Promise<void>;
+  belovedAllowed?: boolean;
 }) {
+  const queryClient = useQueryClient();
+  const galleryStatsQuery = useQuery({
+    queryKey: ['beloved-gallery-stats', token],
+    queryFn: () => api.getGalleryStats?.(token) ?? Promise.resolve({ me: '', items: {} }),
+    enabled: belovedAllowed && Boolean(api.getGalleryStats),
+    staleTime: 30_000,
+  });
+  const galleryStats = useMemo(() => galleryStatsQuery.data?.items ?? {}, [galleryStatsQuery.data?.items]);
+  const myGalleryUser = galleryStatsQuery.data?.me ?? '';
+
+  const updateStatsCache = useCallback(
+    (itemId: string, updated: GalleryItemStats) => {
+      queryClient.setQueryData<{ me: string; items: Record<string, GalleryItemStats> } | undefined>(
+        ['beloved-gallery-stats', token],
+        (prev) => ({
+          me: prev?.me ?? myGalleryUser,
+          items: { ...(prev?.items ?? {}), [itemId]: updated },
+        }),
+      );
+    },
+    [queryClient, token, myGalleryUser],
+  );
+
+  const recordView = useCallback(
+    async (itemId: string) => {
+      if (!belovedAllowed || !api.recordGalleryView) return;
+      try {
+        const res = await api.recordGalleryView(token, itemId);
+        updateStatsCache(itemId, {
+          views: res.views,
+          favourites: res.favourites,
+          total_views: res.total_views,
+          favourited: res.favourited,
+        });
+      } catch {
+        // Best-effort metadata signal; never block viewing.
+      }
+    },
+    [belovedAllowed, token, updateStatsCache],
+  );
+
+  const toggleFavourite = useCallback(
+    async (itemId: string, nextFavourite: boolean) => {
+      if (!belovedAllowed || !api.toggleGalleryFavourite) return;
+      try {
+        const res = await api.toggleGalleryFavourite(token, itemId, nextFavourite);
+        updateStatsCache(itemId, {
+          views: res.views,
+          favourites: res.favourites,
+          total_views: res.total_views,
+          favourited: res.favourited,
+        });
+      } catch (error) {
+        toast.error(errorText(error, 'Could not update favourite'));
+      }
+    },
+    [belovedAllowed, token, updateStatsCache],
+  );
   const history = useQuery({
     queryKey: ['private-gallery', token],
     queryFn: () => api.getPrivateMessages(token, GALLERY_HISTORY),
@@ -113,16 +176,25 @@ export default function PrivateGallery({
   const edits = useMemo(() => currentEdits(added), [added]);
   const items = useMemo(() => withEdits(inGallery(everything, membership.members), edits), [everything, membership.members, edits]);
   const [filter, setFilter] = useState<GalleryFilter>('all');
+  const [sort, setSort] = useState<GallerySort>('recent');
   const videoCount = useMemo(() => items.filter((item) => item.video).length, [items]);
   const audioCount = useMemo(() => items.filter((item) => item.audio).length, [items]);
   const photoCount = items.length - videoCount - audioCount;
+  const favouriteCount = useMemo(() => items.filter((item) => Boolean(galleryStats[item.blob]?.favourited)).length, [items, galleryStats]);
   // A filter with nothing left in it falls back to everything.
   const effectiveFilter: GalleryFilter =
-    (filter === 'videos' && videoCount === 0) || (filter === 'photos' && photoCount === 0) || (filter === 'audio' && audioCount === 0)
+    (filter === 'videos' && videoCount === 0) ||
+    (filter === 'photos' && photoCount === 0) ||
+    (filter === 'audio' && audioCount === 0) ||
+    (filter === 'favourites' && favouriteCount === 0)
       ? 'all'
       : filter;
-  const shown = useMemo(() => filterGallery(items, effectiveFilter), [items, effectiveFilter]);
-  const days = useMemo(() => groupByDay(shown), [shown]);
+  const filtered = useMemo(() => filterGallery(items, effectiveFilter, galleryStats), [items, effectiveFilter, galleryStats]);
+  const shown = useMemo(() => sortGallery(filtered, sort, galleryStats), [filtered, sort, galleryStats]);
+  const days = useMemo(
+    () => (sort === 'most_viewed' ? (shown.length ? [{ key: 'most-viewed', label: 'Most viewed', items: shown }] : []) : groupByDay(shown)),
+    [shown, sort],
+  );
   const [chosen, setChosen] = useState<string | undefined>(initialBlob);
   // The viewer moves through what is on screen; a picture opened from the thread may be filtered out.
   const viewList = chosen && !shown.some((item) => item.blob === chosen) ? items : shown;
@@ -313,10 +385,11 @@ export default function PrivateGallery({
 
   const filters: Array<{ value: GalleryFilter; label: string; count: number }> = [
     { value: 'all', label: 'All', count: items.length },
-    { value: 'photos', label: 'Photos', count: photoCount },
-    { value: 'videos', label: 'Videos', count: videoCount },
+    ...(videoCount > 0 && videoCount < items.length ? [{ value: 'photos' as GalleryFilter, label: 'Photos', count: photoCount }] : []),
+    ...(videoCount > 0 && videoCount < items.length ? [{ value: 'videos' as GalleryFilter, label: 'Videos', count: videoCount }] : []),
     // Only offered when there is one, so a chat of pictures is not cluttered with an empty tab.
-    ...(audioCount ? [{ value: 'audio' as GalleryFilter, label: 'Audio', count: audioCount }] : []),
+    ...(audioCount && videoCount > 0 && videoCount < items.length ? [{ value: 'audio' as GalleryFilter, label: 'Audio', count: audioCount }] : []),
+    ...(favouriteCount > 0 ? [{ value: 'favourites' as GalleryFilter, label: 'Favourites', count: favouriteCount }] : []),
   ];
 
   return (
@@ -387,7 +460,7 @@ export default function PrivateGallery({
           </>
         )}
       </div>
-      {videoCount > 0 && videoCount < items.length && (
+      {items.length > 0 && (
         <div className="flex shrink-0 gap-1.5 overflow-x-auto px-2 pt-2 sm:px-4" role="radiogroup" aria-label="Show">
           {filters.map((f) => (
             <button
@@ -401,10 +474,23 @@ export default function PrivateGallery({
                 effectiveFilter === f.value ? 'bg-rose-600 text-white shadow-lg shadow-rose-900/30' : 'bg-white/5 text-slate-300 hover:bg-white/10'
               }`}
             >
+              {f.value === 'favourites' && <Heart size={13} className={effectiveFilter === f.value ? 'fill-white' : 'text-rose-300'} aria-hidden />}
               {f.label}
               <span className={`text-xs tabular-nums ${effectiveFilter === f.value ? 'text-rose-100' : 'text-slate-500'}`}>{f.count}</span>
             </button>
           ))}
+          <button
+            type="button"
+            aria-pressed={sort === 'most_viewed'}
+            onClick={() => setSort((cur) => (cur === 'most_viewed' ? 'recent' : 'most_viewed'))}
+            data-testid="private-gallery-sort-most-viewed"
+            className={`ml-auto flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition sm:min-h-9 ${
+              sort === 'most_viewed' ? 'bg-amber-500/25 text-amber-100 ring-1 ring-amber-400/40' : 'bg-white/5 text-slate-300 hover:bg-white/10'
+            }`}
+          >
+            <Flame size={14} aria-hidden />
+            Most viewed
+          </button>
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-[max(1rem,var(--safe-bottom))] pt-2 sm:px-4">
@@ -476,6 +562,7 @@ export default function PrivateGallery({
                               fill={fill}
                               selecting={selecting}
                               selected={selectedSet.has(item.blob)}
+                              favourited={Boolean(galleryStats[item.blob]?.favourited)}
                               onAspect={learnAspect}
                               onOpen={() => (selecting ? toggleSelected(item.blob) : setChosen(item.blob))}
                               onHold={() => {
@@ -573,6 +660,10 @@ export default function PrivateGallery({
           onChanged={refresh}
           editing={editBusy}
           editorOpen={editGate.open}
+          stats={viewing ? galleryStats[viewing.blob] : undefined}
+          myUser={myGalleryUser}
+          onViewed={belovedAllowed ? (id) => void recordView(id) : undefined}
+          onToggleFavourite={belovedAllowed ? (id, next) => void toggleFavourite(id, next) : undefined}
           onEdit={(item) => void editPicture(item)}
           onRevert={(item) => void revertPicture(item)}
           onDelete={async (messageId, blobs) => {
@@ -689,6 +780,7 @@ function Tile({
   fill,
   selecting,
   selected,
+  favourited = false,
   onAspect,
   onOpen,
   onHold,
@@ -700,6 +792,7 @@ function Tile({
   fill: boolean;
   selecting: boolean;
   selected: boolean;
+  favourited?: boolean;
   onAspect: (blob: string, aspect: number) => void;
   onOpen: () => void;
   onHold: () => void;
@@ -804,6 +897,15 @@ function Tile({
             </span>
           )}
         </>
+      )}
+      {favourited && !selecting && (
+        <span
+          className="pointer-events-none absolute left-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/50 text-rose-400 backdrop-blur-sm"
+          aria-label="Favourited"
+          data-testid="private-gallery-tile-favourite"
+        >
+          <Heart size={11} className="fill-rose-400" aria-hidden />
+        </span>
       )}
       {item.comments.length > 0 && !selecting && (
         <span className="absolute right-1 top-1 flex items-center gap-0.5 rounded-full bg-black/55 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">

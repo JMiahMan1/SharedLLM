@@ -559,11 +559,41 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
   // and for a picture already in the chat (a keyboard GIF, say): edit it and send the edited copy.
   const pickGate = usePhotoEditGate({ maxBytes: MAX_ATTACHMENT_BYTES });
   const resendGate = usePhotoEditGate({ maxBytes: MAX_ATTACHMENT_BYTES, offerAsIs: false });
+  const mediaEventsQuery = useQuery({
+    queryKey: ['beloved-media-events', token],
+    queryFn: () => api.getBelovedMediaEvents?.(token) ?? Promise.resolve({ me: '', events: {} }),
+    enabled: belovedAllowed && Boolean(api.getBelovedMediaEvents),
+    staleTime: 30_000,
+  });
+  const mediaEvents = mediaEventsQuery.data?.events ?? {};
+  const recordMediaEvent = useCallback(
+    async (messageId: number, action: 'view' | 'save') => {
+      if (!belovedAllowed || !api.recordBelovedMediaEvent) return;
+      try {
+        await api.recordBelovedMediaEvent(token, messageId, action);
+        void queryClient.invalidateQueries({ queryKey: ['beloved-media-events', token] });
+      } catch {
+        // Best-effort metadata signal; never block watching or saving.
+      }
+    },
+    [belovedAllowed, token, queryClient],
+  );
+
   const changeGallery = async (op: 'add' | 'remove', blobs: string[]): Promise<boolean> => {
     if (!blobs.length) return false;
     try {
       await recordMembership(token, vault, op, blobs);
       await refetchGallery();
+      if (op === 'add') {
+        const addedSet = new Set(blobs);
+        for (const m of messages) {
+          if (typeof m.id !== 'number' || isMine(m, myActorIds)) continue;
+          const payload = opened[String(m.id)];
+          if (payload && payload !== 'unreadable' && payload.t === 'video' && addedSet.has(payload.poster)) {
+            void recordMediaEvent(m.id, 'save');
+          }
+        }
+      }
       const what = blobs.length === 1 ? 'it' : `${blobs.length}`;
       toast.success(op === 'add' ? (blobs.length === 1 ? 'Added to the gallery' : `Added ${what} to the gallery`) : 'Removed from the gallery. It is still in the chat.');
       return true;
@@ -843,7 +873,15 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
       }
       // "Save to gallery" answering a picture is itself the sealed record: both phones read it the same way.
       const command = replying ? galleryCommand(body) : null;
-      if (command) toast.success(command === 'add' ? 'Saved to the gallery' : 'Removed from the gallery. It is still in the chat.');
+      if (command) {
+        toast.success(command === 'add' ? 'Saved to the gallery' : 'Removed from the gallery. It is still in the chat.');
+        if (command === 'add' && replying?.video) {
+          const targetMsg = messages.find((m) => m.id === replying.m);
+          if (targetMsg && !isMine(targetMsg, myActorIds)) {
+            void recordMediaEvent(replying.m, 'save');
+          }
+        }
+      }
       setReplying(null);
       setText('');
       setPreviewDropped(new Set());
@@ -1381,7 +1419,13 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
                       }
                     />
                   ) : payload.t === 'video' ? (
-                    <PrivateVideoBubble token={token} video={payload} vault={vault} onOpen={() => setWatching({ video: payload, message, own })} />
+                    <PrivateVideoBubble
+                      token={token}
+                      video={payload}
+                      vault={vault}
+                      onOpen={() => setWatching({ video: payload, message, own })}
+                      mediaStats={own && typeof message.id === 'number' ? mediaEvents[String(message.id)] : undefined}
+                    />
                   ) : payload.t === 'audio' ? (
                     <>
                       {quote && (
@@ -1614,6 +1658,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
           messages={messages}
           myActorIds={myActorIds}
           initialBlob={gallery.blob}
+          belovedAllowed={belovedAllowed}
           onClose={() => setGallery(null)}
           onChanged={onChanged}
           onDelete={removeById}
@@ -1688,6 +1733,10 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
           vault={vault}
           video={watching.video}
           title={watching.video.name || 'Video'}
+          own={watching.own}
+          onViewed={() => {
+            if (typeof watching.message.id === 'number') void recordMediaEvent(watching.message.id, 'view');
+          }}
           onClose={() => setWatching(null)}
           actions={
             typeof watching.message.id === 'number' ? (

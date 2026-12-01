@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
-import { ChevronLeft, ChevronRight, ImageMinus, Loader2, MapPin, MessageSquare, Mic, Pencil, Play, SendHorizontal, Trash2, Undo2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Heart, ImageMinus, Loader2, MapPin, MessageSquare, Mic, Pencil, Play, SendHorizontal, Trash2, Undo2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
+import type { GalleryItemStats } from '../../lib/beloved/activity';
 import type { PrivateVault } from '../../lib/privateChatCrypto';
 import { formatDuration } from '../../lib/privateVideoMedia';
 import { timeLabel } from './chatModel';
@@ -168,6 +169,10 @@ export default function PrivateGalleryViewer({
   onRevert,
   editing = '',
   editorOpen = false,
+  stats,
+  myUser = '',
+  onViewed,
+  onToggleFavourite,
 }: {
   token: string;
   vault: PrivateVault;
@@ -190,8 +195,18 @@ export default function PrivateGalleryViewer({
   editing?: string;
   /** The editor is open over the viewer: its keys are its own. */
   editorOpen?: boolean;
+  stats?: GalleryItemStats;
+  myUser?: string;
+  onViewed?: (itemId: string) => void;
+  onToggleFavourite?: (itemId: string, nextFavourite: boolean) => void;
 }) {
   const item = items[index];
+  const lastViewedBlob = useRef('');
+  useEffect(() => {
+    if (!item?.blob || !onViewed || lastViewedBlob.current === item.blob) return;
+    lastViewedBlob.current = item.blob;
+    onViewed(item.blob);
+  }, [item?.blob, onViewed]);
   const prev = index > 0 ? items[index - 1] : undefined;
   const next = index < items.length - 1 ? items[index + 1] : undefined;
   const [entering, setEntering] = useState<1 | -1 | 0>(0);
@@ -253,6 +268,10 @@ export default function PrivateGalleryViewer({
   const transform = `translate3d(${zoom.view.x + zoom.drag}px, ${zoom.view.y}px, 0) scale(${zoom.view.scale})`;
   const moving = zoom.drag !== 0;
 
+  const totalViews = stats?.total_views ?? 0;
+  const anyFavourited = Boolean(stats?.favourited);
+  const myFavourite = myUser ? Boolean(stats?.favourites?.[myUser]) : anyFavourited;
+
   return (
     <div
       className="fixed inset-0 z-[90] flex flex-col bg-black"
@@ -274,6 +293,11 @@ export default function PrivateGalleryViewer({
             <span className="ml-2 text-xs font-normal tabular-nums text-slate-400" data-testid="private-gallery-position">
               {index + 1} of {items.length}
             </span>
+            {totalViews > 0 && (
+              <span className="ml-2 text-xs font-normal tabular-nums text-slate-300" data-testid="private-gallery-views">
+                · Viewed {totalViews}×
+              </span>
+            )}
           </p>
           {item.entryId ? (
             <>
@@ -305,6 +329,21 @@ export default function PrivateGalleryViewer({
             </>
           )}
         </div>
+        {onToggleFavourite && (
+          <button
+            type="button"
+            onClick={() => onToggleFavourite(item.blob, !myFavourite)}
+            aria-pressed={myFavourite}
+            aria-label={myFavourite ? 'Remove from favourites' : 'Add to favourites'}
+            title={myFavourite ? 'Favourited' : 'Favourite'}
+            data-testid="private-gallery-favourite"
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition ${
+              anyFavourited ? 'bg-rose-500/25 text-rose-300 hover:bg-rose-500/35' : 'bg-white/10 text-white hover:bg-white/20'
+            }`}
+          >
+            <Heart size={18} className={anyFavourited ? 'fill-rose-400 text-rose-300' : ''} />
+          </button>
+        )}
         <button
           type="button"
           onClick={() => onSlideshow(item)}
