@@ -1,14 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ChevronDown, Eye, EyeOff, FlaskConical, PartyPopper, Play, Sparkles, Square, Star, Trophy, Tv } from 'lucide-react';
+import { AlertTriangle, CalendarPlus, ChevronDown, Eye, EyeOff, FlaskConical, PartyPopper, Play, Sparkles, Square, Star, Trophy, Tv, X } from 'lucide-react';
+import BottomSheet from '../ui/BottomSheet';
 import FamilyLeaderboard from './FamilyLeaderboard';
 import GameArtwork from './GameArtwork';
 import GamePlayer from './GamePlayer';
 import GameShortcutButton from './GameShortcutButton';
 import { api } from '../../services/api';
 import { useHaptics } from '../../hooks/useHaptics';
-import type { FamilyGameCard, FamilyGameState, FamilyGamesResponse, PartyRoomSummary } from '../../types/api';
+import { useFamilyMembers, type FamilyMember } from '../chat/familyDirectory';
+import toast from 'react-hot-toast';
+import type { FamilyGameCard, FamilyGameNight, FamilyGameNightsResponse, FamilyGameState, FamilyGamesResponse, PartyRoomSummary } from '../../types/api';
 
 const FAMILY_KEY = ['family-games'];
 
@@ -357,6 +360,331 @@ function AdminPanel({ data, onPlay }: { data: FamilyGamesResponse; onPlay: (game
   );
 }
 
+const NIGHT_STATUS_TONE: Record<string, string> = {
+  scheduled: 'border-sky-400/40 bg-sky-400/10 text-sky-200',
+};
+
+const GAME_NIGHT_WEEKDAYS = [
+  { value: '', label: 'Just this time' },
+  { value: 'monday', label: 'Every Monday' },
+  { value: 'tuesday', label: 'Every Tuesday' },
+  { value: 'wednesday', label: 'Every Wednesday' },
+  { value: 'thursday', label: 'Every Thursday' },
+  { value: 'friday', label: 'Every Friday' },
+  { value: 'saturday', label: 'Every Saturday' },
+  { value: 'sunday', label: 'Every Sunday' },
+];
+
+/** `YYYY-MM-DDTHH:mm` for a datetime-local input: the household's wall clock. */
+function toLocalInputValue(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** When the sheet opens, offer the soonest good evening: today 7pm, else tomorrow. */
+function defaultNightStart(): string {
+  const d = new Date();
+  d.setHours(19, 0, 0, 0);
+  if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
+  return toLocalInputValue(d);
+}
+
+/** `Fri Dec 04 · 7:00 PM` — one line a phone can read in a blink. */
+function formatNightWhen(value: string | null | undefined): string {
+  if (!value) return 'Any time';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return 'Any time';
+  const date = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return `${date} · ${time}`;
+}
+
+/** What the schedule sheet sends to the gateway; the calendar add rides along. */
+interface ScheduleNightBody {
+  game_slug?: string;
+  title?: string;
+  start_time?: string;
+  duration_minutes?: number;
+  repeat_weekly_on?: string;
+  invitees?: string[];
+  room_code?: string;
+}
+
+/**
+ * The "Schedule game time" sheet: pick the game, when it starts, how long it
+ * runs and how often, invite the family, maybe link a room — the night becomes
+ * a calendar event and rides the invites and reminders out via the notices.
+ */
+function GameNightSheet({
+  open,
+  onClose,
+  gameSlugs,
+  members,
+  me,
+  onSubmit,
+  pending,
+}: {
+  open: boolean;
+  onClose: () => void;
+  gameSlugs: string[];
+  members: FamilyMember[];
+  me: string | null;
+  onSubmit: (body: ScheduleNightBody) => void;
+  pending: boolean;
+}) {
+  const [gameSlug, setGameSlug] = useState('');
+  const [startTime, setStartTime] = useState(defaultNightStart);
+  const [durationMinutes, setDurationMinutes] = useState('60');
+  const [repeatWeeklyOn, setRepeatWeeklyOn] = useState('');
+  const [invitees, setInvitees] = useState<string[]>([]);
+  const [roomCode, setRoomCode] = useState('');
+
+  // A fresh plan every time the sheet opens; a saved plan is re-sent as a new night.
+  useEffect(() => {
+    if (!open) return;
+    // Resetting a draft on open is a one-shot transition, not a sync loop.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fresh plan per open
+    setGameSlug('');
+    setStartTime(defaultNightStart());
+    setDurationMinutes('60');
+    setRepeatWeeklyOn('');
+    setInvitees([]);
+    setRoomCode('');
+  }, [open]);
+
+  const toggleInvitee = (username: string) =>
+    setInvitees((prev) => (prev.includes(username) ? prev.filter((u) => u !== username) : [...prev, username]));
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!startTime) return;
+    onSubmit({
+      game_slug: gameSlug || undefined,
+      start_time: new Date(startTime).toISOString(),
+      duration_minutes: Number(durationMinutes) > 0 ? Number(durationMinutes) : 60,
+      repeat_weekly_on: repeatWeeklyOn || undefined,
+      invitees: invitees.length > 0 ? invitees : undefined,
+      room_code: roomCode.trim() || undefined,
+    });
+  };
+
+  const inviteable = members.filter((m) => m.username && m.username.toLowerCase() !== (me ?? '').toLowerCase());
+
+  return (
+    <BottomSheet open={open} onClose={onClose} title="Schedule game time" testId="family-schedule-sheet">
+      <form className="space-y-3 py-1" onSubmit={submit} data-testid="family-schedule-form">
+        <label className="block">
+          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Game</span>
+          <select
+            value={gameSlug}
+            onChange={(e) => setGameSlug(e.target.value)}
+            data-testid="family-night-game"
+            className="glass-input min-h-11 w-full text-base sm:text-sm"
+          >
+            <option value="">Family game time</option>
+            {gameSlugs.map((slug) => (
+              <option key={slug} value={slug}>
+                {slug}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Starts</span>
+          <input
+            type="datetime-local"
+            required
+            value={startTime}
+            onChange={(e) => setStartTime(e.target.value)}
+            data-testid="family-night-start"
+            className="glass-input min-h-11 w-full text-base sm:text-sm"
+          />
+        </label>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <label className="block">
+            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Duration (min)</span>
+            <input
+              type="number"
+              min={15}
+              value={durationMinutes}
+              onChange={(e) => setDurationMinutes(e.target.value)}
+              data-testid="family-night-duration"
+              className="glass-input min-h-11 w-full text-base sm:text-sm"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Repeats</span>
+            <select
+              value={repeatWeeklyOn}
+              onChange={(e) => setRepeatWeeklyOn(e.target.value)}
+              data-testid="family-night-repeat"
+              className="glass-input min-h-11 w-full text-base sm:text-sm"
+            >
+              {GAME_NIGHT_WEEKDAYS.map((day) => (
+                <option key={day.value || 'once'} value={day.value}>
+                  {day.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {members.length > 0 && (
+          <fieldset>
+            <legend className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Invite family</legend>
+            <div className="max-h-40 space-y-1 overflow-y-auto rounded-xl border border-white/10 bg-white/5 p-2">
+              {inviteable.map((member) => (
+                <label key={member.username} className="flex min-h-11 items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={invitees.includes(member.username)}
+                    onChange={() => toggleInvitee(member.username)}
+                    data-testid={`family-night-invitee-${member.username}`}
+                    className="h-5 w-5 accent-sky-400"
+                  />
+                  <span className="truncate">{member.display_name || member.username}</span>
+                </label>
+              ))}
+            </div>
+            {inviteable.length === 0 && (
+              <p className="mt-1 text-[11px] text-slate-500">No other family members to invite yet.</p>
+            )}
+          </fieldset>
+        )}
+        <label className="block">
+          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Room code (optional)</span>
+          <input
+            type="text"
+            value={roomCode}
+            onChange={(e) => setRoomCode(e.target.value)}
+            placeholder="DOVE"
+            data-testid="family-night-room"
+            className="glass-input min-h-11 w-full text-base sm:text-sm"
+          />
+        </label>
+        <button
+          type="submit"
+          disabled={pending || !startTime}
+          className="glass-button flex w-full items-center justify-center gap-2 py-3 text-[11px] font-black uppercase tracking-widest disabled:opacity-50"
+          data-testid="family-night-submit"
+        >
+          <CalendarPlus size={16} /> {pending ? 'Scheduling…' : 'Schedule game time'}
+        </button>
+      </form>
+    </BottomSheet>
+  );
+}
+
+/**
+ * One planned night: when it runs, who is invited and how the answering went.
+ * The organiser ends it; the invitees answer Join / Can't make it straight from
+ * the card (the same actions the phone notices carry).
+ */
+function GameNightCard({ night, me }: { night: FamilyGameNight; me: string | null }) {
+  const queryClient = useQueryClient();
+  const { trigger } = useHaptics();
+  const answer = useMutation({
+    mutationFn: (response: 'join' | 'decline') => api.rsvpFamilyGameNight(night.id, response),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['family-game-nights'] }),
+    onError: () => void trigger('error'),
+  });
+  const cancel = useMutation({
+    mutationFn: () => api.cancelFamilyGameNight(night.id),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['family-game-nights'] }),
+    onError: () => void trigger('error'),
+  });
+
+  const organiser = String(night.organiser || '');
+  const isOrganiser = Boolean(me && organiser.toLowerCase() === me.toLowerCase());
+  const invited = (night.invitees ?? []).some((invitee) => invitee.toLowerCase() === (me ?? '').toLowerCase());
+  const myResponse = me ? String(night.rsvp?.[me] ?? night.rsvp?.[me.toLowerCase()] ?? '') : '';
+
+  return (
+    <li
+      className="rounded-2xl border border-white/10 bg-white/5 p-3"
+      data-testid={`family-game-night-${night.id}`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-bold text-slate-100">{night.title}</p>
+          <p className="mt-0.5 text-[11px] text-slate-400" data-testid={`family-game-night-when-${night.id}`}>
+            {formatNightWhen(night.next_occurrence)}
+            {night.repeat_weekly_on ? ` · every ${night.repeat_weekly_on}` : ''}
+          </p>
+        </div>
+        <span
+          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${NIGHT_STATUS_TONE[night.status] ?? NIGHT_STATUS_TONE.scheduled}`}
+        >
+          {night.status}
+        </span>
+      </div>
+      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-300">
+        <span>{night.duration_minutes} min</span>
+        {night.game_slug && <span>Game: {night.game_slug}</span>}
+        {night.room_code && <span>Room {night.room_code}</span>}
+      </div>
+      {(night.invitees ?? []).length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {(night.invitees ?? []).map((invitee) => {
+            const response = String(night.rsvp?.[invitee] ?? night.rsvp?.[invitee.toLowerCase()] ?? '');
+            const tone =
+              response === 'join'
+                ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
+                : response === 'decline'
+                  ? 'border-rose-400/30 bg-rose-500/10 text-rose-200'
+                  : 'border-white/10 bg-white/5 text-slate-400';
+            return (
+              <span key={invitee} className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${tone}`} data-testid={`family-game-night-rsvp-${invitee}`}>
+                {invitee}
+                {response ? ` · ${response === 'join' ? 'in' : 'out'}` : ''}
+              </span>
+            );
+          })}
+        </div>
+      )}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {isOrganiser ? (
+          <button
+            type="button"
+            disabled={cancel.isPending}
+            onClick={() => cancel.mutate()}
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 text-xs font-semibold text-rose-100 transition hover:bg-rose-500/20 disabled:opacity-50"
+            data-testid={`family-game-night-cancel-${night.id}`}
+          >
+            <Square size={12} /> Cancel game night
+          </button>
+        ) : invited && !myResponse ? (
+          <>
+            <button
+              type="button"
+              disabled={answer.isPending}
+              onClick={() => answer.mutate('join')}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/25 disabled:opacity-50"
+              data-testid={`family-game-night-join-${night.id}`}
+            >
+              <PartyPopper size={12} /> Join
+            </button>
+            <button
+              type="button"
+              disabled={answer.isPending}
+              onClick={() => answer.mutate('decline')}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 text-xs font-semibold text-rose-100 transition hover:bg-rose-500/20 disabled:opacity-50"
+              data-testid={`family-game-night-decline-${night.id}`}
+            >
+              <X size={12} /> Can&apos;t make it
+            </button>
+          </>
+        ) : null}
+        {invited && myResponse && (
+          <span className="text-[11px] font-semibold text-slate-300" data-testid={`family-game-night-mine-${night.id}`}>
+            {myResponse === 'join' ? 'You are in — see you there.' : "You can't make it."}
+          </span>
+        )}
+        {cancel.isError && <span className="text-[11px] text-rose-300">Could not cancel that night.</span>}
+      </div>
+    </li>
+  );
+}
+
 /**
  * Family Games: phone-first games for the whole family. Players see only the
  * games an admin approved that the family also rates highly; admins test,
@@ -368,6 +696,7 @@ export default function FamilyGames() {
   // A room to drop straight into ("?play=family-jubilee&room=DOVE", from the
   // home-screen widget's "playing now").
   const [launchRoom, setLaunchRoom] = useState('');
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const submitted = useRef(new Set<string>());
@@ -386,10 +715,36 @@ export default function FamilyGames() {
     retry: false,
   });
   const me = scoreboard?.players?.find((player) => player.you);
+  const familyMembers = useFamilyMembers();
+  const { data: nightsData } = useQuery<FamilyGameNightsResponse>({
+    queryKey: ['family-game-nights'],
+    queryFn: () => api.getFamilyGameNights(),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const nights: FamilyGameNight[] = nightsData?.detail?.nights ?? [];
+  const nightGameSlugs = [
+    ...new Set(
+      [...(data?.games ?? []), ...(data?.review ?? []), ...(data?.unpublished ?? [])].map((g) => g.slug).filter(Boolean),
+    ),
+  ].filter((slug): slug is string => Boolean(slug));
 
   const submitScore = useMutation({
     mutationFn: ({ slug, score, captureId }: { slug: string; score: number; captureId: string }) =>
       api.submitArcadeScore(slug, score, captureId),
+  });
+
+  // Schedule family game time: stored server-side, becomes a calendar event,
+  // invites each invitee and rides the reminders out through the notices.
+  const scheduleNight = useMutation({
+    mutationFn: (body: ScheduleNightBody) => api.createFamilyGameNight(body),
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: ['family-game-nights'] });
+      setScheduleOpen(false);
+      toast.success(result.message || 'Game night scheduled.');
+      void trigger('success');
+    },
+    onError: (error: Error) => toast.error(error.message || 'Could not schedule that game time.'),
   });
 
   // The game posts each finished run through the arcade page; save it under
@@ -564,6 +919,15 @@ export default function FamilyGames() {
         </div>
       </div>
 
+      <button
+        type="button"
+        onClick={() => setScheduleOpen(true)}
+        className="glass-button flex min-h-12 w-full items-center justify-center gap-2 px-4 py-3 text-[11px] font-black uppercase tracking-widest"
+        data-testid="family-schedule-game-night"
+      >
+        <CalendarPlus size={16} /> Schedule game time
+      </button>
+
       {data.games.length === 0 ? (
         <div className="glass-panel rounded-2xl border border-white/10 p-5 text-center" data-testid="family-games-empty">
           <p className="text-xs text-slate-400">
@@ -581,6 +945,20 @@ export default function FamilyGames() {
       )}
 
       <FamilyLeaderboard games={data.games} onPlay={open} />
+
+      {nights.length > 0 && (
+        <section className="glass-panel rounded-2xl border border-white/5 p-4" data-testid="family-game-nights">
+          <div className="flex items-center gap-2">
+            <PartyPopper size={16} className="text-amber-300" />
+            <span className="text-sm font-semibold text-slate-200">Upcoming game nights</span>
+          </div>
+          <ul className="mt-2 space-y-2">
+            {nights.map((night) => (
+              <GameNightCard key={night.id} night={night} me={me?.username ?? null} />
+            ))}
+          </ul>
+        </section>
+      )}
 
       {data.is_admin && <PartyRoomsPanel />}
 
@@ -600,6 +978,16 @@ export default function FamilyGames() {
           }}
         />
       )}
+
+      <GameNightSheet
+        open={scheduleOpen}
+        onClose={() => setScheduleOpen(false)}
+        gameSlugs={nightGameSlugs}
+        members={familyMembers}
+        me={me?.username ?? null}
+        onSubmit={(body) => scheduleNight.mutate(body)}
+        pending={scheduleNight.isPending}
+      />
     </div>
   );
 }
