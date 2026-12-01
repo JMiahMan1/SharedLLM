@@ -41,6 +41,15 @@ public class GamesHubTest {
     }
 
     @Test
+    public void partyRoomsOpenTheirGameTooNotJustTheFamilyShelf() throws Exception {
+        JSONObject live = new JSONObject().put("rooms", new JSONArray().put(new JSONObject()
+            .put("game", "parable-party").put("title", "Parable Party").put("emoji", "📖").put("code", "ZION")
+            .put("status", "playing").put("joinable", true).put("players", new JSONArray().put("Mum"))));
+        GamesHub.Room r = GamesHub.live(live, 2).get(0);
+        assertEquals("/family?tab=games&play=parable-party&room=ZION", r.path());
+    }
+
+    @Test
     public void leadersAreTheTopScoresWithMedals() throws Exception {
         JSONObject board = new JSONObject().put("players", new JSONArray()
             .put(new JSONObject().put("display_name", "Robin").put("best_score", 4200))

@@ -5,6 +5,7 @@ import { AlertTriangle, ChevronDown, Eye, EyeOff, FlaskConical, PartyPopper, Pla
 import FamilyLeaderboard from './FamilyLeaderboard';
 import GameArtwork from './GameArtwork';
 import GamePlayer from './GamePlayer';
+import GameShortcutButton from './GameShortcutButton';
 import { api } from '../../services/api';
 import { useHaptics } from '../../hooks/useHaptics';
 import type { FamilyGameCard, FamilyGameState, FamilyGamesResponse, PartyRoomSummary } from '../../types/api';
@@ -131,6 +132,7 @@ function ShelfCard({ game, playBase, onPlay }: { game: FamilyGameCard; playBase?
           )}
         </div>
         <VoteStars game={game} />
+        <GameShortcutButton game={game} />
       </div>
     </article>
   );
