@@ -432,6 +432,11 @@ def record_fetched_sources(
     return queued
 
 
+def _source_slug(value: object, default: str = "item") -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", str(value or "").strip().lower()).strip("-")
+    return slug or default
+
+
 def record_calibre_fetch_text(
     exec_data: object,
     action: object,
@@ -450,7 +455,12 @@ def record_calibre_fetch_text(
     if str(action or "").strip().lower() != "calibrerequest":
         return queued
     args = payload if isinstance(payload, dict) else {}
-    if str(args.get("action") or "").strip().lower() != "fetch_text":
+    raw_action = str(args.get("action") or "").strip().lower()
+    if raw_action and raw_action != "calibrerequest":
+        verb = raw_action
+    else:
+        verb = str(args.get("sub_action") or args.get("device_action") or raw_action or "").strip().lower()
+    if verb != "fetch_text":
         return queued
     if not isinstance(exec_data, dict):
         return queued
@@ -471,17 +481,88 @@ def record_calibre_fetch_text(
         label = str(detail.get("title") or args.get("query") or "").strip()
         if not label:
             return queued
-        book_id = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-") or "book"
+        book_id = _source_slug(label, default="book")
     key = f"calibre://book/{book_id}"
     chapter = detail.get("chapter")
     if isinstance(chapter, dict):
         which = chapter.get("number") or chapter.get("title") or chapter.get("index")
         if which is not None and str(which).strip():
-            label = re.sub(r"[^a-z0-9]+", "-", str(which).lower()).strip("-") or "chapter"
+            label = _source_slug(which, default="chapter")
             part = chapter.get("part") or args.get("part") or 1
             key = f"{key}/chapter/{label}/part/{part}"
 
     stored = record_source(sources, key, text)
+    if stored is not None:
+        _remember_persisted_source(persisted, key, stored)
+    return queued
+
+
+def record_bible_source(
+    exec_data: object,
+    action: object,
+    payload: object,
+    sources: dict[str, str],
+    persisted: list[dict] | None = None,
+) -> list[dict]:
+    """Remember a BibleRequest result as a quotable source.
+
+    Study-note, verse-of-the-day, read, and search results carry their own
+    deterministic ``bible://`` key so a report can cite what the mission
+    actually read.
+    """
+    queued: list[dict] = persisted if persisted is not None else []
+    if str(action or "").strip().lower() != "biblerequest":
+        return queued
+    args = payload if isinstance(payload, dict) else {}
+    raw_action = str(args.get("action") or "").strip().lower()
+    if raw_action and raw_action != "biblerequest":
+        verb = raw_action
+    else:
+        verb = str(args.get("sub_action") or args.get("device_action") or raw_action or "").strip().lower()
+    if verb not in ("read", "study_notes", "votd", "search"):
+        return queued
+    if not isinstance(exec_data, dict):
+        return queued
+    if str(exec_data.get("status") or "").strip().upper() not in ("SUCCESS", "OK", "PARTIAL"):
+        return queued
+    if is_tool_failure(exec_data):
+        return queued
+
+    detail = exec_data.get("detail")
+    detail = detail if isinstance(detail, dict) else {}
+    message = str(exec_data.get("message") or "")
+    if not message.strip():
+        return queued
+
+    if verb == "read":
+        version = _source_slug(detail.get("version") or args.get("version") or "nkjv", default="bible")
+        ref = detail.get("ref") or args.get("ref") or args.get("reference") or ""
+        ref_slug = _source_slug(ref, default="")
+        if not ref_slug:
+            return queued
+        key = f"bible://{version}/{ref_slug}"
+    elif verb == "study_notes":
+        edition = detail.get("edition") or detail.get("version") or args.get("edition") or args.get("version") or "bible"
+        edition_slug = _source_slug(edition, default="bible")
+        ref = detail.get("ref") or args.get("ref") or args.get("reference") or ""
+        ref_slug = _source_slug(ref, default="")
+        if not ref_slug:
+            return queued
+        key = f"bible://study-notes/{edition_slug}/{ref_slug}"
+    elif verb == "votd":
+        version = _source_slug(detail.get("version") or args.get("version") or "nkjv", default="bible")
+        day = detail.get("day") or args.get("day") or "today"
+        day_slug = _source_slug(day, default="today")
+        key = f"bible://votd/{version}/{day_slug}"
+    else:  # search
+        version = _source_slug(detail.get("version") or args.get("version") or "nkjv", default="bible")
+        query = detail.get("q") or detail.get("query") or args.get("q") or args.get("query") or ""
+        query_slug = _source_slug(query, default="")
+        if not query_slug:
+            return queued
+        key = f"bible://search/{version}/{query_slug}"
+
+    stored = record_source(sources, key, message)
     if stored is not None:
         _remember_persisted_source(persisted, key, stored)
     return queued
@@ -3763,6 +3844,20 @@ async def _execute_read_only_group(
                 user_context=user_context,
                 source_files=source_files,
             )
+        if action in ("contextsearchrequest", "ragsearchrequest"):
+            from services.gateway.config import RAG_SEARCH_MIN_SIMILARITY
+            from services.gateway.tool_registry import (
+                KNOWLEDGE_SEARCH_DEFAULT_K,
+                KNOWLEDGE_SEARCH_MAX_K,
+            )
+
+            payload.setdefault("user_id", (user_context or {}).get("user") or "default")
+            try:
+                _k = int(payload.get("k") or KNOWLEDGE_SEARCH_DEFAULT_K)
+            except (TypeError, ValueError):
+                _k = KNOWLEDGE_SEARCH_DEFAULT_K
+            payload["k"] = max(1, min(_k, KNOWLEDGE_SEARCH_MAX_K))
+            payload.setdefault("min_similarity", RAG_SEARCH_MIN_SIMILARITY)
         base = RAG_SVC if action in ("contextsearchrequest", "ragsearchrequest") else EXECUTION_SVC
         endpoint = (
             "/rag/search"
@@ -8497,6 +8592,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             _ro_res, _act, _ro_payload, _mission_sources,
                             persisted=_member_records,
                         )
+                        record_bible_source(
+                            _ro_res, _act, _ro_payload, _mission_sources,
+                            persisted=_member_records,
+                        )
                         record_workspace_read_sources(
                             _ro_res, _act, _ro_payload, _mission_sources,
                             persisted=_member_records,
@@ -9402,10 +9501,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
                 # A knowledge search returns a few close hits, as on the chat path: the
                 # vector index answers every query with its nearest rows otherwise.
-                if lookup_action == "contextsearchrequest" and isinstance(payload, dict):
+                if lookup_action in ("contextsearchrequest", "ragsearchrequest") and isinstance(payload, dict):
                     from services.gateway.config import RAG_SEARCH_MIN_SIMILARITY
-                    from services.gateway.tool_registry import KNOWLEDGE_SEARCH_DEFAULT_K, KNOWLEDGE_SEARCH_MAX_K
+                    from services.gateway.tool_registry import (
+                        KNOWLEDGE_SEARCH_DEFAULT_K,
+                        KNOWLEDGE_SEARCH_MAX_K,
+                    )
 
+                    payload.setdefault("user_id", creds.user or "default")
                     try:
                         _k = int(payload.get("k") or KNOWLEDGE_SEARCH_DEFAULT_K)
                     except (TypeError, ValueError):
@@ -10447,6 +10550,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     # Sanitize execution results before any downstream use
                     exec_data = sanitize_for_llm(exec_data)
                     record_calibre_fetch_text(
+                        exec_data, lookup_action, payload, _mission_sources,
+                        persisted=_persist_records,
+                    )
+                    record_bible_source(
                         exec_data, lookup_action, payload, _mission_sources,
                         persisted=_persist_records,
                     )
