@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { ChevronLeft, ChevronRight, Loader2, Maximize, Minimize, Pause, Play, Repeat, RotateCcw, Settings2, Shuffle, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2, Maximize, Minimize, Pause, Play, Repeat, RotateCcw, Settings2, Shuffle, Volume2, VolumeX, X } from 'lucide-react';
 import type { PrivateVault } from '../../lib/privateChatCrypto';
+import { playVideoWithSoundFallback } from '../../lib/privateVideoMedia';
+import { prepareMediaPlayback } from '../../plugins/mediaSession';
 import {
   kenBurns,
   seededRandom,
@@ -11,6 +13,7 @@ import {
   type GalleryItem,
   type SlideTransition,
 } from './privateGalleryModel';
+import { TapForSoundButton } from './PrivateVideo';
 import { usePrivateVideo } from './usePrivateVideo';
 import { noSave, usePrivatePicture } from './usePrivatePicture';
 
@@ -94,10 +97,12 @@ function Slide({
   transition,
   interval,
   playing,
+  muted,
   onReady,
   onVideoEnd,
   onVideoProgress,
   onVideoFailed,
+  onMutedFallback,
 }: {
   token: string;
   vault: PrivateVault;
@@ -106,16 +111,20 @@ function Slide({
   transition: SlideTransition;
   interval: number;
   playing: boolean;
+  muted: boolean;
   onReady: () => void;
   onVideoEnd: () => void;
   onVideoProgress: (fraction: number) => void;
   /** A clip that cannot play (not decrypted, refused, unplayable): why, so the show can say so and move on. */
   onVideoFailed: (reason: string) => void;
+  /** Called when unmuted autoplay is refused and playback falls back to muted. */
+  onMutedFallback: () => void;
 }) {
   const shown = shownPicture(item);
   const { url, failed } = usePrivatePicture(token, shown.blob, shown.mime, vault);
   const clip = usePrivateVideo(token, current && item.video ? item.video : null, vault);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const mutedRef = useRef(muted);
   const [loaded, setLoaded] = useState(false);
   const [playError, setPlayError] = useState('');
   const ready = Boolean(item.video ? clip.url : loaded) || failed || Boolean(clip.failed);
@@ -134,25 +143,28 @@ function Slide({
   }, [current, ready, onReady]);
 
   useEffect(() => {
+    mutedRef.current = muted;
+    const video = videoRef.current;
+    if (video) {
+      video.muted = muted;
+      if (!muted) video.volume = 1;
+    }
+  }, [muted, clip.url]);
+
+  useEffect(() => {
     const video = videoRef.current;
     if (!video || !current) return;
     if (playing) {
-      // A pause or the slide going away interrupts a play() still starting: that is not a failure.
-      const interrupted = (error: unknown) => error instanceof DOMException && error.name === 'AbortError';
-      video.play().catch((first: unknown) => {
-        if (interrupted(first)) return;
-        // Sound before a tap can be refused: play muted rather than not at all.
-        video.muted = true;
-        video.play().catch((second: unknown) => {
-          if (interrupted(second)) return;
-          const why = second instanceof Error && second.message ? second.message : String(second);
-          setPlayError(`This video would not play (${why}).`);
-        });
+      void prepareMediaPlayback();
+      void playVideoWithSoundFallback(video, {
+        startMuted: mutedRef.current,
+        onMutedFallback,
+        onFailed: (why) => setPlayError(`This video would not play (${why}).`),
       });
     } else {
       video.pause();
     }
-  }, [playing, current, clip.url]);
+  }, [playing, current, clip.url, onMutedFallback]);
 
   const move = kenBurns(item.blob);
   // A leaving slide holds where its drift ended while the next one fades in over it.
@@ -275,6 +287,7 @@ export default function PrivateSlideshow({
     });
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 2 ** 31));
   const [playing, setPlaying] = useState(true);
+  const [muted, setMuted] = useState(false);
   const [ended, setEnded] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [controls, setControls] = useState(true);
@@ -324,6 +337,7 @@ export default function PrivateSlideshow({
   const ready = Boolean(item) && readyBlob === item?.blob;
   const markReady = useCallback(() => setReadyBlob(item?.blob ?? ''), [item?.blob]);
   const markVideoFailed = useCallback((reason: string) => setVideoFailed({ blob: item?.blob ?? '', reason }), [item?.blob]);
+  const markMutedFallback = useCallback(() => setMuted(true), []);
 
   // A photo stays up for the chosen time once it is on screen; a clip advances when it ends.
   useEffect(() => {
@@ -463,10 +477,12 @@ export default function PrivateSlideshow({
             transition={settings.transition}
             interval={settings.interval}
             playing={false}
+            muted={muted}
             onReady={() => {}}
             onVideoEnd={() => {}}
             onVideoProgress={() => {}}
             onVideoFailed={() => {}}
+            onMutedFallback={() => {}}
           />
         )}
         <Slide
@@ -478,10 +494,12 @@ export default function PrivateSlideshow({
           transition={settings.transition}
           interval={settings.interval}
           playing={playing}
+          muted={muted}
           onReady={markReady}
           onVideoEnd={() => playing && goTo(1)}
           onVideoProgress={setVideoProgress}
           onVideoFailed={markVideoFailed}
+          onMutedFallback={markMutedFallback}
         />
         {upcoming && upcoming.blob !== item.blob && <Upcoming token={token} vault={vault} item={upcoming} />}
       </div>
@@ -524,6 +542,19 @@ export default function PrivateSlideshow({
         </div>
         <button
           type="button"
+          onClick={() => {
+            setMuted((m) => !m);
+            poke();
+          }}
+          aria-label={muted ? 'Unmute sound' : 'Mute sound'}
+          aria-pressed={!muted}
+          data-testid="private-slideshow-mute"
+          className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 backdrop-blur hover:bg-white/20"
+        >
+          {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+        </button>
+        <button
+          type="button"
           onClick={toggleFullscreen}
           aria-label={fullscreen ? 'Leave full screen' : 'Full screen'}
           aria-pressed={fullscreen}
@@ -532,6 +563,17 @@ export default function PrivateSlideshow({
           {fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
         </button>
       </div>
+
+      {item.video && muted && !failedHere && !ended && (
+        <TapForSoundButton
+          onTap={() => {
+            setMuted(false);
+            poke();
+          }}
+          testId="private-slideshow-unmute"
+          className="absolute bottom-24 left-1/2 z-20 -translate-x-1/2"
+        />
+      )}
 
       {/* The end of a show that does not loop. */}
       {ended && (
