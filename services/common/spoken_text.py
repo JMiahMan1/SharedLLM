@@ -61,7 +61,9 @@ _STRIKE_RE = re.compile(r"~~(\S(?:[^~]*\S)?)~~")
 
 _AMP_ENTITY_RE = re.compile(r"&amp;", re.I)
 _AMP_RE = re.compile(r"\s*&+\s*")
-_ARROW_RE = re.compile(r"-{1,2}>|=>|\u2192|\u2794|\u279c|➤|➟|\u21d2|\u21e8|\u27f6|\u21a6")
+_ARROW_RE = re.compile(
+    r"[ \t]*(?:\-{1,2}>|=>|\u2192|\u2794|\u279c|\u27a4|\u279f|\u21d2|\u21e8|\u27f6|\u21a6)[ \t]*"
+)
 _SLASH_RE = re.compile(r"(?<=[^\s/])\s+/\s+(?=[^\s/])")
 
 _HEADING_RE = re.compile(r"(#{1,6})\s+(.+?)\s*#*\s*$")
@@ -180,7 +182,15 @@ def plain_speech(text: str | None) -> str:
     cleaned = _STRIKE_RE.sub(r"\1", cleaned)
     cleaned = _AMP_ENTITY_RE.sub(" and ", cleaned)
     cleaned = _AMP_RE.sub(" and ", cleaned)
-    cleaned = _ARROW_RE.sub(" to ", cleaned)
+    cleaned = _ARROW_RE.sub(", ", cleaned)
+    # An arrow that began a new line becomes a sentence boundary, not a leading comma.
+    cleaned = re.sub(r"(?<=[^\n.!?\u2026:])\n[ \t]*,[ \t]*", ". ", cleaned)
+    cleaned = re.sub(r"(?<=[.!?\u2026:])\n[ \t]*,[ \t]*", " ", cleaned)
+    # Collapse repeated commas from consecutive arrows (e.g. "A -> -> B" -> "A, B").
+    cleaned = re.sub(r",[ \t]*(?:,[ \t]*)+", ", ", cleaned, flags=re.MULTILINE)
+    # Remove leading/trailing stray commas left by arrows at line edges.
+    cleaned = re.sub(r"^[ \t]*,[ \t]*", "", cleaned, flags=re.MULTILINE)
+    cleaned = re.sub(r"[ \t]*,[ \t]*$", "", cleaned, flags=re.MULTILINE)
     cleaned = _SLASH_RE.sub(" or ", cleaned)
     cleaned = "\n".join(_clean_line(line) for line in cleaned.split("\n"))
     cleaned = _EMOJI_RE.sub("", cleaned)
