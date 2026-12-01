@@ -1,6 +1,6 @@
 """Unit tests for the adaptive cadence engine (services/garden/cadence.py).
 
-Pure logic — no database, no network.  Covers pot/soil/window/season
+Pure logic: no database, no network.  Covers pot/soil/window/season
 factors, winter_multiplier >= 1.0, calibration factor bounds, self-calibrating
 snooze nudges, misting guardrails, and placement-fit warnings.
 """

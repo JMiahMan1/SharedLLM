@@ -143,7 +143,7 @@ export default function ShoppingList({
                       toggle(index);
                     }}
                     className="ml-2 flex items-center gap-1 px-2 py-0.5 rounded text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20"
-                    title="Skip buying — you have this in your garden"
+                    title="Skip buying: you have this in your garden"
                   >
                     <Scissors size={10} />
                     <span>In your garden</span>

@@ -150,7 +150,7 @@ async def test_a_github_lookup_failure_leaves_web_search_alone(monkeypatch) -> N
 async def test_github_results_come_before_web_results(monkeypatch) -> None:
     github = [
         {
-            "title": "players.py — music-assistant/server",
+            "title": "players.py - music-assistant/server",
             "url": "https://github.com/music-assistant/server/blob/main/players.py",
             "snippet": "code",
             "engine": "github",

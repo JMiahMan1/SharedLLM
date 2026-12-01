@@ -44,7 +44,7 @@ class Built:
 
 def game_readme(title: str, *, sprites: dict[str, str] | None = None) -> str:
     """How to play, and where to change it. Written for the next person."""
-    art = "\n".join(f"- `{path}` — {name}" for name, path in (sprites or {}).items()) or (
+    art = "\n".join(f"- `{path}`: {name}" for name, path in (sprites or {}).items()) or (
         "- none yet: the game draws simple shapes until you generate art "
         "(`POST /api/studio/assets/image`) and name it in `SPRITES` below"
     )

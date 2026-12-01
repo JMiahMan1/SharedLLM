@@ -7137,7 +7137,7 @@ async def proxy_arcade_score(slug: str, request: Request):
         raise HTTPException(status_code=_arcade_status(exc), detail=_arcade_error(exc)) from exc
     # The reply decides the round of encouragements: the player's own best, the
     # rematches owed to the family members they dethroned. Encouragements are
-    # for Family Games only — the arcade shares this endpoint with the
+    # for Family Games only; the arcade shares this endpoint with the
     # benchmark shelf, and those scores stay quiet. Never fails the score.
     try:
         if notices.game_round_worth_a_notice(payload) and slug in await _family_published_slugs():

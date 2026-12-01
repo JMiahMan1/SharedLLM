@@ -2212,7 +2212,7 @@ def _github_hit_result(hit: dict, default_repo: str, *, branch: str = "main") ->
         hit_branch = str(repo_obj.get("default_branch") or branch)
         html_url = f"https://github.com/{full_name}/blob/{hit_branch}/{path}"
     return {
-        "title": f"{path} — {full_name}",
+        "title": f"{path} - {full_name}",
         "url": html_url,
         "snippet": f"GitHub code match in {full_name}",
         "engine": "github",
@@ -2322,7 +2322,7 @@ async def _github_results_for_search(req: WebSearchRequest) -> list[dict]:
                 continue
             seen.add(url)
             results.append({
-                "title": f"{path} — {full_name}",
+                "title": f"{path} - {full_name}",
                 "url": url,
                 "snippet": f"File in {full_name} matching the query",
                 "engine": "github",

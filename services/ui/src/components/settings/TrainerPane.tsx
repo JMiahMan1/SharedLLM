@@ -112,10 +112,10 @@ export default function TrainerPane() {
         </div>
 
         <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Stat label="Capabilities" value={catalogSummary?.total ?? '—'} />
-          <Stat label="Tools" value={catalogSummary?.tools ?? '—'} />
-          <Stat label="Screens" value={catalogSummary?.pages ?? '—'} />
-          <Stat label="Cases" value={curriculumQuery.data?.summary.total ?? '—'} />
+          <Stat label="Capabilities" value={catalogSummary?.total ?? '-'} />
+          <Stat label="Tools" value={catalogSummary?.tools ?? '-'} />
+          <Stat label="Screens" value={catalogSummary?.pages ?? '-'} />
+          <Stat label="Cases" value={curriculumQuery.data?.summary.total ?? '-'} />
         </div>
 
         {curriculumQuery.data ? (
@@ -325,7 +325,7 @@ function HostCard({
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="GPU" value={freeVramLabel(hardware)} />
         <Stat label="Loaded" value={loaded.length ? loaded.join(', ') : 'none'} />
-        <Stat label="Queued" value={hardware?.queued_requests ?? '—'} />
+        <Stat label="Queued" value={hardware?.queued_requests ?? '-'} />
         <Stat label="LoRA" value={hardware?.lora?.total ?? 0} />
       </div>
 

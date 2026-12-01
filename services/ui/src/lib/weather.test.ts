@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Cloud, CloudRain, Moon, Sun } from 'lucide-react';
 import {
   cleanReminder, convertThreshold, dayLabel, hourLabel, inUnits, parseLocation, parseReminders, removeReminder, unitSuffix, upsertReminder,
-  weatherIcon, type WeatherReminder,
+  weatherIcon, type WeatherReminder, type WeatherResponse,
 } from './weather';
 
 describe('weather reminders setting', () => {

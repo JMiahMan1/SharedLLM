@@ -162,7 +162,7 @@ def calls(monkeypatch):
                     "frost_tolerance": "tender",
                     "toxicity_level": "non_toxic",
                 },
-                "warnings": ["LLM draft unavailable — basic manual draft shown."],
+                "warnings": ["LLM draft unavailable; basic manual draft shown."],
             }
         if path == "/species/custom" and method == "POST":
             return {"ok": True, "key": "thai_holy_basil", "source": "manual", "warnings": []}
@@ -204,7 +204,7 @@ def calls(monkeypatch):
         if path == "/harvest/forecast" and method == "GET":
             return {"generated_on": "2026-11-20", "window_days": 28, "weather_used": True, "gdd_adjusted_count": 1, "count": 1, "items": [{"plant_id": "plant-1", "nickname": "Roma", "common_name": "Roma (Plum) Tomato", "category": "vegetable", "species_ref": "tomato_roma", "planted_date": "2026-06-01", "estimated_ready_date": "2026-11-25", "harvest_window_end": "2026-12-25", "days_until_ready": 5, "ready_now": False, "gdd_adjusted": True, "gdd_base_f": 50, "gdd_daily_rate": 10.0, "gdd_shift_days": -3, "days_to_maturity": 75, "harvest_window_days": 30, "culinary_aliases": ["tomato"], "preservation_methods": ["water_bath_canning", "dehydrating", "freezing"], "usda_acidity_class": "high_acid", "blanching_minutes": None, "location_id": "bed-1", "assigned_to": "mother"}]}
         if path == "/preservation/advice" and method == "GET":
-            return {"generated_on": "2026-11-20", "crop_count": 1, "plant_count": 2, "crops": [{"species_ref": "green_bean_bush", "common_name": "Bush Green Bean", "category": "vegetable", "usda_acidity_class": "low_acid", "safety": {"level": "pressure_canner_required", "title": "Low-acid — Pressure Canner Required", "message": "Pressure canning is required.", "source": "USDA Complete Guide to Home Canning / NCHFP / Ball Blue Book"}, "methods": [{"method": "freezing", "recorded_as": "freezing", "label": "Freezing", "blanching_minutes": 3, "supplies": ["Freezer bags or containers"]}], "plant_count": 2}], "combos": [], "prep_checklist": {"horizon_days": 21, "crops": ["Bush Green Bean"], "methods": [{"method": "freezing", "label": "Freezing"}], "combos": [], "count": 1, "items": ["Freezer bags or containers"], "categories": [{"key": "freezer", "label": "Freezer", "items": ["Freezer bags or containers"]}]}, "safety_sources": ["USDA Complete Guide to Home Canning / NCHFP / Ball Blue Book"]}
+            return {"generated_on": "2026-11-20", "crop_count": 1, "plant_count": 2, "crops": [{"species_ref": "green_bean_bush", "common_name": "Bush Green Bean", "category": "vegetable", "usda_acidity_class": "low_acid", "safety": {"level": "pressure_canner_required", "title": "Low-acid: Pressure Canner Required", "message": "Pressure canning is required.", "source": "USDA Complete Guide to Home Canning / NCHFP / Ball Blue Book"}, "methods": [{"method": "freezing", "recorded_as": "freezing", "label": "Freezing", "blanching_minutes": 3, "supplies": ["Freezer bags or containers"]}], "plant_count": 2}], "combos": [], "prep_checklist": {"horizon_days": 21, "crops": ["Bush Green Bean"], "methods": [{"method": "freezing", "label": "Freezing"}], "combos": [], "count": 1, "items": ["Freezer bags or containers"], "categories": [{"key": "freezer", "label": "Freezer", "items": ["Freezer bags or containers"]}]}, "safety_sources": ["USDA Complete Guide to Home Canning / NCHFP / Ball Blue Book"]}
         if path == "/pantry-batches" and method == "GET":
             return {"generated_on": "2026-11-20", "include_empty": False, "goal_id": None, "count": 1, "use_first_count": 1, "batches": [{"id": "batch-1", "goal_id": "goal-1", "label": "Marinara sauce", "method": "water_bath_canning", "method_label": "Water-bath canning", "batch_date": "2026-09-15", "qty_initial": 12, "qty_remaining": 8, "unit": "quarts", "storage_location": "Basement shelf", "use_by_date": "2027-12-15", "logged_by": "mother", "notes": None, "created_at": "2026-09-15T00:00:00Z", "updated_at": "2026-09-15T00:00:00Z", "days_until_use_by": 39, "past_use_by": False, "use_first": True, "oldest_in_label": True}], "goal_progress": [{"goal_id": "goal-1", "item": "Marinara sauce", "unit": "quarts", "target_qty": 40, "qty_put_up": 28, "qty_remaining": 8, "percent_complete": 70, "batch_count": 1, "unit_mismatch": False, "mismatched_units": [], "season_year": 2026}]}
         if path == "/pantry-batches" and method == "POST":
@@ -755,7 +755,7 @@ def test_garden_snooze_proxy(client, calls):
 
 def test_garden_callback_rejects_spoofed_admin(client, calls):
     """A kid with a spoofed X-Is-Admin header is not treated as admin for
-    garden callbacks — identity comes from Bearer token only."""
+    garden callbacks; identity comes from Bearer token only."""
     resp = client.post(
         "/api/garden/plants/plant-1/care",
         headers={

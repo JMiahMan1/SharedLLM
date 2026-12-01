@@ -72,7 +72,7 @@ DISTANCE_FROM_WINDOW_FACTOR: dict[tuple[float, float], float] = {
 MISTING_RULE: dict[str, str] = {
     "beneficial": "Mist leaves 2-3x weekly in dry air.",
     "optional": "Misting is optional; harmless if you enjoy it.",
-    "avoid_misting": "Do NOT mist — water sits in the crown/leaf axils and causes rot.",
+    "avoid_misting": "Do NOT mist: water sits in the crown/leaf axils and causes rot.",
 }
 
 # Sanity bounds for the self-calibrating factor.
@@ -223,7 +223,7 @@ def auto_seed_care_rules(species: dict) -> list[dict]:
     Returns a list of care-rule dicts ready to insert.  Watering always
     gets a rule.  Fertilize is paused in winter (caller sets
     ``winter_multiplier`` / season).  Misting ONLY when the species'
-    ``misting_rule == "beneficial"`` — never when "avoid_missing".
+    ``misting_rule == "beneficial"`` (never when "avoid_missing").
     """
     rules: list[dict] = []
 
@@ -345,7 +345,7 @@ def heat_factor(temperature_f: float | None, dry: bool = True) -> float:
 
     Callers multiply the effective interval by this factor so plants need water
     more often when it's hot and dry.  Degrades to 1.0 when temperature is
-    unknown (weather unavailable) — never raises.
+    unknown (weather unavailable); never raises.
     """
     if temperature_f is None:
         return 1.0

@@ -778,7 +778,7 @@ describe('Garden Weather Banner', () => {
       },
     });
     render(<Garden />, { wrapper });
-    await screen.findByText('Rain skip — watering postponed');
+    await screen.findByText('Rain skip: watering postponed');
     expect(screen.getByText(/Patio Basil/)).toBeInTheDocument();
   });
 
@@ -800,7 +800,7 @@ describe('Garden Weather Banner', () => {
       },
     });
     render(<Garden />, { wrapper });
-    await screen.findByText('Frost alert — cover or bring inside');
+    await screen.findByText('Frost alert: cover or bring inside');
     expect(screen.getByText(/Patio Basil/)).toBeInTheDocument();
     expect(screen.getByText(/Garden Kale/)).toBeInTheDocument();
   });
@@ -829,7 +829,7 @@ describe('Garden Weather Banner', () => {
         rain_skipped: [],
         frost_alerts: [],
         heat_advisory: null,
-        wind_advisory: { gusts_mph: 40, names: ['Trellis Tomato'], advice: 'High winds (40 mph) — secure plants.' },
+        wind_advisory: { gusts_mph: 40, names: ['Trellis Tomato'], advice: 'High winds (40 mph): secure plants.' },
       },
     });
     render(<Garden />, { wrapper });
@@ -1378,7 +1378,7 @@ describe('Garden Pantry tab (Phase 6)', () => {
   };
   const beanSafety = {
     level: 'pressure_canner_required' as const,
-    title: 'Low-acid — Pressure Canner Required',
+    title: 'Low-acid: Pressure Canner Required',
     message: 'Pressure canning is required for plain low-acid vegetables. Never water-bath can unacidified low-acid food.',
     source: 'USDA Complete Guide to Home Canning / NCHFP / Ball Blue Book',
   };
@@ -1400,7 +1400,7 @@ describe('Garden Pantry tab (Phase 6)', () => {
       method_label: 'Water-bath canning', note: 'Acidify with lemon juice.', required: ['tomato'],
       optional: ['basil'], matched_crops: ['Roma (Plum) Tomato'], missing_crops: [],
       optional_matched: [], optional_missing: ['basil'], ready: true, matched_count: 1, required_count: 1,
-      safety: { level: 'water_bath_safe' as const, title: 'High-acid — Water-Bath Safe', message: 'Safe.', source: 'USDA' },
+      safety: { level: 'water_bath_safe' as const, title: 'High-acid: Water-Bath Safe', message: 'Safe.', source: 'USDA' },
       supplies: ['Quart canning jars'],
     }],
     prep_checklist: {
@@ -1457,7 +1457,7 @@ describe('Garden Pantry tab (Phase 6)', () => {
   it('warns that low-acid crops need a pressure canner', async () => {
     await openPantry();
 
-    expect(await screen.findByText('Low-acid — Pressure Canner Required')).toBeInTheDocument();
+    expect(await screen.findByText('Low-acid: Pressure Canner Required')).toBeInTheDocument();
     expect(screen.getByText(/Never water-bath can unacidified low-acid food/)).toBeInTheDocument();
   });
 

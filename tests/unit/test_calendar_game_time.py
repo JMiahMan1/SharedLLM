@@ -1,6 +1,6 @@
 # tests/unit/test_calendar_game_time.py
 """The calendar add path for family game time: end time, description,
-attendees and a simple weekly recurrence — what the game-night flow rides on.
+attendees and a simple weekly recurrence, which the game-night flow rides on.
 
 The Nextcloud (CalDAV) path is exercised against a fake personal-data provider
 and checked against caldav's own ics serializer; the Skylight path against a
@@ -92,7 +92,7 @@ def nextcloud(monkeypatch: pytest.MonkeyPatch) -> list:
 async def test_nextcloud_add_carries_every_field_the_family_asked_for(nextcloud):
     req = _add_req(
         end_time="2027-03-05T20:00:00",
-        description="Dove Dash in the den — snacks are on Kate.",
+        description="Dove Dash in the den; snacks are on Kate.",
         attendees=["kate", "sam"],
         recurrence="weekly:friday",
         integration="nextcloud",
@@ -193,7 +193,7 @@ async def test_skylight_add_uses_its_own_end_time_and_recurrence(skylight):
         body["starts_at"]
     ) == timedelta(minutes=90)
     assert body["rrule"] == "FREQ=WEEKLY;BYDAY=FR"
-    # Documented: Skylight has no attendee field — the notices invite them.
+    # Documented: Skylight has no attendee field; the notices invite them.
     assert "attendee" not in body and "attendees" not in body
 
 

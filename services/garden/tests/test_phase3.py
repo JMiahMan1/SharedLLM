@@ -646,7 +646,7 @@ def test_weather_metric_25c_does_not_trigger_frost(garden_client, monkeypatch):
         "units": "metric",
         "daily": [
             {"high": 28, "low": 20},   # today: 28°C / 20°C
-            {"high": 25, "low": 25},   # tomorrow: 25°C / 25°C (77°F — not freezing)
+            {"high": 25, "low": 25},   # tomorrow: 25°C / 25°C (77°F, not freezing)
         ],
         "hourly": [{"gust": 10} for _ in range(12)],  # 10 km/h gusts (~6 mph)
     }
@@ -703,7 +703,7 @@ def test_weather_metric_1c_triggers_tender_frost(garden_client, monkeypatch):
 
 
 def test_weather_singular_gust_key(garden_client, monkeypatch):
-    """weather.py emits 'gust' (singular) — wind advisory must pick it up."""
+    """weather.py emits 'gust' (singular); wind advisory must pick it up."""
     client, engine = garden_client
     import services.garden.weather_care as wc
 
