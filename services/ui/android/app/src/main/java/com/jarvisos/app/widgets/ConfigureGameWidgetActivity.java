@@ -12,12 +12,7 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
-import java.util.Set;
-import org.json.JSONArray;
-import org.json.JSONObject;
 
 /** Launcher configure activity for GameWidget: pick one game. */
 public class ConfigureGameWidgetActivity extends Activity {
@@ -90,54 +85,20 @@ public class ConfigureGameWidgetActivity extends Activity {
     private void loadGames() {
         final ConfigureGameWidgetActivity activity = this;
         WidgetUpdater.onBackground(() -> {
+            // The picker lists the Family Games shelf only: the widget's tap
+            // opens ?play=<slug>, which the Family Games shelf handles, and
+            // Arcade cards carry no emoji of their own.
             List<GameWidgetConfig> rows = new ArrayList<>();
-            Set<String> seen = new HashSet<>();
-            StringBuilder problem = new StringBuilder();
-            // The Family shelf carries the games people actually play (with
-            // their emoji); the arcade list adds the published arcade games.
+            String problem = "";
             try {
-                addGames(WidgetApi.get(activity, "/api/arcade/family"), rows, seen);
+                rows = GameWidgetPicker.family(WidgetApi.get(activity, "/api/arcade/family"));
             } catch (Exception e) {
-                problem.append(e.getMessage() != null ? e.getMessage() : "Could not load Family Games");
-            }
-            try {
-                addGames(WidgetApi.get(activity, "/api/arcade/games"), rows, seen);
-            } catch (Exception e) {
-                if (problem.length() == 0) {
-                    problem.append(e.getMessage() != null ? e.getMessage() : "Could not load games");
-                }
+                problem = e.getMessage() != null ? e.getMessage() : "Could not load Family Games";
             }
             final List<GameWidgetConfig> found = rows;
-            final String message = problem.toString();
+            final String message = problem;
             WidgetUpdater.onMain(() -> showGames(found, message));
         });
-    }
-
-    private static void addGames(JSONObject reply, List<GameWidgetConfig> rows, Set<String> seen) {
-        JSONArray games = reply == null ? null : reply.optJSONArray("games");
-        if (games == null) return;
-        for (int i = 0; i < games.length(); i++) {
-            JSONObject game = games.optJSONObject(i);
-            if (game == null) continue;
-            String slug = game.optString("slug", "").trim();
-            if (slug.isEmpty() || !seen.add(slug)) continue;
-            String title = game.optString("title", "").trim();
-            String emoji = game.optString("emoji", "").trim();
-            if (emoji.isEmpty()) emoji = emojiFor(game.optString("category", ""));
-            rows.add(new GameWidgetConfig(slug, title.isEmpty() ? slug : title, emoji));
-        }
-    }
-
-    /** A friendly glyph for arcade games, which do not carry one. */
-    static String emojiFor(String category) {
-        switch (category == null ? "" : category.toLowerCase(Locale.ROOT)) {
-            case "arcade": return "👾";
-            case "classic": return "🕹️";
-            case "puzzle": return "🧩";
-            case "action": return "⚡";
-            case "strategy": return "♟️";
-            default: return "🎮";
-        }
     }
 
     private void showGames(List<GameWidgetConfig> rows, String problem) {
@@ -148,7 +109,6 @@ public class ConfigureGameWidgetActivity extends Activity {
                 : problem);
             return;
         }
-        if (!problem.isEmpty()) status.setText("Some games could not be loaded.");
         for (GameWidgetConfig game : rows) {
             TextView item = new TextView(this);
             String label = (game.emoji.isEmpty() ? "🎮" : game.emoji) + "  " + game.displayTitle();
