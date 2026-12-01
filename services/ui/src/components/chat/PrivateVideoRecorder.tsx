@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { Camera, Loader2, MicOff, RefreshCw, RotateCcw, SendHorizontal, Square, Video, X } from 'lucide-react';
-import { formatDuration, RECORD_LIMIT_S, RECORDER_AUDIO_BPS, RECORDER_VIDEO_BPS, baseMime, recorderMimeType, recorderMustStop } from '../../lib/privateVideoMedia';
+import { formatDuration, RECORD_LIMIT_S, RECORDER_AUDIO_BPS, RECORDER_VIDEO_BPS, baseMime, mimeHasAudio, recorderMimeType, recorderMustStop } from '../../lib/privateVideoMedia';
+import { JarvisAssist } from '../../plugins/jarvisAssist';
 import { GallerySaveToggle } from './GallerySaveToggle';
+import { NoSoundBadge } from './PrivateVideo';
 
 type Facing = 'environment' | 'user';
 type Stage = 'ready' | 'recording' | 'review';
@@ -12,6 +15,7 @@ export interface RecordedClip {
   mime: string;
   duration: number;
   takenAt: number;
+  hasAudio: boolean;
 }
 
 /**
@@ -46,6 +50,7 @@ export default function PrivateVideoRecorder({
   const [stage, setStage] = useState<Stage>('ready');
   const [ready, setReady] = useState(false);
   const [noSound, setNoSound] = useState(false);
+  const [micAttempt, setMicAttempt] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const [clip, setClip] = useState<RecordedClip | null>(null);
   const [reviewUrl, setReviewUrl] = useState('');
@@ -71,11 +76,29 @@ export default function PrivateVideoRecorder({
       return;
     }
     const video = { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } };
-    void media
-      .getUserMedia({ video, audio: true })
-      .then((stream) => ({ stream, sound: true }))
-      // No microphone (or not allowed): a silent clip is still a clip, and the screen says so.
-      .catch(() => media.getUserMedia({ video, audio: false }).then((stream) => ({ stream, sound: false })))
+    const openStream = async (): Promise<{ stream: MediaStream; sound: boolean }> => {
+      let micAllowed = true;
+      if (Capacitor.isNativePlatform()) {
+        try {
+          const perm = await JarvisAssist.requestMicrophone?.();
+          if (perm && !perm.granted) micAllowed = false;
+        } catch {
+          // Fall through to getUserMedia if the native bridge is unavailable.
+        }
+      }
+      if (!micAllowed) {
+        const stream = await media.getUserMedia({ video, audio: false });
+        return { stream, sound: false };
+      }
+      try {
+        const stream = await media.getUserMedia({ video, audio: true });
+        return { stream, sound: stream.getAudioTracks().length > 0 };
+      } catch {
+        const stream = await media.getUserMedia({ video, audio: false });
+        return { stream, sound: false };
+      }
+    };
+    void openStream()
       .then(async ({ stream, sound }) => {
         if (!live) {
           for (const track of stream.getTracks()) track.stop();
@@ -99,7 +122,7 @@ export default function PrivateVideoRecorder({
       setReady(false);
       stopTracks();
     };
-  }, [facing, reviewing, stopTracks]);
+  }, [facing, reviewing, micAttempt, stopTracks]);
 
   // The preview's object URL lives only while it is on screen.
   useEffect(() => {
@@ -182,7 +205,9 @@ export default function PrivateVideoRecorder({
     };
     recorder.onstop = () => {
       const seconds = Math.min(RECORD_LIMIT_S, (Date.now() - startedRef.current) / 1000);
-      const type = baseMime(recorder.mimeType || mimeType || 'video/webm');
+      const chosenMime = recorder.mimeType || mimeType || 'video/webm';
+      const type = baseMime(chosenMime);
+      const hasAudio = stream.getAudioTracks().length > 0 && mimeHasAudio(chosenMime);
       const blob = new Blob(partsRef.current, { type });
       partsRef.current = [];
       recorderRef.current = null;
@@ -192,7 +217,7 @@ export default function PrivateVideoRecorder({
         setStage('ready');
         return;
       }
-      setClip({ blob, mime: type, duration: seconds, takenAt: takenAtRef.current });
+      setClip({ blob, mime: type, duration: seconds, takenAt: takenAtRef.current, hasAudio });
       setStage('review');
     };
     recorderRef.current = recorder;
@@ -248,17 +273,22 @@ export default function PrivateVideoRecorder({
           data-testid="private-recorder-live"
         />
         {stage === 'review' && reviewUrl && (
-          <video
-            src={reviewUrl}
-            controls
-            playsInline
-            controlsList="nodownload noremoteplayback"
-            disablePictureInPicture
-            disableRemotePlayback
-            onContextMenu={(event) => event.preventDefault()}
-            className="max-h-full max-w-full object-contain"
-            data-testid="private-recorder-review"
-          />
+          <div className="relative flex h-full w-full items-center justify-center">
+            <video
+              src={reviewUrl}
+              controls
+              playsInline
+              controlsList="nodownload noremoteplayback"
+              disablePictureInPicture
+              disableRemotePlayback
+              onContextMenu={(event) => event.preventDefault()}
+              className="max-h-full max-w-full object-contain"
+              data-testid="private-recorder-review"
+            />
+            {clip && !clip.hasAudio && (
+              <NoSoundBadge testId="private-recorder-no-sound-badge" className="absolute left-3 top-3" />
+            )}
+          </div>
         )}
         {stage !== 'review' && (
           <p
@@ -280,9 +310,26 @@ export default function PrivateVideoRecorder({
           </p>
         )}
         {noSound && stage !== 'review' && (
-          <p className="absolute inset-x-4 bottom-3 flex items-center justify-center gap-1.5 rounded-xl bg-black/70 p-2 text-center text-xs text-amber-100" role="status" data-testid="private-recorder-no-sound">
-            <MicOff size={13} aria-hidden /> No sound: the microphone is not allowed for Jarvis.
-          </p>
+          <div
+            className="absolute inset-x-4 bottom-3 flex flex-wrap items-center justify-center gap-2 rounded-xl bg-black/75 p-2.5 text-center text-xs text-amber-100"
+            role="status"
+            data-testid="private-recorder-no-sound"
+          >
+            <span className="flex items-center gap-1.5">
+              <MicOff size={14} aria-hidden />
+              Microphone is off: this video will have no sound
+            </span>
+            {stage === 'ready' && (
+              <button
+                type="button"
+                onClick={() => setMicAttempt((n) => n + 1)}
+                data-testid="private-recorder-retry-mic"
+                className="min-h-11 rounded-full bg-amber-500/25 px-3 text-xs font-semibold text-amber-50 ring-1 ring-amber-300/40 hover:bg-amber-500/35"
+              >
+                Allow microphone
+              </button>
+            )}
+          </div>
         )}
         {!ready && stage === 'ready' && !error && <Loader2 size={28} className="absolute animate-spin text-white/70" aria-label="Starting the camera" />}
         {error && (

@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { PluginListenerHandle } from '@capacitor/core';
+import { phoneCallActive } from '../lib/callSession';
 
 /* What other apps are playing right now (YouTube, Spotify, podcasts, browser
    media). Android only exposes this to an app granted Notification access, so
@@ -124,6 +125,24 @@ export function phoneAudioAvailable(): boolean {
     return Capacitor.isNativePlatform();
   } catch {
     return false;
+  }
+}
+
+/**
+ * Repair Android's audio mode (if an ended call or voice turn left it in
+ * MODE_IN_COMMUNICATION) and request media focus before playing audio/video.
+ */
+export async function prepareMediaPlayback(callActive = phoneCallActive()): Promise<void> {
+  if (!phoneAudioAvailable()) return;
+  try {
+    await MediaSession.resetCommunicationMode({ callActive });
+  } catch {
+    // Older APK or web fallback.
+  }
+  try {
+    await MediaSession.requestMediaFocus();
+  } catch {
+    // No focus is better than no playback.
   }
 }
 
