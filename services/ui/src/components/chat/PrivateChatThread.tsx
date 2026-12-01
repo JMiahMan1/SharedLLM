@@ -998,7 +998,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
    * `options.saveToGallery` is the preview's switch: a clip stays out of the
    * shared gallery unless the person asked for it.
    */
-  const sendVideo = async (source: Blob, mime: string, options: { name?: string; takenAt?: number; duration?: number; saveToGallery?: boolean } = {}, onProgress?: (done: number, count: number) => void) => {
+  const sendVideo = async (source: Blob, mime: string, options: { name?: string; takenAt?: number; duration?: number; saveToGallery?: boolean; hasAudio?: boolean } = {}, onProgress?: (done: number, count: number) => void) => {
     const uploaded: string[] = [];
     const upload = async (bytes: Uint8Array<ArrayBuffer>) => {
       const id = (await api.uploadPrivateBlob(token, bytes)).id;
@@ -1031,6 +1031,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
         clip: sealed.clip,
         chunk_bytes: sealed.chunk_bytes,
         ...(options.name ? { name: options.name } : {}),
+        ...(options.hasAudio === false ? { hasAudio: false } : {}),
         sent_at: Math.floor(Date.now() / 1000),
         ...(options.takenAt ? { taken_at: options.takenAt } : {}),
       };
@@ -1710,7 +1711,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
           onSend={async (clip, progress, saveToGallery) => {
             setSending(true);
             try {
-              await sendVideo(clip.blob, clip.mime, { takenAt: clip.takenAt, duration: clip.duration, saveToGallery }, progress);
+              await sendVideo(clip.blob, clip.mime, { takenAt: clip.takenAt, duration: clip.duration, saveToGallery, hasAudio: clip.hasAudio }, progress);
             } finally {
               setSending(false);
             }

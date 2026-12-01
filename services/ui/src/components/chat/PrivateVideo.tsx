@@ -1,11 +1,51 @@
-import { useEffect, useRef, type ReactNode } from 'react';
-import { Loader2, Play, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Loader2, MicOff, Play, Trash2, VolumeX, X } from 'lucide-react';
 import type { BelovedMediaEvent } from '../../lib/beloved/activity';
 import type { PrivateVault, VideoPayload } from '../../lib/privateChatCrypto';
-import { formatDuration } from '../../lib/privateVideoMedia';
+import { formatDuration, playVideoWithSoundFallback } from '../../lib/privateVideoMedia';
+import { prepareMediaPlayback } from '../../plugins/mediaSession';
 import { noSave, usePrivatePicture } from './usePrivatePicture';
 import { ReactionRow } from './PrivateMessageSheet';
 import { usePrivateVideo } from './usePrivateVideo';
+
+/** Mobile-first 44px+ button shown when a browser refuses unmuted autoplay. */
+export function TapForSoundButton({
+  onTap,
+  testId = 'tap-for-sound',
+  className = '',
+}: {
+  onTap: () => void;
+  testId?: string;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation();
+        onTap();
+      }}
+      data-testid={testId}
+      className={`flex min-h-11 items-center gap-2 rounded-full bg-black/75 px-4 py-2 text-sm font-semibold text-white shadow-lg ring-1 ring-white/25 backdrop-blur hover:bg-black/90 ${className}`}
+    >
+      <VolumeX size={18} aria-hidden />
+      <span>Tap for sound</span>
+    </button>
+  );
+}
+
+/** Small badge shown when a recorded clip has no audio track. */
+export function NoSoundBadge({ testId = 'private-video-no-sound', className = '' }: { testId?: string; className?: string }) {
+  return (
+    <span
+      className={`pointer-events-none inline-flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] font-semibold text-amber-100 ${className}`}
+      data-testid={testId}
+    >
+      <MicOff size={11} aria-hidden />
+      <span>No sound</span>
+    </span>
+  );
+}
 
 /** The bubble's box: the clip's own shape, kept between square-ish limits so a tall clip does not fill the thread. */
 function aspect(video: Pick<VideoPayload, 'width' | 'height'>): string {
@@ -77,6 +117,7 @@ export function PrivateVideoBubble({
           {statusParts.join(' · ')}
         </span>
       )}
+      {video.hasAudio === false && <NoSoundBadge className="absolute left-1.5 top-1.5" />}
       {video.duration > 0 && (
         <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-white" data-testid="private-video-duration">
           {length}
@@ -126,6 +167,9 @@ export function PrivateVideoPlayer({
     viewedFired.current = true;
     onViewed();
   }, [own, onViewed]);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [needsSoundTap, setNeedsSoundTap] = useState(false);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -133,10 +177,33 @@ export function PrivateVideoPlayer({
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!url || !el) return;
+    void prepareMediaPlayback();
+    void playVideoWithSoundFallback(el, {
+      startMuted: video.hasAudio === false,
+      onMutedFallback: () => setNeedsSoundTap(true),
+    });
+  }, [url, video.hasAudio]);
+
+  const unmute = () => {
+    const el = videoRef.current;
+    if (el) {
+      el.muted = false;
+      el.volume = 1;
+      void el.play().catch(() => {});
+    }
+    void prepareMediaPlayback();
+    setNeedsSoundTap(false);
+  };
+
   return (
     <div className="fixed inset-0 z-[90] flex flex-col bg-black" role="dialog" aria-modal="true" aria-label={title} data-testid="private-video-player" {...noSave}>
       <div className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-[max(0.75rem,var(--safe-top))]">
         <p className="min-w-0 flex-1 truncate text-sm font-semibold text-white">{title}</p>
+        {video.hasAudio === false && <NoSoundBadge testId="private-video-player-no-sound" />}
         {video.duration > 0 && <span className="shrink-0 text-xs tabular-nums text-slate-300">{formatDuration(video.duration)}</span>}
         <button type="button" onClick={onClose} aria-label="Close video" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-white">
           <X size={20} />
@@ -144,19 +211,33 @@ export function PrivateVideoPlayer({
       </div>
       <div className="relative flex min-h-0 flex-1 items-center justify-center px-2">
         {url ? (
-          <video
-            src={url}
-            poster={poster || undefined}
-            controls
-            autoPlay
-            playsInline
-            controlsList="nodownload noremoteplayback"
-            disablePictureInPicture
-            disableRemotePlayback
-            {...noSave}
-            className="h-full w-full select-none object-contain"
-            data-testid="private-video-playing"
-          />
+          <>
+            <video
+              ref={videoRef}
+              src={url}
+              poster={poster || undefined}
+              controls
+              autoPlay
+              playsInline
+              onVolumeChange={(event) => {
+                const el = event.currentTarget;
+                if (!el.muted && el.volume > 0) setNeedsSoundTap(false);
+              }}
+              controlsList="nodownload noremoteplayback"
+              disablePictureInPicture
+              disableRemotePlayback
+              {...noSave}
+              className="h-full w-full select-none object-contain"
+              data-testid="private-video-playing"
+            />
+            {needsSoundTap && video.hasAudio !== false && (
+              <TapForSoundButton
+                onTap={unmute}
+                testId="private-video-unmute"
+                className="absolute bottom-16 left-1/2 z-10 -translate-x-1/2"
+              />
+            )}
+          </>
         ) : (
           <>
             {poster && <img src={poster} alt="" {...noSave} className="pointer-events-none max-h-full max-w-full select-none object-contain opacity-60" />}
