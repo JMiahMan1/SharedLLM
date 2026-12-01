@@ -308,10 +308,21 @@ public final class WidgetUpdater {
         int[] ids = mgr.getAppWidgetIds(new ComponentName(context, WeatherWidget.class));
         if (ids == null || ids.length == 0) return;
         onBackground(() -> {
-            RemoteViews views = WeatherWidget.build(context);
-            onMain(() -> {
-                for (int id : ids) mgr.updateAppWidget(id, views);
-            });
+            WeatherWidget.Snapshot snap = WeatherWidget.fetchSnapshot(context);
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                RemoteViews views = WeatherWidget.buildForOptions(context, snap, null);
+                onMain(() -> {
+                    for (int id : ids) mgr.updateAppWidget(id, views);
+                });
+            } else {
+                java.util.List<RemoteViews> perId = new java.util.ArrayList<>(ids.length);
+                for (int id : ids) {
+                    perId.add(WeatherWidget.buildForOptions(context, snap, mgr.getAppWidgetOptions(id)));
+                }
+                onMain(() -> {
+                    for (int i = 0; i < ids.length; i++) mgr.updateAppWidget(ids[i], perId.get(i));
+                });
+            }
         });
     }
 
