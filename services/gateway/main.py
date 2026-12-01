@@ -6948,6 +6948,39 @@ async def proxy_party_room_end(code: str, request: Request):
         raise HTTPException(status_code=_arcade_status(exc), detail=_arcade_error(exc)) from exc
 
 
+@app.post("/api/family/game-nights")
+async def create_family_game_night(request: Request):
+    """Schedule a family game night: stored server-side, becomes a calendar
+    event, invites each invitee, then reminds and starts it."""
+    body = await request.json()
+    payload = {"action": "create"}
+    for key in ("game_slug", "title", "start_time", "duration_minutes", "repeat_weekly_on", "invitees", "room_code"):
+        if body.get(key) is not None:
+            payload[key] = body.get(key)
+    return await _proxy_execution_with_identity(request, "/execute/game_nights", payload)
+
+
+@app.post("/api/family/game-nights/list")
+async def list_family_game_nights(request: Request):
+    """The household's upcoming game nights."""
+    return await _proxy_execution_with_identity(request, "/execute/game_nights", {"action": "list"})
+
+
+@app.post("/api/family/game-nights/{night_id}/rsvp")
+async def family_game_night_rsvp(night_id: str, request: Request):
+    """Join / Can't make it, answered from a game-night notice (as the caller)."""
+    body = await request.json()
+    return await _proxy_execution_with_identity(
+        request, "/execute/game_nights", {"action": "rsvp", "night_id": night_id, "rsvp": body.get("response")}
+    )
+
+
+@app.post("/api/family/game-nights/{night_id}/cancel")
+async def family_game_night_cancel(night_id: str, request: Request):
+    """The organiser ends a game night."""
+    return await _proxy_execution_with_identity(request, "/execute/game_nights", {"action": "cancel", "night_id": night_id})
+
+
 def _arcade_initials(username: str) -> str:
     """The arcade callsign for a signed-in family member."""
     return re.sub(r"[^A-Za-z0-9]", "", username or "")[:3].upper() or "YOU"
@@ -7830,6 +7863,12 @@ async def proxy_add_calendar_event(request: Request):
         "start_time": body.get("start_time"),
         "calendar_name": body.get("calendar_name"),
     }
+    # The rest of the event is optional: a bare add keeps its one-hour default,
+    # so the calendar UI and the game-night scheduler can add end/description/
+    # attendees/recurrence without touching older callers.
+    for optional_key in ("end_time", "description", "attendees", "recurrence"):
+        if body.get(optional_key) is not None:
+            payload[optional_key] = body.get(optional_key)
     if body.get("integration"):
         payload["integration"] = body.get("integration")
     return await _proxy_execution_with_identity(request, "/execute/calendar", payload)
