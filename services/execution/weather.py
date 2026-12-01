@@ -267,7 +267,7 @@ async def _r():
 
 
 def _forecast_key(loc: dict, units: str) -> str:
-    return f"weather:forecast:{loc['latitude']:.3f},{loc['longitude']:.3f}:{units}"
+    return f"weather:forecast:v{wx._CACHE_VERSION}:{loc['latitude']:.3f},{loc['longitude']:.3f}:{units}"
 
 
 async def forecast_for(loc: dict, cfg: dict | None = None, *, max_age_s: float = FRESH_S,
@@ -287,7 +287,7 @@ async def forecast_for(loc: dict, cfg: dict | None = None, *, max_age_s: float =
         cached = json.loads(text) if text else None
     except Exception as e:
         log.warning(f"[weather] cache read failed: {type(e).__name__}: {e}")
-    if cached and time.time() - float(cached.get("fetched_at") or 0) < max_age_s:
+    if cached and cached.get("cache_version") == wx._CACHE_VERSION and time.time() - float(cached.get("fetched_at") or 0) < max_age_s:
         cached["location"]["name"] = loc.get("name") or cached["location"].get("name")
         return cached
     try:
