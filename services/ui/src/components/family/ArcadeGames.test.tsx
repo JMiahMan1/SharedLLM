@@ -1,9 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ArcadeGames from './ArcadeGames';
 import { api } from '../../services/api';
 import type { ArcadeGamesResponse, ArcadeHighscoresResponse, ArcadeScoreboardResponse } from '../../types/api';
+import type { ChatShortcutPluginInterface } from '../../plugins/chatShortcut';
 
 vi.mock('../../services/api', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
@@ -34,6 +35,21 @@ function renderShelf() {
     </QueryClientProvider>,
   );
 }
+
+/** A stub Android plugin, so a shortcut button would render if there were one. */
+function stubShortcutPlugin() {
+  const plugin: ChatShortcutPluginInterface = {
+    supported: vi.fn(async () => ({ supported: true })),
+    pin: vi.fn(async () => ({ requested: true, updated: false })),
+    pinIcon: vi.fn(async () => ({ requested: true, updated: false })),
+    disable: vi.fn(async () => undefined),
+  };
+  window.__jarvisChatShortcutMock = plugin;
+}
+
+afterEach(() => {
+  delete window.__jarvisChatShortcutMock;
+});
 
 const shelf: ArcadeGamesResponse = {
   success: true,
@@ -136,6 +152,16 @@ describe('ArcadeGames', () => {
     mockedGetArcadeScoreboard.mockResolvedValue(scoreboard);
     mockedGetArcadeHighscores.mockResolvedValue(highscores);
     mockedSubmitArcadeScore.mockResolvedValue({ success: true, score: 1234, rank: 1 });
+  });
+
+  it('offers no home-screen shortcut button (that is the Family shelf)', async () => {
+    stubShortcutPlugin();
+    mockedGetArcadeGames.mockResolvedValue(shelf);
+    renderShelf();
+
+    await waitFor(() => expect(screen.getByTestId('arcade-shelf')).toBeTruthy());
+    expect(screen.queryByTestId('game-shortcut-space-invaders')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('game-shortcut-breakout')).not.toBeInTheDocument();
   });
 
   it('renders featured picks, ratings and play links', async () => {
