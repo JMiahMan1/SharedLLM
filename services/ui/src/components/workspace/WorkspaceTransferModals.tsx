@@ -67,7 +67,7 @@ function messageFromError(err: unknown, fallback: string): string {
 
 function useWorkspaces(open: boolean) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(open);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
@@ -84,8 +84,25 @@ function useWorkspaces(open: boolean) {
   }, []);
 
   useEffect(() => {
-    if (open) void load();
-  }, [open, load]);
+    if (!open) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const ws = await api.getWorkspaces();
+        if (!cancelled) {
+          setWorkspaces(ws);
+          setError('');
+        }
+      } catch (err) {
+        if (!cancelled) setError(messageFromError(err, 'Could not load workspaces'));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   return { workspaces, loading, error, reload: load };
 }
@@ -137,28 +154,19 @@ function WorkspacePicker({
   );
 }
 
-export function SendNoteToWorkspaceModal({
-  open,
+function SendNoteToWorkspaceContent({
   onClose,
   note,
   onSent,
 }: {
-  open: boolean;
   onClose: () => void;
   note: { title: string; path?: string; storage?: string } | null;
   onSent?: (destPath: string, workspaceId: string) => void;
 }) {
-  const { workspaces, loading, error, reload } = useWorkspaces(open);
+  const { workspaces, loading, error, reload } = useWorkspaces(true);
   const [workspaceId, setWorkspaceId] = useState('');
-  const [destPath, setDestPath] = useState('');
+  const [destPath, setDestPath] = useState(() => (note ? defaultNoteDest(note) : ''));
   const [sending, setSending] = useState(false);
-
-  useEffect(() => {
-    if (open && note) {
-      setDestPath(defaultNoteDest(note));
-      setWorkspaceId('');
-    }
-  }, [open, note]);
 
   const submit = async (overwriteWorkspace = false) => {
     if (!note || !workspaceId) return;
@@ -201,88 +209,105 @@ export function SendNoteToWorkspaceModal({
   };
 
   return (
-    <Modal isOpen={open} onClose={onClose} title="Send to workspace" size="lg">
-      <div className="space-y-4" data-testid="send-note-to-workspace-modal">
-        <p className="text-sm text-slate-400">
-          Create an editable copy of this note in a workspace. The original note stays untouched.
-        </p>
-        <WorkspacePicker
-          workspaces={workspaces}
-          loading={loading}
-          error={error}
-          value={workspaceId}
-          onChange={setWorkspaceId}
-          onReload={() => void reload()}
+    <div className="space-y-4" data-testid="send-note-to-workspace-modal">
+      <p className="text-sm text-slate-400">
+        Create an editable copy of this note in a workspace. The original note stays untouched.
+      </p>
+      <WorkspacePicker
+        workspaces={workspaces}
+        loading={loading}
+        error={error}
+        value={workspaceId}
+        onChange={setWorkspaceId}
+        onReload={() => void reload()}
+      />
+      <label className="block text-sm text-slate-300">
+        <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-400">Destination path</span>
+        <input
+          value={destPath}
+          onChange={(e) => setDestPath(e.target.value)}
+          className="min-h-11 w-full rounded-xl border border-white/10 bg-black/30 px-3 text-sm text-slate-100 outline-none focus:border-indigo-400"
+          placeholder="notes/my-note.md"
+          data-testid="send-note-dest-path"
         />
-        <label className="block text-sm text-slate-300">
-          <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-400">Destination path</span>
-          <input
-            value={destPath}
-            onChange={(e) => setDestPath(e.target.value)}
-            className="min-h-11 w-full rounded-xl border border-white/10 bg-black/30 px-3 text-sm text-slate-100 outline-none focus:border-indigo-400"
-            placeholder="notes/my-note.md"
-            data-testid="send-note-dest-path"
-          />
-        </label>
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <button type="button" onClick={onClose} className="min-h-11 rounded-xl px-4 text-sm text-slate-300 hover:bg-white/5">
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={sending || !workspaceId || !note}
-            onClick={() => void submit(false)}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
-            data-testid="send-note-to-workspace-submit"
-          >
-            {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
-            Copy to workspace
-          </button>
-        </div>
+      </label>
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <button type="button" onClick={onClose} className="min-h-11 rounded-xl px-4 text-sm text-slate-300 hover:bg-white/5">
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={sending || !workspaceId || !note}
+          onClick={() => void submit(false)}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
+          data-testid="send-note-to-workspace-submit"
+        >
+          {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
+          Copy to workspace
+        </button>
       </div>
+    </div>
+  );
+}
+
+export function SendNoteToWorkspaceModal({
+  open,
+  onClose,
+  note,
+  onSent,
+}: {
+  open: boolean;
+  onClose: () => void;
+  note: { title: string; path?: string; storage?: string } | null;
+  onSent?: (destPath: string, workspaceId: string) => void;
+}) {
+  return (
+    <Modal isOpen={open} onClose={onClose} title="Send to workspace" size="lg">
+      {open ? (
+        <SendNoteToWorkspaceContent
+          key={note?.path ?? note?.title ?? 'note'}
+          onClose={onClose}
+          note={note}
+          onSent={onSent}
+        />
+      ) : null}
     </Modal>
   );
 }
 
-export function PullNotesModal({
-  open,
+function PullNotesContent({
   onClose,
   workspaceId,
   onImported,
 }: {
-  open: boolean;
   onClose: () => void;
   workspaceId: string;
   onImported?: () => void;
 }) {
   const [notes, setNotes] = useState<NoteSummary[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [importing, setImporting] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const res = await api.listNotes({ storage: 'nextcloud', previews: false });
-      const list = (res?.detail?.notes as NoteSummary[] | undefined) || [];
-      setNotes(Array.isArray(list) ? list : []);
-    } catch (err) {
-      setError(messageFromError(err, 'Could not load notes'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    if (open) {
-      setSearch('');
-      setSelected(new Set());
-      void load();
-    }
-  }, [open, load]);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await api.listNotes({ storage: 'nextcloud', previews: false });
+        const list = (res?.detail?.notes as NoteSummary[] | undefined) || [];
+        if (!cancelled) setNotes(Array.isArray(list) ? list : []);
+      } catch (err) {
+        if (!cancelled) setError(messageFromError(err, 'Could not load notes'));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -355,72 +380,88 @@ export function PullNotesModal({
   };
 
   return (
-    <Modal isOpen={open} onClose={onClose} title="Pull notes" size="2xl">
-      <div className="space-y-4" data-testid="pull-notes-modal">
-        <p className="text-sm text-slate-400">
-          Copy notes into this workspace. The original notes stay untouched.
-        </p>
-        <div className="relative">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search notes"
-            aria-label="Search notes"
-            className="min-h-11 w-full rounded-xl border border-white/10 bg-black/30 pl-9 pr-3 text-sm text-slate-100 outline-none focus:border-indigo-400"
-            data-testid="pull-notes-search"
-          />
-        </div>
-        <div className="max-h-[50vh] overflow-y-auto rounded-xl border border-white/10 bg-black/20">
-          {loading ? (
-            <div className="flex items-center justify-center gap-2 p-6 text-sm text-slate-400">
-              <Loader2 size={16} className="animate-spin" /> Loading notes...
-            </div>
-          ) : error ? (
-            <div className="p-4 text-sm text-rose-300">{error}</div>
-          ) : filtered.length === 0 ? (
-            <div className="p-4 text-sm text-slate-400">No notes found.</div>
-          ) : (
-            <ul className="divide-y divide-white/5">
-              {filtered.map((note) => {
-                const checked = selected.has(note.path);
-                return (
-                  <li key={note.path}>
-                    <label className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 hover:bg-white/5">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggle(note.path)}
-                        className="h-4 w-4 rounded border-white/20 bg-black/30"
-                        data-testid={`pull-note-${note.path}`}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm text-slate-100">{note.title}</div>
-                        <div className="truncate text-xs text-slate-500">{note.path}</div>
-                      </div>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <button type="button" onClick={onClose} className="min-h-11 rounded-xl px-4 text-sm text-slate-300 hover:bg-white/5">
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={importing || selected.size === 0}
-            onClick={() => void submit()}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
-            data-testid="pull-notes-submit"
-          >
-            {importing ? <Loader2 size={16} className="animate-spin" /> : <CloudDownload size={16} />}
-            Copy into workspace
-          </button>
-        </div>
+    <div className="space-y-4" data-testid="pull-notes-modal">
+      <p className="text-sm text-slate-400">
+        Copy notes into this workspace. The original notes stay untouched.
+      </p>
+      <div className="relative">
+        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search notes"
+          aria-label="Search notes"
+          className="min-h-11 w-full rounded-xl border border-white/10 bg-black/30 pl-9 pr-3 text-sm text-slate-100 outline-none focus:border-indigo-400"
+          data-testid="pull-notes-search"
+        />
       </div>
+      <div className="max-h-[50vh] overflow-y-auto rounded-xl border border-white/10 bg-black/20">
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 p-6 text-sm text-slate-400">
+            <Loader2 size={16} className="animate-spin" /> Loading notes...
+          </div>
+        ) : error ? (
+          <div className="p-4 text-sm text-rose-300">{error}</div>
+        ) : filtered.length === 0 ? (
+          <div className="p-4 text-sm text-slate-400">No notes found.</div>
+        ) : (
+          <ul className="divide-y divide-white/5">
+            {filtered.map((note) => {
+              const checked = selected.has(note.path);
+              return (
+                <li key={note.path}>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 hover:bg-white/5">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggle(note.path)}
+                      className="h-4 w-4 rounded border-white/20 bg-black/30"
+                      data-testid={`pull-note-${note.path}`}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm text-slate-100">{note.title}</div>
+                      <div className="truncate text-xs text-slate-500">{note.path}</div>
+                    </div>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <button type="button" onClick={onClose} className="min-h-11 rounded-xl px-4 text-sm text-slate-300 hover:bg-white/5">
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={importing || selected.size === 0}
+          onClick={() => void submit()}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
+          data-testid="pull-notes-submit"
+        >
+          {importing ? <Loader2 size={16} className="animate-spin" /> : <CloudDownload size={16} />}
+          Copy into workspace
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function PullNotesModal({
+  open,
+  onClose,
+  workspaceId,
+  onImported,
+}: {
+  open: boolean;
+  onClose: () => void;
+  workspaceId: string;
+  onImported?: () => void;
+}) {
+  return (
+    <Modal isOpen={open} onClose={onClose} title="Pull notes" size="2xl">
+      {open ? <PullNotesContent key={workspaceId} onClose={onClose} workspaceId={workspaceId} onImported={onImported} /> : null}
     </Modal>
   );
 }
@@ -443,7 +484,7 @@ function NextcloudBrowser({
   mode: 'import' | 'export';
 }) {
   const [entries, setEntries] = useState<NextcloudEntry[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const load = useCallback(async (targetPath: string) => {
@@ -461,8 +502,27 @@ function NextcloudBrowser({
   }, [workspaceId]);
 
   useEffect(() => {
-    void load(path);
-  }, [path, load]);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await api.listNextcloud(workspaceId, path);
+        if (!cancelled) {
+          setEntries(Array.isArray(res.entries) ? res.entries : []);
+          setError('');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(messageFromError(err, 'Could not list Nextcloud folder'));
+          setEntries([]);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [path, workspaceId]);
 
   const crumbs = useMemo(() => {
     const clean = path === '/' ? '' : path.replace(/^\/+|\/+$/g, '');
@@ -561,23 +621,17 @@ function NextcloudBrowser({
   );
 }
 
-export function ImportFromNextcloudModal({
-  open,
+function ImportFromNextcloudContent({
   onClose,
   workspaceId,
   onImported,
 }: {
-  open: boolean;
   onClose: () => void;
   workspaceId: string;
   onImported?: () => void;
 }) {
   const [path, setPath] = useState('/');
   const [importing, setImporting] = useState(false);
-
-  useEffect(() => {
-    if (open) setPath('/');
-  }, [open]);
 
   const doImport = async (entry: NextcloudEntry) => {
     setImporting(true);
@@ -620,59 +674,66 @@ export function ImportFromNextcloudModal({
   };
 
   return (
-    <Modal isOpen={open} onClose={onClose} title="Import from Nextcloud" size="2xl">
-      <div className="space-y-4" data-testid="import-from-nextcloud-modal">
-        <p className="text-sm text-slate-400">
-          Browse Nextcloud and copy any file or folder into this workspace. The Nextcloud source stays untouched.
-        </p>
-        <NextcloudBrowser
-          workspaceId={workspaceId}
-          path={path}
-          onPathChange={setPath}
-          onPickFile={(entry) => void doImport(entry)}
-          onPickFolder={(entry) => void doImport(entry)}
-          mode="import"
-        />
-        {importing && (
-          <div className="flex items-center gap-2 text-sm text-slate-300">
-            <Loader2 size={16} className="animate-spin" /> Importing...
-          </div>
-        )}
-        <div className="flex justify-end">
-          <button type="button" onClick={onClose} className="min-h-11 rounded-xl px-4 text-sm text-slate-300 hover:bg-white/5">
-            Close
-          </button>
+    <div className="space-y-4" data-testid="import-from-nextcloud-modal">
+      <p className="text-sm text-slate-400">
+        Browse Nextcloud and copy any file or folder into this workspace. The Nextcloud source stays untouched.
+      </p>
+      <NextcloudBrowser
+        key={`${workspaceId}:${path}`}
+        workspaceId={workspaceId}
+        path={path}
+        onPathChange={setPath}
+        onPickFile={(entry) => void doImport(entry)}
+        onPickFolder={(entry) => void doImport(entry)}
+        mode="import"
+      />
+      {importing && (
+        <div className="flex items-center gap-2 text-sm text-slate-300">
+          <Loader2 size={16} className="animate-spin" /> Importing...
         </div>
+      )}
+      <div className="flex justify-end">
+        <button type="button" onClick={onClose} className="min-h-11 rounded-xl px-4 text-sm text-slate-300 hover:bg-white/5">
+          Close
+        </button>
       </div>
+    </div>
+  );
+}
+
+export function ImportFromNextcloudModal({
+  open,
+  onClose,
+  workspaceId,
+  onImported,
+}: {
+  open: boolean;
+  onClose: () => void;
+  workspaceId: string;
+  onImported?: () => void;
+}) {
+  return (
+    <Modal isOpen={open} onClose={onClose} title="Import from Nextcloud" size="2xl">
+      {open ? <ImportFromNextcloudContent key={workspaceId} onClose={onClose} workspaceId={workspaceId} onImported={onImported} /> : null}
     </Modal>
   );
 }
 
-export function SendToNextcloudModal({
-  open,
+function SendToNextcloudContent({
   onClose,
   workspaceId,
   workspacePath,
   onSent,
 }: {
-  open: boolean;
   onClose: () => void;
   workspaceId: string;
   workspacePath: string;
   onSent?: () => void;
 }) {
   const [browserPath, setBrowserPath] = useState('/');
-  const [remotePath, setRemotePath] = useState('');
+  const [remotePath, setRemotePath] = useState(() => joinRemote('/', basename(workspacePath)));
   const [sending, setSending] = useState(false);
   const [conflict, setConflict] = useState(false);
-
-  useEffect(() => {
-    if (open) {
-      setBrowserPath('/');
-      setRemotePath(joinRemote('/', basename(workspacePath)));
-      setConflict(false);
-    }
-  }, [open, workspacePath]);
 
   const pickFolder = (folderPath: string) => {
     setBrowserPath(folderPath);
@@ -709,65 +770,92 @@ export function SendToNextcloudModal({
   };
 
   return (
-    <Modal isOpen={open} onClose={onClose} title="Send to Nextcloud" size="2xl">
-      <div className="space-y-4" data-testid="send-to-nextcloud-modal">
-        <p className="text-sm text-slate-400">
-          Copy this workspace file or folder to Nextcloud. The workspace copy stays untouched.
-        </p>
-        <NextcloudBrowser
-          workspaceId={workspaceId}
-          path={browserPath}
-          onPathChange={pickFolder}
-          onPickFolder={(entry) => pickFolder(entry.path)}
-          mode="export"
+    <div className="space-y-4" data-testid="send-to-nextcloud-modal">
+      <p className="text-sm text-slate-400">
+        Copy this workspace file or folder to Nextcloud. The workspace copy stays untouched.
+      </p>
+      <NextcloudBrowser
+        key={`${workspaceId}:${browserPath}`}
+        workspaceId={workspaceId}
+        path={browserPath}
+        onPathChange={pickFolder}
+        onPickFolder={(entry) => pickFolder(entry.path)}
+        mode="export"
+      />
+      <label className="block text-sm text-slate-300">
+        <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-400">Nextcloud destination path</span>
+        <input
+          value={remotePath}
+          onChange={(e) => {
+            setRemotePath(e.target.value);
+            setConflict(false);
+          }}
+          className="min-h-11 w-full rounded-xl border border-white/10 bg-black/30 px-3 text-sm text-slate-100 outline-none focus:border-indigo-400"
+          placeholder="/Documents/file.txt"
+          data-testid="send-to-nextcloud-path"
         />
-        <label className="block text-sm text-slate-300">
-          <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-400">Nextcloud destination path</span>
-          <input
-            value={remotePath}
-            onChange={(e) => {
-              setRemotePath(e.target.value);
-              setConflict(false);
-            }}
-            className="min-h-11 w-full rounded-xl border border-white/10 bg-black/30 px-3 text-sm text-slate-100 outline-none focus:border-indigo-400"
-            placeholder="/Documents/file.txt"
-            data-testid="send-to-nextcloud-path"
-          />
-        </label>
-        {conflict && (
-          <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-sm text-amber-100" data-testid="send-to-nextcloud-conflict">
-            <p className="font-medium">Destination already exists in Nextcloud.</p>
-            <p className="mt-1 text-amber-200/90">
-              Overwriting will replace the existing Nextcloud file or folder at {remotePath.trim()}. This only affects the Nextcloud copy.
-            </p>
-            <button
-              type="button"
-              disabled={sending}
-              onClick={() => void submit(true)}
-              className="mt-3 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-medium text-slate-950 hover:bg-amber-400 disabled:opacity-40"
-              data-testid="send-to-nextcloud-overwrite"
-            >
-              {sending ? <Loader2 size={16} className="animate-spin" /> : <CloudUpload size={16} />}
-              Overwrite in Nextcloud
-            </button>
-          </div>
-        )}
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <button type="button" onClick={onClose} className="min-h-11 rounded-xl px-4 text-sm text-slate-300 hover:bg-white/5">
-            Cancel
-          </button>
+      </label>
+      {conflict && (
+        <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-sm text-amber-100" data-testid="send-to-nextcloud-conflict">
+          <p className="font-medium">Destination already exists in Nextcloud.</p>
+          <p className="mt-1 text-amber-200/90">
+            Overwriting will replace the existing Nextcloud file or folder at {remotePath.trim()}. This only affects the Nextcloud copy.
+          </p>
           <button
             type="button"
             disabled={sending}
-            onClick={() => void submit(false)}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
-            data-testid="send-to-nextcloud-submit"
+            onClick={() => void submit(true)}
+            className="mt-3 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-medium text-slate-950 hover:bg-amber-400 disabled:opacity-40"
+            data-testid="send-to-nextcloud-overwrite"
           >
             {sending ? <Loader2 size={16} className="animate-spin" /> : <CloudUpload size={16} />}
-            Send to Nextcloud
+            Overwrite in Nextcloud
           </button>
         </div>
+      )}
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <button type="button" onClick={onClose} className="min-h-11 rounded-xl px-4 text-sm text-slate-300 hover:bg-white/5">
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={sending}
+          onClick={() => void submit(false)}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
+          data-testid="send-to-nextcloud-submit"
+        >
+          {sending ? <Loader2 size={16} className="animate-spin" /> : <CloudUpload size={16} />}
+          Send to Nextcloud
+        </button>
       </div>
+    </div>
+  );
+}
+
+export function SendToNextcloudModal({
+  open,
+  onClose,
+  workspaceId,
+  workspacePath,
+  onSent,
+}: {
+  open: boolean;
+  onClose: () => void;
+  workspaceId: string;
+  workspacePath: string;
+  onSent?: () => void;
+}) {
+  return (
+    <Modal isOpen={open} onClose={onClose} title="Send to Nextcloud" size="2xl">
+      {open ? (
+        <SendToNextcloudContent
+          key={workspacePath}
+          onClose={onClose}
+          workspaceId={workspaceId}
+          workspacePath={workspacePath}
+          onSent={onSent}
+        />
+      ) : null}
     </Modal>
   );
 }
