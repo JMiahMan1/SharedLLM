@@ -19,7 +19,7 @@ import aiohttp
 import redis.asyncio as redis
 
 from services.common.backend_health import BackendUnavailable, is_unreachable
-from services.gateway import local_ai, source_store, workspace_read_sources
+from services.gateway import local_ai, repo_clone_sources, source_store, workspace_read_sources
 from services.gateway import reasoning_effort as reff
 from services.gateway.artifacts import create_artifact as create_artifact_record
 from services.gateway.citations import (
@@ -41,6 +41,7 @@ from services.gateway.citations import (
     record_url_alias,
     salvage_report,
     verified_section_headings,
+    verified_sections_with_citations,
     verify_citations,
     verify_required_items,
 )
@@ -57,6 +58,18 @@ from services.gateway.config import (
     STORAGE_SVC,
     WORKSPACE_RUNTIME_SVC,
 )
+from services.gateway.deliverable_sections import (
+    deliverable_progress,
+    deliverable_stall_steps,
+    deliverable_title_from_path,
+    deliverable_write_too_large,
+    derive_sections,
+    merge_pending_section_bodies,
+    progress_notice,
+    render_skeleton,
+    stall_notice,
+    truncated_write_notice,
+)
 from services.gateway.http_client import get_http_client, shared_http_client
 from services.gateway.llm_providers import (
     BaseLLMProvider,
@@ -67,6 +80,13 @@ from services.gateway.llm_providers import (
 )
 from services.gateway.mission_discipline import Discipline
 from services.gateway.prompts import PROMPT_RAVEN_PLAN, PROMPT_RAVEN_REFLECTION, load_prompt
+from services.gateway.repo_clone_sources import (
+    parse_git_checkout,
+    parse_git_clone,
+    register_clone_source,
+    remap_read_paths_after_clone,
+    update_clone_refs,
+)
 from services.gateway.schemas import ResolvedCredentials
 from services.gateway.studio import actions as studio_actions
 from services.gateway.studio import tools as studio_tools
@@ -468,12 +488,17 @@ def record_workspace_read_sources(
     payload: object,
     sources: dict[str, str],
     persisted: list[dict] | None = None,
+    clone_records: list[repo_clone_sources.CloneRecord] | None = None,
 ) -> list[dict]:
     """Remember the exact lines a workspace/sandbox read displayed.
 
     A file read or a shell read such as ``sed -n 'A,Bp' FILE`` is evidence for
     those lines alone. Unshown lines are recorded as placeholders so the
     citation gate can tell a read from a full fetch.
+
+    When *clone_records* is supplied, a shell command that clones a repository
+    records the clone URL as a fetched source, and reads under the clone
+    directory gain GitHub blob/raw URL aliases pointing at their read window.
     """
 
     queued: list[dict] = persisted if persisted is not None else []
@@ -485,11 +510,44 @@ def record_workspace_read_sources(
     if not isinstance(detail, dict):
         return queued
     name = str(action or "").strip().lower()
+    path_keys: list[str] = []
     if name == "workspacefilereadrequest":
-        workspace_read_sources.record_workspace_file_read(sources, payload, detail, queued)
+        key = workspace_read_sources.record_workspace_file_read(sources, payload, detail, queued)
+        if key:
+            path_keys = [key]
     elif name == "workspaceshellrequest":
-        workspace_read_sources.record_workspace_shell_read(sources, payload, detail, queued)
+        path_keys = workspace_read_sources.record_workspace_shell_read(
+            sources, payload, detail, queued
+        )
+        if clone_records is not None and isinstance(payload, Mapping):
+            command = payload.get("command")
+            record = parse_git_clone(command)
+            if record is not None:
+                clone_records.append(record)
+                register_clone_source(
+                    sources, record, command_text=str(command), persisted=queued
+                )
+            checkout = parse_git_checkout(
+                command, detail.get("cwd") or payload.get("cwd")
+            )
+            if checkout is not None:
+                clone_records[:] = update_clone_refs(clone_records, checkout)
+    if clone_records:
+        remap_read_paths_after_clone(sources, clone_records, path_keys, persisted=queued)
     return queued
+
+
+def merge_verified_citations(
+    previous: dict[str, frozenset[str]],
+    current: dict[str, frozenset[str]],
+) -> dict[str, frozenset[str]]:
+    """Union citation evidence per heading so an earlier verified section is never lost."""
+    merged: dict[str, set[str]] = {
+        heading: set(citations) for heading, citations in previous.items()
+    }
+    for heading, citations in current.items():
+        merged.setdefault(heading, set()).update(citations)
+    return {heading: frozenset(citations) for heading, citations in merged.items()}
 
 
 async def _workspace_read_raw(
@@ -1277,6 +1335,89 @@ def deliverable_deadline_gate(
     )
 
 
+#: Actions granted after the write-now point only when they fill a pending
+#: section of the deliverable (the escalation that replaces step-count notices
+#: with progress-based driving).
+DELIVERABLE_FILL_ACTIONS = DELIVERABLE_WRITE_ACTIONS | frozenset(
+    {"workspacefilepatchrequest"}
+)
+
+#: Research actions the escalation refuses between the write-now point and the
+#: first section fill (and, at the hard deadline, refuses everything else too).
+_RESEARCH_BLOCK_ACTIONS = frozenset(
+    {
+        "websearchrequest",
+        "webreadrequest",
+        "webscraperequest",
+        "webscraperrequest",
+    }
+)
+
+
+def _fill_write_paths(action_name: str, payload: object) -> list[str]:
+    """Paths a section-fill write/patch would touch."""
+    paths = _tool_write_paths(action_name, payload)
+    if action_name == "workspacefilepatchrequest" and isinstance(payload, dict):
+        direct = payload.get("file_path") or payload.get("path")
+        if isinstance(direct, str) and direct.strip():
+            paths.append(direct)
+    return paths
+
+
+def deliverable_writing_gate(
+    *,
+    escalate: bool,
+    deadline_due: bool,
+    pending_sections: Iterable[str],
+    deliverable_path: object,
+    action_name: object = None,
+    payload: object = None,
+    research_refusal_due: bool = True,
+) -> str | None:
+    """Pure escalation gate driven by deliverable progress, not step counts.
+
+    After the write-now point (75% of a budget) with pending sections and no
+    section written yet, every second research action is refused until a
+    section fill happens.  At the hard deadline (85%) with the deliverable
+    written but still holding pending sections, everything except a write/patch
+    targeting the deliverable is refused - the same shape as
+    :func:`deliverable_deadline_gate`, but reporting pending section names
+    instead of a missing file.  Refusals always name the pending sections;
+    ``None`` lets the call proceed.
+    """
+    pending = [str(name).strip() for name in pending_sections if str(name).strip()]
+    if not escalate or not pending or not deliverable_path:
+        return None
+    normalized = _gate_write_actions(action_name)
+    if normalized in DELIVERABLE_FILL_ACTIONS:
+        if any(
+            _path_matches_deliverable(path, deliverable_path)
+            for path in _fill_write_paths(normalized, payload)
+        ):
+            return None
+        if deadline_due:
+            return (
+                f"REFUSED at the hard deadline: only a write or patch that targets "
+                f"{deliverable_path} is executed until every pending section is "
+                f"answered. Pending sections: {', '.join(pending)}."
+            )
+        return None
+    if not deadline_due:
+        if normalized in _RESEARCH_BLOCK_ACTIONS and research_refusal_due:
+            return (
+                f"REFUSED: {deliverable_path} still has pending sections; fill them "
+                f"one at a time before more research. Pending sections: "
+                f"{', '.join(pending)}."
+            )
+        return None
+    return (
+        f"REFUSED at the hard deadline: {deliverable_path} still has pending "
+        f"sections: {', '.join(pending)}. Only a write or patch targeting that "
+        f"deliverable is executed now; fill the pending sections with what you "
+        f"already know and mark any remaining gaps honestly inside them."
+    )
+
+
 def salvage_write_instruction(
     deliverable: str,
     *,
@@ -1335,6 +1476,7 @@ def build_adaptive_guidance(
     research_closed: bool = False,
     deliverable_kind: str = "code",
     step_notice: str | None = None,
+    deliverable_progress_notice: str | None = None,
 ) -> str:
     """Build the per-iteration guidance the PIPELINE injects to steer the LLM.
 
@@ -1353,12 +1495,18 @@ def build_adaptive_guidance(
         deliverable_kind: "report" for a document/citation mission (write, don't
             push); "code" keeps the commit-and-push advice for code missions.
         step_notice: step-budget countdown, appended LAST so it is always shown.
+        deliverable_progress_notice: "N of M sections answered" progress line,
+            prepended FIRST so progress, not step counts, drives the deliverable.
     """
+    def _with_progress(text: str) -> str:
+        if deliverable_progress_notice and text:
+            return f"{deliverable_progress_notice}\n\n{text}"
+        return deliverable_progress_notice or text
     # 0) Research is closed: the only useful move left is writing from what was
     # fetched. Web calls are refused at dispatch, so do not suggest more research.
     if research_closed:
         notice = f"\n\n{step_notice}" if step_notice else ""
-        return (
+        return _with_progress(
             "RESEARCH PHASE CLOSED: web search is disabled for this mission "
             "because the last research turns only repeated dead or already-fetched "
             "URLs. Write the final report NOW with WorkspaceFileWriteRequest from "
@@ -1443,7 +1591,7 @@ def build_adaptive_guidance(
 
     if step_notice:
         parts.append(step_notice)
-    return "\n\n".join(parts)
+    return _with_progress("\n\n".join(parts))
 
 
 def guidance_branch(
@@ -3025,9 +3173,9 @@ def _truncated_write_correction(char_count: int) -> str:
         )
     return (
         f"Your file write was cut off after {max(0, int(char_count))} characters "
-        f"(the reply hit the output limit). Write the report in smaller parts: "
-        f"first part with WorkspaceFileWriteRequest, {rest}. Do not resend the "
-        "whole report in one call."
+        f"(the reply hit the output limit). Your write was cut off; write one "
+        f"section at a time: first part with WorkspaceFileWriteRequest, {rest}. "
+        "Do not resend the whole report in one call."
     )
 
 
@@ -6304,6 +6452,28 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     stream_event = events.event
     _flush_reasoning = events.flush
 
+    async def _persist_sections_state(total: int, answered: int) -> None:
+        """Mirror live section progress into the mission's Redis state blob.
+
+        The mission view (GET /api/raven/missions/{id}) turns this into
+        ``sections_total``/``sections_answered`` so the IDE can show
+        "2 of 3 answered" without parsing the report. Best effort: a Redis
+        hiccup never blocks a mission.
+        """
+        if not mission_id:
+            return
+        global _stream_redis
+        try:
+            if not _stream_redis:
+                _stream_redis = redis.from_url(REDIS_URL, decode_responses=True)
+            await _stream_redis.set(
+                f"raven:mission:sections:{mission_id}",
+                json.dumps({"total": total, "answered": answered}),
+                ex=86400,
+            )
+        except Exception as e:
+            log.warning(f"[AgentLoop] Failed to persist section state: {e}")
+
     # Two-tier Self-Improvement Memory: shared System SIM (admin rules filtered
     # by the caller's role) plus exactly this caller's User SIM. It goes in the
     # pinned dynamic message, never the static system prefix: the prefix must
@@ -6629,6 +6799,33 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     # citations in a previous gate check; a rewrite that drops one must be told
     # to restore it.
     _verified_headings_by_path: dict[str, set[str]] = {}
+    # ... and per heading the citation strings that verified it, so a renamed
+    # heading still matches its previous section by verified citations.
+    _verified_citations_by_path: dict[str, dict[str, frozenset[str]]] = {}
+
+    # --- DELIVERABLE-DRIVEN SECTION SUPPORT --------------------------------
+    # The harness does the bookkeeping, not the model: derive one section per
+    # numbered question/part (fallback a single "Findings"), write a skeleton
+    # deliverable before any research happens, then drive the mission with
+    # "N of M sections answered" progress. Pure mission-agnostic helpers live
+    # in deliverable_sections.py; nothing here names a specific mission kind.
+    _required_deliverable_paths: list[str] = list(required_deliverables(query))
+    _required_skeleton_targets: set[str] = {
+        str(path).strip()
+        for path in _required_deliverable_paths
+        if str(path).strip() and str(path).strip() not in _PSEUDO_DELIVERABLE_PATHS
+    }
+    _deliverable_sections: dict[str, list[str]] = {}
+    _deliverable_answered: dict[str, int] = {}
+    _deliverable_streams: dict[str, tuple[int, int]] = {}
+    _skeleton_written: set[str] = set()
+    _escalation_armed = False
+    _escalation_research_attempts = 0
+    _stall_fingerprint: tuple | None = None
+    _stall_count = 0
+    _stall_notice_sent: tuple | None = None
+    _write_truncated_notice: str | None = None
+    _clone_records: list[repo_clone_sources.CloneRecord] = []
 
     # --- PLANNING PHASE ---
     try:
@@ -6869,7 +7066,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         )
 
     async def _missing_deliverable() -> str | None:
-        """Name of a required document that has not actually been written."""
+        """Name of a required document that has not actually been written.
+
+        A written deliverable that still holds pending sections keeps the
+        mission open too: the message names the sections instead of step counts.
+        """
         names = await _missing_deliverable_names()
         missing = names[0] if names else None
         if missing:
@@ -6877,7 +7078,12 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 f"ITERATION {iter_num}: The mission is not complete: {missing} has not been written. "
                 "Write it (with citations) before finishing."
             )
-        return missing
+            return missing
+        pending_hold = await _pending_section_hold()
+        if pending_hold:
+            action_log.append(f"ITERATION {iter_num}: {pending_hold}")
+            return pending_hold
+        return None
 
     async def _remaining_step_work(missing: list[str] | None = None) -> list[str]:
         """Short labels for work still missing, shown with the step countdown.
@@ -6908,6 +7114,95 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         listed.add(index)
                         break
         return work
+
+    # --- DELIVERABLE SECTIONS: progress instead of step counts -------------
+    def _section_titles(path: str) -> list[str]:
+        """Derived section list for one required deliverable (cached)."""
+        titles = _deliverable_sections.get(path)
+        if titles is None:
+            titles = derive_sections(query)
+            _deliverable_sections[path] = titles
+        return titles
+
+    async def _deliverable_progress_map() -> dict[str, tuple[int, int, list[str]]]:
+        """(total, answered, pending titles) per required deliverable on disk."""
+        progress: dict[str, tuple[int, int, list[str]]] = {}
+        if not _deliverable_wants_sections():
+            return progress
+        for path in _required_deliverable_paths:
+            path = str(path).strip()
+            if not path or path in _PSEUDO_DELIVERABLE_PATHS:
+                continue
+            text = await _read_workspace_text(path)
+            if not text:
+                continue
+            progress[path] = deliverable_progress(text, _section_titles(path))
+        return progress
+
+    def _deliverable_wants_sections() -> bool:
+        """Deliverable-section scaffolding applies only to report missions."""
+        return bool(_guidance_deliverable_kind() == "report")
+
+    async def _write_deliverable_skeleton() -> None:
+        """Write each required deliverable's skeleton before research starts.
+
+        One ``## <section>`` per derived numbered question (fallback a single
+        ``Findings`` section), each holding the pending marker. The harness
+        writes it directly - no model call - and progress is then measured
+        from the file on disk.
+        """
+        if not workspace_id or not _deliverable_wants_sections():
+            return
+        for path in _required_deliverable_paths:
+            path = str(path).strip()
+            if not path or path in _PSEUDO_DELIVERABLE_PATHS or path in _skeleton_written:
+                continue
+            existing = await _read_workspace_text(path)
+            if existing is not None and existing.strip():
+                _skeleton_written.add(path)  # respect an already-started file
+                continue
+            titles = _section_titles(path)
+            skeleton = render_skeleton(deliverable_title_from_path(path), titles)
+            written = await _workspace_write_raw(
+                workspace_id, path, skeleton, _citation_user_context
+            )
+            if not written:
+                continue
+            _skeleton_written.add(path)
+            _written_files.add(path)
+            skeleton_note = (
+                f"Skeleton deliverable written to {path}: "
+                f"{len(titles)} section(s) pending your cited answers. Fill one "
+                "section per step with WorkspaceFilePatchRequest - replace that "
+                "section's '_Pending' body with the answer (never rewrite the "
+                "whole file in one write)."
+            )
+            action_log.append(f"ITERATION {iter_num}: {skeleton_note}")
+            await stream_event("system", skeleton_note)
+
+    def _section_escalation_parts(
+        progress: dict[str, tuple[int, int, list[str]]],
+    ) -> tuple[str, list[str]]:
+        """(deliverable with pending sections, pending titles) for the gate."""
+        for path in _required_deliverable_paths:
+            entry = progress.get(str(path).strip())
+            if entry and entry[2]:
+                return str(path).strip(), list(entry[2])
+        return "", []
+
+    async def _pending_section_hold() -> str | None:
+        """Hold message while a written deliverable still has pending sections."""
+        if not _deliverable_wants_sections():
+            return None
+        for path, (total, answered, pending) in (await _deliverable_progress_map()).items():
+            if pending:
+                return (
+                    f"The mission is not complete: {path} still has pending sections "
+                    f"({answered} of {total} answered): {', '.join(pending)}. "
+                    "Replace each pending section's '_Pending' body with your cited "
+                    "answer (WorkspaceFilePatchRequest, one section per write)."
+                )
+        return None
 
     async def _append_citation_section(relative_path: str, problems: list) -> bool:
         """Salvage the report: replace invented quotes, then note what is left."""
@@ -6960,7 +7255,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         A gated report only becomes a "verified artifact" here, never through a
         cat/wc/grep inspection.
         """
-        nonlocal _citation_holds, _citation_section_appended, _salvaged_report, _verified_headings_by_path
+        nonlocal _citation_holds, _citation_section_appended, _salvaged_report, _verified_headings_by_path, _verified_citations_by_path
 
         if not workspace_id or not _citations_required():
             return True, False, [], None
@@ -6986,6 +7281,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             dropped = dropped_verified_sections(
                 _verified_headings_by_path.get(relative_path, set()),
                 text,
+                previous_citations=_verified_citations_by_path.get(relative_path),
             )
             if dropped:
                 if relative_path not in problems_by_report:
@@ -7007,6 +7303,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             _verified_headings_by_path[relative_path] = (
                 _verified_headings_by_path.get(relative_path, set())
                 | verified_section_headings(text, _mission_sources)
+            )
+            _verified_citations_by_path[relative_path] = merge_verified_citations(
+                _verified_citations_by_path.get(relative_path, {}),
+                verified_sections_with_citations(text, _mission_sources),
             )
         if not problems_by_report:
             # A clean gate supersedes any earlier salvage decision; otherwise a
@@ -7063,7 +7363,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
     async def _verify_written_report(relative_path: str) -> list:
         """Verify a freshly written gated report against fetched sources."""
-        nonlocal _verified_headings_by_path
+        nonlocal _verified_headings_by_path, _verified_citations_by_path
         if not workspace_id:
             return []
         text = await _read_workspace_text(relative_path)
@@ -7080,6 +7380,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         dropped = dropped_verified_sections(
             _verified_headings_by_path.get(relative_path, set()),
             text,
+            previous_citations=_verified_citations_by_path.get(relative_path),
         )
         for heading in sorted(dropped):
             problems.append(
@@ -7093,6 +7394,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         _verified_headings_by_path[relative_path] = (
             _verified_headings_by_path.get(relative_path, set())
             | verified_section_headings(text, _mission_sources)
+        )
+        _verified_citations_by_path[relative_path] = merge_verified_citations(
+            _verified_citations_by_path.get(relative_path, {}),
+            verified_sections_with_citations(text, _mission_sources),
         )
         return problems
 
@@ -7388,6 +7693,20 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             except Exception as e:
                 log.error(f"[AgentLoop] Error in mission pause/resume handling: {e}")
 
+        # --- DELIVERABLE SKELETON (harness-written, no model call) ---
+        # Report missions with a required deliverable file get their section
+        # skeleton BEFORE any research happens: one ## block per derived
+        # numbered question (fallback one Findings section), each holding the
+        # pending marker. Progress is then measured from the file on disk.
+        if (
+            agent_iter < 3
+            and not _required_skeleton_targets.issubset(_skeleton_written)
+        ):
+            try:
+                await _write_deliverable_skeleton()
+            except Exception as _skel_e:
+                log.warning(f"[AgentLoop] Skeleton deliverable step failed: {_skel_e}")
+
         # Batched command-chain continuation
         # If a previous inference returned an array of tool calls (a proven
         # command chain), the remainder lives in `pending_batch`. Execute the next
@@ -7517,6 +7836,91 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 iter_num, max_iterations, _seconds_left, _seconds_total
             )
             _gate_missing = _missing_documents if _gate_due else []
+
+            # --- Deliverable progress, not step counts, drives the mission ---
+            # "N of M sections answered" is read from the deliverable on disk;
+            # the escalation and the stall rule key off section fills.
+            _progress_notice: str | None = None
+            _section_pending_path = ""
+            _section_pending_titles: list[str] = []
+            if _deliverable_wants_sections() and workspace_id:
+                try:
+                    _progress = await _deliverable_progress_map()
+                except Exception as _prog_e:
+                    log.warning(f"[AgentLoop] Deliverable progress read failed: {_prog_e}")
+                    _progress = {}
+                _answers_now = 0
+                for path, (_total, answered, pending) in _progress.items():
+                    _answers_now += answered
+                    prior = _deliverable_answered.get(path)
+                    if prior is not None and answered > prior:
+                        _escalation_armed = False  # a section got filled
+                        _escalation_research_attempts = 0
+                        _write_truncated_notice = None  # a fill write landed
+                    _deliverable_answered[path] = answered
+                    if pending:
+                        _section_pending_path, _section_pending_titles = path, pending
+                if _section_pending_path:
+                    _total_all = sum(t for t, _a, _p in _progress.values())
+                    _answered_all = sum(_a for _t, _a, _p in _progress.values())
+                    _progress_notice = progress_notice(
+                        _section_pending_path,
+                        _total_all,
+                        _answered_all,
+                        _section_pending_titles,
+                    )
+                    _stream_key = (_section_pending_path, _total_all, _answered_all)
+                    if _deliverable_streams.get(_section_pending_path) != (_total_all, _answered_all):
+                        _deliverable_streams[_section_pending_path] = (_total_all, _answered_all)
+                        await stream_event(
+                            "sections",
+                            {"total": _total_all, "answered": _answered_all},
+                        )
+                        await _persist_sections_state(_total_all, _answered_all)
+                    # Write-now point: arm the section escalation each turn
+                    # while sections are still pending (disarmed by a fill).
+                    if _deliverable_budget_due(
+                        iter_num, max_iterations, _seconds_left, _seconds_total
+                    ):
+                        _escalation_armed = True
+                    # Stall rule: K consecutive steps with no new source and
+                    # no section filled => fill pending sections with what is
+                    # known, gaps marked honestly.
+                    _stall_fp = (
+                        len(_mission_sources),
+                        _answers_now,
+                        len(_written_files),
+                    )
+                    if _stall_fp == _stall_fingerprint:
+                        _stall_count += 1
+                    else:
+                        _stall_count = 0
+                        _stall_notice_sent = None
+                    _stall_fingerprint = _stall_fp
+                    if (
+                        _stall_count >= deliverable_stall_steps()
+                        and _stall_notice_sent != _stall_fp
+                    ):
+                        _stall_notice_sent = _stall_fp
+                        _escalation_armed = True
+                        _stall_text = stall_notice(
+                            _section_pending_path, _section_pending_titles
+                        )
+                        _progress_notice = (
+                            f"{_progress_notice}\n\n{_stall_text}"
+                            if _progress_notice
+                            else _stall_text
+                        )
+                    log.info(
+                        f"[AgentLoop] Deliverable progress: {_answered_all}/{_total_all} "
+                        f"sections answered in {_section_pending_path}"
+                    )
+                if _write_truncated_notice:
+                    _progress_notice = (
+                        f"{_write_truncated_notice}\n\n{_progress_notice}"
+                        if _progress_notice
+                        else _write_truncated_notice
+                    )
             _guidance = build_adaptive_guidance(
                 workspace_id=workspace_id,
                 files_written=len(_written_files),
@@ -7527,6 +7931,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 research_closed=_research_guard.closed,
                 deliverable_kind=_guidance_deliverable_kind(),
                 step_notice=_step_notice,
+                deliverable_progress_notice=_progress_notice,
             )
             _guidance_branch = guidance_branch(
                 workspace_id=workspace_id,
@@ -7796,6 +8201,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     _cut_off_correction = _truncated_write_correction(_cut_off_chars)
                 else:
                     _cut_off_correction = _truncated_action_correction(_cut_off_chars)
+                if _extraction_meta.get("truncated_write"):
+                    # Show the explicit "your write was cut off" line in the
+                    # NEXT notice until a successful deliverable write lands.
+                    _write_truncated_notice = truncated_write_notice()
                 log.warning(
                     "[AgentLoop] Refusing a mutating call recovered from a cut-off "
                     f"reply ({_cut_off_chars} chars); asking for a smaller step."
@@ -7806,19 +8215,63 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             # deliverable still missing, only a write creating that deliverable
             # is executed; anything else (reads, shells, patches of other
             # files) is refused here, before the batch members fan out.
-            if _gate_due and _gate_missing:
-                _gate_call = batch[0] if batch else None
-                if _gate_call is not None:
-                    _gate_refusal = deliverable_deadline_gate(
-                        deadline_due=True,
-                        missing_deliverables=_gate_missing,
-                        action_name=_normalized_action(_gate_call),
+            _gate_call = batch[0] if batch else None
+            if _gate_due and _gate_missing and _gate_call is not None:
+                _gate_refusal = deliverable_deadline_gate(
+                    deadline_due=True,
+                    missing_deliverables=_gate_missing,
+                    action_name=_normalized_action(_gate_call),
+                    payload=_call_payload(_gate_call),
+                )
+                if _gate_refusal:
+                    log.warning(
+                        f"[AgentLoop] Deliverable hard deadline: refusing {_normalized_action(_gate_call)!r} "
+                        f"at iteration {iter_num}/{max_iterations}: {_gate_refusal}"
+                    )
+                    pending_batch.clear()
+                    action_log.append(f"ITERATION {iter_num}: {_gate_refusal}")
+                    await _record_internal_call(
+                        _normalized_action(_gate_call) or "unknown",
+                        _call_payload(_gate_call),
+                        {"status": "REFUSED", "message": _gate_refusal},
+                        events,
+                        stream_event,
+                    )
+                    await stream_event("system", f"ITERATION {iter_num}: {_gate_refusal}")
+                    continue
+            # Section escalation: past the write-now point with pending
+            # sections (or past the hard deadline with the file written but
+            # still pending), research is refused until a section gets filled.
+            if _gate_call is not None and not (_gate_due and _gate_missing) and (
+                _escalation_armed or (_gate_due and _section_pending_titles)
+            ):
+                    _gate_normalized = _normalized_action(_gate_call)
+                    if (
+                        _escalation_armed
+                        and not _gate_due
+                        and _gate_normalized in _RESEARCH_BLOCK_ACTIONS
+                    ):
+                        _escalation_research_attempts += 1
+                    _gate_refusal = deliverable_write_too_large(
+                        _gate_normalized,
+                        _call_payload(_gate_call),
+                        _section_pending_path,
+                    ) or deliverable_writing_gate(
+                        escalate=True,
+                        deadline_due=_gate_due,
+                        pending_sections=_section_pending_titles,
+                        deliverable_path=_section_pending_path,
+                        action_name=_gate_normalized,
                         payload=_call_payload(_gate_call),
+                        research_refusal_due=(
+                            _escalation_research_attempts % 2 == 0
+                        ),
                     )
                     if _gate_refusal:
                         log.warning(
-                            f"[AgentLoop] Deliverable hard deadline: refusing {_normalized_action(_gate_call)!r} "
-                            f"at iteration {iter_num}/{max_iterations}: {_gate_refusal}"
+                            f"[AgentLoop] Deliverable sections gate: refusing "
+                            f"{_normalized_action(_gate_call)!r} at iteration "
+                            f"{iter_num}/{max_iterations}: {_gate_refusal}"
                         )
                         pending_batch.clear()
                         action_log.append(f"ITERATION {iter_num}: {_gate_refusal}")
@@ -7911,6 +8364,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         record_workspace_read_sources(
                             _ro_res, _act, _ro_payload, _mission_sources,
                             persisted=_member_records,
+                            clone_records=_clone_records,
                         )
                         _member_persist.append(_member_records)
                         _persist_records.extend(_member_records)
@@ -8602,6 +9056,49 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     stream_event,
                 )
                 continue
+
+        # Section escalation for the single call (and batch-continuation
+        # calls): between the write-now point and the first section fill,
+        # research is refused; past the hard deadline, everything but a
+        # deliverable-targeting write/patch is refused, naming the sections.
+        if not (_gate_due and _gate_missing) and (
+            _escalation_armed or (_gate_due and _section_pending_titles)
+        ):
+                _gate_normalized = _gate_write_actions(action_name)
+                if (
+                    _escalation_armed
+                    and not _gate_due
+                    and _gate_normalized in _RESEARCH_BLOCK_ACTIONS
+                ):
+                    _escalation_research_attempts += 1
+                _gate_refusal = deliverable_write_too_large(
+                    _gate_normalized,
+                    _call_payload(tool_data),
+                    _section_pending_path,
+                ) or deliverable_writing_gate(
+                    escalate=True,
+                    deadline_due=_gate_due,
+                    pending_sections=_section_pending_titles,
+                    deliverable_path=_section_pending_path,
+                    action_name=_gate_normalized,
+                    payload=_call_payload(tool_data),
+                    research_refusal_due=(_escalation_research_attempts % 2 == 0),
+                )
+                if _gate_refusal:
+                    log.warning(
+                        f"[AgentLoop] Deliverable sections gate: refusing {action_name!r} "
+                        f"at iteration {iter_num}/{max_iterations}: {_gate_refusal}"
+                    )
+                    pending_batch.clear()
+                    action_log.append(f"ITERATION {iter_num}: {_gate_refusal}")
+                    await _record_internal_call(
+                        action_name,
+                        _call_payload(tool_data),
+                        {"status": "REFUSED", "message": _gate_refusal},
+                        events,
+                        stream_event,
+                    )
+                    continue
 
         await stream_event("action", f"Executing Tool: {action_name}")
         log.info(f"[AgentLoop] Dispatching action: {action_name}")
@@ -9792,6 +10289,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     record_workspace_read_sources(
                         exec_data, lookup_action, payload, _mission_sources,
                         persisted=_persist_records,
+                        clone_records=_clone_records,
                     )
                     # Full record for .raven/events: credentials scrubbed, full source text
                     # replaced by a pointer (it is saved whole under .sources/).
@@ -10337,6 +10835,16 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             # Accept ONLY a single-file write to the deliverable path.
             _salvage_text = salvage_write_from_reply(_salvage_content, _salvage_path)
             if _salvage_text is not None:
+                if _deliverable_wants_sections():
+                    # Salvage fills only sections still holding the pending marker;
+                    # an already-answered section is never overwritten.
+                    _salvage_existing = await _read_workspace_text(_salvage_path)
+                    if _salvage_existing and _salvage_existing.strip():
+                        _salvage_text = merge_pending_section_bodies(
+                            _salvage_existing,
+                            _salvage_text,
+                            _section_titles(_salvage_path),
+                        )
                 _salvage_written = await _workspace_write_raw(
                     workspace_id, _salvage_path, _salvage_text, _citation_user_context
                 )
