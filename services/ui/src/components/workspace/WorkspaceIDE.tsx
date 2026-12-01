@@ -19,6 +19,7 @@ import {
   Terminal,
   FolderPlus,
   FilePlus,
+  CloudDownload,
   CloudUpload,
   Loader2,
   ChevronRight,
@@ -96,6 +97,11 @@ import type { WorkspaceSyncDirection } from '../../types/api';
 import { confirmDialog } from '../ui/confirmDialog';
 import BottomSheet from '../ui/BottomSheet';
 import WorkspaceStudio from './WorkspaceStudio';
+import {
+  ImportFromNextcloudModal,
+  PullNotesModal,
+  SendToNextcloudModal,
+} from './WorkspaceTransferModals';
 import { PHONE_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 
 interface WorkspaceIDEProps {
@@ -276,6 +282,10 @@ export default function WorkspaceIDE({
   const isPhone = useMediaQuery(PHONE_QUERY);
   const [phoneSheet, setPhoneSheet] = useState<'folder' | 'row' | 'editor' | null>(null);
   const [sheetEntry, setSheetEntry] = useState<WorkspaceFileEntry | null>(null);
+  const [pullNotesOpen, setPullNotesOpen] = useState(false);
+  const [importNextcloudOpen, setImportNextcloudOpen] = useState(false);
+  const [sendToNextcloudPath, setSendToNextcloudPath] = useState<string | null>(null);
+  const [origins, setOrigins] = useState<Record<string, { source_kind: 'nextcloud' | 'note'; source_path: string; imported_at?: string }>>({});
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const breadcrumbRef = useRef<HTMLDivElement | null>(null);
 
@@ -343,6 +353,28 @@ export default function WorkspaceIDE({
     return m;
   }, [gitStatus]);
 
+  const refreshOrigins = useCallback(async () => {
+    try {
+      const res = await api.getNextcloudOrigins(workspace.id);
+      const raw = (res?.origins ?? {}) as Record<string, unknown>;
+      const next: Record<string, { source_kind: 'nextcloud' | 'note'; source_path: string; imported_at?: string }> = {};
+      for (const [key, value] of Object.entries(raw)) {
+        if (!value || typeof value !== 'object') continue;
+        const v = value as { source_kind?: unknown; source_path?: unknown; imported_at?: unknown };
+        if ((v.source_kind === 'nextcloud' || v.source_kind === 'note') && typeof v.source_path === 'string') {
+          next[key] = {
+            source_kind: v.source_kind,
+            source_path: v.source_path,
+            imported_at: typeof v.imported_at === 'string' ? v.imported_at : undefined,
+          };
+        }
+      }
+      setOrigins(next);
+    } catch {
+      // Origins are best-effort metadata; file browsing still works without them.
+    }
+  }, [workspace.id]);
+
   const loadDir = useCallback(
     async (path: string): Promise<boolean> => {
       setLoadingFiles(true);
@@ -352,6 +384,7 @@ export default function WorkspaceIDE({
         list.sort((a, b) => Number(b.is_dir) - Number(a.is_dir) || a.name.localeCompare(b.name));
         setEntries(list);
         setCurrentPath(path);
+        void refreshOrigins();
         return true;
       } catch (e: unknown) {
         toast.error(`Failed to list files: ${apiErr(e)}`);
@@ -360,7 +393,7 @@ export default function WorkspaceIDE({
         setLoadingFiles(false);
       }
     },
-    [workspace.id],
+    [workspace.id, refreshOrigins],
   );
 
   const refreshGit = useCallback(async () => {
@@ -1128,6 +1161,76 @@ export default function WorkspaceIDE({
     [workspace.id, currentPath, loadDir, removeTab, closeCtxMenu],
   );
 
+  const overwriteOriginSource = useCallback(
+    async (entry: WorkspaceFileEntry) => {
+      const origin = origins[entry.path];
+      if (!origin) return;
+      const ok = await confirmDialog({
+        title: 'Overwrite source?',
+        body: `Overwrite the original source at ${origin.source_path} with the current workspace copy at ${entry.path}? The source will be replaced.`,
+        confirmLabel: 'Overwrite source',
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        if (origin.source_kind === 'nextcloud') {
+          await api.exportToNextcloud({
+            workspace_id: workspace.id,
+            workspace_path: entry.path,
+            remote_path: origin.source_path,
+            overwrite: true,
+          });
+        } else {
+          if (entry.is_dir) {
+            toast.error('Cannot overwrite a note source from a folder');
+            return;
+          }
+          const res = await api.readWorkspaceFile(workspace.id, entry.path);
+          const content = typeof res?.content === 'string' ? res.content : '';
+          const title = origin.source_path.split('/').pop()?.replace(/\.md$/i, '') || 'Note';
+          await api.writeNote({ title, content, path: origin.source_path, storage: 'nextcloud' });
+        }
+        toast.success(`Overwrote source ${origin.source_path}`);
+        await refreshOrigins();
+      } catch (e: unknown) {
+        toast.error(`Overwrite source failed: ${apiErr(e)}`);
+      }
+    },
+    [origins, workspace.id, refreshOrigins],
+  );
+
+  const removeOriginSource = useCallback(
+    async (entry: WorkspaceFileEntry) => {
+      const origin = origins[entry.path];
+      if (!origin) return;
+      const ok = await confirmDialog({
+        title: 'Remove source?',
+        body: `Remove the original source at ${origin.source_path}? The workspace copy at ${entry.path} will stay.`,
+        confirmLabel: 'Remove source',
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        if (origin.source_kind === 'nextcloud') {
+          await api.deleteNextcloudSource({
+            workspace_id: workspace.id,
+            workspace_path: entry.path,
+            remote_path: origin.source_path,
+            confirm: true,
+          });
+        } else {
+          const title = origin.source_path.split('/').pop()?.replace(/\.md$/i, '') || 'Note';
+          await api.deleteNote(title, 'nextcloud', origin.source_path);
+        }
+        toast.success(`Removed source ${origin.source_path}`);
+        await refreshOrigins();
+      } catch (e: unknown) {
+        toast.error(`Remove source failed: ${apiErr(e)}`);
+      }
+    },
+    [origins, workspace.id, refreshOrigins],
+  );
+
   // Upload any number of files and whole folder trees (recursively, empty
   // folders included when dropped) into the folder being viewed.
   const runUpload = useCallback(
@@ -1692,59 +1795,98 @@ export default function WorkspaceIDE({
   const sheetItemClass = 'min-h-12 rounded-lg text-sm';
 
   /** One row's actions, shared by the desktop context menu and the phone sheet. */
-  const renderEntryActions = (entry: WorkspaceFileEntry, close: () => void, phone = false) => (
-    <>
-      <FileCtxMenuItem
-        icon={entry.is_dir ? <Folder size={14} /> : <FileIcon size={14} />}
-        label="Open"
-        className={phone ? sheetItemClass : undefined}
-        onClick={() => {
-          close();
-          void openFile(entry);
-        }}
-      />
-      {!entry.is_dir && (
+  const renderEntryActions = (entry: WorkspaceFileEntry, close: () => void, phone = false) => {
+    const origin = origins[entry.path];
+    return (
+      <>
         <FileCtxMenuItem
-          icon={<Download size={14} />}
-          label="Download"
+          icon={entry.is_dir ? <Folder size={14} /> : <FileIcon size={14} />}
+          label="Open"
           className={phone ? sheetItemClass : undefined}
           onClick={() => {
             close();
-            void downloadEntry(entry);
+            void openFile(entry);
           }}
         />
-      )}
-      <FileCtxMenuItem
-        icon={<Copy size={14} />}
-        label="Copy path"
-        className={phone ? sheetItemClass : undefined}
-        onClick={() => {
-          close();
-          copyPath(entry);
-        }}
-      />
-      <FileCtxMenuItem
-        icon={<Pencil size={14} />}
-        label="Rename"
-        className={phone ? sheetItemClass : undefined}
-        onClick={() => {
-          close();
-          void renameEntry(entry);
-        }}
-      />
-      <div className="my-1 h-px bg-white/10" />
-      <FileCtxMenuItem
-        icon={<Trash2 size={14} />}
-        label="Delete"
-        danger
-        className={phone ? sheetItemClass : undefined}
-        onClick={() => {
-          close();
-          void deleteEntry(entry);
-        }}
-      />
-    </>
-  );
+        {!entry.is_dir && (
+          <FileCtxMenuItem
+            icon={<Download size={14} />}
+            label="Download"
+            className={phone ? sheetItemClass : undefined}
+            onClick={() => {
+              close();
+              void downloadEntry(entry);
+            }}
+          />
+        )}
+        <FileCtxMenuItem
+          icon={<Copy size={14} />}
+          label="Copy path"
+          className={phone ? sheetItemClass : undefined}
+          onClick={() => {
+            close();
+            copyPath(entry);
+          }}
+        />
+        <FileCtxMenuItem
+          icon={<Pencil size={14} />}
+          label="Rename"
+          className={phone ? sheetItemClass : undefined}
+          onClick={() => {
+            close();
+            void renameEntry(entry);
+          }}
+        />
+        <FileCtxMenuItem
+          icon={<CloudUpload size={14} />}
+          label="Send to Nextcloud"
+          className={phone ? sheetItemClass : undefined}
+          onClick={() => {
+            close();
+            setSendToNextcloudPath(entry.path);
+          }}
+        />
+        {origin && (
+          <>
+            <div className="my-1 h-px bg-white/10" />
+            <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-slate-500">
+              {origin.source_kind === 'nextcloud' ? 'Copied from Nextcloud' : 'Copied from Notes'}
+            </div>
+            <FileCtxMenuItem
+              icon={<CloudUpload size={14} />}
+              label="Overwrite source"
+              className={phone ? sheetItemClass : undefined}
+              onClick={() => {
+                close();
+                void overwriteOriginSource(entry);
+              }}
+            />
+            <FileCtxMenuItem
+              icon={<Trash2 size={14} />}
+              label="Remove source"
+              danger
+              className={phone ? sheetItemClass : undefined}
+              onClick={() => {
+                close();
+                void removeOriginSource(entry);
+              }}
+            />
+          </>
+        )}
+        <div className="my-1 h-px bg-white/10" />
+        <FileCtxMenuItem
+          icon={<Trash2 size={14} />}
+          label="Delete"
+          danger
+          className={phone ? sheetItemClass : undefined}
+          onClick={() => {
+            close();
+            void deleteEntry(entry);
+          }}
+        />
+      </>
+    );
+  };
 
   /** The folder's actions, behind the phone's single "+" button. */
   const renderFolderActions = (close: () => void, phone = false) => (
@@ -1789,6 +1931,25 @@ export default function WorkspaceIDE({
       )}
       <div className="my-1 h-px bg-white/10" />
       <FileCtxMenuItem
+        icon={<Download size={14} />}
+        label="Pull notes"
+        className={phone ? sheetItemClass : undefined}
+        onClick={() => {
+          close();
+          setPullNotesOpen(true);
+        }}
+      />
+      <FileCtxMenuItem
+        icon={<CloudDownload size={14} />}
+        label="Import from Nextcloud"
+        className={phone ? sheetItemClass : undefined}
+        onClick={() => {
+          close();
+          setImportNextcloudOpen(true);
+        }}
+      />
+      <div className="my-1 h-px bg-white/10" />
+      <FileCtxMenuItem
         icon={<RefreshCw size={14} />}
         label="Refresh"
         className={phone ? sheetItemClass : undefined}
@@ -1803,8 +1964,52 @@ export default function WorkspaceIDE({
   /** The open file's secondary actions, so the phone header is Save + "⋯". */
   const renderEditorActions = (close: () => void, phone = false) => {
     if (!active) return null;
+    const activeOrigin = active.kind !== 'chat' ? origins[active.path] : undefined;
+    const activeEntry = active.kind !== 'chat'
+      ? ({ path: active.path, name: active.path.split('/').pop() || active.path, is_dir: false } as WorkspaceFileEntry)
+      : null;
     return (
       <>
+        {activeEntry && (
+          <>
+            <FileCtxMenuItem
+              icon={<CloudUpload size={14} />}
+              label="Send to Nextcloud"
+              className={phone ? sheetItemClass : undefined}
+              onClick={() => {
+                close();
+                setSendToNextcloudPath(activeEntry.path);
+              }}
+            />
+            {activeOrigin && (
+              <>
+                <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-slate-500">
+                  {activeOrigin.source_kind === 'nextcloud' ? 'Copied from Nextcloud' : 'Copied from Notes'}
+                </div>
+                <FileCtxMenuItem
+                  icon={<CloudUpload size={14} />}
+                  label="Overwrite source"
+                  className={phone ? sheetItemClass : undefined}
+                  onClick={() => {
+                    close();
+                    void overwriteOriginSource(activeEntry);
+                  }}
+                />
+                <FileCtxMenuItem
+                  icon={<Trash2 size={14} />}
+                  label="Remove source"
+                  danger
+                  className={phone ? sheetItemClass : undefined}
+                  onClick={() => {
+                    close();
+                    void removeOriginSource(activeEntry);
+                  }}
+                />
+              </>
+            )}
+            <div className="my-1 h-px bg-white/10" />
+          </>
+        )}
         {active.kind === 'text' && (
           <>
             <FileCtxMenuItem
@@ -2106,6 +2311,25 @@ export default function WorkspaceIDE({
                     <FolderUp size={15} />
                   </button>
                 )}
+                <div className="mx-1 h-5 w-px bg-white/10" />
+                <button
+                  onClick={() => setPullNotesOpen(true)}
+                  className="p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 rounded"
+                  title="Pull notes into this workspace"
+                  aria-label="Pull notes"
+                  data-testid="ws-pull-notes-btn"
+                >
+                  <Download size={15} />
+                </button>
+                <button
+                  onClick={() => setImportNextcloudOpen(true)}
+                  className="p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 rounded"
+                  title="Import from Nextcloud"
+                  aria-label="Import from Nextcloud"
+                  data-testid="ws-import-nextcloud-btn"
+                >
+                  <CloudDownload size={15} />
+                </button>
                 {currentPath !== '.' && (
                   <button
                     onClick={() => {
@@ -2212,6 +2436,19 @@ export default function WorkspaceIDE({
                                 title="Uncommitted changes"
                               >
                                 {modifiedPaths.get(entry.path)}
+                              </span>
+                            )}
+                            {origins[entry.path] && (
+                              <span
+                                className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-200"
+                                title={
+                                  origins[entry.path].source_kind === 'nextcloud'
+                                    ? `Copied from Nextcloud: ${origins[entry.path].source_path}`
+                                    : `Copied from Notes: ${origins[entry.path].source_path}`
+                                }
+                                data-testid={`origin-badge-${entry.path}`}
+                              >
+                                {origins[entry.path].source_kind === 'nextcloud' ? 'Nextcloud copy' : 'Note copy'}
                               </span>
                             )}
                           </div>
@@ -3480,6 +3717,31 @@ export default function WorkspaceIDE({
           </div>
         </div>
       )}
+      <PullNotesModal
+        open={pullNotesOpen}
+        onClose={() => setPullNotesOpen(false)}
+        workspaceId={workspace.id}
+        onImported={() => {
+          void loadDir(currentPath);
+        }}
+      />
+      <ImportFromNextcloudModal
+        open={importNextcloudOpen}
+        onClose={() => setImportNextcloudOpen(false)}
+        workspaceId={workspace.id}
+        onImported={() => {
+          void loadDir(currentPath);
+        }}
+      />
+      <SendToNextcloudModal
+        open={Boolean(sendToNextcloudPath)}
+        onClose={() => setSendToNextcloudPath(null)}
+        workspaceId={workspace.id}
+        workspacePath={sendToNextcloudPath ?? ''}
+        onSent={() => {
+          void refreshOrigins();
+        }}
+      />
     </div>
   );
 }

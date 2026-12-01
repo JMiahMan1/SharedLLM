@@ -6997,6 +6997,50 @@ export const api = {
     return resp.data;
   },
 
+  // Workspace <-> Nextcloud/notes copy-on-import transfers.
+  async sendNoteToWorkspace(payload: {
+    workspace_id?: string;
+    local_path?: string;
+    title?: string;
+    path?: string;
+    storage?: string;
+    dest_path?: string;
+    overwrite_workspace?: boolean;
+  }): Promise<{ status: string; message?: string; dest_path?: string }> {
+    const resp = await apiClient.post('/api/communication/notes/send-to-workspace', payload);
+    return resp.data;
+  },
+
+  async listNextcloud(workspaceId: string, path = '/'): Promise<{ status: string; path?: string; entries?: Array<{ name: string; path: string; is_dir: boolean; size?: number; modified?: string }> }> {
+    const resp = await apiClient.post('/api/workspaces/nextcloud/list', { workspace_id: workspaceId, path });
+    return resp.data;
+  },
+
+  async importFromNextcloud(payload: { workspace_id: string; remote_path: string; dest_path?: string; overwrite_workspace?: boolean }): Promise<{ status: string; message?: string; dest_path?: string; imported?: string[] }> {
+    const resp = await apiClient.post('/api/workspaces/nextcloud/import', payload);
+    return resp.data;
+  },
+
+  async exportToNextcloud(payload: { workspace_id: string; workspace_path: string; remote_path: string; overwrite?: boolean }): Promise<{ status: string; message?: string; remote_path?: string; uploaded?: string[]; exists?: boolean }> {
+    const resp = await apiClient.post('/api/workspaces/nextcloud/export', payload);
+    return resp.data;
+  },
+
+  async deleteNextcloudSource(payload: { workspace_id: string; remote_path?: string; workspace_path?: string; confirm: boolean }): Promise<{ status: string; message?: string; deleted?: string }> {
+    const resp = await apiClient.post('/api/workspaces/nextcloud/delete-source', payload);
+    return resp.data;
+  },
+
+  async getNextcloudOrigins(workspaceId: string, workspace_path?: string): Promise<{ status: string; origin?: unknown; origins?: Record<string, unknown> }> {
+    const resp = await apiClient.post('/api/workspaces/nextcloud/origins', { workspace_id: workspaceId, workspace_path });
+    return resp.data;
+  },
+
+  async importNoteToWorkspace(payload: { workspace_id: string; source_path?: string; dest_path?: string; content?: string; content_base64?: string; overwrite_workspace?: boolean }): Promise<{ status: string; message?: string; dest_path?: string }> {
+    const resp = await apiClient.post('/api/workspaces/notes/import', payload);
+    return resp.data;
+  },
+
   // Missions for a workspace (edit-last-mission / inspect)
   async getWorkspaceMissions(workspaceId: string, limit = 50): Promise<RavenMission[]> {
     const resp = await apiClient.get(`/api/workspaces/${encodeURIComponent(workspaceId)}/raven/missions?limit=${limit}`);

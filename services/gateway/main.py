@@ -10597,6 +10597,71 @@ async def proxy_note_attachment(request: Request):
     return await _proxy_execution_with_identity(request, "/execute/note", payload, as_user=body.get("as_user"))
 
 
+@app.post("/api/communication/notes/send-to-workspace")
+@app.post("/api/notes/send-to-workspace")
+async def proxy_send_note_to_workspace(request: Request):
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Expected a JSON object")
+    if not body.get("workspace_id") and not body.get("local_path"):
+        raise HTTPException(status_code=400, detail="workspace_id or local_path is required")
+    # Read the note content from Nextcloud via execution service.
+    read_payload = {
+        "action": "read",
+        "title": body.get("title"),
+        "path": body.get("path"),
+        "storage": body.get("storage", "nextcloud"),
+    }
+    user_ctx = await _resolve_user_context(request, dict(body))
+    read_resp = await get_http_client().post(
+        f"{EXECUTION_SVC}/execute/note",
+        json={**read_payload, "user_context": user_ctx},
+        headers={"X-Internal-Secret": INTERNAL_SECRET},
+        timeout=aiohttp.ClientTimeout(total=60),
+    )
+    if read_resp.status != 200:
+        return await _proxy_json_response(read_resp)
+    try:
+        read_data = await read_resp.json()
+    except Exception:
+        read_data = {}
+    if not isinstance(read_data, dict):
+        read_data = {}
+    status = str(read_data.get("status") or "").upper()
+    if status in ("ERROR", "FAILURE"):
+        message = str(read_data.get("message") or "Note read failed")
+        code = 404 if "not found" in message.lower() else 400
+        if isinstance(read_data.get("status_code"), int):
+            code = read_data["status_code"]
+        return JSONResponse(status_code=code, content=read_data)
+    content = ""
+    if isinstance(read_data, dict):
+        content = read_data.get("content") or read_data.get("text") or ""
+        if not content and isinstance(read_data.get("note"), dict):
+            content = read_data["note"].get("content") or ""
+    source_path = body.get("path") or body.get("title") or "note"
+    dest_path = body.get("dest_path")
+    if not dest_path:
+        slug = str(body.get("title") or "note").strip().replace(" ", "-").lower() or "note"
+        dest_path = f"notes/{slug}.md"
+    import_body = {
+        "workspace_id": body.get("workspace_id"),
+        "local_path": body.get("local_path"),
+        "user_context": user_ctx,
+        "source_path": source_path,
+        "dest_path": dest_path,
+        "content": content,
+        "overwrite_workspace": bool(body.get("overwrite_workspace", False)),
+    }
+    resp = await get_http_client().post(
+        f"{WORKSPACE_RUNTIME_SVC}/notes/import",
+        json=import_body,
+        headers={"X-Internal-Secret": INTERNAL_SECRET},
+        timeout=aiohttp.ClientTimeout(total=60),
+    )
+    return await _proxy_json_response(resp)
+
+
 @app.post("/api/communication/notes/empty_trash")
 async def proxy_empty_note_trash(request: Request):
     """Permanently delete every note in Notes/Trash."""
@@ -11979,6 +12044,36 @@ async def reset_workspace_sync_proxy(request: Request):
     return await _proxy_workspace_runtime_authed(
         "/provider/sync/workspace/reset", request, aiohttp.ClientTimeout(total=60)
     )
+
+
+@app.post("/api/workspaces/nextcloud/list")
+async def nextcloud_list_proxy(request: Request):
+    return await _proxy_workspace_runtime_authed("/nextcloud/list", request, aiohttp.ClientTimeout(total=60))
+
+
+@app.post("/api/workspaces/nextcloud/import")
+async def nextcloud_import_proxy(request: Request):
+    return await _proxy_workspace_runtime_authed("/nextcloud/import", request, aiohttp.ClientTimeout(total=3600))
+
+
+@app.post("/api/workspaces/nextcloud/export")
+async def nextcloud_export_proxy(request: Request):
+    return await _proxy_workspace_runtime_authed("/nextcloud/export", request, aiohttp.ClientTimeout(total=3600))
+
+
+@app.post("/api/workspaces/nextcloud/delete-source")
+async def nextcloud_delete_source_proxy(request: Request):
+    return await _proxy_workspace_runtime_authed("/nextcloud/delete-source", request, aiohttp.ClientTimeout(total=60))
+
+
+@app.post("/api/workspaces/nextcloud/origins")
+async def nextcloud_origins_proxy(request: Request):
+    return await _proxy_workspace_runtime_authed("/nextcloud/origins", request, aiohttp.ClientTimeout(total=60))
+
+
+@app.post("/api/workspaces/notes/import")
+async def workspace_notes_import_proxy(request: Request):
+    return await _proxy_workspace_runtime_authed("/notes/import", request, aiohttp.ClientTimeout(total=3600))
 
 
 @app.post("/api/workspaces/files/upload")
