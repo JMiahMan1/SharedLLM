@@ -294,6 +294,27 @@ async def chore_check_decide(request: Request, params: dict, reply: str | None) 
     return body
 
 
+@push_callback("game_night_rsvp")
+async def game_night_rsvp(request: Request, params: dict, reply: str | None) -> dict:
+    """A family member taps Join / Can't make it on a game-night notice, through
+    the same path as the game's own buttons (as the caller, never spoofable):
+    ``params`` is ``{"id", "response"}`` (``response`` is ``join`` or ``decline``).
+    Acts as the invitee's own answer on the night it was sent for."""
+    night_id = str(params.get("id") or "").strip()
+    response = str(params.get("response") or "").strip().lower()
+    if not night_id or response not in ("join", "decline"):
+        raise HTTPException(status_code=422, detail="params.id and params.response (join or decline) are required")
+    from services.gateway.main import _proxy_execution_with_identity
+
+    resp = await _proxy_execution_with_identity(
+        request, "/execute/game_nights", {"action": "rsvp", "night_id": night_id, "rsvp": response}
+    )
+    try:
+        return json.loads(resp.body)
+    except ValueError:
+        return {"status": "FAILURE", "message": "Execution gave no answer"}
+
+
 # --------------------------------------------------------------------------- Garden push callbacks (Phase 2)
 #
 # The morning digest surfaces garden_done / garden_snooze inline buttons.  A tap

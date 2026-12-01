@@ -94,6 +94,8 @@ final class PushCategories {
             "Missions that finished or need your approval.", NORMAL, GROUP_HOME, R.drawable.mi_flag),
         new Category("app_updates", "App updates",
             "A new version of the Jarvis app is ready to install.", QUIET, GROUP_HOME, R.drawable.mi_download),
+        new Category("games", "Family games",
+            "Game-night invites and reminders for the family game time.", POP_UP, GROUP_REMINDERS, R.drawable.mi_gamepad),
         new Category("admin", "System alerts",
             "Services down or back, error spikes, deploys, backups and disk space.", NORMAL, GROUP_HOME, R.drawable.mi_settings),
         new Category(GENERAL, "Other notices",

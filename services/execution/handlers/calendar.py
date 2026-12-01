@@ -1,13 +1,16 @@
 # services/execution/handlers/calendar.py
 import asyncio
 import logging
+import re
 import time
 import urllib.request
 from contextlib import suppress
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 
 import caldav
 import dateparser
+import icalendar
 import pytz
 from icalendar import Calendar
 
@@ -58,6 +61,53 @@ def _normalize_event_time(dt_value):
 MAX_READ_DAYS = 120
 #: Most occurrences one repeating event may contribute to a read.
 MAX_OCCURRENCES = 400
+
+#: A simple recurrence is weekly on a weekday: ``"weekly:<weekday>"`` (a bare
+#: weekday name also works). Maps onto an iCalendar ``FREQ=WEEKLY;BYDAY=..``.
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_RRULES_BY_WEEKDAY = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
+
+
+def _rrule_value(recurrence: str | None) -> str | None:
+    """``"weekly:monday"`` -> ``"FREQ=WEEKLY;BYDAY=MO"``; anything else -> None.
+
+    The household asked for simple recurrences only, so anything but a weekly
+    on a named weekday is refused rather than guessed at.
+    """
+    if not recurrence:
+        return None
+    freq, sep, day = str(recurrence).strip().lower().partition(":")
+    if not sep or freq != "weekly":
+        return None
+    key = re.sub(r"[^a-z]", "", day)
+    for index, name in enumerate(WEEKDAYS, start=1):
+        if key.startswith(name[:3]):
+            return f"FREQ=WEEKLY;BYDAY={_RRULES_BY_WEEKDAY[index - 1]}"
+    return None
+
+
+#: Family members are not e-mail addresses, but RFC 5545 demands a cal-address
+#: on an ATTENDEE line, so the family copy of an event carries the household's
+#: own address domain. The real invitation reaches them through notices (the
+#: game-night invite with its Join / Can't make it buttons); the calendar line
+#: is so everyone's calendar shows who is invited.
+ATTENDEE_DOMAIN = "jarvisos.app"
+
+
+def _attendees_value(attendees: list[str] | None) -> list[icalendar.vCalAddress]:
+    """Family member ids as ATTENDEE values (``ATTENDEE;CN=Sam:mailto:...``)."""
+    if not attendees:
+        return []
+    values: list[Any] = []
+    for member in attendees:
+        name = re.sub(r"\s+", "", str(member or ""))
+        if not name:
+            continue
+        attendee = icalendar.vCalAddress(f"mailto:{name.lower()}@{ATTENDEE_DOMAIN}")
+        attendee.params["CN"] = str(member)
+        values.append(attendee)
+    return values
+
 
 
 def _parse_bound(value: str | None) -> datetime | None:
@@ -577,14 +627,41 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                 if dt.tzinfo is None:
                     dt = _localize(dt)
                 dt_end = dt + timedelta(hours=1)
-                body = {
+                if req.end_time:
+                    parsed_end = dateparser.parse(req.end_time, settings={"PREFER_DATES_FROM": "future"})
+                    if parsed_end is None:
+                        return ExecutionResult(status="FAILURE", message=f"Could not parse date: {req.end_time}", service="calendar_add")
+                    if parsed_end.tzinfo is None:
+                        parsed_end = _localize(parsed_end)
+                    dt_end = parsed_end
+                # Skylight gets what its calendar_events endpoint supports:
+                # summary, starts_at/ends_at, description and an rrule. It has
+                # no attendee field — who is invited shows in the game-night
+                # notices, not on the Skylight screen — and it ignores fields
+                # it does not know.
+                body: dict = {
                     "summary": req.summary,
                     "starts_at": dt.isoformat(),
                     "ends_at": dt_end.isoformat(),
                 }
+                if req.description:
+                    body["description"] = req.description
+                rrule = _rrule_value(req.recurrence)
+                if rrule:
+                    body["rrule"] = rrule
                 result = await _skylight_request(session, "POST", "/calendar_events", body)
                 if result is not None:
-                    return ExecutionResult(status="SUCCESS", message=f"Added '{req.summary}' to Skylight.", service="calendar_add")
+                    event_id = None
+                    if isinstance(result, dict):
+                        data = result.get("data")
+                        if isinstance(data, dict):
+                            event_id = data.get("id")
+                        elif isinstance(data, list) and data and isinstance(data[0], dict):
+                            event_id = data[0].get("id")
+                    return ExecutionResult(
+                        status="SUCCESS", message=f"Added '{req.summary}' to Skylight.", service="calendar_add",
+                        detail={"event_id": str(event_id)} if event_id else None,
+                    )
                 return ExecutionResult(status="FAILURE", message="Failed to add Skylight event.", service="calendar_add")
 
             if target == "ical":
@@ -600,6 +677,15 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                 return ExecutionResult(status="FAILURE", message=f"Could not parse date: {req.start_time}", service="calendar_add")
             if dt.tzinfo is None:
                 dt = _localize(dt)
+            dt_end = dt + timedelta(hours=1)
+            if req.end_time:
+                parsed_end = dateparser.parse(req.end_time, settings={"PREFER_DATES_FROM": "future"})
+                if parsed_end is None:
+                    return ExecutionResult(status="FAILURE", message=f"Could not parse end_time: {req.end_time}", service="calendar_add")
+                if parsed_end.tzinfo is None:
+                    parsed_end = _localize(parsed_end)
+                dt_end = parsed_end
+            duration = dt_end - dt
             dt_utc = dt.astimezone(UTC)
 
             def _add():
@@ -620,14 +706,33 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                 if not selected and calendars:
                     selected = calendars[0]
                 if not selected:
-                    return "No writable calendar found."
-                selected.save_event(dtstart=dt_utc, dtend=dt_utc + timedelta(hours=1), summary=req.summary)
-                return f"Added '{req.summary}' to {selected.name} for {dt.strftime('%Y-%m-%d %I:%M %p %Z')}."
+                    return "No writable calendar found.", None
+                save: dict = {"dtstart": dt_utc, "dtend": dt_utc + duration, "summary": req.summary}
+                if req.description:
+                    save["description"] = req.description
+                attendees = _attendees_value(req.attendees)
+                if attendees:
+                    save["attendee"] = attendees
+                rrule = _rrule_value(req.recurrence)
+                if rrule:
+                    save["rrule"] = rrule
+                event = selected.save_event(**save)
+                uid = None
+                component = getattr(event, "icalendar_component", None)
+                if component is not None and component.get("uid"):
+                    uid_raw = component.decoded("uid")
+                    uid = uid_raw.decode() if isinstance(uid_raw, (bytes, bytearray)) else str(uid_raw)
+                return f"Added '{req.summary}' to {selected.name} for {dt.strftime('%Y-%m-%d %I:%M %p %Z')}.", uid
 
             try:
                 loop = asyncio.get_running_loop()
-                res_msg = await loop.run_in_executor(None, _add)
-                return ExecutionResult(status="SUCCESS", message=res_msg, service="calendar_add")
+                res_msg, event_id = await loop.run_in_executor(None, _add)
+                return ExecutionResult(
+                    status="SUCCESS",
+                    message=res_msg,
+                    service="calendar_add",
+                    detail={"event_id": event_id} if event_id else None,
+                )
             except Exception as e:
                 return ExecutionResult(status="FAILURE", message=f"Calendar add error: {e!s}", service="calendar_add")
 
