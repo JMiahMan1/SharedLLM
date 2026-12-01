@@ -16,6 +16,8 @@ final class PushCategories {
     static final String CHAT = "chat";
     static final String GENERAL = "general";
     static final String URGENT = "urgent";
+    /** Encouraging notices for family game nights, high scores and rematches. */
+    static final String GAMES = "games";
     /** A parent nudged the other in their private chat: its own sound and heartbeat vibration. */
     static final String NUDGE = "nudge";
     /**
@@ -67,6 +69,9 @@ final class PushCategories {
             "When the other parent nudges you in your private chat.", POP_UP, GROUP_FAMILY, R.drawable.mi_favorite),
         new Category("call", "Family calls",
             "When somebody starts a family call.", POP_UP, GROUP_FAMILY, R.drawable.mi_call),
+        new Category(GAMES, "Family games",
+            "Encouraging notices for family game nights, high scores and rematches.", NORMAL, GROUP_FAMILY,
+            R.drawable.mi_gamepad),
         new Category("family_presence", "Arrivals and departures",
             "When family arrive at or leave a saved place.", NORMAL, GROUP_FAMILY, R.drawable.mi_place),
         new Category("family_safety", "Family safety",
@@ -94,8 +99,6 @@ final class PushCategories {
             "Missions that finished or need your approval.", NORMAL, GROUP_HOME, R.drawable.mi_flag),
         new Category("app_updates", "App updates",
             "A new version of the Jarvis app is ready to install.", QUIET, GROUP_HOME, R.drawable.mi_download),
-        new Category("games", "Family games",
-            "Game-night invites and reminders for the family game time.", POP_UP, GROUP_REMINDERS, R.drawable.mi_gamepad),
         new Category("admin", "System alerts",
             "Services down or back, error spikes, deploys, backups and disk space.", NORMAL, GROUP_HOME, R.drawable.mi_settings),
         new Category(GENERAL, "Other notices",
