@@ -54,11 +54,11 @@ def test_table_cells_speak_as_comma_phrases_without_the_separator():
 
 
 def test_emoji_and_pictographs_go():
-    assert plain_speech("Great job! 🎉✨🇺🇸 Well done. ⏰") == "Great job! Well done."
+    assert plain_speech("Great job! \U0001f389\u2728\U0001f1fa\U0001f1f8 Well done. \u23f0") == "Great job! Well done."
 
 
 def test_symbols_are_worded_or_dropped():
-    assert plain_speech("Chat & Docs -> settings / gremlin") == "Chat and Docs to settings or gremlin"
+    assert plain_speech("Chat & Docs -> settings / gremlin") == "Chat and Docs, settings or gremlin"
     assert plain_speech("<b>Loud</b> word [1] [^1] stray | mark") == "Loud word stray mark"
     assert plain_speech("> quoted words") == "quoted words"
 
@@ -69,8 +69,8 @@ def test_repeated_punctuation_collapses_but_an_ellipsis_stays():
 
 
 def test_punctuation_apostrophes_and_contractions_stay():
-    assert plain_speech("It's Ben's: won't you (please) read it? \"Yes,\" she said; 30% / 45°.") == \
-        "It's Ben's: won't you (please) read it? \"Yes,\" she said; 30% or 45°."
+    assert plain_speech("It's Ben's: won't you (please) read it? \"Yes,\" she said; 30% / 45\u00b0.") == \
+        "It's Ben's: won't you (please) read it? \"Yes,\" she said; 30% or 45\u00b0."
 
 
 def test_ssmd_annotations_and_pause_marks_pass_untouched():
@@ -87,8 +87,21 @@ def test_a_long_markdown_reply_becomes_plain_spoken_lines():
     reply = ("## Starting **Music Assistant** up now\n"
              "- Turning off the lamp right away\n"
              "- Closing the door quietly\n"
-             "[Music Assistant](https://github.com/music-assistant/server) will be ready 🎉\n")
+             "[Music Assistant](https://github.com/music-assistant/server) will be ready \U0001f389\n")
     assert plain_speech(reply) == ("Starting Music Assistant up now.\n"
                                    "Turning off the lamp right away.\n"
                                    "Closing the door quietly.\n"
                                    "Music Assistant will be ready")
+
+
+def test_arrows_become_spoken_pauses():
+    assert plain_speech("A -> B") == "A, B"
+    assert plain_speech("A -> -> B") == "A, B"
+    assert plain_speech("Step 1: open app -> tap Settings") == "Step 1: open app, tap Settings"
+    assert plain_speech("-> next") == "next"
+    assert plain_speech("A ->") == "A"
+    assert plain_speech("First line\n-> Second line") == "First line. Second line"
+    assert plain_speech("Alpha \u2192 Beta") == "Alpha, Beta"
+    assert plain_speech(
+        "Alpha \u2794 Beta \u27a4 Gamma \u279f Delta"
+    ) == "Alpha, Beta, Gamma, Delta"
