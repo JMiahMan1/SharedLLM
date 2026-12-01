@@ -46,10 +46,10 @@ public final class GamesHub {
             this.joinable = joinable;
         }
 
-        /** The Jarvis path that opens this room (party rooms open the shelf, where the TV link lives). */
+        /** The Jarvis path that opens this room, straight into the game with its code. */
         public String path() {
-            if (game.startsWith("family-")) return "/family?tab=games&play=" + game + "&room=" + code;
-            return "/family?tab=games";
+            if (game.isEmpty() || code.isEmpty()) return "/family?tab=games";
+            return "/family?tab=games&play=" + game + "&room=" + code;
         }
     }
 
