@@ -135,6 +135,26 @@ def test_a_category_turned_off_is_dropped_and_recorded_nowhere(client, rc, sent,
     assert not any(k.startswith("telemetry:notify_once") for k in rc.strings)
 
 
+def test_a_games_notice_is_accepted_and_delivered(client, rc, sent, identity):
+    identity["prefs"]["sam"] = {"games": True}
+    body = {**LINKED, "user": "sam", "category": "games", "kind": "game_score", "title": "New high score",
+            "data": {"url": "/family?tab=games&play=space-invaders"}}
+    resp = client.post("/api/telemetry/notify", headers=HEADERS, json=body)
+    assert resp.status_code == 200
+    assert resp.json()["ntfy"] is True
+    assert sent["ntfy"]
+    assert _outbox(client, "sam")[-1]["category"] == "games"
+
+
+def test_a_games_notice_the_person_turned_off_is_dropped(client, rc, sent, identity):
+    identity["prefs"]["sam"] = {"games": False}
+    body = {**LINKED, "user": "sam", "category": "games", "kind": "game_score", "title": "New high score"}
+    resp = client.post("/api/telemetry/notify", headers=HEADERS, json=body).json()
+    assert resp["dropped"] == "preference"
+    assert _outbox(client, "sam") == []
+    assert sent == {"webpush": [], "ntfy": []}
+
+
 def test_sos_is_delivered_even_with_family_safety_off(client, rc, sent, identity):
     identity["prefs"]["sam"] = {"family_safety": False}
     sos = {**LINKED, "user": "sam", "category": "family_safety", "priority": 5, "title": "SOS from Alex"}

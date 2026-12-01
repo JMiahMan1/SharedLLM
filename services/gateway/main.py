@@ -7118,9 +7118,36 @@ async def proxy_arcade_score(slug: str, request: Request):
                 },
                 timeout=aiohttp.ClientTimeout(total=8.0),
             )
-            return await _proxy_json_response(resp)
+            status = getattr(resp, "status", 200)
+            payload = None
+            try:
+                payload = await resp.json(content_type=None)
+            except Exception:
+                payload = None
+            if payload is None:
+                # The arcade answered with something else: keep its status, body as-is.
+                try:
+                    text = await resp.text()
+                except Exception:
+                    text = ""
+                response = JSONResponse(status_code=status, content=text)
+            else:
+                response = JSONResponse(status_code=status, content=payload)
     except (aiohttp.ClientError, BackendUnavailable) as exc:
         raise HTTPException(status_code=_arcade_status(exc), detail=_arcade_error(exc)) from exc
+    # The reply decides the round of encouragements: the player's own best, the
+    # rematches owed to the family members they dethroned. Encouragements are
+    # for Family Games only — the arcade shares this endpoint with the
+    # benchmark shelf, and those scores stay quiet. Never fails the score.
+    try:
+        if notices.game_round_worth_a_notice(payload) and slug in await _family_published_slugs():
+            await notices.game_score_notices(
+                slug=slug, payload=payload, user=user, score=score, title=str(payload.get("title") or slug) if isinstance(payload, dict) else slug,
+                now=time.time(),
+            )
+    except Exception as exc:
+        log.warning(f"[arcade] score notices failed for {slug}/{user}: {type(exc).__name__}: {exc}")
+    return response
 
 
 @app.get("/api/arcade/highscores")

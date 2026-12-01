@@ -18,7 +18,7 @@ import org.junit.Test;
 public class PushCategoriesTest {
 
     private static final List<String> CONTRACT = Arrays.asList(
-        "chat", "family_presence", "family_safety", "leave_by", "calendar", "timers", "bible",
+        "chat", "family_presence", "family_safety", "leave_by", "calendar", "timers", "bible", "games",
         "reports", "home", "jobs", "raven", "app_updates", "health", "admin");
 
     @Test

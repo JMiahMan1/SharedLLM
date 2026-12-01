@@ -128,7 +128,7 @@ Every service keeps calling telemetry; nobody else talks to ntfy.
 - `category` (required for new senders, defaults to `general`) is what
   preferences switch on and off. Categories:
   `chat`, `call`, `family_presence`, `family_safety`, `leave_by`, `calendar`,
-  `timers`, `bible`, `reports`, `home`, `jobs`, `raven`, `app_updates`,
+  `timers`, `bible`, `games`, `reports`, `home`, `jobs`, `raven`, `app_updates`,
   `health`, `admin` (admins only).
 - `priority` 1 to 5 (ntfy's scale; 5 = urgent, used for SOS and leaks).
 - `audience` is `"all"` (everyone, the default) or `"parents"`: a parents-only
@@ -296,6 +296,7 @@ Targets, by sender (the item in brackets is the focus):
 | trainer (admins) | Lab > Training |
 | find my phone | the app (the alarm has Stop) |
 | Bible reminders | the reader at the passage (`ref`, `verse`, `#v<n>`) |
+| game encouragement, score notices, game invite | Family > Games (`?tab=games&play=<slug>[&room=<code>]`) |
 
 `scripts/notify_admins.sh` takes the page as its fifth argument (default
 `/admin/services`).
@@ -547,6 +548,7 @@ All in `services/ui/android/app/src/main/java/com/jarvisos/app/`.
 | calendar | execution `calendar_reminders` | event reminders, `reminder_minutes` before (calendar settings, default 30, 0 = off); all-day events at 8:00 on each of their days; in the person's `timezone` calendar setting, else the household's |
 | timers | automation / execution `notify_timer_done` | timer or alarm done, tag per timer (Stop, Snooze 5 min, +1 min: callbacks `timer_stop`, `timer_snooze`, `timer_add_minute`) |
 | bible | bible `reminders` | daily reading reminder |
+| games | gateway, the score proxy and the games encouragement loop | encouraging notices for family game nights, a personal best or top rank, rematches after a dethrone, and an open multiplayer room to join |
 | reports | telemetry `deliver_notice` | scheduled report ready or failed |
 | home | execution `home_alerts` (Home Assistant) | doorbell, motion while nobody is home, garage open too long, door unlocked at night, washer or dryer done, water leak (priority 5); only entities mapped in the `home_alert_entities` setting, to everyone or the people listed |
 | weather | execution `weather` (Open-Meteo, docs/WEATHER.md) | a `weather_reminders` rule met within its window (rain, snow, freeze, heat, wind), once per episode, to the people listed or everyone; tag per rule (Open goes to the dashboard) |
