@@ -119,19 +119,30 @@ final class WeatherSceneRenderer {
 
         if (scene.celestialBody == WeatherScene.CelestialBody.SUN) {
             float radius = 9.5f;
-            Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
-            halo.setShader(new RadialGradient(cx, cy, radius * 3.0f,
-                    0x55FDE68A, 0x00FDE68A, Shader.TileMode.CLAMP));
-            canvas.drawCircle(cx, cy, radius * 3.0f, halo);
+            boolean warm = scene.phase == WeatherScene.Phase.DAWN || scene.phase == WeatherScene.Phase.DUSK;
 
+            int[] bloomColors = warm
+                    ? new int[]{0x50FB923C, 0x20F59E0B, 0x08F59E0B, 0x00F59E0B}
+                    : new int[]{0x40FDE047, 0x18FEF08A, 0x06FEF08A, 0x00FEF08A};
+            Paint bloom = new Paint(Paint.ANTI_ALIAS_FLAG);
+            bloom.setShader(new RadialGradient(cx, cy, radius * 4.2f,
+                    bloomColors, new float[]{0f, 0.35f, 0.68f, 1f}, Shader.TileMode.CLAMP));
+            canvas.drawCircle(cx, cy, radius * 4.2f, bloom);
+
+            int[] discColors = warm
+                    ? new int[]{0xFFFFFEF5, 0xFFFFEDD5, 0xFFFB923C, 0x00F97316}
+                    : new int[]{0xFFFFFEF5, 0xFFFEF9C3, 0xFFFDE047, 0x00FACC15};
             Paint disc = new Paint(Paint.ANTI_ALIAS_FLAG);
-            disc.setColor(0xFFFDE68A);
+            disc.setShader(new RadialGradient(cx, cy, radius,
+                    discColors, new float[]{0f, 0.58f, 0.88f, 1f}, Shader.TileMode.CLAMP));
             canvas.drawCircle(cx, cy, radius, disc);
         } else {
             float radius = 8.5f;
             Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
             halo.setShader(new RadialGradient(cx, cy, radius * 2.6f,
-                    0x38E2E8F0, 0x00E2E8F0, Shader.TileMode.CLAMP));
+                    new int[]{0x38E2E8F0, 0x14C7D2FE, 0x00E2E8F0},
+                    new float[]{0f, 0.55f, 1f},
+                    Shader.TileMode.CLAMP));
             canvas.drawCircle(cx, cy, radius * 2.6f, halo);
 
             Paint lit = new Paint(Paint.ANTI_ALIAS_FLAG);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { sceneFor, type MoonPhase, type WeatherResponse, type WeatherSceneDescriptor } from '../../lib/weather';
 
 interface WeatherSceneProps {
@@ -78,13 +78,14 @@ function useDocumentHidden(): boolean {
   return hidden;
 }
 
-function MoonDisc({ cx, cy, moon }: { cx: number; cy: number; moon: MoonPhase }) {
+function MoonDisc({ cx, cy, moon, id }: { cx: number; cy: number; moon: MoonPhase; id: string }) {
   const illum = Math.max(0, Math.min(100, moon.illumination ?? 50));
   const phase = (moon.phase ?? '').toLowerCase();
   const waxing = phase.includes('waxing') || phase.includes('first');
   const full = illum >= 92 || phase === 'full moon';
   const newMoon = illum <= 8 || phase === 'new moon';
   const r = 13;
+  const haloId = `${id}-moon-halo`;
 
   // Inner terminator x-radius scales smoothly from r (crescent) to -r (gibbous)
   const litFrac = illum / 100;
@@ -92,10 +93,18 @@ function MoonDisc({ cx, cy, moon }: { cx: number; cy: number; moon: MoonPhase })
   const gibbous = litFrac > 0.5;
   const sweepTerminator = waxing ? (gibbous ? 1 : 0) : (gibbous ? 0 : 1);
   const sweepOuter = waxing ? 1 : 0;
+  const haloOpacity = newMoon ? 0.05 : 0.14;
 
   return (
     <g data-testid="scene-moon" data-moon-phase={moon.phase} data-moon-illumination={String(moon.illumination)}>
-      <circle cx={cx} cy={cy} r={r * 2.1} fill="#e0e7ff" opacity={newMoon ? 0.05 : 0.14} />
+      <defs>
+        <radialGradient id={haloId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#e0e7ff" stopOpacity={String(haloOpacity)} />
+          <stop offset="55%" stopColor="#c7d2fe" stopOpacity={String(Number((haloOpacity * 0.45).toFixed(3)))} />
+          <stop offset="100%" stopColor="#e0e7ff" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <circle cx={cx} cy={cy} r={r * 2.1} fill={`url(#${haloId})`} />
       <circle cx={cx} cy={cy} r={r} fill="#1e293b" stroke="#cbd5e1" strokeOpacity="0.3" strokeWidth="1" />
       {full && <circle cx={cx} cy={cy} r={r} fill="#f1f5f9" opacity="0.95" />}
       {!full && !newMoon && (
@@ -109,15 +118,104 @@ function MoonDisc({ cx, cy, moon }: { cx: number; cy: number; moon: MoonPhase })
   );
 }
 
-function SunDisc({ cx, cy, phase }: { cx: number; cy: number; phase: WeatherSceneDescriptor['phase'] }) {
+function SunDisc({
+  cx,
+  cy,
+  phase,
+  cloudOpacity = 0,
+  id,
+}: {
+  cx: number;
+  cy: number;
+  phase: WeatherSceneDescriptor['phase'];
+  cloudOpacity?: number;
+  id: string;
+}) {
   const warm = phase === 'dawn' || phase === 'dusk';
-  const core = warm ? '#fed7aa' : '#fef08a';
-  const halo = warm ? '#fb923c' : '#fde047';
+  const dim = cloudOpacity > 0.65 ? 0.78 : 1;
+  const bloomId = `${id}-sun-bloom`;
+  const coronaId = `${id}-sun-corona`;
+  const discId = `${id}-sun-disc`;
+
+  const bloomStops = warm
+    ? [
+        { offset: '0%', color: '#fb923c', opacity: 0.32 * dim },
+        { offset: '35%', color: '#f59e0b', opacity: 0.16 * dim },
+        { offset: '68%', color: '#f59e0b', opacity: 0.05 * dim },
+        { offset: '100%', color: '#f59e0b', opacity: 0 },
+      ]
+    : [
+        { offset: '0%', color: '#fde047', opacity: 0.24 * dim },
+        { offset: '35%', color: '#fef08a', opacity: 0.12 * dim },
+        { offset: '68%', color: '#fef08a', opacity: 0.04 * dim },
+        { offset: '100%', color: '#fef08a', opacity: 0 },
+      ];
+
+  const coronaStops = warm
+    ? [
+        { offset: '0%', color: '#fdba74', opacity: 0.5 * dim },
+        { offset: '38%', color: '#fb923c', opacity: 0.24 * dim },
+        { offset: '68%', color: '#f59e0b', opacity: 0.08 * dim },
+        { offset: '100%', color: '#f59e0b', opacity: 0 },
+      ]
+    : [
+        { offset: '0%', color: '#fef9c3', opacity: 0.42 * dim },
+        { offset: '38%', color: '#fde047', opacity: 0.2 * dim },
+        { offset: '68%', color: '#fde047', opacity: 0.06 * dim },
+        { offset: '100%', color: '#fde047', opacity: 0 },
+      ];
+
+  const discStops = warm
+    ? [
+        { offset: '0%', color: '#fffef5', opacity: 1 },
+        { offset: '58%', color: '#ffedd5', opacity: 0.99 },
+        { offset: '88%', color: '#fb923c', opacity: 0.88 },
+        { offset: '100%', color: '#f97316', opacity: 0 },
+      ]
+    : [
+        { offset: '0%', color: '#fffef5', opacity: 1 },
+        { offset: '58%', color: '#fef9c3', opacity: 0.99 },
+        { offset: '88%', color: '#fde047', opacity: 0.88 },
+        { offset: '100%', color: '#facc15', opacity: 0 },
+      ];
+
   return (
     <g data-testid="scene-sun">
-      <circle cx={cx} cy={cy} r="36" fill={halo} opacity={warm ? 0.22 : 0.16} />
-      <circle cx={cx} cy={cy} r="22" fill={halo} opacity={warm ? 0.34 : 0.26} />
-      <circle cx={cx} cy={cy} r="13" fill={core} opacity="0.96" />
+      <defs>
+        <radialGradient id={bloomId} cx="50%" cy="50%" r="50%">
+          {bloomStops.map((stop) => (
+            <stop
+              key={stop.offset}
+              offset={stop.offset}
+              stopColor={stop.color}
+              stopOpacity={String(Number(stop.opacity.toFixed(3)))}
+            />
+          ))}
+        </radialGradient>
+        <radialGradient id={coronaId} cx="50%" cy="50%" r="50%">
+          {coronaStops.map((stop) => (
+            <stop
+              key={stop.offset}
+              offset={stop.offset}
+              stopColor={stop.color}
+              stopOpacity={String(Number(stop.opacity.toFixed(3)))}
+            />
+          ))}
+        </radialGradient>
+        <radialGradient id={discId} cx="50%" cy="50%" r="50%">
+          {discStops.map((stop) => (
+            <stop
+              key={stop.offset}
+              offset={stop.offset}
+              stopColor={stop.color}
+              stopOpacity={String(Number(stop.opacity.toFixed(3)))}
+            />
+          ))}
+        </radialGradient>
+      </defs>
+      <circle cx={cx} cy={cy} r="64" fill={`url(#${bloomId})`} />
+      <circle cx={cx} cy={cy} r="26" fill={`url(#${coronaId})`} />
+      <circle cx={cx} cy={cy} r="13.5" fill={`url(#${discId})`} />
     </g>
   );
 }
@@ -130,6 +228,8 @@ export function WeatherScene({ forecast, now, compact = false, className = '' }:
   const reducedMotion = useReducedMotion();
   const tabHidden = useDocumentHidden();
   const scene = useMemo(() => sceneFor(forecast, now), [forecast, now]);
+  const rawId = useId();
+  const sceneId = rawId.replace(/:/g, '');
 
   const animate = !reducedMotion;
   const arcX = 44 + 312 * scene.celestial.position;
@@ -195,9 +295,9 @@ export function WeatherScene({ forecast, now, compact = false, className = '' }:
         {/* Celestial body (sun or moon along real arc) */}
         <g data-scene-layer={scene.celestial.body}>
           {scene.celestial.body === 'sun' ? (
-            <SunDisc cx={arcX} cy={arcY} phase={scene.phase} />
+            <SunDisc cx={arcX} cy={arcY} phase={scene.phase} cloudOpacity={scene.clouds.opacity} id={sceneId} />
           ) : (
-            <MoonDisc cx={arcX} cy={arcY} moon={scene.celestial.moon} />
+            <MoonDisc cx={arcX} cy={arcY} moon={scene.celestial.moon} id={sceneId} />
           )}
         </g>
 

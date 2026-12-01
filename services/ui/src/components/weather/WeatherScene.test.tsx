@@ -137,4 +137,71 @@ describe('WeatherScene', () => {
     expect(container.querySelector('[data-scene-layer="clouds"]')?.children.length).toBeLessThanOrEqual(3);
     expect(container.querySelector('[data-scene-layer="precipitation"]')?.children.length).toBeLessThanOrEqual(10);
   });
+
+  it('renders sun with smooth radial gradients and no hard-edged concentric halo rings', () => {
+    const { container } = render(<WeatherScene forecast={makeForecast({ icon: 'clear', cloud: 0 })} now={NOON} />);
+    const sun = container.querySelector('[data-testid="scene-sun"]');
+    expect(sun).toBeInTheDocument();
+
+    const gradients = sun?.querySelectorAll('radialGradient');
+    expect(gradients?.length).toBeGreaterThanOrEqual(3);
+
+    const circles = Array.from(sun?.querySelectorAll('circle') ?? []);
+    expect(circles.length).toBeGreaterThanOrEqual(3);
+    circles.forEach((circle) => {
+      expect(circle.getAttribute('fill')).toMatch(/^url\(#/);
+    });
+  });
+
+  it('uses distinct sun gradient IDs across multiple mounted WeatherScene instances', () => {
+    const { container } = render(
+      <div>
+        <WeatherScene forecast={makeForecast({ icon: 'clear', cloud: 0 })} now={NOON} />
+        <WeatherScene forecast={makeForecast({ icon: 'clear', cloud: 0 })} now={NOON} />
+      </div>,
+    );
+
+    const suns = container.querySelectorAll('[data-testid="scene-sun"]');
+    expect(suns).toHaveLength(2);
+
+    const ids = Array.from(container.querySelectorAll('[data-testid="scene-sun"] radialGradient'))
+      .map((node) => node.getAttribute('id'))
+      .filter((id): id is string => Boolean(id));
+
+    expect(ids.length).toBeGreaterThanOrEqual(6);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('renders daytime and dawn/dusk sun palettes cleanly', () => {
+    const { container, rerender } = render(
+      <WeatherScene forecast={makeForecast({ icon: 'clear', cloud: 0 })} now={NOON} />,
+    );
+
+    const dayStops = Array.from(container.querySelectorAll('[data-testid="scene-sun"] radialGradient stop'))
+      .map((stop) => stop.getAttribute('stop-color')?.toLowerCase());
+    expect(dayStops).toContain('#fde047');
+    expect(dayStops).not.toContain('#fb923c');
+
+    rerender(<WeatherScene forecast={makeForecast({ icon: 'clear', cloud: 0 })} now={SUNRISE + 600} />);
+    expect(screen.getByTestId('weather-scene')).toHaveAttribute('data-scene-phase', 'dawn');
+
+    const dawnStops = Array.from(container.querySelectorAll('[data-testid="scene-sun"] radialGradient stop'))
+      .map((stop) => stop.getAttribute('stop-color')?.toLowerCase());
+    expect(dawnStops).toContain('#fb923c');
+  });
+
+  it('renders moon halo with a smooth radial gradient', () => {
+    const midnight = SUNSET + 6 * 3600;
+    const { container } = render(
+      <WeatherScene forecast={makeForecast({ icon: 'clear', is_day: false, cloud: 5 })} now={midnight} />,
+    );
+
+    const moon = container.querySelector('[data-testid="scene-moon"]');
+    expect(moon).toBeInTheDocument();
+    const haloGradient = moon?.querySelector('radialGradient');
+    expect(haloGradient).toBeInTheDocument();
+    const stops = haloGradient?.querySelectorAll('stop');
+    expect(stops?.length).toBeGreaterThanOrEqual(3);
+    expect(stops?.[stops.length - 1]?.getAttribute('stop-opacity')).toBe('0');
+  });
 });
