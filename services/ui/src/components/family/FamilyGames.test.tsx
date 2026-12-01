@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import FamilyGames from './FamilyGames';
 import { api } from '../../services/api';
-import type { FamilyGameCard, FamilyGamesResponse } from '../../types/api';
+import type { FamilyGameCard, FamilyGameNight, FamilyGamesResponse } from '../../types/api';
 import type { ChatShortcutPluginInterface, ChatShortcutRequest } from '../../plugins/chatShortcut';
 
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
@@ -25,6 +25,11 @@ vi.mock('../../services/api', async (importOriginal) => {
       castArcadeTv: vi.fn(),
       getPartyRooms: vi.fn(),
       endPartyRoom: vi.fn(),
+      getFamilyDirectory: vi.fn(),
+      getFamilyGameNights: vi.fn(),
+      createFamilyGameNight: vi.fn(),
+      rsvpFamilyGameNight: vi.fn(),
+      cancelFamilyGameNight: vi.fn(),
     },
   };
 });
@@ -40,6 +45,11 @@ const m = {
   castTv: vi.mocked(api.castArcadeTv),
   partyRooms: vi.mocked(api.getPartyRooms),
   endRoom: vi.mocked(api.endPartyRoom),
+  directory: vi.mocked(api.getFamilyDirectory),
+  nights: vi.mocked(api.getFamilyGameNights),
+  createNight: vi.mocked(api.createFamilyGameNight),
+  rsvpNight: vi.mocked(api.rsvpFamilyGameNight),
+  cancelNight: vi.mocked(api.cancelFamilyGameNight),
 };
 
 function card(slug: string, overrides: Partial<FamilyGameCard> = {}): FamilyGameCard {
@@ -68,6 +78,21 @@ const base: FamilyGamesResponse = {
   games: [card('family-cloud-hop')],
   review: [],
   unpublished: [],
+};
+
+const night: FamilyGameNight = {
+  id: 'gn-1',
+  organiser: 'alex',
+  game_slug: 'family-cloud-hop',
+  title: 'Cloud Hop night',
+  start_time: '2026-12-04T19:00:00',
+  duration_minutes: 60,
+  repeat_weekly_on: '',
+  invitees: ['kate', 'sam'],
+  rsvp: { sam: 'join' },
+  status: 'scheduled',
+  room_code: 'DOVE',
+  next_occurrence: '2026-12-04T19:00:00',
 };
 
 function renderIt(url = '/family?tab=games') {
@@ -123,6 +148,11 @@ beforeEach(() => {
     ],
   });
   m.highscores.mockResolvedValue({ success: true, arcade_available: true, players: [], games: [] });
+  m.directory.mockResolvedValue([
+    { username: 'kate', display_name: 'Kate', nextcloud_user: null, avatar: null },
+    { username: 'sam', display_name: 'Sam', nextcloud_user: null, avatar: null },
+  ]);
+  m.nights.mockResolvedValue({ status: 'SUCCESS', message: 'Loaded 0 game night(s).', detail: { nights: [] } });
 });
 
 describe('FamilyGames', () => {
@@ -375,5 +405,66 @@ describe('FamilyGames party rooms (admin)', () => {
     renderIt();
     await screen.findByTestId('family-shelf').catch(() => null);
     expect(m.partyRooms).not.toHaveBeenCalled();
+  });
+});
+
+describe('FamilyGames game nights', () => {
+  it('opens the schedule sheet and creates a night for the family', async () => {
+    m.getFamilyGames.mockResolvedValue(base);
+    m.nights.mockResolvedValue({ status: 'SUCCESS', message: 'Scheduled Cloud hop night.', service: 'game_nights', detail: { nights: [] } });
+    m.createNight.mockResolvedValue({ status: 'SUCCESS', message: 'Scheduled Cloud hop night.', service: 'game_nights', detail: {} });
+    renderIt();
+
+    fireEvent.click(await screen.findByTestId('family-schedule-game-night'));
+
+    const start = screen.getByTestId('family-night-start') as HTMLInputElement;
+    fireEvent.change(start, { target: { value: '2026-12-04T19:00' } });
+    fireEvent.change(screen.getByTestId('family-night-game'), { target: { value: 'family-cloud-hop' } });
+    fireEvent.submit(screen.getByTestId('family-schedule-form'));
+
+    await waitFor(() => expect(m.createNight).toHaveBeenCalledTimes(1));
+    expect(m.createNight).toHaveBeenCalledWith(
+      expect.objectContaining({
+        game_slug: 'family-cloud-hop',
+        start_time: expect.any(String),
+        duration_minutes: 60,
+      }),
+    );
+  });
+
+  it("lists the household's upcoming game nights with RSVP actions", async () => {
+    m.getFamilyGames.mockResolvedValue(base);
+    m.nights.mockResolvedValue({
+      status: 'SUCCESS',
+      message: 'Loaded 1 game night(s).',
+      service: 'game_nights',
+      detail: { nights: [night] },
+    });
+    renderIt();
+
+    const card = await screen.findByTestId('family-game-night-gn-1');
+    expect(card).toHaveTextContent('Cloud Hop night');
+    expect(screen.getByTestId('family-game-night-when-gn-1')).toHaveTextContent(/Dec/);
+    expect(screen.getByTestId('family-game-night-rsvp-sam')).toHaveTextContent('in');
+    expect(screen.getByTestId('family-game-night-join-gn-1')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('family-game-night-join-gn-1'));
+    await waitFor(() => expect(m.rsvpNight).toHaveBeenCalledWith('gn-1', 'join'));
+  });
+
+  it('lets the organiser cancel a game night', async () => {
+    m.getFamilyGames.mockResolvedValue({ ...base, is_admin: true });
+    m.nights.mockResolvedValue({
+      status: 'SUCCESS',
+      message: 'Loaded 1 game night(s).',
+      service: 'game_nights',
+      detail: { nights: [{ ...night, organiser: 'kate', invitees: ['kate'] }] },
+    });
+    renderIt();
+
+    const card = await screen.findByTestId('family-game-night-gn-1');
+    expect(within(card).getByRole('button', { name: /Cancel game night/ })).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: /Cancel game night/ }));
+    await waitFor(() => expect(m.cancelNight).toHaveBeenCalledWith('gn-1'));
   });
 });

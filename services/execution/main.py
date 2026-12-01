@@ -52,6 +52,7 @@ from services.execution.handlers import (
     diagnostics,
     drop_in,
     esphome,
+    game_nights,
     groups,
     learning,
     light,
@@ -99,6 +100,7 @@ from services.execution.schemas import (
     EsphomeRequest,
     ExecutionLogRequest,
     ExecutionResult,
+    GameNightRequest,
     GhRequest,
     GitOperationRequest,
     HAConfigRequest,
@@ -502,8 +504,10 @@ async def lifespan(app: FastAPI):
     leave_by_task = asyncio.create_task(leave_by_loop())
     # Phone reminders before calendar events, and Home Assistant home notices
     from services.execution.calendar_reminders import calendar_reminder_loop
+    from services.execution.handlers.game_nights import game_night_loop
     from services.execution.home_alerts import home_alert_loop
     reminder_tasks = [asyncio.create_task(calendar_reminder_loop()), asyncio.create_task(home_alert_loop())]
+    reminder_tasks.append(asyncio.create_task(game_night_loop()))
     # Open-Meteo forecast: weather reminders and the weather-vs-energy rollup
     from services.execution.weather import weather_loop
     reminder_tasks.append(asyncio.create_task(weather_loop()))
@@ -1109,6 +1113,12 @@ async def execute_security(req: security.SecurityRequest):
 @app.post("/execute/calendar", response_model=ExecutionResult)
 async def execute_calendar(req: CalendarRequest):
     return await calendar.handle_calendar(req)
+
+
+@app.post("/execute/game_nights", response_model=ExecutionResult)
+async def execute_game_nights(req: GameNightRequest):
+    """Family game nights: create, list, RSVP or cancel."""
+    return await game_nights.handle_game_nights(req)
 
 @app.post("/execute/note", response_model=ExecutionResult)
 async def execute_note(req: NoteRequest):

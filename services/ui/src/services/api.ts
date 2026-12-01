@@ -122,6 +122,7 @@ import type {
   ArcadeHighscoresResponse,
   ArcadeCollection,
   FamilyGamesResponse,
+  FamilyGameNightsResponse,
   FamilyGameState,
   TimerRecord,
   TimerDevicesResponse,
@@ -5229,6 +5230,35 @@ export const api = {
       score,
       capture_id: captureId,
     });
+    return resp.data;
+  },
+
+  /** The household's upcoming family game nights (create/list/RSVP/cancel). */
+  async getFamilyGameNights(): Promise<FamilyGameNightsResponse> {
+    const resp = await apiClient.post('/api/family/game-nights/list', {});
+    return resp.data;
+  },
+
+  async createFamilyGameNight(body: {
+    game_slug?: string;
+    title?: string;
+    start_time?: string;
+    duration_minutes?: number;
+    repeat_weekly_on?: string;
+    invitees?: string[];
+    room_code?: string;
+  }): Promise<ExecutionResponse> {
+    const resp = await apiClient.post('/api/family/game-nights', body);
+    return resp.data;
+  },
+
+  async rsvpFamilyGameNight(nightId: string, response: 'join' | 'decline'): Promise<ExecutionResponse> {
+    const resp = await apiClient.post(`/api/family/game-nights/${encodeURIComponent(nightId)}/rsvp`, { response });
+    return resp.data;
+  },
+
+  async cancelFamilyGameNight(nightId: string): Promise<ExecutionResponse> {
+    const resp = await apiClient.post(`/api/family/game-nights/${encodeURIComponent(nightId)}/cancel`, {});
     return resp.data;
   },
 

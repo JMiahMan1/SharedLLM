@@ -39,6 +39,7 @@ export const NOTIFICATION_CATEGORIES: NotificationCategory[] = [
   { id: 'jobs', label: 'Finished jobs', description: 'Songs, pictures and audiobooks that are ready.' },
   { id: 'raven', label: 'Raven missions', description: 'Missions that finished or need your approval.' },
   { id: 'app_updates', label: 'App updates', description: 'A new version of the Jarvis app is ready to install.' },
+  { id: 'games', label: 'Family games', description: 'Game-night invites and reminders for the family game time.' },
   {
     id: 'admin',
     label: 'System alerts',
