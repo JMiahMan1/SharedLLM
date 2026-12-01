@@ -92,6 +92,7 @@ def world(monkeypatch):
     monkeypatch.setattr(geo, "_viewer_may_see", may_see)
     monkeypatch.setattr(geo, "_send_notice", send)
     monkeypatch.setattr(geo, "compute_eta", eta)
+    monkeypatch.setattr(geo, "PRESENCE_GROUP_WINDOW_S", 0.0)
     # The later look at a pending arrival is a background timer; tests run it
     # by hand (``_confirm_pending_arrival``) instead of waiting two minutes.
     later = []
@@ -251,7 +252,7 @@ async def test_presence_notices_are_family_presence_with_a_map_button(world):
     await geo._presence_transition(r, "sam", 39.7393, -104.9903, t + 600)
     await geo._presence_transition(r, "sam", 39.7393, -104.9903, t + 750)   # still there
     notice = world.payloads[0]
-    assert notice["category"] == "family_presence" and notice["tag"] == "presence:sam"
+    assert notice["category"] == "family_presence" and notice["tag"].startswith("presence:zone.home:arrived:")
     assert notice["data"]["url"] == "/wander?person=sam"
     assert notice["actions"] == [{"label": "Map", "type": "view", "url": "/wander?person=sam"}]
 

@@ -122,6 +122,7 @@ async def test_children_hear_arrivals_only_at_a_place_they_were_named_for(sent, 
     monkeypatch.setattr(geo, "_co_travelers", nobody)
     monkeypatch.setattr(geo, "_place_alert", place_alert)
     monkeypatch.setattr(geo.notify, "family", lambda **kw: _async(["alex", "sam"]))
+    monkeypatch.setattr(geo, "PRESENCE_GROUP_WINDOW_S", 0.0)
     await geo._notify_presence(R(), "sam", "arrived", HOME)
     assert sent == [], "an ordinary arrival is not sent to a child"
     place.update({"important": True, "notify": ["alex"]})
