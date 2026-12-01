@@ -18,7 +18,7 @@ Services targeted:
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -83,6 +83,45 @@ def promote_tool_discriminator(
                     tool_data["action"] = cand_tool
                     return True
     return False
+
+
+def restore_tool_sub_action(
+    payload: dict[str, Any],
+    source_call: Mapping[str, Any] | None = None,
+    *,
+    tool_names: Collection[str] = (),
+) -> dict[str, Any]:
+    """Restore a promoted tool sub-action into ``payload["action"]``.
+
+    ``promote_tool_discriminator`` moves a model's verb into ``sub_action`` /
+    ``device_action`` and puts the tool class name into ``action`` for routing.
+    Before HTTP dispatch, this helper reverses that promotion so the downstream
+    Pydantic schema receives the real verb.
+    """
+    sub = None
+    for key in ("sub_action", "device_action"):
+        val = payload.pop(key, None)
+        if sub is None and isinstance(val, str) and val.strip():
+            sub = val
+
+    if sub is None and isinstance(source_call, Mapping):
+        for key in ("sub_action", "device_action"):
+            val = source_call.get(key)
+            if isinstance(val, str) and val.strip():
+                sub = val
+                break
+
+    act_norm = re.sub(r"[\s_]+", "", str(payload.get("action") or "")).lower()
+    normalized_tool_names = {
+        re.sub(r"[\s_]+", "", str(name)).lower() for name in tool_names
+    }
+    if sub and (
+        not act_norm
+        or act_norm in normalized_tool_names
+        or act_norm.endswith("request")
+    ):
+        payload["action"] = sub
+    return payload
 
 
 _GH_TOOL = {
