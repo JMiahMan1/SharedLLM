@@ -4,6 +4,7 @@ import {
   Calendar,
   Cctv,
   ChefHat,
+  CloudSun,
   Compass,
   Database,
   FileText,
@@ -129,6 +130,7 @@ export const NAV_PAGES: NavPage[] = [
   // was Family -> Create, which mounts the same screen inline.
   { icon: ChefHat, label: 'Recipes', path: '/recipes', keywords: 'recipes meals cooking food kitchen meal plan groceries ingredients', group: 'everyday' },
   { icon: Calendar, label: 'Calendar', path: '/calendar', keywords: 'schedule events', group: 'everyday' },
+  { icon: CloudSun, label: 'Weather', path: '/weather', keywords: 'forecast temperature rain wind moon sun planner', group: 'everyday' },
   { icon: Music, label: 'Media', path: '/media', keywords: 'music assistant audiobookshelf player', pinnedOnMobile: 4, group: 'everyday' },
   { icon: FolderKanban, label: 'Workspaces', path: '/workspaces', keywords: 'files folders registry', group: 'library' },
   { icon: HardDrive, label: 'Artifacts', path: '/artifacts', keywords: 'storage files generated audio images video documents quota', group: 'library' },
