@@ -11,6 +11,7 @@ import {
   type MoonPhase, type WeatherHeadsUp,
 } from '../../lib/weather';
 import { WeatherGlyph } from './WeatherGlyph';
+import { WeatherScene } from '../weather/WeatherScene';
 
 /**
  * Weather on the dashboard (docs/WEATHER.md).
@@ -158,8 +159,11 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
       : undefined;
 
   return (
-    <div className="glass-panel flex h-full flex-col gap-3 overflow-hidden rounded-2xl p-4" data-testid="weather-widget">
-      {header}
+    <div className="glass-panel relative flex h-full flex-col gap-3 overflow-hidden rounded-2xl p-4" data-testid="weather-widget">
+      <WeatherScene forecast={data} compact />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-slate-950/15 via-slate-950/55 to-slate-950/85" aria-hidden="true" />
+      <div className="relative z-10 flex h-full min-h-0 flex-col gap-3">
+        {header}
 
       <Link
         to="/weather"
@@ -251,6 +255,7 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
       {data.stale && (
         <p className="shrink-0 text-[10px] text-slate-500">Showing the last forecast; Open-Meteo is not answering.</p>
       )}
+      </div>
     </div>
   );
 }

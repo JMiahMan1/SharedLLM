@@ -109,3 +109,132 @@ describe('reminder thresholds across units', () => {
     expect(parseReminders(JSON.stringify([{ id: 'p', kind: 'freeze', units: 'metric', threshold: 0 }]))[0].units).toBe('metric');
   });
 });
+
+describe('sceneFor', () => {
+  const offset = -6 * 3600;
+  // 2026-11-03 06:30 local -> 12:30 UTC; 17:30 local -> 23:30 UTC
+  const sunriseTs = Date.UTC(2026, 10, 3, 12, 30) / 1000;
+  const sunsetTs = Date.UTC(2026, 10, 3, 23, 30) / 1000;
+  const noonTs = (sunriseTs + sunsetTs) / 2;
+
+  function makeForecast(overrides: {
+    icon?: WeatherResponse['current']['icon'];
+    is_day?: boolean;
+    cloud?: number | null;
+    precip?: number | null;
+    wind?: number | null;
+    visibility?: number | null;
+    code?: number | null;
+    moon_phase?: string;
+    moon_illumination?: number;
+  } = {}): WeatherResponse {
+    return {
+      source: 'open-meteo',
+      location: { name: 'Home', latitude: 36, longitude: -86.8 },
+      timezone: 'America/Chicago',
+      utc_offset_seconds: offset,
+      units: { system: 'imperial', temp: '°F', wind: 'mph', precip: 'in' },
+      current: {
+        ts: noonTs,
+        temp: 68,
+        feels_like: 68,
+        humidity: 50,
+        precip: overrides.precip ?? 0,
+        code: overrides.code ?? 0,
+        label: 'Clear',
+        icon: overrides.icon ?? 'clear',
+        wind: overrides.wind ?? 8,
+        gust: 14,
+        is_day: overrides.is_day ?? true,
+        cloud: overrides.cloud,
+        visibility: overrides.visibility,
+        moon_phase: overrides.moon_phase ?? 'Waxing Gibbous',
+        moon_illumination: overrides.moon_illumination ?? 72,
+      },
+      hourly: [],
+      daily: [
+        {
+          date: '2026-11-03',
+          ts: sunriseTs,
+          high: 74,
+          low: 50,
+          precip: 0,
+          precip_prob: 10,
+          snow: 0,
+          gust: 14,
+          code: 0,
+          label: 'Clear',
+          icon: overrides.icon ?? 'clear',
+          sunrise: '2026-11-03T06:30',
+          sunset: '2026-11-03T17:30',
+          moon_phase: overrides.moon_phase ?? 'Waxing Gibbous',
+          moon_illumination: overrides.moon_illumination ?? 72,
+          moon_age_days: 10,
+        },
+      ],
+      fetched_at: noonTs,
+    };
+  }
+
+  it('derives clear day noon with centered sun and no clouds or stars', async () => {
+    const { sceneFor } = await import('./weather');
+    const scene = sceneFor(makeForecast({ icon: 'clear', cloud: 0 }), noonTs);
+    expect(scene.phase).toBe('day');
+    expect(scene.celestial.body).toBe('sun');
+    expect(scene.celestial.position).toBeCloseTo(0.5, 2);
+    expect(scene.stars.visible).toBe(false);
+    expect(scene.clouds.count).toBe(0);
+    expect(scene.precipitation.kind).toBe('none');
+  });
+
+  it('derives clear night with moon phase and visible stars', async () => {
+    const { sceneFor } = await import('./weather');
+    const midnightTs = sunsetTs + 6 * 3600;
+    const scene = sceneFor(
+      makeForecast({ icon: 'clear', is_day: false, cloud: 10, moon_phase: 'Waning Crescent', moon_illumination: 22 }),
+      midnightTs,
+    );
+    expect(scene.phase).toBe('night');
+    expect(scene.celestial.body).toBe('moon');
+    expect(scene.celestial.moon.phase).toBe('Waning Crescent');
+    expect(scene.celestial.moon.illumination).toBe(22);
+    expect(scene.stars.visible).toBe(true);
+    expect(scene.stars.opacity).toBeGreaterThan(0.5);
+  });
+
+  it('blends dawn and dusk smoothly near sunrise and sunset', async () => {
+    const { sceneFor } = await import('./weather');
+    const dawn = sceneFor(makeForecast({ icon: 'clear' }), sunriseTs + 900);
+    expect(dawn.phase).toBe('dawn');
+    expect(dawn.twilightWeight).toBeCloseTo(0.75, 2);
+
+    const dusk = sceneFor(makeForecast({ icon: 'clear' }), sunsetTs - 1800);
+    expect(dusk.phase).toBe('dusk');
+    expect(dusk.twilightWeight).toBeCloseTo(0.5, 2);
+  });
+
+  it('handles overcast, heavy rain, snow, thunderstorm, and fog', async () => {
+    const { sceneFor } = await import('./weather');
+
+    const overcast = sceneFor(makeForecast({ icon: 'cloudy', cloud: 95 }), noonTs);
+    expect(overcast.clouds.count).toBe(6);
+    expect(overcast.clouds.opacity).toBeGreaterThan(0.8);
+
+    const rain = sceneFor(makeForecast({ icon: 'rain', precip: 0.3 }), noonTs);
+    expect(rain.precipitation.kind).toBe('rain');
+    expect(rain.precipitation.intensity).toBe(1);
+
+    const snow = sceneFor(makeForecast({ icon: 'snow', precip: 0.12 }), noonTs);
+    expect(snow.precipitation.kind).toBe('snow');
+    expect(snow.precipitation.intensity).toBeGreaterThan(0.4);
+
+    const storm = sceneFor(makeForecast({ icon: 'storm', code: 95, precip: 0.4 }), noonTs);
+    expect(storm.thunder.active).toBe(true);
+    expect(storm.clouds.stormy).toBe(true);
+    expect(storm.precipitation.kind).toBe('rain');
+
+    const fog = sceneFor(makeForecast({ icon: 'fog', visibility: 400 }), noonTs);
+    expect(fog.fog.active).toBe(true);
+    expect(fog.fog.opacity).toBeGreaterThan(0.5);
+  });
+});
