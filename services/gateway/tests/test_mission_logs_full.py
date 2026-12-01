@@ -1,4 +1,4 @@
-"""Tests for the get_mission_logs endpoint — full event files, Redis fallback, output_log fallback."""
+"""Tests for the get_mission_logs endpoint: full event files, Redis fallback, output_log fallback."""
 
 import json
 from unittest.mock import AsyncMock, MagicMock, patch

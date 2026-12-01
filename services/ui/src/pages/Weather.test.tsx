@@ -33,7 +33,7 @@ function makeForecast(overrides: Partial<WeatherResponse> = {}): WeatherResponse
     moon_phase: 'Waxing Crescent',
     moon_illumination: 24.5,
     moon_age_days: 4.2,
-    hints: i === 0 ? ['Rain likely 2 PM–4 PM.', 'Best outdoor window 9 AM–1 PM.'] : ['Clear sky.'],
+    hints: i === 0 ? ['Rain likely 2 PM-4 PM.', 'Best outdoor window 9 AM-1 PM.'] : ['Clear sky.'],
   }));
 
   const hourly = Array.from({ length: 24 }, (_, i) => ({
@@ -80,7 +80,7 @@ function makeForecast(overrides: Partial<WeatherResponse> = {}): WeatherResponse
     daily,
     fetched_at: T0,
     heads_up: [],
-    hints: ['Rain likely 2 PM–4 PM.', 'Best outdoor window 9 AM–1 PM.'],
+    hints: ['Rain likely 2 PM-4 PM.', 'Best outdoor window 9 AM-1 PM.'],
     ...overrides,
   };
 }
@@ -114,7 +114,7 @@ describe('Weather page', () => {
     expect(hero).toHaveTextContent('64°F');
     expect(hero).toHaveTextContent('Feels like 63°F');
 
-    expect(screen.getByTestId('weather-planning-hints')).toHaveTextContent('Rain likely 2 PM–4 PM.');
+    expect(screen.getByTestId('weather-planning-hints')).toHaveTextContent('Rain likely 2 PM-4 PM.');
     expect(screen.getByTestId('hourly-sunrise-marker')).toBeInTheDocument();
     expect(screen.getByTestId('hourly-sunset-marker')).toBeInTheDocument();
 

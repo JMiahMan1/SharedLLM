@@ -104,13 +104,13 @@ describe('WeatherWidget', () => {
     const nightForecast: WeatherResponse = {
       ...forecast,
       current: { ...forecast.current, icon: 'clear', is_day: false, label: 'Clear' },
-      hints: ['Best outdoor window 9 AM–1 PM.'],
+      hints: ['Best outdoor window 9 AM-1 PM.'],
     };
     server.use(http.get('/api/weather', () => HttpResponse.json(nightForecast)));
     renderWidget('medium');
     const link = await screen.findByTestId('weather-widget-link');
     expect(link).toHaveAttribute('href', '/weather');
     expect(link.querySelector('[data-testid="moon-phase-glyph"]')).toBeInTheDocument();
-    expect(screen.getByTestId('weather-widget-hint')).toHaveTextContent('Best outdoor window 9 AM–1 PM.');
+    expect(screen.getByTestId('weather-widget-hint')).toHaveTextContent('Best outdoor window 9 AM-1 PM.');
   });
 });

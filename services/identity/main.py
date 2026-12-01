@@ -8965,7 +8965,7 @@ async def guardian_insights(
 
     Parents who manage the child (and admins) see it. Every suggestion carries
     the numbers behind it and is only ever a suggestion: nothing here changes
-    a limit. Aggregate figures only — no message, site or app content.
+    a limit. Aggregate figures only: no message, site or app content.
     """
     subject = _screen_subject(session, username)
     if not _may_manage_screen_time(caller, subject):

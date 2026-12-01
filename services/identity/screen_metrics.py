@@ -531,7 +531,7 @@ def build_insights(rows: list[ScreenTimeMetric], *, rules: dict[str, Any], name:
                     "detail": (
                         f"{name} hit their limit {len(hits)} of the last {len(limited)} days"
                         + (f" and got extra time on {len(with_extra)} of them" if with_extra else "")
-                        + f" — consider {target // 60}h {target % 60:02d}m."
+                        + f", consider {target // 60}h {target % 60:02d}m."
                     ),
                     "numbers": {"hit_days": len(hits), "days": len(limited), "extra_days": len(with_extra),
                                 "current_limit_min": int(current), "suggested_limit_min": target},

@@ -38,7 +38,7 @@ function insights(over: Partial<GuardianInsights> = {}): GuardianInsights {
     },
     insights: [{
       id: 'limit_fit', tone: 'amber', title: 'Consider raising Kid\'s daily limit',
-      detail: 'Kid hit their limit 9 of the last 14 days and got extra time on 7 of them — consider 3h 45m.',
+      detail: 'Kid hit their limit 9 of the last 14 days and got extra time on 7 of them, consider 3h 45m.',
       action: { type: 'limit', minutes: 225 },
       numbers: { hit_days: 9, days: 14 },
     }, {

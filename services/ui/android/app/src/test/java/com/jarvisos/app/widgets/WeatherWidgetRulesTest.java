@@ -113,7 +113,7 @@ public class WeatherWidgetRulesTest {
                 .put("units", new JSONObject().put("system", "imperial").put("temp", "°F").put("wind", "mph"))
                 .put("fetched_at", 1700000000)
                 .put("stale", false)
-                .put("hints", new JSONArray().put("Rain likely 2 PM–5 PM."))
+                .put("hints", new JSONArray().put("Rain likely 2 PM-5 PM."))
                 .put("current", new JSONObject()
                         .put("temp", 64.4)
                         .put("feels_like", 61.2)
@@ -145,7 +145,7 @@ public class WeatherWidgetRulesTest {
         assertEquals("64°", WeatherForecast.formatTemp(fc.current.temp));
         assertEquals("SW", WeatherWidgetTiers.compassDirection(fc.current.windDir));
         assertEquals(5.6, fc.current.uv, 0.01);
-        assertEquals("Rain likely 2 PM–5 PM.", fc.firstHint());
+        assertEquals("Rain likely 2 PM-5 PM.", fc.firstHint());
         assertEquals(1, fc.hourly.size());
         assertEquals(1, fc.daily.size());
         assertEquals("Waxing Gibbous", fc.currentMoonPhase());

@@ -186,7 +186,7 @@ def _game_night_link(night: dict, room_code: str | None = None) -> dict:
 
 
 def _when(start: datetime) -> str:
-    """``Fri Dec 04, 7:00 PM`` — what a phone reads in one blink."""
+    """``Fri Dec 04, 7:00 PM``: what a phone reads in one blink."""
     return start.strftime("%a %b %d, %I:%M %p")
 
 
@@ -205,7 +205,7 @@ def game_night_invite(user: str, night: dict) -> dict:
     weekday = WEEKDAYS[_repeat_weekday(night) or 0].title() if recurring else ""
     body = (
         f"{night.get('title') or (slug or 'Family game time')}"
-        + (f" — {_when(start)}" if start else "")
+        + (f" - {_when(start)}" if start else "")
         + f" · {int(night.get('duration_minutes') or 60)} min"
         + (f" · every {weekday}" if recurring else "")
         + ". Join in or can't make it."
@@ -244,7 +244,7 @@ def game_night_due(user: str, night: dict, occurrence: datetime, now_utc: dateti
             user,
             "games",
             f"Game time in {mins} min"[:120],
-            f"{name} — {_when(occurrence)}."[:200],
+            f"{name} - {_when(occurrence)}."[:200],
             link=link,
             data={"start_time": night.get("start_time"), "game_slug": slug},
             priority=3,
@@ -256,7 +256,7 @@ def game_night_due(user: str, night: dict, occurrence: datetime, now_utc: dateti
             user,
             "games",
             f"It's starting: {name}"[:120],
-            f"{int(_night_duration(night).total_seconds() // 60)} min — jump in."[:200],
+            f"{int(_night_duration(night).total_seconds() // 60)} min, jump in."[:200],
             link=link,
             data={"start_time": night.get("start_time"), "game_slug": slug},
             priority=3,
@@ -301,7 +301,7 @@ async def _create(req: GameNightRequest) -> ExecutionResult:
     if start is None:
         return ExecutionResult(status="FAILURE", message="start_time is required for a game night.", service="game_nights")
     if start < datetime.now(UTC) - timedelta(minutes=2):
-        return ExecutionResult(status="FAILURE", message="That time already happened — pick a time ahead.", service="game_nights")
+        return ExecutionResult(status="FAILURE", message="That time already happened; pick a time ahead.", service="game_nights")
     duration = timedelta(minutes=max(15, int(req.duration_minutes or 60)))
     title = (req.title or "").strip() or (f"{req.game_slug} game night" if req.game_slug else "Family game time")
 
@@ -416,7 +416,7 @@ async def _rsvp(req: GameNightRequest) -> ExecutionResult:
         return ExecutionResult(status="FAILURE", message="Only the invited family members can answer a game night.", service="game_nights")
     night.setdefault("rsvp", {})[user] = response
     await _save(night)
-    message = f"{user} is in — see you there." if response == "join" else f"{user} can't make it."
+    message = f"{user} is in, see you there." if response == "join" else f"{user} can't make it."
     return ExecutionResult(status="SUCCESS", message=message, service="game_nights")
 
 

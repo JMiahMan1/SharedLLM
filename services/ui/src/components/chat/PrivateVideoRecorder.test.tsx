@@ -78,7 +78,7 @@ describe('PrivateVideoRecorder', () => {
     });
     setGetUserMedia(getUserMedia as unknown as MediaDevices['getUserMedia']);
 
-    const onSend = vi.fn(async () => undefined);
+    const onSend = vi.fn<(payload: unknown) => Promise<void>>(async () => undefined);
     render(<PrivateVideoRecorder onSend={onSend} onClose={vi.fn()} />);
 
     await act(async () => {
@@ -106,7 +106,7 @@ describe('PrivateVideoRecorder', () => {
     const getUserMedia = vi.fn(async () => makeStream(true));
     setGetUserMedia(getUserMedia as unknown as MediaDevices['getUserMedia']);
 
-    const onSend = vi.fn(async () => undefined);
+    const onSend = vi.fn<(payload: unknown) => Promise<void>>(async () => undefined);
     render(<PrivateVideoRecorder onSend={onSend} onClose={vi.fn()} />);
 
     await act(async () => {

@@ -75,7 +75,7 @@ export default function RavenLiveTrace({ isOpen, onClose, missionId }: RavenLive
           ws.close();
           return;
         }
-        setError("Can't reach the server — retrying…");
+        setError("Can't reach the server, retrying…");
       });
     };
 

@@ -177,7 +177,7 @@ _BACKTICK_RE = re.compile(r"`(?P<content>[^`\n]+)`")
 _HEADING_RE = re.compile(r"^##\s+(?P<title>.+?)\s*$")
 
 # The message the agent loop repeats when a report is ready to submit.
-CITATIONS_OK_MESSAGE = "CITATIONS OK — call MissionCompleteRequest now."
+CITATIONS_OK_MESSAGE = "CITATIONS OK: call MissionCompleteRequest now."
 
 _FILE_LINE_RE = re.compile(
     rf"(?P<file>{_FILE}\.{_EXT}):(?P<start>\d+)(?:\s*[-\u2013]\s*(?P<end>\d+))?",
@@ -400,8 +400,8 @@ def _matched_suffix_keys(
 ) -> list[str]:
     """Canonical keys of recorded sources whose path matches ``want``.
 
-    A key matches when its path equals ``want``, ends with ``/want``, or — when
-    ``base_name`` is given — its last path component equals that name. Alias
+    A key matches when its path equals ``want``, ends with ``/want``, or, when
+    ``base_name`` is given, its last path component equals that name. Alias
     keys collapse onto the target they point at, so an alias and its target
     count once. More than one distinct target is ambiguity: the callers must
     refuse rather than which of the two recorded files a citation meant.
@@ -1620,7 +1620,7 @@ def verify_citations(
             if not value:
                 add(
                     "empty_source",
-                    "this Source line is empty — put the fetched URL there",
+                    "this Source line is empty; put the fetched URL there",
                     "Add the URL you fetched to this Source line.",
                 )
                 continue

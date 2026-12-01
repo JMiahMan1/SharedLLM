@@ -10,7 +10,7 @@ import { openMessage, type PrivatePayload } from '../../lib/privateChatCrypto';
  * Recording a voice note in Private Chat and getting it into the gallery.
  *
  * The microphone itself belongs to the platform, so `useAudioRecorder` is
- * stood in for: what is under test is what this app does with a take — the
+ * stood in for: what is under test is what this app does with a take, the
  * bytes that leave the phone, the message that names them, and the gallery
  * record that keeps it.
  */

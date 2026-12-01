@@ -834,7 +834,7 @@ class TestCompactConversationCriticalFixes:
     """Regression tests for the two critical bugs in _compact_conversation:
 
     1. keep_token_budget was computed as ``max(500, int(budget*0.35) -
-       system_tokens - pinned_tokens)`` — when system_tokens (~14.5K) exceeds
+       system_tokens - pinned_tokens)``; when system_tokens (~14.5K) exceeds
        the 35 % share, the budget goes negative and clamps to 500, starving
        recent turns. Fixed to share the REMAINING budget after system+pinned.
 
@@ -856,7 +856,7 @@ class TestCompactConversationCriticalFixes:
     ):
         """When system is ~15K tokens and body ends with
         [assistant(100), user(2000)], the user observation must survive in
-        recent and out[-1] must be user — never assistant (which causes
+        recent and out[-1] must be user, never assistant (which causes
         llama-server to emit ``</s>`` / empty output on all retries)."""
         from services.gateway.agent_loop import _compact_conversation
 

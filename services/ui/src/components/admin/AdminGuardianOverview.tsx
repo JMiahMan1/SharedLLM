@@ -53,7 +53,7 @@ export default function AdminGuardianOverview() {
                 <tr key={child.username} className="border-t border-white/5 text-slate-200" data-testid={`admin-guardian-${child.username}`}>
                   <td className="py-1.5 pr-3 font-semibold text-white">{child.name}</td>
                   <td className="py-1.5 pr-3">{hm(child.avg_used_min)}</td>
-                  <td className="py-1.5 pr-3">{child.limit_min === null ? '—' : hm(child.limit_min)}</td>
+                  <td className="py-1.5 pr-3">{child.limit_min === null ? '-' : hm(child.limit_min)}</td>
                   <td className="py-1.5 pr-3">{hm(child.avg_extra_min)}</td>
                   <td className="py-1.5 pr-3">{child.locks_per_day}</td>
                   <td className="py-1.5 pr-3">{child.unlocks_per_week}</td>

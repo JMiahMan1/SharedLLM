@@ -1358,7 +1358,7 @@ def _apply_chunks(content: str, chunks, path: str) -> tuple[str, list[str]]:
             report = edit_checks.closest_match_report(working, old)
             raise EditValidationError(
                 f"Chunk {idx}: old_text not found in {path}. Nothing was changed; "
-                f"the closest matching lines are in detail.closest_match — fix the "
+                f"the closest matching lines are in detail.closest_match; fix the "
                 f"whitespace/characters or use insert_line.",
                 {"chunk": idx, "closest_match": report},
             )
@@ -1383,7 +1383,7 @@ def _stale_view_error(path: str, view: dict) -> ExecutionResult:
     start = int(view.get("start_line") or 1)
     end = int(view.get("end_line") or view.get("total_lines") or start)
     return _error(
-        f"{path} changed since you last read it — re-read lines {start}-{end} first. "
+        f"{path} changed since you last read it; re-read lines {start}-{end} first. "
         f"Nothing was changed.",
         {"path": path, "stale": True, "re_read_from": start, "re_read_to": end},
     )

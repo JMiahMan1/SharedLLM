@@ -353,7 +353,7 @@ def test_a_wet_reading_holds_off_a_due_plant(client, hub, session, monkeypatch):
 
     assert all(t["plant_id"] != plant["id"] for t in body["all"])
     held = next(h for h in body["held_by_moisture"] if h["plant_id"] == plant["id"])
-    assert held["reason"] == "Soil moisture is 78% — holding off"
+    assert held["reason"] == "Soil moisture is 78%, holding off"
 
 
 def test_an_offline_sensor_falls_back_to_the_schedule(client, hub, session, monkeypatch):
