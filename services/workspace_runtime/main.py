@@ -2241,6 +2241,41 @@ def update_workspace(workspace_id: str, updates: dict, x_internal_secret: str | 
         return {"status": "SUCCESS", "workspace": _workspace_to_dict(ws)}
 
 
+def _remove_workspace_folder(ws) -> tuple[bool, str]:
+    """Try to remove the workspace's backing folder.
+
+    Returns ``(success, reason)``. ``success=True`` means the folder was
+    removed; ``reason`` is empty in that case, otherwise explains why it was
+    not removed. Only deletes folders strictly inside ``<root>/users/`` -
+    never the root itself, never a user's whole folder, and never a
+    ``local_path`` that points outside (e.g. registered user directories
+    like ``SharedLLM1`` or ``Sermon``).
+    """
+    if not ws.local_path:
+        return False, "no local_path"
+
+    managed_root = get_workspace_root() / "users"
+    resolved = resolve_safe_path(get_workspace_root(), ws.local_path, must_exist=False).resolve()
+
+    try:
+        rel = resolved.relative_to(managed_root)
+    except ValueError:
+        return False, f"folder outside managed users/ area: {resolved}"
+    if len(rel.parts) < 2:
+        return False, f"folder outside managed users/ area: {resolved}"
+
+    if not resolved.exists():
+        return False, "folder already absent"
+
+    try:
+        shutil.rmtree(resolved)
+        log.info(f"Removed workspace folder: {resolved}")
+        return True, ""
+    except OSError as e:
+        log.warning(f"Failed to remove workspace folder {resolved}: {e}")
+        return False, str(e)
+
+
 @app.delete("/workspaces/{workspace_id}")
 def delete_workspace(workspace_id: str, x_internal_secret: str | None = Header(default=None)):
     _require_internal_secret(x_internal_secret)
@@ -2251,6 +2286,10 @@ def delete_workspace(workspace_id: str, x_internal_secret: str | None = Header(d
         if not ws:
             raise HTTPException(status_code=404, detail="Workspace not found")
         real_id = ws.id
+        # Resolve the backing folder *before* deleting the row so we have the
+        # record available. After deletion the row is gone and we could not
+        # look up local_path anymore.
+        files_removed, files_reason = _remove_workspace_folder(ws)
         session.delete(ws)
         session.commit()
     clear_sync_records(real_id)
@@ -2262,7 +2301,12 @@ def delete_workspace(workspace_id: str, x_internal_secret: str | None = Header(d
 
     unexpose_all_workspace_ports(real_id)
     remove_workspace_container(real_id)
-    return {"status": "SUCCESS", "message": f"Workspace {real_id} deleted"}
+    return {
+        "status": "SUCCESS",
+        "message": f"Workspace {real_id} deleted",
+        "files_removed": files_removed,
+        "files_removed_reason": files_reason if not files_removed else None,
+    }
 
 
 @app.post("/files/read")
@@ -3202,8 +3246,8 @@ from services.workspace_runtime.sync_ops import (  # noqa: E402
     sync_router,
     validate_sync_settings,
 )
-from services.workspace_runtime.upload_ops import upload_router  # noqa: E402
 from services.workspace_runtime.transfer_ops import transfer_router  # noqa: E402
+from services.workspace_runtime.upload_ops import upload_router  # noqa: E402
 
 app.include_router(sync_router)
 app.include_router(upload_router)
@@ -3551,6 +3595,13 @@ def internal_purge_user(
                 workspace.sync_owner = None
                 counts["workspace.sync_owner_cleared"] = counts.get("workspace.sync_owner_cleared", 0) + 1
         session.commit()
+
+    # Remove managed backing folders for the user's private workspaces.
+    for workspace in private:
+        files_removed, _ = _remove_workspace_folder(workspace)
+        if files_removed:
+            counts["workspace_folder_removed"] = counts.get("workspace_folder_removed", 0) + 1
+
     return {"service": "workspace_runtime", "username": username, "removed": counts}
 
 
@@ -3577,6 +3628,25 @@ def _workspace_orphans(session: Session, known: set[str]) -> dict[str, list[str]
     owners = [v for v in owners if v and v not in known]
     if owners:
         found["workspace.sync_owner"] = sorted(set(owners))
+
+    # Detect workspace folders on disk with no corresponding registry row.
+    managed_root = get_workspace_root() / "users"
+    if managed_root.exists():
+        known_ws_ids: set[str] = set()
+        for ws in session.exec(select(Workspace)).all():
+            known_ws_ids.add(ws.id)
+        orphan_folders: list[str] = []
+        for user_dir in managed_root.iterdir():
+            if not user_dir.is_dir():
+                continue
+            for ws_dir in user_dir.iterdir():
+                if not ws_dir.is_dir():
+                    continue
+                if ws_dir.name not in known_ws_ids:
+                    orphan_folders.append(str(ws_dir))
+        if orphan_folders:
+            found["workspace.orphan_folders"] = sorted(orphan_folders)
+
     return found
 
 
