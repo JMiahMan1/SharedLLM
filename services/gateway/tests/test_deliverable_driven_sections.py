@@ -96,6 +96,24 @@ def test_derive_sections_is_not_tuned_to_any_one_topic():
     assert derive_sections("How does the Raven keepalive work?") == [FALLBACK_SECTION_TITLE]
 
 
+def test_derive_sections_uses_last_numbered_list_when_multiple_lists_present():
+    query = (
+        "Selection priority:\n"
+        "1. Prefer official docs.\n"
+        "2. Prefer recent sources.\n"
+        "3. Prefer primary sources.\n"
+        "Deliverables:\n"
+        "1. Summarize the architecture.\n"
+        "2. List the risks.\n"
+        "3. Recommend next steps.\n"
+    )
+    assert derive_sections(query) == [
+        "1. Summarize the architecture.",
+        "2. List the risks.",
+        "3. Recommend next steps.",
+    ]
+
+
 # -------------------------------------------------------------------- skeleton
 
 
@@ -339,6 +357,72 @@ def test_writing_gate_refuses_workspace_shell_during_escalation():
     )
     assert refusal is not None
     assert "pending sections" in refusal.lower() or "fill them" in refusal.lower()
+
+
+def test_writing_gate_allows_verification_shell_before_deadline():
+    for command in [
+        "pytest -q",
+        "python -m pytest tests/unit -q",
+        "ruff check services/gateway",
+        "git status",
+        "git diff --stat",
+        "git add -A && git commit -m test",
+        "python3 scripts/check_text_chars.py",
+    ]:
+        assert (
+            _sections_gate(
+                "workspaceshellrequest",
+                pending=list(THREE_SECTIONS),
+                payload={"command": command},
+            )
+            is None
+        )
+
+
+def test_writing_gate_still_refuses_read_only_shell_before_deadline():
+    for command in ["cat report.md", "sed -n 1,20p report.md", "rg TODO", "git log --oneline -5"]:
+        refusal = _sections_gate(
+            "workspaceshellrequest",
+            pending=list(THREE_SECTIONS),
+            payload={"command": command},
+        )
+        assert refusal is not None
+
+
+def test_writing_gate_allows_git_dash_c_verification_shell_before_deadline():
+    for command in [
+        "git -C ./repo status",
+        "git -C repo add . && git -C repo commit -m test",
+    ]:
+        assert (
+            _sections_gate(
+                "workspaceshellrequest",
+                pending=list(THREE_SECTIONS),
+                payload={"command": command},
+            )
+            is None
+        )
+
+
+def test_writing_gate_refuses_git_dash_c_read_only_shell_before_deadline():
+    for command in ["git -C ./repo log --oneline -5", "git -C repo show HEAD"]:
+        refusal = _sections_gate(
+            "workspaceshellrequest",
+            pending=list(THREE_SECTIONS),
+            payload={"command": command},
+        )
+        assert refusal is not None
+
+
+def test_writing_gate_keeps_hard_deadline_for_verification_shell():
+    refusal = _sections_gate(
+        "workspaceshellrequest",
+        pending=list(THREE_SECTIONS),
+        payload={"command": "pytest -q"},
+        deadline_due=True,
+    )
+    assert refusal is not None
+    assert "hard deadline" in refusal.lower()
 
 
 def test_writing_gate_refuses_everything_but_a_deliverable_fill_at_the_hard_deadline():

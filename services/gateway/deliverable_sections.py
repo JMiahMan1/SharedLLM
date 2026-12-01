@@ -84,15 +84,29 @@ def _clean_numbered_item(item: str) -> str:
 
 def _query_items(query: str) -> list[str]:
     """Numbered questions/parts from *query*, else a list of 2+ bullets."""
-    numbered: list[tuple[int, str]] = []
+    numbered: list[tuple[int, int, str]] = []
     for regex in (_NUMBERED_ITEM_RE, _NUMBERED_INLINE_RE):
         for match in regex.finditer(query or ""):
             item = _clean_numbered_item(_strip_trailing_paren(match.group(1)))
-            if item:
-                numbered.append((match.start(), item))
-    numbered = [item for _pos, item in sorted(numbered, key=lambda pair: pair[0])][:12]
+            if not item:
+                continue
+            num_match = re.match(r"\s*(?:\((\d+)\)|(\d+)[.)])", match.group(0))
+            num = int(num_match.group(1) or num_match.group(2)) if num_match else 0
+            numbered.append((match.start(), num, item))
+    numbered.sort(key=lambda pair: pair[0])
     if numbered:
-        return numbered
+        sequences: list[list[str]] = []
+        current: list[tuple[int, str]] = []
+        for _pos, num, item in numbered:
+            if current and (num == 1 or num <= current[-1][0]):
+                sequences.append([entry[1] for entry in current])
+                current = []
+            current.append((num, item))
+        if current:
+            sequences.append([entry[1] for entry in current])
+        if len(sequences) == 1:
+            return sequences[0][:12]
+        return sequences[-1][:12]
     bullets = [
         _strip_trailing_paren(match.group(1))
         for match in _BULLET_ITEM_RE.finditer(query or "")
