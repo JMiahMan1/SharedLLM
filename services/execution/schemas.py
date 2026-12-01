@@ -473,6 +473,37 @@ class CalendarRequest(BaseRequest):
     # which is what the dashboard widget and voice answers want.
     range_start: str | None = None
     range_end: str | None = None
+    # add: the rest of the event. All optional; a bare add (summary + start_time)
+    # keeps its old one-hour default, so existing callers and the LLM tool path
+    # are untouched.
+    end_time: str | None = None  # event end (ISO date/datetime); default start + 1h
+    description: str | None = None  # what the family reads on the calendar
+    attendees: list[str] | None = None  # family member usernames an invitee is for
+    recurrence: str | None = None  # simple recurrence: "weekly:<weekday>" (e.g. "weekly:monday")
+
+
+class GameNightRequest(BaseRequest):
+    """Family game night: schedule when the family plays, invite, remind.
+
+    ``action`` drives it: ``create`` (a night from the organiser), ``list``
+    (the nights on the household calendar), ``rsvp`` (Join / Can't make it on
+    one), ``cancel`` (the organiser ends it).
+    """
+
+    user_context: UserContext
+    action: Literal["create", "list", "rsvp", "cancel"] = "create"
+    night_id: str | None = None  # rsvp / cancel: which night
+    game_slug: str | None = None  # create: the game the night is for
+    title: str | None = None  # create: the event summary (else "<game> game night")
+    start_time: str | None = None  # create: ISO date/datetime of the start
+    duration_minutes: int = 60  # create: how long the game runs
+    repeat_weekly_on: str | None = None  # create: weekday name (monday..sunday) to repeat on
+    invitees: list[str] | None = None  # create: family members to invite
+    rsvp: str | None = None  # rsvp: join | decline
+    description: str | None = None  # create: the calendar event's body text
+    room_code: str | None = None  # create: a party room already open, linked from the tap-to-join notices
+    integration: str | None = None  # create: which calendar the event lands on (default: the household's)
+
 
 class NoteRequest(BaseRequest):
     user_context: UserContext
