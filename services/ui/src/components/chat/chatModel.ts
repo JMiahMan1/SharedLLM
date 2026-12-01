@@ -3,7 +3,7 @@
 // directly.
 import { decodeEnvelope } from '../../lib/chatEnvelope';
 
-/** A rich object a {placeholder} in a message stands for (file, mention…). */
+/** A rich object a {placeholder} in a message stands for (file, mention...). */
 export interface TalkParameter {
   type?: string;
   id?: string;
@@ -219,7 +219,7 @@ export function isEmojiOnly(text: string | undefined): boolean {
   return [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(trimmed.replace(/\s/g, ''))].length <= 3;
 }
 
-/** "You: …" or "Sam: …" in a group; just the text in a one-to-one. */
+/** "You: ..." or "Sam: ..." in a group; just the text in a one-to-one. */
 export function previewLine(conversation: TalkConversation, myActorIds: ReadonlySet<string>): string {
   // Never a preview of a private chat, whatever the server sent.
   if (conversation.private) return 'Encrypted message';
@@ -227,7 +227,7 @@ export function previewLine(conversation: TalkConversation, myActorIds: Readonly
   const fromJarvis = decodeEnvelope(raw).envelope?.kind === 'assistant';
   const text = plainText(raw)
     .replace(/\{file\}/g, '📎 Attachment')
-    .replace(/\{mention-[a-z0-9-]+\}/gi, '@…')
+    .replace(/\{mention-[a-z0-9-]+\}/gi, '@...')
     .replace(/\{[a-z0-9-]+\}/gi, '')
     .trim();
   if (!text) return 'No messages yet';

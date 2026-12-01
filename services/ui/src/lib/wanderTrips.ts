@@ -151,11 +151,11 @@ export function relativeTime(iso: string | number | undefined, nowMs: number = D
   return `${days} days ago`;
 }
 
-/** Distance suffix for a nearby-place suggestion chip, e.g. ` · 120 m`. */
+/** Distance suffix for a nearby-place suggestion chip, e.g. ` | 120 m`. */
 export function formatDistanceMeters(meters?: number): string {
   if (typeof meters !== 'number' || !Number.isFinite(meters)) return '';
-  if (meters >= 1609.34) return ` · ${(meters / 1609.34).toFixed(1)} mi`;
-  return ` · ${Math.round(meters)} m`;
+  if (meters >= 1609.34) return ` | ${(meters / 1609.34).toFixed(1)} mi`;
+  return ` | ${Math.round(meters)} m`;
 }
 
 export function formatMiles(miles: number): string {

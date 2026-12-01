@@ -42,7 +42,7 @@ async def _call_identity(method: str, path: str, json_data: dict | None = None) 
 
 
 async def fetch_room_speakers() -> dict[str, list[str]]:
-    """Load room→speaker entity_ids map from Identity. Empty dict if unset."""
+    """Load room->speaker entity_ids map from Identity. Empty dict if unset."""
     try:
         data = await _call_identity("GET", "/api/intercom/room-speakers")
         if isinstance(data, dict):

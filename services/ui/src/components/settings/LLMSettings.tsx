@@ -170,7 +170,7 @@ const LLMSettings: React.FC = () => {
                       }
                     }}
                     className="glass-input min-h-11 w-full text-xs pl-10"
-                    placeholder="sk-••••••••••••••••"
+                    placeholder="sk-****************"
                   />
                 </div>
               </div>

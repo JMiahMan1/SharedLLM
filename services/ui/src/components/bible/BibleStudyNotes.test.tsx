@@ -29,7 +29,7 @@ const VERSE: BibleVerse = {
   chapter: 3,
   verse: 16,
   reference: 'John 3:16',
-  text: 'For God so loved the world that He gave His only begotten Son…',
+  text: 'For God so loved the world that He gave His only begotten Son...',
 };
 
 const EDITIONS: BibleEditionInfo[] = [
@@ -88,7 +88,7 @@ const RESPONSE = (over: Partial<BibleStudyNotesResponse> = {}): BibleStudyNotesR
       reference: 'John 3:16',
       kind: 'commentary',
       ordinal: 1,
-      body: 'The Greek word for "begotten" is monogenes…',
+      body: 'The Greek word for "begotten" is monogenes...',
       source: 'nkjv-study.epub',
       ...NOTE_FIELDS,
     },

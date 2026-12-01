@@ -92,7 +92,7 @@ export default function StepHourChart({ hours, currentHour, className = '' }: Pr
       >
         <span>{hourOfDay(0)}</span>
         <span data-testid="hour-chart-busiest">
-          Busiest {hourOfDay(busiest.hour)} · {formatCount(busiest.steps)} steps
+          Busiest {hourOfDay(busiest.hour)} | {formatCount(busiest.steps)} steps
         </span>
         <span>{hourOfDay(23)}</span>
       </figcaption>

@@ -922,4 +922,4 @@ def test_a_typeset_fraction_is_not_a_verse_number(tmp_path: Path) -> None:
     )
     result = extract(str(path))
     assert verse_text(result, "Ezek", 41, 1) == "He measured the walls, and they were 10½ feet thick."
-    assert verse_text(result, "Ezek", 41, 2) == "The doorway was 17½ feet wide, and the walls were 8¾ feet long. They hiss: \"We have seen it!”"
+    assert verse_text(result, "Ezek", 41, 2) == "The doorway was 17½ feet wide, and the walls were 8¾ feet long. They hiss: \"We have seen it!\u201d"

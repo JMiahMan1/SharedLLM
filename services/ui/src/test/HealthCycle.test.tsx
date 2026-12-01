@@ -162,7 +162,7 @@ describe('HealthCycle', () => {
     renderWithClient(<HealthCycle />);
 
     expect(await screen.findByText(/mother \/ trusted adult/i)).toBeInTheDocument();
-    expect(screen.queryByText('Choose a person…')).not.toBeInTheDocument();
+    expect(screen.queryByText('Choose a person...')).not.toBeInTheDocument();
     expect(screen.getByText(/choose a mother or trusted adult above/i)).toBeInTheDocument();
   });
 
@@ -174,7 +174,7 @@ describe('HealthCycle', () => {
     updateHealthShare.mockResolvedValue({ owner: 'ada', viewer: 'sam', scope: 'cycle', enabled: true });
     renderWithClient(<HealthCycle />);
 
-    fireEvent.change(await screen.findByDisplayValue('Choose a person…'), {
+    fireEvent.change(await screen.findByDisplayValue('Choose a person...'), {
       target: { value: 'sam' },
     });
     fireEvent.click(screen.getByRole('button', { name: /^share$/i }));

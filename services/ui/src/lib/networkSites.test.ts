@@ -11,7 +11,7 @@ describe('sites by device', () => {
     expect(siteOf('192.0.2.7')).toBe('192.0.2.7');
   });
 
-  it('groups a device’s lookups by site, most first', () => {
+  it('groups a device\'s lookups by site, most first', () => {
     const groups = groupBySite([
       { domain: 'a.example.com', lookups: 3, last: 10 },
       { domain: 'b.example.com', lookups: 5, last: 20 },

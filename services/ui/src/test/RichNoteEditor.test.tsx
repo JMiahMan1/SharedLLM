@@ -95,24 +95,24 @@ describe('RichNoteEditor checklist items', () => {
   it('moves an item with the arrow keys on its grip and keeps focus on it', async () => {
     const onChange = vi.fn();
     render(<RichNoteEditor initialMarkdown={list} onChange={onChange} />);
-    const grip = await screen.findByRole('button', { name: 'Move “milk”' });
+    const grip = await screen.findByRole('button', { name: 'Move "milk"' });
 
     fireEvent.keyDown(grip, { key: 'ArrowDown' });
     expect(onChange).toHaveBeenLastCalledWith('- [x] eggs\n- [ ] milk\n- [ ] bread');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Move “milk”' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Move "milk"' })).toHaveFocus());
 
     // The first row cannot go further up.
     onChange.mockClear();
-    fireEvent.keyDown(await screen.findByRole('button', { name: 'Move “eggs”' }), { key: 'ArrowUp' });
+    fireEvent.keyDown(await screen.findByRole('button', { name: 'Move "eggs"' }), { key: 'ArrowUp' });
     expect(onChange).not.toHaveBeenCalled();
   });
 
   it('deletes one item and leaves the rest', async () => {
     const onChange = vi.fn();
     render(<RichNoteEditor initialMarkdown={list} onChange={onChange} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete “eggs”' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete "eggs"' }));
     expect(onChange).toHaveBeenLastCalledWith('- [ ] milk\n- [ ] bread');
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete “eggs”' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete "eggs"' })).toBeNull());
   });
 
   it('drags an item by its grip to where the pointer lets go', async () => {
@@ -123,7 +123,7 @@ describe('RichNoteEditor checklist items', () => {
     box.querySelectorAll<HTMLElement>('[data-task]').forEach((row, i) => {
       row.getBoundingClientRect = () => ({ top: i * 20, height: 20, bottom: i * 20 + 20, left: 0, right: 200, width: 200, x: 0, y: i * 20, toJSON: () => ({}) });
     });
-    const grip = await screen.findByRole('button', { name: 'Move “milk”' });
+    const grip = await screen.findByRole('button', { name: 'Move "milk"' });
 
     fireEvent.pointerDown(grip, { pointerId: 1, clientY: 10 });
     fireEvent.pointerMove(grip, { pointerId: 1, clientY: 55 });

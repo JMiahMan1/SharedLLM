@@ -141,7 +141,7 @@ const Artifacts = () => {
   const openPreview = useMutation({
     mutationFn: (artifact: Artifact) => api.getArtifactDownloadUrl(artifact.id),
     onSuccess: (data) => setPreviewUrl(data.url),
-    // The modal renders "Preparing preview…" until previewUrl is set, so a
+    // The modal renders "Preparing preview..." until previewUrl is set, so a
     // failure used to leave it there for good. Keep the message on screen.
     onError: (error) => {
       setPreviewError(errorText(error, 'Could not open the artifact'));
@@ -186,7 +186,7 @@ const Artifacts = () => {
 
       <section className="glass-card p-4 sm:p-5" aria-label="Storage usage">
         {usage.isLoading ? (
-          <p className="text-sm text-slate-400">Reading storage usage…</p>
+          <p className="text-sm text-slate-400">Reading storage usage...</p>
         ) : usage.isError ? (
           <p className="text-sm text-rose-300">{errorText(usage.error, 'Storage usage is unavailable')}</p>
         ) : usage.data ? (
@@ -196,7 +196,7 @@ const Artifacts = () => {
                 <span className="font-bold text-white">{formatBytes(usage.data.used) || '0 B'}</span>
                 {' of '}
                 <span className="font-bold text-white">{formatBytes(usage.data.quota) || '0 B'}</span>
-                {' used · '}{usage.data.count} artifact{usage.data.count === 1 ? '' : 's'}
+                {' used | '}{usage.data.count} artifact{usage.data.count === 1 ? '' : 's'}
               </p>
               <p className="text-xs text-slate-500">{formatBytes(usage.data.free) || '0 B'} free on the volume</p>
             </div>
@@ -247,7 +247,7 @@ const Artifacts = () => {
       </div>
 
       {artifacts.isLoading ? (
-        <p className="text-sm text-slate-400 p-4">Loading artifacts…</p>
+        <p className="text-sm text-slate-400 p-4">Loading artifacts...</p>
       ) : artifacts.isError ? (
         <p className="text-sm text-rose-300 p-4">{errorText(artifacts.error, 'Artifacts are unavailable')}</p>
       ) : rows.length === 0 ? (
@@ -284,9 +284,9 @@ const Artifacts = () => {
                     )}
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    {artifact.kind.replace('_', ' ')} · {formatBytes(artifact.size) || '0 B'}
-                    {' · '}{new Date(artifact.created_at).toLocaleString()}
-                    {artifact.generator ? ` · ${artifact.generator}` : ''}
+                    {artifact.kind.replace('_', ' ')} | {formatBytes(artifact.size) || '0 B'}
+                    {' | '}{new Date(artifact.created_at).toLocaleString()}
+                    {artifact.generator ? ` | ${artifact.generator}` : ''}
                   </p>
                 </div>
                 {/* On a phone the actions take their own row, so the name keeps the card's width. */}
@@ -391,7 +391,7 @@ const Artifacts = () => {
             </button>
           </div>
         ) : !previewUrl ? (
-          <p className="text-sm text-slate-400">Preparing preview…</p>
+          <p className="text-sm text-slate-400">Preparing preview...</p>
         ) : preview?.kind === 'image' ? (
           <img src={previewUrl} alt={preview.name} className="max-h-[70vh] mx-auto rounded-xl" />
         ) : preview?.kind === 'video' ? (

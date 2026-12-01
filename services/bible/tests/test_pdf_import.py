@@ -215,7 +215,7 @@ def test_normalise_strips_punctuation():
     assert _normalise("1 Cor. 15:58") == "1cor1558"
 
 
-@pytest.mark.parametrize("line", ["Page 12", "- 12 -", "• 12"])
+@pytest.mark.parametrize("line", ["Page 12", "- 12 -", "\u2022 12"])
 def test_page_number_pattern_matches_furniture(line):
     assert _PAGE_NUMBER.match(line)
 

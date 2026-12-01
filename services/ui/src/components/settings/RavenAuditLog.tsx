@@ -51,7 +51,7 @@ export default function RavenAuditLog({ isOpen, onClose }: RavenAuditLogProps) {
       <div className="flex flex-col md:flex-row h-[75vh] md:h-[600px] gap-4 p-4 sm:p-6 min-h-0">
         <div className={`${selectedId != null ? 'hidden md:flex' : 'flex'} md:w-1/3 flex-col md:border-r border-white/10 md:pr-4 min-h-0`}>
           {isLoading && missions.length === 0 ? (
-            <div className="text-slate-500 text-sm italic p-4">Loading audit log…</div>
+            <div className="text-slate-500 text-sm italic p-4">Loading audit log...</div>
           ) : auditMissions.length === 0 ? (
             <div className="text-slate-500 text-sm p-4 text-center">No missions have run yet.</div>
           ) : (
@@ -66,7 +66,7 @@ export default function RavenAuditLog({ isOpen, onClose }: RavenAuditLogProps) {
                 >
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <span className="text-xs font-bold text-white truncate">
-                      #{mission.id} · {mission.target_container || mission.mission_type}
+                      #{mission.id} | {mission.target_container || mission.mission_type}
                     </span>
                     {mission.status === 'completed' ? (
                       <CheckCircle size={14} className="text-emerald-400 shrink-0" aria-label="completed" />
@@ -91,7 +91,7 @@ export default function RavenAuditLog({ isOpen, onClose }: RavenAuditLogProps) {
               <p className="text-sm">Choose a mission to see its log.</p>
             </div>
           ) : !selected ? (
-            <p className="text-sm text-slate-500 p-4">Loading mission #{selectedId}…</p>
+            <p className="text-sm text-slate-500 p-4">Loading mission #{selectedId}...</p>
           ) : (
             <div className="flex flex-col h-full min-h-0 gap-3">
               <div>

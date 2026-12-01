@@ -147,7 +147,7 @@ describe('a voice turn whose answer arrives in one piece', () => {
     expect(heard.map((sentence) => sentence.text)).toEqual(['Done.', 'And dusted.']);
   });
 
-  it('reports a refusal with the server’s own words', async () => {
+  it('reports a refusal with the server\'s own words', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => finished('{"detail":"that model is offline"}', false, 503)));
 
     await expect(ask()).rejects.toBeInstanceOf(NdjsonError);

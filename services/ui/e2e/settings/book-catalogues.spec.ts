@@ -79,7 +79,7 @@ async function mockServer(page: Page) {
       tests.push(body);
       return route.fulfill({ json: body.source === 'google_books'
         ? { ok: false, source: 'google_books', status: 429, message: QUOTA }
-        : { ok: true, source: 'open_library', status: 200, message: 'Open Library works: it found “The Brothers Karamazov” (ISBN 9780140449136).' } });
+        : { ok: true, source: 'open_library', status: 200, message: 'Open Library works: it found "The Brothers Karamazov" (ISBN 9780140449136).' } });
     }
     if (req.method() === 'GET') return route.fulfill({ json: me() });
     const body = req.postDataJSON() as Record<string, unknown>;

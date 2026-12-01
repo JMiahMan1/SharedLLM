@@ -235,7 +235,7 @@ export default function ReferenceChip({ reference, version, onOpenRef, className
                       ) : blb.error ? (
                         <span>Blue Letter Bible link unavailable: {errorText(blb.error)}</span>
                       ) : (
-                        <span>Loading the Blue Letter Bible link…</span>
+                        <span>Loading the Blue Letter Bible link...</span>
                       )}
                     </p>
                   )}

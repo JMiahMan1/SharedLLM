@@ -92,7 +92,7 @@ export function recorderMustStop(elapsedS: number, bytes: number): 'time' | 'siz
   return null;
 }
 
-/** 7 → "0:07", 179 → "2:59", 3723 → "1:02:03". */
+/** 7 -> "0:07", 179 -> "2:59", 3723 -> "1:02:03". */
 export function formatDuration(seconds: number): string {
   const total = Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds) : 0;
   const h = Math.floor(total / 3600);

@@ -125,7 +125,7 @@ test.describe('home pages', () => {
     await expect(panel.getByTestId('recording-camera')).toHaveCount(2);
     await expect(panel.getByText(/Record on their own .*Yard/)).toBeVisible();
     await expect(panel.getByRole('switch', { name: 'Record motion on Porch' })).toBeDisabled();
-    await expect(panel.getByRole('button', { name: /Jarvis’s Nextcloud/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel.getByRole('button', { name: /Jarvis's Nextcloud/ })).toHaveAttribute('aria-pressed', 'true');
     await panel.getByRole('switch', { name: 'Record motion on Shed' }).click();
     await panel.getByLabel(/^Sensitivity/).fill('80');
     await panel.getByRole('switch', { name: 'Only record at certain times' }).click();
@@ -182,7 +182,7 @@ test.describe('home pages', () => {
     const viewer = page.getByRole('dialog', { name: 'Yard' });
     await viewer.getByText('Who can watch', { exact: true }).click();
     const who = viewer.getByTestId('who-can-watch');
-    await expect(who).toContainText('2 of 3 people can watch. Following each person’s device access');
+    await expect(who).toContainText('2 of 3 people can watch. Following each person\'s device access');
     await expect(who.getByRole('switch', { name: 'Parent can watch Yard' })).toBeDisabled();
     const sky = who.getByRole('switch', { name: /^Sky .* can watch Yard$/ });
     await expect(sky).toHaveAttribute('aria-checked', 'false');
@@ -198,14 +198,14 @@ test.describe('home pages', () => {
     expect(await longName.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await viewer.getByTestId('who-can-watch').scrollIntoViewIfNeeded();
     await snap(page, info, 'cameras-who-can-watch');
-    await who.getByRole('button', { name: 'Use each person’s device access again' }).click();
+    await who.getByRole('button', { name: 'Use each person\'s device access again' }).click();
     await expect.poll(() => run.mocks.posts.filter((x) => x.path === '/api/entity-protection/camera.yard').at(-1)?.body)
       .toMatchObject({ protected: false });
     await expect(who).toContainText('2 of 3 people can watch. Following');
     clean(run);
   });
 
-  test('Cameras: the camera’s own controls, beside or under the picture', async ({ page }, info) => {
+  test('Cameras: the camera\'s own controls, beside or under the picture', async ({ page }, info) => {
     const run = await open(page, 'admin', '/cameras');
     await page.getByRole('button', { name: /Open Yard/ }).click();
     const viewer = page.getByRole('dialog', { name: 'Yard' });
@@ -249,7 +249,7 @@ test.describe('home pages', () => {
     clean(run);
   });
 
-  test('Cameras: a member gets the camera’s actions but not its settings', async ({ page }) => {
+  test('Cameras: a member gets the camera\'s actions but not its settings', async ({ page }) => {
     const run = await open(page, 'member', '/cameras');
     await page.getByRole('button', { name: /Open Yard/ }).click();
     const controls = page.getByRole('dialog', { name: 'Yard' }).getByTestId('camera-controls');
@@ -258,16 +258,16 @@ test.describe('home pages', () => {
     clean(run);
   });
 
-  test('Network: sites by device, then one device’s sites grouped by site', async ({ page }, info) => {
+  test('Network: sites by device, then one device\'s sites grouped by site', async ({ page }, info) => {
     const run = await open(page, 'admin', '/admin/network', 'network-sites');
     const sites = page.getByTestId('network-sites');
     await expect(sites).toBeVisible();
     await sites.scrollIntoViewIfNeeded();
-    await expect(sites.getByRole('button', { name: /Sites Robin’s phone/ })).toContainText('1,234');
+    await expect(sites.getByRole('button', { name: /Sites Robin's phone/ })).toContainText('1,234');
     await expectTapTargets(sites);
     await expectNoHorizontalOverflow(page);
     await snap(page, info, 'network-sites');
-    await sites.getByRole('button', { name: /Sites Robin’s phone/ }).click();
+    await sites.getByRole('button', { name: /Sites Robin's phone/ }).click();
     const one = sites.getByTestId('device-sites');
     // video.example.com and img.example.com are one site.
     await expect(one.getByRole('listitem').filter({ hasText: /^example\.com/ }).first()).toContainText('600');

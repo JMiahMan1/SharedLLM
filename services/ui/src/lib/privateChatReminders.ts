@@ -14,7 +14,7 @@ export const LOOK_BACK = 3;
 const MARKS = /[?？¿]/;
 
 const WH = new Set(['who', 'whom', 'whose', 'what', 'when', 'where', 'why', 'how', 'which']);
-const WH_CONTRACTED = /^(what|where|who|how|when|why)(?:'|’)?s$/;
+const WH_CONTRACTED = /^(what|where|who|how|when|why)(?:'|\u2019)?s$/;
 /** Words after a question word that make it a question ("what time", "how about", "why not"). */
 const WH_NEXT = new Set(['about', 'time', 'if', 'else', 'kind', 'happened', 'not', 'come', 'one', 'much', 'many', 'long', 'often', 'far', 'soon', 'late', 'early']);
 
@@ -36,7 +36,7 @@ const PHRASES = /\b(let me know|lmk|wdyt|what do you think|get back to me|your t
 function words(clause: string): string[] {
   return clause
     .toLowerCase()
-    .replace(/’/g, "'")
+    .replace(/\u2019/g, "'")
     .split(/[^a-z']+/)
     .map((w) => w.replace(/^'+|'+$/g, ''))
     .filter(Boolean);
@@ -72,7 +72,7 @@ export function asksSomething(text: string | null | undefined): boolean {
   const lower = text.toLowerCase();
   if (PHRASES.test(lower)) return true;
   return lower
-    .split(/[.!\n;,:…]+/)
+    .split(/[.!\n;,:\u2026]+/)
     .map((s) => s.trim())
     .filter(Boolean)
     .some(clauseAsks);

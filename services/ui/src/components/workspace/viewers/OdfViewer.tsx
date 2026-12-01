@@ -315,7 +315,7 @@ export const OdfViewer = forwardRef<OdfViewerHandle, OdfViewerProps>(function Od
 
   useImperativeHandle(ref, () => ({ save }), [save]);
 
-  // Parsing: ODF zip → editable HTML
+  // Parsing: ODF zip -> editable HTML
 
   useEffect(() => {
     let cancelled = false;
@@ -530,7 +530,7 @@ export const OdfViewer = forwardRef<OdfViewerHandle, OdfViewerProps>(function Od
           />
         </div>
         <div className="absolute inset-0 flex items-center justify-center text-sm text-slate-400 bg-[#0c1120]/60">
-          <Loader2 size={16} className="animate-spin mr-2" /> Loading document…
+          <Loader2 size={16} className="animate-spin mr-2" /> Loading document...
         </div>
       </div>
     );

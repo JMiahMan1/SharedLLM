@@ -86,7 +86,7 @@ describe('Note version history', () => {
     const user = userEvent.setup();
     server.use(
       http.post('/api/communication/notes/versions', () =>
-        HttpResponse.json({ status: 'FAILURE', message: 'Nextcloud would not list this note’s versions (HTTP 403).' }),
+        HttpResponse.json({ status: 'FAILURE', message: 'Nextcloud would not list this note\'s versions (HTTP 403).' }),
       ),
     );
     renderWithProviders(<Notes />);

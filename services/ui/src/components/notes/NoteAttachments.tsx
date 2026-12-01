@@ -78,7 +78,7 @@ export function AttachmentView({
   if (isLoading) {
     return (
       <span className="inline-flex items-center gap-1 text-[11px] text-slate-400" role="status">
-        <Loader2 size={11} className="animate-spin" /> Loading {label}…
+        <Loader2 size={11} className="animate-spin" /> Loading {label}...
       </span>
     );
   }

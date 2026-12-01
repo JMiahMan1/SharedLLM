@@ -57,7 +57,7 @@ export default function WordForWord({
                 }`}
                 aria-hidden={!w.token.strongs}
               >
-                {w.token.strongs ?? '·'}
+                {w.token.strongs ?? '-'}
               </span>
             </>
           );
@@ -80,7 +80,7 @@ export default function WordForWord({
           );
         })}
       </div>
-      <p className="mt-1.5 text-[11px] text-slate-500">KJV word for word · tap a word for its Strong&apos;s entry</p>
+      <p className="mt-1.5 text-[11px] text-slate-500">KJV word for word | tap a word for its Strong&apos;s entry</p>
     </div>
   );
 }

@@ -189,7 +189,7 @@ const AdvancedOverviewPane = () => {
         {healthError ? (
           <p className="text-sm text-amber-200">Could not read the stack&apos;s readiness just now.</p>
         ) : healthLoading ? (
-          <p className="text-sm text-slate-400">Checking…</p>
+          <p className="text-sm text-slate-400">Checking...</p>
         ) : services.length === 0 ? (
           <p className="text-sm text-slate-400">No service has reported yet.</p>
         ) : (
@@ -217,7 +217,7 @@ const AdvancedOverviewPane = () => {
         {workspacesError ? (
           <p className="text-sm text-amber-200">Could not read the registered workspaces just now.</p>
         ) : workspacesLoading ? (
-          <p className="text-sm text-slate-400">Loading…</p>
+          <p className="text-sm text-slate-400">Loading...</p>
         ) : workspaces.length === 0 ? (
           <p className="text-sm text-slate-400">No workspace is registered yet.</p>
         ) : (
@@ -348,7 +348,7 @@ const LogTelemetryStream = () => {
   const [hideHealthChecks, setHideHealthChecks] = useState(true);
 
   // The panel used to swallow this, so a logging service that was down left it
-  // saying "Waiting for log lines…" as if nothing had happened.
+  // saying "Waiting for log lines..." as if nothing had happened.
   const [historyFailed, setHistoryFailed] = useState(false);
 
   useEffect(() => {
@@ -418,7 +418,7 @@ const LogTelemetryStream = () => {
               ? 'Could not read the recent log lines, and nothing has streamed in yet.'
               : logs.length > 0
                 ? 'Every line so far is a health check. Turn the filter off to see them.'
-                : 'Waiting for log lines…'}
+                : 'Waiting for log lines...'}
           </p>
         )}
       </div>
@@ -518,7 +518,7 @@ const MissionsPane = () => {
           disabled={!missionQuery.trim() || createMissionMutation.isPending}
           className="glass-button min-h-11 px-6 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 hover:bg-indigo-500/30 text-[10px] font-black uppercase tracking-widest disabled:opacity-50 flex items-center justify-center gap-2"
         >
-          {createMissionMutation.isPending ? 'Dispatching…' : (<><Play size={14} /> Dispatch</>)}
+          {createMissionMutation.isPending ? 'Dispatching...' : (<><Play size={14} /> Dispatch</>)}
         </button>
       </div>
 
@@ -544,7 +544,7 @@ const MissionsPane = () => {
         </h4>
 
         {isLoading ? (
-          <p className="text-sm text-slate-500">Loading missions…</p>
+          <p className="text-sm text-slate-500">Loading missions...</p>
         ) : missionsError ? (
           <div className="rounded-2xl border border-amber-500/20 bg-amber-500/10 px-4 py-8 text-center text-sm text-amber-200">
             Could not read the missions just now.

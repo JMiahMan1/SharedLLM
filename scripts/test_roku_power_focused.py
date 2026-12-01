@@ -42,7 +42,7 @@ def call_service(domain, service, entity_id, data=None):
         payload.update(data)
 
     try:
-        print(f"  → Calling {domain}.{service} on {entity_id}")
+        print(f"  -> Calling {domain}.{service} on {entity_id}")
         if data:
             print(f"     Data: {data}")
         resp = requests.post(url, headers=headers, json=payload, timeout=10)
@@ -69,7 +69,7 @@ call_service("media_player", "turn_on", MEDIA_PLAYER)
 print("  Waiting 10 seconds...")
 time.sleep(10)
 new_state, _ = get_state(MEDIA_PLAYER)
-print(f"  New State: {mp_state} → {new_state}")
+print(f"  New State: {mp_state} -> {new_state}")
 
 if new_state in ["on", "idle", "home", "playing"]:
     print("  ✅ SUCCESS! TV appears to be ON")
@@ -82,7 +82,7 @@ else:
     print("  Waiting 10 seconds...")
     time.sleep(10)
     new_state, _ = get_state(MEDIA_PLAYER)
-    print(f"  New State: {mp_state} → {new_state}")
+    print(f"  New State: {mp_state} -> {new_state}")
 
     if new_state in ["on", "idle", "home", "playing"]:
         print("  ✅ SUCCESS! TV appears to be ON")
@@ -95,7 +95,7 @@ else:
         print("  Waiting 10 seconds...")
         time.sleep(10)
         new_state, _ = get_state(MEDIA_PLAYER)
-        print(f"  New State: {mp_state} → {new_state}")
+        print(f"  New State: {mp_state} -> {new_state}")
 
         if new_state in ["on", "idle", "home", "playing"]:
             print("  ✅ SUCCESS! TV appears to be ON")
@@ -106,8 +106,8 @@ else:
 print("\n📊 Final State:")
 final_mp, _ = get_state(MEDIA_PLAYER)
 final_remote, _ = get_state(REMOTE)
-print(f"  Media Player: {mp_state} → {final_mp}")
-print(f"  Remote: {remote_state} → {final_remote}")
+print(f"  Media Player: {mp_state} -> {final_mp}")
+print(f"  Remote: {remote_state} -> {final_remote}")
 
 print("\n" + "=" * 70)
 print("🔍 PLEASE PHYSICALLY VERIFY:")

@@ -1,4 +1,4 @@
-"""Per-user MA player scope for the browser JSON-RPC proxy (MEDIA_OVERHAUL §7.3).
+"""Per-user MA player scope for the browser JSON-RPC proxy (MEDIA_OVERHAUL Section 7.3).
 
 The browser controls the house through WS /api/ma-jsonrpc using one shared MA
 token, so Music Assistant cannot tell family members apart. This module adds

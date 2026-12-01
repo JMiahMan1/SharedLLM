@@ -145,8 +145,8 @@ function ValveControls({
     <div className="rounded-lg border border-white/10 bg-slate-950/40 p-3 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11px] text-slate-300">
-          Irrigation valve · {binding.runs_today} / {binding.daily_max_runs} runs today
-          {running ? ' · running now' : ''}
+          Irrigation valve | {binding.runs_today} / {binding.daily_max_runs} runs today
+          {running ? ' | running now' : ''}
         </p>
         {running && binding.active_run_ends_at && (
           <p className="text-[11px] text-amber-200">Closes {new Date(binding.active_run_ends_at).toLocaleTimeString()}</p>
@@ -384,7 +384,7 @@ export function HomeHubBindingPanel({
               disabled={unbind.isPending}
               className={`${buttonClass} mt-2 bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/20`}
             >
-              {unbind.isPending ? 'Removing…' : 'Remove hardware'}
+              {unbind.isPending ? 'Removing...' : 'Remove hardware'}
             </button>
           )}
         </details>
@@ -550,7 +550,7 @@ function SaveControls({
         disabled={saving}
         className={`${buttonClass} bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20`}
       >
-        {saving ? 'Saving…' : 'Save hardware'}
+        {saving ? 'Saving...' : 'Save hardware'}
       </button>
     </div>
   );

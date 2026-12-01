@@ -148,7 +148,7 @@ export default function NewDevicesPanel() {
       {pickerOpen && (
         <div className="border-b border-white/5 px-4 py-3" data-testid="add-by-address">
           <p className="mb-2 text-xs text-slate-400">What kind of device?</p>
-          {flows.isLoading && <p className="text-xs text-slate-500">Loading…</p>}
+          {flows.isLoading && <p className="text-xs text-slate-500">Loading...</p>}
           {flows.error && <p className="text-xs text-amber-300/90">{failureText(flows.error)}</p>}
           <div className="space-y-3">
             {groupFlows(flows.data || []).map((g) => (
@@ -183,7 +183,7 @@ export default function NewDevicesPanel() {
                 <span className="min-w-0 text-sm text-slate-200">
                   <span className="font-semibold">{d.moved?.entry_title}</span>
                   <span className="block text-xs text-slate-400">
-                    {d.label} · {d.moved?.old_host || 'unknown'} → {d.moved?.new_host}
+                    {d.label} | {d.moved?.old_host || 'unknown'} to {d.moved?.new_host}
                   </span>
                 </span>
                 <button
@@ -201,7 +201,7 @@ export default function NewDevicesPanel() {
         </div>
       )}
 
-      {list.isLoading && <p className="p-4 text-sm text-slate-500">Looking for devices…</p>}
+      {list.isLoading && <p className="p-4 text-sm text-slate-500">Looking for devices...</p>}
       {list.error && <p className="p-4 text-sm text-amber-300/90" data-testid="new-devices-error">{failureText(list.error)}</p>}
       {list.data && fresh.length === 0 && (
         <p className="p-4 text-sm text-slate-500" data-testid="new-devices-empty">
@@ -215,8 +215,8 @@ export default function NewDevicesPanel() {
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-white">{d.name || d.host}</p>
               <p className="text-xs text-slate-400">
-                {d.label}{d.model ? ` · ${d.model}` : ''}{d.host ? ` · ${d.host}` : ''}
-                {d.last_seen ? ` · ${seen(d.last_seen)}` : ''}
+                {d.label}{d.model ? ` | ${d.model}` : ''}{d.host ? ` | ${d.host}` : ''}
+                {d.last_seen ? ` | ${seen(d.last_seen)}` : ''}
               </p>
               {d.note && (
                 <p className="mt-1 flex items-center gap-1 text-xs text-amber-200" data-testid="new-device-note">
@@ -258,7 +258,7 @@ export default function NewDevicesPanel() {
             <ul className="mt-2 space-y-1">
               {ignored.map((d) => (
                 <li key={d.id} className="flex items-center justify-between gap-2 text-xs text-slate-400">
-                  <span className="min-w-0 truncate">{d.name || d.host} · {d.label}</span>
+                  <span className="min-w-0 truncate">{d.name || d.host} | {d.label}</span>
                   <button
                     type="button"
                     onClick={() => ignore.mutate({ id: d.id, ignored: false })}

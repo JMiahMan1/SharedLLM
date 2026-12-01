@@ -164,7 +164,7 @@ def test_log_lines_lose_colours_and_secrets_and_are_cut():
     assert clean_line("noise_psk = 'bm90LWEtcmVhbC1rZXktYXQtYWxs'") == "noise_psk = '[redacted]'"
     assert clean_line("key press counted, auth failed") == "key press counted, auth failed"
     long = clean_line("word " * 100)
-    assert len(long) == esphome_restarts.LINE_MAX_CHARS and long.endswith("…")
+    assert len(long) == esphome_restarts.LINE_MAX_CHARS and long.endswith("...")
 
 
 async def test_a_dropped_connection_is_told_apart_by_the_uptime_that_kept_counting(env):

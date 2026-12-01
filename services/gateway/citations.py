@@ -1755,7 +1755,7 @@ def extract_required_items(query: str) -> list[str]:
     """Extract numbered questions/deliverables from a mission query.
 
     Only lines starting with a number followed by ``.``, ``)``, or parenthesised
-    numbers are treated as required items.  Bullets (``-``, ``*``, ``•``) are
+    numbers are treated as required items.  Bullets (``-``, ``*``, ``bullet``) are
     ignored because in mission queries they usually convey context, not
     questions.  Returns ``[]`` when fewer than two numbered items are present.
     Trailing parentheticals such as ``(for example ...)`` are stripped from each
@@ -1845,7 +1845,7 @@ def verify_required_items(
     covers at least half of the item's distinctive keywords, or when the
     heading starts with the item's number and the section is verified.
     Missing items are listed under "## Unverified citations" as
-    ``Not answered: …``.
+    ``Not answered: ...``.
     """
     problems: list[CitationProblem] = []
     seen: set[tuple[str, str]] = set()

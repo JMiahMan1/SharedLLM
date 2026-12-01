@@ -59,7 +59,7 @@ async function warnIfNotificationsOff(): Promise<void> {
     (t) => (
       <span className="flex flex-wrap items-center gap-2" data-testid="notifications-off">
         <span className="min-w-0 flex-1">
-          {state.app ? 'Family chat notifications are off on this device.' : 'Jarvis can’t show notifications on this device, so messages won’t pop up.'}
+          {state.app ? 'Family chat notifications are off on this device.' : 'Jarvis can\'t show notifications on this device, so messages won\'t pop up.'}
         </span>
         <button
           type="button"

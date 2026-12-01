@@ -7,7 +7,7 @@ silently played *something else* when the MASS search found nothing:
 2. a last-resort `play_media` with the raw query as `media_id` (which MA
    rejects for plain text).
 
-Both are gone: a failed/empty search returns FAILURE "No match for …" and
+Both are gone: a failed/empty search returns FAILURE "No match for ..." and
 nothing is played.
 
 Second half of BUG-25: `enqueue="replace"` was rewritten to `"play"` before
@@ -82,7 +82,7 @@ def _patch_common(monkeypatch, recorder: _CallRecorder):
 
 
 def test_failed_search_returns_no_match_without_random_fallback(monkeypatch):
-    """Empty MASS search → FAILURE 'No match', no get_library random, no play_media."""
+    """Empty MASS search -> FAILURE 'No match', no get_library random, no play_media."""
     recorder = _CallRecorder()
     recorder.set("search", _empty_search())
     _patch_common(monkeypatch, recorder)
@@ -97,7 +97,7 @@ def test_failed_search_returns_no_match_without_random_fallback(monkeypatch):
 
 
 def test_search_call_error_returns_no_match(monkeypatch):
-    """Search service failure (ok=False) → FAILURE, same no-fallback contract."""
+    """Search service failure (ok=False) -> FAILURE, same no-fallback contract."""
     recorder = _CallRecorder()
     recorder.set("search", {"ok": False, "error": "HA returned 500"})
     _patch_common(monkeypatch, recorder)

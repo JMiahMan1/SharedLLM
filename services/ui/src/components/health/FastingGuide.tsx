@@ -147,7 +147,7 @@ export default function FastingGuide({ traditions, kind, active }: { traditions:
             {books.map((book) => (
               <li key={`${book.title}-${book.author}`} className="text-[13px] text-slate-300">
                 <span className="font-semibold text-slate-100">{book.title}</span>
-                {book.author ? <span className="text-slate-400"> · {book.author}</span> : null}
+                {book.author ? <span className="text-slate-400"> | {book.author}</span> : null}
               </li>
             ))}
             {documents.map((doc) => (
@@ -178,8 +178,8 @@ export default function FastingGuide({ traditions, kind, active }: { traditions:
                 <p className="line-clamp-6">{passage.text}</p>
                 <p className="mt-1 text-[11px] text-slate-500">
                   {passage.title}
-                  {passage.author ? ` · ${passage.author}` : ''}
-                  {passage.chapter ? ` · ${passage.chapter}` : ''}
+                  {passage.author ? ` | ${passage.author}` : ''}
+                  {passage.chapter ? ` | ${passage.chapter}` : ''}
                 </p>
               </li>
             ))}

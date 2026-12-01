@@ -74,7 +74,7 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
   // tabs still start in the top half of the screen; every button stays 44 px.
   const action = 'glass-button flex min-h-14 flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold disabled:opacity-50 sm:min-h-11 sm:flex-row sm:gap-1.5 sm:px-3 sm:text-xs [@media(max-height:760px)]:min-h-11 [@media(max-height:760px)]:flex-row [@media(max-height:760px)]:gap-1';
   const now = isLoading
-    ? '…'
+    ? '...'
     : status?.locked
       ? lockedLine(status)
       : state === 'in_use' && lastApp
@@ -91,7 +91,7 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
           <h1 className="truncate text-xl font-bold leading-tight text-white sm:text-2xl">{name}</h1>
           <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-400">
             <span>{ROLE_WORDS[child.family_role] || 'Family'}</span>
-            <span aria-hidden>·</span>
+            <span aria-hidden>|</span>
             <span className={`h-2 w-2 shrink-0 rounded-full ${STATE_DOT[state] || 'bg-slate-500'}`} aria-hidden />
             <span data-testid="member-header-state">{STATE_LABELS[state]}</span>
           </p>
@@ -114,7 +114,7 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
               {where ? (
                 <>
                   {place || 'Away from family places'}
-                  <span className="text-slate-500"> · {seen ? relativeTime(seen) : 'time unknown'}</span>
+                  <span className="text-slate-500"> | {seen ? relativeTime(seen) : 'time unknown'}</span>
                 </>
               ) : (
                 `Location is not shared from their ${device}.`

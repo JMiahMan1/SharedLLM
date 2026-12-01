@@ -105,7 +105,7 @@ describe('a concern that arrived in a message', () => {
 
     const block = await screen.findByTestId('concern-message-context');
     expect(block).toHaveTextContent('From Ava');
-    expect(block).toHaveTextContent('WhatsApp · Ava');
+    expect(block).toHaveTextContent('WhatsApp | Ava');
     expect(block).toHaveTextContent('you have to see what he did');
     // The picture is still described the way it was before.
     expect(screen.getByTestId('concern')).toHaveTextContent('In a photo or video from chat-photo.jpg');

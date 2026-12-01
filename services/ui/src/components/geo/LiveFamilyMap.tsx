@@ -392,7 +392,7 @@ export default function LiveFamilyMap({
       const list = unique
         .map((m, index) => {
           const age = ageLabel(m.ageMs);
-          return `<strong>${escapeHtml(people[index].label)}</strong> · ${m.freshness === 'stale' ? `last seen ${age}` : age}`;
+          return `<strong>${escapeHtml(people[index].label)}</strong> | ${m.freshness === 'stale' ? `last seen ${age}` : age}`;
         })
         .join('<br/>');
       const groupMarker = L.marker([place.lat, place.lon], {
@@ -523,7 +523,7 @@ export default function LiveFamilyMap({
       : freshCount === 0
         ? `${staleCount} last seen`
         : staleCount > 0
-          ? `${freshCount} sharing location · ${staleCount} last seen`
+          ? `${freshCount} sharing location | ${staleCount} last seen`
           : `${freshCount} sharing location`;
 
   return (

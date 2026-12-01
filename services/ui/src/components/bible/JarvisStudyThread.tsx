@@ -225,7 +225,7 @@ export default function JarvisStudyThread({
                   {turn.text}
                   {turn.streaming && (
                     <span className="text-sky-300" data-testid="bible-ask-streaming">
-                      {turn.text ? ' ▍' : 'Reading the passage…'}
+                      {turn.text ? ' ▍' : 'Reading the passage...'}
                     </span>
                   )}
                 </p>
@@ -306,7 +306,7 @@ export default function JarvisStudyThread({
             className={`${TOUCH} w-full rounded-xl bg-sky-500/90 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-50 flex items-center justify-center gap-2`}
           >
             <Send size={14} />
-            {asking ? 'Thinking…' : 'Ask Jarvis'}
+            {asking ? 'Thinking...' : 'Ask Jarvis'}
           </button>
         </form>
       </div>

@@ -1,7 +1,7 @@
 """Live webscraper integration tests: hit the execution service directly.
 
-These tests exercise the full webscraper pipeline: Playwright → screenshot →
-vision_ocr (Qwen2.5-VL) → structured extraction.
+These tests exercise the full webscraper pipeline: Playwright -> screenshot ->
+vision_ocr (Qwen2.5-VL) -> structured extraction.
 
 Requires:
   - LIVE_TEST_USER: the username whose credentials Identity resolves (skips when unset)

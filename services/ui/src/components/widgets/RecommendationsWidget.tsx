@@ -28,7 +28,7 @@ interface Suggestion {
 type Redeemable = { redeemed: boolean; redirect_to?: string; style: string; reason: string; matched_on: string };
 
 function redeemOrRedirect(rec: Redeemable, name: string | null, by: string | null): Pick<Suggestion, 'pick' | 'detail'> {
-  if (rec.redeemed && name) return { pick: by ? `${name} · ${by}` : name, detail: rec.style };
+  if (rec.redeemed && name) return { pick: by ? `${name} | ${by}` : name, detail: rec.style };
   return { pick: rec.redirect_to || 'Something different', detail: 'Something different to try instead' };
 }
 

@@ -32,7 +32,7 @@ describe('TaggedBiblesSection', () => {
     vi.mocked(api.getTaggedBibles).mockResolvedValue({ books: [BOOK({}), BOOK({ id: 2, title: 'NKJV Bible', code: 'nkjv', edition: 'nkjv', state: 'installed' })], count: 2, auto_sync_hours: 6 });
     vi.mocked(api.installTaggedBible).mockResolvedValue({ status: 'succeeded', message: 'Installed', log: [] } as never);
     const { onReport } = renderSection();
-    expect(await screen.findByTestId('bible-tagged-1')).toHaveTextContent('ESV · ESV Study Bible · EPUB');
+    expect(await screen.findByTestId('bible-tagged-1')).toHaveTextContent('ESV | ESV Study Bible | EPUB');
     expect(screen.getByTestId('bible-tagged-2')).toHaveTextContent('In the Bible app');
     fireEvent.click(screen.getByTestId('bible-tagged-install-1'));
     await waitFor(() => expect(api.installTaggedBible).toHaveBeenCalledWith(1, undefined));

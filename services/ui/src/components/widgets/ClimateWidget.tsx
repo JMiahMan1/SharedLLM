@@ -594,7 +594,7 @@ export function ClimateWidget({ settingsButton, userSettings }: ClimateWidgetPro
   };
 
 
-  /** Compact room tile. The whole tile is the tap target → promotes to dial. */
+  /** Compact room tile. The whole tile is the tap target -> promotes to dial. */
   const renderTile = (device: DeviceEntry) => {
     const attrs = climateAttrs(device);
     const activeMode = modeOverride[device.entity_id] ?? attrs.hvac_mode;
@@ -722,7 +722,7 @@ export function ClimateWidget({ settingsButton, userSettings }: ClimateWidgetPro
             )}
             {!viewingDial && (
               <span className="shrink-0 self-center text-[10px] font-bold uppercase tracking-wider text-slate-600">
-                {devices.length} rooms · tap to control
+                {devices.length} rooms | tap to control
               </span>
             )}
           </div>
@@ -825,7 +825,7 @@ export function DeviceSetupDialog({
         <header className="flex items-center justify-between gap-2 border-b border-white/5 px-4 py-3">
           <div className="min-w-0">
             <h2 className="text-sm font-bold text-white">Climate devices</h2>
-            <p className="text-[10px] text-slate-500">{draft.length} selected · {climateEntities.length} available</p>
+            <p className="text-[10px] text-slate-500">{draft.length} selected | {climateEntities.length} available</p>
           </div>
           <button
             type="button"
@@ -843,7 +843,7 @@ export function DeviceSetupDialog({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter entities…"
+            placeholder="Filter entities..."
             aria-label="Filter climate entities"
             className="glass-input h-9 w-full rounded-lg bg-white/5 px-2.5 text-xs text-white pointer-coarse:h-11"
           />
@@ -875,7 +875,7 @@ export function DeviceSetupDialog({
               select. Check the home hub in Accounts &amp; Integrations.
             </p>
           ) : shown.length === 0 ? (
-            <p className="p-4 text-center text-[11px] text-slate-500">No climate entity matches “{query}”.</p>
+            <p className="p-4 text-center text-[11px] text-slate-500">No climate entity matches "{query}".</p>
           ) : shown.map((entity) => {
             const active = draft.includes(entity.entity_id);
             const attrs = climateAttrs(entity);
@@ -917,7 +917,7 @@ export function DeviceSetupDialog({
             onClick={() => onSave(draft, draftLayout)}
             className="glass-button flex-1 px-3 py-2 text-xs font-bold text-white disabled:opacity-50 pointer-coarse:min-h-11"
           >
-            {saving ? 'Saving…' : 'Save'}
+            {saving ? 'Saving...' : 'Save'}
           </button>
         </footer>
       </div>

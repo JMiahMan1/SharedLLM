@@ -41,7 +41,7 @@ Build a Python space shooter game using pygame.
 ## Implementation Steps
 1. WorkspaceCreateRequest (id: pantry-chef, display_name: "Pantry Chef Game")
 2. gh repo create pantry-chef --private
-3. Write core game files in batches (entities → waves → main → audio)
+3. Write core game files in batches (entities -> waves -> main -> audio)
 4. WorkspaceShellRequest: pip install pygame, run --selftest
 5. WorkspaceLintRequest: ruff check
 6. git add/commit/push after each major milestone

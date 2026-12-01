@@ -1,11 +1,11 @@
-"""Music Assistant JSON-RPC command allowlist (MEDIA_OVERHAUL §7.3, BUG-04).
+"""Music Assistant JSON-RPC command allowlist (MEDIA_OVERHAUL Section 7.3, BUG-04).
 
 Only commands the UI is allowed to send through the browser WebSocket proxy
 (WS /api/ma-jsonrpc) may reach Music Assistant. Anything else (in particular
 admin/config commands) is answered locally with an error frame and never
 forwarded upstream.
 
-The list is the §7.3 allowlist from docs/MEDIA_OVERHAUL.md. Command names were
+The list is the Section 7.3 allowlist from docs/MEDIA_OVERHAUL.md. Command names were
 cross-checked against every command the legacy UI actually sends
 (services/ui/src/lib/maWebPlayer.ts, services/ui/src/pages/Media.tsx);
 verification against a live MA /api-docs is tracked in

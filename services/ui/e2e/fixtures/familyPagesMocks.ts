@@ -168,7 +168,7 @@ const recipe = (title: string, extra: Record<string, unknown> = {}) => ({
 });
 
 const RECIPES = [
-  recipe('Grandmother’s slow-cooked chicken and vegetable stew with herb dumplings', { meal: 'soup' }),
+  recipe('Grandmother\'s slow-cooked chicken and vegetable stew with herb dumplings', { meal: 'soup' }),
   recipe('Pancakes', { meal: 'breakfast', proteins: ['vegetarian'], total_minutes: 20 }),
   recipe(LONG_WORD, { meal: 'dessert', proteins: [], total_minutes: null, servings: null, calories: null, rating: null, ratings: 0 }),
 ];
@@ -208,7 +208,7 @@ const ZONES = {
 };
 
 const SAVED_PLACES = [
-  { id: 'p1', entity_id: 'zone.wander_grandmas', name: 'Grandma and Grandpa’s Farmhouse Out Past The County Line', lat: 39.8, lon: -105.1,
+  { id: 'p1', entity_id: 'zone.wander_grandmas', name: 'Grandma and Grandpa\'s Farmhouse Out Past The County Line', lat: 39.8, lon: -105.1,
     radius: 150, scope: 'family', owner: 'parent', important: false, notify: [], created_at: SEC - 86400 * 30 },
   { id: 'p2', entity_id: 'zone.wander_gym', name: 'Gym', lat: 39.72, lon: -104.95, radius: 80, scope: 'user', owner: 'parent',
     important: false, notify: [], icon: 'gym', created_at: SEC - 86400 * 3 },
@@ -369,7 +369,7 @@ const MEMBER_ACTIVITY = {
 const MEMBER_DEVICES = {
   username: 'jordan',
   devices: [{
-    device_key: 'jordan-tablet-000000000001', kind: 'tablet', label: 'Jordan’s tablet with a long device name', model: 'Tab S9',
+    device_key: 'jordan-tablet-000000000001', kind: 'tablet', label: 'Jordan\'s tablet with a long device name', model: 'Tab S9',
     manufacturer: 'Example', os_version: '14', os_build: 'AP2A', app_version: '1.9.0', app_build: '512', last_ip_address: '192.0.2.42',
     last_seen_at: ago(5), first_seen_at: '2026-09-01T10:00:00',
     capabilities: { guard: { adminActive: true, deviceOwner: false, guardEnabled: true, webFilterAllowed: true, webFilterActive: true,

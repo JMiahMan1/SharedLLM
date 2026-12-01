@@ -17,7 +17,7 @@ const IMPORTED = [
   '- [ ] 2 lb beef',
   '',
   '## Nutrition',
-  '*Per serving, as stated by the submitter - foodcom:* 350.2 kcal · 12 g fat · 3.1 g sat fat · 45 mg cholesterol · 600 mg sodium · 30 g carbs · 2 g fiber · 5 g sugar · 25 g protein',
+  '*Per serving, as stated by the submitter - foodcom:* 350.2 kcal \u00b7 12 g fat \u00b7 3.1 g sat fat \u00b7 45 mg cholesterol \u00b7 600 mg sodium \u00b7 30 g carbs \u00b7 2 g fiber \u00b7 5 g sugar \u00b7 25 g protein',
   '',
 ].join('\n');
 
@@ -40,7 +40,7 @@ describe('parseRecipeNutrition', () => {
 
   it('reads a hand-typed line and leaves the source blank', () => {
     // The example a person types into the note's own `## Nutrition` section.
-    const body = '## Nutrition\n*Per serving:* 280 kcal · 9 g fat · 31 g carbs · 21 g protein';
+    const body = '## Nutrition\n*Per serving:* 280 kcal \u00b7 9 g fat \u00b7 31 g carbs \u00b7 21 g protein';
     expect(parseRecipeNutrition(body)).toEqual({
       status: 'ok',
       perServing: {
@@ -57,13 +57,13 @@ describe('parseRecipeNutrition', () => {
   });
 
   it('does not take saturated fat for fat', () => {
-    const body = '## Nutrition\n*Per serving - foodcom:* 3 g sat fat · 200 kcal · 9 g fat · 10 g carbs · 4 g protein';
+    const body = '## Nutrition\n*Per serving - foodcom:* 3 g sat fat \u00b7 200 kcal \u00b7 9 g fat \u00b7 10 g carbs \u00b7 4 g protein';
     const result = parseRecipeNutrition(body);
     expect(result.status === 'ok' && result.perServing.fat_g).toBe(9);
   });
 
   it('tolerates units repeated from page data and leaves unstated extras null', () => {
-    const body = '## Nutrition\n*Per serving, as stated by the submitter - foodcom:* 410 kcal · 15.5 g g fat · 40 g g carbs · 22 g g protein';
+    const body = '## Nutrition\n*Per serving, as stated by the submitter - foodcom:* 410 kcal \u00b7 15.5 g g fat \u00b7 40 g g carbs \u00b7 22 g g protein';
     const result = parseRecipeNutrition(body);
     expect(result).toMatchObject({ status: 'ok', perServing: { calories: 410, fat_g: 15.5, carbs_g: 40, protein_g: 22 } });
     expect(result.status === 'ok' && result.perServing.fiber_g).toBeNull();
@@ -75,14 +75,14 @@ describe('parseRecipeNutrition', () => {
   });
 
   it('names what is absent instead of filling a zero', () => {
-    expect(parseRecipeNutrition('## Nutrition\n*Per serving - foodcom:* 300 kcal · 10 g fat')).toEqual({
+    expect(parseRecipeNutrition('## Nutrition\n*Per serving - foodcom:* 300 kcal \u00b7 10 g fat')).toEqual({
       status: 'incomplete',
       missing: ['protein', 'carbs'],
     });
   });
 
   it('stops at the next heading', () => {
-    const body = '## Nutrition\n\n## Notes\n*Per serving - foodcom:* 300 kcal · 10 g fat · 5 g carbs · 3 g protein';
+    const body = '## Nutrition\n\n## Notes\n*Per serving - foodcom:* 300 kcal \u00b7 10 g fat \u00b7 5 g carbs \u00b7 3 g protein';
     expect(parseRecipeNutrition(body)).toEqual({ status: 'missing' });
   });
 });
@@ -144,11 +144,11 @@ describe('recipeFoodEntry', () => {
 
 describe('parseRecipeServings', () => {
   it('reads the yield from the imported Times line', () => {
-    expect(parseRecipeServings('Times: prep 15 min · servings 7 (scaled from 4)')).toBe(7);
+    expect(parseRecipeServings('Times: prep 15 min \u00b7 servings 7 (scaled from 4)')).toBe(7);
   });
 
   it('reads the yield from a hand-written Times line', () => {
-    expect(parseRecipeServings('Times: prep 15 min · total 25 min · 6 servings')).toBe(6);
+    expect(parseRecipeServings('Times: prep 15 min \u00b7 total 25 min \u00b7 6 servings')).toBe(6);
   });
 
   it('is null when the note does not state a yield', () => {

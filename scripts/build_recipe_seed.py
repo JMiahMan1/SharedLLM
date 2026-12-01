@@ -297,7 +297,7 @@ def build_seed(
     count_only: bool = False,
     log=print,
 ) -> dict[str, int]:
-    """Build the seed (or count what would be kept). Pure file → SQLite."""
+    """Build the seed (or count what would be kept). Pure file -> SQLite."""
     stats = {"rows": 0, "kept": 0, "joined": 0, "fallback": 0}
     by_key: dict[str, str] = {}
     by_title: dict[str, str | None] = {}

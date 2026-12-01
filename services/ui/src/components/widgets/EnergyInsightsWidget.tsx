@@ -178,7 +178,7 @@ const EnergyInsightsWidget = ({ settingsButton }: IWidgetProps) => {
                 <div key={d.entityId} className="flex items-center justify-between text-xs">
                   <span className="truncate text-slate-400 max-w-[62%]" title={d.entityId}>{d.name}</span>
                   <span className="text-slate-300 font-medium tabular-nums">
-                    {d.current}W <span className="text-slate-600">· {d.pct}%</span>
+                    {d.current}W <span className="text-slate-600">| {d.pct}%</span>
                   </span>
                 </div>
               ))}

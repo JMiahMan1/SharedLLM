@@ -475,7 +475,7 @@ const Workspaces = () => {
         toast.promise(
           api.syncWorkspace(id).then(() => queryClient.invalidateQueries({ queryKey: ['workspaces'] })),
           {
-            loading: `Syncing ${id} with Nextcloud…`,
+            loading: `Syncing ${id} with Nextcloud...`,
             success: `${id} synced with Nextcloud`,
             error: (e: Error) => `First Nextcloud sync failed: ${e.message}`,
           },

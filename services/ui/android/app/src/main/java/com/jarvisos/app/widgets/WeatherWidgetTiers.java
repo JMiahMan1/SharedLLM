@@ -132,6 +132,6 @@ public final class WeatherWidgetTiers {
         } else {
             age = (ageSec / 3600L) + "h ago";
         }
-        return stale ? "Stale · " + age : "Updated " + age;
+        return stale ? "Stale, " + age : "Updated " + age;
     }
 }

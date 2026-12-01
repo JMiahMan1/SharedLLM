@@ -160,7 +160,7 @@ describe('ingest: the media store reducer', () => {
       },
     },
     {
-      name: 'this device’s own MA player is dropped from the event stream too (no phantom speaker)',
+      name: 'this device\'s own MA player is dropped from the event stream too (no phantom speaker)',
       steps: [
         [{ type: 'ma-players', webPlayerId: 'me', players: [{ player_id: 'study', name: 'Study', available: true, state: 'idle', powered: true }] }, 0],
         [{ type: 'player', output_id: 'ma:me', state: 'playing', item: { title: 'Mine', uri: 'x://m' } }, 1],
@@ -295,7 +295,7 @@ describe('selectors', () => {
     expect(playingElsewhere(players).map((p) => p.id)).toEqual([K, 'ma:study']);
   });
 
-  it('never lists this device’s own MA player as elsewhere, even before it is named', () => {
+  it('never lists this device\'s own MA player as elsewhere, even before it is named', () => {
     const own = { ...players['ma:study'], id: 'ma:me', name: 'This device' };
     const withOwn = { ...players, 'ma:me': own };
     expect(playingElsewhere(withOwn, 'me').map((p) => p.id)).toEqual([K, 'ma:study']);

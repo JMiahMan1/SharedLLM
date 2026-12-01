@@ -6,8 +6,8 @@
  * `jarvis_user` localStorage entry (which is `JSON.stringify(profile)`), so
  * Music Assistant is still holding a player literally named
  *
- *   {"id":1,"username":"default","display_name":"Shared/Default User",…,
- *    "audiobookshelf_api_key":null,"nextcloud_user":"rivera",…}'s Web Player (Desktop)
+ *   {"id":1,"username":"default","display_name":"Shared/Default User",...,
+ *    "audiobookshelf_api_key":null,"nextcloud_user":"rivera",...}'s Web Player (Desktop)
  *
  * Rendering that verbatim dumps 800 characters of somebody's profile (private
  * URLs, email addresses, credential-shaped fields) into the device picker, and
@@ -22,7 +22,7 @@ const MAX_LABEL_LENGTH = 60;
 function tidy(value: string): string {
   const collapsed = value.replace(/\s+/g, ' ').trim();
   if (collapsed.length <= MAX_LABEL_LENGTH) return collapsed;
-  return `${collapsed.slice(0, MAX_LABEL_LENGTH - 1).trimEnd()}…`;
+  return `${collapsed.slice(0, MAX_LABEL_LENGTH - 3).trimEnd()}...`;
 }
 
 /** A usable label candidate: a non-empty, non-JSON string. */
@@ -64,7 +64,7 @@ function nameFromProfileBlob(value: string): { name: string; suffix: string } | 
       if (!candidate) continue;
       // "'s Web Player (Desktop)" -> "Web Player (Desktop)"; the caller puts the
       // possessive back on.
-      const suffix = trimmed.slice(end).trim().replace(/^['’]s\s*/, '').trim();
+      const suffix = trimmed.slice(end).trim().replace(/^['\u2019]s\s*/, '').trim();
       return { name: candidate, suffix };
     }
     // Valid JSON, but it carries no name: nothing here is worth rendering.

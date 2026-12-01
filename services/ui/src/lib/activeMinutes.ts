@@ -14,5 +14,5 @@ export function activeMinutesLine(week: HealthActiveMinutes): string {
   const minutes = `${week.total_minutes} active minute${week.total_minutes === 1 ? '' : 's'}`;
   if (!week.target_minutes) return `${minutes} so far this week.`;
   if (week.total_minutes >= week.target_minutes) return `${minutes}: your ${week.target_minutes}-minute week is done.`;
-  return `${minutes} of ${week.target_minutes} · ${week.target_minutes - week.total_minutes} to go this week.`;
+  return `${minutes} of ${week.target_minutes} | ${week.target_minutes - week.total_minutes} to go this week.`;
 }

@@ -141,7 +141,7 @@ describe('climateAttrs', () => {
 describe('statusLine', () => {
   it('reports the live action plus humidity', () => {
     expect(statusLine(device(), attrs({ hvac_action: 'heating', humidity: 44.4 })))
-      .toBe('Heating · 44% RH');
+      .toBe('Heating | 44% RH');
   });
 
   it('falls back to the mode when the entity reports no action', () => {

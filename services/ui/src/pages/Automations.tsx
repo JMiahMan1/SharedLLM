@@ -180,7 +180,7 @@ function ItemRow({ item, canEdit, onOpen, onTraces, onRun, onEnabled, running }:
           </span>
           <span className="block text-xs text-slate-500">
             {item.kind === 'scene' ? 'Last activated' : 'Last ran'} {relativeAgo(item.last_triggered)}
-            {item.description ? ` · ${item.description}` : ''}
+            {item.description ? ` | ${item.description}` : ''}
           </span>
           {item.unsupported_reason && (
             <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-200">

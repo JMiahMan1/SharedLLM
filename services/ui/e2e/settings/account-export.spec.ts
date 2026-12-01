@@ -166,7 +166,7 @@ test.describe('account export', () => {
     await viewer.getByTestId('account-viewer-health').getByRole('button', { name: /Health/ }).click();
     const health = viewer.getByTestId('account-viewer-health');
     await health.getByRole('button', { name: /Measurements/ }).click();
-    await expect(health.getByTestId('account-kind-metrics')).toContainText('February 2026 · 20');
+    await expect(health.getByTestId('account-kind-metrics')).toContainText('February 2026 | 20');
     await expect(health.getByTestId('account-kind-metrics')).toContainText('Weight 73.9 kg');
     await expect(health.getByRole('button', { name: /Show more \(15 left\)/ })).toBeVisible();
     await health.getByRole('button', { name: /Sleep/ }).click();
@@ -181,7 +181,7 @@ test.describe('account export', () => {
     const bible = viewer.getByTestId('account-viewer-bible');
     await bible.getByRole('button', { name: /Highlights and bookmarks/ }).click();
     await expect(bible).toContainText('John 3:16-17');
-    await expect(bible).toContainText('Yellow highlight · KJV');
+    await expect(bible).toContainText('Yellow highlight | KJV');
     await expect(bible).toContainText('Psalms 23:1');
     await bible.getByRole('button', { name: /Memory verses/ }).click();
     await shot('account-viewer-bible', bible.getByTestId('account-kind-marks'));
@@ -229,10 +229,10 @@ test.describe('account export', () => {
     await expect(standalone.locator('#msg')).toHaveText('That password does not open this file.');
     await standalone.locator('#pw').fill(PASSWORD);
     await standalone.getByRole('button', { name: 'Open' }).click();
-    await expect(standalone.locator('#out')).toContainText('Health · 45');
+    await expect(standalone.locator('#out')).toContainText('Health | 45');
     await expect(standalone.locator('#unlock')).toBeHidden();
     await standalone.getByText('Highlights and bookmarks').click();
-    await expect(standalone.locator('#out')).toContainText('Yellow highlight · KJV');
+    await expect(standalone.locator('#out')).toContainText('Yellow highlight | KJV');
     await standalone.getByText('Conversations with Jarvis').click();
     await expect(standalone.locator('.bubble').first()).toHaveText('Is the porch light on?');
     expect(await standalone.locator('#out').innerText()).not.toMatch(/\b[a-z]+_[a-z_]+\b|\btrue\b|\bfalse\b/);

@@ -779,7 +779,7 @@ def _read_bytes(path: str) -> bytes:
 def create_media_server_app():
     """Build the FastAPI app for the media file server (port 8888).
 
-    Every request must carry a short-lived signed media token (§7.4):
+    Every request must carry a short-lived signed media token (Section 7.4):
     ``?user=<user>&mt=<token>``. In-progress ``.part`` files ARE served
     (progressive playback) but only behind the same token auth.
     """
@@ -5932,7 +5932,7 @@ async def send_skylight_recipe(
         grocery = await _skylight_add_recipe_to_grocery_list(session, recipe["id"])
     return {
         "status": "SUCCESS",
-        "message": f"Sent “{title}” to the Skylight Recipe Box",
+        "message": f'Sent "{title}" to the Skylight Recipe Box',
         "recipe_id": recipe.get("id"),
         "category_id": category["id"],
         "grocery_list": grocery,

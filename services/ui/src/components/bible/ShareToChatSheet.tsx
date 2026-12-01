@@ -92,7 +92,7 @@ export default function ShareToChatSheet({
         </div>
 
         <p className="text-xs text-slate-300 rounded-xl bg-white/5 border border-white/10 p-3 mb-3 line-clamp-4">
-          {previewIcon} <span className="font-semibold text-amber-200">{reference}</span>: “{text}”
+          {previewIcon} <span className="font-semibold text-amber-200">{reference}</span>: "{text}"
         </p>
         <input
           type="text"
@@ -105,10 +105,10 @@ export default function ShareToChatSheet({
         />
 
         <div className="flex-1 overflow-y-auto -mx-1" data-testid="bible-share-chat-list">
-          {isLoading && <p className="px-1 py-3 text-sm text-slate-400">Loading conversations…</p>}
+          {isLoading && <p className="px-1 py-3 text-sm text-slate-400">Loading conversations...</p>}
           {isError && <p className="px-1 py-3 text-sm text-red-300">Could not load your conversations.</p>}
           {!isLoading && !isError && conversations.length === 0 && (
-            <p className="px-1 py-3 text-sm text-slate-400">No conversations yet. Start one in Family › Chat.</p>
+            <p className="px-1 py-3 text-sm text-slate-400">No conversations yet. Start one in Family &gt; Chat.</p>
           )}
           {conversations.map((c) => (
             <button
@@ -125,7 +125,7 @@ export default function ShareToChatSheet({
               <ConversationAvatar conversation={c} people={people} size={40} />
               <span className="flex-1 min-w-0 truncate text-sm text-white">{c.display_name}</span>
               {send.isPending && chosen === c.token ? (
-                <span className="text-xs text-slate-400">Sending…</span>
+                <span className="text-xs text-slate-400">Sending...</span>
               ) : (
                 <Send size={16} className="text-sky-300 shrink-0" />
               )}

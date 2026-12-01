@@ -107,7 +107,7 @@ export function WorkspaceSecrets({ workspace, onClose }: WorkspaceSecretsProps) 
             Per-workspace environment variables and secrets. These are encrypted at rest and
             injected into every command run in this workspace&apos;s sandbox, overriding the
             defaults from your connected integrations (GitHub, GitLab, Nextcloud, Home Assistant,
-            …).
+            ...).
           </p>
 
           {visibleExisting.length > 0 && (
@@ -194,7 +194,7 @@ export function WorkspaceSecrets({ workspace, onClose }: WorkspaceSecretsProps) 
                       {reveal[`a${i}`] ? <EyeOff size={14} /> : <Eye size={14} />}
                     </button>
                     <span className="font-mono text-slate-500 text-xs">
-                      {reveal[`a${i}`] ? s.value : '••••••••'}
+                      {reveal[`a${i}`] ? s.value : '********'}
                     </span>
                     <button onClick={() => removeAddition(i)} className="text-slate-400 hover:text-red-400 p-1">
                       <Trash2 size={15} />

@@ -7,7 +7,7 @@ import CollectionPage from './CollectionPage';
 import BookPage from './BookPage';
 import PodcastPage from './PodcastPage';
 
-/** The media section's routes (§4.1), all inside the shared `MediaScreen` frame. */
+/** The media section's routes (Section 4.1), all inside the shared `MediaScreen` frame. */
 export default function MediaRoutes() {
   return (
     <Routes>

@@ -145,7 +145,7 @@ def message_for(session: Session, username: str, today: str) -> dict:
                     if group is not None and member_of:
                         read = sum(1 for m in member_of if read_today(session, m.username, today))
                         label = group.name or plans.find(row.plan_id)["name"]
-                        body += f" · {read} of {len(member_of)} in {label} have read today"
+                        body += f" | {read} of {len(member_of)} in {label} have read today"
                 except Exception as exc:
                     log.warning("[Bible] group line for %s failed: %s", username, exc)
             return {

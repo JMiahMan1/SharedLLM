@@ -1,9 +1,9 @@
 """BUG-08: the port-8888 media file server must require a signed media token.
 
-The server had no auth and guessable ids (``vid-`` + 8 hex). Per §7.4 these
+The server had no auth and guessable ids (``vid-`` + 8 hex). Per Section 7.4 these
 URLs are fetched header-less by devices (HA, Roku, browser), so auth is a
 short-lived signed media token in the query string (``?user=...&mt=...``):
-missing/expired/tampered token → 403, valid → 200. In-progress ``.part`` files
+missing/expired/tampered token -> 403, valid -> 200. In-progress ``.part`` files
 stay served (progressive playback, owner decision) but behind the same auth.
 """
 import os

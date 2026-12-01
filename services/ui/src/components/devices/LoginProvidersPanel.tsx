@@ -37,12 +37,12 @@ function ProviderRow({ provider, onSynced }: { provider: LoginProvider; onSynced
           </p>
           <p className="text-xs text-slate-400">
             {provider.external ? status : 'Users and passwords kept on the hub'}
-            {` · ${provider.users} ${provider.users === 1 ? 'user' : 'users'}`}
-            {provider.inactive_users ? ` · ${provider.inactive_users} inactive` : ''}
+            {` | ${provider.users} ${provider.users === 1 ? 'user' : 'users'}`}
+            {provider.inactive_users ? ` | ${provider.inactive_users} inactive` : ''}
           </p>
           {provider.external && provider.configured && (
             <p className={`break-words text-xs ${last && !last.ok ? 'text-amber-300/90' : 'text-slate-500'}`} data-testid="login-provider-sync">
-              {syncSummary(last)}{when ? ` · ${relativeTime(when)}` : ''}
+              {syncSummary(last)}{when ? ` | ${relativeTime(when)}` : ''}
             </p>
           )}
         </div>
@@ -73,9 +73,9 @@ function UserRow({ user, onChanged }: { user: HubUser; onChanged: () => void }) 
           {user.is_admin && <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-slate-200">Admin</span>}
         </p>
         <p className="break-words text-xs text-slate-400">
-          {user.username ? `${user.username} · ` : ''}
+          {user.username ? `${user.username} | ` : ''}
           {user.provider?.removed ? 'Removed in Jarvis' : user.is_active ? 'Active' : 'Inactive'}
-          {from ? ' · change in Jarvis' : user.hub_login ? ' · hub password' : ' · no hub login'}
+          {from ? ' | change in Jarvis' : user.hub_login ? ' | hub password' : ' | no hub login'}
         </p>
       </div>
       {user.editable && user.source === 'local' && (
@@ -155,7 +155,7 @@ export default function LoginProvidersPanel() {
   const people = (users.data ?? []).filter((u) => u.source !== 'service' && u.source !== 'system');
   return (
     <SetupSection title="Users & logins" icon={KeyRound} testId="login-providers">
-      {providers.isLoading && <p className="p-4 text-sm text-slate-500">Loading logins…</p>}
+      {providers.isLoading && <p className="p-4 text-sm text-slate-500">Loading logins...</p>}
       {providers.error && <p className="p-4 text-sm text-amber-300/90" role="alert">{failureText(providers.error)}</p>}
       {data && (
         <>

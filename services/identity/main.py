@@ -5208,7 +5208,7 @@ async def discover_users(session: Session = Depends(get_session), admin: User = 
     log.info(f"[discovery] Discovery complete. Found {len(discovered)} users.")
     return DiscoverResponse(users=discovered, warnings=warnings, errors=errors)
 
-# Onboarding: one-time password → per-user token
+# Onboarding: one-time password -> per-user token
 
 # Every exchange trades a password the user typed once for a long-lived token
 # that Jarvis can use afterwards. The password is never stored.
@@ -10393,7 +10393,7 @@ def get_intercom_config(x_internal_secret: str = Header(...)):
 
 @app.get("/api/intercom/room-speakers")
 def get_room_speakers(x_internal_secret: str = Header(...)):
-    """Room name → media_player entity_ids map. No hardcoded defaults."""
+    """Room name -> media_player entity_ids map. No hardcoded defaults."""
     _require_internal_secret(x_internal_secret)
     with Session(engine) as session:
         setting = session.exec(select(GlobalSetting).where(GlobalSetting.key == "room_speakers")).first()
@@ -10408,7 +10408,7 @@ def get_room_speakers(x_internal_secret: str = Header(...)):
 @app.put("/api/intercom/room-speakers")
 def put_room_speakers(body: dict, x_internal_secret: str = Header(...)):
     """
-    Replace room→speakers mapping.
+    Replace room->speakers mapping.
     Body: {"room_speakers": {"kitchen": ["media_player.x"], ...}}
     Values may be a string or list of entity IDs; empty map clears.
     """

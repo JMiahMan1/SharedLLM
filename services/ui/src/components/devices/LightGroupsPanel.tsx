@@ -140,7 +140,7 @@ function GroupRow({ group, onEdit }: { group: LightGroup; onEdit: () => void }) 
         <div className="min-w-0 flex-1 basis-48">
           <h3 className="break-words text-sm font-semibold text-white">{group.name}</h3>
           <p className="mt-0.5 text-xs text-slate-400">
-            {[group.area ?? 'No room', memberSummary(group)].join(' · ')}
+            {[group.area ?? 'No room', memberSummary(group)].join(' | ')}
           </p>
         </div>
         <span className="flex gap-2">
@@ -194,7 +194,7 @@ export default function LightGroupsPanel() {
         Group lights that belong together. A group is one light in its room, so schedules, automations and
         voice can use it: &ldquo;turn off the kitchen lights&rdquo;.
       </p>
-      {list.isLoading && <p className="p-4 text-sm text-slate-500" role="status">Loading light groups…</p>}
+      {list.isLoading && <p className="p-4 text-sm text-slate-500" role="status">Loading light groups...</p>}
       {list.error && <p className="p-4 text-sm text-amber-300/90" role="alert">{failureText(list.error)}</p>}
       {data && editing !== null && (editing === 'new' || editingGroup) && (
         <div className="mt-3">

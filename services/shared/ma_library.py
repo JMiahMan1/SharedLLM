@@ -119,7 +119,7 @@ async def _rpc(ws, command: str, args: dict, timeout: float = WS_CALL_TIMEOUT):
                 continue
             if not isinstance(frame, dict):
                 continue
-            # Server-initiated notifications (player_state, server_info, …) carry
+            # Server-initiated notifications (player_state, server_info, ...) carry
             # no message_id; skip them rather than mistaking one for our reply.
             if frame.get("message_id") != msg_id:
                 continue
@@ -137,7 +137,7 @@ async def _rpc(ws, command: str, args: dict, timeout: float = WS_CALL_TIMEOUT):
 def _iter_candidates(payload) -> list[dict]:
     """Flatten every item dict in a music/search payload.
 
-    MA keys results by media type (``tracks``, ``albums``, ``audiobooks``, …).
+    MA keys results by media type (``tracks``, ``albums``, ``audiobooks``, ...).
     Only ``audiobooks``/``podcast_episodes`` can ever carry an
     ``audiobookshelf`` provider mapping, but walking the whole payload costs
     nothing and avoids silently missing a renamed group.

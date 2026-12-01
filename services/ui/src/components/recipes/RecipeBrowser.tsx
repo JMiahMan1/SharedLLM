@@ -195,7 +195,7 @@ export default function RecipeBrowser({
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search the cookbook: chili, cheese, Mom…"
+            placeholder="Search the cookbook: chili, cheese, Mom..."
             aria-label="Search the cookbook"
             type="search"
             className="glass-input min-h-11 w-full py-2 pl-9 pr-3 text-base sm:text-sm"
@@ -259,7 +259,7 @@ export default function RecipeBrowser({
 
       {loading && (
         <p className="flex items-center gap-2 py-10 text-sm text-slate-400">
-          <Loader2 size={16} className="animate-spin" /> Opening the cookbook…
+          <Loader2 size={16} className="animate-spin" /> Opening the cookbook...
         </p>
       )}
       {error && (
@@ -272,7 +272,7 @@ export default function RecipeBrowser({
       )}
       {!loading && !error && recipes.length === 0 && (
         <p className="rounded-2xl border border-white/5 bg-white/5 px-4 py-10 text-center text-sm text-slate-400">
-          The cookbook is empty. Add the first recipe with “Add a recipe”.
+          The cookbook is empty. Add the first recipe with "Add a recipe".
         </p>
       )}
       {!loading && recipes.length > 0 && (

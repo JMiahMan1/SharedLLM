@@ -82,7 +82,7 @@ describe('Note sharing', () => {
     expect(await within(panel).findByText('No one else on this Nextcloud to share with.')).toBeInTheDocument();
   });
 
-  it('shows Nextcloud’s reason when sharing cannot be listed', async () => {
+  it('shows Nextcloud\'s reason when sharing cannot be listed', async () => {
     const user = userEvent.setup();
     server.use(
       http.post('/api/communication/notes/share', () =>

@@ -14,7 +14,7 @@ const event = (over: Partial<TimelineEvent> = {}): TimelineEvent => ({
   kind: 'workout',
   at: 1790400000,
   title: 'Morning run',
-  detail: '3.2 mi · 28 min',
+  detail: '3.2 mi | 28 min',
   meta: {},
   days_ago: 2,
   label: 'Workout',
@@ -120,7 +120,7 @@ describe('EventTimeline', () => {
     );
     renderWithProviders(<EventTimeline />);
     expect(await screen.findByText('Morning run')).toBeInTheDocument();
-    expect(screen.queryByText('3.2 mi · 28 min')).not.toBeInTheDocument();
+    expect(screen.queryByText('3.2 mi | 28 min')).not.toBeInTheDocument();
   });
 
   it('asks the server for the window it was given', async () => {

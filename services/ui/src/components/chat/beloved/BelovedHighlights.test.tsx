@@ -21,7 +21,7 @@ describe('Beloved highlights', () => {
     render(<TodayStrip activity={activity} me="partnerA" spouse="partnerB" spouseName="Robin" now={NOW} />);
     expect(screen.getByLabelText('Today with Robin')).toBeTruthy();
     const items = screen.getAllByTestId('beloved-today-item');
-    expect(items.map((item) => item.textContent?.replace(/^·/, ''))).toEqual(['is looking through your photos', 'saw your date night idea']);
+    expect(items.map((item) => item.textContent?.replace(/^\|/, ''))).toEqual(['is looking through your photos', 'saw your date night idea']);
     expect(document.body.textContent).not.toContain('sealed');
   });
 

@@ -102,7 +102,7 @@ def _excerpt(text: str, start: int, end: int, width: int = 40) -> str:
     left = max(0, start - width)
     right = min(len(text), end + width)
     snippet = text[left:right].replace("\n", " ").strip()
-    return ("…" if left else "") + snippet + ("…" if right < len(text) else "")
+    return ("..." if left else "") + snippet + ("..." if right < len(text) else "")
 
 
 def _texts(event: dict[str, Any]) -> Iterable[str]:

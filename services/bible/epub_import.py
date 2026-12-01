@@ -11,8 +11,8 @@ and text inside ``<sup>`` is discarded, so verse numbers, footnote letters and
 Strong's markers vanish. A verse runs from its own anchor to the next anchor,
 which keeps sidebars, commentary and concordances out of the verse text for
 free. The same anchors then say where the study material lives: the verse
-paragraph links out to its commentary (``#com…``) and to its footnotes
-(``#fn…``), so those blocks are collected separately and joined back onto the
+paragraph links out to its commentary (``#com...``) and to its footnotes
+(``#fn...``), so those blocks are collected separately and joined back onto the
 verse they belong to. Nothing is thrown away unread: every other paragraph
 class is counted and reported under ``skipped`` so an operator can see exactly
 what the extractor declined to keep.
@@ -474,9 +474,9 @@ class _VerseHarvester(HTMLParser):
 class _StudyHarvester(HTMLParser):
     """Collects the study blocks a study Bible links out from its verses.
 
-    Commentary paragraphs are keyed by ``id="com…"`` and extended commentary
+    Commentary paragraphs are keyed by ``id="com..."`` and extended commentary
     paragraphs carry the same id inside an html comment. Footnote paragraphs
-    are keyed by ``id="fn…"`` and their first link points back at the reference
+    are keyed by ``id="fn..."`` and their first link points back at the reference
     that raised them, which is how they are attributed when the caller wants
     the reverse map.
     """
@@ -1214,8 +1214,8 @@ def _join_notes(
 ) -> tuple[list[StudyNote], StudyReport]:
     """Attach each commentary block and footnote to the verse that cites it.
 
-    A verse paragraph names its own commentary (``com…``) and footnotes
-    (``fn…``), so the join is a lookup rather than a guess. A citation with no
+    A verse paragraph names its own commentary (``com...``) and footnotes
+    (``fn...``), so the join is a lookup rather than a guess. A citation with no
     matching block is counted, never silently dropped.
     """
     report = StudyReport()

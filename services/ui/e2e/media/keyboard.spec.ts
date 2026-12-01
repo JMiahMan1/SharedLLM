@@ -83,7 +83,7 @@ test('P7-T2 play, open Now Playing, seek, reorder the queue and change output by
     if ((await rowShift()) >= 0) await page.keyboard.press('ArrowUp');
     return rowShift();
   }).toBeLessThan(0);
-  // …and until dnd-kit has settled the new drop target, the row above (it
+  // ...and until dnd-kit has settled the new drop target, the row above (it
   // announces it; on pick-up it also announces the row's own slot, q3).
   await expect(page.getByText(/was moved over droppable area q2\b/).first()).toBeAttached();
   await page.keyboard.press('Space');

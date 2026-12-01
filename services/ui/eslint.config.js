@@ -20,7 +20,7 @@ export default defineConfig([
     },
   },
   {
-    // Media follows the active theme and the artwork accent (§6.5): no fixed
+    // Media follows the active theme and the artwork accent (Section 6.5): no fixed
     // hues in its classes. Use var(--site-*) / var(--media-accent) tokens.
     files: ['src/features/media/**/*.{ts,tsx}'],
     rules: {

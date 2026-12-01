@@ -114,7 +114,7 @@ function CameraTile({ camera, token, onOpen }: {
           <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-slate-500" role="status" aria-label={`Loading ${name}`}>
             <Loader2 className="animate-spin" size={20} aria-hidden />
             {/* A sleeping battery camera takes about 15 s to wake for its first picture. */}
-            {camera.battery && <span className="text-[11px]">Waking the camera…</span>}
+            {camera.battery && <span className="text-[11px]">Waking the camera...</span>}
           </span>
         )}
       </button>
@@ -182,7 +182,7 @@ function LiveView({ camera, token }: { camera: CameraInfo; token: ReturnType<typ
         {src && !failed && !loaded && (
           <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-400" role="status">
             <Loader2 className="animate-spin" size={22} aria-hidden />
-            <span className="text-xs">{camera.battery ? 'Waking the camera…' : 'Connecting…'}</span>
+            <span className="text-xs">{camera.battery ? 'Waking the camera...' : 'Connecting...'}</span>
           </span>
         )}
         {(!online || failed) && (
@@ -197,7 +197,7 @@ function LiveView({ camera, token }: { camera: CameraInfo; token: ReturnType<typ
         )}
         {paused && online && (
           <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center bg-black/70">
-            <span className="text-sm text-slate-200">Paused to save the camera’s battery</span>
+            <span className="text-sm text-slate-200">Paused to save the camera's battery</span>
             <button
               type="button"
               onClick={again}
@@ -217,7 +217,7 @@ function LiveView({ camera, token }: { camera: CameraInfo; token: ReturnType<typ
         {realtime
           ? 'Real-time video.'
           : camera.stream === 'camera'
-          ? 'The camera’s own video.'
+          ? 'The camera\'s own video.'
           : `A fresh picture about every ${Math.max(0.5, camera.snapshot_interval ?? 1)} s.`}
         {camera.battery ? ' Battery camera: live view stops after two minutes.' : ''}
       </p>
@@ -464,7 +464,7 @@ function RecordingsView({ camera, token }: { camera: CameraInfo; token: ReturnTy
               </button>
             </>
           ) : playing ? (
-            <span className="text-sm text-slate-300">Getting ready…</span>
+            <span className="text-sm text-slate-300">Getting ready...</span>
           ) : segments.length > 0 ? (
             <>
               <Film size={22} className="text-slate-500" aria-hidden />
@@ -491,7 +491,7 @@ function RecordingsView({ camera, token }: { camera: CameraInfo; token: ReturnTy
         </div>
       ) : recordings.isError ? (
         <div className="text-center py-4">
-          <p className="text-sm text-red-300">{errorText(recordings.error, 'Couldn’t read the recordings')}</p>
+          <p className="text-sm text-red-300">{errorText(recordings.error, 'Couldn\'t read the recordings')}</p>
           <button type="button" onClick={() => void recordings.refetch()} className={`${TOUCH} px-4 text-sm text-cyan-300 underline`}>
             Try again
           </button>
@@ -610,7 +610,7 @@ function CameraViewer({ camera, token, view, onView, onClose }: {
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
             <h2 className="text-lg font-semibold text-white truncate">{displayName(camera)}</h2>
-            <p className="text-xs text-slate-400 truncate">{[camera.area, camera.model].filter(Boolean).join(' · ')}</p>
+            <p className="text-xs text-slate-400 truncate">{[camera.area, camera.model].filter(Boolean).join(' | ')}</p>
           </div>
           <CameraBadges camera={camera} />
           {isAdmin && (
@@ -636,7 +636,7 @@ function CameraViewer({ camera, token, view, onView, onClose }: {
           </button>
         </div>
         {rotate.isError && (
-          <p className="text-xs text-red-300" role="alert">{errorText(rotate.error, 'Couldn’t rotate the picture')}</p>
+          <p className="text-xs text-red-300" role="alert">{errorText(rotate.error, 'Couldn\'t rotate the picture')}</p>
         )}
         {camera.recordings && (
           <div className="flex gap-2 rounded-2xl bg-white/5 p-1" role="tablist">

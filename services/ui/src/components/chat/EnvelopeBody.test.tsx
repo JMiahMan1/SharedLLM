@@ -14,7 +14,7 @@ describe('EnvelopeBody', () => {
     const raw = encodeEnvelope('Nice one!', {
       kind: 'activity',
       title: 'First 10k steps',
-      detail: 'Mom hit today’s goal',
+      detail: 'Mom hit today\'s goal',
       stars: 2,
       stats: [{ label: 'Steps', value: '10,240' }],
     });

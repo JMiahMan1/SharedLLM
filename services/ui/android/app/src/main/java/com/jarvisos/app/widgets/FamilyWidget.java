@@ -143,7 +143,7 @@ public class FamilyWidget extends AppWidgetProvider {
             st.text(views, PLACE[i], isHome ? st.accent : st.muted);
         }
         views.setViewVisibility(R.id.fm_row2, people.size() > 3 ? View.VISIBLE : View.GONE);
-        if (!people.isEmpty()) views.setTextViewText(R.id.fm_title, "FAMILY · " + home + " HOME");
+        if (!people.isEmpty()) views.setTextViewText(R.id.fm_title, "FAMILY - " + home + " HOME");
         if (d.unread > 0) {
             views.setViewVisibility(R.id.fm_chat_chip, View.VISIBLE);
             views.setTextViewText(R.id.fm_chat, d.unread > 99 ? "99+" : String.valueOf(d.unread));

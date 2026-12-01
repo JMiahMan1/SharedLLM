@@ -41,7 +41,7 @@ describe('motion recording helpers', () => {
     const status = { watching: true, motion: false, recording: false, error: null, clips: 2, last_clip: null,
       last_motion: '2026-11-13T09:55:00Z' };
     expect(cameraStatusLine(cam(), now)).toBe('Not recording.');
-    expect(cameraStatusLine(cam({ settings: on }), now)).toBe('Starting…');
+    expect(cameraStatusLine(cam({ settings: on }), now)).toBe('Starting...');
     expect(cameraStatusLine(cam({ settings: on, status }), now))
       .toBe('Watching for motion. Last motion 5 min ago. 2 clips since it started.');
     expect(cameraStatusLine(cam({ settings: on, status: { ...status, recording: true } }), now)).toBe('Recording motion now.');

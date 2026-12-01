@@ -50,5 +50,5 @@ export function viewersSummary(v: CameraViewers): string {
   const of = `${watching} of ${v.people.length} people can watch.`;
   return v.limited
     ? `${of} Only the people switched on (and admins) can watch this camera.`
-    : `${of} Following each person’s device access; changing a switch limits this camera to the people switched on.`;
+    : `${of} Following each person's device access; changing a switch limits this camera to the people switched on.`;
 }

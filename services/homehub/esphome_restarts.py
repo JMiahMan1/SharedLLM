@@ -140,7 +140,7 @@ def clean_line(raw: Any, max_chars: int = LINE_MAX_CHARS) -> str:
     text = raw.decode("utf-8", "replace") if isinstance(raw, bytes | bytearray) else str(raw or "")
     text = redact(_ANSI.sub("", text).replace("\r", "").strip())
     if len(text) > max_chars:
-        text = text[: max_chars - 1] + "…"
+        text = text[: max(0, max_chars - 3)] + "..."
     return text
 
 

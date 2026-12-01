@@ -318,7 +318,7 @@ export default function HealthCycle() {
   if (cycleQuery.isLoading) {
     return (
       <section className="glass-panel flex items-center gap-2 rounded-2xl border border-white/5 p-4 text-xs text-slate-400">
-        <Loader2 size={14} className="animate-spin" /> Loading cycle settings…
+        <Loader2 size={14} className="animate-spin" /> Loading cycle settings...
       </section>
     );
   }
@@ -597,7 +597,7 @@ export default function HealthCycle() {
                   aria-label="Mother or trusted adult"
                   className="glass-input h-9 min-w-32 flex-1 px-2 text-xs capitalize pointer-coarse:h-10"
                 >
-                  <option value="">Choose…</option>
+                  <option value="">Choose...</option>
                   {(familyQuery.data ?? []).map((member) => (
                     <option key={member.username} value={member.username}>
                       {member.display_name || member.username}
@@ -663,7 +663,7 @@ export default function HealthCycle() {
                 aria-label="Share cycle with"
                 className="glass-input h-9 min-w-32 flex-1 px-2 text-xs capitalize pointer-coarse:h-10"
               >
-                <option value="">Choose a person…</option>
+                <option value="">Choose a person...</option>
                 {(familyQuery.data ?? []).map((member) => (
                   <option key={member.username} value={member.username}>
                     {member.display_name || member.username}

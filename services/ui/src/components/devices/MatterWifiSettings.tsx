@@ -39,7 +39,7 @@ export function BluetoothState({ settings }: { settings?: MatterSettings }) {
   }
   return (
     <p className="text-xs text-slate-400" data-testid="matter-bluetooth">
-      {settings ? 'The Matter Server is not connected, so its Bluetooth is unknown.' : 'Checking Bluetooth…'}
+      {settings ? 'The Matter Server is not connected, so its Bluetooth is unknown.' : 'Checking Bluetooth...'}
     </p>
   );
 }
@@ -108,7 +108,7 @@ export default function MatterWifiSettings({ embedded = false }: { embedded?: bo
         </p>
       )}
       {!embedded && <BluetoothState settings={settings.data} />}
-      {settings.isLoading && <p className="text-xs text-slate-500">Loading…</p>}
+      {settings.isLoading && <p className="text-xs text-slate-500">Loading...</p>}
       {settings.error && <p className="text-xs text-amber-300/90" role="alert">{failureText(settings.error)}</p>}
 
       {wifi?.configured && !editing && (

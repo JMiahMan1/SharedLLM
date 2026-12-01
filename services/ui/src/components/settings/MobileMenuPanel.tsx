@@ -101,7 +101,7 @@ export default function MobileMenuPanel() {
 
       <div className="px-1">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-          Pinned · {pinned.length}/{MAX_MOBILE_PINS}
+          Pinned | {pinned.length}/{MAX_MOBILE_PINS}
         </p>
       </div>
 
@@ -124,7 +124,7 @@ export default function MobileMenuPanel() {
             <div className="min-w-0 flex-1">
               <p className="text-white text-sm font-medium truncate">{page.label}</p>
               {page.mobileLabel && page.mobileLabel !== page.label && (
-                <p className="text-[11px] text-slate-500 truncate">Shown as “{page.mobileLabel}”</p>
+                <p className="text-[11px] text-slate-500 truncate">Shown as "{page.mobileLabel}"</p>
               )}
             </div>
             <button

@@ -70,7 +70,7 @@ def _sleep(summary: dict[str, Any], week: dict[str, Any] | None) -> str:
     night = sleep.get("last_night")
     need = sleep.get("need_minutes")
     if not night:
-        return "There is no sleep logged for last night yet. Log it on Health → Sleep and I can tell you how it went."
+        return "There is no sleep logged for last night yet. Log it on Health -> Sleep and I can tell you how it went."
     line = f"You slept {_hm(night['duration_minutes'])} last night"
     score = sleep.get("score")
     if score:
@@ -88,7 +88,7 @@ def _food(summary: dict[str, Any]) -> str:
     nutrition = summary.get("nutrition") or {}
     kid = bool((summary.get("profile") or {}).get("kid_mode"))
     if not nutrition.get("logged"):
-        return "Nothing is logged for today yet. Add a meal on Health → Nutrition and I can tell you how the day looks."
+        return "Nothing is logged for today yet. Add a meal on Health -> Nutrition and I can tell you how the day looks."
     totals = nutrition.get("totals") or {}
     target = nutrition.get("target") or {}
     protein = round(totals.get("protein_g") or 0)
@@ -151,7 +151,7 @@ def _goals(goals: dict[str, Any] | None) -> str:
         return "This week's goals - " + "; ".join(parts) + "."
     pick = (goals or {}).get("suggestion")
     if pick:
-        return f"No goal set this week. A gentle one: {pick['title'].lower()}, {pick['target_days']} {pick['unit']}. {pick['reason']} Set it on Health → Today."
+        return f"No goal set this week. A gentle one: {pick['title'].lower()}, {pick['target_days']} {pick['unit']}. {pick['reason']} Set it on Health -> Today."
     return "No goal set this week."
 
 

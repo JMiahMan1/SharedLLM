@@ -2630,7 +2630,7 @@ def get_streaks(request: Request, day: str | None = None, session: Session = Dep
     for key, (title, detail) in streaks.HABITS.items():
         entry = {"key": key, "title": title, "detail": detail, **streaks.streak(days[key], today, history_days=history)}
         if key == "water_goal" and not (profile and profile.water_goal_ml):
-            entry["needs"] = "Set a water goal in Health → Health to start this streak."
+            entry["needs"] = "Set a water goal in Health -> Health to start this streak."
         habits.append(entry)
     return {"day": today.isoformat(), "rule": streaks.RULE, "habits": habits}
 

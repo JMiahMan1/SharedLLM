@@ -1177,7 +1177,7 @@ def exec_in_container(service_name: str, body: dict):
             output_str = (output[0] or b"").decode("utf-8") + (output[1] or b"").decode("utf-8")
         else:
             output_str = ""
-        log.info(f"[exec] {container.name} `{command}` → exit_code={exit_code}")
+        log.info(f"[exec] {container.name} `{command}` -> exit_code={exit_code}")
         return {
             "service": service_name,
             "command": command,

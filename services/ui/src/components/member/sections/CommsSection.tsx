@@ -142,7 +142,7 @@ export default function CommsSection({ username, name }: { username: string; nam
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs" data-testid="member-comms-totals">
           <Stat label="Calls" value={String(totals.calls)} hint={totals.missed ? `${totals.missed} missed` : undefined} />
           <Stat label="Talk time" value={`${totals.talkMin} min`} />
-          <Stat label="Texts" value={String(totals.sent + totals.received)} hint={`${totals.sent} sent · ${totals.received} received`} />
+          <Stat label="Texts" value={String(totals.sent + totals.received)} hint={`${totals.sent} sent | ${totals.received} received`} />
           <Stat label="App messages" value={String(totals.app)} />
         </div>
         {contacts.length > 0 && (
@@ -152,7 +152,7 @@ export default function CommsSection({ username, name }: { username: string; nam
               {contacts.map((c) => (
                 <li key={c.who}>
                   <button type="button" onClick={() => setSearch(c.who)} className="min-h-11 rounded-full bg-white/5 px-3 text-xs text-slate-200 hover:bg-white/10">
-                    {c.who} <span className="text-slate-500">· {c.calls ? `${c.calls} call${c.calls === 1 ? '' : 's'}` : ''}{c.calls && c.texts ? ', ' : ''}{c.texts ? `${c.texts} text${c.texts === 1 ? '' : 's'}` : ''}</span>
+                    {c.who} <span className="text-slate-500">| {c.calls ? `${c.calls} call${c.calls === 1 ? '' : 's'}` : ''}{c.calls && c.texts ? ', ' : ''}{c.texts ? `${c.texts} text${c.texts === 1 ? '' : 's'}` : ''}</span>
                   </button>
                 </li>
               ))}
@@ -220,7 +220,7 @@ export default function CommsSection({ username, name }: { username: string; nam
                             </p>
                             {line?.badge && typeof e.detail?.message_text === 'string' && e.detail.message_text && (
                               <p className="mt-0.5 break-words text-[11px] text-slate-400">
-                                Text with it: “{e.detail.message_text}”
+                                Text with it: "{e.detail.message_text}"
                               </p>
                             )}
                             {line?.text && (

@@ -106,7 +106,7 @@ def test_build_day_counts_extra_granted_and_actually_used():
     assert day_row["limit_min"] == 180
     assert day_row["over_min"] == 20 and day_row["under_min"] == 0
     assert day_row["extra_min"] == 30 and day_row["extra_count"] == 1
-    assert day_row["extra_used_min"] == 10  # 22:00→22:10 inside the 30-minute window
+    assert day_row["extra_used_min"] == 10  # 22:00->22:10 inside the 30-minute window
     assert day_row["requests_made"] == 1 and day_row["requests_granted"] == 1
     assert day_row["avg_decision_s"] == 600
     assert day_row["locks"] == 1 and day_row["locked_minutes"] == 100

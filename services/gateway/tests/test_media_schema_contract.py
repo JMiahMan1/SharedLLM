@@ -31,7 +31,7 @@ SCHEMAS_PATH = (
     / "schemas.json"
 )
 
-# The models that cross the gateway→UI boundary. Responses are dumped in
+# The models that cross the gateway->UI boundary. Responses are dumped in
 # serialization mode because that is what ``model_dump(by_alias=True)`` puts on
 # the wire (e.g. MediaHomeResponse's ``continue`` alias).
 MODEL_NAMES = (

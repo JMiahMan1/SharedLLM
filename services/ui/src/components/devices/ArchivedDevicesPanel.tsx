@@ -135,7 +135,7 @@ export default function ArchivedDevicesPanel() {
         <SettingsForm key={`${settings.enabled}:${settings.archive_after_days}:${settings.delete_after_days}`}
           settings={settings} onSaved={refresh} />
       )}
-      {hub.isLoading && identity.isLoading && <p className="px-4 py-3 text-sm text-slate-400">Loading…</p>}
+      {hub.isLoading && identity.isLoading && <p className="px-4 py-3 text-sm text-slate-400">Loading...</p>}
       {hub.isError && <p className="px-4 py-2 text-xs text-rose-300" role="alert">The device hub did not answer.</p>}
       {identity.isError && (
         <p className="px-4 py-2 text-xs text-rose-300" role="alert">Jarvis's registered devices could not be read.</p>

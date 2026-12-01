@@ -16,7 +16,7 @@ public final class EntityNames {
 
     /**
      * The entity's friendly_name, falling back to a readable form of its id
-     * ({@code media_player.kitchen_speaker} → {@code kitchen speaker}).
+     * ({@code media_player.kitchen_speaker} -> {@code kitchen speaker}).
      */
     public static String friendlyName(JSONObject entity) {
         if (entity == null) return "";

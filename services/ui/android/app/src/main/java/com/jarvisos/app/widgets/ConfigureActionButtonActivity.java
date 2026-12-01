@@ -169,7 +169,7 @@ public class ConfigureActionButtonActivity extends Activity {
         }
         String q = query == null ? "" : query.toLowerCase();
         List<String> matches = new ArrayList<>();
-        // Empty query → show first matches so the list is discoverable
+        // Empty query -> show first matches so the list is discoverable
         for (int i = 0; i < entityLabels.size(); i++) {
             String label = entityLabels.get(i);
             String id = i < entityIds.size() ? entityIds.get(i) : "";
@@ -248,7 +248,7 @@ public class ConfigureActionButtonActivity extends Activity {
                         String domain = id.contains(".") ? id.substring(0, id.indexOf('.')) : "";
                         if (isControllableDomain(domain)) {
                             ids.add(id);
-                            labels.add(friendly + (state.isEmpty() ? "" : " · " + state) + "  (" + id + ")");
+                            labels.add(friendly + (state.isEmpty() ? "" : " - " + state) + "  (" + id + ")");
                         }
                     }
                 }
@@ -271,7 +271,7 @@ public class ConfigureActionButtonActivity extends Activity {
                 entityResults.setVisibility(labels.isEmpty() ? View.GONE : View.VISIBLE);
                 entityStatus.setVisibility(View.VISIBLE);
                 entityStatus.setText(labels.isEmpty()
-                    ? "No matches for “" + q + "”"
+                    ? "No matches for \"" + q + "\""
                     : labels.size() + " matches. Tap to select");
             });
         }), 250);
@@ -294,7 +294,7 @@ public class ConfigureActionButtonActivity extends Activity {
                 JSONObject states = WidgetApi.entityStates(this, only);
                 JSONObject e = states.optJSONObject(id);
                 if (e != null) {
-                    line = WidgetApi.friendlyName(e) + " · " + e.optString("state", "?");
+                    line = WidgetApi.friendlyName(e) + " - " + e.optString("state", "?");
                 }
             } catch (Exception ignored) {
             }
@@ -459,7 +459,7 @@ public class ConfigureActionButtonActivity extends Activity {
     private void updateIconNameLabel() {
         if (iconName != null) {
             String bg = selectedIconBg == 0 ? "bg transparent" : "bg color";
-            iconName.setText("Selected: " + selectedIcon + " · " + bg);
+            iconName.setText("Selected: " + selectedIcon + ", " + bg);
         }
         updateIconBgStatusLabel();
     }
@@ -491,7 +491,7 @@ public class ConfigureActionButtonActivity extends Activity {
         }
         entityProgress.setVisibility(View.VISIBLE);
         entityStatus.setVisibility(View.VISIBLE);
-        entityStatus.setText("Loading entities…");
+        entityStatus.setText("Loading entities...");
         final int gen = ++loadGeneration;
         WidgetUpdater.onBackground(() -> {
             final List<String> ids = new ArrayList<>();
@@ -508,7 +508,7 @@ public class ConfigureActionButtonActivity extends Activity {
                     String domain = id.contains(".") ? id.substring(0, id.indexOf('.')) : "";
                     if (isControllableDomain(domain)) {
                         ids.add(id);
-                        labels.add(friendly + (state.isEmpty() ? "" : " · " + state) + "  (" + id + ")");
+                        labels.add(friendly + (state.isEmpty() ? "" : " - " + state) + "  (" + id + ")");
                     }
                 }
             } catch (Exception e) {

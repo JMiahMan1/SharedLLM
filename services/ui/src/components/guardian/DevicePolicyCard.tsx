@@ -460,7 +460,7 @@ export default function DevicePolicyCard({ username, name }: DevicePolicyCardPro
             className="glass-button min-h-11 rounded-xl border border-sky-400/40 bg-sky-500/20 px-5 text-xs font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-50"
             data-testid="save-device-policies"
           >
-            {saveMutation.isPending ? 'Saving…' : dirty ? 'Save changes' : 'Saved'}
+            {saveMutation.isPending ? 'Saving...' : dirty ? 'Save changes' : 'Saved'}
           </button>
         </div>
       </div>

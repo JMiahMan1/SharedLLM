@@ -101,13 +101,13 @@ export function recorderStatusLine(s: MotionRecordingSettings): string {
   if (!s.configured) return 'Not set up yet.';
   if (!s.enabled) return 'Turned off.';
   if (s.state === 'loaded') return s.error ? `Running. ${s.error}` : 'Running.';
-  return s.reason ? `Not running: ${s.reason}` : 'Starting…';
+  return s.reason ? `Not running: ${s.reason}` : 'Starting...';
 }
 
 /** One line on a camera: watching, recording now, its last motion. */
 export function cameraStatusLine(c: RecordingCamera, now: Date = new Date()): string {
   const st = c.status;
-  if (!c.settings.enabled || !st) return c.settings.enabled ? 'Starting…' : 'Not recording.';
+  if (!c.settings.enabled || !st) return c.settings.enabled ? 'Starting...' : 'Not recording.';
   if (st.error && !st.watching) return `No picture: ${st.error}`;
   if (st.recording) return 'Recording motion now.';
   const parts = ['Watching for motion.'];

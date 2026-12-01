@@ -103,7 +103,7 @@ export default function BiblePlans({ onOpenRef }: { onOpenRef: (ref: string) => 
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-white">{g.created_by} invited you to read together</p>
               <p className="text-xs text-slate-400">
-                {g.name ? `“${g.name}” · ` : ''}
+                {g.name ? `"${g.name}" | ` : ''}
                 {g.plan_name}
               </p>
             </div>
@@ -204,7 +204,7 @@ function PlanCard({
         <div className="min-w-0 flex-1">
           <p className="font-semibold text-white">{plan.name}</p>
           <p className="text-xs text-slate-400">
-            {plan.finished ? 'Finished' : `Day ${today?.day ?? plan.calendar_day} of ${plan.days}`} · {plan.completed} read
+            {plan.finished ? 'Finished' : `Day ${today?.day ?? plan.calendar_day} of ${plan.days}`} | {plan.completed} read
           </p>
         </div>
         <span className="text-sm font-bold text-sky-200 tabular-nums">{plan.percent}%</span>
@@ -419,7 +419,7 @@ function Catalogue({
                   <p className="mt-1 text-sm text-slate-400 leading-relaxed">{p.blurb}</p>
                   <div className="mt-3 flex items-center justify-between gap-2">
                     <span className="text-xs text-slate-500">
-                      {p.days} days · {p.chapters} chapters
+                      {p.days} days | {p.chapters} chapters
                     </span>
                     <button
                       type="button"
@@ -509,9 +509,9 @@ function GroupPanel({
     retry: false,
   });
   if (!data) {
-    return <div className="glass-panel rounded-2xl p-4 text-xs text-slate-500">Loading the group…</div>;
+    return <div className="glass-panel rounded-2xl p-4 text-xs text-slate-500">Loading the group...</div>;
   }
-  const label = data.name ? `“${data.name}”` : data.plan_name;
+  const label = data.name ? `"${data.name}"` : data.plan_name;
   return (
     <div className="glass-panel rounded-2xl p-4 border border-violet-400/20" data-testid={`bible-group-${group.id}`}>
       <div className="flex items-center gap-2">
@@ -520,7 +520,7 @@ function GroupPanel({
         <span className="text-[11px] text-slate-500">started {data.started_on}</span>
       </div>
       <p className="mt-1 text-xs text-slate-400">
-        {data.plan_name} · {data.counts.read_today} of {data.counts.joined} read today · {data.counts.finished} finished
+        {data.plan_name} | {data.counts.read_today} of {data.counts.joined} read today | {data.counts.finished} finished
       </p>
       <ul className="mt-2 space-y-1.5">
         {data.members.map((m) => (
@@ -538,7 +538,7 @@ function GroupPanel({
                     <Check size={12} /> read today
                   </span>
                 ) : (
-                  <span className="text-xs text-slate-600">·</span>
+                  <span className="text-xs text-slate-600">|</span>
                 )}
                 {!m.finished && m.username !== me && (
                   <button

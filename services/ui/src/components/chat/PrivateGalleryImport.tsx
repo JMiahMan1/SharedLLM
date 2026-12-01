@@ -74,7 +74,7 @@ export default function PrivateGalleryImport({
       const videos = [...picked.videos];
       let captions = new Map<string, string>();
       for (const zip of picked.zips) {
-        setPreparing(`Reading ${zip.name}…`);
+        setPreparing(`Reading ${zip.name}...`);
         const inside = await zipSources(zip);
         sources.push(...inside.pictures);
         videos.push(...inside.videos);

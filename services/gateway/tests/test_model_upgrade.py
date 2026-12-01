@@ -123,7 +123,7 @@ class TestDynamicModelSelection:
 
     @pytest.mark.asyncio
     async def test_excludes_current_model(self):
-        """No same-family alternative → keeps the current model (no cross-family jump)."""
+        """No same-family alternative -> keeps the current model (no cross-family jump)."""
         mock_resp = _aio_resp(200, {
             "models": [
                 {"name": "qwen3.6-35b-a3b:q4_k_m", "size": 21_000_000_000},

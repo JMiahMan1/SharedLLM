@@ -201,7 +201,7 @@ export function CoverLockVacuumControl({ entity, onChanged }: { entity: HubEntit
       {can(entity, 'vacuum_return') && btn('Dock', 'return_to_base', <span className="text-xs">Dock</span>, 'returning')}</>;
   }
   const battery = numberAttr(shown.attributes?.battery_level);
-  const row = <Row entity={shown} detail={`${titleize(shown.state)}${battery != null ? ` · ${battery}%` : ''}`}>{controls}</Row>;
+  const row = <Row entity={shown} detail={`${titleize(shown.state)}${battery != null ? ` | ${battery}%` : ''}`}>{controls}</Row>;
   if (entity.domain === 'vacuum' && can(entity, 'clean_area', false)) {
     return <div>{row}<VacuumRooms entity={shown} onChanged={onChanged} /></div>;
   }
@@ -556,7 +556,7 @@ export function ClimateControl({ entity, onChanged, compact = false }: {
               attrs.hvac_action ? titleize(attrs.hvac_action) : modeVisual(shown.state).label,
               current != null ? `Now ${current}°` : null,
               humidity != null ? `${Math.round(humidity)}% RH` : null,
-            ].filter(Boolean).join(' · ')}
+            ].filter(Boolean).join(' | ')}
           </p>
         </div>
         {!dual && target != null && (

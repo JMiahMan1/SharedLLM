@@ -138,7 +138,7 @@ def _conversation_summary(conversation: dict[str, Any]) -> dict[str, Any]:
         "last_activity": conversation.get("lastActivity"),
         "last_message": last_message.get("message"),
         # Who said it and when, so a conversation list can read
-        # "Sam: Dinner at 6 · 5:02 PM" the way every messenger does.
+        # "Sam: Dinner at 6 | 5:02 PM" the way every messenger does.
         "last_message_actor": last_message.get("actorDisplayName"),
         "last_message_actor_id": last_message.get("actorId"),
         "last_message_timestamp": last_message.get("timestamp"),
@@ -491,7 +491,7 @@ async def run_jarvis_orchestration(query: str, token: str, user_context: Any, re
         else:
             log.error(f"[Jarvis] Orchestration failed: {e}", exc_info=True)
             reply = "I could not answer that just now. Try again in a moment."
-        # A silent failure left the room with a "Jarvis is thinking…" bubble
+        # A silent failure left the room with a "Jarvis is thinking..." bubble
         # that never resolved. Say so, in the room, where the person asked.
         try:
             ok, _data, message = await _post_as_jarvis(

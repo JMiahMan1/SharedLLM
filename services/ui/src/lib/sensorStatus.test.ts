@@ -101,10 +101,10 @@ describe('sensorStatus', () => {
     const view = sensorStatus('location', {
       enabled: false,
       permission: 'granted',
-      message: 'Waiting for GPS fix…',
+      message: 'Waiting for GPS fix...',
       recovering: false,
     });
-    expect(view.detail).toBe('Waiting for GPS fix…');
+    expect(view.detail).toBe('Waiting for GPS fix...');
   });
 
   it('degrades to a safe generic label for an unknown sensor id', () => {

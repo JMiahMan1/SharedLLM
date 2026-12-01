@@ -13,7 +13,7 @@ export interface Capabilities {
 }
 
 /**
- * One implementation per kind of output (§6.3). Screens never branch on
+ * One implementation per kind of output (Section 6.3). Screens never branch on
  * "is this the phone, a Music Assistant speaker or a Home Assistant entity";
  * they ask `adapterFor(outputId)` and call the same methods. Every method
  * throws a readable Error when the output refuses.
@@ -51,7 +51,7 @@ export function parseQueueModes(raw: unknown): QueueModes {
   };
 }
 
-/** Off → all → one → off. */
+/** Off -> all -> one -> off. */
 export function nextRepeat(mode: RepeatMode): RepeatMode {
   return mode === 'off' ? 'all' : mode === 'all' ? 'one' : 'off';
 }

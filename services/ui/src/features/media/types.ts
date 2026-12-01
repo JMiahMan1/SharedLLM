@@ -1,5 +1,5 @@
 /**
- * Wire types for the unified media endpoints (docs/MEDIA_OVERHAUL.md §7.5).
+ * Wire types for the unified media endpoints (docs/MEDIA_OVERHAUL.md Section 7.5).
  *
  * These mirror the Pydantic models in `services/gateway/media_models.py`.
  * The JSON Schemas are generated from those models into
@@ -7,7 +7,7 @@
  * `schemaContract.test.ts`; keep both in sync when a field changes.
  */
 
-/** Per-service failure notes for a partial response (§4.5). */
+/** Per-service failure notes for a partial response (Section 4.5). */
 export interface MediaErrorInfo {
   ma: string | null
   abs: string | null
@@ -142,7 +142,7 @@ export type MediaSchemaName =
   | 'AbsProgressRequest'
   | 'AbsProgressResponse'
 
-/* Playback domain (§6.3). The web player's own state stays in
+/* Playback domain (Section 6.3). The web player's own state stays in
    `useMAWebPlayer`; these describe every other output in the house. */
 
 /** Where playback goes: '' is this device, `ma:<id>` a Music Assistant player

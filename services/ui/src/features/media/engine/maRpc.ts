@@ -140,7 +140,7 @@ export class MaRpc {
     });
   }
 
-  /** Hear MA's pushed events (`player_updated`, `queue_updated`, …). */
+  /** Hear MA's pushed events (`player_updated`, `queue_updated`, ...). */
   onEvent(listener: MaEventListener): () => void {
     this.eventListeners.add(listener);
     return () => this.eventListeners.delete(listener);

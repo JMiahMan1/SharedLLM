@@ -104,7 +104,7 @@ export const RolesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
         </button>
       </div>
 
-      {isPending && <p className="text-sm text-slate-500">Loading roles…</p>}
+      {isPending && <p className="text-sm text-slate-500">Loading roles...</p>}
 
       <ul className="space-y-3">
         {roles.map((role) => (
@@ -129,7 +129,7 @@ export const RolesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
               </span>
               {role.description && <span className="mt-1 block break-words text-xs text-slate-400">{role.description}</span>}
               <span className="mt-2 block text-[11px] text-slate-500 [overflow-wrap:anywhere]">
-                {role.permissions.length ? role.permissions.map(describe).join(' · ') : 'Nothing beyond assigned devices'}
+                {role.permissions.length ? role.permissions.map(describe).join(' | ') : 'Nothing beyond assigned devices'}
               </span>
               <span className="mt-1 block text-[11px] text-slate-500 [overflow-wrap:anywhere]">
                 {role.members.length ? role.members.map((m) => `@${m}`).join(', ') : 'Nobody has this role'}
@@ -187,8 +187,7 @@ export const RolesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
 
           {FAMILY_BUILTINS.has(roles.find((r) => r.id === draft.id)?.builtin_key ?? '') ? (
             <p className="rounded-xl bg-white/5 px-3 py-3 text-xs text-slate-400">
-              Household roles are assigned from each person&apos;s family role in Admin → Users → Family or Settings →
-              Family roles. This form edits what the role allows.
+              Household roles are assigned from each person&apos;s family role in Admin &gt; Users &gt; Family or Settings &gt; Family roles. This form edits what the role allows.
             </p>
           ) : (
             <fieldset className="space-y-2">

@@ -60,7 +60,7 @@ describe('HomeAlertsPanel', () => {
 
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0]).toEqual([{ entity_id: 'binary_sensor.front_doorbell', event: 'doorbell', people: [] }]);
-    expect(await screen.findByText(/Doorbell pressed · everyone/)).toBeInTheDocument();
+    expect(await screen.findByText(/Doorbell pressed \| everyone/)).toBeInTheDocument();
   });
 
   it('sends a garage alert to the people picked, with its minutes, and never offers the system account', async () => {
@@ -85,7 +85,7 @@ describe('HomeAlertsPanel', () => {
       { entity_id: 'binary_sensor.sink_leak', event: 'water_leak', people: ['alex'] },
     ]);
     render();
-    expect(await screen.findByText(/Washer or dryer finished · 15 W · everyone/)).toBeInTheDocument();
+    expect(await screen.findByText(/Washer or dryer finished \| 15 W \| everyone/)).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
     expect(screen.getByTestId('home-alert-entity-search')).toHaveValue('sensor.washer_power');

@@ -2,7 +2,7 @@
 from services.execution.handlers.recipe_facets import facets
 
 CHILI = """Tags: #level-2 #30-minutes
-Times: prep 15 min · cook 30 min · servings 6
+Times: prep 15 min | cook 30 min | servings 6
 Source: https://www.food.com/recipe/chili - imported from food.com
 Image: .attachments.42/chili.jpg
 Added by: mom
@@ -16,7 +16,7 @@ Added by: mom
 1. Simmer.
 
 ## Nutrition
-*Per serving, as stated by the submitter - foodcom:* 337.8 kcal · 9.1 g fat
+*Per serving, as stated by the submitter - foodcom:* 337.8 kcal | 9.1 g fat
 """
 
 

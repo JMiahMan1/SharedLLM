@@ -36,11 +36,11 @@ function countFor(data: MediaSearchResponse, filter: 'all' | Bucket): number {
 }
 
 /**
- * Search (§4.2): one box over Music Assistant and Audiobookshelf, results
+ * Search (Section 4.2): one box over Music Assistant and Audiobookshelf, results
  * grouped (top result, songs, artists, albums, playlists, books, podcasts,
  * authors) with a filter row. The query lives in the URL, so back and
  * forward keep it (UX-42); the last ten searches are offered when the box is
- * empty. ↓ moves from the box into the results, ↑/↓ between them, Enter
+ * empty. Down moves from the box into the results, Up/Down between them, Enter
  * plays or opens; Enter in the box takes the top result.
  */
 export default function SearchPage() {
@@ -209,14 +209,14 @@ export default function SearchPage() {
             <p className={`text-sm ${muted}`}>Search your music library and audiobooks.</p>
           )
         ) : search.isError ? (
-          <ErrorRetry title="Couldn’t search" detail="The media service did not answer." onRetry={() => void search.refetch()} />
+          <ErrorRetry title="Couldn't search" detail="The media service did not answer." onRetry={() => void search.refetch()} />
         ) : !data ? (
           <RowSkeletons label="Searching" />
         ) : (
           <>
             {serviceProblem('Music Assistant', data.errors.ma) ? <PartialNotice>{serviceProblem('Music Assistant', data.errors.ma)}</PartialNotice> : null}
             {serviceProblem('Audiobookshelf', data.errors.abs) ? <PartialNotice>{serviceProblem('Audiobookshelf', data.errors.abs)}</PartialNotice> : null}
-            {total === 0 ? <EmptyState title={`No results for “${search.debouncedQuery}”`} detail="Try another spelling, or fewer words." /> : null}
+            {total === 0 ? <EmptyState title={`No results for "${search.debouncedQuery}"`} detail="Try another spelling, or fewer words." /> : null}
             {top ? (
               <section aria-labelledby="top-result" className="space-y-3">
                 <h2 id="top-result" className={`text-lg font-semibold ${text}`}>Top result</h2>
@@ -224,7 +224,7 @@ export default function SearchPage() {
                   <Artwork image={top.image} kind={itemKind(top)} size={96} />
                   <div className="min-w-0 flex-1">
                     <p className={`truncate text-xl font-bold ${text}`}>{top.name}</p>
-                    <p className={`truncate text-sm ${muted}`}>{KIND_LABEL[itemKind(top)]}{top.artist ? ` · ${top.artist}` : ''}</p>
+                    <p className={`truncate text-sm ${muted}`}>{KIND_LABEL[itemKind(top)]}{top.artist ? ` | ${top.artist}` : ''}</p>
                     <div className="mt-3 flex items-center gap-2">
                       {topReq ? (
                         <button type="button" data-result onClick={() => void playback.play(topReq, `play:${top.uri}`)} className={primaryButton} aria-label={`Play ${top.name}`}>

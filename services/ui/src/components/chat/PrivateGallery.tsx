@@ -506,7 +506,7 @@ export default function PrivateGallery({
         )}
         {!items.length && decrypting && (
           <p className="flex items-center justify-center gap-2 py-12 text-sm text-slate-400">
-            <Loader2 size={14} className="animate-spin" /> Decrypting…
+            <Loader2 size={14} className="animate-spin" /> Decrypting...
           </p>
         )}
         {!items.length && !decrypting && (

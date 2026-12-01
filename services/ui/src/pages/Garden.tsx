@@ -114,7 +114,7 @@ export default function Garden() {
               )}
             </div>
             <p className="text-slate-400 text-sm">
-              {plants.length} plant{plants.length !== 1 ? 's' : ''} · {today?.due_count ?? 0} due today
+              {plants.length} plant{plants.length !== 1 ? 's' : ''} | {today?.due_count ?? 0} due today
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -366,7 +366,7 @@ function TodayTab({
     onError: () => toast.error('Failed to water room'),
   });
 
-  if (!today) return <div className="text-slate-400">Loading garden today…</div>;
+  if (!today) return <div className="text-slate-400">Loading garden today...</div>;
 
   const renderTask = (task: GardenTodayTask) => (
     <div
@@ -384,7 +384,7 @@ function TodayTab({
           <Droplets size={12} className="shrink-0" />
           <span>{task.care_cue}</span>
           {task.location_name && (
-            <span>· {task.location_name}</span>
+            <span>| {task.location_name}</span>
           )}
           {task.toxicity_level && task.toxicity_level !== 'non_toxic' && (
             <span className="px-1.5 py-0.5 rounded text-[10px] bg-amber-500/10 text-amber-400 border border-amber-500/20">
@@ -398,7 +398,7 @@ function TodayTab({
           )}
         </div>
         {task.overdue ? (
-          <div className="text-xs text-red-400 font-medium mb-1">Overdue · {task.next_due_at}</div>
+          <div className="text-xs text-red-400 font-medium mb-1">Overdue | {task.next_due_at}</div>
         ) : (
           <div className="text-xs text-emerald-400">Due {task.next_due_at}</div>
         )}
@@ -486,7 +486,7 @@ function TodayTab({
                 <p className="text-xs text-slate-400 mb-2">{item.common_name}</p>
                 {item.culinary_aliases.length > 0 && (
                   <p className="text-xs text-slate-500 mb-2">
-                    {item.culinary_aliases.slice(0, 3).join(', ')}{item.culinary_aliases.length > 3 ? '…' : ''}
+                    {item.culinary_aliases.slice(0, 3).join(', ')}{item.culinary_aliases.length > 3 ? '...' : ''}
                   </p>
                 )}
                 {item.in_cooldown && item.cooldown_until && (
@@ -604,7 +604,7 @@ function PlantsTab({ plants, locations, mineOnly, currentUser }: { plants: Garde
   );
 }
 
-/** "Due today" / "Overdue · 2 days" / "Next care: Mar 4" for a plant's next rule. */
+/** "Due today" / "Overdue | 2 days" / "Next care: Mar 4" for a plant's next rule. */
 function formatNextCare(nextDueAt: string | null | undefined): string | null {
   if (!nextDueAt) return null;
   const due = new Date(nextDueAt);
@@ -613,7 +613,7 @@ function formatNextCare(nextDueAt: string | null | undefined): string | null {
   const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((startOfDay(due) - startOfDay(now)) / 86_400_000);
   if (days === 0) return 'Due today';
-  if (days < 0) return `Overdue · ${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'}`;
+  if (days < 0) return `Overdue | ${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'}`;
   return `Next care: ${due.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
 }
 
@@ -667,7 +667,7 @@ function PlantCard({ plant, locationName }: { plant: GardenPlant; locationName: 
       {plant.skylight_sync_enabled && (
         <div className="flex items-center gap-2 text-xs text-sky-300/80 mb-3" title="This plant's watering is a Skylight chore">
           <RotateCw size={12} />
-          <span>Skylight{skylightName ? ` · ${skylightName}` : ''}</span>
+          <span>Skylight{skylightName ? ` | ${skylightName}` : ''}</span>
         </div>
       )}
       <div className="flex items-center gap-2 pt-3 border-t border-white/5 flex-wrap">
@@ -1007,7 +1007,7 @@ function EditPlantModal({ plant, onClose }: { plant: GardenPlant; onClose: () =>
             </button>
             <button type="submit" disabled={save.isPending}
               className="flex-1 px-4 py-2.5 min-h-11 rounded-lg bg-purple-600 text-white hover:bg-purple-500 disabled:opacity-50">
-              {save.isPending ? 'Saving…' : 'Save'}
+              {save.isPending ? 'Saving...' : 'Save'}
             </button>
           </div>
         </form>
@@ -1083,7 +1083,7 @@ function AddSuppliesModal({
               }
             }}
             className="flex-1 px-4 py-2.5 min-h-11 rounded-lg bg-amber-500 text-slate-950 font-medium hover:bg-amber-400 disabled:opacity-50">
-            {busy ? 'Adding…' : `Add ${chosen.length} item${chosen.length === 1 ? '' : 's'}`}
+            {busy ? 'Adding...' : `Add ${chosen.length} item${chosen.length === 1 ? '' : 's'}`}
           </button>
         </div>
       </div>
@@ -1151,7 +1151,7 @@ function SkylightChorePanel({
           disabled={remove.isPending}
           className="mt-3 inline-flex items-center px-4 py-2 min-h-11 rounded-lg bg-red-500/10 text-red-300 hover:bg-red-500/20 border border-red-500/20 text-sm disabled:opacity-50"
         >
-          {remove.isPending ? 'Removing…' : 'Remove from Skylight'}
+          {remove.isPending ? 'Removing...' : 'Remove from Skylight'}
         </button>
       </div>
     );
@@ -1217,7 +1217,7 @@ function SkylightChorePanel({
             disabled={create.isPending || !assignee}
             className="inline-flex items-center gap-2 px-4 py-2 min-h-11 rounded-lg bg-purple-600 text-white hover:bg-purple-500 disabled:opacity-50 text-sm font-medium"
           >
-            {create.isPending ? 'Adding…' : 'Assign as Skylight Chore'}
+            {create.isPending ? 'Adding...' : 'Assign as Skylight Chore'}
           </button>
         </form>
       )}
@@ -1312,7 +1312,7 @@ export function PlantDetail() {
   });
   const harvests = harvestsQuery.data?.harvests ?? [];
 
-  if (plantQuery.isLoading) return <div className="p-4 text-slate-400">Loading plant…</div>;
+  if (plantQuery.isLoading) return <div className="p-4 text-slate-400">Loading plant...</div>;
   if (!plant) return <div className="p-4 text-slate-400">Plant not found</div>;
 
   return (
@@ -1363,7 +1363,7 @@ export function PlantDetail() {
               disabled={deleteMutation.isPending}
               className="inline-flex items-center px-4 py-2 min-h-11 rounded-lg bg-red-600 text-white text-sm font-medium hover:bg-red-500 disabled:opacity-50"
             >
-              {deleteMutation.isPending ? 'Deleting…' : 'Yes, delete it'}
+              {deleteMutation.isPending ? 'Deleting...' : 'Yes, delete it'}
             </button>
             <button
               type="button"
@@ -1726,7 +1726,7 @@ function HarvestModal({
               disabled={!quantity || parseFloat(quantity) <= 0}
               className="flex-1 px-4 py-2.5 rounded-lg bg-emerald-500 text-white hover:bg-emerald-400 disabled:opacity-50"
             >
-              {saveMutation.isPending ? 'Logging…' : 'Log Harvest'}
+              {saveMutation.isPending ? 'Logging...' : 'Log Harvest'}
             </button>
           </div>
         </div>
@@ -1807,7 +1807,7 @@ function DigestSettingsModal({
               disabled={testMutation.isPending}
               className="w-full px-4 py-2.5 rounded-lg bg-purple-600 text-white hover:bg-purple-500 disabled:opacity-50"
             >
-              {testMutation.isPending ? 'Sending…' : 'Send test digest'}
+              {testMutation.isPending ? 'Sending...' : 'Send test digest'}
             </button>
           </div>
 
@@ -1826,7 +1826,7 @@ function DigestSettingsModal({
               disabled={saveMutation.isPending || !digestTime}
               className="flex-1 px-4 py-2.5 rounded-lg bg-purple-600 text-white hover:bg-purple-500 disabled:opacity-50"
             >
-              {saveMutation.isPending ? 'Saving…' : 'Save'}
+              {saveMutation.isPending ? 'Saving...' : 'Save'}
             </button>
           </div>
         </div>
@@ -1894,7 +1894,7 @@ function LogHarvestModal({
           <div>
             <span className="block text-xs text-slate-400 mb-1">Plant</span>
             <p className="text-sm text-white font-medium">{plant.nickname || plant.common_name}</p>
-            <p className="text-xs text-slate-500">{plant.category} · {plant.species_ref}</p>
+            <p className="text-xs text-slate-500">{plant.category} | {plant.species_ref}</p>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -1949,7 +1949,7 @@ function LogHarvestModal({
               onChange={(e) => setNotes(e.target.value)}
               rows={3}
               className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
-              placeholder="e.g. Used for pesto, shared with neighbor…"
+              placeholder="e.g. Used for pesto, shared with neighbor..."
             />
           </div>
 
@@ -2274,7 +2274,7 @@ function AddPlantModal({
               <span className="text-xs text-slate-300">Know what it is? Let the camera tell us.</span>
               <PhotoInput
                 id="garden-identify-photo"
-                label={identifying ? 'Looking…' : 'Snap / Upload Photo to Identify'}
+                label={identifying ? 'Looking...' : 'Snap / Upload Photo to Identify'}
                 onPick={(file) => {
                   setIdentifying(true);
                   identifyMutation.mutate(file);
@@ -2287,7 +2287,7 @@ function AddPlantModal({
                 <p className="text-sm text-white">
                   {identify.identified.common_name || 'Not sure what this is'}
                   {identify.identified.scientific_name ? (
-                    <span className="text-xs text-slate-400 italic"> · {identify.identified.scientific_name}</span>
+                    <span className="text-xs text-slate-400 italic"> | {identify.identified.scientific_name}</span>
                   ) : null}
                   <span className="ml-2 text-[10px] px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300">
                     {identify.identified.confidence} confidence
@@ -2331,7 +2331,7 @@ function AddPlantModal({
           </div>
 
           {searchMutation.isPending && query.trim().length >= 2 && (
-            <p className="text-xs text-slate-400">Searching catalog…</p>
+            <p className="text-xs text-slate-400">Searching catalog...</p>
           )}
 
           {/* Once a species is picked the list collapses: the form below is the
@@ -2358,7 +2358,7 @@ function AddPlantModal({
           )}
 
           {lookupMutation.isPending && (
-            <p className="text-xs text-purple-300">Looking up “{query.trim()}”…</p>
+            <p className="text-xs text-purple-300">Looking up "{query.trim()}"...</p>
           )}
 
           {lookupError && (
@@ -2374,7 +2374,7 @@ function AddPlantModal({
                 className="w-full flex items-center text-left px-3 py-2 rounded-lg text-sm text-purple-400 border border-purple-500/30 hover:bg-purple-500/10 hover:text-purple-300 transition-colors"
               >
                 <Search size={14} className="mr-2 shrink-0" />
-                Ask Jarvis to look up “{query.trim()}”
+                Ask Jarvis to look up "{query.trim()}"
               </button>
               <button
                 type="button"
@@ -2382,7 +2382,7 @@ function AddPlantModal({
                 disabled={creating}
                 className="w-full text-left px-3 py-2 rounded-lg text-xs text-slate-300 border border-white/10 hover:bg-white/10 transition-colors"
               >
-                Or add “{query.trim()}” as a custom plant
+                Or add "{query.trim()}" as a custom plant
               </button>
             </div>
           )}
@@ -2406,7 +2406,7 @@ function AddPlantModal({
                 disabled={creating || saveCustomMutation.isPending}
                 className="w-full px-3 py-2 rounded-lg bg-purple-600 text-white hover:bg-purple-500 disabled:opacity-50 text-sm transition-colors"
               >
-                {saveCustomMutation.isPending ? 'Saving…' : 'Save & Select Species'}
+                {saveCustomMutation.isPending ? 'Saving...' : 'Save & Select Species'}
               </button>
               <button
                 type="button"
@@ -2651,7 +2651,7 @@ function AddPlantModal({
               disabled={creating || !selectedSpecies}
               className="flex-1 px-4 py-2.5 min-h-11 rounded-lg bg-purple-600 text-white hover:bg-purple-500 disabled:opacity-50"
             >
-              {creating ? 'Adding…' : 'Add Plant'}
+              {creating ? 'Adding...' : 'Add Plant'}
             </button>
           </div>
         </div>

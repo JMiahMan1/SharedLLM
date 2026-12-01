@@ -60,7 +60,7 @@ describe('light group helpers', () => {
   });
 
   it('says how many lights, how many are gone, and how many are on', () => {
-    expect(memberSummary(GROUP)).toBe('3 lights · 1 is gone · 1 on');
+    expect(memberSummary(GROUP)).toBe('3 lights | 1 is gone | 1 on');
     expect(memberSummary({ ...GROUP, missing: 0, members: GROUP.members.slice(0, 1) })).toBe('1 light');
   });
 
@@ -85,7 +85,7 @@ describe('LightGroupsPanel', () => {
     renderPanel();
     const row = await screen.findByTestId('light-group');
     expect(within(row).getByRole('heading', { name: 'Pantry lights' })).toBeTruthy();
-    expect(row.textContent).toContain('Pantry · 3 lights · 1 is gone · 1 on');
+    expect(row.textContent).toContain('Pantry | 3 lights | 1 is gone | 1 on');
     const members = within(row).getAllByTestId('light-group-member').map((m) => m.textContent);
     expect(members).toEqual(['Pantry Light 1', 'Pantry Light 2hidden copy', 'old bulbgone']);
   });

@@ -189,8 +189,8 @@ export default function StarBalance({ userId, admin = false }: { userId?: string
               <span className={grant_.stars >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
                 {grant_.stars >= 0 ? `+${grant_.stars}` : grant_.stars}
               </span>{' '}
-              · {grant_.reason}
-              {grant_.note ? ` · ${grant_.note}` : ''} · {grant_.granted_by}
+              | {grant_.reason}
+              {grant_.note ? ` | ${grant_.note}` : ''} | {grant_.granted_by}
             </li>
           ))}
         </ul>

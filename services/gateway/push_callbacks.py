@@ -196,7 +196,7 @@ async def raven_reject(request: Request, params: dict, reply: str | None) -> dic
     return await raven_approval.reject(await _raven_creds(request), params)
 
 
-# Family guard (the phone's "… is blocked" notice: Ask a parent)
+# Family guard (the phone's "... is blocked" notice: Ask a parent)
 
 
 @push_callback("guard_ask")

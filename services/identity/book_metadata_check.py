@@ -75,4 +75,4 @@ def test_source(source: str, *, api_key: str | None, contact_email: str) -> dict
         return {"ok": False, "source": source, "status": status,
                 "message": f"{name} answered, but did not find the test book (ISBN {book_metadata.TEST_ISBN})."}
     return {"ok": True, "source": source, "status": status,
-            "message": f"{name} works: it found “{found}” (ISBN {book_metadata.TEST_ISBN})."}
+            "message": f'{name} works: it found "{found}" (ISBN {book_metadata.TEST_ISBN}).'}

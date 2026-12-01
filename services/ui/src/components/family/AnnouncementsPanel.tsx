@@ -583,9 +583,9 @@ const AnnouncementsPanel = () => {
                     </div>
                     <p className="mt-1 text-xs text-slate-400">
                       {new Date(timer.expires_at).toLocaleString()}
-                      {devices.length > 0 && ` • ${devices.map(deviceLabel).join(', ')}`}
-                      {timer.sound && ` • 🎵 ${timer.sound.replace(/_/g, ' ')}`}
-                      {timer.flash_screen && ' • ⚡ Screen Flash'}
+                      {devices.length > 0 && ` | ${devices.map(deviceLabel).join(', ')}`}
+                      {timer.sound && ` | 🎵 ${timer.sound.replace(/_/g, ' ')}`}
+                      {timer.flash_screen && ' | ⚡ Screen Flash'}
                     </p>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">

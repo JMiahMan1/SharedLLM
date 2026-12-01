@@ -77,7 +77,7 @@ describe('PrivateVideo view & save status', () => {
         mediaStats={{ views: 3, first_viewed_at: 10, last_viewed_at: 20, saved: true, saved_at: 15 }}
       />,
     );
-    expect(screen.getByTestId('private-video-status-badge').textContent).toBe('Viewed · 3× · Saved');
+    expect(screen.getByTestId('private-video-status-badge').textContent).toBe('Viewed | 3× | Saved');
 
     rerender(
       <PrivateVideoBubble

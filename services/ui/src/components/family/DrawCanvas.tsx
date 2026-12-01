@@ -389,10 +389,10 @@ export default function DrawCanvas() {
         )}
         {status === 'live' && (
           <span className="text-xs text-emerald-300" data-testid="drawing-live-status">
-            Live · {drawers} {drawers === 1 ? 'person' : 'people'}
+            Live | {drawers} {drawers === 1 ? 'person' : 'people'}
           </span>
         )}
-        {status === 'connecting' && <span className="text-xs text-slate-400">Connecting…</span>}
+        {status === 'connecting' && <span className="text-xs text-slate-400">Connecting...</span>}
         {status === 'offline' && <span className="text-xs text-amber-300">Shared board disconnected</span>}
         {liveError && (
           <span className="text-xs text-rose-300" role="alert">

@@ -117,8 +117,8 @@ export default function LogRecipeSheet({
         {parsed.status === 'ok' ? (
           <p className="mb-3 rounded-xl border border-white/10 bg-white/5 p-3 text-xs text-slate-300" data-testid="log-recipe-per-serving">
             Per serving{parsed.perServing.source ? ` (${parsed.perServing.source})` : ''}:{' '}
-            {Math.round(parsed.perServing.calories)} kcal · protein {parsed.perServing.protein_g} g · carbs{' '}
-            {parsed.perServing.carbs_g} g · fat {parsed.perServing.fat_g} g
+            {Math.round(parsed.perServing.calories)} kcal | protein {parsed.perServing.protein_g} g | carbs{' '}
+            {parsed.perServing.carbs_g} g | fat {parsed.perServing.fat_g} g
           </p>
         ) : (
           <div className="mb-3 space-y-2" data-testid="log-recipe-manual">
@@ -203,7 +203,7 @@ export default function LogRecipeSheet({
 
         {totals && (
           <p className="mb-3 text-xs text-slate-300" data-testid="log-recipe-totals">
-            This portion: {totals.calories} kcal · protein {totals.protein_g} g · carbs {totals.carbs_g} g · fat{' '}
+            This portion: {totals.calories} kcal | protein {totals.protein_g} g | carbs {totals.carbs_g} g | fat{' '}
             {totals.fat_g} g
           </p>
         )}

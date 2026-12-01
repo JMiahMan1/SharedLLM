@@ -30,7 +30,7 @@ describe('the meal plan and shopping list are saved where they are read', () => 
 
   it('reads a plan left at the old file name and removes that copy once saved', async () => {
     readNote.mockImplementation(async (_t: string, _s: string, path: string) =>
-      path === 'Recipes/Meal-plan.md' ? { status: 'SUCCESS', message: '- [ ] Mon · Chili' } : missing);
+      path === 'Recipes/Meal-plan.md' ? { status: 'SUCCESS', message: '- [ ] Mon \u00b7 Chili' } : missing);
     const { plan, exists } = await readMealPlan();
     expect(plan.Mon.title).toBe('Chili');
     expect(exists).toBe(false);

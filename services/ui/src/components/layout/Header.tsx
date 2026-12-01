@@ -200,7 +200,7 @@ const Header = () => {
               setNavOpen(false); setNavQuery(''); setNavActiveIndex(0);
             }
           }}
-          placeholder="Search pages, tabs & settings…"
+          placeholder="Search pages, tabs & settings..."
           data-global-search
           className="w-full glass-input pl-11 md:pl-12 lg:pr-14 h-10 text-sm md:h-12 md:text-lg"
           aria-label="Search pages, tabs and settings"
@@ -295,7 +295,7 @@ const Header = () => {
                 {visible.length === 0 ? (
                   notificationsLoading ? (
                     <p className="flex items-center justify-center gap-2 py-6 text-xs text-slate-500">
-                      <Loader2 size={14} className="animate-spin" /> Checking notifications…
+                      <Loader2 size={14} className="animate-spin" /> Checking notifications...
                     </p>
                   ) : notificationsError ? (
                     <div className="py-6 text-center">

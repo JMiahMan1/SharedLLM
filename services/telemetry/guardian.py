@@ -317,7 +317,7 @@ async def scan_media_item(
             "label": spec["label"],
             "level": verdict["level"],
             "excerpt": description,
-            "context": " · ".join(context_parts)[:500],
+            "context": " | ".join(context_parts)[:500],
             "item": file_name,
             "feature": "media",
             "action": f"{media_type}_scan",
@@ -553,7 +553,7 @@ def _video_call_notice(parent: str, child: dict[str, Any], concern: dict[str, An
     alert = concern.get("alert") or {}
     notice["title"] = f"{concern['label']} on a video call on {name}'s {_device(child)}"
     notice["body"] = (
-        f"Video call · {call.get('label') or 'a video call'}. {concern.get('excerpt') or ''} "
+        f"Video call | {call.get('label') or 'a video call'}. {concern.get('excerpt') or ''} "
         f"Seen on {alert.get('confirmed_frames') or 0} frames, each checked twice. Review it in Jarvis."
     ).strip()
     notice["tag"] = f"concern:{child['username']}:video_call:{call.get('call_id')}"
@@ -618,9 +618,9 @@ async def scan_video_call_frame(
         "action": "video_call_frame",
         "item": call["label"],
         "video_call": call,
-        "context": " · ".join(
+        "context": " | ".join(
             p for p in (
-                f"Video call · {call['label']}",
+                f"Video call | {call['label']}",
                 f"started {call['call_started_at']}" if call["call_started_at"] else "",
                 f"frame {call['frame_index'] + 1}",
                 concern.get("excerpt") or "",

@@ -124,7 +124,7 @@ export function sourceText(item: ArchivedItem): string {
     const kind = item.device_kind ? item.device_kind.charAt(0).toUpperCase() + item.device_kind.slice(1) : 'Device';
     return item.owner ? `${kind}, ${item.owner}'s` : kind;
   }
-  return [item.label || item.domain, item.area].filter(Boolean).join(' · ');
+  return [item.label || item.domain, item.area].filter(Boolean).join(' | ');
 }
 
 /** The settings form's check: whole days in range. Answers a message, or null when they are fine. */

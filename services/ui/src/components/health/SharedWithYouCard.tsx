@@ -95,7 +95,7 @@ export default function SharedWithYouCard({
                   <span className="min-w-0 break-words">
                     {person.sleep.logged
                       ? `Slept ${formatMinutes(person.sleep.duration_minutes)}${
-                          person.sleep.score !== null ? ` · ${person.sleep.score}/100` : ''
+                          person.sleep.score !== null ? ` | ${person.sleep.score}/100` : ''
                         }`
                       : 'No sleep logged for last night'}
                   </span>
@@ -133,7 +133,7 @@ export default function SharedWithYouCard({
               )}
               {cycle && (
                 <p className="text-[11px] text-slate-400" data-testid={`shared-cycle-${person.user_id}`}>
-                  {cycleLine ?? (cycle.enabled ? 'Cycle shared · no estimate yet' : 'Cycle tracking is off')}
+                  {cycleLine ?? (cycle.enabled ? 'Cycle shared | no estimate yet' : 'Cycle tracking is off')}
                 </p>
               )}
               {cycle?.enabled && cycle.support && cycle.support.tips.length > 0 && (

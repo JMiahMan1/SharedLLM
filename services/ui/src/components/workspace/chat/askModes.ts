@@ -32,7 +32,7 @@ export const ASK_MODES: AskModeMeta[] = [
     blurb: 'Pick the best harness from the message',
     hint: 'Auto picks Librarian, Single Task, or Raven Mission from what you asked.',
     capabilities: ['Picks a harness', 'Shows its choice'],
-    placeholder: 'Ask something, or describe a task to run in this workspace…',
+    placeholder: 'Ask something, or describe a task to run in this workspace...',
   },
   {
     id: 'librarian',
@@ -41,7 +41,7 @@ export const ASK_MODES: AskModeMeta[] = [
     blurb: 'Answer from your books, files and notes',
     hint: 'Library, retrieval and workspace tools, with visible thinking.',
     capabilities: ['Library', 'RAG', 'Workspace tools'],
-    placeholder: 'Ask a question. Jarvis searches your library, Nextcloud and lessons first…',
+    placeholder: 'Ask a question. Jarvis searches your library, Nextcloud and lessons first...',
   },
   {
     id: 'single_task',
@@ -50,7 +50,7 @@ export const ASK_MODES: AskModeMeta[] = [
     blurb: 'One job, a few tool steps, no retrieval',
     hint: 'Fast workspace tools with visible thinking; no library retrieval.',
     capabilities: ['Fast', 'Workspace tools', 'Thinking'],
-    placeholder: 'Describe one job for the assistant…',
+    placeholder: 'Describe one job for the assistant...',
   },
   {
     id: 'raven',
@@ -59,7 +59,7 @@ export const ASK_MODES: AskModeMeta[] = [
     blurb: 'Autonomous multi-step mission with lint/test verification',
     hint: 'Autonomous multi-step agent that verifies writes with lint and tests.',
     capabilities: ['Autonomous', 'Lint & tests', 'Background mission'],
-    placeholder: 'Describe a task for Raven to run in this workspace…',
+    placeholder: 'Describe a task for Raven to run in this workspace...',
   },
 ];
 

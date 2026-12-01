@@ -170,7 +170,7 @@ export default function BelovedPage({
             </p>
           ) : data.loading ? (
             <p className="flex items-center justify-center gap-2 py-16 text-sm text-slate-400">
-              <Loader2 size={16} className="animate-spin" /> Opening…
+              <Loader2 size={16} className="animate-spin" /> Opening...
             </p>
           ) : tab === 'home' ? (
             <HomeSection data={data} token={token} vault={vault} onEdit={() => setEditing(true)} onTab={setTab} upcoming={days} />
@@ -344,7 +344,7 @@ function HomeSection({
         {span ? (
           <div className="mt-2" data-testid="beloved-counter">
             <p className="text-4xl font-bold tabular-nums text-rose-100">{grouped(span.days)}</p>
-            <p className="text-sm text-rose-200/80">days married · {durationLabel(span)}</p>
+            <p className="text-sm text-rose-200/80">days married | {durationLabel(span)}</p>
           </div>
         ) : wedding ? (
           <p className="mt-2 text-sm text-rose-100" data-testid="beloved-counter">
@@ -414,14 +414,14 @@ function HomeSection({
           <Card onClick={() => onTab('days')} testId="beloved-next-milestone">
             <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">Next milestone</span>
             <span className="mt-1 block font-semibold text-white">{next.label}</span>
-            <span className="block text-sm text-slate-300">{countdownLabel(next.inDays)} · {dayLabel(next.date)}</span>
+            <span className="block text-sm text-slate-300">{countdownLabel(next.inDays)} | {dayLabel(next.date)}</span>
           </Card>
         )}
         {nextDay && (
           <Card onClick={() => onTab('days')} testId="beloved-next-day">
             <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">Coming up</span>
             <span className="mt-1 block break-words font-semibold text-white">{nextDay.name}</span>
-            <span className="block text-sm text-slate-300">{countdownLabel(nextDay.inDays)} · {dayLabel(nextDay.date)}</span>
+            <span className="block text-sm text-slate-300">{countdownLabel(nextDay.inDays)} | {dayLabel(nextDay.date)}</span>
           </Card>
         )}
       </div>
@@ -431,7 +431,7 @@ function HomeSection({
           <Sparkles size={13} aria-hidden /> Today's verse
         </span>
         <span className="mt-1 block font-serif text-[15px] leading-relaxed text-rose-50">
-          {verse.loading ? 'Loading…' : verse.failed ? 'Open the Bible to read it today.' : verse.text}
+          {verse.loading ? 'Loading...' : verse.failed ? 'Open the Bible to read it today.' : verse.text}
         </span>
         <span className="mt-1 block text-xs font-semibold text-rose-200">{content.devotion.ref}</span>
       </Card>

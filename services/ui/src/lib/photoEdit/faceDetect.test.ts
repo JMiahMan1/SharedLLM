@@ -36,8 +36,8 @@ const face = (originX: number, originY: number, width: number, keypoints?: Array
   keypoints,
 });
 
-describe('reading the detector’s answer', () => {
-  it('takes the eyes, the nose and the face’s box from the six points', async () => {
+describe('reading the detector\'s answer', () => {
+  it('takes the eyes, the nose and the face\'s box from the six points', async () => {
     stubCanvas();
     const { faceFromDetection } = await import('./faceDetect');
     const f = faceFromDetection(
@@ -71,7 +71,7 @@ describe('reading the detector’s answer', () => {
 describe('finding faces in a picture', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('returns the biggest face first and keeps the geometry in the picture’s pixels', async () => {
+  it('returns the biggest face first and keeps the geometry in the picture\'s pixels', async () => {
     stubCanvas();
     const { findFaces } = await import('./faceDetect');
     const detector = {

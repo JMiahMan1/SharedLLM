@@ -43,9 +43,9 @@ def step_book(code: str) -> str | None:
 
 
 def _clean_gloss(text: str) -> str:
-    """``": send»to come out:2_send"`` -> ``send``; ``"to love"`` stays."""
+    """``": send\u00bbto come out:2_send"`` -> ``send``; ``"to love"`` stays."""
     text = text.strip().lstrip(":").strip()
-    return text.split("»")[0].strip()
+    return text.split("\u00bb")[0].strip()
 
 
 def _greek(cols: list[str]) -> dict:

@@ -65,7 +65,7 @@ export function ThemePackageManager({
     setImportOk(null);
     try {
       const pack = themeRegistry.importPackJson(importText);
-      setImportOk(`Imported pack “${pack.name}” (${pack.themes.length} themes).`);
+      setImportOk(`Imported pack "${pack.name}" (${pack.themes.length} themes).`);
       setImportText('');
       setShowImport(false);
       refresh();
@@ -123,7 +123,7 @@ export function ThemePackageManager({
         newName: `${themeId} custom`,
       });
       refresh();
-      setImportOk(`Cloned “${themeId}” into pack “${packId}” (now editable).`);
+      setImportOk(`Cloned "${themeId}" into pack "${packId}" (now editable).`);
     } catch (e) {
       setImportError((e as Error).message);
     }
@@ -150,7 +150,7 @@ export function ThemePackageManager({
       // Validate first for clearer errors
       JSON.parse(text);
       const pack = themeRegistry.importPackJson(text);
-      setImportOk(`Imported pack “${pack.name}”.`);
+      setImportOk(`Imported pack "${pack.name}".`);
       setImportText('');
       refresh();
     } catch (e) {
@@ -204,7 +204,7 @@ export function ThemePackageManager({
       {showImport && (
         <div className="rounded-lg border border-white/10 p-2 space-y-2">
           <p className="text-xs opacity-70">
-            Paste a pack JSON ({'{ kind: "jarvis.health-theme-pack", … }'}) or choose a file.
+            Paste a pack JSON ({'{ kind: "jarvis.health-theme-pack", ... }'}) or choose a file.
           </p>
           <input
             type="file"
@@ -257,7 +257,7 @@ export function ThemePackageManager({
                     )}
                   </div>
                   <div className="text-xs opacity-60">
-                    {pack.id} · v{pack.version} · {pack.themes.length} themes
+                    {pack.id} | v{pack.version} | {pack.themes.length} themes
                   </div>
                   {pack.description && (
                     <div className="text-xs opacity-50 mt-0.5">{pack.description}</div>
@@ -277,7 +277,7 @@ export function ThemePackageManager({
                       type="button"
                       className="glass-button px-2 py-1 text-xs text-red-300"
                       onClick={async () => {
-                        if (await confirmDialog({ title: 'Remove this pack?', body: `Remove pack “${pack.name}”?`, confirmLabel: 'Remove', danger: true })) {
+                        if (await confirmDialog({ title: 'Remove this pack?', body: `Remove pack "${pack.name}"?`, confirmLabel: 'Remove', danger: true })) {
                           try {
                             themeRegistry.removePack(pack.id);
                             refresh();
@@ -347,7 +347,7 @@ export function ThemePackageManager({
                 </div>
                 <div className="text-[10px]" style={{ color: t.tokens.textMuted }}>
                   {t.packName}
-                  {t.builtin ? '' : ' · user'}
+                  {t.builtin ? '' : ' | user'}
                 </div>
               </button>
               <div className="flex gap-1 mt-1">

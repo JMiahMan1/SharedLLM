@@ -1,5 +1,5 @@
 /**
- * The per-metric on/off switches (Health → Health → Cards) and kid mode.
+ * The per-metric on/off switches (Health > Health > Cards) and kid mode.
  *
  * The server resolves every switch (`profile.metrics`), so a card is shown
  * only when the profile says it is on; nothing here keeps its own defaults.

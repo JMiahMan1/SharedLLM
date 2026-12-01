@@ -95,7 +95,7 @@ public final class GamesHub {
         return out;
     }
 
-    /** Rooms being played right now: "Mum, Dad · waiting for players". */
+    /** Rooms being played right now: "Mum, Dad - waiting for players". */
     public static List<Room> live(JSONObject live, int max) {
         List<Room> out = new ArrayList<>();
         JSONArray rooms = live == null ? null : live.optJSONArray("rooms");
@@ -111,7 +111,7 @@ public final class GamesHub {
             if (players != null && players.length() > 3) names.append(" +").append(players.length() - 3);
             boolean joinable = r.optBoolean("joinable", false);
             String state = "lobby".equals(EntityNames.text(r, "status")) ? "waiting for players" : "playing now";
-            String sub = names.length() > 0 ? names + " · " + state : state;
+            String sub = names.length() > 0 ? names + " - " + state : state;
             out.add(new Room(EntityNames.text(r, "game"), EntityNames.text(r, "title"), EntityNames.text(r, "emoji"),
                     EntityNames.text(r, "code"), sub, joinable));
         }

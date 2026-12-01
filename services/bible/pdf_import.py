@@ -25,7 +25,7 @@ from services.bible.corpus import CorpusError
 
 _CHAPTER_LINE = re.compile(r"^(?:chapter\s+)?(\d{1,3})\b[\s.:\u2014-]*(.*)$", re.IGNORECASE)
 _VERSE_LINE = re.compile(r"^(\d{1,3})\s+(.+)$", re.DOTALL)
-_PAGE_NUMBER = re.compile(r"^\s*(?:page\s+)?[-\u2013\u2014•\s]*\d{1,4}\s*[-\u2013\u2014•]?\s*$", re.IGNORECASE)
+_PAGE_NUMBER = re.compile(r"^\s*(?:page\s+)?[-\u2013\u2014\u2022\s]*\d{1,4}\s*[-\u2013\u2014\u2022]?\s*$", re.IGNORECASE)
 _CHAPTER_WORD = re.compile(r"^chapter\s+(\d{1,3})\s*$", re.IGNORECASE)
 _BOOK_SUFFIX = re.compile(r"^(.*?)\s+(\d{1,3})$")
 
@@ -181,14 +181,14 @@ def reading_order(lines: list[PageLine], cutoff: float, columns: int) -> list[st
 
 
 def _tidy(text: str) -> str:
-    text = text.replace("­", "")
+    text = text.replace("\u00ad", "")
     text = re.sub(r"\s+", " ", text).strip()
     return text[:-1].rstrip() if text.endswith("-") else text
 
 
 def _match_book_heading(line: str) -> tuple[str, int | None] | None:
     """A line that is (only) a book name, optionally followed by a chapter."""
-    stripped = line.strip().strip("·•\u2014\u2013-\u2014 ")  # noqa: B005 - strips a set of dash and bullet characters
+    stripped = line.strip().strip("\u00b7\u2022\u2014\u2013-\u2014 ")  # noqa: B005 - strips a set of dash and bullet characters
     if not stripped:
         return None
     suffix = _BOOK_SUFFIX.match(stripped)

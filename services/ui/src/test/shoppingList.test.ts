@@ -61,6 +61,6 @@ describe('shoppingList', () => {
     const text = shoppingShareText(body);
     expect(text).toContain('- [ ] item 25');
     expect(text).not.toContain('- [ ] item 26');
-    expect(text).toContain('…and 5 more.');
+    expect(text).toContain('...and 5 more.');
   });
 });

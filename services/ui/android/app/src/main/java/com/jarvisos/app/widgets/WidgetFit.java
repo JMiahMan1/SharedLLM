@@ -99,7 +99,7 @@ final class WidgetFit {
                 v.setViewPadding(tiles[i], px(pad), px(vpad), px(pad), px(vpad));
                 if (narrow) v.setViewVisibility(labels[i], android.view.View.GONE);
                 if (narrow && !low) {
-                    // Captions wrap in a narrow tile ("games / played") instead of "gam…".
+                    // Captions wrap in a narrow tile ("games / played") instead of "gam...".
                     v.setBoolean(captions[i], "setSingleLine", false);
                     v.setInt(captions[i], "setMaxLines", 2);
                 }

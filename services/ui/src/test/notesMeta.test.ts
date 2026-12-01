@@ -52,7 +52,7 @@ describe('notesMeta', () => {
 
   it('truncates long previews', () => {
     const preview = notePreview('x'.repeat(500), 10);
-    expect(preview).toBe('xxxxxxxxxx…');
+    expect(preview).toBe('xxxxxxxxxx...');
   });
 
   it('persists pin and colour per note', () => {

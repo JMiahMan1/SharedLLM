@@ -39,7 +39,7 @@ describe('New devices: moved devices and adding by hand', () => {
     vi.mocked(discovered.updateAddress).mockResolvedValue({ status: 'updated', new_host: '192.0.2.96', old_host: '192.0.2.66' });
     wrap(<NewDevicesPanel />);
     const row = await screen.findByTestId('moved-device');
-    expect(row).toHaveTextContent('192.0.2.66 → 192.0.2.96');
+    expect(row).toHaveTextContent('192.0.2.66 to 192.0.2.96');
     expect(screen.queryAllByTestId('new-device')).toHaveLength(0);
     fireEvent.click(within(row).getByRole('button', { name: 'Use the new address for Den TV' }));
     await waitFor(() => expect(discovered.updateAddress).toHaveBeenCalledWith('roku:x1'));

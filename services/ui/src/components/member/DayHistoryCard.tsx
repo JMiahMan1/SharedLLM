@@ -80,7 +80,7 @@ function Entry({ entry, index }: { entry: DayTimelineEntry; index: number }) {
         <span className="min-w-0">
           <span className="block break-words text-slate-200">{entry.place || 'A place with no name'}</span>
           <span className="block text-[10px] text-slate-500">
-            {clock(entry.since)} - {clock(entry.until)} · {duration(entry.until - entry.since)}
+            {clock(entry.since)} - {clock(entry.until)} | {duration(entry.until - entry.since)}
           </span>
         </span>
       </li>
@@ -95,9 +95,9 @@ function Entry({ entry, index }: { entry: DayTimelineEntry; index: number }) {
         </span>
         <span className="block text-[10px] text-slate-500">
           {clock(entry.start_time)}
-          {entry.end_time ? ` - ${clock(entry.end_time)}` : ''} · {(entry.distance_miles ?? 0).toFixed(1)} mi
-          {entry.duration_seconds ? ` · ${duration(entry.duration_seconds)}` : ''}
-          {entry.top_speed_mph ? ` · top ${Math.round(entry.top_speed_mph)} mph` : ''}
+          {entry.end_time ? ` - ${clock(entry.end_time)}` : ''} | {(entry.distance_miles ?? 0).toFixed(1)} mi
+          {entry.duration_seconds ? ` | ${duration(entry.duration_seconds)}` : ''}
+          {entry.top_speed_mph ? ` | top ${Math.round(entry.top_speed_mph)} mph` : ''}
         </span>
       </span>
     </li>

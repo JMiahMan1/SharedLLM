@@ -78,7 +78,7 @@ function SensorNotice({ view, sensor, busy, onEnable, onOpenSettings }: ActionPr
             data-testid={`sensor-enable-${sensor}`}
             className="min-h-11 flex-1 rounded-lg bg-white/15 px-4 text-xs font-bold uppercase tracking-wide transition hover:bg-white/25 disabled:opacity-50 sm:flex-none pointer-coarse:min-h-11"
           >
-            {busy ? 'Turning on…' : 'Turn on'}
+            {busy ? 'Turning on...' : 'Turn on'}
           </button>
         )}
         {view.needsOsSettings && (

@@ -46,7 +46,7 @@ describe('sharedFastingLine', () => {
 
   it('shows the last fast when none is running', () => {
     const last = fast({ ended_at: new Date(2026, 10, 1, 12, 30).toISOString(), elapsed_minutes: 990 });
-    expect(sharedFastingLine({ active: null, last }, now)).toMatch(/^Not fasting · last fast 16h 30m, ended 12:30/);
+    expect(sharedFastingLine({ active: null, last }, now)).toMatch(/^Not fasting | last fast 16h 30m, ended 12:30/);
     expect(sharedFastingLine({ active: null, last: null }, now)).toBe('Not fasting');
     expect(sharedFastingLine(undefined, now)).toBeNull();
   });

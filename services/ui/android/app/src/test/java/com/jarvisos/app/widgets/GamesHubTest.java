@@ -35,7 +35,7 @@ public class GamesHubTest {
             .put("game", "family-jubilee").put("title", "Jubilee!").put("emoji", "🎺").put("code", "DOVE")
             .put("status", "lobby").put("joinable", true).put("players", new JSONArray().put("Mum").put("Dad"))));
         GamesHub.Room r = GamesHub.live(live, 2).get(0);
-        assertEquals("Mum, Dad · waiting for players", r.sub);
+        assertEquals("Mum, Dad - waiting for players", r.sub);
         assertTrue(r.joinable);
         assertEquals("/family?tab=games&play=family-jubilee&room=DOVE", r.path());
     }

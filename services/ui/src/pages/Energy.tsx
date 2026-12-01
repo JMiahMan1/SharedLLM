@@ -57,7 +57,7 @@ function DeviceList({ summary }: { summary: EnergySummary }) {
           <div className="flex justify-between gap-2 text-sm">
             <span className="truncate text-slate-200">{d.name}</span>
             <span className="tabular-nums text-slate-300 shrink-0">
-              {formatKwh(d.kwh)}{d.power_w != null && <span className="text-slate-500"> · {formatPower(d.power_w)} now</span>}
+              {formatKwh(d.kwh)}{d.power_w != null && <span className="text-slate-500"> | {formatPower(d.power_w)} now</span>}
             </span>
           </div>
           <div className="h-1.5 rounded-full bg-white/5 mt-1">
@@ -212,7 +212,7 @@ export default function Energy() {
                 <section key={u.stat} className="glass-card rounded-2xl p-4 space-y-1" aria-label={u.name} data-testid="utility-card">
                   <h2 className="text-sm font-semibold text-slate-300">{u.name} (utility meter)</h2>
                   <p className="text-lg font-bold tabular-nums">{formatKwh(u.kwh)}
-                    {u.cost != null && <span className="text-sm font-normal text-slate-400"> · {formatMoney(u.cost, data.currency ?? 'USD')}</span>}
+                    {u.cost != null && <span className="text-sm font-normal text-slate-400"> | {formatMoney(u.cost, data.currency ?? 'USD')}</span>}
                   </p>
                   {u.rate != null && <p className="text-xs text-slate-400">Average rate {formatMoney(u.rate, data.currency ?? 'USD')}/kWh over the last 30 days of readings</p>}
                   {u.data_until && (

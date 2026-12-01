@@ -14,7 +14,7 @@ export interface AvatarPreset {
   emoji: string;
   /** The small corner joke. */
   badge: string;
-  /** Background gradient, from → to. */
+  /** Background gradient, from -> to. */
   from: string;
   to: string;
   /** Custom 100×100 inner SVG illustration markup. */

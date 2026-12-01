@@ -138,7 +138,7 @@ describe('the workspace IDE on a phone', () => {
     expect(within(sheet).getByText('Copy path')).toBeInTheDocument();
   });
 
-  it('shows the conversation under the Chat nav item and returns to the list with ← Chats', async () => {
+  it('shows the conversation under the Chat nav item and returns to the list with <- Chats', async () => {
     pretendPhone();
     phoneServer();
     renderWithProviders(<WorkspaceIDE workspace={ideWorkspace} onClose={() => {}} />);
@@ -164,7 +164,7 @@ describe('the workspace IDE on a phone', () => {
     expect(screen.getByRole('tab', { name: 'Chat' })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('gives the editor a ← Files header with the filename', async () => {
+  it('gives the editor a <- Files header with the filename', async () => {
     pretendPhone();
     phoneServer();
     renderWithProviders(<WorkspaceIDE workspace={ideWorkspace} onClose={() => {}} />);

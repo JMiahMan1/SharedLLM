@@ -93,7 +93,7 @@ const COOKIES = recipe('Sugar Cookies', { meal: 'dessert', rating: 5, ratings: 1
 const ROAST = recipe('Pot Roast', { proteins: ['beef'], made: 1, total_minutes: 240, can_change: false, owner: 'house', owner_label: 'an admin' });
 
 const CHILI_BODY = `Tags: #dinner
-Times: prep 10 min · cook 30 min · servings 4
+Times: prep 10 min | cook 30 min | servings 4
 
 ## Ingredients
 - [ ] 2 lb chicken
@@ -104,7 +104,7 @@ Times: prep 10 min · cook 30 min · servings 4
 1. Brown the chicken.
 2. Simmer.`;
 
-const PLAN = '# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n- [ ] Mon · Chicken Chili\n- [ ] Tue ·\n';
+const PLAN = '# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n- [ ] Mon \u00b7 Chicken Chili\n- [ ] Tue \u00b7\n';
 
 function renderAt(entry = '/recipes') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -259,7 +259,7 @@ describe('the recipe card', () => {
     fireEvent.click(screen.getByRole('button', { name: /add to the week/i }));
     fireEvent.click(await screen.findByRole('menuitem', { name: /^Tue/ }));
     await waitFor(() =>
-      expect(m.writeNote).toHaveBeenCalledWith(expect.objectContaining({ title: 'Meal plan', content: expect.stringContaining('Tue · Sugar Cookies') })),
+      expect(m.writeNote).toHaveBeenCalledWith(expect.objectContaining({ title: 'Meal plan', content: expect.stringContaining('Tue \u00b7 Sugar Cookies') })),
     );
   });
 
@@ -275,7 +275,7 @@ describe('the recipe card', () => {
     expect(sent).toMatchObject({ title: 'Chicken Chili', path: CHILI.path, if_match: '"e1"' });
     expect(sent.content).toContain('- [ ] 1 1/2 cups beans');
     expect(sent.content).toContain('3. Serve with cornbread.');
-    expect(sent.content).toContain('Times: prep 10 min · cook 30 min · servings 4');
+    expect(sent.content).toContain('Times: prep 10 min | cook 30 min | servings 4');
   });
 
   it("sends an edit to someone else's recipe as a suggestion", async () => {
@@ -360,7 +360,7 @@ describe('the week and the shopping list', () => {
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByText('Sugar Cookies'));
     await waitFor(() =>
-      expect(m.writeNote).toHaveBeenCalledWith(expect.objectContaining({ title: 'Meal plan', content: expect.stringContaining('Tue · Sugar Cookies') })),
+      expect(m.writeNote).toHaveBeenCalledWith(expect.objectContaining({ title: 'Meal plan', content: expect.stringContaining('Tue \u00b7 Sugar Cookies') })),
     );
   });
 

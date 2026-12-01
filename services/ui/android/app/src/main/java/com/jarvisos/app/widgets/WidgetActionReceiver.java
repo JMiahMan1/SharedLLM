@@ -26,7 +26,7 @@ public class WidgetActionReceiver extends BroadcastReceiver {
             final String entity = intent.getStringExtra(WidgetUpdater.EXTRA_ENTITY);
             final String service = intent.getStringExtra(WidgetUpdater.EXTRA_SERVICE);
             if (entity == null || service == null) return;
-            // Garage open while away → confirm on UI thread
+            // Garage open while away -> confirm on UI thread
             boolean opensGarage = "turn_on".equals(service) || "open_cover".equals(service)
                 || "toggle".equals(service);
             if (entity.toLowerCase().contains("garage") && opensGarage
@@ -122,7 +122,7 @@ public class WidgetActionReceiver extends BroadcastReceiver {
                     resolved = WidgetApi.toggleService(domain, state);
                 }
                 WidgetApi.haService(app, domain, resolved, entity);
-                postToast(app, "✓ " + resolved + " → " + entity);
+                postToast(app, "✓ " + resolved + " to " + entity);
                 WidgetUpdater.requestAll(app);
             } catch (Exception e) {
                 postToast(app, "✕ " + (e.getMessage() != null ? e.getMessage() : "Command failed"));

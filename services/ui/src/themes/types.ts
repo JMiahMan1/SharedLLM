@@ -311,7 +311,7 @@ export function createThemePack(
   };
 }
 
-/** Flatten tokens → CSS custom properties for the widget root element. */
+/** Flatten tokens -> CSS custom properties for the widget root element. */
 export function themeToCssVars(tokens: HealthThemeTokens): HealthThemeCssVars {
   const vars: HealthThemeCssVars = {
     '--ht-bg': tokens.bg,

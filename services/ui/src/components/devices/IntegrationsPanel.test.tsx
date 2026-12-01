@@ -166,7 +166,7 @@ describe('IntegrationsPanel', () => {
     vi.mocked(hub.reconfigureEntry).mockResolvedValue({ ...tasmota, state: 'loaded', reason: null, needs: null });
     wrap();
     const row = await screen.findByTestId('offline-entry');
-    expect(within(row).getByText('Tasmota · Needs its web password')).toBeInTheDocument();
+    expect(within(row).getByText('Tasmota | Needs its web password')).toBeInTheDocument();
     expect(screen.getByTestId('integration-reason')).toHaveTextContent('Needs its web password');
     expect(screen.queryByText(/AuthRequired/)).toBeNull();
     fireEvent.click(within(row).getByRole('button', { name: 'Enter the web password of Desk Plug' }));
@@ -192,7 +192,7 @@ describe('IntegrationsPanel', () => {
     vi.mocked(hub.getEntries).mockResolvedValue({ ...LIST, entries: [srp] });
     wrap();
     const row = await screen.findByTestId('offline-entry');
-    expect(within(row).getByText('SRP Energy · Needs its login again')).toBeInTheDocument();
+    expect(within(row).getByText('SRP Energy | Needs its login again')).toBeInTheDocument();
     fireEvent.click(within(row).getByRole('button', { name: 'Enter the login of Power Bill' }));
     expect(await screen.findByTestId('reconfigure-dialog')).toBeInTheDocument();
   });
@@ -200,7 +200,7 @@ describe('IntegrationsPanel', () => {
   it('lists what is not answering with how long, and removes it from there', async () => {
     wrap();
     const row = await screen.findByTestId('offline-entry');
-    expect(within(row).getByText('Reolink · Not answering for 3 days')).toBeInTheDocument();
+    expect(within(row).getByText('Reolink | Not answering for 3 days')).toBeInTheDocument();
     fireEvent.click(within(row).getByRole('button', { name: 'Remove Camera Hub, it is not answering' }));
     expect(within(screen.getByTestId('remove-dialog')).getByText(/Camera Hub/)).toBeInTheDocument();
   });

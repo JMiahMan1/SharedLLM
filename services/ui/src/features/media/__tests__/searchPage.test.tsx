@@ -126,12 +126,12 @@ describe('SearchPage (P5-T2)', () => {
       errors: { ma: null, abs: 'Audiobookshelf is unreachable: TimeoutError' },
     })));
     const { unmount } = renderAt('/media/search?q=zzz');
-    expect(await screen.findByText('No results for “zzz”')).toBeInTheDocument();
+    expect(await screen.findByText('No results for "zzz"')).toBeInTheDocument();
     expect(screen.getByText(/Audiobookshelf did not answer/)).toBeInTheDocument();
     unmount();
 
     server.use(http.get('/api/media/search', () => HttpResponse.json({ detail: 'boom' }, { status: 500 })));
     renderAt('/media/search?q=zzz');
-    expect(await screen.findByText('Couldn’t search', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText('Couldn\'t search', {}, { timeout: 5000 })).toBeInTheDocument();
   });
 });

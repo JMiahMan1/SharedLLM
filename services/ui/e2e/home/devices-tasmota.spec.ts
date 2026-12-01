@@ -103,7 +103,7 @@ test.describe('Devices: Tasmota with a web password', () => {
     const row = page.getByTestId('new-device').filter({ hasText: 'Shelf-Bulb' });
     await expect(row).toBeVisible();
     await expect(row.getByTestId('new-device-note')).toHaveText('Needs its web password');
-    await expect(row).toContainText('Tasmota · ESP8266EX · 192.0.2.51');
+    await expect(row).toContainText('Tasmota | ESP8266EX | 192.0.2.51');
     await expectTapTargets(row);
     await expectNoHorizontalOverflow(page);
     await snap(page, info, 'devices-tasmota-found');
@@ -140,7 +140,7 @@ test.describe('Devices: Tasmota with a web password', () => {
     await page.getByRole('tab', { name: 'Setup' }).click();
     const row = page.getByTestId('offline-entry').filter({ hasText: 'Tasmota' });
     await row.scrollIntoViewIfNeeded();
-    await expect(row).toContainText('Tasmota · Needs its web password');
+    await expect(row).toContainText('Tasmota | Needs its web password');
     await expect(page.getByTestId('integration-reason')).toHaveText('Needs its web password');
     await expect(page.getByText(/AuthRequired/)).toHaveCount(0);
     await expectTapTargets(row);

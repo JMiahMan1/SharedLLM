@@ -36,7 +36,7 @@ export default function PollStrip({ polls, onVote }: { polls: TalkPoll[]; onVote
           <BarChart3 size={14} className="text-fuchsia-300" />
         </span>
         <span className="min-w-0 flex-1 truncate">
-          {polls.length === 1 ? shown[0].question : `${polls.length} open polls · ${shown[0].question}`}
+          {polls.length === 1 ? shown[0].question : `${polls.length} open polls | ${shown[0].question}`}
         </span>
         <span className="shrink-0 rounded-full bg-fuchsia-500/20 px-2 py-0.5 text-[11px] text-fuchsia-200">{open ? 'Hide' : 'Vote'}</span>
         <span className="text-slate-500">{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</span>
@@ -66,7 +66,7 @@ export default function PollStrip({ polls, onVote }: { polls: TalkPoll[]; onVote
                         />
                         <span className="relative flex-1 truncate">{option.label}</span>
                         <span className="relative ml-2 text-xs text-slate-300">
-                          {votes} · {pct}%
+                          {votes} | {pct}%
                         </span>
                       </button>
                     );

@@ -106,7 +106,7 @@ public final class WidgetUpdater {
      * Open one note from the home screen.
      *
      * The tap starts MainActivity with the web path the SPA already handles
-     * (`/notes?note=…`), so the widget never grows its own navigation stack.
+     * (`/notes?note=...`), so the widget never grows its own navigation stack.
      */
     public static PendingIntent openNotePendingIntent(Context context, String path, int row) {
         return openPathPendingIntent(context, "/notes?note=" + Uri.encode(path), 6010 + row);

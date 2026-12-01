@@ -30,8 +30,8 @@ jobs:
     steps:
     - uses: actions/checkout@v4
 
-    - name: Check no em/en dashes
-      run: bash scripts/check_no_dashes.sh
+    - name: Check for AI-ism characters
+      run: python3 scripts/check_text_chars.py
 
     - name: Set up Node.js
       uses: actions/setup-node@v4

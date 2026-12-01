@@ -62,7 +62,7 @@ export default function WeekTimeline({ week, todayIndex, unit = '°', onSlot }: 
         </div>
       ))}
       <p className="ml-12 truncate text-[11px] text-slate-500">
-        {[...new Set(week.filter(Boolean).map((p) => (p as Program).name))].join(' · ') || 'No program covers this week'}
+        {[...new Set(week.filter(Boolean).map((p) => (p as Program).name))].join(' | ') || 'No program covers this week'}
       </p>
     </div>
   );

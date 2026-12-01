@@ -206,7 +206,7 @@ export default function WorkspaceChatTab({ workspaceId, chatId, initial, onIniti
             <p className="text-sm text-rose-300">{loadError}</p>
           ) : !chat ? (
             <p className="flex items-center gap-2 text-sm text-slate-500">
-              <Loader2 size={14} className="animate-spin" /> Loading chat…
+              <Loader2 size={14} className="animate-spin" /> Loading chat...
             </p>
           ) : chat.messages.length === 0 && !live ? (
             <div className="py-16 text-center text-slate-500">

@@ -907,7 +907,7 @@ function PeerTile({ peer }: { peer: CallPeer }) {
           <UserAvatar username={person?.username || peer.username || name} avatar={person?.avatar} name={name} size={56} />
           <span className="max-w-full break-words px-3 text-center text-sm font-semibold text-slate-100">{name}</span>
           <span className="text-[11px] text-slate-400">
-            {peer.connection === 'connected' ? 'Audio call' : peer.connection === 'failed' ? 'Reconnecting…' : 'Connecting…'}
+            {peer.connection === 'connected' ? 'Audio call' : peer.connection === 'failed' ? 'Reconnecting...' : 'Connecting...'}
           </span>
         </div>
       )}
@@ -979,10 +979,10 @@ function CallOverlay({
           <div className="min-w-0 flex-1">
             <p className="truncate font-semibold text-white">{call.name || 'Family call'}</p>
             <p className="truncate text-xs text-slate-400">
-              {call.status === 'connecting' && 'Connecting…'}
-              {calling && (unanswered ? 'No answer yet' : 'Calling…')}
+              {call.status === 'connecting' && 'Connecting...'}
+              {calling && (unanswered ? 'No answer yet' : 'Calling...')}
               {call.status === 'connected' && !calling && (
-                `${peers.length + 1} in the call · ${elapsed(call.startedAt, now)}`
+                `${peers.length + 1} in the call | ${elapsed(call.startedAt, now)}`
               )}
               {call.status === 'ended' && !call.problem && 'Call ended'}
               {call.status === 'error' && !call.problem && 'Call could not start'}
@@ -1039,7 +1039,7 @@ function CallOverlay({
           ) : connecting ? (
             <div className="flex h-full min-h-48 flex-col items-center justify-center gap-3 text-center" data-testid="call-connecting">
               <Loader2 size={26} className="animate-spin text-emerald-300" />
-              <p className="text-sm text-slate-300">Connecting…</p>
+              <p className="text-sm text-slate-300">Connecting...</p>
               <p className="text-xs text-slate-500">Allow the microphone if your browser asks.</p>
             </div>
           ) : (
@@ -1048,11 +1048,11 @@ function CallOverlay({
                 <div className="mb-3 flex flex-col items-center gap-1 rounded-xl bg-emerald-500/[0.07] px-3 py-3 text-center" data-testid="call-ringing">
                   <span className="flex items-center gap-2 text-sm font-semibold text-emerald-200">
                     {!unanswered && <span className="h-2 w-2 animate-ping rounded-full bg-emerald-400" />}
-                    {unanswered ? 'No one has answered yet' : `Calling ${call.name || 'the family'}…`}
+                    {unanswered ? 'No one has answered yet' : `Calling ${call.name || 'the family'}...`}
                   </span>
                   <span className="text-xs leading-relaxed text-slate-400">
                     {unanswered
-                      ? 'You can keep waiting - they can still join from Family → Calls - or hang up.'
+                      ? 'You can keep waiting - they can still join from Family > Calls - or hang up.'
                       : 'Phones with auto drop-in answer by themselves; everyone else gets a ringing call.'}
                   </span>
                 </div>
@@ -1092,7 +1092,7 @@ function CallOverlay({
                   {allVerified ? <ShieldCheck size={13} aria-hidden /> : <Loader2 size={13} className="animate-spin" aria-hidden />}
                   {allVerified
                     ? 'Verified with your private chat key. Runs directly between your devices. Nothing is recorded.'
-                    : peers.length > 0 ? 'Checking this call with your private chat key…' : 'Private chat call. Nothing is recorded.'}
+                    : peers.length > 0 ? 'Checking this call with your private chat key...' : 'Private chat call. Nothing is recorded.'}
                 </p>
               ) : talking && (
                 <p className="mt-3 text-center text-[11px] text-slate-500">

@@ -223,7 +223,7 @@ describe('Garden Today tab', () => {
             action: 'water',
             next_due_at: '2026-11-19T10:00:00Z',
             overdue: false,
-            care_cue: 'Top-drain · top 2 in dry · tap water',
+            care_cue: 'Top-drain | top 2 in dry | tap water',
             watering_method: 'top_drain',
             dryness_cue: 'top_2in_dry',
             water_quality: 'tap_ok',
@@ -248,7 +248,7 @@ describe('Garden Today tab', () => {
           action: 'water',
           next_due_at: '2026-11-19T10:00:00Z',
           overdue: false,
-          care_cue: 'Top-drain · top 2 in dry · tap water',
+          care_cue: 'Top-drain | top 2 in dry | tap water',
           watering_method: 'top_drain',
           dryness_cue: 'top_2in_dry',
           water_quality: 'tap_ok',
@@ -716,7 +716,7 @@ describe('Garden Digest Settings button (parent+ only)', () => {
   it('shows Digest Settings button for parent user', async () => {
     render(<Garden />, { wrapper });
     // The button is rendered only when isParent is true.
-    // user?.is_admin is undefined in test auth, family_role undefined → isParent false.
+    // user?.is_admin is undefined in test auth, family_role undefined -> isParent false.
     // But we set daily_digest_time so we need to verify the button appears for parent.
     fireEvent.click(screen.getByText('Plants'));
     await screen.findByText('Add Plant');
@@ -892,7 +892,7 @@ describe('Garden AddPlantModal lookup', () => {
     fireEvent.click(screen.getByText('Add Plant'));
     const searchInput = screen.getByPlaceholderText('e.g. Monstera, Basil, Snake Plant');
     fireEvent.change(searchInput, { target: { value: 'Rare Plant X' } });
-    await screen.findByText('Ask Jarvis to look up “Rare Plant X”');
+    await screen.findByText('Ask Jarvis to look up "Rare Plant X"');
   });
 
   it('shows review draft and Save & Select Species button after lookup', async () => {
@@ -900,8 +900,8 @@ describe('Garden AddPlantModal lookup', () => {
     fireEvent.click(screen.getByText('Add Plant'));
     const searchInput = screen.getByPlaceholderText('e.g. Monstera, Basil, Snake Plant');
     fireEvent.change(searchInput, { target: { value: 'Rare Plant X' } });
-    await screen.findByText('Ask Jarvis to look up “Rare Plant X”');
-    fireEvent.click(screen.getByText('Ask Jarvis to look up “Rare Plant X”'));
+    await screen.findByText('Ask Jarvis to look up "Rare Plant X"');
+    fireEvent.click(screen.getByText('Ask Jarvis to look up "Rare Plant X"'));
     await screen.findByText('Review drafted species');
     await screen.findByText(/Rare Plant X/);
     expect(screen.getByText(/Rare Plant X/)).toBeInTheDocument();

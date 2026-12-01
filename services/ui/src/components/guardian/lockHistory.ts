@@ -27,17 +27,17 @@ const dayWord = (iso: string) => new Date(iso).toLocaleDateString(undefined, { w
 
 export const reasonWord = (reason: string | null | undefined) => REASON_WORDS[reason || 'unknown'] || 'Other';
 
-/** "9:20 PM → 6:00 AM", with the day named when the lock crosses midnight. */
+/** "9:20 PM -> 6:00 AM", with the day named when the lock crosses midnight. */
 export function lockWhen(start: string | null, end: string | null): string {
   if (!start && !end) return 'time not known';
   if (!start) return `ends ${timeWord(end!)}`;
-  if (!end) return `${timeWord(start)} → still locked`;
+  if (!end) return `${timeWord(start)} to still locked`;
   const a = new Date(start);
   const b = new Date(end);
   const sameDay = a.toDateString() === b.toDateString();
   return sameDay
-    ? `${timeWord(start)} → ${timeWord(end)}`
-    : `${dayWord(start)} ${timeWord(start)} → ${dayWord(end)} ${timeWord(end)}`;
+    ? `${timeWord(start)} to ${timeWord(end)}`
+    : `${dayWord(start)} ${timeWord(start)} to ${dayWord(end)} ${timeWord(end)}`;
 }
 
 /** How a lock ended, in a parent's words ("Dad gave 30 min", "expired"). */

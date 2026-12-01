@@ -136,7 +136,7 @@ export default function FamilyMember() {
         <p className="glass-panel rounded-2xl p-5 text-sm text-amber-300">The family list could not be loaded.</p>
       ) : !child ? (
         <p className="glass-panel rounded-2xl p-5 text-sm text-slate-300" data-testid="member-no-children">
-          No children in the family yet. Family roles are set in Admin → Users → Family.
+          No children in the family yet. Family roles are set in Admin &gt; Users &gt; Family.
         </p>
       ) : (
         <>

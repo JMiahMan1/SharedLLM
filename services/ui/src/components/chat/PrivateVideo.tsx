@@ -78,7 +78,7 @@ export function PrivateVideoBubble({
   const views = mediaStats?.views ?? 0;
   const saved = Boolean(mediaStats?.saved);
   const statusParts: string[] = [];
-  if (views > 0) statusParts.push(`Viewed · ${views}×`);
+  if (views > 0) statusParts.push(`Viewed | ${views}×`);
   if (saved) statusParts.push('Saved');
   return (
     <button
@@ -114,7 +114,7 @@ export function PrivateVideoBubble({
           className="pointer-events-none absolute bottom-1.5 left-1.5 max-w-[calc(100%-4rem)] truncate rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-white/95"
           data-testid="private-video-status-badge"
         >
-          {statusParts.join(' · ')}
+          {statusParts.join(' | ')}
         </span>
       )}
       {video.hasAudio === false && <NoSoundBadge className="absolute left-1.5 top-1.5" />}

@@ -7,7 +7,7 @@ import { attachmentName } from './noteAttachments';
  * A recipe photo for an `<img>`: a cookbook recipe's own (by its note path) or
  * a search result's web address, both through the gateway (``file`` picks
  * another picture the recipe links, such as the card it was read from), signed with the
- * media token like every other picture (§7.4). Null until a token is held;
+ * media token like every other picture (Section 7.4). Null until a token is held;
  * callers re-render with `useMediaToken()`.
  */
 export function recipePhotoUrl(source: { path?: string | null; url?: string | null; file?: string | null }): string | null {

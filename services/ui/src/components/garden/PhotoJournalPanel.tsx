@@ -74,7 +74,7 @@ function DiagnosisBody({ diagnosis }: { diagnosis: GardenDiagnosis }) {
     <div className="space-y-2">
       <div className={`rounded-lg border p-3 ${URGENCY_STYLE[diagnosis.urgency] || URGENCY_STYLE.low}`}>
         <p className="text-[11px] font-semibold inline-flex items-center gap-1.5">
-          <AlertTriangle size={13} /> {diagnosis.urgency.toUpperCase()} urgency · {diagnosis.confidence} confidence
+          <AlertTriangle size={13} /> {diagnosis.urgency.toUpperCase()} urgency | {diagnosis.confidence} confidence
         </p>
         <p className="text-sm mt-1">{diagnosis.summary}</p>
       </div>
@@ -106,7 +106,7 @@ function DiagnosisBody({ diagnosis }: { diagnosis: GardenDiagnosis }) {
           <h4 className="text-[11px] font-semibold text-slate-300">Care changes</h4>
           <ul className="mt-1 space-y-1">
             {diagnosis.care_adjustments.map((step) => (
-              <li key={step} className="text-[11px] text-slate-300">· {step}</li>
+              <li key={step} className="text-[11px] text-slate-300">- {step}</li>
             ))}
           </ul>
         </div>
@@ -171,7 +171,7 @@ export function PlantDoctorModal({ plant, onClose }: { plant: GardenPlant; onClo
         <div className="mt-3">
           <PhotoInput
             id="doctor-photo"
-            label={diagnose.isPending ? 'Looking at the photo…' : 'Take or choose a leaf photo'}
+            label={diagnose.isPending ? 'Looking at the photo...' : 'Take or choose a leaf photo'}
             onPick={(file) => diagnose.mutate(file)}
             disabled={diagnose.isPending}
           />
@@ -244,7 +244,7 @@ export function PhotoJournalPanel({
         <h3 className="text-sm font-semibold text-slate-300 uppercase tracking-wider">Growth Journal</h3>
         <PhotoInput
           id="journal-photo"
-          label={upload.isPending ? 'Adding…' : 'Add Progress Photo'}
+          label={upload.isPending ? 'Adding...' : 'Add Progress Photo'}
           onPick={(file) => {
             setPending(true);
             upload.mutate(file);
@@ -278,8 +278,8 @@ export function PhotoJournalPanel({
                 )}
                 <p className="mt-1 text-[10px] text-slate-400">
                   {new Date(photo.taken_at).toLocaleDateString()}
-                  {photo.taken_by ? ` · ${photo.taken_by}` : ''}
-                  {photo.kind === 'diagnosis' ? ' · diagnosis' : ''}
+                  {photo.taken_by ? ` | ${photo.taken_by}` : ''}
+                  {photo.kind === 'diagnosis' ? ' | diagnosis' : ''}
                 </p>
                 {diagnosis && (
                   <div className="mt-1 rounded bg-sky-500/10 border border-sky-500/20 p-1.5">

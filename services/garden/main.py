@@ -481,7 +481,7 @@ def _plant_out(
             pct = snapshot.get("moisture_pct")
     data["live_moisture_pct"] = pct
     if session is not None:
-        # The plant's next care, so a card can say "Due today"/"Next care: …"
+        # The plant's next care, so a card can say "Due today"/"Next care: ..."
         # instead of a placeholder. Earliest rule wins: that is what is next.
         data["next_due_at"] = _next_due_at(session, row.id)
     if species:
@@ -1668,7 +1668,7 @@ async def today(
                 cue_parts.append(f"{dc.replace('_', ' ')}")
             if wq:
                 cue_parts.append(wq.replace("_", " "))
-        cue = " · ".join(cue_parts) if cue_parts else "Check plant"
+        cue = " | ".join(cue_parts) if cue_parts else "Check plant"
 
         # Placement warning.
         placement = None

@@ -1,5 +1,5 @@
 /**
- * Theme-token classes for the media screens (§6.5). Everything here follows
+ * Theme-token classes for the media screens (Section 6.5). Everything here follows
  * the active theme pack (`--site-*`) and, inside the player surfaces, the
  * artwork accent (`--media-accent`); no fixed hues.
  */

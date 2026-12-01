@@ -146,7 +146,7 @@ export function EntityPicker({
                 onClick={() => pick(e.entity_id)}
               >
                 <span className="text-sm text-white">{e.name || e.entity_id}</span>
-                <span className="text-[11px] text-slate-500">{e.entity_id}{e.area ? ` · ${e.area}` : ''}</span>
+                <span className="text-[11px] text-slate-500">{e.entity_id}{e.area ? ` | ${e.area}` : ''}</span>
               </button>
             </li>
           ))}

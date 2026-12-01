@@ -393,7 +393,7 @@ export default function QueueSheet({ open, onClose }: { open: boolean; onClose: 
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
               {loading && !currentEntry && upNext.length === 0 ? (
                 <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-400" role="status">
-                  <Loader2 size={16} className="animate-spin" aria-hidden />Loading the queue…
+                  <Loader2 size={16} className="animate-spin" aria-hidden />Loading the queue...
                 </div>
               ) : null}
 
@@ -412,7 +412,7 @@ export default function QueueSheet({ open, onClose }: { open: boolean; onClose: 
                       <p className="truncate text-sm font-medium text-white">{currentEntry.name}</p>
                       <p className="truncate text-xs text-[var(--media-accent,var(--site-accent-text))]">
                         {isPlaying ? 'Playing' : 'Paused'}
-                        {currentEntry.artist ? ` · ${currentEntry.artist}` : ''}
+                        {currentEntry.artist ? ` | ${currentEntry.artist}` : ''}
                       </p>
                     </div>
                     <span className="w-10 shrink-0 text-right text-[11px] tabular-nums text-[var(--site-text-muted)]">
@@ -425,7 +425,7 @@ export default function QueueSheet({ open, onClose }: { open: boolean; onClose: 
               <section aria-label="Up next" className="mt-4">
                 <div className="mb-1 flex items-center justify-between">
                   <h3 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-                    Up next{upNext.length > 0 ? ` · ${upNext.length}` : ''}
+                    Up next{upNext.length > 0 ? ` | ${upNext.length}` : ''}
                   </h3>
                   {items.length > 0 ? (
                     <button

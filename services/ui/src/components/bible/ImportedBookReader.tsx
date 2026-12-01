@@ -726,7 +726,7 @@ export default function ImportedBookReader({
               <div>
                 <p className="text-sm font-semibold text-white">Contents</p>
                 <p className="text-[11px] text-slate-400">
-                  {total} {unit.toLowerCase()}s · {book.author.trim() || 'Imported book'}
+                  {total} {unit.toLowerCase()}s | {book.author.trim() || 'Imported book'}
                 </p>
               </div>
               <button
@@ -969,7 +969,7 @@ export default function ImportedBookReader({
                 value={question}
                 onChange={(event) => setQuestion(event.target.value)}
                 aria-label="Question for Jarvis"
-                placeholder="Ask about this page…"
+                placeholder="Ask about this page..."
                 className="glass-input min-h-11 flex-1 text-sm"
               />
               <button
@@ -1000,7 +1000,7 @@ export default function ImportedBookReader({
           <div className="mt-3 overflow-y-auto">
             {ask.isPending ? (
               <p className="flex items-center gap-2 text-sm text-slate-400">
-                <Loader2 size={14} className="animate-spin" /> Jarvis is reading…
+                <Loader2 size={14} className="animate-spin" /> Jarvis is reading...
               </p>
             ) : null}
             {ask.isError ? (
@@ -1013,7 +1013,7 @@ export default function ImportedBookReader({
 
       {shareOpen && chapter.data ? (
         <ShareToChatSheet
-          reference={`${book.title} · ${pageLabel}`}
+          reference={`${book.title} | ${pageLabel}`}
           text={plainText}
           onClose={() => setShareOpen(false)}
         />

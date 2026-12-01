@@ -449,7 +449,7 @@ async def _play_book_session(abs_url: str, abs_key: str, req, book_id: str) -> E
       URL and it files the URL as the track *title*, leaving the player idle. It
       needs MA's own ``library://audiobook/<n>`` URI, so this resolves that first.
     * **Everything else** (Roku, Chromecast, DLNA, TVs) can only be handed a URL,
-      so it gets the gateway-routed, mt-token-signed HLS URL (§7.4). The ABS API
+      so it gets the gateway-routed, mt-token-signed HLS URL (Section 7.4). The ABS API
       key is never exposed to the device.
 
     The ABS session is started either way, because the non-MA route needs it and
@@ -749,7 +749,7 @@ async def _handle_play_podcast_episode(abs_url: str, abs_key: str, req) -> Execu
     Live ABS removed /api/items/:id/stream; audio now comes from a session
     (POST /api/items/:id/play/:episodeId) via /public/session/:sid/track/:i,
     which 302-redirects to an HLS playlist. The device gets a gateway-routed,
-    mt-token-signed URL for that playlist (§7.4).
+    mt-token-signed URL for that playlist (Section 7.4).
     """
     if not req.book_id:
         return ExecutionResult(status="FAILURE", message="book_id (podcast item ID) is required to play an episode.", service="audiobookshelf")

@@ -142,7 +142,7 @@ public class GamesWidget extends AppWidgetProvider {
         }
         if (me != null) {
             String name = me.optString("display_name", "");
-            if (!name.isEmpty()) views.setTextViewText(R.id.gw_title, "FAMILY GAMES · " + name.toUpperCase());
+            if (!name.isEmpty()) views.setTextViewText(R.id.gw_title, "FAMILY GAMES - " + name.toUpperCase());
         }
         tile(views, R.id.gw_played_value, R.id.gw_played_caption, StatsWidgetFormat.played(me));
         tile(views, R.id.gw_best_value, R.id.gw_best_caption, StatsWidgetFormat.best(me));
@@ -171,7 +171,7 @@ public class GamesWidget extends AppWidgetProvider {
         if (me != null) {
             int played = me.optInt("submits", 0);
             int best = me.optInt("best_score", 0);
-            views.setTextViewText(R.id.gh_me, played + " played" + (best > 0 ? " · best " + StatsWidgetFormat.count(best) : ""));
+            views.setTextViewText(R.id.gh_me, played + " played" + (best > 0 ? ", best " + StatsWidgetFormat.count(best) : ""));
         }
 
         // Playing now: up to two rooms, each a tap straight into it.
@@ -186,7 +186,7 @@ public class GamesWidget extends AppWidgetProvider {
             views.setViewVisibility(LIVE[i], View.VISIBLE);
             st.tile(views, LIVE[i], true);
             views.setTextViewText(LIVE_EMOJI[i], r.emoji);
-            views.setTextViewText(LIVE_TITLE[i], r.title + " · " + r.code);
+            views.setTextViewText(LIVE_TITLE[i], r.title + " - " + r.code);
             views.setTextViewText(LIVE_SUB[i], r.sub);
             views.setTextViewText(LIVE_JOIN[i], r.joinable ? "Join" : "Open");
             st.text(views, LIVE_TITLE[i], st.text);

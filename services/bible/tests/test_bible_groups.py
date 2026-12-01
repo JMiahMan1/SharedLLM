@@ -220,4 +220,4 @@ def test_the_reminder_names_who_has_read_in_the_group(loaded_client: TestClient,
     with Session(bible_main.app.state.engine) as session:
         note = reminders.message_for(session, "sam", date.today().isoformat())
     assert note["body"].startswith("Day 1: ")
-    assert note["body"].endswith("· 1 of 2 in Read With Me have read today")
+    assert note["body"].endswith("| 1 of 2 in Read With Me have read today")

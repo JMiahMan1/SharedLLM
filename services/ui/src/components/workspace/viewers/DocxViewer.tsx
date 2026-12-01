@@ -40,7 +40,7 @@ export function DocxViewer({ url }: DocxViewerProps) {
 
   return (
     <div className="h-full w-full overflow-auto custom-scrollbar bg-white p-4">
-      {loading && <div className="text-slate-400 text-sm p-4">Loading document…</div>}
+      {loading && <div className="text-slate-400 text-sm p-4">Loading document...</div>}
       {error && <div className="text-red-500 text-sm p-4">Word error: {error}</div>}
       <div ref={containerRef} className="mx-auto max-w-3xl bg-white shadow" />
     </div>

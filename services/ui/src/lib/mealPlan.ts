@@ -2,7 +2,7 @@
  * The family's week plan, stored as a note under `Recipes/Meal plan.md`.
  *
  * The note carries a `#meal-plan` tag and one checklist line per day
- * (`- [ ] Mon · Chicken Chili`); ticking a day marks it cooked. Only these
+ * (`- [ ] Mon - Chicken Chili`); ticking a day marks it cooked. Only these
  * seven lines are read back and rewritten, so the note stays small and every
  * other note in the shelf stays a recipe.
  */
@@ -28,7 +28,7 @@ export function emptyPlan(): WeeklyPlan {
   return Object.fromEntries(PLAN_DAYS.map((day) => [day, { title: null, cooked: false }])) as WeeklyPlan;
 }
 
-const DAY_LINE = /^-\s*\[([ xX])\]\s*(Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:\s*·\s*(.+?))?\s*$/i;
+const DAY_LINE = /^-\s*\[([ xX])\]\s*(Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:\s*\u00b7\s*(.+?))?\s*$/i;
 
 /** Read the seven day lines out of a stored note; anything else is ignored. */
 export function parseMealPlan(body: string): WeeklyPlan {
@@ -48,7 +48,7 @@ export function buildMealPlan(plan: WeeklyPlan): string {
   const lines = ['#meal-plan', ''];
   for (const day of PLAN_DAYS) {
     const entry = plan[day];
-    lines.push(`- [${entry.cooked ? 'x' : ' '}] ${day}${entry.title ? ` · ${entry.title}` : ''}`);
+    lines.push(`- [${entry.cooked ? 'x' : ' '}] ${day}${entry.title ? ` \u00b7 ${entry.title}` : ''}`);
   }
   return lines.join('\n');
 }
@@ -70,7 +70,7 @@ export function planShareText(plan: WeeklyPlan, note?: string): string {
   for (const day of PLAN_DAYS) {
     const title = plan[day].title;
     if (!title) continue;
-    lines.push(`- ${day} · ${plan[day].cooked ? `${title} (cooked)` : title}`);
+    lines.push(`- ${day} | ${plan[day].cooked ? `${title} (cooked)` : title}`);
   }
   const body =
     lines.length === 0

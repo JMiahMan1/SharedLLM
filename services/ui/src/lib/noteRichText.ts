@@ -15,7 +15,7 @@
  * Opening a note never rewrites it silently: `richEditable` converts to HTML
  * and back and only allows the visual editor when the result is identical, so
  * notes that use anything unsupported (tables, code fences, nested lists,
- * links, quotes …) are edited as text instead of being flattened.
+ * links, quotes ...) are edited as text instead of being flattened.
  */
 
 /** Text colours offered by the toolbar (also the only ones the editor writes). */
@@ -358,7 +358,7 @@ const UNSUPPORTED =
 
 /**
  * True when the visual editor can open this markdown and save it back
- * unchanged. Anything else (tables, code, links, nested lists …) is edited as
+ * unchanged. Anything else (tables, code, links, nested lists ...) is edited as
  * text so the visual editor can never flatten it.
  */
 export function richEditable(markdown: string): boolean {

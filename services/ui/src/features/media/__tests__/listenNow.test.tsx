@@ -142,7 +142,7 @@ describe('item helpers', () => {
   });
 
   it('writes subtitles from what the item carries', () => {
-    expect(itemSubtitle({ media_type: 'track', uri: '', artist: 'A', album: 'B' })).toBe('A · B');
+    expect(itemSubtitle({ media_type: 'track', uri: '', artist: 'A', album: 'B' })).toBe('A | B');
     expect(itemSubtitle({ media_type: 'playlist', uri: '', artist: 'A' })).toBe('Playlist');
     expect(itemSubtitle({ media_type: 'album', uri: '' })).toBe('Album');
   });

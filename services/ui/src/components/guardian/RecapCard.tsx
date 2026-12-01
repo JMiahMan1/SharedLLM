@@ -103,10 +103,10 @@ export default function RecapCard({ username, name }: { username: string; name: 
                     <AlertTriangle size={14} className="shrink-0" />
                     <span className="truncate">{c.label}</span>
                     <span className="ml-auto shrink-0 rounded-full bg-black/25 px-2 py-0.5 text-[10px] uppercase tracking-wider opacity-90">
-                      {c.level}{c.count > 1 ? ` · ${c.count}×` : ''}
+                      {c.level}{c.count > 1 ? ` | ${c.count}×` : ''}
                     </span>
                   </span>
-                  {c.latest?.excerpt && <span className="mt-1.5 block rounded-lg bg-black/20 px-2.5 py-1.5 text-slate-200">“{c.latest.excerpt}”</span>}
+                  {c.latest?.excerpt && <span className="mt-1.5 block rounded-lg bg-black/20 px-2.5 py-1.5 text-slate-200">"{c.latest.excerpt}"</span>}
                   {c.latest?.review?.by === 'model' && c.latest.review.reason && (
                     <span className="mt-1.5 block text-[11px] text-slate-300/90" data-testid="guardian-concern-review">
                       {c.latest.review.verdict === 'doubted' ? 'Local model unsure' : 'Checked by the local model'}: {c.latest.review.reason}
@@ -157,7 +157,7 @@ export default function RecapCard({ username, name }: { username: string; name: 
               <p className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-slate-400">
                 <MessageSquare size={12} className="text-emerald-300" /> Calls &amp; texts
               </p>
-              <p className="text-base font-bold text-white sm:text-lg">{recap.comms.calls} · {recap.comms.messages}</p>
+              <p className="text-base font-bold text-white sm:text-lg">{recap.comms.calls} | {recap.comms.messages}</p>
               <p className="text-[11px] text-slate-400">with {Math.max(recap.comms.call_contacts, recap.comms.message_contacts)} people</p>
             </div>
             <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3 space-y-1">

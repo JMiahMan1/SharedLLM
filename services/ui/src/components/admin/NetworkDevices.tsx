@@ -202,7 +202,7 @@ const NetworkDevices: FC = () => {
       </div>
 
       {isPending ? (
-        <p className="text-xs text-slate-500">Loading devices…</p>
+        <p className="text-xs text-slate-500">Loading devices...</p>
       ) : isError ? (
         <p className="text-xs text-rose-300">Could not load the device registry.</p>
       ) : visible.length === 0 ? (
@@ -237,14 +237,14 @@ const NetworkDevices: FC = () => {
                       )}
                     </span>
                     <span className="mt-0.5 block truncate text-[11px] text-slate-400">
-                      {[d.kind ? KIND_LABELS[d.kind] : '', d.make, d.model, d.os].filter(Boolean).join(' · ') || 'No details yet'}
+                      {[d.kind ? KIND_LABELS[d.kind] : '', d.make, d.model, d.os].filter(Boolean).join(' | ') || 'No details yet'}
                     </span>
                     <span className="mt-0.5 block truncate text-[10px] text-slate-500">
                       {[
                         d.owner ? `Owner: ${d.owner}` : '',
                         d.ip || '',
                         d.last_seen ? `last seen ${relativeTime(d.last_seen)}` : 'never seen',
-                      ].filter(Boolean).join(' · ')}
+                      ].filter(Boolean).join(' | ')}
                     </span>
                   </span>
                   <span className="flex shrink-0 items-center gap-2">
@@ -420,14 +420,14 @@ const DeviceEditor: FC<{ device: NetworkDevice; users: UserProfile[]; onClose: (
             disabled={forget.isPending}
             className="min-h-11 rounded-xl border border-rose-500/40 px-4 text-xs font-semibold text-rose-300 hover:bg-rose-500/10"
           >
-            {forget.isPending ? 'Forgetting…' : 'Forget device'}
+            {forget.isPending ? 'Forgetting...' : 'Forget device'}
           </button>
           <div className="flex gap-2">
             <button type="button" onClick={onClose} className="glass-button min-h-11 px-4 text-xs font-semibold">
               Cancel
             </button>
             <button type="submit" disabled={save.isPending} className="glass-button min-h-11 px-4 text-xs font-semibold">
-              {save.isPending ? 'Saving…' : 'Save'}
+              {save.isPending ? 'Saving...' : 'Save'}
             </button>
           </div>
         </div>

@@ -201,7 +201,7 @@ export default function DuplicatesPanel() {
                       </p>
                       <p className="mt-0.5 truncate text-xs text-slate-500">
                         {[c.entry_title !== c.label ? c.entry_title : null, `${c.entity_ids.length} ${c.entity_ids.length === 1 ? 'entity' : 'entities'}`,
-                          c.last_updated ? `updated ${ago(c.last_updated)}` : 'no updates yet'].filter(Boolean).join(' · ')}
+                          c.last_updated ? `updated ${ago(c.last_updated)}` : 'no updates yet'].filter(Boolean).join(' | ')}
                       </p>
                     </div>
                     {!g.combined && (

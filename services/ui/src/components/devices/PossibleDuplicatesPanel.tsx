@@ -19,7 +19,7 @@ function recordName(device: DeviceIdentityRecord): string {
 
 function recordLine(device: DeviceIdentityRecord): string {
   const model = [device.manufacturer, device.model].filter(Boolean).join(' ');
-  return [model, device.os_version, deviceKindLabel(device.kind)].filter(Boolean).join(' · ');
+  return [model, device.os_version, deviceKindLabel(device.kind)].filter(Boolean).join(' | ');
 }
 
 function fillLabels(keep: DeviceIdentityRecord, merge: DeviceIdentityRecord): string[] {
@@ -53,7 +53,7 @@ function RecordOption({ device, checked, onSelect, testId }: {
         <span className="block break-words font-medium text-white">{recordName(device)}</span>
         <span className="block break-words text-xs text-slate-400">{recordLine(device) || 'unknown device'}</span>
         <span className="block break-words text-[11px] text-slate-500">
-          {device.device_key} · last seen {device.last_seen_at ? relativeTime(device.last_seen_at) : 'never'}
+          {device.device_key} | last seen {device.last_seen_at ? relativeTime(device.last_seen_at) : 'never'}
         </span>
       </span>
     </label>
@@ -120,7 +120,7 @@ export default function PossibleDuplicatesPanel() {
         only: nothing changes until you merge a pair, and the record you keep keeps its name and identity.
       </p>
       {duplicates.isLoading && (
-        <p className="px-4 py-3 text-sm text-slate-400" role="status">Looking for duplicate devices…</p>
+        <p className="px-4 py-3 text-sm text-slate-400" role="status">Looking for duplicate devices...</p>
       )}
       {duplicates.isError && (
         <p className="px-4 py-2 text-xs text-rose-300" role="alert">{failureText(duplicates.error)}</p>
@@ -145,11 +145,11 @@ export default function PossibleDuplicatesPanel() {
               <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
                 <div className="min-w-0">
                   <dt className="text-slate-500">Suggested keep</dt>
-                  <dd className="break-words text-slate-200">{recordName(item.keep)} · {item.keep.device_key}</dd>
+                  <dd className="break-words text-slate-200">{recordName(item.keep)} | {item.keep.device_key}</dd>
                 </div>
                 <div className="min-w-0">
                   <dt className="text-slate-500">Merged and removed</dt>
-                  <dd className="break-words text-slate-200">{recordName(item.merge)} · {item.merge.device_key}</dd>
+                  <dd className="break-words text-slate-200">{recordName(item.merge)} | {item.merge.device_key}</dd>
                 </div>
               </dl>
               <button
@@ -158,7 +158,7 @@ export default function PossibleDuplicatesPanel() {
                 onClick={() => open(item)}
                 data-testid={`duplicate-merge-${item.keep.device_key}-${item.merge.device_key}`}
               >
-                <Merge size={14} aria-hidden /> Merge…
+                <Merge size={14} aria-hidden /> Merge...
               </button>
             </li>
           ))}
@@ -181,7 +181,7 @@ export default function PossibleDuplicatesPanel() {
             <div className="rounded-xl border border-white/10 bg-black/20 p-3 text-xs">
               <p className="text-[10px] uppercase tracking-wider text-slate-500">What moves</p>
               <ul className="mt-1 space-y-1 text-slate-300" data-testid="device-merge-moves">
-                {moves.map((line) => <li key={line}>· {line}</li>)}
+                {moves.map((line) => <li key={line}>| {line}</li>)}
               </ul>
               {mergeRecord && (
                 <p className="mt-2 text-slate-500">

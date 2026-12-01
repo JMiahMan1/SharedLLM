@@ -206,7 +206,7 @@ export default function WeekPlan({
               <div className="flex items-center justify-between px-3 pt-3">
                 <span className={`text-xs font-semibold uppercase tracking-wider ${isToday ? 'text-purple-200' : 'text-slate-400'}`}>
                   {day} {new Date(`${dates[day]}T12:00:00`).getDate()}
-                  {isToday ? ' · today' : ''}
+                  {isToday ? ' | today' : ''}
                 </span>
                 {entry.title && (
                   <label className="flex min-h-9 cursor-pointer items-center gap-1.5 text-[11px] text-slate-300">
@@ -266,7 +266,7 @@ export default function WeekPlan({
             </div>
             <label className="relative mt-2">
               <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden />
-              <input autoFocus value={pickQuery} onChange={(event) => setPickQuery(event.target.value)} placeholder="Find a recipe…" aria-label="Find a recipe" className="glass-input min-h-11 w-full pl-9 pr-3 text-base sm:text-sm" />
+              <input autoFocus value={pickQuery} onChange={(event) => setPickQuery(event.target.value)} placeholder="Find a recipe..." aria-label="Find a recipe" className="glass-input min-h-11 w-full pl-9 pr-3 text-base sm:text-sm" />
             </label>
             <ul className="mt-2 flex-1 space-y-1 overflow-y-auto">
               {pickList.map((recipe) => (
@@ -276,7 +276,7 @@ export default function WeekPlan({
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm text-slate-100">{recipe.title}</span>
                       <span className="block text-[10px] text-slate-500">
-                        {[recipe.total_minutes ? `${recipe.total_minutes} min` : '', recipe.made ? `made ${recipe.made}×` : '', recipe.rating ? `${recipe.rating.toFixed(1)}★` : ''].filter(Boolean).join(' · ')}
+                        {[recipe.total_minutes ? `${recipe.total_minutes} min` : '', recipe.made ? `made ${recipe.made}×` : '', recipe.rating ? `${recipe.rating.toFixed(1)}★` : ''].filter(Boolean).join(' | ')}
                       </span>
                     </span>
                     {recipeTitleKey(plan[picking].title ?? '') === recipeTitleKey(recipe.title) && <Check size={14} className="text-emerald-300" />}

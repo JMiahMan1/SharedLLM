@@ -103,7 +103,7 @@ describe('Note reminders', () => {
     expect(adds).toEqual([]);
   });
 
-  it('shows the timers’ refusal and keeps the note without a reminder', async () => {
+  it('shows the timers\' refusal and keeps the note without a reminder', async () => {
     const user = userEvent.setup();
     server.use(
       http.post('/api/communication/timers', () =>

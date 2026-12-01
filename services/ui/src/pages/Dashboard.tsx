@@ -437,8 +437,8 @@ const Dashboard = () => {
           {/* The build hash and branch are for whoever looks after the server. */}
           {isAdmin && serviceInfo && serviceInfo.git_sha !== 'unknown' && (
             <p className="mt-0.5 text-[10px] font-mono text-slate-700">
-              {serviceInfo.service} · {serviceInfo.git_sha}
-              {serviceInfo.git_branch && serviceInfo.git_branch !== 'unknown' ? ` · ${serviceInfo.git_branch}` : ''}
+              {serviceInfo.service} | {serviceInfo.git_sha}
+              {serviceInfo.git_branch && serviceInfo.git_branch !== 'unknown' ? ` | ${serviceInfo.git_branch}` : ''}
             </p>
           )}
         </div>
@@ -453,7 +453,7 @@ const Dashboard = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search knowledge & files…"
+              placeholder="Search knowledge & files..."
               className="glass-input w-full py-2.5 pl-10 pr-14 text-sm"
               enterKeyHint="search"
               aria-label="Search the knowledge base"
@@ -564,7 +564,7 @@ const Dashboard = () => {
                 ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
                 : 'text-amber-400 bg-amber-500/10 border-amber-500/20'
             }`}>
-              {health?.status || 'Loading…'}
+              {health?.status || 'Loading...'}
             </span>
           </div>
 

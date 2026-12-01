@@ -319,7 +319,7 @@ export default function PrivateChatSecurity({
               className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-rose-600 text-sm font-semibold text-white disabled:opacity-50"
             >
               {busy ? <Loader2 size={15} className="animate-spin" /> : <KeyRound size={15} />}
-              {busy ? 'Changing…' : 'Change password'}
+              {busy ? 'Changing...' : 'Change password'}
             </button>
           </div>
           <p className="text-center text-xs text-slate-500">At least {MIN_PASSWORD_LENGTH} characters.</p>
@@ -392,7 +392,7 @@ export default function PrivateChatSecurity({
               className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-rose-600 text-sm font-semibold text-white disabled:opacity-50"
             >
               {busy ? <Loader2 size={15} className="animate-spin" /> : <Fingerprint size={15} />}
-              {busy ? 'Waiting for the phone…' : 'Turn on'}
+              {busy ? 'Waiting for the phone...' : 'Turn on'}
             </button>
           </div>
         </form>

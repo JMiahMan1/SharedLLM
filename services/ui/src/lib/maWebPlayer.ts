@@ -113,7 +113,7 @@ function ensurePlayerId(): string {
   return id;
 }
 
-/** Backoff before reconnect attempt `n` (1-based): 1 s, 2 s, 4 s … capped at 30 s. */
+/** Backoff before reconnect attempt `n` (1-based): 1 s, 2 s, 4 s ... capped at 30 s. */
 export function reconnectDelayMs(attempt: number): number {
   return Math.min(30_000, 1000 * 2 ** Math.max(0, attempt - 1));
 }

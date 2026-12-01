@@ -70,7 +70,7 @@ export default function AchievementsPanel({ userId }: AchievementsPanelProps) {
           <h2 className="text-sm font-semibold text-slate-200">Achievements</h2>
           {data && (
             <span className="text-[11px] text-slate-400" data-testid="achievement-points">
-              {earned.length} unlocked · <strong className="text-amber-300">{data.points}</strong> pts
+              {earned.length} unlocked | <strong className="text-amber-300">{data.points}</strong> pts
             </span>
           )}
         </div>
@@ -123,7 +123,7 @@ export default function AchievementsPanel({ userId }: AchievementsPanelProps) {
       )}
 
       {isLoading ? (
-        <p className="text-xs text-slate-500">Loading achievements…</p>
+        <p className="text-xs text-slate-500">Loading achievements...</p>
       ) : (
         <>
           {nextUp.length > 0 && (
@@ -134,7 +134,7 @@ export default function AchievementsPanel({ userId }: AchievementsPanelProps) {
                     <span className="text-slate-300">{item.name}</span>
                     <span className="text-slate-500">
                       {Math.round(item.current).toLocaleString()} / {Math.round(item.target).toLocaleString()}
-                      {' · '}
+                      {' | '}
                       {Math.round(item.remaining).toLocaleString()} to go
                     </span>
                   </div>
@@ -154,7 +154,7 @@ export default function AchievementsPanel({ userId }: AchievementsPanelProps) {
               {earned.slice(0, 12).map((badge) => (
                 <span
                   key={badge.id}
-                  title={`${badge.description} · ${badge.earned_on}`}
+                  title={`${badge.description} | ${badge.earned_on}`}
                   className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-200 border border-amber-500/25"
                 >
                   <Award size={11} />

@@ -70,7 +70,7 @@ describe('audio focus handling', () => {
 });
 
 describe('phone audio labels', () => {
-  it('names a Bluetooth sink and the phone speaker in the person’s words', () => {
+  it('names a Bluetooth sink and the phone speaker in the person\'s words', () => {
     expect(routeLabel(route({
       activeOutput: { type: 'bluetoothA2dp', typeRaw: 8, name: 'Sony WH-1000XM4' },
       a2dpConnected: true,

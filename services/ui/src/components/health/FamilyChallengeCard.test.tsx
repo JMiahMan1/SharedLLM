@@ -126,8 +126,8 @@ describe('FamilyChallengeCard', () => {
     await waitFor(() => expect(api.sendTalkMessage).toHaveBeenCalled());
     const message = vi.mocked(api.sendTalkMessage).mock.calls[0][0].message;
     expect(message).toContain('🏆 Family challenge: Cook nights');
-    expect(message).toContain('1. Emma · 3 of 3 nights ✓');
-    expect(message).toContain('2. mom · 1 of 3 nights');
+    expect(message).toContain('1. Emma | 3 of 3 nights ✓');
+    expect(message).toContain('2. mom | 1 of 3 nights');
   });
 
   it('shows a step challenge, and a member whose steps could not be read is not shown at zero', async () => {

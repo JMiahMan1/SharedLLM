@@ -324,12 +324,12 @@ def _cap(text: Any, limit: int) -> str:
     value = str(text or "").strip()
     if len(value) <= limit:
         return value
-    return value[: max(0, limit - 1)].rstrip() + "…"
+    return value[: max(0, limit - 3)].rstrip() + "..."
 
 
 def _short(text: Any, limit: int = 90) -> str:
     value = " ".join(str(text or "").split())
-    return value if len(value) <= limit else value[: limit - 1].rstrip() + "…"
+    return value if len(value) <= limit else value[: max(0, limit - 3)].rstrip() + "..."
 
 
 def _handoff_packet(

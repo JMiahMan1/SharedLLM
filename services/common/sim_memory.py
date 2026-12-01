@@ -468,14 +468,14 @@ def format_sim_block(
         if not text:
             continue
         label = _hint_label(item, family)
-        line = f"- [{_scope_label(item)} · {label}] {text}"
-        # Keep some room for the final "…" and never exceed the cap.
+        line = f"- [{_scope_label(item)} | {label}] {text}"
+        # Keep some room for the final "..." and never exceed the cap.
         remaining = budget - used - 1
         if remaining <= 0:
             break
         if len(line) > remaining:
             if shown == 0:
-                line = line[: max(0, remaining - 1)].rstrip() + "…"
+                line = line[: max(0, remaining - 3)].rstrip() + "..."
             else:
                 break
         lines.append(line)

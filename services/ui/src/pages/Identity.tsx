@@ -393,7 +393,7 @@ const IntegrationTile: FC<IntegrationTileProps> = ({ name, icon: Icon, color, co
                   }}
                   onBlur={() => { if (listInputs[key]?.trim()) addChip(listInputs[key]); }}
                   className="glass-input w-full text-sm py-2 bg-black/20 focus:bg-black/40"
-                  placeholder={`Type branch name and press Enter…`}
+                  placeholder={`Type branch name and press Enter...`}
                 />
                 <p className="text-[9px] text-slate-600">Jarvis will never push directly to these branches. Press Enter or comma to add.</p>
               </div>
@@ -518,7 +518,7 @@ const APIKeyRows = () => {
   const isAdmin = user?.is_admin || false;
   const hasKeys = keys?.length;
 
-  if (isLoading) return <tr><td colSpan={4} className="px-6 py-8 text-center text-slate-500 animate-pulse">Loading keys…</td></tr>;
+  if (isLoading) return <tr><td colSpan={4} className="px-6 py-8 text-center text-slate-500 animate-pulse">Loading keys...</td></tr>;
   if (!hasKeys) return <tr><td colSpan={4} className="px-6 py-8 text-center text-slate-500 italic">No API keys yet.</td></tr>;
 
   return (
@@ -531,11 +531,11 @@ const APIKeyRows = () => {
                  <div className="min-w-0">
                    <span className="block font-bold text-white tracking-tight break-words">{k.label}</span>
                    {/* Phones: the prefix column is hidden, so show it here. */}
-                   <span className="sm:hidden block font-mono text-slate-500 text-[10px]">••••{k.prefix}</span>
+                   <span className="sm:hidden block font-mono text-slate-500 text-[10px]">****{k.prefix}</span>
                  </div>
               </div>
            </td>
-           <td className="hidden sm:table-cell px-6 py-4 font-mono text-slate-500 text-[10px]">sk-jarvis-••••{k.prefix}</td>
+           <td className="hidden sm:table-cell px-6 py-4 font-mono text-slate-500 text-[10px]">sk-jarvis-****{k.prefix}</td>
            <td className="hidden sm:table-cell px-6 py-4">
               <span className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-widest ${isAdmin ? 'bg-purple-500/10 text-purple-400 border border-purple-500/20' : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'}`}>
                 {isAdmin ? `Owner: ${k.owner_username}` : 'Active'}
@@ -625,7 +625,7 @@ const NewApiKey = () => {
             disabled={!label?.trim() || generate.isPending}
             className="glass-button w-full min-h-11 bg-emerald-600/30 text-emerald-200 disabled:opacity-50"
           >
-            {generate.isPending ? 'Generating…' : 'Generate'}
+            {generate.isPending ? 'Generating...' : 'Generate'}
           </button>
         </form>
       </Modal>

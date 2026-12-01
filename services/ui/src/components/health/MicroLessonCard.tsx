@@ -18,7 +18,7 @@ export default function MicroLessonCard() {
       <div className="flex items-center justify-between gap-2">
         <h3 id="lesson-heading" className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
           <BookOpen size={13} className="text-sky-300" />
-          {offset === 0 ? "Today's lesson" : 'Lesson'} · {TOPIC_LABELS[lesson.topic]}
+          {offset === 0 ? "Today's lesson" : 'Lesson'} | {TOPIC_LABELS[lesson.topic]}
         </h3>
         <span className="text-[10px] tabular-nums text-slate-500">
           {index + 1} of {LESSONS.length}

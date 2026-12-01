@@ -155,9 +155,9 @@ export function stepsFor(profile: StudioProfile | null | undefined) {
 
 /** One line describing what the workspace is, for the panel header. */
 export function stackLine(profile: StudioProfile | null | undefined): string {
-  if (!profile) return 'detecting…';
+  if (!profile) return 'detecting...';
   if (profile.stack === 'unknown') return 'no project detected';
-  const port = profile.preview_port ? ` · preview on ${profile.preview_port}` : '';
+  const port = profile.preview_port ? ` | preview on ${profile.preview_port}` : '';
   return `${profile.label}${port}`;
 }
 

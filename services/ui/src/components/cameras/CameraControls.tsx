@@ -192,7 +192,7 @@ export default function CameraControls({ entityId, cameraName, isAdmin }: {
     return <div className="flex justify-center py-4" role="status" aria-label="Loading the camera's controls"><Loader2 className="animate-spin text-slate-500" /></div>;
   }
   if (controls.isError || !controls.data) {
-    return <p className="text-sm text-red-300">{errorText(controls.error, 'Couldn’t read what this camera can do')}</p>;
+    return <p className="text-sm text-red-300">{errorText(controls.error, 'Couldn\'t read what this camera can do')}</p>;
   }
   const { actions, status, settings } = controls.data;
   if (!actions.length && !status.length && !settings.length) return null;

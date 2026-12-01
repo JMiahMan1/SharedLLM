@@ -7,7 +7,7 @@ const CLOSE = '</span>';
 type AnyNode = RootContent | Root;
 
 /**
- * Remark plugin that turns the `<span style="...">…</span>` pairs the note
+ * Remark plugin that turns the `<span style="...">...</span>` pairs the note
  * editor writes (colour, highlight, size) into real styled spans for the
  * read-only previews. react-markdown drops raw HTML, so without this the
  * styling would vanish; only the three whitelisted properties are honoured.

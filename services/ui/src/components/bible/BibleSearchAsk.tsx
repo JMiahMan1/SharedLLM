@@ -87,7 +87,7 @@ export default function BibleSearchAsk({ question: initial, version, scope, onOp
       </form>
 
       {ask.isPending ? (
-        <p className="mt-3 text-sm text-slate-400">Finding verses and writing an answer… this can take a minute.</p>
+        <p className="mt-3 text-sm text-slate-400">Finding verses and writing an answer... this can take a minute.</p>
       ) : ask.error ? (
         <p className="mt-3 text-sm text-rose-300" role="alert" data-testid="bible-search-ask-error">
           {errorText(ask.error, 'Jarvis could not answer just now.')}

@@ -83,7 +83,7 @@ const queryClient = new QueryClient();
 const RouteFallback = () => (
   <div className="flex min-h-[50vh] items-center justify-center" role="status">
     <Loader2 className="animate-spin text-slate-500" size={22} aria-hidden />
-    <span className="sr-only">Loading this page…</span>
+    <span className="sr-only">Loading this page...</span>
   </div>
 );
 
@@ -225,7 +225,7 @@ function App() {
             <Route path="/garden/plants/:id" element={<ProtectedRoute isMobile={isMobile}><PlantDetail /></ProtectedRoute>} />
             <Route path="/profile/:username?" element={<ProtectedRoute isMobile={isMobile}><Profile /></ProtectedRoute>} />
             <Route path="/family/member/:username?" element={<ProtectedRoute isMobile={isMobile}><FamilyMember /></ProtectedRoute>} />
-            {/* The family guardian hub; `/guardian?child=…` (older notices) still
+            {/* The family guardian hub; `/guardian?child=...` (older notices) still
                 opens that child's family member page. */}
             <Route path="/guardian" element={<ProtectedRoute isMobile={isMobile}><Guardian /></ProtectedRoute>} />
             <Route path="/devices" element={<ProtectedRoute isMobile={isMobile}><Devices /></ProtectedRoute>} />

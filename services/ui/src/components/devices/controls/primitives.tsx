@@ -140,7 +140,7 @@ export function History({ entityId, unit, colour = SKY }: { entityId: string; un
         <path d={d} fill="none" stroke={colour} strokeWidth="2" vectorEffect="non-scaling-stroke" />
       </svg>
       <figcaption className="mt-1 flex justify-between gap-2 text-[11px] text-slate-500">
-        <span>24 h ago</span><span className="truncate">Low {fmt(lo)} · High {fmt(hi)}</span><span>Now</span>
+        <span>24 h ago</span><span className="truncate">Low {fmt(lo)} | High {fmt(hi)}</span><span>Now</span>
       </figcaption>
     </figure>
   );

@@ -667,7 +667,7 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
     if (p === '/api/network/sites/devices') {
       const now = Date.now() / 1000;
       return json({ hours: Number(url.searchParams.get('hours') || 24), receiving: true, devices: [
-        { device: '02:00:00:00:00:50', name: 'Robin’s phone with a long name for small screens', ip: '192.0.2.50',
+        { device: '02:00:00:00:00:50', name: "Robin's phone with a long name for small screens", ip: '192.0.2.50',
           network: 'devices', lookups: 1234, domains: 87, last: now - 120 },
         { device: '02:00:00:00:00:51', name: 'Living room TV', ip: '192.0.2.51', network: 'devices', lookups: 310, domains: 12, last: now - 7200 },
       ] });

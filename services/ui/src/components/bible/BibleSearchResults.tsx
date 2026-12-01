@@ -78,7 +78,7 @@ function describe(result: BibleSearchResult | undefined): string {
   if (parsed.has.length) parts.push(`your ${parsed.has.map((h) => (h === 'any' ? 'marks' : `${h}s`)).join(' and ')}`);
   if (parsed.without.length) parts.push(`without ${parsed.without.join(', ')}`);
   if (parsed.scopes.length) parts.push(`in ${parsed.scopes.join(', ')}`);
-  return parts.join(' · ');
+  return parts.join(' | ');
 }
 
 function HitContext({ hit }: { hit: BibleSearchHit }) {
@@ -89,7 +89,7 @@ function HitContext({ hit }: { hit: BibleSearchHit }) {
     queryFn: () => api.getBiblePassage(ref, hit.version),
     retry: 0,
   });
-  if (isLoading) return <p className="text-xs text-slate-500">Loading the verses around it…</p>;
+  if (isLoading) return <p className="text-xs text-slate-500">Loading the verses around it...</p>;
   if (error || !data) return <p className="text-xs text-rose-300">Could not load the verses around it.</p>;
   return (
     <div className="space-y-1 border-l-2 border-white/10 pl-3" data-testid="bible-search-context">
@@ -169,7 +169,7 @@ export default function BibleSearchResults({ term, version, versions, onOpen, on
     <section className="glass-panel rounded-2xl p-4 border border-white/10" data-testid="bible-search-results">
       <div className="flex items-center gap-2 mb-1">
         <Search size={15} className="text-sky-300 shrink-0" />
-        <h2 className="min-w-0 flex-1 text-sm font-bold text-white break-words line-clamp-2">Results for “{term}”</h2>
+        <h2 className="min-w-0 flex-1 text-sm font-bold text-white break-words line-clamp-2">Results for "{term}"</h2>
         <button
           type="button"
           onClick={() => setAsking((a) => !a)}
@@ -205,7 +205,7 @@ export default function BibleSearchResults({ term, version, versions, onOpen, on
           <span className="font-semibold text-slate-200">
             {total.toLocaleString()} {total === 1 ? 'verse' : 'verses'}
           </span>
-          {first.mode === 'meaning' ? ' closest in meaning' : describe(first) ? ` · ${describe(first)}` : ''}
+          {first.mode === 'meaning' ? ' closest in meaning' : describe(first) ? ` | ${describe(first)}` : ''}
           {first.mode === 'meaning' && (first.meaning_coverage ?? 1) < 1 ? (
             <span className="block text-amber-200/80">
               Meaning search is still being prepared ({Math.round((first.meaning_coverage ?? 0) * 100)}% of verses
@@ -331,7 +331,7 @@ export default function BibleSearchResults({ term, version, versions, onOpen, on
         </p>
       ) : !hits.length ? (
         <p className="text-sm text-slate-400">
-          Nothing found. Try fewer words, “Any word”, or the whole Bible.
+          Nothing found. Try fewer words, "Any word", or the whole Bible.
         </p>
       ) : (
         <>

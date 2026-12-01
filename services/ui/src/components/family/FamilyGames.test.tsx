@@ -169,7 +169,7 @@ describe('FamilyGames', () => {
     renderIt();
     expect(await screen.findByTestId('family-game-family-cloud-hop')).toBeInTheDocument();
     expect(screen.queryByTestId('family-admin')).not.toBeInTheDocument();
-    expect(screen.getByTestId('family-rating-family-cloud-hop')).toHaveTextContent('4.5 · 4 votes');
+    expect(screen.getByTestId('family-rating-family-cloud-hop')).toHaveTextContent('4.5 | 4 votes');
     expect(m.scoreboard).toHaveBeenCalledWith('family');
     expect(m.highscores).toHaveBeenCalledWith('family');
   });
@@ -393,7 +393,7 @@ describe('FamilyGames party rooms (admin)', () => {
     renderIt();
     const row = await screen.findByTestId('party-room-ZION');
     expect(row).toHaveTextContent('Alex + 2');
-    expect(row).toHaveTextContent('Voting · Round 2/7 · On a TV');
+    expect(row).toHaveTextContent('Voting | Round 2/7 | On a TV');
     fireEvent.click(within(row).getByRole('button', { name: /End game/ }));
     expect(m.endRoom).not.toHaveBeenCalled();
     fireEvent.click(within(row).getByRole('button', { name: /Tap to confirm/ }));

@@ -16,7 +16,7 @@ function statusLine(s: Settings): string {
   if (!s.configured) return 'Not set up yet.';
   if (!s.enabled) return 'Turned off.';
   if (s.state === 'loaded') return `Running${s.server.version ? ` (go2rtc ${s.server.version})` : ''}.`;
-  return s.reason ? `Not running: ${s.reason}` : 'Starting…';
+  return s.reason ? `Not running: ${s.reason}` : 'Starting...';
 }
 
 /**
@@ -54,19 +54,19 @@ export default function LiveVideoSettings() {
   const save = useMutation({
     mutationFn: () => saveLiveVideoSettings({ ...form, cameras: cams }),
     onSuccess: (data) => { queryClient.setQueryData(QUERY_KEY, data); toast.success('Live video settings saved'); },
-    onError: (err) => toast.error(errorText(err, 'Couldn’t save the live video settings')),
+    onError: (err) => toast.error(errorText(err, 'Couldn\'t save the live video settings')),
   });
   const sync = useMutation({
     mutationFn: syncLiveVideo,
     onSuccess: (data) => queryClient.setQueryData(QUERY_KEY, data),
-    onError: (err) => toast.error(errorText(err, 'Couldn’t reach go2rtc')),
+    onError: (err) => toast.error(errorText(err, 'Couldn\'t reach go2rtc')),
   });
 
   if (settings.isLoading) {
     return <div className="flex justify-center py-6" role="status" aria-label="Loading"><Loader2 className="animate-spin text-slate-500" /></div>;
   }
   if (!settings.data) {
-    return <p className="text-sm text-red-300">{errorText(settings.error, 'Couldn’t read the live video settings')}</p>;
+    return <p className="text-sm text-red-300">{errorText(settings.error, 'Couldn\'t read the live video settings')}</p>;
   }
   const s = settings.data;
   const setCam = (id: string, patch: CameraSettings) => setCams((all) => ({ ...all, [id]: { ...all[id], ...patch } }));

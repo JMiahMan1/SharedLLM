@@ -168,7 +168,7 @@ const SystemStatusFooter = ({ compact }: { compact: boolean }) => {
   const [dot, text] = isError
     ? ['bg-red-500', 'Server unreachable']
     : !health
-      ? ['bg-yellow-500', 'Checking services…']
+      ? ['bg-yellow-500', 'Checking services...']
       : down === 0
         ? ['bg-green-500', 'All services online']
         : ['bg-amber-500', `${down} service${down === 1 ? '' : 's'} degraded`];
@@ -177,7 +177,7 @@ const SystemStatusFooter = ({ compact }: { compact: boolean }) => {
     <div className={cn('px-4 pb-4 pt-2 mt-auto hidden', compact ? 'md:flex md:justify-center md:px-2' : 'md:block')}>
       <div
         className={cn('glass-card text-xs text-slate-500 flex items-center gap-2', compact ? 'p-2.5 justify-center' : 'px-4 py-2.5')}
-        title={compact ? `${text}${isAdmin && info?.git_sha && info.git_sha !== 'unknown' ? ` · Build ${info.git_sha}` : ''}` : (isAdmin && info?.git_sha && info.git_sha !== 'unknown' ? `Build ${info.git_sha}` : undefined)}
+        title={compact ? `${text}${isAdmin && info?.git_sha && info.git_sha !== 'unknown' ? ` | Build ${info.git_sha}` : ''}` : (isAdmin && info?.git_sha && info.git_sha !== 'unknown' ? `Build ${info.git_sha}` : undefined)}
       >
         <div className={`w-2 h-2 rounded-full shrink-0 ${dot}`} />
         {!compact && <span className="truncate">{text}</span>}

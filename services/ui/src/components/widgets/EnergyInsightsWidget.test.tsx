@@ -87,7 +87,7 @@ describe('EnergyInsightsWidget', () => {
     expect(apiMock.getTelemetryEnrollments).not.toHaveBeenCalled();
   });
 
-  it('shows each device’s draw as a whole number of watts', async () => {
+  it('shows each device\'s draw as a whole number of watts', async () => {
     renderWidget();
     const row = (await screen.findByText('demo_phone_123_1min')).closest('div');
     expect(row).not.toBeNull();

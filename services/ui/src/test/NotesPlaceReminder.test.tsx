@@ -151,12 +151,12 @@ describe('Note place reminders', () => {
     expect(await within(panel).findByRole('alert')).toBeInTheDocument();
   });
 
-  it('shows geo’s refusal and leaves the index alone', async () => {
+  it('shows geo\'s refusal and leaves the index alone', async () => {
     const user = userEvent.setup();
     server.use(
       http.get('/api/geo/zones', () => HttpResponse.json(ZONES)),
       http.post('/api/geo/place-reminders', () =>
-        HttpResponse.json({ detail: 'That place is not one of the family’s places' }, { status: 422 }),
+        HttpResponse.json({ detail: 'That place is not one of the family\'s places' }, { status: 422 }),
       ),
     );
     renderWithProviders(<Notes />);

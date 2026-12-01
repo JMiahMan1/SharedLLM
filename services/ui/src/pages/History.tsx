@@ -70,7 +70,7 @@ function EntityPicker({ selected, onChange }: { selected: string[]; onChange: (i
               <button type="button" role="option" aria-selected={false} className="w-full min-h-11 px-3 text-left text-sm flex justify-between gap-2"
                 onClick={() => { onChange([...selected, e.entity_id]); setQ(''); }}>
                 <span className="truncate">{e.name}</span>
-                <span className="text-xs text-slate-500 shrink-0">{DOMAIN_LABELS[e.domain] ?? e.domain}{e.unit ? ` · ${e.unit}` : ''}</span>
+                <span className="text-xs text-slate-500 shrink-0">{DOMAIN_LABELS[e.domain] ?? e.domain}{e.unit ? ` | ${e.unit}` : ''}</span>
               </button>
             </li>
           ))}

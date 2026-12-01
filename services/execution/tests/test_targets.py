@@ -1,4 +1,4 @@
-"""Tests for room→speaker target resolution (no hardcoded entity IDs)."""
+"""Tests for room->speaker target resolution (no hardcoded entity IDs)."""
 from __future__ import annotations
 
 import pytest

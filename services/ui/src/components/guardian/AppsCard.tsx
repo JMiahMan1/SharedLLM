@@ -88,7 +88,7 @@ function SecurityFindings({ app }: { app: AppVerdict }) {
         <p className={`break-words ${app.malware_check?.state === 'malware' ? 'font-semibold text-red-200' : 'text-slate-400'}`}>
           {malware}
           {app.malware_check?.link && (
-            <> · <a href={app.malware_check.link} target="_blank" rel="noreferrer" className="underline decoration-dotted">details</a></>
+            <> | <a href={app.malware_check.link} target="_blank" rel="noreferrer" className="underline decoration-dotted">details</a></>
           )}
         </p>
       )}
@@ -120,7 +120,7 @@ function CommonSenseReview({ app }: { app: AppVerdict }) {
       {(cs.parents_say || cs.kids_say) && (
         <p className="text-slate-400">
           {cs.parents_say && `Parents say age ${cs.parents_say.age}+ (${cs.parents_say.reviews} reviews)`}
-          {cs.parents_say && cs.kids_say && ' · '}
+          {cs.parents_say && cs.kids_say && ' | '}
           {cs.kids_say && `Kids say age ${cs.kids_say.age}+ (${cs.kids_say.reviews} reviews)`}
         </p>
       )}
@@ -150,7 +150,7 @@ function ReviewExcerpts({ app }: { app: AppVerdict }) {
               <li key={`${r.source}-${r.at}-${r.text.slice(0, 40)}`} className="min-w-0 border-l-2 border-white/10 pl-2">
                 <p className="break-words italic text-slate-300">&ldquo;{r.text}&rdquo;</p>
                 <p className="text-[11px] text-slate-500">
-                  {r.stars} star{r.stars === 1 ? '' : 's'}{r.at ? ` · ${r.at}` : ''} · {SOURCE_WORDS[r.source] || r.source}
+                  {r.stars} star{r.stars === 1 ? '' : 's'}{r.at ? ` | ${r.at}` : ''} | {SOURCE_WORDS[r.source] || r.source}
                 </p>
               </li>
             ))}
@@ -194,7 +194,7 @@ function AppDetail({ app, policy, name, run, busy }: { app: AppVerdict; policy: 
       <ReviewExcerpts app={app} />
       <dl className="grid min-w-0 grid-cols-1 gap-x-3 gap-y-1 text-slate-400 sm:grid-cols-2">
         {app.developer && <div className="min-w-0 break-words"><dt className="inline">By </dt><dd className="inline text-slate-300">{app.developer}</dd></div>}
-        {app.stars != null && <div><dt className="inline">Stars </dt><dd className="inline text-slate-300">{app.stars.toFixed(1)}{app.installs ? ` · ${app.installs} installs` : ''}</dd></div>}
+        {app.stars != null && <div><dt className="inline">Stars </dt><dd className="inline text-slate-300">{app.stars.toFixed(1)}{app.installs ? ` | ${app.installs} installs` : ''}</dd></div>}
         <div><dt className="inline">Last used </dt><dd className="inline text-slate-300">{app.last_used ? sinceWords(app.last_used) : 'not known'}</dd></div>
         {sizeWords(app.size_bytes) && <div><dt className="inline">Size </dt><dd className="inline text-slate-300">{sizeWords(app.size_bytes)}</dd></div>}
         {safety.shares_data != null && (
@@ -435,7 +435,7 @@ export default function AppsCard({ username, name }: { username: string; name: s
   const policy = data?.policy;
   const limitLine = policy
     ? policy.effective_max_rating
-      ? `${policy.age != null ? `Age ${policy.age} · ` : ''}apps up to ${policy.effective_max_rating}${policy.max_rating ? ' (set by a parent)' : ''}`
+      ? `${policy.age != null ? `Age ${policy.age} | ` : ''}apps up to ${policy.effective_max_rating}${policy.max_rating ? ' (set by a parent)' : ''}`
       : 'No age set: ratings are shown but not compared'
     : '';
 

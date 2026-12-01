@@ -99,7 +99,7 @@ function SessionRow({ session, unlocks }: { session: GuardianLockSession; unlock
     <li className="min-w-0 rounded-xl border border-white/5 bg-white/[0.02] p-2.5" data-testid={`lock-session-${session.id}`}>
       <div className="flex min-w-0 items-start justify-between gap-2">
         <p className="min-w-0 break-words text-xs font-semibold text-white">
-          {reasonWord(session.reason)} <span className="font-normal text-slate-400">· {lockWhen(session.start, session.end)}</span>
+          {reasonWord(session.reason)} <span className="font-normal text-slate-400">| {lockWhen(session.start, session.end)}</span>
         </p>
         {session.duration_minutes !== null && session.duration_minutes > 0 && (
           <span className="shrink-0 text-[10px] text-slate-500">{duration(session.duration_minutes * 60000)}</span>
@@ -108,7 +108,7 @@ function SessionRow({ session, unlocks }: { session: GuardianLockSession; unlock
       <p className="mt-0.5 break-words text-[11px] text-slate-400">
         {lockEnding(session, unlocks)}
         {session.unlocked_by && session.unlocked_kind && session.how !== 'parent_unlock' && session.how !== 'time_granted'
-          ? ` · ${session.unlocked_by} (${UNLOCK_KIND_WORDS[session.unlocked_kind] || session.unlocked_kind})`
+          ? ` | ${session.unlocked_by} (${UNLOCK_KIND_WORDS[session.unlocked_kind] || session.unlocked_kind})`
           : ''}
       </p>
       {session.source === 'offline' && <p className="text-[10px] text-amber-300/80">The device decided this while offline.</p>}

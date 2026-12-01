@@ -79,7 +79,7 @@ export default function AppCleanupPanel() {
             className="glass-button shrink-0 px-3 py-1.5 pointer-coarse:min-h-11 rounded-xl text-xs font-semibold text-amber-300 hover:text-white border-amber-500/30 flex items-center gap-1.5 disabled:opacity-50"
           >
             {clearing ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
-            {clearing ? 'Clearing…' : 'Clear app cache'}
+            {clearing ? 'Clearing...' : 'Clear app cache'}
           </button>
         </div>
         <div className="flex items-start gap-2 text-[11px] leading-relaxed text-slate-500">

@@ -505,7 +505,7 @@ async function crawlPage(
           report.successfulClicks++;
           if (result.isNavigation) {
             report.navigationClicks++;
-            console.log(`  [NAV] "${description}" → ${result.newUrl}`);
+            console.log(`  [NAV] "${description}" -> ${result.newUrl}`);
           } else {
             report.domMutationClicks++;
             console.log(`  [DOM] "${description}": content changed in place`);
@@ -627,7 +627,7 @@ test.describe('@live Full E2E UI Traversal', () => {
         const title = await link.getAttribute('title').catch(() => '') || '';
         const label = title || text || href;
 
-        await test.step(`Sidebar: "${label}" → ${href}`, async () => {
+        await test.step(`Sidebar: "${label}" -> ${href}`, async () => {
           report.totalClicks++;
 
           const { ok, reason } = await isInteractable(link);
@@ -685,7 +685,7 @@ test.describe('@live Full E2E UI Traversal', () => {
             } else {
               report.successfulClicks++;
               report.navigationClicks++;
-              console.log(`  [OK] "${label}" → ${afterRoute} (heading verified)`);
+              console.log(`  [OK] "${label}" -> ${afterRoute} (heading verified)`);
             }
           } else {
             report.successfulClicks++;

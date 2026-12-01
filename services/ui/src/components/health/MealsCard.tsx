@@ -92,7 +92,7 @@ export default function MealsCard({ kid = false }: { kid?: boolean }) {
       {!kid && perServing ? (
         <p className="mt-1 text-[11px] text-slate-500" data-testid="today-meals-nutrition">
           {Math.round(perServing.calories)} kcal a serving
-          {whole ? ` · whole recipe (${servings} servings): ${whole.calories} kcal` : ''}
+          {whole ? ` | whole recipe (${servings} servings): ${whole.calories} kcal` : ''}
         </p>
       ) : null}
       {!kid && !perServing && recipeQuery.isSuccess ? (
@@ -111,15 +111,15 @@ export default function MealsCard({ kid = false }: { kid?: boolean }) {
           </p>
         ) : !foodQuery.isSuccess ? (
           <p className="text-xs text-slate-500" data-testid="today-meals-eaten-loading">
-            Checking today&apos;s log…
+            Checking today&apos;s log...
           </p>
         ) : eaten.matched ? (
           <p className="text-xs text-emerald-300" data-testid="today-meals-eaten-match">
             {eaten.matched.name}
             {eaten.matched.servings
-              ? ` · ${eaten.matched.servings} serving${eaten.matched.servings === 1 ? '' : 's'}`
+              ? ` | ${eaten.matched.servings} serving${eaten.matched.servings === 1 ? '' : 's'}`
               : ''}
-            {!kid ? ` · ${Math.round(eaten.matched.calories * eaten.matched.servings)} kcal` : ''}
+            {!kid ? ` | ${Math.round(eaten.matched.calories * eaten.matched.servings)} kcal` : ''}
           </p>
         ) : eaten.entries.length > 0 ? (
           <p className="text-xs text-amber-300" data-testid="today-meals-eaten-other">

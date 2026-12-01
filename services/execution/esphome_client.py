@@ -1173,7 +1173,7 @@ async def _connect(host: str, port: int, psk: str | None = None):
     except aioesphomeapi.RequiresEncryptionAPIError as e:
         raise EsphomeConfigError(
             "This device already has an encryption key (from its YAML, or it is paired with "
-            "someone). Unpair it on the device, or enter its key in Admin → Hardware."
+            "someone). Unpair it on the device, or enter its key in Admin -> Hardware."
         ) from e
     except aioesphomeapi.EncryptionPlaintextAPIError as e:
         # Jarvis sent a key, the device answered in plaintext: it was reflashed

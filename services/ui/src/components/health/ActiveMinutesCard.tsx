@@ -79,7 +79,7 @@ export default function ActiveMinutesCard() {
               <p className="text-slate-200" data-testid="active-minutes-line">{activeMinutesLine(data)}</p>
               {data.target_minutes === null && (
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Set a weekly target in Health → Health. Guidelines suggest 150 minutes a week for adults and
+                  Set a weekly target in Health &gt; Health. Guidelines suggest 150 minutes a week for adults and
                   an hour a day for children.
                 </p>
               )}

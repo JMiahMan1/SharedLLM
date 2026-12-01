@@ -18,7 +18,7 @@ import java.util.concurrent.Executors;
 import org.json.JSONObject;
 
 /**
- * Health Connect import: the connect/disconnect control on Health → Health,
+ * Health Connect import: the connect/disconnect control on Health -> Health,
  * mirroring StepCounter/PhoneUsage. Connecting asks Health Connect for read
  * access (sleep, resting heart rate, HRV, weight, exercise and distance, plus
  * background reading where the phone offers it), then syncs now and hourly
@@ -71,7 +71,7 @@ public class HealthConnectPlugin extends Plugin {
         return ret;
     }
 
-    /** "android.permission.health.READ_SLEEP" → "sleep". */
+    /** "android.permission.health.READ_SLEEP" -> "sleep". */
     private static String shortName(String permission) {
         String tail = permission.substring(permission.lastIndexOf('.') + 1);
         return tail.replace("READ_", "").toLowerCase(java.util.Locale.ROOT);

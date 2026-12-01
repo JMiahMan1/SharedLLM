@@ -270,11 +270,11 @@ def estimate_ingredients(ingredients: list[str], seed: food_seed.FoodSeed) -> di
             if hit:
                 break
         if not hit:
-            out.append(_unknown(line, f"No USDA match for “{parsed['name'] or line}”"))
+            out.append(_unknown(line, f'No USDA match for "{parsed["name"] or line}"'))
             continue
         grams = _grams_for(parsed, hit)
         if grams is None:
-            out.append(_unknown(line, f"No USDA portion for “{parsed['unit']}”"))
+            out.append(_unknown(line, f'No USDA portion for "{parsed["unit"]}"'))
             continue
         nutrients = _scaled(_match(hit) or {}, grams)
         out.append(

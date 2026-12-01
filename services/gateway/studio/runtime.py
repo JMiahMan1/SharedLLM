@@ -82,7 +82,7 @@ def tail(text: str | None, limit: int = MAX_OUTPUT_CHARS) -> str:
     value = text or ""
     if len(value) <= limit:
         return value
-    return f"[… {len(value) - limit} characters cut from the start …]\n{value[-limit:]}"
+    return f"[... {len(value) - limit} characters cut from the start ...]\n{value[-limit:]}"
 
 
 async def shell(workspace_id: str, command: str, *, user: str, timeout: int = DEFAULT_TIMEOUT_S) -> dict[str, Any]:

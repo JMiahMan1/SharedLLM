@@ -2717,7 +2717,7 @@ def _auth_body_from_request(request: Request, body: dict | None = None) -> Any:
 
 # Media URLs (image proxy, audio streams, the event stream) end up in <img>
 # tags, audio elements, device players and logs, so they authenticate with the
-# short-lived signed ``?mt=&user=`` token (media overhaul §7.4), never with the
+# short-lived signed ``?mt=&user=`` token (media overhaul Section 7.4), never with the
 # raw API key as ``?token=``. The legacy ``?token=`` path was retired once the
 # web UI and the Android app had moved to ``mt``; the Sendspin and MA JSON-RPC
 # websockets (``/api/sendspin``, ``/api/ma-jsonrpc``) are not under this
@@ -9807,7 +9807,7 @@ async def guard_unlock_ask(request: Request):
         name = str(body.get("display_name") or child)
         device = str(asked.get("device") or "device")
         minutes = asked.get("minutes_asked")
-        note = f": “{asked['note']}”" if asked.get("note") else ""
+        note = f': "{asked["note"]}"' if asked.get("note") else ""
         reason = _UNLOCK_REASON_WORDS.get(str(asked.get("lock_reason") or ""), "")
         await _screen_time_notice(
             body["notify"],
@@ -13217,7 +13217,7 @@ async def trigger_storage_indexing(request: Request, body: StorageIndexRequest):
 async def _library_path() -> str:
     path = (await fetch_global_setting("calibre_library_path")).strip()
     if not path:
-        raise HTTPException(status_code=503, detail="No Calibre library is configured (Admin → LLM & Settings → calibre_library_path).")
+        raise HTTPException(status_code=503, detail="No Calibre library is configured (Admin -> LLM & Settings -> calibre_library_path).")
     return path
 
 
@@ -14169,14 +14169,14 @@ async def proxy_intercom_announce(request: Request):
 
 @app.post("/api/intercom/broadcast")
 async def proxy_intercom_broadcast(request: Request):
-    """Proxy broadcast to Execution (real HA dispatch, room→speaker resolution)."""
+    """Proxy broadcast to Execution (real HA dispatch, room->speaker resolution)."""
     body = await request.json()
     return await _proxy_execution_with_identity(request, "/execute/intercom/broadcast", body)
 
 
 @app.api_route("/api/intercom/room-speakers", methods=["GET", "PUT"])
 async def proxy_room_speakers(request: Request):
-    """Proxy room→speaker map CRUD to Identity."""
+    """Proxy room->speaker map CRUD to Identity."""
     creds = await _resolve_identity_from_request(request)
     if not creds.get("is_admin"):
         raise HTTPException(status_code=403, detail="Admin only")
@@ -20732,7 +20732,7 @@ async def get_ma_recent(request: Request):
     # An unproven caller is a 401, never an empty 200: swallowing the auth
     # failure here is what let an anonymous caller read this data.
     creds = await _resolve_identity_from_request(request)  # [media/recent]
-    # BUG-21: unreachable execution service → 502 {status:ERROR}, not a 500.
+    # BUG-21: unreachable execution service -> 502 {status:ERROR}, not a 500.
     try:
         async with shared_http_client() as client:
             resp = await client.get(
@@ -20755,7 +20755,7 @@ async def get_ma_browse(request: Request, media_type: str = "TRACKS", offset: in
     # An unproven caller is a 401, never an empty 200: swallowing the auth
     # failure here is what let an anonymous caller read this data.
     creds = await _resolve_identity_from_request(request)  # [ma/browse]
-    # BUG-21: unreachable execution service → 502 {status:ERROR}, not a 500.
+    # BUG-21: unreachable execution service -> 502 {status:ERROR}, not a 500.
     try:
         async with shared_http_client() as client:
             resp = await client.get(
@@ -20813,7 +20813,7 @@ async def get_abs_libraries(request: Request):
                 detail = data.get("detail") or {}
                 # BUG-15: key presence means execution answered; [] libraries is valid.
                 if "libraries" in detail:
-                    # Normalize 'type' → 'media_type' for UI compatibility
+                    # Normalize 'type' -> 'media_type' for UI compatibility
                     libs = detail["libraries"] or []
                     return {
                         "status": "SUCCESS",
@@ -21393,12 +21393,12 @@ async def get_abs_status(request: Request):
         return {"status": "ERROR", "error": str(e), "reachable": False}
 
 
-# Unified media endpoints (§7.5)
+# Unified media endpoints (Section 7.5)
 #
 # These endpoints normalize Music Assistant item mappings and Audiobookshelf
 # payloads into the Pydantic models in ``services/gateway/media_models.py``.
 # A failed upstream never fails the whole response: each service contributes
-# what it can and names itself in ``errors`` (the UI's partial state, §4.5).
+# what it can and names itself in ``errors`` (the UI's partial state, Section 4.5).
 
 _MEDIA_UPSTREAM_TIMEOUT = 4.0
 _MEDIA_CHILD_TIMEOUT = 8.0
@@ -21772,7 +21772,7 @@ def _media_title_key(name: Any) -> str:
 
 @app.get("/api/media/search")
 async def search_media(request: Request, q: str = "", types: str = "", limit: int = Query(20, ge=1, le=100)):
-    """Unified MA + ABS search (§7.5); each side fails independently."""
+    """Unified MA + ABS search (Section 7.5); each side fails independently."""
     query = (q or "").strip()
     if not query:
         raise HTTPException(status_code=422, detail="q is required")
@@ -22051,7 +22051,7 @@ def _media_abs_resume_fields(progress: dict | None, duration: Any, is_podcast: b
 
 @app.get("/api/media/item")
 async def get_media_item(request: Request, uri: str = ""):
-    """Album/artist/playlist/book/podcast detail with children (§7.5).
+    """Album/artist/playlist/book/podcast detail with children (Section 7.5).
 
     ``abs://<item_id>`` addresses an Audiobookshelf item; every other URI is
     handed to Music Assistant's ``music/item_by_uri``.
@@ -22184,7 +22184,7 @@ async def get_media_favorites(request: Request, limit: int = Query(50, ge=1, le=
 
 @app.post("/api/media/abs/progress")
 async def post_abs_progress(req: AbsProgressRequest, request: Request):
-    """Push playback progress for an ABS item/episode (§7.5, P2-T32).
+    """Push playback progress for an ABS item/episode (Section 7.5, P2-T32).
 
     The UI calls this every 15s while an ABS item plays on any output and on
     pause/stop; the execution service owns the ABS credentials and PATCHes
@@ -22230,7 +22230,7 @@ async def _resolve_user_context(request: Request, body: dict) -> Any:
 # already performed the command (e.g. while reading the response), so retrying
 # a non-idempotent command would run it twice on the player. Only known
 # idempotent operations may go through the retry path; everything else
-# (play/next/volume_up, ha_service, ABS actions, …) gets exactly one attempt.
+# (play/next/volume_up, ha_service, ABS actions, ...) gets exactly one attempt.
 _IDEMPOTENT_TRANSPORT_COMMANDS = frozenset({"pause", "volume_set", "seek"})
 _IDEMPOTENT_EXECUTION_ENDPOINTS = frozenset({
     "/execute/media/status",
@@ -22386,7 +22386,7 @@ async def _resolve_abs_session_creds(request: Request) -> dict:
 
     ABS session routes (/public/session/:sid/track/:i and /hls/:sid/...) need no
     API key (the session id itself is the capability), so only the user's
-    ABS URL matters. Mirrors the sibling MA stream route's auth semantics (§7.4).
+    ABS URL matters. Mirrors the sibling MA stream route's auth semantics (Section 7.4).
     """
     creds = await _resolve_identity_from_media_token(request)
     if creds is None:
@@ -22422,7 +22422,7 @@ ABS_FIRST_SEGMENT_MAX_ATTEMPTS = int(os.getenv("ABS_FIRST_SEGMENT_MAX_ATTEMPTS",
 def _first_segment_uri(playlist: str) -> str | None:
     """The first media segment URI in an m3u8 playlist, or None.
 
-    Comment lines (``#EXTINF``, ``#EXT-X-…``) carry the timing, not the media, so
+    Comment lines (``#EXTINF``, ``#EXT-X-...``) carry the timing, not the media, so
     the first non-empty non-comment line is the segment players fetch first.
     """
     for line in playlist.splitlines():
@@ -22490,7 +22490,7 @@ def _rewrite_m3u8_segments(playlist: str, base: str, session_id: str, track_inde
     """Rewrite ABS-host-relative segment URIs to this gateway's segment route.
 
     Devices fetch the segments without headers, so each rewritten URL carries
-    the signed media token; the ABS host never reaches the device (§7.4).
+    the signed media token; the ABS host never reaches the device (Section 7.4).
     """
     suffix = f"?user={quote(user, safe='')}&mt={quote(mt, safe='')}" if mt else ""
     lines = []
@@ -22547,7 +22547,7 @@ async def stream_abs_session(session_id: str, track_index: int, request: Request
     (POST /api/items/:id/play[/episode]) via /public/session/:sid/track/:i,
     which 302-redirects to an HLS playlist whose segment URIs are relative to
     the ABS host. Those URIs are rewritten to this endpoint's sibling segment
-    route so all media bytes stay on the gateway domain (§7.4).
+    route so all media bytes stay on the gateway domain (Section 7.4).
 
     The playlist appears only once ABS has started transcoding, so the
     redirect target is polled (see the ABS_PLAYLIST_* settings) instead of
@@ -22799,11 +22799,11 @@ async def sendspin_proxy(websocket: WebSocket):
     client/hello, and begins bidirectional proxying.
 
     Flow:
-    1. Browser sends client/hello → gateway buffers it
+    1. Browser sends client/hello -> gateway buffers it
     2. Gateway connects to MA sendspin (no query string token)
     3. Gateway sends {"type":"auth","token":"<MA_TOKEN>"} to MA
     4. Gateway forwards buffered client/hello to MA
-    5. MA sends server/hello → gateway forwards to browser
+    5. MA sends server/hello -> gateway forwards to browser
     6. Proxy begins bidirectional forwarding
     """
     import websockets
@@ -22961,7 +22961,7 @@ async def sendspin_proxy(websocket: WebSocket):
 
         async def forward_client_to_ma():
             """Forward browser messages to MA (handles both text and binary frames)."""
-            log.info("[sendspin] STEP 13: Proxy loop started: browser→MA direction active")
+            log.info("[sendspin] STEP 13: Proxy loop started: browser->MA direction active")
             try:
                 while True:
                     message = await websocket.receive()
@@ -22984,40 +22984,40 @@ async def sendspin_proxy(websocket: WebSocket):
                             client_goodbye_sent.set()
                     except (json.JSONDecodeError, AttributeError):
                         pass
-                    log.debug(f"[sendspin] Proxy: browser→MA ({len(text_data)} chars)")
+                    log.debug(f"[sendspin] Proxy: browser->MA ({len(text_data)} chars)")
                     await ma_ws.send(text_data)
             except WebSocketDisconnect:
                 log.info("[sendspin] Proxy: Browser disconnected from gateway")
             except websockets.exceptions.ConnectionClosedOK as e:
                 # Music Assistant closed normally (1000/1001): the end of a session, not an error.
-                log.info(f"[sendspin] Proxy: Client→MA closed normally: {e}")
+                log.info(f"[sendspin] Proxy: Client->MA closed normally: {e}")
             except Exception as e:
-                log.error(f"[sendspin] Proxy: Client→MA forward error: {e}", exc_info=True)
+                log.error(f"[sendspin] Proxy: Client->MA forward error: {e}", exc_info=True)
             finally:
-                log.info("[sendspin] Proxy: browser→MA direction ended")
+                log.info("[sendspin] Proxy: browser->MA direction ended")
                 proxy_done.set()
 
         async def forward_ma_to_client():
             """Forward MA messages to browser (handles both text and binary frames)."""
-            log.info("[sendspin] STEP 13: Proxy loop started: MA→browser direction active")
+            log.info("[sendspin] STEP 13: Proxy loop started: MA->browser direction active")
             try:
                 while True:
                     message = await ma_ws.recv()
                     if isinstance(message, str):
-                        log.debug(f"[sendspin] Proxy: MA→browser ({len(message)} chars, first 100='{message[:100]}')")
+                        log.debug(f"[sendspin] Proxy: MA->browser ({len(message)} chars, first 100='{message[:100]}')")
                         await websocket.send_text(message)
                     else:
-                        log.debug(f"[sendspin] Proxy: MA→browser ({len(message)} bytes binary)")
+                        log.debug(f"[sendspin] Proxy: MA->browser ({len(message)} bytes binary)")
                         await websocket.send_bytes(message)
             except WebSocketDisconnect:
-                log.info("[sendspin] Proxy: Browser disconnected from gateway (MA→browser)")
+                log.info("[sendspin] Proxy: Browser disconnected from gateway (MA->browser)")
             except websockets.exceptions.ConnectionClosedOK as e:
                 # Music Assistant closed normally (1000/1001): the end of a session, not an error.
-                log.info(f"[sendspin] Proxy: MA→Client closed normally: {e}")
+                log.info(f"[sendspin] Proxy: MA->Client closed normally: {e}")
             except Exception as e:
-                log.error(f"[sendspin] Proxy: MA→Client forward error: {e}", exc_info=True)
+                log.error(f"[sendspin] Proxy: MA->Client forward error: {e}", exc_info=True)
             finally:
-                log.info("[sendspin] Proxy: MA→browser direction ended")
+                log.info("[sendspin] Proxy: MA->browser direction ended")
 
         async def graceful_disconnect():
             """Handle graceful disconnect: send goodbye to MA if not already sent."""
@@ -23216,7 +23216,7 @@ async def ma_jsonrpc_proxy(websocket: WebSocket):
                 """Forward browser JSON-RPC commands to MA (allowlist-checked)."""
                 from services.gateway.ma_allowlist import validate_ma_frame
 
-                log.info("[ma-jsonrpc] STEP 5: Proxy loop started: browser→MA direction active")
+                log.info("[ma-jsonrpc] STEP 5: Proxy loop started: browser->MA direction active")
                 try:
                     while True:
                         msg = await websocket.receive()
@@ -23251,40 +23251,40 @@ async def ma_jsonrpc_proxy(websocket: WebSocket):
                             )
                             await websocket.send_text(scope_error)
                             continue
-                        log.debug(f"[ma-jsonrpc] Proxy: browser→MA ({len(text_data)} chars)")
+                        log.debug(f"[ma-jsonrpc] Proxy: browser->MA ({len(text_data)} chars)")
                         await ma_ws.send(text_data)
                 except WebSocketDisconnect:
                     log.info("[ma-jsonrpc] Proxy: Browser disconnected from gateway")
                 except websockets.exceptions.ConnectionClosedOK as e:
                     # Music Assistant closed normally (1000/1001): the end of a session, not an error.
-                    log.info(f"[ma-jsonrpc] Proxy: Client→MA closed normally: {e}")
+                    log.info(f"[ma-jsonrpc] Proxy: Client->MA closed normally: {e}")
                 except Exception as e:
-                    log.error(f"[ma-jsonrpc] Proxy: Client→MA forward error: {e}", exc_info=True)
+                    log.error(f"[ma-jsonrpc] Proxy: Client->MA forward error: {e}", exc_info=True)
                 finally:
-                    log.info("[ma-jsonrpc] Proxy: browser→MA direction ended")
+                    log.info("[ma-jsonrpc] Proxy: browser->MA direction ended")
 
             async def forward_ma_to_client():
                 """Forward MA events/responses to browser."""
-                log.info("[ma-jsonrpc] STEP 5: Proxy loop started: MA→browser direction active")
+                log.info("[ma-jsonrpc] STEP 5: Proxy loop started: MA->browser direction active")
                 try:
                     while True:
                         message = await ma_ws.recv()
                         if isinstance(message, str):
-                            log.debug(f"[ma-jsonrpc] Proxy: MA→browser ({len(message)} chars, first 100='{message[:100]}')")
+                            log.debug(f"[ma-jsonrpc] Proxy: MA->browser ({len(message)} chars, first 100='{message[:100]}')")
                             await websocket.send_text(message)
                         else:
-                            log.debug(f"[ma-jsonrpc] Proxy: MA→browser ({len(message)} bytes binary)")
+                            log.debug(f"[ma-jsonrpc] Proxy: MA->browser ({len(message)} bytes binary)")
                             await websocket.send_bytes(message)
                 except WebSocketDisconnect:
                     # Browser closed the tab/moved on; expected, not an error.
-                    log.info("[ma-jsonrpc] Proxy: Browser disconnected from gateway (MA→browser)")
+                    log.info("[ma-jsonrpc] Proxy: Browser disconnected from gateway (MA->browser)")
                 except websockets.exceptions.ConnectionClosedOK as e:
                     # Music Assistant closed normally (1000/1001): the end of a session, not an error.
-                    log.info(f"[ma-jsonrpc] Proxy: MA→Client closed normally: {e}")
+                    log.info(f"[ma-jsonrpc] Proxy: MA->Client closed normally: {e}")
                 except Exception as e:
-                    log.error(f"[ma-jsonrpc] Proxy: MA→Client forward error: {e}", exc_info=True)
+                    log.error(f"[ma-jsonrpc] Proxy: MA->Client forward error: {e}", exc_info=True)
                 finally:
-                    log.info("[ma-jsonrpc] Proxy: MA→browser direction ended")
+                    log.info("[ma-jsonrpc] Proxy: MA->browser direction ended")
 
             # Run both directions; when either ends the other stops. With gather,
             # an MA restart left the browser's socket open and silent, so the
@@ -23337,7 +23337,7 @@ async def _ma_stream_creds(request: Request) -> dict[str, Any]:
     """Resolve identity for the MA stream endpoints (401 on auth failure).
 
     An audio element cannot send headers, so a signed ``?mt=&user=`` token
-    (§7.4) is accepted and, when present, is authoritative.
+    (Section 7.4) is accepted and, when present, is authoritative.
     """
     media_creds = await _resolve_identity_from_media_token(request)
     try:
@@ -23851,7 +23851,7 @@ async def media_imageproxy(path: str, request: Request, service: str = "", w: in
     log.info(f"[imageproxy] Proxy request path={redact_url(path)[:160]} service={service}")
     if not path:
         raise HTTPException(status_code=400, detail="path required")
-    # <img> cannot send headers, so the UI signs the URL with ?mt=&user= (§7.4).
+    # <img> cannot send headers, so the UI signs the URL with ?mt=&user= (Section 7.4).
     # A present mt is authoritative: a bad or expired one is a 403.
     creds = await _resolve_identity_from_media_token(request)
     try:
@@ -23911,7 +23911,7 @@ async def media_imageproxy(path: str, request: Request, service: str = "", w: in
             if "/api/items/" in p:
                 svc = "abs"
             elif "/api/image/serve" in p:
-                # HA entity_picture (…/api/image/serve/…), even on an
+                # HA entity_picture (.../api/image/serve/...), even on an
                 # external host such as Nabu Casa; fetch from configured HA.
                 svc = "ha"
             elif p.startswith("/imageproxy") or "/api/image" in p:
@@ -24215,7 +24215,7 @@ async def media_ma_command(req: MediaMaCommandRequest, request: Request):
 
 @app.post("/api/media/token")
 async def post_media_token(request: Request):
-    """Issue a short-lived signed media token for the caller (§7.4).
+    """Issue a short-lived signed media token for the caller (Section 7.4).
 
     Authenticated with the normal API key header; the returned token is used
     as ``?mt=`` on media URLs (image proxies, streams, SSE) instead of the
@@ -24236,9 +24236,9 @@ async def post_media_token(request: Request):
 
 @app.get("/api/media/events")
 async def media_events_stream(request: Request):
-    """SSE stream of normalized media events for the caller (§7.2).
+    """SSE stream of normalized media events for the caller (Section 7.2).
 
-    EventSource cannot set headers, so the signed ``?mt=`` media token (§7.4)
+    EventSource cannot set headers, so the signed ``?mt=`` media token (Section 7.4)
     is accepted here in addition to the normal API key; native clients may
     keep the Authorization header. The first message is a full player
     snapshot, followed by live player/queue events and a heartbeat every 15

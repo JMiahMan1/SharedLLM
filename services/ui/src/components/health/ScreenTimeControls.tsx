@@ -216,7 +216,7 @@ export default function ScreenTimeControls({ username, name, suggestedLimit }: {
               className="glass-button min-h-11 rounded-xl px-4 text-xs font-semibold disabled:opacity-50"
               data-testid="screen-time-save"
             >
-              {save.isPending ? 'Saving…' : edited ? 'Save schedule' : 'Saved'}
+              {save.isPending ? 'Saving...' : edited ? 'Save schedule' : 'Saved'}
             </button>
           </div>
         </div>

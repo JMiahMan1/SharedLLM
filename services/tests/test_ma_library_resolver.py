@@ -52,7 +52,7 @@ class FakeWS:
         self._extra_notifications = self._notifications
 
     async def recv(self) -> str:
-        # Server-initiated frames (server_info, player_state, …) carry no
+        # Server-initiated frames (server_info, player_state, ...) carry no
         # message_id and must be skipped rather than mistaken for the reply.
         if self._extra_notifications:
             self._extra_notifications -= 1

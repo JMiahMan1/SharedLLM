@@ -92,7 +92,7 @@ describe('ChatTranscript harness representation', () => {
       />,
     );
 
-    expect(screen.getByTestId('reasoning-part')).toHaveTextContent('Thinking…');
+    expect(screen.getByTestId('reasoning-part')).toHaveTextContent('Thinking...');
     expect(screen.getByText('Raven Mission')).toBeInTheDocument();
   });
 });

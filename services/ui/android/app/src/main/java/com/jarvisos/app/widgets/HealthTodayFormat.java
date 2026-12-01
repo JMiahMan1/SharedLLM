@@ -81,7 +81,7 @@ public final class HealthTodayFormat {
         return new Tile(String.valueOf(score.optInt("score")), caption);
     }
 
-    /** Water so far in the person's units (imperial → fl oz, else litres). */
+    /** Water so far in the person's units (imperial -> fl oz, else litres). */
     public static Tile water(JSONObject summary) {
         if (summary == null) return new Tile(DASH, "Unavailable");
         JSONObject water = summary.optJSONObject("water");

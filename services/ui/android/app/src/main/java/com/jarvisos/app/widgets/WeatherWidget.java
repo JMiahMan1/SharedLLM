@@ -168,7 +168,7 @@ public class WeatherWidget extends AppWidgetProvider {
         if (hasRange(tier) && today != null) {
             String hiLo = "H " + WeatherForecast.formatTemp(today.high) + "  L " + WeatherForecast.formatTemp(today.low);
             if (tier != Tier.COMPACT_2X1 && today.precipProb != null && today.precipProb > 0) {
-                hiLo += " · " + Math.round(today.precipProb) + "% rain";
+                hiLo += ", " + Math.round(today.precipProb) + "% rain";
             }
             views.setTextViewText(R.id.wx_range, hiLo);
         }
@@ -183,9 +183,9 @@ public class WeatherWidget extends AppWidgetProvider {
             views.setTextViewText(R.id.wx_label, cur.label);
             String feels = "Feels " + WeatherForecast.formatTemp(cur.feelsLike);
             if (tier == Tier.SQUARE_2X2 && today != null) {
-                feels += " · H " + WeatherForecast.formatTemp(today.high) + " L " + WeatherForecast.formatTemp(today.low);
+                feels += ", H " + WeatherForecast.formatTemp(today.high) + " L " + WeatherForecast.formatTemp(today.low);
             } else if (cur.wind != null) {
-                feels += " · Wind " + Math.round(cur.wind) + " " + fc.windUnit;
+                feels += ", Wind " + Math.round(cur.wind) + " " + fc.windUnit;
             }
             views.setTextViewText(R.id.wx_feels, feels);
 
@@ -209,13 +209,13 @@ public class WeatherWidget extends AppWidgetProvider {
                 extra.append("UV ").append(String.format(Locale.US, "%.1f", cur.uv));
             }
             if (cur.wind != null) {
-                if (extra.length() > 0) extra.append("  ·  ");
+                if (extra.length() > 0) extra.append(" | ");
                 String dir = WeatherWidgetTiers.compassDirection(cur.windDir);
                 extra.append("Wind ").append(Math.round(cur.wind)).append(" ").append(fc.windUnit);
                 if (!dir.isEmpty()) extra.append(" ").append(dir);
             }
             if (cur.humidity != null) {
-                if (extra.length() > 0) extra.append("  ·  ");
+                if (extra.length() > 0) extra.append(" | ");
                 extra.append("Humidity ").append(Math.round(cur.humidity)).append("%");
             }
             views.setViewVisibility(R.id.wx_uv_wind, extra.length() == 0 ? View.GONE : View.VISIBLE);

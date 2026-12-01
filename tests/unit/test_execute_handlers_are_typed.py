@@ -1,4 +1,4 @@
-"""Every `/execute/…` endpoint must say what its body is.
+"""Every `/execute/...` endpoint must say what its body is.
 
 FastAPI is quiet when a handler parameter has no type: it treats the name as a
 required **query** parameter. That is how "Put me to bed" answered with
@@ -10,7 +10,7 @@ string, and rejected the request before the handler ever ran. The endpoint had
 been broken since it was written, and nothing failed because no test posts to it.
 
 This test is the cheap, permanent version of that lesson: read the module and
-refuse any `/execute/…` route whose parameters are not all annotated.
+refuse any `/execute/...` route whose parameters are not all annotated.
 """
 from __future__ import annotations
 

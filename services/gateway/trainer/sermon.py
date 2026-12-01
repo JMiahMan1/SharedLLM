@@ -191,7 +191,7 @@ def render_markdown(sermon: Sermon) -> str:
         meta.append(f"**Series:** {sermon.series}")
     if sermon.theme:
         meta.append(f"**Theme:** {sermon.theme}")
-    parts += [" · ".join(meta), ""]
+    parts += [" | ".join(meta), ""]
 
     if sermon.scripture:
         parts += ["> " + sermon.scripture.strip().replace("\n", "\n> "), ""]

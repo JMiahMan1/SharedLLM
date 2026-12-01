@@ -11,8 +11,8 @@ export const WORKOUT_KINDS = [
 
 export type WorkoutKind = (typeof WORKOUT_KINDS)[number]['id'];
 
-/** The calendar event title a planned workout becomes, e.g. "🏃 Run · 30 min". */
+/** The calendar event title a planned workout becomes, e.g. "🏃 Run | 30 min". */
 export function workoutEventSummary(kind: WorkoutKind, minutes: number): string {
   const entry = WORKOUT_KINDS.find((candidate) => candidate.id === kind) ?? WORKOUT_KINDS[0];
-  return `${entry.emoji} ${entry.label} · ${minutes} min`;
+  return `${entry.emoji} ${entry.label} | ${minutes} min`;
 }

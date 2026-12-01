@@ -77,7 +77,7 @@ export const WhisperModePanel: FC = () => {
       </div>
 
       {isError && <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200">{errorText(error, 'Could not load HomeHub voice settings')}</p>}
-      {isPending && <p className="text-sm text-slate-400">Loading…</p>}
+      {isPending && <p className="text-sm text-slate-400">Loading...</p>}
 
       {saved && volume != null && drop != null && (
         <div className={`grid gap-4 sm:grid-cols-2 ${saved.enabled ? '' : 'opacity-50'}`}>

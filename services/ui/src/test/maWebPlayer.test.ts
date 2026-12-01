@@ -161,7 +161,7 @@ afterEach(() => {
 });
 
 describe('the web player connection', () => {
-  it('backs off 1 s, 2 s, 4 s … up to 30 s', () => {
+  it('backs off 1 s, 2 s, 4 s ... up to 30 s', () => {
     expect([1, 2, 3, 4, 6, 10].map(reconnectDelayMs)).toEqual([1000, 2000, 4000, 8000, 30000, 30000]);
   });
 
@@ -265,7 +265,7 @@ describe('the web player connection', () => {
   });
 });
 
-describe('the phone player follows Android’s output', () => {
+describe('the phone player follows Android\'s output', () => {
   const lastPlayer = () => (SendspinPlayer as unknown as { last: MockSendspinPlayer }).last!;
 
   it('rebuilds the audio context when Android reports a different output mid-song', async () => {

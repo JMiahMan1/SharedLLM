@@ -75,7 +75,7 @@ describe('formatDeviceLabel', () => {
     const long = 'x'.repeat(200);
     const label = formatDeviceLabel(long, 'loft');
     expect(label.length).toBeLessThanOrEqual(60);
-    expect(label.endsWith('…')).toBe(true);
+    expect(label.endsWith('...')).toBe(true);
   });
 });
 describe('parseMaPlayerList', () => {

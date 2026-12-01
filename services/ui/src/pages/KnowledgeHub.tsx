@@ -348,9 +348,9 @@ const KnowledgeHub = () => {
                   {statsError
                     ? 'Unavailable'
                     : statsLoading
-                      ? 'Checking…'
+                      ? 'Checking...'
                       : crawl?.active
-                        ? 'Indexing…'
+                        ? 'Indexing...'
                         : 'Online'}
                 </p>
               </div>
@@ -364,7 +364,7 @@ const KnowledgeHub = () => {
           <Brain size={16} className="text-indigo-300" />
           <h3 className="font-bold text-indigo-300">Semantic Memory Search</h3>
           <span className="text-[10px] uppercase tracking-widest text-slate-500">
-            RAG · indexed files, home hub devices, missions &amp; more
+            RAG | indexed files, home hub devices, missions &amp; more
           </span>
         </div>
         <form onSubmit={runRagSearch} className="relative">
@@ -373,7 +373,7 @@ const KnowledgeHub = () => {
             type="text"
             value={ragQuery}
             onChange={(e) => setRagQuery(e.target.value)}
-            placeholder="Ask the brain: search indexed files, home hub devices, missions…"
+            placeholder="Ask the brain: search indexed files, home hub devices, missions..."
             className="glass-input w-full py-3 pl-10 pr-28 text-sm"
             aria-label="Semantic memory search"
           />
@@ -686,7 +686,7 @@ const KnowledgeHub = () => {
                           </button>
                           <p className="lg:hidden text-[10px] text-slate-500">
                             {file.is_dir ? 'Folder' : formatSize(file.size)}
-                            {' · '}
+                            {' | '}
                             <span className={file.indexed ? 'text-emerald-400' : ''}>{file.indexed ? 'Indexed' : 'Not indexed'}</span>
                           </p>
                         </div>
@@ -759,7 +759,7 @@ const KnowledgeHub = () => {
                      <Sparkles size={13} className="text-indigo-400" />
                   </h3>
                   <p className="text-[11px] text-slate-500 leading-tight">
-                     Knowledge Raven learned · ♻ = times reused
+                     Knowledge Raven learned | ♻ = times reused
                   </p>
                </div>
             </div>
@@ -775,7 +775,7 @@ const KnowledgeHub = () => {
          {learningsLoading ? (
             <div className="glass-panel p-6 text-center text-slate-500 text-sm">
                <RefreshCw size={18} className="animate-spin mx-auto mb-2 text-indigo-400" />
-               Loading Raven lessons…
+               Loading Raven lessons...
             </div>
          ) : learningsError ? (
             // A failed read used to render as "No Raven lessons yet", which says
@@ -822,7 +822,7 @@ const KnowledgeHub = () => {
                                     </p>
                                     <p className="text-[11px] text-slate-500 mt-0.5">
                                        {group.items.length} lesson{group.items.length > 1 ? 's' : ''}
-                                       {group.latestUsed !== 'never' ? ` · last reused ${group.latestUsed}` : ''}
+                                       {group.latestUsed !== 'never' ? ` | last reused ${group.latestUsed}` : ''}
                                     </p>
                                  </div>
                                  <div className="flex items-center gap-2 shrink-0">
@@ -941,7 +941,7 @@ const KnowledgeHub = () => {
 
                                               <p className="text-[11px] text-slate-500">
                                                  ♻ retrieved {item.usage_count}
-                                                 <span className="text-emerald-400/80"> · ✓ applied {item.applied_count}</span>
+                                                 <span className="text-emerald-400/80"> | ✓ applied {item.applied_count}</span>
                                               </p>
 
                                               {tags.length > 0 && (
@@ -1062,7 +1062,7 @@ const KnowledgeHub = () => {
              )}
              {crawl && !crawl.active && !crawl.error && typeof crawl.files === 'number' && (
                <p className="mt-3 text-[11px] text-slate-500">
-                 Last crawl: {crawl.files} entries → {crawl.chunks ?? 0} chunks ({crawl.synced ?? 0} synced)
+                 Last crawl: {crawl.files} entries to {crawl.chunks ?? 0} chunks ({crawl.synced ?? 0} synced)
                </p>
              )}
           </div>
@@ -1182,7 +1182,7 @@ const KnowledgeHub = () => {
               disabled={editSaving || !editDraft.trim()}
               className="glass-button flex-1 py-3 bg-indigo-600/30 border-indigo-500/30 text-indigo-300 font-bold text-[10px] uppercase tracking-widest"
             >
-              {editSaving ? 'Saving…' : 'Save Lesson'}
+              {editSaving ? 'Saving...' : 'Save Lesson'}
             </button>
           </div>
         </div>

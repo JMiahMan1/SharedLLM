@@ -104,8 +104,8 @@ async def abs_login(abs_url: str, username: str, password: str, force: bool = Fa
         if cached:
             return cached
     # This ABS is served behind a Caddy prefix, so login lives at the *root*
-    # `/login`, not under `/api` (verified live: /login → 200 + token,
-    # /api/login → 401). Do not "fix" this to /api/login.
+    # `/login`, not under `/api` (verified live: /login -> 200 + token,
+    # /api/login -> 401). Do not "fix" this to /api/login.
     url = f"{abs_url.rstrip('/')}/login"
     async with _abs_session(abs_url) as client:
         try:
@@ -440,7 +440,7 @@ def get_session_track_url(session_id: str, user: str, track_index: int = 0) -> s
     """Build a device-safe gateway URL for an ABS playback-session track.
 
     Routes through the gateway's ``/api/media/stream/abs-session`` endpoint
-    authenticated with a short-lived signed media token (``?mt=``, §7.4) so the
+    authenticated with a short-lived signed media token (``?mt=``, Section 7.4) so the
     raw ABS API key never reaches a device (or Home Assistant history).
     Podcast episodes live at track index 0; books at index 1.
     """

@@ -204,7 +204,7 @@ test.describe('Devices: rooms, floors, labels, zones and people', () => {
     await expect(panel.getByTestId('login-provider')).toHaveCount(2);
     const jarvis = panel.getByTestId('login-provider').filter({ hasText: 'Jarvis' });
     await expect(jarvis).toContainText('Primary');
-    await expect(jarvis.getByTestId('login-provider-sync')).toContainText('2 users · 1 added · 1 linked');
+    await expect(jarvis.getByTestId('login-provider-sync')).toContainText('2 users | 1 added | 1 linked');
     await expect(panel.getByTestId('standalone-users')).toContainText('Visitor');
     // People only (no service logins); Jarvis users are changed in Jarvis.
     await expect(panel.getByTestId('hub-user')).toHaveCount(3);

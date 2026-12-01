@@ -15,7 +15,7 @@ public class ChatMessageLogTest {
     @Test
     public void aNotificationMatchesItsStoredTextEvenCutShort() {
         assertTrue(ChatMessageLog.sameMessage("See you at 5", "see you  at 5"));
-        assertTrue(ChatMessageLog.sameMessage("Running late, the traffic on the 60 is…", "Running late, the traffic on the 60 is terrible today"));
+        assertTrue(ChatMessageLog.sameMessage("Running late, the traffic on the 60 is\u2026", "Running late, the traffic on the 60 is terrible today"));
         assertFalse(ChatMessageLog.sameMessage("See you at 6", "See you at 5"));
         assertFalse(ChatMessageLog.sameMessage("", "anything"));
     }

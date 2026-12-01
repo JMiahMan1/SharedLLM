@@ -160,7 +160,7 @@ export default function NewPrivateChatSheet({
           className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-rose-600 text-sm font-semibold text-white disabled:opacity-50"
         >
           {busy ? <Loader2 size={15} className="animate-spin" /> : <KeyRound size={15} />}
-          {busy ? 'Encrypting…' : 'Start private chat'}
+          {busy ? 'Encrypting...' : 'Start private chat'}
         </button>
         <p className="text-center text-xs text-slate-500">At least {MIN_PASSWORD_LENGTH} characters. A short sentence is easy to share and hard to guess.</p>
         {onOpenBackup && (

@@ -1,6 +1,6 @@
 """BUG-04 / P1-T4: MA JSON-RPC command allowlist + admin-only debug routes.
 
-- Browser frames on WS /api/ma-jsonrpc may only carry commands from the §7.3
+- Browser frames on WS /api/ma-jsonrpc may only carry commands from the Section 7.3
   allowlist; anything else is answered locally with
   {"error_code": "forbidden", "message_id": <same id>} and never reaches MA.
 - The /api/ma-jsonrpc/debug/* routes require an admin identity.
@@ -75,7 +75,7 @@ class _FakeMaWs:
     """Minimal stand-in for a MA server WebSocket.
 
     recv() polls the queue and a threading.Event so the test can release the
-    gateway's MA→browser loop from the test thread without touching loop
+    gateway's MA->browser loop from the test thread without touching loop
     primitives.
     """
 
@@ -148,5 +148,5 @@ def test_ws_proxy_forwards_allowlisted_and_rejects_config(client, monkeypatch):
         commands = [f.get("command") for f in fake_ws.sent]
         assert "player_queues/play_media" in commands
         assert "config/integrations" not in commands
-        # Release the gateway's MA→browser loop before closing the browser.
+        # Release the gateway's MA->browser loop before closing the browser.
         fake_ws.close_event.set()

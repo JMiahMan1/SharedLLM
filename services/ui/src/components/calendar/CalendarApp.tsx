@@ -177,7 +177,7 @@ const MobileDayList = ({
               <span className="text-xs font-extrabold uppercase" style={{ color: isToday ? 'var(--os-ember-deep)' : 'var(--os-ink-faint)' }}>{day.toLocaleDateString('en-US', { weekday: 'short' })}</span>
               <span className="text-xs font-bold" style={{ color: 'var(--os-ink-soft)' }}>{day.toLocaleDateString('en-US', { month: 'short' })}</span>
               <DayWeather dateKey={key} className="self-center" />
-              <span className="ml-auto text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--os-ink-faint)' }}>Open ›</span>
+              <span className="ml-auto text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--os-ink-faint)' }}>Open &gt;</span>
             </button>
             <div className="flex flex-col gap-2">
               {evs.length === 0 ? (
@@ -386,7 +386,7 @@ const EditEventModal = ({ event, onClose, people, readOnly }: { event: CalendarE
         <div className="flex items-center gap-2 text-sm" style={{ color: 'var(--os-ink-soft)' }}>
           <span className="h-3 w-3 rounded-full" style={{ backgroundColor: calendarColor(event.calendar, people) }} />
           {meta.label}
-          <span className="font-semibold" style={{ color: calendarColor(event.calendar, people) }}>· {calendarLabel(event.calendar, people)}</span>
+          <span className="font-semibold" style={{ color: calendarColor(event.calendar, people) }}>| {calendarLabel(event.calendar, people)}</span>
         </div>
         {readOnly && (
           <p className="rounded-xl px-3 py-2 text-xs" style={{ background: 'var(--os-paper-deep)', color: 'var(--os-ink-soft)' }}>
@@ -817,7 +817,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
               return (
                 <span key={i.type} className="flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-bold" style={{ background: 'var(--os-paper-deep)', color: hard || soft ? 'var(--os-ink-faint)' : 'var(--os-ink-soft)', opacity: soft ? 0.7 : 1 }}>
                   <span className="h-1.5 w-1.5 rounded-full" style={{ background: hard ? 'var(--os-ink-faint)' : meta.color }} />
-                  {meta.label}{soft ? ' · no data' : hard ? ' · unreachable' : ''}
+                  {meta.label}{soft ? ' | no data' : hard ? ' | unreachable' : ''}
                 </span>
               );
             })}
@@ -860,7 +860,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
         )
       )}
 
-      {isLoading && <p className="text-sm" style={{ color: 'var(--os-ink-soft)' }}>Loading your agenda…</p>}
+      {isLoading && <p className="text-sm" style={{ color: 'var(--os-ink-soft)' }}>Loading your agenda...</p>}
       {error && <p className="text-sm" style={{ color: 'var(--os-ember-deep)' }}>Failed to load calendar.</p>}
       {unavailable.length > 0 && (
         <div className="my-3 flex items-center gap-2 rounded-xl border px-3 py-2 text-xs" style={{ background: 'var(--os-sun-soft)', borderColor: 'var(--os-sun)', color: 'var(--os-ink)' }}>
@@ -910,7 +910,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
                   <span className="h-2.5 w-2.5 rounded-full" style={{ background: isHardDown ? 'var(--os-ink-faint)' : meta.color }} />
                   <div>
                     <p className="text-sm font-bold" style={{ color: 'var(--os-ink)' }}>{meta.label}{isHardDown ? ' (temporarily unreachable)' : ''}</p>
-                    <p className="text-[10px]" style={{ color: isSoftDown ? 'var(--os-ink-faint)' : 'var(--os-ink-soft)' }}>{isDisabled ? 'Disabled' : i.writable ? 'Read & write' : 'Read-only'}{isSoftDown ? ' · no data, retrying' : isHardDown ? ' · retrying' : ''}</p>
+                    <p className="text-[10px]" style={{ color: isSoftDown ? 'var(--os-ink-faint)' : 'var(--os-ink-soft)' }}>{isDisabled ? 'Disabled' : i.writable ? 'Read & write' : 'Read-only'}{isSoftDown ? ' | no data, retrying' : isHardDown ? ' | retrying' : ''}</p>
                   </div>
                 </div>
                 <button onClick={() => toggleDisabledMutation.mutate(i.type)} disabled={toggleDisabledMutation.isPending} className="flex min-h-11 items-center gap-1 rounded-full border px-4 text-[10px] font-bold transition disabled:opacity-50" style={isDisabled ? { borderColor: 'var(--os-line)', color: 'var(--os-ink-soft)' } : { borderColor: 'var(--os-line)', color: 'var(--os-ink-soft)' }}>

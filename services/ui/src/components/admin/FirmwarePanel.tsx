@@ -197,7 +197,7 @@ export function FirmwarePanel() {
                     </span>
                   </div>
                   <div className="truncate text-xs text-slate-400">
-                    {[row.integration, row.model].filter(Boolean).join(' · ') || 'Unknown integration'}
+                    {[row.integration, row.model].filter(Boolean).join(' | ') || 'Unknown integration'}
                   </div>
                   <div className="mt-1 font-mono text-xs text-slate-300">{firmwareLine(row)}</div>
                 </div>

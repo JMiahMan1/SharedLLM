@@ -150,7 +150,7 @@ function AnswerSpace({ bookId, block, onAsk, askPending, askedQuestion }: {
         value={answer}
         onChange={(event) => setAnswer(event.target.value)}
         rows={2}
-        placeholder="Your answer…"
+        placeholder="Your answer..."
         className="block w-full resize-y rounded-lg border border-[var(--page-rule)] bg-transparent px-3 py-2 font-sans text-sm text-[var(--page-ink)] placeholder:text-[var(--page-muted)] focus:outline-none focus:ring-2 focus:ring-amber-400/60"
         data-testid="study-answer"
       />

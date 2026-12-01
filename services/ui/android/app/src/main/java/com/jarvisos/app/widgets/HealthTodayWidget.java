@@ -11,7 +11,7 @@ import org.json.JSONObject;
 /**
  * Health today on the home screen (Health hub Phase 8): steps, readiness,
  * last night's sleep and water, read with the signed-in person's own key the
- * same way the other widgets are (TokenBridge → {@link WidgetApi}). Display
+ * same way the other widgets are (TokenBridge -> {@link WidgetApi}). Display
  * only; a tap opens the Health page (route `/fitness`). The step-only "Fitness & Health" widget
  * is unchanged beside it.
  */

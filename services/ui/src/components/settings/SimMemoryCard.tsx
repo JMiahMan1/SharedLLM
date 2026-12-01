@@ -116,7 +116,7 @@ export default function SimMemoryCard({ isAdmin = false }: { isAdmin?: boolean }
             data-testid="sim-consolidate"
             className="flex min-h-11 items-center gap-2 rounded-xl border border-fuchsia-500/30 bg-fuchsia-500/10 px-4 text-[10px] font-black uppercase tracking-widest text-fuchsia-200 disabled:opacity-40"
           >
-            <Sparkles size={14} /> {consolidate.isPending ? 'Consolidating…' : 'Consolidate SIM'}
+            <Sparkles size={14} /> {consolidate.isPending ? 'Consolidating...' : 'Consolidate SIM'}
           </button>
         )}
       </div>
@@ -136,7 +136,7 @@ export default function SimMemoryCard({ isAdmin = false }: { isAdmin?: boolean }
           </button>
         </div>
       ) : simQuery.isLoading ? (
-        <p className="mt-4 text-sm text-slate-500">Loading SIM lessons…</p>
+        <p className="mt-4 text-sm text-slate-500">Loading SIM lessons...</p>
       ) : (
         <>
           <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
@@ -286,16 +286,16 @@ function SimProblemRow({ problem }: { problem: SimProblem }) {
           ))}
           {problem.regressed_models.map((family) => (
             <span key={`r-${family}`} className="rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[10px] text-rose-200">
-              ↓ {family}
+              v {family}
             </span>
           ))}
         </div>
       )}
 
       <p className="mt-2 text-[10px] text-slate-500">
-        {problem.category || 'uncategorised'} · {problem.harness === 'satellite' ? 'Voice & Chat' : problem.harness} harness
-        {problem.retrieval_count ? ` · used ${problem.retrieval_count}×` : ''}
-        {problem.tags.length ? ` · ${problem.tags.slice(0, 5).join(', ')}` : ''}
+        {problem.category || 'uncategorised'} | {problem.harness === 'satellite' ? 'Voice & Chat' : problem.harness} harness
+        {problem.retrieval_count ? ` | used ${problem.retrieval_count}×` : ''}
+        {problem.tags.length ? ` | ${problem.tags.slice(0, 5).join(', ')}` : ''}
       </p>
     </li>
   );

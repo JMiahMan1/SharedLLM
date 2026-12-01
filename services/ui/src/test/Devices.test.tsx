@@ -311,13 +311,13 @@ describe('Devices page', () => {
 
     renderWithProviders(<Devices />);
 
-    // Tablet shows Android · Tablet badge and tablet-specific MDM controls
-    expect(await screen.findByTestId('mdm-device-badge-kid-tab-0001')).toHaveTextContent('Android · Tablet · kid-tab-0001');
+    // Tablet shows Android | Tablet badge and tablet-specific MDM controls
+    expect(await screen.findByTestId('mdm-device-badge-kid-tab-0001')).toHaveTextContent('Android | Tablet | kid-tab-0001');
     expect(screen.getByTestId('mdm-kind-toggle-kid-tab-0001')).toHaveTextContent('Mark as phone');
     expect(screen.getByTestId('mdm-guard-kid-tab-0001')).toBeInTheDocument();
 
-    // ESPHome watch shows ESPHome · Watch badge, hardware/firmware facts, and ESPHome native controls (no Android guard/wipe)
-    expect(screen.getByTestId('mdm-device-badge-esphome:744dbd2c9728')).toHaveTextContent('ESPHome · Watch · esphome:744dbd2c9728');
+    // ESPHome watch shows ESPHome | Watch badge, hardware/firmware facts, and ESPHome native controls (no Android guard/wipe)
+    expect(screen.getByTestId('mdm-device-badge-esphome:744dbd2c9728')).toHaveTextContent('ESPHome | Watch | esphome:744dbd2c9728');
     expect(screen.getByTestId('mdm-esphome-esphome:744dbd2c9728')).toHaveTextContent('ESPHome companion device');
     expect(screen.getByText('esp32-s3-devkitc-1')).toBeInTheDocument();
     expect(screen.getByText('2026.9.0')).toBeInTheDocument();
@@ -453,7 +453,7 @@ describe('Devices page', () => {
     renderWithProviders(<Devices />);
 
     expect(await screen.findByTestId('mdm-device-badge-esphome:fnk0104b')).toHaveTextContent(
-      'ESPHome · Smart screen · esphome:fnk0104b',
+      'ESPHome | Smart screen | esphome:fnk0104b',
     );
 
     // Probe device

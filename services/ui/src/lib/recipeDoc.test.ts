@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildRecipeDoc, parseRecipeDoc, recipeTitleKey } from './recipeDoc';
 
 const NOTE = `Tags: #dinner #level-2
-Times: prep 15 min · cook 30 min · servings 6
+Times: prep 15 min | cook 30 min | servings 6
 Source: https://www.food.com/recipe/chili - imported from food.com
 Image: .attachments.4/photo.jpg
 Added by: mom
@@ -19,7 +19,7 @@ Added by: mom
 Better the next day.
 
 ## Nutrition
-*Per serving, as stated by the submitter - foodcom:* 337.8 kcal · 9.1 g fat`;
+*Per serving, as stated by the submitter - foodcom:* 337.8 kcal | 9.1 g fat`;
 
 describe('recipe notes as fields', () => {
   it('reads every part of a note', () => {
@@ -35,7 +35,7 @@ describe('recipe notes as fields', () => {
 
   it('writes the fields back in the same shape, without the server-kept lines', () => {
     const again = buildRecipeDoc(parseRecipeDoc(NOTE));
-    expect(again).toContain('Times: prep 15 min · cook 30 min · servings 6');
+    expect(again).toContain('Times: prep 15 min | cook 30 min | servings 6');
     expect(again).toContain('- [ ] 2 lb chicken');
     expect(again).toContain('2. Simmer.');
     expect(again).toContain('## Nutrition');

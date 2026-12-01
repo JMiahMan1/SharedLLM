@@ -23,9 +23,9 @@ describe('who can watch', () => {
     expect(permitListAfter(PEOPLE, 'kid', true)).not.toContain('sitter');
   });
 
-  it('says how the camera’s viewers are decided', () => {
+  it('says how the camera\'s viewers are decided', () => {
     const v: CameraViewers = { entity_id: 'camera.shed', limited: false, permitted: [], people: PEOPLE };
-    expect(viewersSummary(v)).toMatch(/^3 of 4 people can watch\. Following each person’s device access/);
+    expect(viewersSummary(v)).toMatch(/^3 of 4 people can watch\. Following each person's device access/);
     expect(viewersSummary({ ...v, limited: true })).toMatch(/Only the people switched on \(and admins\)/);
   });
 });

@@ -7,8 +7,8 @@ const STORED = [
   'Category: Recipes',
   'Tags: #meal-plan',
   '',
-  '- [ ] Mon · Chicken Chili',
-  '- [x] Tue · Pancakes',
+  '- [ ] Mon \u00b7 Chicken Chili',
+  '- [x] Tue \u00b7 Pancakes',
   '- [ ] Wed',
   '',
   'Some stray line',
@@ -29,8 +29,8 @@ describe('mealPlan', () => {
     const plan = parseMealPlan(STORED);
     const body = buildMealPlan(plan);
     expect(body.startsWith('#meal-plan')).toBe(true);
-    expect(body).toContain('- [ ] Mon · Chicken Chili');
-    expect(body).toContain('- [x] Tue · Pancakes');
+    expect(body).toContain('- [ ] Mon \u00b7 Chicken Chili');
+    expect(body).toContain('- [x] Tue \u00b7 Pancakes');
     expect(parseMealPlan(body)).toEqual(plan);
   });
 
@@ -55,8 +55,8 @@ describe('mealPlan', () => {
     const text = planShareText(plan, 'dinner vote?');
     expect(text.startsWith('dinner vote?\n\n')).toBe(true);
     expect(text).toContain("🍽 This week's dinners:");
-    expect(text).toContain('- Mon · Chicken Chili');
-    expect(text).toContain('- Tue · Pancakes (cooked)');
+    expect(text).toContain('- Mon | Chicken Chili');
+    expect(text).toContain('- Tue | Pancakes (cooked)');
 
     expect(planShareText(emptyPlan())).toBe('🍽 This week has no dinners planned yet.');
   });

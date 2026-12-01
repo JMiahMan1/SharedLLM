@@ -295,7 +295,7 @@ export const EntityProtectionPanel: FC<{ users: UserProfile[] }> = ({ users }) =
       )}
 
       <div className="max-h-[28rem] space-y-3 overflow-y-auto pr-2">
-        {isPending && <p className="text-xs text-slate-400">Loading protected entities…</p>}
+        {isPending && <p className="text-xs text-slate-400">Loading protected entities...</p>}
         {error && (
           <p className="text-xs text-red-300">
             Could not load entity protection: {error instanceof Error ? error.message : 'unknown error'}
@@ -317,7 +317,7 @@ export const EntityProtectionPanel: FC<{ users: UserProfile[] }> = ({ users }) =
                 <p className="mt-1 text-[10px] text-slate-500">
                   Locked by <span className="font-mono">@{protection.granted_by}</span>
                   {protection.granted_at ? ` on ${formatWhen(protection.granted_at)}` : ''}
-                  {protection.note ? `: “${protection.note}”` : ''}
+                  {protection.note ? `: "${protection.note}"` : ''}
                 </p>
               )}
             </div>

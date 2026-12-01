@@ -1,7 +1,7 @@
 """BUG-16 (P2-T7): /api/media/audiobookshelf/status: auth + per-user creds + real ping route.
 
 The endpoint used to take no auth, read the GLOBAL identity settings list
-(`abs_url` unbound when settings fetch != 200 → UnboundLocalError) and ping
+(`abs_url` unbound when settings fetch != 200 -> UnboundLocalError) and ping
 `/api/books?limit=1`, which is not a real ABS route. Fix: require the caller's
 identity, use their `audiobookshelf_url`, ping `GET /ping` (verified in ABS
 server.js:385, root router, pre-auth).
@@ -77,7 +77,7 @@ def test_status_available_pings_user_creds_via_ping(client):
 
 
 def test_status_unconfigured_returns_unavailable_without_ping(client):
-    """No audiobookshelf_url in the caller's creds → UNAVAILABLE, nothing pinged."""
+    """No audiobookshelf_url in the caller's creds -> UNAVAILABLE, nothing pinged."""
     ping = _PingClient(status=200)
     with patch.object(
         gateway_main,

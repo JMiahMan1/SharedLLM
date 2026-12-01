@@ -833,7 +833,7 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
                 toast.error('Location permission denied: tracking turned off');
               } else if (err.code === 3) {
                 // POSITION_UNAVAILABLE / TIMEOUT: keep watching, soft message only
-                patchSensor('location', { message: 'Waiting for GPS fix…' });
+                patchSensor('location', { message: 'Waiting for GPS fix...' });
                 logSensor('location', 'waiting for GPS fix', err.message);
               } else {
                 setState((s) => ({ ...s, error: err.message }));
@@ -1058,7 +1058,7 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
 
   const openSensorSettings = useCallback(async (id: SensorId) => {
     if (id !== 'steps') {
-      toast('Open system Settings → Apps → Jarvis OS → Permissions', { icon: 'ℹ️' });
+      toast('Open system Settings > Apps > Jarvis OS > Permissions', { icon: 'ℹ️' });
       return;
     }
     try {

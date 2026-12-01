@@ -11,7 +11,7 @@ import java.util.Collections;
 import org.json.JSONObject;
 import org.junit.Test;
 
-/** Health Connect record fields → the health hub's ingestion payloads. */
+/** Health Connect record fields -> the health hub's ingestion payloads. */
 public class HealthConnectMappingTest {
 
     private static final int UTC_MINUS_7 = -7 * 3600;

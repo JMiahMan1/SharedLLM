@@ -126,7 +126,7 @@ async function emit(event: { type: string; text?: string; level?: number }) {
 }
 
 describe('the Ask Jarvis sheet', () => {
-  it('does not run one turn’s answer into the next turn’s', async () => {
+  it('does not run one turn\'s answer into the next turn\'s', async () => {
     render(<VoiceAssistantOverlay isOpen onClose={() => undefined} />);
     await act(async () => undefined);
 
@@ -178,7 +178,7 @@ describe('the Ask Jarvis sheet', () => {
     expect(screen.queryByLabelText('Ask in writing')).toBeNull();
   });
 
-  it('opens listening again next time, not stuck in the last visit’s writing mode', async () => {
+  it('opens listening again next time, not stuck in the last visit\'s writing mode', async () => {
     const { rerender } = render(<VoiceAssistantOverlay isOpen onClose={() => undefined} />);
     await act(async () => undefined);
     fireEvent.click(screen.getByLabelText('Type instead'));

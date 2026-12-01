@@ -95,7 +95,7 @@ export default function VoiceHoldMusicPanel() {
       <p className="px-4 pt-3 text-xs text-slate-400">
         When Jarvis takes a while to answer, an Echo says a short line and plays this until the answer is ready.
       </p>
-      {query.isLoading && <p className="p-4 text-sm text-slate-500">Loading…</p>}
+      {query.isLoading && <p className="p-4 text-sm text-slate-500">Loading...</p>}
       {query.error && <p className="p-4 text-sm text-amber-300/90" role="alert">{failureText(query.error)}</p>}
       {data && (
         <>
@@ -123,8 +123,8 @@ export default function VoiceHoldMusicPanel() {
             {data.upload ? (
               <p className="break-words text-xs text-slate-300">
                 Your clip: <span className="font-medium text-white">{data.upload.name}</span>
-                {` · ${data.upload.seconds.toFixed(1)} s`}
-                {data.upload.missing && <span className="text-amber-300/90"> · its file is missing, so the built-in tune plays</span>}
+                {` | ${data.upload.seconds.toFixed(1)} s`}
+                {data.upload.missing && <span className="text-amber-300/90"> | its file is missing, so the built-in tune plays</span>}
               </p>
             ) : (
               <p className="text-xs text-slate-400">

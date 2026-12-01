@@ -908,7 +908,7 @@ export default function Notes() {
   const undoableMove = (note: NoteSummary, destination: string, previousPath: string | null, done: string) => {
     const backPrevious = undoPreviousFor(note.path);
     const landed = moveNote(note, destination, previousPath);
-    const toastId = showUndoToast(`${done} “${note.title}”`, () => {
+    const toastId = showUndoToast(`${done} "${note.title}"`, () => {
       void landed.then((movedTo) => {
         if (movedTo) void moveNote({ ...note, path: movedTo }, note.path, backPrevious);
       });
@@ -1187,7 +1187,7 @@ export default function Notes() {
         <div>
           <h1 className="text-2xl font-bold text-slate-100">Notes</h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            {mainNotes.length} {mainNotes.length === 1 ? 'note' : 'notes'} · Nextcloud markdown · synced to Jarvis memory on demand
+            {mainNotes.length} {mainNotes.length === 1 ? 'note' : 'notes'} | Nextcloud markdown | synced to Jarvis memory on demand
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -1219,7 +1219,7 @@ export default function Notes() {
                 // Escape leaves the search box, back to the shelf's shortcuts.
                 if (e.key === 'Escape') e.currentTarget.blur();
               }}
-              placeholder="Search notes (tag:…)"
+              placeholder="Search notes (tag:...)"
               aria-label="Search notes"
               title="Search notes (/)"
               className="glass-input min-h-11 pl-8 pr-3 py-2 text-base sm:text-sm w-full sm:w-56"
@@ -1294,7 +1294,7 @@ export default function Notes() {
           className="w-full min-h-12 glass-panel rounded-2xl border border-white/10 px-4 py-3 text-left text-sm text-slate-400 hover:border-purple-500/40 transition-colors flex items-center gap-3"
         >
           <Plus size={16} className="text-purple-400" />
-          Take a note…
+          Take a note...
           {/* The shortcut hint only where there is a keyboard-and-mouse desktop. */}
           <kbd className="ml-auto hidden rounded border border-white/15 px-1.5 text-[10px] text-slate-500 [@media(hover:hover)]:inline">C</kbd>
         </button>
@@ -1307,7 +1307,7 @@ export default function Notes() {
             <div key={id} className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
               <span className="min-w-0 flex-1">
                 Unsaved {draft.path ? 'changes to' : 'new note'} <strong className="text-slate-100">{draft.title.trim() || 'Untitled note'}</strong>
-                <span className="text-slate-500"> · kept {new Date(draft.savedAt).toLocaleString()}</span>
+                <span className="text-slate-500"> | kept {new Date(draft.savedAt).toLocaleString()}</span>
                 {draft.queued && (
                   <span className="block text-sky-200" data-testid="note-draft-queued">
                     Made offline: saves by itself when this device is back online
@@ -1535,7 +1535,7 @@ export default function Notes() {
       {/* Grid */}
       {isLoading && notes.length === 0 ? (
         <div className="flex items-center justify-center py-16 text-slate-500 text-sm gap-2">
-          <Loader2 size={16} className="animate-spin" /> Loading notes…
+          <Loader2 size={16} className="animate-spin" /> Loading notes...
         </div>
       ) : visible.length === 0 ? (
         <div className="glass-panel rounded-2xl border border-white/5 p-10 text-center">
@@ -1819,7 +1819,7 @@ export default function Notes() {
                   : undefined
               }
               onPersist={persistDraft}
-              onTeach={(path, title) => void syncRag({ paths: [path] }, `“${title}”`)}
+              onTeach={(path, title) => void syncRag({ paths: [path] }, `"${title}"`)}
               onKeepBoth={keepBoth}
               onDone={finishEditing}
               onUseStored={() => reopenStored(editing.draft?.path, editing.draft?.draftKey ?? editing.draft?.path)}
@@ -1839,7 +1839,7 @@ export default function Notes() {
             />
           ) : (
             <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-slate-400" role="status">
-              <Loader2 size={16} className="animate-spin" /> Opening note…
+              <Loader2 size={16} className="animate-spin" /> Opening note...
             </div>
           )}
         </Modal>
@@ -1938,7 +1938,7 @@ const NoteEditor = forwardRef<
   const [draft, setDraft] = useState<DraftState>(initial);
   const [labelDraft, setLabelDraft] = useState('');
   // Chosen per text: notes the visual editor could not save back unchanged
-  // (tables, code, links …) are edited as text instead.
+  // (tables, code, links ...) are edited as text instead.
   const [rich, setRich] = useState(() => richEditable(initial.content));
   const [richKey, setRichKey] = useState(0);
   // What the server holds. A restored draft is by definition not stored yet.
@@ -2179,7 +2179,7 @@ const NoteEditor = forwardRef<
     const result = await onKeepBoth(draft);
     if (result.status === 'saved') {
       forgetDraft();
-      toast.success(`Saved your version as “${result.title}”`);
+      toast.success(`Saved your version as "${result.title}"`);
       onDone(true);
       return;
     }
@@ -2197,7 +2197,7 @@ const NoteEditor = forwardRef<
 
   const status =
     saveState.kind === 'saving'
-      ? 'Saving…'
+      ? 'Saving...'
       : saveState.kind === 'error' && saveState.snapshot === snapshot
         ? `Not saved: ${saveState.message}`
         : saveState.kind === 'offline' && dirty
@@ -2273,7 +2273,7 @@ const NoteEditor = forwardRef<
           <textarea
             value={draft.content}
             onChange={(e) => setDraft({ ...draft, content: e.target.value })}
-            placeholder="Write something…  Use - [ ] for a checklist item and #label to tag it"
+            placeholder="Write something...  Use - [ ] for a checklist item and #label to tag it"
             aria-label="Note content"
             rows={12}
             className="glass-input w-full text-base sm:text-sm font-mono resize-y"

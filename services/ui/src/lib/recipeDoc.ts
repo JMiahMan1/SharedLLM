@@ -115,7 +115,7 @@ export function buildRecipeDoc(doc: RecipeDoc): string {
       : '',
     doc.servings ? `servings ${doc.servings}` : '',
   ].filter(Boolean);
-  if (times.length) lines.push(`Times: ${times.join(' · ')}`);
+  if (times.length) lines.push(`Times: ${times.join(' | ')}`);
   if (doc.source) lines.push(`Source: ${doc.source}`);
   if (doc.intro) lines.push('', doc.intro);
   lines.push('', '## Ingredients', ...doc.ingredients.filter((i) => i.trim()).map((i) => `- [ ] ${i.trim()}`));

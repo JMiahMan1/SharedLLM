@@ -418,7 +418,7 @@ export default function ReferenceBar({
             {installedEditions.map((entry) => (
               <option key={entry.code} value={entry.code}>
                 {entry.name}
-                {entry.note_count ? ` · ${entry.note_count.toLocaleString()} notes` : ' · no notes'}
+                {entry.note_count ? ` | ${entry.note_count.toLocaleString()} notes` : ' | no notes'}
               </option>
             ))}
           </select>

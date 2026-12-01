@@ -468,7 +468,7 @@ class KokoroTTSEngine:
                     )
                 )
             )
-            is_list_item = bool(re.match(r"^\s*(?:\d{1,3}[.)]\s|[-•*]\s)", stripped))
+            is_list_item = bool(re.match(r"^\s*(?:\d{1,3}[.)]\s|[-\u2022*]\s)", stripped))
             is_poem_line = bool(
                 not is_title
                 and not is_list_item

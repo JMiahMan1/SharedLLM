@@ -42,7 +42,7 @@ describe('UnlockRequestsCard', () => {
   it('shows only this child\'s waiting request, in plain words', async () => {
     renderWithProviders(<UnlockRequestsCard username="kid" name="Kid" />);
     const row = await screen.findByTestId('unlock-request-7');
-    expect(row).toHaveTextContent('Asks to unlock their PC for 45 minutes at bedtime: “finishing homework”');
+    expect(row).toHaveTextContent('Asks to unlock their PC for 45 minutes at bedtime: "finishing homework"');
     expect(row).toHaveTextContent(/expires in \d+ min/);
     expect(screen.queryByTestId('unlock-request-8')).not.toBeInTheDocument();
     expect(screen.getByText('1 waiting')).toBeInTheDocument();

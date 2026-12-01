@@ -117,7 +117,7 @@ describe('chores widget: whose chores', () => {
     expect(screen.getByTestId('chores-scope-all')).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('narrows to the admin’s own chores and keeps the toggle to switch back', async () => {
+  it('narrows to the admin\'s own chores and keeps the toggle to switch back', async () => {
     const user = userEvent.setup();
     renderWidget();
     await screen.findByText('Do Dishes');

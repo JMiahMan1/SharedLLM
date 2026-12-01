@@ -18,7 +18,7 @@ function scrollParent(el: HTMLElement | null): HTMLElement | null {
 }
 
 /**
- * A long list of items that keeps loading as it is scrolled (§4.2 Library):
+ * A long list of items that keeps loading as it is scrolled (Section 4.2 Library):
  * past 100 rows only the visible ones are in the page (react-virtual, against
  * the shell's scroll area), and reaching the end asks for the next page. A
  * "Load more" button does the same for keyboards and screen readers.
@@ -94,7 +94,7 @@ export function ItemList({
         <div className="flex justify-center pt-2">
           <button type="button" onClick={onLoadMore} disabled={loadingMore} className={secondaryButton}>
             {loadingMore ? <Loader2 size={16} className="animate-spin" aria-hidden /> : null}
-            {loadingMore ? 'Loading…' : 'Load more'}
+            {loadingMore ? 'Loading...' : 'Load more'}
           </button>
         </div>
       ) : null}

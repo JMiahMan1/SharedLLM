@@ -8,7 +8,7 @@ const v = (verse: number, text: string, chapter = 3): BibleVerse => ({
 
 describe('paragraphs', () => {
   it('closes a paragraph at a sentence end once it holds a few verses', () => {
-    const groups = paragraphs([v(1, 'One,'), v(2, 'two.'), v(3, 'three.'), v(4, 'four”'), v(5, 'five.”'), v(6, 'six')]);
+    const groups = paragraphs([v(1, 'One,'), v(2, 'two.'), v(3, 'three.'), v(4, 'four"'), v(5, 'five."'), v(6, 'six')]);
     expect(groups.map((g) => g.map((x) => x.verse))).toEqual([[1, 2, 3], [4, 5, 6]]);
   });
 

@@ -17,7 +17,7 @@ function roundTrip(md: string): string {
 }
 
 describe('noteAttachments', () => {
-  it('finds the note’s relative attachment links once each, and nothing else', () => {
+  it('finds the note\'s relative attachment links once each, and nothing else', () => {
     const md = [
       '![bed.png](.attachments.7/bed.png)',
       'see [plan.pdf](.attachments.7/plan.pdf) and [site](https://example.com)',

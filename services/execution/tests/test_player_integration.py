@@ -3,7 +3,7 @@ Integration tests for player changes.
 
 Tests cover:
 - resolve_mass_entity scenarios (MA player routing, fallback, idle players)
-- play_podcast search paths (podcast/episode → track fallback → direct URL)
+- play_podcast search paths (podcast/episode -> track fallback -> direct URL)
 - ABS search and last_played with full metadata
 - Gateway stream_music_assistant endpoint flow
 - Media status filtering for MA-compatible devices only
@@ -622,7 +622,7 @@ class TestMediaStatusMAFiltering:
 class TestFullMediaPlayFlow:
     @pytest.mark.asyncio
     async def test_full_podcast_play_flow(self, ctx):
-        """Test the full podcast play flow: search → fallback → play_media."""
+        """Test the full podcast play flow: search -> fallback -> play_media."""
         req = MediaPlayRequest(
             user_context=ctx,
             entity_id="media_player.study_tv",
@@ -679,7 +679,7 @@ class TestFullMediaPlayFlow:
 
     @pytest.mark.asyncio
     async def test_full_abs_play_flow(self, ctx):
-        """Test the full audiobook play flow: search → play."""
+        """Test the full audiobook play flow: search -> play."""
         from services.execution.handlers.media import play_audiobook
 
         req = MediaPlayRequest(

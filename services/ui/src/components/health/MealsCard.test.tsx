@@ -26,17 +26,17 @@ const wrap = (ui: ReactElement) =>
     </QueryClientProvider>,
   );
 
-const PLAN = `# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n- [ ] ${planDayOf()} · Chicken Chili\n- [ ] Tue ·\n`;
+const PLAN = `# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n- [ ] ${planDayOf()} \u00b7 Chicken Chili\n- [ ] Tue \u00b7\n`;
 
 const RECIPE = [
   'Tags: #level-2',
-  'Times: prep 15 min · cook 30 min · total 45 min · servings 7 (scaled from 4)',
+  'Times: prep 15 min \u00b7 cook 30 min \u00b7 total 45 min \u00b7 servings 7 (scaled from 4)',
   '',
   '## Ingredients',
   '- [ ] 2 lb beef',
   '',
   '## Nutrition',
-  '*Per serving, as stated by the submitter - foodcom:* 350.2 kcal · 12 g fat · 30 g carbs · 25 g protein',
+  '*Per serving, as stated by the submitter - foodcom:* 350.2 kcal \u00b7 12 g fat \u00b7 30 g carbs \u00b7 25 g protein',
 ].join('\n');
 
 function mockNotes(recipeBody: string | null) {

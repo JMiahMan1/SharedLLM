@@ -81,9 +81,9 @@ function PhoneRow({ phone, onChanged }: { phone: Phone; onChanged: () => void })
           <p className="truncate text-sm font-semibold text-white">{phone.name}</p>
           <p className="text-xs text-slate-400">
             {companion
-              ? `Companion app ${phone.app.app_version || ''}${phone.app.model ? ` · ${phone.app.model}` : ''} · ${lastSeenText(phone.companion_last_seen)}`
+              ? `Companion app ${phone.app.app_version || ''}${phone.app.model ? ` | ${phone.app.model}` : ''} | ${lastSeenText(phone.companion_last_seen)}`
               : 'Jarvis only (no companion app)'}
-            {companion && (phone.push.local_channel || phone.push.relay) ? ' · push ready' : ''}
+            {companion && (phone.push.local_channel || phone.push.relay) ? ' | push ready' : ''}
           </p>
           {(status.battery || status.power || status.alarm) && (
             <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-300">
@@ -290,7 +290,7 @@ export default function PhonesPanel() {
         </button>
       </header>
 
-      {list.isLoading && <p className="p-4 text-sm text-slate-500">Loading phones…</p>}
+      {list.isLoading && <p className="p-4 text-sm text-slate-500">Loading phones...</p>}
       {list.error && <p className="p-4 text-sm text-amber-300/90" data-testid="phones-error">{failureText(list.error)}</p>}
       {list.data && phones.length === 0 && (
         <p className="p-4 text-sm text-slate-500">No phones yet. A phone appears here when its companion app registers.</p>

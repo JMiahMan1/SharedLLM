@@ -175,7 +175,7 @@ export default function ActivitySharingPanel() {
                   ))}
                 {recipients.length === 0 && (
                   <p className="text-xs text-amber-300/80">
-                    No other accounts yet. Add someone in Admin → Users before
+                    No other accounts yet. Add someone in Admin &gt; Users before
                     sharing with specific people.
                   </p>
                 )}
@@ -214,7 +214,7 @@ export default function ActivitySharingPanel() {
         data-testid="save-sharing"
         className="glass-button px-4 py-2 text-sm w-full sm:w-auto min-h-11 disabled:opacity-50"
       >
-        {saving ? 'Saving…' : 'Save'}
+        {saving ? 'Saving...' : 'Save'}
       </button>
     </div>
   );

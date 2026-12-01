@@ -1666,7 +1666,7 @@ test.describe('private chat on every form factor', () => {
     await check(page, info, run, 'private slideshow settings', show);
     await settings.getByRole('button', { name: 'Shuffle' }).click();
     // Shuffling keeps the picture on screen first.
-    await expect(show.getByTestId('private-slideshow-position')).toHaveText('1 of 5 · shuffled');
+    await expect(show.getByTestId('private-slideshow-position')).toHaveText('1 of 5 | shuffled');
     await expect(show.getByTestId('private-slideshow-current')).toHaveAttribute('data-blob', String(3).padStart(32, 'a'));
     await settings.getByRole('button', { name: 'Shuffle' }).click();
     await show.getByTestId('private-slideshow-settings-open').click();

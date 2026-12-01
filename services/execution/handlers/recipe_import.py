@@ -528,7 +528,7 @@ def _themealdb_recipe(meal: dict) -> dict:
     area = _text(meal.get("strArea"))
     return {
         "title": _text(meal.get("strMeal")),
-        "description": " · ".join(part for part in (category, area) if part),
+        "description": " | ".join(part for part in (category, area) if part),
         "ingredients": ingredients,
         "instructions": instructions,
         "prep_minutes": None,
@@ -589,7 +589,7 @@ async def _recipe_search(req: RecipeRequest) -> ExecutionResult:
         sources.append("themealdb")
     if not results:
         return ExecutionResult.ok(
-            f"No recipes found for “{query}”.",
+            f'No recipes found for "{query}".',
             service="recipe_import",
             detail={
                 "results": [],
@@ -628,7 +628,7 @@ async def _shelf_fetch(req: RecipeRequest) -> ExecutionResult:
             "That recipe is not in the offline index.", service="recipe_import"
         )
     return ExecutionResult.ok(
-        f"Found “{recipe['title']}”.", service="recipe_import", detail={"recipe": recipe}
+        f'Found "{recipe["title"]}".', service="recipe_import", detail={"recipe": recipe}
     )
 
 
@@ -915,7 +915,7 @@ async def handle_recipe(req: RecipeRequest) -> ExecutionResult:
             service="recipe_import",
         )
     return ExecutionResult.ok(
-        f"Found “{recipe['title']}”.",
+        f'Found "{recipe["title"]}".',
         service="recipe_import",
         detail={"recipe": recipe},
     )

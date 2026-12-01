@@ -41,7 +41,7 @@ function Row({ entry, chosen, onChoose, reasons, testId, onForget }: {
           </p>
         )}
         <p className="break-words text-xs text-slate-400">
-          {KIND_LABEL[entry.kind]?.replace(/s$/, '') ?? entry.kind} · {entry.chip} · &quot;{entry.name}&quot;
+          {KIND_LABEL[entry.kind]?.replace(/s$/, '') ?? entry.kind} | {entry.chip} | &quot;{entry.name}&quot;
         </p>
         {reasons && reasons.length > 0 && (
           <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-slate-300" aria-label={`Why ${label(entry)}`}>
@@ -213,7 +213,7 @@ export default function TasmotaTemplateSection({ entryId, deviceName }: { entryI
             <p className="break-words text-xs text-slate-400">
               {[d.current.chip, d.current.light ? `a light with ${d.current.light_channels} channel${d.current.light_channels === 1 ? '' : 's'}`
                 : d.current.relays ? `${d.current.relays} relay${d.current.relays === 1 ? '' : 's'}` : 'drives nothing yet',
-              d.current.firmware].filter(Boolean).join(' · ')}
+              d.current.firmware].filter(Boolean).join(' | ')}
             </p>
             {d.up_to_date && d.message && (
               <p className="flex gap-1.5 text-sm text-emerald-200" data-testid="template-up-to-date">

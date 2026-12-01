@@ -345,7 +345,7 @@ export default function StudyReadAloud({
         >
           {working ? <Loader2 size={16} className="animate-spin" /> : state === 'playing' ? <Pause size={16} /> : <Play size={16} />}
           <span className="hidden min-[380px]:inline">
-            {working ? 'Preparing…' : state === 'playing' ? 'Pause' : state === 'paused' ? 'Resume' : 'Listen'}
+            {working ? 'Preparing...' : state === 'playing' ? 'Pause' : state === 'paused' ? 'Resume' : 'Listen'}
           </span>
         </button>
         {listening ? (

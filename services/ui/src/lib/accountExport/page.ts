@@ -105,7 +105,7 @@ const PAGE_SCRIPT = String.raw`
     var lastLabel = null;
     function page() {
       flat.slice(shown, shown + PAGE).forEach(function (x) {
-        if (x.g.label && x.g.label !== lastLabel) { body.appendChild(el('p', 'month', x.g.label + ' · ' + x.g.count)); lastLabel = x.g.label; }
+        if (x.g.label && x.g.label !== lastLabel) { body.appendChild(el('p', 'month', x.g.label + ' | ' + x.g.count)); lastLabel = x.g.label; }
         body.appendChild(itemCard(x.item));
       });
       shown = Math.min(flat.length, shown + PAGE);
@@ -132,14 +132,14 @@ const PAGE_SCRIPT = String.raw`
     out.appendChild(el('h2', '', 'Export of ' + manifest.subject.username));
     out.appendChild(el('p', 'muted', 'Made ' + new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(manifest.exported_at)) + '. Read only.'));
     jarvisPresentExport(services, {}).forEach(function (svc) {
-      var sec = el('section'); sec.appendChild(el('h3', '', svc.label + ' · ' + svc.total));
+      var sec = el('section'); sec.appendChild(el('h3', '', svc.label + ' | ' + svc.total));
       svc.collections.forEach(function (c) { sec.appendChild(collectionBlock(c)); });
       out.appendChild(sec);
     });
   }
   form.addEventListener('submit', function (ev) {
     ev.preventDefault();
-    var pw = document.getElementById('pw'); msg.textContent = 'Opening…';
+    var pw = document.getElementById('pw'); msg.textContent = 'Opening...';
     var raw = document.getElementById('jarvis-export-data').textContent.replace(/\s+/g, '');
     var b = atob(raw), bytes = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) bytes[i] = b.charCodeAt(i);
     jarvisOpenExport(bytes, pw.value).then(function (text) { pw.value = ''; setShown(false); msg.textContent = ''; form.hidden = true; render(text); })

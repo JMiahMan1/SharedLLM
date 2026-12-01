@@ -35,9 +35,9 @@ describe('CommsSection', () => {
     expect(totals).toHaveTextContent('Calls2');
     expect(totals).toHaveTextContent('1 missed');
     expect(totals).toHaveTextContent('Talk time4 min');
-    expect(totals).toHaveTextContent('1 sent · 1 received');
+    expect(totals).toHaveTextContent('1 sent | 1 received');
     expect(totals).toHaveTextContent('App messages1');
-    expect(screen.getByTestId('member-comms-contacts')).toHaveTextContent('Leo · 2 texts');
+    expect(screen.getByTestId('member-comms-contacts')).toHaveTextContent('Leo | 2 texts');
     const items = screen.getAllByTestId('member-comms-item');
     expect(items).toHaveLength(5);
     expect(items[0]).toHaveTextContent('Text from Leo');
@@ -93,7 +93,7 @@ describe('CommsSection', () => {
     const voice = items[0];
     expect(within(voice).getByTestId('member-comms-voice')).toHaveTextContent('Voice message');
     expect(voice).toHaveTextContent('Meet me behind the gym after school.');
-    expect(voice).toHaveTextContent('Text with it: “listen to this”');
+    expect(voice).toHaveTextContent('Text with it: "listen to this"');
     // A typed text carries no badge, and no "text with it" line.
     expect(within(items[1]).queryByTestId('member-comms-voice')).not.toBeInTheDocument();
     expect(items[1]).not.toHaveTextContent('Text with it');

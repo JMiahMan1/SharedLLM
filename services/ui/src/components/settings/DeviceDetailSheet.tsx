@@ -91,7 +91,7 @@ function summariseExtra(extra: Record<string, unknown>): string {
   return Object.entries(extra)
     .filter(([, v]) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')
     .map(([k, v]) => `${k}: ${v}`)
-    .join(' · ');
+    .join(' | ');
 }
 
 /** One capability as a readable value; an absent one is "unknown", not a guess. */
@@ -131,7 +131,7 @@ function StepsSection({ source, userId }: { source: string; userId: string }) {
     retry: false,
   });
   const days = data?.sources?.[source];
-  if (isLoading) return <p className="text-xs text-slate-500">Loading steps…</p>;
+  if (isLoading) return <p className="text-xs text-slate-500">Loading steps...</p>;
   if (isError) {
     return (
       <p className="text-xs text-amber-300/90" data-testid="device-steps-error">
@@ -165,7 +165,7 @@ function StepsSection({ source, userId }: { source: string; userId: string }) {
       </div>
       <p className="mt-1 text-[11px] text-slate-400">
         {today[1].toLocaleString()} steps on {today[0]}
-        {data?.last_synced ? ' · last sync ' + new Date(data.last_synced * 1000).toLocaleString() : ''}
+        {data?.last_synced ? ' | last sync ' + new Date(data.last_synced * 1000).toLocaleString() : ''}
       </p>
     </div>
   );
@@ -179,7 +179,7 @@ function BatterySection({ deviceKey }: { deviceKey: string }) {
   const points = data
     .filter((r) => r.pct != null)
     .map((r) => ({ at: Date.parse(r.at), value: r.pct as number }));
-  if (isLoading) return <p className="text-xs text-slate-500">Loading battery history…</p>;
+  if (isLoading) return <p className="text-xs text-slate-500">Loading battery history...</p>;
   // "Not enough battery reports" is a claim about the device; a failed read is
   // not the same thing (the sibling BatteryHistory in CompanionDevicesPanel
   // already says so).
@@ -197,8 +197,8 @@ function BatterySection({ deviceKey }: { deviceKey: string }) {
     <div data-testid="device-battery">
       <Sparkline points={points} ariaLabel="Battery, last 24 hours" />
       <p className="mt-1 text-[11px] text-slate-500">
-        {points.length} readings · {Math.round(last.value)}% now
-        {charging ? ` · ${charging} while charging (no % on USB)` : ''}
+        {points.length} readings | {Math.round(last.value)}% now
+        {charging ? ` | ${charging} while charging (no % on USB)` : ''}
       </p>
     </div>
   );
@@ -210,11 +210,11 @@ function ActivitySection({ deviceKey }: { deviceKey: string }) {
     queryFn: () => api.getDeviceActivity(deviceKey, 24),
     retry: false,
   });
-  if (isLoading) return <p className="text-xs text-slate-500">Loading activity…</p>;
+  if (isLoading) return <p className="text-xs text-slate-500">Loading activity...</p>;
   if (isError || !data) {
     return (
       <p className="text-xs text-amber-300/90" data-testid="device-activity-error">
-        {error instanceof Error ? error.message : 'Could not read this device’s activity.'}
+        {error instanceof Error ? error.message : 'Could not read this device\'s activity.'}
       </p>
     );
   }
@@ -235,7 +235,7 @@ function ActivitySection({ deviceKey }: { deviceKey: string }) {
             className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-slate-300"
             data-testid={`device-count-${event}`}
           >
-            {event.replace(/_/g, ' ')} · {n}
+            {event.replace(/_/g, ' ')} | {n}
           </span>
         ))}
       </div>
@@ -320,7 +320,7 @@ export function DeviceDetailSheet({ device, onClose }: DeviceDetailSheetProps) {
             </p>
             <p className="text-[11px] text-slate-500 mt-0.5 uppercase tracking-wide break-all" data-testid="device-detail-kind">
               {deviceKindLabel(device.kind)}
-              {device.owner_username ? ` · ${device.owner_username}` : ''}
+              {device.owner_username ? ` | ${device.owner_username}` : ''}
             </p>
           </div>
           <button

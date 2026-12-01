@@ -89,8 +89,8 @@ def test_formatter_marks_scope_and_portability_and_respects_every_budget():
     for harness, budget in HARNESS_CHAR_BUDGETS.items():
         block = format_sim_block(items, harness, "qwen", is_admin=False)
         assert len(block) <= budget
-        assert "[System · portable]" in block
-        assert "[User · verified]" in block
+        assert "[System | portable]" in block
+        assert "[User | verified]" in block
         assert "verified-other-model" in block
         assert "unverified-on-current-family" in block
 

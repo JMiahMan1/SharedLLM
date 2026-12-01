@@ -90,7 +90,7 @@ describe('the model host card', () => {
           { category: 'reasoning', score: 45, tests_run: 4, tests_passed: 2 },
         ],
       }),
-    ).toBe('coding 20/100 · reasoning 45/100');
+    ).toBe('coding 20/100 | reasoning 45/100');
   });
 });
 
@@ -156,7 +156,7 @@ describe('teacher traces', () => {
   };
 
   it('says what the scrubber did to a kept trace', () => {
-    expect(scrubLabel(row)).toBe('masked · 3 masked · 1 step removed');
+    expect(scrubLabel(row)).toBe('masked | 3 masked | 1 step removed');
     expect(scrubLabel({ ...row, scrub_status: 'clean', scrub_masked: 0, scrub_dropped_steps: 0 })).toBe('clean');
   });
 
@@ -220,7 +220,7 @@ describe('teacher pipeline health', () => {
     });
 
     expect(rows[0].failing).toBe(true);
-    expect(rows[0].value).toContain('failed · 2 queued');
+    expect(rows[0].value).toContain('failed | 2 queued');
     expect(rows[1].value).toContain('1 new, 4 in all');
     expect(rows[2].value).toContain('waiting for an idle card');
     expect(rows[3].failing).toBe(false);

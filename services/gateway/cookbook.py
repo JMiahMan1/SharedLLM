@@ -327,7 +327,7 @@ async def read_recipe(run: Runner, caller: Caller, path: Any = None, title: Any 
     if not target and str(title or "").strip():
         target = await _find_by_title(run, caller, str(title)) or ""
         if not target:
-            return _fail(f"“{title}” is not in the cookbook.")
+            return _fail(f'"{title}" is not in the cookbook.')
     if not is_recipe_path(target):
         return _fail("That is not a recipe in the cookbook.")
     text, etag, res = await _read(run, caller.house_creds, target)
@@ -359,7 +359,7 @@ async def _create(run: Runner, caller: Caller, title: str, body: str) -> dict:
         "write", title=title, category=COOKBOOK_DIR, content=body, if_none_match=True,
     ))
     if (res.get("detail") or {}).get("conflict"):
-        return _fail(f"A recipe called “{title}” is already in the cookbook.", exists=True)
+        return _fail(f'A recipe called "{title}" is already in the cookbook.', exists=True)
     return res
 
 
@@ -405,7 +405,7 @@ async def save_recipe(
     # photos live in. (Writing a new file and deleting the old one lost them:
     # Nextcloud Notes deletes a deleted note's attachment folder.)
     if await _find_by_title(run, caller, name) not in (None, target):
-        return _fail(f"A recipe called “{name}” is already in the cookbook.", exists=True)
+        return _fail(f'A recipe called "{name}" is already in the cookbook.', exists=True)
     moved = await run(caller.house_creds, _note("move", path=target, title=name))
     if not _succeeded(moved):
         return moved

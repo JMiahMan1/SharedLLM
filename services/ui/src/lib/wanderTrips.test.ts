@@ -116,7 +116,7 @@ describe('filterTrips', () => {
     expect(filterTrips([mine, theirs], 'all', 'sam')).toHaveLength(2);
   });
 
-  it('returns only the caller’s own trips on the mine tab', () => {
+  it('returns only the caller\'s own trips on the mine tab', () => {
     const filtered = filterTrips([mine, theirs], 'mine', 'sam');
     expect(filtered.map((t) => t.id)).toEqual(['b']);
   });
@@ -273,8 +273,8 @@ describe('relativeTime', () => {
 
 describe('formatDistanceMeters', () => {
   it('switches to miles past a mile', () => {
-    expect(formatDistanceMeters(120)).toBe(' · 120 m');
-    expect(formatDistanceMeters(1609.34)).toBe(' · 1.0 mi');
+    expect(formatDistanceMeters(120)).toBe(' | 120 m');
+    expect(formatDistanceMeters(1609.34)).toBe(' | 1.0 mi');
   });
 
   it('is empty when unknown', () => {

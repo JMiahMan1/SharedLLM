@@ -1,4 +1,4 @@
-"""Unified media endpoints (docs/MEDIA_OVERHAUL.md §7.5).
+"""Unified media endpoints (docs/MEDIA_OVERHAUL.md Section 7.5).
 
 Each test drives one endpoint through the authenticated ``client`` fixture and
 mocks the two upstreams at their real boundaries: ``main._ma_rpc`` for Music

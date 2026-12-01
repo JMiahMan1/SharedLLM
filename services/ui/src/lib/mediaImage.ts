@@ -7,7 +7,7 @@ import { currentMediaToken, ensureMediaToken } from './mediaToken';
  * Music Assistant hands out relative image paths and provider URLs; the
  * gateway is the only service that can fetch both with the right credentials.
  * An `<img>` cannot send headers, so the URL carries the signed media token
- * (`?user=&mt=`, §7.4), never the API key. Until a token is held this returns
+ * (`?user=&mt=`, Section 7.4), never the API key. Until a token is held this returns
  * null (the caller shows its placeholder) and asks for one; components that
  * call it subscribe with `useMediaToken()` so they re-render once it arrives.
  */

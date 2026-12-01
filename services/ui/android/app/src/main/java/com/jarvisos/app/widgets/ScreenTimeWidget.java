@@ -100,7 +100,7 @@ public class ScreenTimeWidget extends AppWidgetProvider {
         if (!kids.isEmpty()) {
             views.setViewVisibility(R.id.stw_self, View.GONE);
             views.setViewVisibility(R.id.stw_family, View.VISIBLE);
-            views.setTextViewText(R.id.stw_title, "SCREEN TIME · FAMILY");
+            views.setTextViewText(R.id.stw_title, "SCREEN TIME - FAMILY");
             for (int i = 0; i < KID.length; i++) {
                 if (i >= kids.size()) {
                     views.setViewVisibility(KID[i], View.GONE);

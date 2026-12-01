@@ -39,7 +39,7 @@ describe('AppsCard', () => {
     const attention = await screen.findByTestId('apps-attention');
     expect(within(attention).getByText(/Block World/)).toBeInTheDocument();
     expect(within(attention).getByText('Rated Teen, above the Everyone 10+ limit')).toBeInTheDocument();
-    expect(screen.getByTestId('apps-limit')).toHaveTextContent('Age 10 · apps up to Everyone 10+');
+    expect(screen.getByTestId('apps-limit')).toHaveTextContent('Age 10 | apps up to Everyone 10+');
     const all = screen.getByTestId('apps-all');
     expect(within(all).getByText('Example')).toBeInTheDocument();
     expect(within(all).getByText('Checking its Play listing and reviews')).toBeInTheDocument();
@@ -94,7 +94,7 @@ describe('AppsCard', () => {
     renderWithProviders(<AppsCard username="kid" name="Sam" />);
     const unused = await screen.findByTestId('apps-unused');
     expect(within(unused).getByText('Old Game')).toBeInTheDocument();
-    expect(within(unused).getByText(/Last used 3 months ago · 300 MB/)).toBeInTheDocument();
+    expect(within(unused).getByText(/Last used 3 months ago | 300 MB/)).toBeInTheDocument();
     expect(within(unused).getByText(/remove it on Sam's device/)).toBeInTheDocument();
     fireEvent.click(within(unused).getByRole('button', { name: 'Keep' }));
     await waitFor(() => expect(posted).toContainEqual({ path: 'dismiss', body: { package: 'com.example.oldgame', kind: 'unused' } }));
@@ -144,9 +144,9 @@ describe('RequestsCard with a verdict', () => {
     );
     renderWithProviders(<RequestsCard username="kid" name="Sam" kinds={['app']} />);
     const verdict = await screen.findByTestId('request-verdict-4');
-    expect(verdict).toHaveTextContent('Rated Teen · above the Everyone 10+ limit');
+    expect(verdict).toHaveTextContent('Rated Teen | above the Everyone 10+ limit');
     expect(verdict).toHaveTextContent('Contact with strangers or chat');
-    expect(verdict).toHaveTextContent('Ads · In-app purchases · Users Interact');
+    expect(verdict).toHaveTextContent('Ads | In-app purchases | Users Interact');
     expect(screen.getByTestId('request-verdict-5')).toHaveTextContent('Checking its Play listing and reviews');
   });
 

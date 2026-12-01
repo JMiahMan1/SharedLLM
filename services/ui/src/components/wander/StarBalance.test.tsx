@@ -98,8 +98,8 @@ describe('StarBalance', () => {
 
     await waitFor(() => expect(screen.getByTestId('star-ledger')).toBeTruthy());
     const ledger = screen.getByTestId('star-ledger');
-    expect(ledger.textContent).toContain('+2 · game · won the quiz · dad');
-    expect(ledger.textContent).toContain('-1 · manual · took my cookie · kiddo');
+    expect(ledger.textContent).toContain('+2 | game | won the quiz | dad');
+    expect(ledger.textContent).toContain('-1 | manual | took my cookie | kiddo');
   });
 });
 

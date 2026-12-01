@@ -34,7 +34,7 @@ export default function BluetoothListeners({ areas }: { areas: Array<{ area_id: 
       {listeners.error ? (
         <p className="mt-2 text-xs text-amber-300/90">{failureText(listeners.error)}</p>
       ) : listeners.isPending ? (
-        <p className="mt-2 text-xs text-slate-500">Reading the hub's listeners…</p>
+        <p className="mt-2 text-xs text-slate-500">Reading the hub's listeners...</p>
       ) : rows.length === 0 ? (
         <p className="mt-2 text-xs text-slate-400">The hub has no Bluetooth listeners yet.</p>
       ) : (
@@ -47,8 +47,8 @@ export default function BluetoothListeners({ areas }: { areas: Array<{ area_id: 
                   <span className="block truncate text-sm text-slate-200">{label}</span>
                   <span className="block text-xs text-slate-500">
                     {l.online ? 'Listening' : 'Not listening'}
-                    {typeof l.advertisements === 'number' ? ` · ${l.advertisements.toLocaleString()} heard` : ''}
-                    {!l.area_id ? ' · no room yet' : ''}
+                    {typeof l.advertisements === 'number' ? ` | ${l.advertisements.toLocaleString()} heard` : ''}
+                    {!l.area_id ? ' | no room yet' : ''}
                   </span>
                 </span>
                 <select

@@ -636,7 +636,7 @@ function BibleReaderPane({
                 {passage?.version}
                 {passage?.offline && (
                   <span data-testid="bible-offline-copy" title="The server could not be reached; this is the copy saved on this device.">
-                    {' '}· Offline copy
+                    {' '}| Offline copy
                   </span>
                 )}
               </p>

@@ -55,7 +55,7 @@ export default function HealthTodayWidget({ settingsButton }: IWidgetProps) {
       rows.push({
         key: 'sleep',
         icon: <Moon size={13} className="text-sky-300" />,
-        text: night ? `Slept ${formatMinutes(night.duration_minutes)}${summary.sleep.score ? ` · ${summary.sleep.score.score}/100` : ''}` : 'No sleep logged for last night',
+        text: night ? `Slept ${formatMinutes(night.duration_minutes)}${summary.sleep.score ? ` | ${summary.sleep.score.score}/100` : ''}` : 'No sleep logged for last night',
       });
     }
     if (on('water')) {
@@ -102,7 +102,7 @@ export default function HealthTodayWidget({ settingsButton }: IWidgetProps) {
             <Sun size={14} className="text-amber-300" />
             {readiness ? (
               <span className={`text-sm font-semibold ${tone.text}`}>
-                Readiness {readiness.score} · <span className="capitalize">{readiness.label}</span>
+                Readiness {readiness.score} | <span className="capitalize">{readiness.label}</span>
               </span>
             ) : (
               <span className="text-xs text-slate-400">No readiness yet: log sleep or the check-in.</span>

@@ -35,10 +35,10 @@ export function recipeBodyText(body: string): string {
 function excerpt(text: string, limit = EXCERPT_CHARS): string {
   const flat = text.replace(/\s+/g, ' ').trim();
   if (flat.length <= limit) return flat;
-  const clipped = flat.slice(0, limit);
+  const clipped = flat.slice(0, Math.max(0, limit - 3));
   const at = clipped.lastIndexOf(' ');
   const cut = at > limit * 0.6 ? clipped.slice(0, at) : clipped;
-  return `${cut.trimEnd()}…`;
+  return `${cut.trimEnd()}...`;
 }
 
 /** A short preview line for the share sheet (header stripped, no long tail). */

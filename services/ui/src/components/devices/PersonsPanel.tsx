@@ -88,7 +88,7 @@ function PersonRow({ person, trackers, taken, users, onChanged }: {
           </p>
           <p className="text-xs text-slate-400">
             {person.jarvis_user ? `Jarvis user ${person.jarvis_user}` : 'No Jarvis user'}
-            {person.state ? ` · ${person.state.replace('_', ' ')}` : ''}
+            {person.state ? ` | ${person.state.replace('_', ' ')}` : ''}
           </p>
           <p className="break-words text-xs text-slate-500">{names.length ? names.join(', ') : 'No trackers'}</p>
           {!editable && <p className="text-xs text-slate-500">Name, user and phones follow their Jarvis account; change them in Jarvis.</p>}
@@ -137,7 +137,7 @@ export default function PersonsPanel() {
   const users = (family.data ?? []).map((m) => m.username);
   return (
     <SetupSection title="People" icon={Users} testId="persons">
-      {list.isLoading && <p className="p-4 text-sm text-slate-500">Loading people…</p>}
+      {list.isLoading && <p className="p-4 text-sm text-slate-500">Loading people...</p>}
       {list.error && <p className="p-4 text-sm text-amber-300/90" role="alert">{failureText(list.error)}</p>}
       {list.data && persons.length === 0 && <p className="p-4 text-sm text-slate-500">No people yet.</p>}
       <ul className="divide-y divide-white/5">

@@ -171,7 +171,7 @@ describe('BibleAdminPanel', () => {
     expect(screen.queryByTestId('bible-admin-provider-open-api.bible')).toBeNull();
   });
 
-  it('lists a provider’s translations and installs the chosen one', async () => {
+  it('lists a provider\'s translations and installs the chosen one', async () => {
     apiMock.getBibleProviderTranslations.mockResolvedValue({
       provider: PROVIDER_OK,
       translations: [
@@ -271,7 +271,7 @@ describe('BibleAdminPanel', () => {
     expect(await screen.findByTestId('bible-admin-upload-go')).toBeDisabled();
   });
 
-  it('shows the importer’s log after a successful install', async () => {
+  it('shows the importer\'s log after a successful install', async () => {
     renderPanel();
     await userEvent.type(await screen.findByTestId('bible-admin-path-code'), 'esv');
     await userEvent.type(screen.getByTestId('bible-admin-path-file'), '/data/bible/esv.pdf');

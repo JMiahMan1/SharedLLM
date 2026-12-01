@@ -4,7 +4,7 @@ import { livePosition } from '../store/ingest';
 import { useMediaStore, type AbsSession } from '../store/mediaStore';
 import type { SharedPlayer } from '../../../context/webPlayerContext';
 
-/** How often a playing book's position is saved (§7.5). */
+/** How often a playing book's position is saved (Section 7.5). */
 export const PROGRESS_INTERVAL_MS = 15_000;
 
 export interface OutputReading {

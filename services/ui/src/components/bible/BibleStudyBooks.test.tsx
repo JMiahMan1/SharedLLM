@@ -125,7 +125,7 @@ describe('study book shelf', () => {
 
     renderShelf();
 
-    expect(await screen.findByText('No study books yet. Import one in Admin › Bible.')).toBeInTheDocument();
+    expect(await screen.findByText('No study books yet. Import one in Admin > Bible.')).toBeInTheDocument();
     expect(screen.queryByText('Empty Import')).not.toBeInTheDocument();
   });
 });

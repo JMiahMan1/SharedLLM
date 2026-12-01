@@ -51,7 +51,7 @@ function PersonRow({ person }: { person: FeedPerson }) {
           )}
         </p>
         <p className="text-[11px] text-slate-500 truncate">
-          {chips.length ? chips.join(' · ') : 'Sharing enabled, no activity recorded yet'}
+          {chips.length ? chips.join(' | ') : 'Sharing enabled, no activity recorded yet'}
         </p>
       </div>
     </div>
@@ -124,7 +124,7 @@ export default function FamilyActivityCard() {
       </div>
 
       {loading ? (
-        <p className="text-sm text-slate-500 py-4 text-center">Loading family activity…</p>
+        <p className="text-sm text-slate-500 py-4 text-center">Loading family activity...</p>
       ) : errored ? (
         <p className="text-sm text-slate-500 py-4 text-center">Activity feed unavailable.</p>
       ) : (
@@ -135,8 +135,7 @@ export default function FamilyActivityCard() {
           ))}
           {others.length === 0 && (
             <p data-testid="feed-empty" className="text-sm text-slate-500 pt-2">
-              No one else is sharing activity yet. Family members can turn on sharing in Settings →
-              Activity sharing.
+              No one else is sharing activity yet. Family members can turn on sharing in Settings &gt; Activity sharing.
             </p>
           )}
           <p className="text-[10px] text-slate-600 pt-2 border-t border-white/5 mt-1">

@@ -74,10 +74,10 @@ export function foldEvent(turn: LiveTurn, event: WorkspaceChatEvent): LiveTurn {
 export function toolSummary(input: Record<string, unknown>): string {
   for (const key of ['query', 'prompt', 'task', 'instruction', 'path', 'file_path', 'image_path', 'command', 'url', 'action', 'text', 'description']) {
     const value = input[key];
-    if (typeof value === 'string' && value.trim()) return value.length > 80 ? `${value.slice(0, 80)}…` : value;
+    if (typeof value === 'string' && value.trim()) return value.length > 80 ? `${value.slice(0, 80)}...` : value;
   }
   const first = Object.values(input).find((v) => typeof v === 'string' && v.trim()) as string | undefined;
-  return first ? (first.length > 80 ? `${first.slice(0, 80)}…` : first) : '';
+  return first ? (first.length > 80 ? `${first.slice(0, 80)}...` : first) : '';
 }
 
 export type ToolKind = 'tool' | 'delegation' | 'subagent';

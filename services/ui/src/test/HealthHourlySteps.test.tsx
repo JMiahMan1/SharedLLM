@@ -116,7 +116,7 @@ describe('the day view charts activity by the hour', () => {
     const chart = await screen.findByTestId('step-hour-chart');
     expect(within(chart).getByTestId('hour-bar-8')).toBeInTheDocument();
     expect(within(chart).getByTestId('hour-bar-13')).toBeInTheDocument();
-    expect(screen.getByTestId('hour-chart-busiest')).toHaveTextContent('Busiest 8am · 640 steps');
+    expect(screen.getByTestId('hour-chart-busiest')).toHaveTextContent('Busiest 8am | 640 steps');
   });
 
   it('pairs the total with the busiest hour instead of a one-day average', async () => {

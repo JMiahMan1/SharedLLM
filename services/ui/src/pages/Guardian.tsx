@@ -81,7 +81,7 @@ const minutesWord = (m: number) => (m < 60 ? `${m} min` : `${m / 60} hr`);
  * left, asking a parent, the phone's protection and "I need to talk".
  *
  * Every card is the same one the family member page uses; this page only
- * gathers them, so there is one implementation of each. `/guardian?child=…`
+ * gathers them, so there is one implementation of each. `/guardian?child=...`
  * (older notices) still opens that child's family member page.
  */
 export default function Guardian() {
@@ -176,8 +176,8 @@ function ChildStatusBanner({ child, status }: { child: FamilyRecord; status?: Sc
   const summaryText = status.locked
     ? lockedLine(status)
     : status.remaining_min !== null
-      ? `${duration(status.remaining_min * 60000)} remaining today · ${duration(status.used_min * 60000)} used`
-      : `${duration(status.used_min * 60000)} used today · no daily limit`;
+      ? `${duration(status.remaining_min * 60000)} remaining today | ${duration(status.used_min * 60000)} used`
+      : `${duration(status.used_min * 60000)} used today | no daily limit`;
 
   return (
     <section
@@ -221,7 +221,7 @@ function ChildStatusBanner({ child, status }: { child: FamilyRecord; status?: Sc
               data-testid="guardian-quick-pause"
             >
               {status.paused ? <Play size={14} aria-hidden /> : <Pause size={14} aria-hidden />}
-              <span>{pause.isPending && !pause.variables?.until ? 'Saving…' : status.paused ? 'Resume' : 'Pause'}</span>
+              <span>{pause.isPending && !pause.variables?.until ? 'Saving...' : status.paused ? 'Resume' : 'Pause'}</span>
             </button>
             <button
               type="button"
@@ -402,7 +402,7 @@ function GuardianChildren() {
             disabled={isFetching}
             className="glass-button min-h-11 rounded-xl px-4 text-xs font-semibold text-white disabled:opacity-50"
           >
-            {isFetching ? 'Trying…' : 'Try again'}
+            {isFetching ? 'Trying...' : 'Try again'}
           </button>
         </div>
       </div>
@@ -414,7 +414,7 @@ function GuardianChildren() {
       <div className={PAGE} data-testid="guardian-page">
         <Header description="The week, what to talk about and every control, one child at a time." />
         <p className="glass-panel rounded-2xl p-5 text-sm text-slate-300" data-testid="guardian-no-children">
-          No children in the family yet. Family roles are set in Admin → Users → Family.
+          No children in the family yet. Family roles are set in Admin &gt; Users &gt; Family.
         </p>
       </div>
     );

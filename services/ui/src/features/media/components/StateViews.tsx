@@ -4,7 +4,7 @@ import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { muted, secondaryButton, text } from './ui';
 
 /**
- * The states every media data view has (§4.5): skeletons at the real size
+ * The states every media data view has (Section 4.5): skeletons at the real size
  * while loading, an inline error naming the service with Retry, an empty
  * message with a way forward, and a notice when one service is down but the
  * rest still answered.

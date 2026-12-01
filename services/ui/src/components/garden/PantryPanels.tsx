@@ -85,8 +85,8 @@ export function HarvestForecastPanel({
                 )}
               </div>
               <p className="text-[11px] text-slate-400 mt-1">
-                Est. {shortDate(item.estimated_ready_date)} · window to {shortDate(item.harvest_window_end)}
-                {item.blanching_minutes ? ` · blanch ${item.blanching_minutes} min to freeze` : ''}
+                Est. {shortDate(item.estimated_ready_date)} | window to {shortDate(item.harvest_window_end)}
+                {item.blanching_minutes ? ` | blanch ${item.blanching_minutes} min to freeze` : ''}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {item.preservation_methods.map((method) => (
@@ -143,9 +143,9 @@ export function PreservationCropCard({ crop }: { crop: PreservationCrop }) {
         {crop.methods.map((method) => (
           <li key={method.method} className="text-[11px] text-slate-300">
             <span className="text-white">{method.label}</span>
-            {method.blanching_minutes ? ` · blanch ${method.blanching_minutes} min` : ''}
-            {method.storage ? ` · ${method.storage}` : ''}
-            {method.requires_acidification ? ' · acidify (tested recipe)' : ''}
+            {method.blanching_minutes ? ` | blanch ${method.blanching_minutes} min` : ''}
+            {method.storage ? ` | ${method.storage}` : ''}
+            {method.requires_acidification ? ' | acidify (tested recipe)' : ''}
           </li>
         ))}
       </ul>
@@ -169,7 +169,7 @@ export function ComboCard({ combo }: { combo: PreservationCombo }) {
       </div>
       <p className="text-[11px] text-slate-400 mt-1">
         {combo.matched_crops.join(' + ')}
-        {combo.missing_crops.length > 0 ? ` · missing ${combo.missing_crops.join(', ')}` : ''}
+        {combo.missing_crops.length > 0 ? ` | missing ${combo.missing_crops.join(', ')}` : ''}
       </p>
       {combo.note && <p className="text-[11px] text-slate-400 mt-1">{combo.note}</p>}
       {combo.ready && <SafetyCallout safety={combo.safety} />}
@@ -199,8 +199,8 @@ export function GoalProgressBar({ goal }: { goal: PantryGoalProgress }) {
         <div className="h-full rounded-full bg-emerald-500" style={{ width: `${goal.percent_complete}%` }} />
       </div>
       <p className="text-[10px] text-slate-400 mt-1">
-        {goal.qty_remaining} {goal.unit} left · {goal.batch_count} batch{goal.batch_count === 1 ? '' : 'es'}
-        {goal.unit_mismatch ? ` · ignoring batches in ${goal.mismatched_units.join(', ')}` : ''}
+        {goal.qty_remaining} {goal.unit} left | {goal.batch_count} batch{goal.batch_count === 1 ? '' : 'es'}
+        {goal.unit_mismatch ? ` | ignoring batches in ${goal.mismatched_units.join(', ')}` : ''}
       </p>
     </li>
   );
@@ -227,9 +227,9 @@ export function BatchCard({
         )}
       </div>
       <p className="text-[11px] text-slate-400 mt-1">
-        {batch.qty_remaining} of {batch.qty_initial} {batch.unit} left · {batch.method_label || methodName(batch.method)}
-        {batch.storage_location ? ` · ${batch.storage_location}` : ''}
-        {batch.use_by_date ? ` · use by ${shortDate(batch.use_by_date)}` : ''}
+        {batch.qty_remaining} of {batch.qty_initial} {batch.unit} left | {batch.method_label || methodName(batch.method)}
+        {batch.storage_location ? ` | ${batch.storage_location}` : ''}
+        {batch.use_by_date ? ` | use by ${shortDate(batch.use_by_date)}` : ''}
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button type="button" onClick={onUse} disabled={busy} className={`${buttonClass} !bg-amber-500/20 !text-amber-200`}>
@@ -379,7 +379,7 @@ function BatchModal({
           <div className="flex flex-wrap gap-3 pt-2">
             <button type="button" onClick={onClose} className={`${buttonClass} flex-1`}>Cancel</button>
             <button type="submit" disabled={save.isPending} className={`${buttonClass} flex-1 !bg-emerald-600 !text-white`}>
-              {save.isPending ? 'Saving…' : batch ? 'Save changes' : 'Add batch'}
+              {save.isPending ? 'Saving...' : batch ? 'Save changes' : 'Add batch'}
             </button>
           </div>
         </form>

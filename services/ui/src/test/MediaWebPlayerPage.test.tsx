@@ -115,7 +115,7 @@ describe('Media page: this device (web player)', () => {
   it('UX-04 offers Try again once automatic retries have given up', async () => {
     p.state = player({ isConnected: false, connectionState: 'FAILED', error: 'Lost the connection to Music Assistant.' });
     renderWithProviders(<Media />);
-    expect(await screen.findByText(/Couldn’t connect this device/)).toBeInTheDocument();
+    expect(await screen.findByText(/Couldn't connect this device/)).toBeInTheDocument();
     await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     expect(p.state.reconnect).toHaveBeenCalled();
   });
@@ -189,14 +189,14 @@ describe('Media page: when a provider is down', () => {
       }),
     );
     renderWithProviders(<Media />);
-    expect(await screen.findByText('Couldn’t load your music', {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't load your music", {}, { timeout: 4000 })).toBeInTheDocument();
     expect(screen.queryByText('Nothing here yet')).not.toBeInTheDocument();
     const before = calls;
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(calls).toBeGreaterThan(before));
   });
 
-  it('keeps the audiobook shelf up and says which service is down (§4.5 partial)', async () => {
+  it('keeps the audiobook shelf up and says which service is down (Section 4.5 partial)', async () => {
     serveHome({ errors: { ma: 'Music Assistant is unreachable: ClientConnectorError', abs: null } });
     renderWithProviders(<Media />);
     expect(await screen.findByText(/Music Assistant did not answer/)).toBeInTheDocument();

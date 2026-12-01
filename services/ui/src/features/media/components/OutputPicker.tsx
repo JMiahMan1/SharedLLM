@@ -8,7 +8,7 @@ import { useMediaScreen } from '../pages/MediaScreen';
 import { muted, row, text } from './ui';
 
 /**
- * "Playing on …": a chip in the header naming the output the controls drive
+ * "Playing on ...": a chip in the header naming the output the controls drive
  * (UX-01), opening a list of this device and every speaker and TV, each with
  * what it is doing. Picking one only changes what the controls drive; moving
  * the music is the Now Playing sheet's "Play here".

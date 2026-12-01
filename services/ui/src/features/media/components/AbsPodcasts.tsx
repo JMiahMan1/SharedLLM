@@ -32,7 +32,7 @@ export function AbsPodcasts({ report }: { report: AbsPodcastsResponse }) {
         <h2 className={`text-lg font-semibold ${text}`}>Your podcasts</h2>
         <p className={`text-xs ${muted}`}>
           {shows.length} {shows.length === 1 ? 'show' : 'shows'}
-          {attention ? ` · ${attention} need a look` : ' · all up to date'}
+          {attention ? ` | ${attention} need a look` : ' | all up to date'}
         </p>
       </div>
       <ul className="space-y-1">

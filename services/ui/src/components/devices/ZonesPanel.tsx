@@ -102,8 +102,8 @@ function ZoneRow({ zone, onChanged }: { zone: Zone; onChanged: () => void }) {
           </p>
           <p className="text-xs text-slate-400">
             {zoneOrigin(zone)}
-            {zone.radius != null && ` · ${Math.round(zone.radius)} m`}
-            {zone.passive && ' · passive'}
+            {zone.radius != null && ` | ${Math.round(zone.radius)} m`}
+            {zone.passive && ' | passive'}
           </p>
           {zone.entity_id && <p className="break-all font-mono text-[11px] text-slate-500">{zone.entity_id}</p>}
           {isHome && (
@@ -175,7 +175,7 @@ export default function ZonesPanel() {
         Every place the family has lives here on the hub: Home, the zones you draw, and the places people save in{' '}
         <Link to={WANDER_PLACES_LINK} className="inline-flex min-h-11 items-center text-purple-300 underline">Wander &gt; Places</Link>.
       </p>
-      {list.isLoading && <p className="p-4 text-sm text-slate-500">Loading zones…</p>}
+      {list.isLoading && <p className="p-4 text-sm text-slate-500">Loading zones...</p>}
       {list.error && <p className="p-4 text-sm text-amber-300/90" role="alert">{failureText(list.error)}</p>}
       <ul className="divide-y divide-white/5">{zones.map((z) => <ZoneRow key={z.id} zone={z} onChanged={refresh} />)}</ul>
       <div className="border-t border-white/5 px-4 py-3">

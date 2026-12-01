@@ -56,7 +56,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:hint="Type to search entities…"
+            android:hint="Type to search entities..."
             android:inputType="text"
             android:imeOptions="actionSearch"
             android:maxLines="1"

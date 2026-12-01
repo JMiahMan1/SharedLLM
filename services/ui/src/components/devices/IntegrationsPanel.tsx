@@ -160,7 +160,7 @@ export default function IntegrationsPanel() {
                   >
                     <span className="block truncate text-sm font-semibold text-amber-100">{entry.title}</span>
                     <span className="block truncate text-xs text-slate-400">
-                      {[entry.label, entryNeedsText(entry) || offlineSince(entry.offline_since)].filter(Boolean).join(' · ')}
+                      {[entry.label, entryNeedsText(entry) || offlineSince(entry.offline_since)].filter(Boolean).join(' | ')}
                     </span>
                   </button>
                   {(entry.needs === 'password' || entry.needs === 'login')
@@ -211,7 +211,7 @@ export default function IntegrationsPanel() {
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-semibold text-white">{entry.title}</span>
                     <span className="block text-xs text-slate-400">
-                      {entry.label} · {entry.devices.length} device{entry.devices.length === 1 ? '' : 's'} ·{' '}
+                      {entry.label} | {entry.devices.length} device{entry.devices.length === 1 ? '' : 's'} |{' '}
                       <span className={stateTone(entry.state)}>{entry.disabled_by ? 'disabled' : entry.state.replace('_', ' ')}</span>
                     </span>
                   </span>
@@ -279,7 +279,7 @@ export default function IntegrationsPanel() {
                         <p className="truncate text-sm text-slate-200">{d.name}</p>
                         <p className="text-xs text-slate-500">
                           {[d.manufacturer, d.model].filter(Boolean).join(' ')}
-                          {d.entities.length ? ` · ${d.entities.length} entities` : ''}
+                          {d.entities.length ? ` | ${d.entities.length} entities` : ''}
                         </p>
                       </div>
                       <span className="flex flex-wrap items-center gap-2">

@@ -251,7 +251,7 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
         ) : !feed?.entries.length ? (
           <div className="space-y-2">
             <p className="text-xs text-slate-500">
-              {feed?.note ?? 'Nobody has shared their reading yet. Share it in Settings → Share my activity.'}
+              {feed?.note ?? 'Nobody has shared their reading yet. Share it in Settings > Share my activity.'}
             </p>
             <p className="text-[11px] text-slate-500/70 italic">
               When you share, family members can encourage each other with a simple &ldquo;Dad read today&rdquo; notice.
@@ -265,8 +265,8 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
                   <span className="flex-1 min-w-0">
                     <span className="block text-sm text-slate-200 truncate">{entry.username}</span>
                     <span className="block text-[11px] text-slate-500">
-                      {entry.read_streak_current} day streak · {entry.days_read} days read
-                      {entry.achievements.length ? ` · ${entry.achievements.length} badges` : ''}
+                      {entry.read_streak_current} day streak | {entry.days_read} days read
+                      {entry.achievements.length ? ` | ${entry.achievements.length} badges` : ''}
                     </span>
                   </span>
                   <span className="shrink-0 text-xs text-amber-300 tabular-nums">{entry.points} pts</span>

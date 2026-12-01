@@ -71,7 +71,7 @@ export function ZoneFrostPanel({ profile }: { profile?: GardenProfile }) {
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => detectZone.mutate()} disabled={detectZone.isPending} className={buttonClass}>
             <Compass size={14} className="inline mr-1" />
-            {detectZone.isPending ? 'Detecting…' : 'Auto-detect'}
+            {detectZone.isPending ? 'Detecting...' : 'Auto-detect'}
           </button>
           <button type="button" onClick={() => setEditing((open) => !open)} className={buttonClass}>
             {editing ? 'Close' : 'Edit'}
@@ -132,7 +132,7 @@ export function ZoneFrostPanel({ profile }: { profile?: GardenProfile }) {
               disabled={saveProfile.isPending}
               className="px-4 py-2 rounded-lg bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-50 text-sm pointer-coarse:min-h-11"
             >
-              {saveProfile.isPending ? 'Saving…' : 'Save climate'}
+              {saveProfile.isPending ? 'Saving...' : 'Save climate'}
             </button>
           </div>
         </form>
@@ -212,7 +212,7 @@ function PantryGoalCard({ goal }: { goal: PantryGoalOut }) {
         <div>
           <div className="text-sm font-medium text-white">{goal.item}</div>
           <div className="text-xs text-slate-400">
-            {goal.target_qty} {goal.unit} · {goal.method.replaceAll('_', ' ')} · {goal.season_year}
+            {goal.target_qty} {goal.unit} | {goal.method.replaceAll('_', ' ')} | {goal.season_year}
           </div>
         </div>
         <button type="button" onClick={() => remove.mutate()} className="text-red-400 hover:text-red-300 pointer-coarse:min-h-11 px-2" aria-label={`Remove ${goal.item}`}>
@@ -235,11 +235,11 @@ function PantryGoalCard({ goal }: { goal: PantryGoalOut }) {
           </div>
         </div>
       ) : (
-        <p className="mt-2 text-xs text-slate-500">{calc.isLoading ? 'Calculating…' : 'No crop chosen yet.'}</p>
+        <p className="mt-2 text-xs text-slate-500">{calc.isLoading ? 'Calculating...' : 'No crop chosen yet.'}</p>
       )}
       {result?.crops?.length ? (
         <p className="mt-2 text-[11px] text-slate-400">
-          {(result.crops as CalcCrop[]).map((crop) => `${crop.common_name}: ${crop.plant_count} plants`).join(' · ')}
+          {(result.crops as CalcCrop[]).map((crop) => `${crop.common_name}: ${crop.plant_count} plants`).join(' | ')}
         </p>
       ) : null}
     </div>
@@ -342,7 +342,7 @@ export function DualSizingPanel({ familySize, species }: { familySize: number | 
               </select>
             </label>
             <button type="button" onClick={() => calculate.mutate()} disabled={calculate.isPending || selected.length === 0} className={buttonClass}>
-              {calculate.isPending ? 'Calculating…' : 'Calculate'}
+              {calculate.isPending ? 'Calculating...' : 'Calculate'}
             </button>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto pr-1">
@@ -372,7 +372,7 @@ export function DualSizingPanel({ familySize, species }: { familySize: number | 
                 {(sizing.crops as SizingCrop[]).map((crop) => (
                   <div key={crop.species_ref} className="rounded-lg bg-white/5 border border-white/5 px-3 py-2 text-xs">
                     <div className="text-white font-medium">{crop.common_name}</div>
-                    <div className="text-slate-400">{crop.plant_count} plants · {crop.sqft} sq ft</div>
+                    <div className="text-slate-400">{crop.plant_count} plants | {crop.sqft} sq ft</div>
                   </div>
                 ))}
               </div>
@@ -417,7 +417,7 @@ export function DualSizingPanel({ familySize, species }: { familySize: number | 
             </label>
             <div className="sm:col-span-5 flex justify-end">
               <button type="submit" disabled={addGoal.isPending || !item.trim()} className="px-4 py-2 rounded-lg bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-50 text-sm pointer-coarse:min-h-11">
-                <Plus size={14} className="inline mr-1" /> {addGoal.isPending ? 'Adding…' : 'Add goal'}
+                <Plus size={14} className="inline mr-1" /> {addGoal.isPending ? 'Adding...' : 'Add goal'}
               </button>
             </div>
           </form>
@@ -537,7 +537,7 @@ export function PlansPanel({
           </label>
           <div className="sm:col-span-5 flex justify-end">
             <button type="submit" disabled={createPlan.isPending || !name.trim()} className="px-4 py-2 rounded-lg bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-50 text-sm pointer-coarse:min-h-11">
-              {createPlan.isPending ? 'Creating…' : 'Create plan'}
+              {createPlan.isPending ? 'Creating...' : 'Create plan'}
             </button>
           </div>
         </form>
@@ -557,7 +557,7 @@ export function PlansPanel({
               <button type="button" onClick={() => onSelect(plan.id)} className="text-left flex-1 min-w-40">
                 <span className="block text-sm text-white font-medium">{plan.name}</span>
                 <span className="block text-xs text-slate-400">
-                  {plan.season.replaceAll('_', ' ')} {plan.year} · {plan.mode.replaceAll('_', ' ')} · {plan.family_size} family
+                  {plan.season.replaceAll('_', ' ')} {plan.year} | {plan.mode.replaceAll('_', ' ')} | {plan.family_size} family
                 </span>
               </button>
               <div className="flex items-center gap-2">
@@ -698,7 +698,7 @@ export function YardMapPanel({
           </label>
           <div className="col-span-2 sm:col-span-6 flex justify-end">
             <button type="submit" disabled={addBed.isPending || !name.trim()} className="px-4 py-2 rounded-lg bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-50 text-sm pointer-coarse:min-h-11">
-              {addBed.isPending ? 'Adding…' : 'Add bed'}
+              {addBed.isPending ? 'Adding...' : 'Add bed'}
             </button>
           </div>
         </form>
@@ -766,10 +766,10 @@ export function YardMapPanel({
       {selected && (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-white/5 border border-white/10 p-2">
           <span className="text-xs text-slate-300 flex items-center gap-1"><Leaf size={12} /> {selected.name}</span>
-          <button type="button" onClick={() => move(selected, 0, -1)} className={buttonClass} aria-label="Move bed north">↑</button>
-          <button type="button" onClick={() => move(selected, 0, 1)} className={buttonClass} aria-label="Move bed south">↓</button>
-          <button type="button" onClick={() => move(selected, -1, 0)} className={buttonClass} aria-label="Move bed west">←</button>
-          <button type="button" onClick={() => move(selected, 1, 0)} className={buttonClass} aria-label="Move bed east">→</button>
+          <button type="button" onClick={() => move(selected, 0, -1)} className={buttonClass} aria-label="Move bed north">N</button>
+          <button type="button" onClick={() => move(selected, 0, 1)} className={buttonClass} aria-label="Move bed south">S</button>
+          <button type="button" onClick={() => move(selected, -1, 0)} className={buttonClass} aria-label="Move bed west">W</button>
+          <button type="button" onClick={() => move(selected, 1, 0)} className={buttonClass} aria-label="Move bed east">E</button>
           <button
             type="button"
             onClick={() => patchBed.mutate({ id: selected.id, body: { rotation_deg: ((selected.rotation_deg ?? 0) + 90) % 360 } })}
@@ -905,15 +905,15 @@ export function BedGridEditor({
     <section className="bg-white/5 border border-emerald-500/20 rounded-2xl p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div>
-          <h3 className="text-sm font-semibold text-white uppercase tracking-wider">{bed.name} · Square-foot grid</h3>
-          <p className="text-xs text-slate-400">{width}' × {height}' · tap a cell to plant the selected crop</p>
+          <h3 className="text-sm font-semibold text-white uppercase tracking-wider">{bed.name} | Square-foot grid</h3>
+          <p className="text-xs text-slate-400">{width}' × {height}' | tap a cell to plant the selected crop</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => autoArrange.mutate()} disabled={autoArrange.isPending} className={buttonClass}>
-            <Sprout size={13} className="inline mr-1" /> {autoArrange.isPending ? 'Arranging…' : 'Auto-arrange'}
+            <Sprout size={13} className="inline mr-1" /> {autoArrange.isPending ? 'Arranging...' : 'Auto-arrange'}
           </button>
           <button type="button" onClick={() => saveCells.mutate()} disabled={saveCells.isPending} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-500 text-xs disabled:opacity-50 pointer-coarse:min-h-11">
-            <Check size={13} className="inline mr-1" /> {saveCells.isPending ? 'Saving…' : 'Save Grid'}
+            <Check size={13} className="inline mr-1" /> {saveCells.isPending ? 'Saving...' : 'Save Grid'}
           </button>
           <button type="button" onClick={onClose} className={`${buttonClass} pointer-coarse:min-w-11 inline-flex items-center justify-center`} aria-label="Close bed grid">
             <X size={14} />
@@ -984,7 +984,7 @@ export function BedGridEditor({
             Search crops
             <span className="relative block">
               <Search size={13} className="absolute left-2 top-2.5 text-slate-500" />
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="tomato, basil…" className={`${inputClass} pl-7`} />
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="tomato, basil..." className={`${inputClass} pl-7`} />
             </span>
           </label>
           <div className="mt-2 max-h-56 overflow-y-auto space-y-1 pr-1">
@@ -1079,7 +1079,7 @@ export function TimelinePanel({ planId, planYear }: { planId: string; planYear: 
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <h3 className="text-sm font-semibold text-white uppercase tracking-wider">Seasonal Timeline</h3>
         <button type="button" onClick={() => void addToCalendar()} disabled={busy || entries.length === 0} className={buttonClass}>
-          <CalendarPlus size={14} className="inline mr-1" /> {busy ? 'Adding…' : 'Add to Calendar'}
+          <CalendarPlus size={14} className="inline mr-1" /> {busy ? 'Adding...' : 'Add to Calendar'}
         </button>
       </div>
       {entries.length === 0 ? (
@@ -1090,7 +1090,7 @@ export function TimelinePanel({ planId, planYear }: { planId: string; planYear: 
             <li key={`${entry.date}-${entry.name}-${entry.stage}-${index}`} className="ml-3">
               <span className="absolute -left-1 mt-1.5 h-2 w-2 rounded-full bg-emerald-400" />
               <div className="text-xs text-slate-400">{entry.date}</div>
-              <div className="text-sm text-white">{entry.name} <span className="text-slate-400">· {entry.stage}</span></div>
+              <div className="text-sm text-white">{entry.name} <span className="text-slate-400">| {entry.stage}</span></div>
             </li>
           ))}
         </ol>

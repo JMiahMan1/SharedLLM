@@ -17,7 +17,7 @@ describe('StreaksCard', () => {
       habits: [
         { key: 'logging', title: 'Showing up', detail: '', current: 6, best: 9, rest_days: 1, today_done: false },
         { key: 'checkin', title: 'Morning check-in', detail: '', current: 0, best: 4, rest_days: 0, today_done: false },
-        { key: 'water_goal', title: 'Water goal', detail: '', current: 0, best: 0, rest_days: 0, today_done: false, needs: 'Set a water goal in Health → Health to start this streak.' },
+        { key: 'water_goal', title: 'Water goal', detail: '', current: 0, best: 0, rest_days: 0, today_done: false, needs: 'Set a water goal in Health > Health to start this streak.' },
         { key: 'sleep_logged', title: 'Sleep logged', detail: '', current: 2, best: 2, rest_days: 0, today_done: true },
       ],
     });
@@ -29,7 +29,7 @@ describe('StreaksCard', () => {
     );
 
     const logging = await screen.findByTestId('streak-logging');
-    expect(within(logging).getByText('Today still open · best 9 · 1 rest day')).toBeInTheDocument();
+    expect(within(logging).getByText('Today still open | best 9 | 1 rest day')).toBeInTheDocument();
     expect(within(screen.getByTestId('streak-checkin')).getByText(/fine day to start again/)).toBeInTheDocument();
     expect(within(screen.getByTestId('streak-water_goal')).getByText(/Set a water goal/)).toBeInTheDocument();
     expect(screen.queryByText(/fail/i)).not.toBeInTheDocument();

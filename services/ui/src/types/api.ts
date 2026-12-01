@@ -2009,7 +2009,7 @@ export interface RagStats {
  * One storage crawl as reported by `GET /api/storage/status`.
  *
  * A crawl runs as a background task behind a 202, so this record is the only
- * honest way to show progress: `phase` walks listing → extracting → syncing,
+ * honest way to show progress: `phase` walks listing -> extracting -> syncing,
  * `done`/`total` count the current phase, and `error` records why a crawl
  * stopped if it failed rather than leaving a spinner running forever.
  */
@@ -3677,7 +3677,7 @@ export interface NoticeAction {
 
 // Bible (services/bible)
 
-/** A Calibre book tagged "Bible", as Admin › Bible shows it (bible tagged.py). */
+/** A Calibre book tagged "Bible", as Admin > Bible shows it (bible tagged.py). */
 export interface TaggedBible {
   id: number;
   title: string;
@@ -3693,7 +3693,7 @@ export interface TaggedBible {
   installed_at: string | null;
 }
 
-/** A Calibre book tagged "Concordance" or "Strong's", as Admin › Bible shows it. */
+/** A Calibre book tagged "Concordance" or "Strong's", as Admin > Bible shows it. */
 export interface TaggedConcordance {
   id: number;
   title: string;
@@ -4609,7 +4609,7 @@ export interface BibleNarrationChunk {
   audio_base64: string;
 }
 
-// Bible imports (Admin › Bible)
+// Bible imports (Admin > Bible)
 
 export type BibleImportKind = 'json' | 'pdf' | 'epub';
 

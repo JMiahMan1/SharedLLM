@@ -102,7 +102,7 @@ public class WeatherWidgetRulesTest {
         long nowMs = 1_700_003_600_000L;
         assertEquals("", WeatherWidgetTiers.cacheAgeLabel(nowMs / 1000L - 300, false, nowMs));
         assertEquals("Updated 45m ago", WeatherWidgetTiers.cacheAgeLabel(nowMs / 1000L - 2700, false, nowMs));
-        assertEquals("Stale · 2h ago", WeatherWidgetTiers.cacheAgeLabel(nowMs / 1000L - 7200, true, nowMs));
+        assertEquals("Stale, 2h ago", WeatherWidgetTiers.cacheAgeLabel(nowMs / 1000L - 7200, true, nowMs));
     }
 
     @Test

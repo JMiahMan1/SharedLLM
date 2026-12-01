@@ -27,7 +27,7 @@ function UnlockRow({ request }: { request: UnlockRequest }) {
       <div className="flex items-start justify-between gap-2">
         <p className="min-w-0 break-words text-xs font-medium leading-relaxed text-slate-100">
           {unlockLine(request)}
-          {request.note ? `: “${request.note}”` : ''}
+          {request.note ? `: "${request.note}"` : ''}
         </p>
         <span className="shrink-0 rounded-full border border-sky-400/20 bg-sky-400/10 px-2 py-0.5 text-[10px] font-medium text-sky-200">
           {relativeTime(request.created_at)}

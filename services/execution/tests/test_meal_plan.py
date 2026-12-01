@@ -127,28 +127,28 @@ def test_a_spoken_fragment_finds_the_shelf_note():
 
 
 def test_apply_meal_replaces_one_line_and_keeps_the_rest():
-    body = "#meal-plan\n\n- [x] Mon · Beef Stew\n- [ ] Tue · Pizza\n\nA note to myself."
+    body = "#meal-plan\n\n- [x] Mon - Beef Stew\n- [ ] Tue - Pizza\n\nA note to myself."
     updated = meal_plan.apply_meal(body, "Tue", "Chicken Chili")
-    assert "- [ ] Tue · Chicken Chili" in updated
-    assert "- [x] Mon · Beef Stew" in updated  # the cooked tick survives
+    assert "- [ ] Tue - Chicken Chili" in updated
+    assert "- [x] Mon - Beef Stew" in updated  # the cooked tick survives
     assert "\nA note to myself." in updated  # anything else is untouched
     # A day that is not there yet is inserted in plan order, not appended.
     inserted = meal_plan.apply_meal(body, "Wed", "Tacos")
-    assert inserted.splitlines().index("- [ ] Wed · Tacos") == 4
+    assert inserted.splitlines().index("- [ ] Wed - Tacos") == 4
 
 
 def test_apply_meal_reads_a_hand_written_lowercase_line():
     # The TS parser is case-insensitive, so the handler must be too, or a
     # lowercase day would be planned twice.
-    body = "#meal-plan\n\n- [ ] tue · Pizza"
-    assert meal_plan.apply_meal(body, "Tue", "Tacos") == "#meal-plan\n\n- [ ] Tue · Tacos"
+    body = "#meal-plan\n\n- [ ] tue - Pizza"
+    assert meal_plan.apply_meal(body, "Tue", "Tacos") == "#meal-plan\n\n- [ ] Tue - Tacos"
 
 
 # --- the handler ------------------------------------------------------------
 
 
 async def test_plans_a_day_from_the_sentence_and_writes_the_note(store):
-    store.files[PLAN] = "# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n- [ ] Mon · Beef Stew"
+    store.files[PLAN] = "# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n- [ ] Mon - Beef Stew"
     result = await meal_plan.handle_meal_plan(request(text="add chicken chili to Tuesday"))
 
     assert result.status == "SUCCESS"
@@ -157,34 +157,34 @@ async def test_plans_a_day_from_the_sentence_and_writes_the_note(store):
     assert len(store.puts) == 1
     path, body = store.puts[0]
     assert path == PLAN
-    assert "- [ ] Tue · chicken chili" in body
-    assert "- [ ] Mon · Beef Stew" in body  # the rest of the week is preserved
+    assert "- [ ] Tue - chicken chili" in body
+    assert "- [ ] Mon - Beef Stew" in body  # the rest of the week is preserved
 
 
 async def test_uses_the_shelf_notes_own_title(store):
-    store.files[PLAN] = "#meal-plan\n\n- [ ] Mon · Beef Stew"
+    store.files[PLAN] = "#meal-plan\n\n- [ ] Mon - Beef Stew"
     store.files["Recipes/Slow Cooker Chicken Chili.md"] = "# Slow Cooker Chicken Chili\nCategory: Recipes\n\n#slow-cooker"
 
     result = await meal_plan.handle_meal_plan(request(text="add a slow-cooker meal to Tuesday"))
 
     assert result.status == "SUCCESS"
     assert result.detail["recipe"] == "Slow Cooker Chicken Chili"
-    assert "- [ ] Tue · Slow Cooker Chicken Chili" in store.puts[0][1]
+    assert "- [ ] Tue - Slow Cooker Chicken Chili" in store.puts[0][1]
 
 
 async def test_an_explicit_day_and_recipe_win(store):
-    store.files[PLAN] = "#meal-plan\n\n- [ ] Mon · Beef Stew"
+    store.files[PLAN] = "#meal-plan\n\n- [ ] Mon - Beef Stew"
     result = await meal_plan.handle_meal_plan(request(text="plan something nice", day="Friday", recipe="Pizza"))
     assert result.status == "SUCCESS"
     assert result.detail == {"day": "Fri", "recipe": "Pizza", "path": PLAN}
-    assert "- [ ] Fri · Pizza" in store.puts[0][1]
+    assert "- [ ] Fri - Pizza" in store.puts[0][1]
 
 
 async def test_a_missing_note_is_a_first_run_not_a_failure(store):
     result = await meal_plan.handle_meal_plan(request(text="plan pizza for Friday"))
     assert result.status == "SUCCESS"
     assert store.puts[0][1].startswith("# Meal plan\nCategory: Recipes\n\n#meal-plan")
-    assert "- [ ] Fri · pizza" in store.puts[0][1]
+    assert "- [ ] Fri - pizza" in store.puts[0][1]
 
 
 async def test_a_failed_read_is_reported_and_nothing_is_written(store):
@@ -215,7 +215,7 @@ async def test_a_sentence_with_no_recipe_is_refused(store):
 
 
 def test_build_plan_ics_publishes_one_event_per_planned_day():
-    body = "#meal-plan\n\n- [x] Mon · Chicken Chili\n- [ ] Tue · Pizza\n- [ ] Wed ·\n"
+    body = "#meal-plan\n\n- [x] Mon - Chicken Chili\n- [ ] Tue - Pizza\n- [ ] Wed -\n"
     text, events = meal_plan.build_plan_ics(body, today=date(2026, 10, 28))  # a Wednesday
     assert events == 2
     assert "BEGIN:VCALENDAR" in text and "BEGIN:VEVENT" in text
@@ -227,12 +227,12 @@ def test_build_plan_ics_publishes_one_event_per_planned_day():
 
 
 def test_build_plan_ics_uid_is_the_date_so_a_republish_replaces():
-    text, _ = meal_plan.build_plan_ics("- [ ] Mon · Chili", today=date(2026, 10, 28))
+    text, _ = meal_plan.build_plan_ics("- [ ] Mon - Chili", today=date(2026, 10, 28))
     assert "meal-plan-2026-10-26@jarvis-os" in text
 
 
 async def test_plan_ics_reads_the_note_and_returns_the_feed(store):
-    store.files[PLAN] = "#meal-plan\n\n- [ ] Mon · Chicken Chili\n- [ ] Fri · Pizza\n"
+    store.files[PLAN] = "#meal-plan\n\n- [ ] Mon - Chicken Chili\n- [ ] Fri - Pizza\n"
     result = await meal_plan.handle_meal_plan(request(action="ics"))
     assert result.status == "SUCCESS"
     assert result.service == "meal_plan"
@@ -243,7 +243,7 @@ async def test_plan_ics_reads_the_note_and_returns_the_feed(store):
 
 
 async def test_plan_ics_names_an_empty_plan(store):
-    store.files[PLAN] = "#meal-plan\n\n- [ ] Mon ·\n"
+    store.files[PLAN] = "#meal-plan\n\n- [ ] Mon -\n"
     result = await meal_plan.handle_meal_plan(request(action="ics"))
     assert result.status == "FAILURE"
     assert "No dinners are planned" in result.message

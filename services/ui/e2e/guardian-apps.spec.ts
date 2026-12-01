@@ -55,7 +55,7 @@ test.describe('app vetting', () => {
     const run = await open(page, '/family/member/jordan?section=apps');
     const card = page.getByTestId('apps-card');
     await card.scrollIntoViewIfNeeded();
-    await expect(card.getByTestId('apps-limit')).toHaveText('Age 10 · apps up to Everyone 10+');
+    await expect(card.getByTestId('apps-limit')).toHaveText('Age 10 | apps up to Everyone 10+');
     const attention = card.getByTestId('apps-attention');
     await expect(attention).toContainText('Block World Builders');
     await expect(attention).toContainText('Rated Teen, above the Everyone 10+ limit');
@@ -101,7 +101,7 @@ test.describe('app vetting', () => {
     // Not used lately, with what each button does.
     const unused = card.getByTestId('apps-unused');
     await expect(unused).toContainText('Old Racer Turbo Championship Edition');
-    await expect(unused).toContainText('Last used 3 months ago · 1.3 GB');
+    await expect(unused).toContainText('Last used 3 months ago | 1.3 GB');
     await expect(unused.getByRole('button', { name: 'Keep' })).toBeVisible();
 
     // An action answers with a toast and refreshes the card.
@@ -114,9 +114,9 @@ test.describe('app vetting', () => {
     const run = await open(page, '/guardian?member=jordan&area=overview');
     const request = page.getByTestId('request-verdict-3');
     await request.scrollIntoViewIfNeeded();
-    await expect(request).toContainText('Rated Teen · above the Everyone 10+ limit');
+    await expect(request).toContainText('Rated Teen | above the Everyone 10+ limit');
     await expect(request).toContainText('Contact with strangers or chat');
-    await expect(request).toContainText('Ads · In-app purchases · Users Interact');
+    await expect(request).toContainText('Ads | In-app purchases | Users Interact');
     await check(page, info, run, 'guardian request verdict', page.getByTestId('open-requests'));
     await check(page, info, run, 'guardian apps card', page.getByTestId('apps-card'));
     done(run);

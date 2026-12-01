@@ -180,7 +180,7 @@ function FolderCard({ folder, files }: { folder: string; files: MdmSharedFile[] 
         {isLibrary && (
           <div className="border-t border-white/5 pt-2">
             <p className="text-[10px] uppercase tracking-wider text-slate-500">From the family library</p>
-            {library.isLoading && <p className="mt-1 text-xs text-slate-500">Loading library…</p>}
+            {library.isLoading && <p className="mt-1 text-xs text-slate-500">Loading library...</p>}
             {library.error && <p className="mt-1 text-xs text-amber-300/90">The family library could not be loaded.</p>}
             {library.data && !library.data.configured && (
               <p className="mt-1 text-xs text-slate-500">{library.data.reason}</p>
@@ -224,7 +224,7 @@ export default function SharedFilesPanel() {
   });
 
   if (isLoading) {
-    return <p className="text-sm text-slate-500" data-testid="mdm-for-me-loading">Loading shared files…</p>;
+    return <p className="text-sm text-slate-500" data-testid="mdm-for-me-loading">Loading shared files...</p>;
   }
   if (error || !data) {
     return (

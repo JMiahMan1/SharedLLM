@@ -3,7 +3,7 @@ import { storageGetSync } from './storage';
 import { apiClient } from '../services/api';
 
 /**
- * The signed media token (`?mt=&user=`, media overhaul §7.4) for URLs that
+ * The signed media token (`?mt=&user=`, media overhaul Section 7.4) for URLs that
  * cannot send an Authorization header: cover art in `<img>` and the OS
  * MediaSession artwork.
  *
@@ -19,7 +19,7 @@ export interface MediaToken {
   expiresAt: number;
 }
 
-/** Refresh this many seconds before expiry (§7.4). */
+/** Refresh this many seconds before expiry (Section 7.4). */
 export const REFRESH_LEAD_SECONDS = 300;
 
 /** The longest delay setTimeout honours. */

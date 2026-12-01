@@ -142,7 +142,7 @@ test.describe('Devices: the tile grid', () => {
   test('an RGB and white bulb: power, brightness, white and colour first; its settings after', async ({ page }, info) => {
     const run = await open(page);
     const { dialog, detail } = await openDevice(page, 'Desk bulb');
-    await expect(dialog.getByTestId('detail-status')).toHaveText('Study · On, 50%');
+    await expect(dialog.getByTestId('detail-status')).toHaveText('Study | On, 50%');
     const main = detail.getByTestId('main-control');
     await expect(main.getByRole('switch', { name: 'Desk bulb power' })).toHaveAttribute('aria-checked', 'true');
     const brightness = main.getByRole('slider', { name: 'Desk bulb brightness' });
@@ -231,7 +231,7 @@ test.describe('Devices: the tile grid', () => {
 
     ({ dialog, detail } = await openDevice(page, 'Living TV'));
     await expect(detail.getByTestId('offline-note')).toContainText('Not answering');
-    await expect(dialog.getByTestId('detail-status')).toHaveText('Living room · Offline for 3 h');
+    await expect(dialog.getByTestId('detail-status')).toHaveText('Living room | Offline for 3 h');
     await expect(detail.getByTestId('main-control').getByRole('button', { name: 'OK', exact: true })).toBeDisabled();
     await expect(detail.getByTestId('main-control').getByTestId('remote-missing')).toBeVisible();
     await expectFits(page, dialog);
@@ -507,7 +507,7 @@ test.describe('Devices: adding', () => {
     await page.getByRole('tab', { name: 'Add devices' }).click();
     const moved = page.getByTestId('moved-device');
     await moved.scrollIntoViewIfNeeded();
-    await expect(moved).toContainText('192.0.2.66 → 192.0.2.96');
+    await expect(moved).toContainText('192.0.2.66 to 192.0.2.96');
     await expectTapTargets(page.getByTestId('moved-devices'));
     await moved.getByRole('button', { name: 'Use the new address for Living TV' }).click();
     await expect.poll(() => run.mocks.posts.some(

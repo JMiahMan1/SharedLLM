@@ -26,7 +26,7 @@ function RatingSummary({ game }: { game: FamilyGameCard }) {
   return (
     <span className="inline-flex items-center gap-1" data-testid={`family-rating-${game.slug}`}>
       <Star size={12} className={rating.count ? 'text-amber-300' : 'text-slate-500'} fill={rating.count ? 'currentColor' : 'none'} />
-      {rating.count ? `${rating.average.toFixed(1)} · ${rating.count} ${rating.count === 1 ? 'vote' : 'votes'}` : 'No votes yet'}
+      {rating.count ? `${rating.average.toFixed(1)} | ${rating.count} ${rating.count === 1 ? 'vote' : 'votes'}` : 'No votes yet'}
     </span>
   );
 }
@@ -98,7 +98,7 @@ function ShelfCard({ game, playBase, onPlay }: { game: FamilyGameCard; playBase?
         </span>
         {game.ages && (
           <span className="absolute left-3 top-3 z-20 rounded-full border border-white/20 bg-black/40 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
-            Ages {game.ages}{game.players ? ` · ${game.players}P` : ''}
+            Ages {game.ages}{game.players ? ` | ${game.players}P` : ''}
           </span>
         )}
         {game.genre && (
@@ -188,7 +188,7 @@ function AdminRow({
                 className="max-w-full truncate rounded-full border border-purple-400/30 bg-purple-400/10 px-2 py-0.5 text-[10px] uppercase tracking-wider text-purple-200"
                 title={game.model}
               >
-                Benchmark{game.model ? ` · ${game.model}` : ''}
+                Benchmark{game.model ? ` | ${game.model}` : ''}
               </span>
             )}
           </div>
@@ -270,8 +270,8 @@ function PartyRoomsPanel() {
                 </p>
                 <p className="truncate text-[11px] text-slate-400">
                   {PHASE_LABEL[room.phase] ?? room.phase}
-                  {room.round ? ` · Round ${room.round}/${room.total_rounds}` : ''}
-                  {room.stage_connected ? ' · On a TV' : ''}
+                  {room.round ? ` | Round ${room.round}/${room.total_rounds}` : ''}
+                  {room.stage_connected ? ' | On a TV' : ''}
                 </p>
               </div>
               <button
@@ -389,14 +389,14 @@ function defaultNightStart(): string {
   return toLocalInputValue(d);
 }
 
-/** `Fri Dec 04 · 7:00 PM`: one line a phone can read in a blink. */
+/** `Fri Dec 04 | 7:00 PM`: one line a phone can read in a blink. */
 function formatNightWhen(value: string | null | undefined): string {
   if (!value) return 'Any time';
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return 'Any time';
   const date = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  return `${date} · ${time}`;
+  return `${date} | ${time}`;
 }
 
 /** What the schedule sheet sends to the gateway; the calendar add rides along. */
@@ -567,7 +567,7 @@ function GameNightSheet({
           className="glass-button flex w-full items-center justify-center gap-2 py-3 text-[11px] font-black uppercase tracking-widest disabled:opacity-50"
           data-testid="family-night-submit"
         >
-          <CalendarPlus size={16} /> {pending ? 'Scheduling…' : 'Schedule game time'}
+          <CalendarPlus size={16} /> {pending ? 'Scheduling...' : 'Schedule game time'}
         </button>
       </form>
     </BottomSheet>
@@ -608,7 +608,7 @@ function GameNightCard({ night, me }: { night: FamilyGameNight; me: string | nul
           <p className="truncate text-sm font-bold text-slate-100">{night.title}</p>
           <p className="mt-0.5 text-[11px] text-slate-400" data-testid={`family-game-night-when-${night.id}`}>
             {formatNightWhen(night.next_occurrence)}
-            {night.repeat_weekly_on ? ` · every ${night.repeat_weekly_on}` : ''}
+            {night.repeat_weekly_on ? ` | every ${night.repeat_weekly_on}` : ''}
           </p>
         </div>
         <span
@@ -635,7 +635,7 @@ function GameNightCard({ night, me }: { night: FamilyGameNight; me: string | nul
             return (
               <span key={invitee} className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${tone}`} data-testid={`family-game-night-rsvp-${invitee}`}>
                 {invitee}
-                {response ? ` · ${response === 'join' ? 'in' : 'out'}` : ''}
+                {response ? ` | ${response === 'join' ? 'in' : 'out'}` : ''}
               </span>
             );
           })}

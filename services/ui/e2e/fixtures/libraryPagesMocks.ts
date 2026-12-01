@@ -67,7 +67,7 @@ const recipe = (title: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-export const LONG_RECIPE_TITLE = 'Grandmother’s slow-cooked chicken and vegetable stew with herb dumplings';
+export const LONG_RECIPE_TITLE = 'Grandmother\'s slow-cooked chicken and vegetable stew with herb dumplings';
 const RECIPES = [
   recipe(LONG_RECIPE_TITLE, { meal: 'soup', image: 'photo.jpg' }),
   recipe('Pancakes', { meal: 'breakfast', proteins: ['vegetarian'], total_minutes: 20, rating: 5, ratings: 4, made: 14 }),
@@ -79,7 +79,7 @@ const RECIPES = [
 
 const RECIPE_BODY = [
   'Tags: #dinner #family-favourite',
-  'Times: prep 20 min · cook 3 hr · servings 6',
+  'Times: prep 20 min | cook 3 hr | servings 6',
   'Source: https://recipes.example.test/a-very-long-recipe-address-for-small-screens',
   '',
   '## Ingredients',
@@ -93,8 +93,8 @@ const RECIPE_BODY = [
 
 const MEAL_PLAN = [
   '# Meal plan', 'Category: Recipes', '', '#meal-plan', '',
-  `- [x] Mon · ${LONG_RECIPE_TITLE}`, '- [ ] Tue · Beef tacos', '- [ ] Wed', `- [ ] Thu · ${UNBROKEN}`,
-  '- [ ] Fri · Pancakes', '- [ ] Sat', '- [ ] Sun',
+  `- [x] Mon | ${LONG_RECIPE_TITLE}`, '- [ ] Tue | Beef tacos', '- [ ] Wed', `- [ ] Thu | ${UNBROKEN}`,
+  '- [ ] Fri | Pancakes', '- [ ] Sat', '- [ ] Sun',
 ].join('\n');
 
 const SHOPPING = [

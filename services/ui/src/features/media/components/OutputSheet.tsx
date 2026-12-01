@@ -256,7 +256,7 @@ export default function OutputSheet({ open, onClose, onTransferred }: { open: bo
         key: maId ? `ma:${maId}` : entityId,
         name: formatDeviceLabel(entry.friendly_name, entityId),
         detail: title
-          ? `${stateLabel(entry.state, online)} · ${title}`
+          ? `${stateLabel(entry.state, online)} | ${title}`
           : stateLabel(entry.state, online),
         online,
         playing: entry.state === 'playing',
@@ -280,7 +280,7 @@ export default function OutputSheet({ open, onClose, onTransferred }: { open: bo
         key: `ma:${id}`,
         name: formatDeviceLabel(entry.name, entry.display_name, id),
         detail: title
-          ? `${stateLabel(typeof entry.state === 'string' ? entry.state : undefined, online)} · ${title}`
+          ? `${stateLabel(typeof entry.state === 'string' ? entry.state : undefined, online)} | ${title}`
           : stateLabel(typeof entry.state === 'string' ? entry.state : undefined, online),
         online,
         playing: entry.state === 'playing',
@@ -659,11 +659,11 @@ export default function OutputSheet({ open, onClose, onTransferred }: { open: bo
                       {showAudioDebug && player?.phoneAudio ? (
                         <p className="mt-1 text-[11px] text-slate-500" data-testid="phone-audio-diagnostics">
                           Audio diagnostics: {player.phoneAudio.routeLabel}
-                          {' · '}mode {player.phoneAudio.route?.mode ?? 'unknown'}
-                          {' · '}ctx {player.phoneAudio.audioContext?.state ?? 'none'}
+                          {' | '}mode {player.phoneAudio.route?.mode ?? 'unknown'}
+                          {' | '}ctx {player.phoneAudio.audioContext?.state ?? 'none'}
                           {player.phoneAudio.audioContext?.sampleRate ? ` ${player.phoneAudio.audioContext.sampleRate} Hz` : ''}
-                          {' · '}rebuilt {player.phoneAudio.rebuilt ? 'yes' : 'no'}
-                          {player.phoneAudio.route?.wakeMic ? ` · ${player.phoneAudio.route.wakeMic}` : ''}
+                          {' | '}rebuilt {player.phoneAudio.rebuilt ? 'yes' : 'no'}
+                          {player.phoneAudio.route?.wakeMic ? ` | ${player.phoneAudio.route.wakeMic}` : ''}
                         </p>
                       ) : null}
                     </div>
@@ -685,7 +685,7 @@ export default function OutputSheet({ open, onClose, onTransferred }: { open: bo
 
               {loading && rows.length === 1 ? (
                 <div className="flex items-center justify-center gap-2 py-6 text-sm text-slate-400" role="status">
-                  <Loader2 size={16} className="animate-spin" aria-hidden />Looking for speakers…
+                  <Loader2 size={16} className="animate-spin" aria-hidden />Looking for speakers...
                 </div>
               ) : null}
 

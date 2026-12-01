@@ -62,7 +62,7 @@ describe('syncSummary', () => {
     expect(syncSummary(null)).toBe('Not synced yet');
     expect(syncSummary({ ok: false, error: 'cannot be reached' })).toBe('Last sync failed: cannot be reached');
     expect(syncSummary({ ok: true, provider_users: 8, users_added: 1, persons_linked: 1 }))
-      .toBe('8 users · 1 added · 1 person linked');
+      .toBe('8 users | 1 added | 1 person linked');
   });
 });
 
@@ -72,7 +72,7 @@ describe('LoginProvidersPanel', () => {
     const rows = await screen.findAllByTestId('login-provider');
     expect(rows).toHaveLength(2);
     expect(within(rows[1]).getByText('Primary')).toBeTruthy();
-    expect(within(rows[1]).getByTestId('login-provider-sync').textContent).toContain('3 users · 1 added · 2 linked');
+    expect(within(rows[1]).getByTestId('login-provider-sync').textContent).toContain('3 users | 1 added | 2 linked');
     expect(screen.getByTestId('standalone-users').textContent).toContain('Visitor');
     expect((screen.getByLabelText('Primary login') as HTMLSelectElement).value).toBe('jarvis_identity');
     // Service logins are not people; Jarvis users are changed in Jarvis, hub users here.

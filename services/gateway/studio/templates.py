@@ -258,7 +258,7 @@ GAME_JS = """
       ctx.fillText(state === 'ready' ? title : 'Game over', W / 2, H / 2 - 30);
       ctx.font = '16px ui-sans-serif, system-ui, sans-serif';
       ctx.fillText(
-        state === 'ready' ? 'Press space or tap to start' : 'Score ' + score + '  ·  best ' + best,
+        state === 'ready' ? 'Press space or tap to start' : 'Score ' + score + '  |  best ' + best,
         W / 2, H / 2 + 6
       );
       ctx.fillText(

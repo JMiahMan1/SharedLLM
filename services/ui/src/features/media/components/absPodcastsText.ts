@@ -6,13 +6,13 @@ import type { AbsPodcastShow } from '../types';
  * Fast Refresh needs).
  */
 
-/** "11 episodes · newest 2026-07-28 (120 days old)" */
+/** "11 episodes | newest 2026-07-28 (120 days old)" */
 export function lineFor(show: AbsPodcastShow): string {
   const episodes = `${show.episodes} ${show.episodes === 1 ? 'episode' : 'episodes'}`;
-  if (!show.newest_episode_at) return `${episodes} · no episodes yet`;
+  if (!show.newest_episode_at) return `${episodes} | no episodes yet`;
   const days = show.days_since_episode;
   const when = days === null ? '' : days === 0 ? ' (today)' : ` (${days} days old)`;
-  return `${episodes} · newest ${shortDate(show.newest_episode_at)}${when}`;
+  return `${episodes} | newest ${shortDate(show.newest_episode_at)}${when}`;
 }
 
 /**

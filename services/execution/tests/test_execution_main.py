@@ -58,7 +58,7 @@ def test_media_play_valid(mocker):
 
 
 def test_media_play_no_match_is_failure(mocker):
-    # BUG-25 (P2-T16): no search match → FAILURE "No match", nothing played.
+    # BUG-25 (P2-T16): no search match -> FAILURE "No match", nothing played.
     calls = []
 
     def fake_call_service(*a, **kw):

@@ -93,7 +93,7 @@ describe('VoiceHoldMusicPanel', () => {
     await waitFor(() => expect(m.uploadHoldMusic).toHaveBeenCalled());
     expect(m.uploadHoldMusic.mock.calls[0][0]).toBe(clip);
     await waitFor(() => expect((screen.getByRole('radio', { name: /Upload your own/ }) as HTMLInputElement).checked).toBe(true));
-    expect(screen.getByTestId('hold-music-clip').textContent).toContain('ours.mp3 · 21.5 s');
+    expect(screen.getByTestId('hold-music-clip').textContent).toContain('ours.mp3 | 21.5 s');
     expect(screen.getByRole('button', { name: /Replace the clip/ })).toBeTruthy();
   });
 

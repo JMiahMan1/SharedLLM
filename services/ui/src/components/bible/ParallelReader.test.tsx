@@ -241,7 +241,7 @@ describe('ParallelReader', () => {
       expect(JSON.parse(localStorage.getItem(PARALLEL_PREFS_KEY) ?? '{}').showDiff).toBe(true);
     });
 
-    it('says a verse only the comparison has is not in the reader’s translation', () => {
+    it('says a verse only the comparison has is not in the reader\'s translation', () => {
       localStorage.setItem(PARALLEL_PREFS_KEY, JSON.stringify({ showDiff: true }));
       renderPanes({ primaryVerses: KJV.slice(0, 2), compareVerses: [...OTHER, verse('niv', 3, 'Just then there appeared before them Moses and Elijah.')] });
       expect(screen.getByTestId('bible-parallel-only-17-3')).toHaveTextContent('Not in King James Version.');

@@ -297,7 +297,7 @@ export default function DnsManagementPanel() {
                     <p className="text-xs text-slate-400 break-all">
                       {record.record_type === 'A'
                         ? record.values.join(', ')
-                        : `→ ${record.values[0]}`}
+                        : `to ${record.values[0]}`}
                       {record.ttl !== 300 && ` (TTL: ${record.ttl}s)`}
                     </p>
                   </div>

@@ -85,7 +85,7 @@ export default function SharePanel({ path, asUser }: { path: string; asUser?: 'a
       </h4>
       {shares.isLoading ? (
         <p className="flex items-center gap-2 text-xs text-slate-400" role="status">
-          <Loader2 size={13} className="animate-spin" /> Loading…
+          <Loader2 size={13} className="animate-spin" /> Loading...
         </p>
       ) : shares.isError ? (
         <p className="text-xs text-rose-300" role="alert">
@@ -98,7 +98,7 @@ export default function SharePanel({ path, asUser }: { path: string; asUser?: 'a
           {(shares.data ?? []).map((s) => (
             <li key={s.id} className="flex items-center justify-between gap-2 text-xs text-slate-300">
               <span>
-                {s.name} <span className="text-slate-500">· {s.can_edit ? 'can edit' : 'can view'}</span>
+                {s.name} <span className="text-slate-500">| {s.can_edit ? 'can edit' : 'can view'}</span>
               </span>
               <button
                 type="button"
@@ -120,7 +120,7 @@ export default function SharePanel({ path, asUser }: { path: string; asUser?: 'a
       )}
       {people.isLoading ? (
         <p className="flex items-center gap-2 text-xs text-slate-400" role="status">
-          <Loader2 size={13} className="animate-spin" /> Loading people…
+          <Loader2 size={13} className="animate-spin" /> Loading people...
         </p>
       ) : people.isError ? (
         <p className="text-xs text-rose-300" role="alert">
@@ -138,7 +138,7 @@ export default function SharePanel({ path, asUser }: { path: string; asUser?: 'a
             onChange={(e) => setPerson(e.target.value)}
             className="glass-input min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-base sm:text-xs"
           >
-            <option value="">Choose someone…</option>
+            <option value="">Choose someone...</option>
             {candidates.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -159,7 +159,7 @@ export default function SharePanel({ path, asUser }: { path: string; asUser?: 'a
         </div>
       )}
       <p className="text-[11px] text-slate-500">
-        They get the same file through Nextcloud (Files → Shared with you), so edits on either side change the same
+        They get the same file through Nextcloud (Files &gt; Shared with you), so edits on either side change the same
         note. It shows in their Notes here once they move it into their Notes folder.
       </p>
     </section>

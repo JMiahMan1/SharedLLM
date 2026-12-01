@@ -163,7 +163,7 @@ function GameLobby({
             className="relative mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 to-amber-500 font-bold text-slate-950 shadow-md transition hover:from-amber-300 hover:to-amber-400 disabled:opacity-60"
           >
             {loading === 'daily' ? <Loader2 size={16} className="animate-spin" /> : <Gamepad2 size={16} />}
-            {played ? 'Practise today’s quiz' : 'Play today’s quiz'}
+            {played ? 'Practise today\'s quiz' : 'Play today\'s quiz'}
           </button>
         </section>
       )}
@@ -171,7 +171,7 @@ function GameLobby({
       <section className="glass-panel rounded-2xl p-4 border border-white/10" data-testid="bible-leaderboard">
         <div className="flex items-center gap-2 mb-3">
           <Trophy size={15} className="text-amber-300" />
-          <h2 className="text-sm font-bold text-white">Today’s family leaderboard</h2>
+          <h2 className="text-sm font-bold text-white">Today's family leaderboard</h2>
         </div>
         {!board?.entries.length ? (
           <p className="text-sm text-slate-400">
@@ -392,7 +392,7 @@ function GameRound({
 
       {submitting && (
         <p className="flex items-center justify-center gap-2 text-sm text-slate-400">
-          <Loader2 size={14} className="animate-spin" /> Scoring…
+          <Loader2 size={14} className="animate-spin" /> Scoring...
         </p>
       )}
       {error && (
@@ -469,7 +469,7 @@ function ReviewList({ results, page, who = 'you' }: { results: BibleGameReviewIt
   return (
     <section className="rounded-2xl p-4 sm:p-5 border border-[var(--page-rule)]" style={pageStyle(page)} data-testid="bible-game-review">
       <h2 className="text-sm font-bold mb-3 text-[var(--page-ink)]">
-        Review{missed ? ` · ${missed} missed` : ' · all right'}
+        Review{missed ? ` | ${missed} missed` : ' | all right'}
       </h2>
       <ol className="space-y-3">
         {results.map((r) => (
@@ -529,7 +529,7 @@ function AttemptReview({
       <div className="relative w-full sm:max-w-xl max-h-[85dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-white/10 bg-slate-950 p-4 pb-[max(1rem,var(--safe-bottom))] space-y-3">
         <div className="flex items-center gap-2">
           <h2 className="flex-1 text-base font-bold text-white capitalize">
-            {data ? `${mine ? 'Your' : `${data.username}'s`} ${data.name} · ${data.correct}/${data.total}` : 'Answers'}
+            {data ? `${mine ? 'Your' : `${data.username}'s`} ${data.name} | ${data.correct}/${data.total}` : 'Answers'}
           </h2>
           <button type="button" onClick={onClose} aria-label="Close" className="min-h-11 min-w-11 flex items-center justify-center rounded-xl text-slate-400">
             <X size={16} />

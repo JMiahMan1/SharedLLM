@@ -99,7 +99,7 @@ describe('VoiceSignaturePanel', () => {
       ),
     );
     renderWithProviders(<VoiceSignaturePanel />);
-    expect(await screen.findByTestId('voice-status')).toHaveTextContent('Enrolled · 3 recordings');
+    expect(await screen.findByTestId('voice-status')).toHaveTextContent('Enrolled | 3 recordings');
     expect(screen.getByText(/agree 94%/)).toBeInTheDocument();
     await recordAndStop(/Test: who am I/);
     expect(await screen.findByTestId('voice-check')).toHaveTextContent('Recognised you (93% match)');
@@ -155,7 +155,7 @@ describe('VoiceSignaturePanel', () => {
     expect(screen.getByTestId('voice-status')).toHaveTextContent('Not set up');
     fireEvent.click(screen.getByRole('button', { name: /It was me/ }));
     await waitFor(() => expect(approved).toBe('session-1'));
-    expect(await screen.findByTestId('voice-status')).toHaveTextContent('Enrolled · 4 recordings');
+    expect(await screen.findByTestId('voice-status')).toHaveTextContent('Enrolled | 4 recordings');
     expect(screen.queryByTestId('voice-pending')).not.toBeInTheDocument();
   });
 

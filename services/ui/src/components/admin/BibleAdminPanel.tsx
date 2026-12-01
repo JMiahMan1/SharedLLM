@@ -36,7 +36,7 @@ const KIND_LABELS: Record<BibleImportKind, string> = {
 };
 
 /**
- * Admin › Bible: what is installed, and how to install more.
+ * Admin > Bible: what is installed, and how to install more.
  *
  * Three ways in, because the family's sources differ: an online provider for
  * translations we can fetch on demand, a file the admin picks in the browser,
@@ -159,7 +159,7 @@ export default function BibleAdminPanel() {
                       <>
                         <CheckCircle2 size={11} />
                         {(version.verse_count ?? 0).toLocaleString()} verses
-                        {version.editions > 0 ? ` · ${version.editions} study ${version.editions === 1 ? 'Bible' : 'Bibles'}` : ''}
+                        {version.editions > 0 ? ` | ${version.editions} study ${version.editions === 1 ? 'Bible' : 'Bibles'}` : ''}
                       </>
                     ) : (
                       'Not installed'
@@ -175,7 +175,7 @@ export default function BibleAdminPanel() {
                           key={edition.code}
                           className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-slate-400"
                         >
-                          {edition.name} · {edition.note_count.toLocaleString()} notes
+                          {edition.name} | {edition.note_count.toLocaleString()} notes
                         </li>
                       ))}
                   </ul>
@@ -786,13 +786,13 @@ function UploadSection({
           className="w-full min-h-11 rounded-xl text-xs font-medium bg-amber-500/20 text-amber-200 hover:bg-amber-500/30 disabled:opacity-50 flex items-center justify-center gap-1.5"
         >
           {busy ? <Loader2 size={13} className="animate-spin" /> : <FileUp size={13} />}
-          {busy ? 'Reading the file…' : 'Install this file'}
+          {busy ? 'Reading the file...' : 'Install this file'}
         </button>
         <p className="text-[10px] text-slate-500">
           {Object.entries(KIND_LABELS)
             .filter(([kind]) => kinds.includes(kind as BibleImportKind))
             .map(([, label]) => label)
-            .join(' · ')}
+            .join(' | ')}
         </p>
       </div>
     </section>

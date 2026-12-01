@@ -78,7 +78,7 @@ final class ChatMessageLog {
      * enough.
      */
     static boolean sameMessage(String notified, String stored) {
-        String a = norm(notified).replaceAll("(…|\\.\\.\\.)$", "").trim();
+        String a = norm(notified).replaceAll("(\u2026|\\.\\.\\.)$", "").trim();
         String b = norm(stored);
         if (a.isEmpty() || b.isEmpty()) return false;
         return a.equals(b) || b.startsWith(a) || a.startsWith(b);

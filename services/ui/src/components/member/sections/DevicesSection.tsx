@@ -66,7 +66,7 @@ function DeviceCard({ device, latest }: { device: MemberDevice; latest?: number 
   const behind = esphome ? 0 : buildsBehind(device, latest);
   const facts: Array<[string, string]> = esphome
     ? [
-        ['Platform', `ESPHome · ${deviceKindLabel(device.kind)}`],
+        ['Platform', `ESPHome | ${deviceKindLabel(device.kind)}`],
         ['Hardware', device.hardware || device.model || 'unknown'],
         ['ESPHome', device.esphome_version || 'unknown'],
         ['Firmware', device.app_version || 'unknown'],
@@ -77,7 +77,7 @@ function DeviceCard({ device, latest }: { device: MemberDevice; latest?: number 
     : [
         ['Form factor', deviceKindLabel(device.kind)],
         ['Model', [device.manufacturer, device.model].filter(Boolean).join(' ') || 'unknown'],
-        ['Android', [device.os_version, device.os_build].filter(Boolean).join(' · ') || 'unknown'],
+        ['Android', [device.os_version, device.os_build].filter(Boolean).join(' | ') || 'unknown'],
         ['Jarvis app', device.app_version ? `${device.app_version}${device.app_build ? ` (build ${device.app_build})` : ''}` : 'unknown'],
         ['Last seen', device.last_seen_at ? relativeTime(device.last_seen_at) : 'never'],
         ['Last location', device.last_location_at ? relativeTime(device.last_location_at) : 'none yet'],
@@ -129,7 +129,7 @@ function DeviceCard({ device, latest }: { device: MemberDevice; latest?: number 
       ) : (
         <div className="space-y-1 border-t border-white/5 pt-2 text-xs">
           <p className="text-[10px] uppercase tracking-wider text-slate-500">
-            Protection {guard?.reportedAt ? `· reported ${relativeTime(guard.reportedAt)}` : ''}
+            Protection {guard?.reportedAt ? `| reported ${relativeTime(guard.reportedAt)}` : ''}
           </p>
           {guard ? (
             <ul className="space-y-1" data-testid="member-device-guard">
@@ -168,7 +168,7 @@ function DeviceCard({ device, latest }: { device: MemberDevice; latest?: number 
                     </span>
                   ) : (
                     <span className="text-emerald-300">
-                      ready{guard.videoCallLastAt ? ` · last ${relativeTime(guard.videoCallLastAt)}` : ''}
+                      ready{guard.videoCallLastAt ? ` | last ${relativeTime(guard.videoCallLastAt)}` : ''}
                     </span>
                   )}
                 </li>

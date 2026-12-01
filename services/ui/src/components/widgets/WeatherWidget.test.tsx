@@ -60,7 +60,7 @@ describe('WeatherWidget', () => {
     server.use(http.get('/api/weather', () => HttpResponse.json(forecast)));
     renderWidget('medium');
     expect(await screen.findByTestId('weather-now')).toHaveTextContent('60°F');
-    expect(screen.getByText(/Partly cloudy · H 78° L 57°/)).toBeInTheDocument();
+    expect(screen.getByText(/Partly cloudy | H 78° L 57°/)).toBeInTheDocument();
     expect(screen.getByTestId('weather-heads-up')).toHaveTextContent('Cover the hay');
     expect(screen.getByRole('list', { name: 'Next 12 hours' }).children).toHaveLength(12);
     expect(screen.getByText('3 PM')).toBeInTheDocument();

@@ -125,7 +125,7 @@ function HiddenDevices({ devices }: { devices: HardwareDevice[] }) {
             data-testid="hidden-device">
             <span className="min-w-0 flex-1 basis-40">
               <span className="block truncate text-sm text-slate-200" title={d.name}>{d.name}</span>
-              <span className="block truncate text-xs text-slate-500">{[d.label, d.area].filter(Boolean).join(' · ')}</span>
+              <span className="block truncate text-xs text-slate-500">{[d.label, d.area].filter(Boolean).join(' | ')}</span>
             </span>
             <button type="button" disabled={show.isPending} onClick={() => show.mutate(d.id)}
               aria-label={`Show ${d.name}${d.label ? ` (${d.label})` : ''}`}

@@ -688,7 +688,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                     {timer.targetDevices.length === 1
                       ? timer.targetDevices[0].replace(/^media_player\./, '')
                       : `${timer.targetDevices.length} devices`}
-                    {timer.flashScreen ? ' • ⚡ Flash' : ''}
+                    {timer.flashScreen ? ' | ⚡ Flash' : ''}
                   </span>
                 )}
               </div>

@@ -83,7 +83,7 @@ describe('ActivitySharingPanel as a non-admin', () => {
     // An empty household must explain itself rather than present a blank box
     // that reads like "you have nobody to share with" for no stated reason.
     expect(
-      await screen.findByText(/Add someone in Admin → Users/i),
+      await screen.findByText(/Add someone in Admin > Users/i),
     ).toBeInTheDocument();
   });
 

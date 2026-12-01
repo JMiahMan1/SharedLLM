@@ -109,7 +109,7 @@ export default function HomeOverview({ rooms, onChanged }: { rooms: RoomsRespons
           <p className="text-xl font-bold tabular-nums text-amber-300">{formatKwh(energyData.grid.kwh)}</p>
           <p className="text-xs text-slate-400">
             {energyData.grid.cost != null ? `${formatMoney(energyData.grid.cost, energyData.currency)} so far` : 'No rate set'}
-            {energyData.grid.power_w != null ? ` · ${formatPower(energyData.grid.power_w)} now` : ''}
+            {energyData.grid.power_w != null ? ` | ${formatPower(energyData.grid.power_w)} now` : ''}
           </p>
         </Link>
       )}

@@ -23,7 +23,7 @@ describe('MobileMenuPanel', () => {
       expect(await screen.findByTestId(`mobile-pin-${path}`)).toBeInTheDocument();
     }
     expect(screen.getByRole('button', { name: 'Pin Notes' })).toBeDisabled();
-    expect(screen.getByText('Pinned · 5/5')).toBeInTheDocument();
+    expect(screen.getByText('Pinned | 5/5')).toBeInTheDocument();
   });
 
   it('unpins, pins, reorders and resets the per-device layout', async () => {

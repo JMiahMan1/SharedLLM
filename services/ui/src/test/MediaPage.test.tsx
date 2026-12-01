@@ -76,9 +76,9 @@ describe('Media page: active remote player', () => {
   it('follows an already-playing speaker instead of showing an empty web player', async () => {
     renderWithProviders(<Media />);
 
-    // The playing track is shown on load…
+    // The playing track is shown on load...
     expect(await screen.findByText('Test Song')).toBeInTheDocument();
-    // …instead of the idle local card it used to show over live music.
+    // ...instead of the idle local card it used to show over live music.
     expect(screen.queryByText('No Active Playback')).not.toBeInTheDocument();
     // The device was adopted, so the status line names the speaker.
     await waitFor(() =>

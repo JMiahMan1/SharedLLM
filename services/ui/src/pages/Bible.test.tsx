@@ -408,7 +408,7 @@ describe('Bible page', () => {
     fireEvent.change(screen.getByTestId('bible-ref-input'), { target: { value: 'shepherd' } });
     fireEvent.click(screen.getByTestId('bible-ref-go'));
 
-    expect(await screen.findByTestId('bible-search-results')).toHaveTextContent('Results for “shepherd”');
+    expect(await screen.findByTestId('bible-search-results')).toHaveTextContent('Results for "shepherd"');
     await waitFor(() =>
       expect(mocked.searchBible).toHaveBeenCalledWith('shepherd', expect.objectContaining({ version: 'kjv', limit: 40, offset: 0, match: 'all' })),
     );
@@ -645,7 +645,7 @@ describe('Bible page', () => {
           reference: 'John 3:2',
           kind: 'commentary',
           ordinal: 1,
-          body: 'God so loved…',
+          body: 'God so loved...',
           source: 'test',
           version: 'kjv',
           version_name: 'King James Version',
@@ -787,8 +787,8 @@ describe('Bible page', () => {
       expect(picker.value).toBe('nkjv-macarthur');
       const options = Array.from(picker.options).map((o) => o.textContent);
       expect(options).toEqual([
-        'New King James Version · 12,055 notes',
-        'The MacArthur Study Bible · 9,800 notes',
+        'New King James Version | 12,055 notes',
+        'The MacArthur Study Bible | 9,800 notes',
       ]);
     });
 

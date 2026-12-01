@@ -632,7 +632,7 @@ const Wander = () => {
                   <div className="flex items-center gap-2 text-xs text-slate-400">
                     <CalendarIcon size={13} className="text-slate-500" />
                     <span>{formatTimeRange(trip.start_time, trip.end_time)}</span>
-                    <span className="text-slate-600">•</span>
+                    <span className="text-slate-600">|</span>
                     <Clock size={13} className="text-slate-500" />
                     <span className="font-semibold text-slate-300">{formatDuration(trip.duration_seconds)}</span>
                   </div>
@@ -753,12 +753,12 @@ const Wander = () => {
                           <Gauge size={12} className="text-slate-500" />
                           <span>{roundForDisplay(trip.mpg)} MPG</span>
                         </span>
-                        <span>•</span>
+                        <span>|</span>
                         <span className="flex items-center gap-1">
                           <Fuel size={12} className="text-slate-500" />
                           <span>${Number(trip.cost_per_gallon ?? 0).toFixed(2)}/gal</span>
                         </span>
-                        <span>•</span>
+                        <span>|</span>
                         <span>{Number(trip.fuel_used_gal ?? 0).toFixed(2)} gal used</span>
                       </div>
                     </div>
@@ -1146,7 +1146,7 @@ const Wander = () => {
             <div>
               <h2 className="text-lg font-bold text-slate-100">All Trips</h2>
               <p className="text-xs text-slate-400">
-                {displayedTrips.length} trip{displayedTrips.length === 1 ? '' : 's'} · {roundForDisplay(stats.miles)} mi · {formatCostSummary(stats.cost)}
+                {displayedTrips.length} trip{displayedTrips.length === 1 ? '' : 's'} | {roundForDisplay(stats.miles)} mi | {formatCostSummary(stats.cost)}
               </p>
             </div>
           </div>
@@ -1244,7 +1244,7 @@ const Wander = () => {
                 <div className="text-center min-w-0">
                   <p className="text-sm font-semibold text-slate-100" data-testid="period-title">{periodView.title}</p>
                   <p className="text-[11px] text-slate-400">
-                    {periodView.stats.count} trip{periodView.stats.count === 1 ? '' : 's'} · {roundForDisplay(periodView.stats.miles)} mi · {formatCostSummary(periodView.stats.cost)}
+                    {periodView.stats.count} trip{periodView.stats.count === 1 ? '' : 's'} | {roundForDisplay(periodView.stats.miles)} mi | {formatCostSummary(periodView.stats.cost)}
                   </p>
                 </div>
                 <button
@@ -1269,7 +1269,7 @@ const Wander = () => {
                     <div className="flex items-baseline justify-between gap-3 border-b border-white/5 pb-1.5">
                       <h3 className="text-sm font-semibold text-slate-200">{group.label}</h3>
                       <span className="text-[11px] text-slate-500">
-                        {group.stats.count} trip{group.stats.count === 1 ? '' : 's'} · {roundForDisplay(group.stats.miles)} mi · {formatCostSummary(group.stats.cost)}
+                        {group.stats.count} trip{group.stats.count === 1 ? '' : 's'} | {roundForDisplay(group.stats.miles)} mi | {formatCostSummary(group.stats.cost)}
                       </span>
                     </div>
                     <div className="space-y-4">{group.trips.map(renderTripCard)}</div>
@@ -1356,7 +1356,7 @@ const Wander = () => {
                   </button>
                   {suggestTarget === field.target && (
                     <div className="flex flex-wrap gap-2 pt-1" data-testid={`suggestions-${field.target}`}>
-                      {suggestLoading && <p className="text-[11px] text-slate-500">Looking around…</p>}
+                      {suggestLoading && <p className="text-[11px] text-slate-500">Looking around...</p>}
                       {!suggestLoading && suggestions.length === 0 && (
                         <p className="text-[11px] text-slate-500">
                           No named places nearby. Keep the address or type a name.
@@ -1371,7 +1371,7 @@ const Wander = () => {
                         >
                           <span className="truncate">{s.name}</span>
                           <span className="text-slate-500 shrink-0">
-                            · {s.kind}
+                            | {s.kind}
                             {formatDistanceMeters(s.distance_m)}
                           </span>
                         </button>

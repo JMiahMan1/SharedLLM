@@ -132,8 +132,8 @@ export function LastNightCard({ username, name }: { username: string; name: stri
       {sleep && (
         <p className="text-sm text-slate-200">
           <span className="text-lg font-semibold text-white">{formatMinutes(sleep.duration_minutes)}</span>
-          {sleep.label ? ` · ${sleep.label}` : ''}
-          {sleep.score !== null ? ` · score ${sleep.score}` : ''}
+          {sleep.label ? ` | ${sleep.label}` : ''}
+          {sleep.score !== null ? ` | score ${sleep.score}` : ''}
         </p>
       )}
     </MemberCard>

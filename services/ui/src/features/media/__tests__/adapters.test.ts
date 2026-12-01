@@ -182,7 +182,7 @@ describe('this device\'s adapter', () => {
 });
 
 describe('helpers', () => {
-  it('cycles repeat off → all → one → off', () => {
+  it('cycles repeat off -> all -> one -> off', () => {
     expect(['off', 'all', 'one'].map((m) => nextRepeat(m as 'off'))).toEqual(['all', 'one', 'off']);
   });
   it('parses queue modes defensively', () => {

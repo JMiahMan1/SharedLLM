@@ -49,7 +49,7 @@ describe('RestartsSection', () => {
     expect(within(section).getByTestId('restart-summary')).toHaveTextContent('Last 24 hours: 1 restart, 2 dropped connections.');
     const row = within(section).getByTestId('restart-event');
     expect(row).toHaveTextContent('Restarted (Exception panic), 4 s offline');
-    expect(row).toHaveTextContent('10 min ago · Reset reason: Exception panic');
+    expect(row).toHaveTextContent('10 min ago | Reset reason: Exception panic');
     fireEvent.click(within(row).getByText('Restarted (Exception panic), 4 s offline'));
     const detail = within(row).getByTestId('restart-event-detail');
     expect(detail).toHaveTextContent('its uptime went back from 2.1 h to 3 s');

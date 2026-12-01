@@ -102,7 +102,7 @@ describe('a gallery edit record', () => {
   it('is padded to the size of every other gallery record, words and emoji included, so the server cannot tell them apart', async () => {
     const v = await vault();
     const words = recipe({
-      overlays: [{ id: 't1', kind: 'text', text: 'Grandma’s birthday \u{1F382}\u{1F389} café', font: 'hand', color: '#ffffff', pill: true, x: 0.5, y: 0.5, scale: 1, rotation: 0 }],
+      overlays: [{ id: 't1', kind: 'text', text: 'Grandma\'s birthday \u{1F382}\u{1F389} café', font: 'hand', color: '#ffffff', pill: true, x: 0.5, y: 0.5, scale: 1, rotation: 0 }],
     });
     const records = [
       editRecord(ORIGINAL, { blob: blob(1), mime: 'image/jpeg' }, { recipe: words })!,

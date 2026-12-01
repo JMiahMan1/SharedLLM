@@ -54,7 +54,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.readNote).mockResolvedValue({
     status: 'SUCCESS',
-    message: `#meal-plan\n\n- [ ] ${planDayOf()} · Chicken Chili`,
+    message: `#meal-plan\n\n- [ ] ${planDayOf()} \u00b7 Chicken Chili`,
     service: 'note_read',
   });
 });
@@ -64,7 +64,7 @@ describe('HealthTodayWidget', () => {
     vi.mocked(api.getHealthSummary).mockResolvedValue(summary());
     renderWidget();
     expect(await screen.findByText(/Readiness 78/)).toBeInTheDocument();
-    expect(screen.getByText('Slept 7h 30m · 85/100')).toBeInTheDocument();
+    expect(screen.getByText('Slept 7h 30m | 85/100')).toBeInTheDocument();
     expect(screen.getByText('1,000 of 2,000 ml water')).toBeInTheDocument();
     expect(screen.getByText('900 kcal logged')).toBeInTheDocument();
     expect(await screen.findByText('Tonight: Chicken Chili')).toBeInTheDocument();

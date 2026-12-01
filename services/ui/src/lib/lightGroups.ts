@@ -93,14 +93,14 @@ export function toggleLight(draft: LightGroupDraft, entityId: string): LightGrou
   return { ...draft, entities: has ? draft.entities.filter((e) => e !== entityId) : [...draft.entities, entityId] };
 }
 
-/** "3 lights", "3 lights · 1 is gone" for a group card. */
+/** "3 lights", "3 lights | 1 is gone" for a group card. */
 export function memberSummary(group: LightGroup): string {
   const n = group.members.length;
   const parts = [`${n} ${n === 1 ? 'light' : 'lights'}`];
   if (group.missing) parts.push(`${group.missing} ${group.missing === 1 ? 'is' : 'are'} gone`);
   const on = group.members.filter((m) => m.state === 'on').length;
   if (on && on < n) parts.push(`${on} on`);
-  return parts.join(' · ');
+  return parts.join(' | ');
 }
 
 export interface ChoiceRoom { room: string; lights: LightChoice[] }

@@ -61,13 +61,13 @@ function Stat({ icon: Icon, label, value }: { icon: LucideIcon; label: string; v
 function StatsGrid({ stats }: { stats: WatchStats }) {
   const BatteryIcon = stats.charging ? BatteryCharging : Battery;
   const percent = stats.battery < 0 ? '--' : `${Math.round(stats.battery)}%`;
-  const volts = stats.volts > 0 ? ` · ${stats.volts.toFixed(2)} V` : '';
+  const volts = stats.volts > 0 ? ` | ${stats.volts.toFixed(2)} V` : '';
   // The firmware reports -1 for `left_h` until the discharge curve has enough
   // samples, so an unknown estimate reads as a dash rather than "0.0 h".
   const remaining = stats.left_h >= 0 ? `${stats.left_h.toFixed(1)} h` : '--';
   return (
     <div className="grid grid-cols-2 gap-2" data-testid="watch-stats">
-      <Stat icon={BatteryIcon} label="Battery" value={stats.charging ? `Charging · ${percent}${volts}` : `${percent}${volts}`} />
+      <Stat icon={BatteryIcon} label="Battery" value={stats.charging ? `Charging | ${percent}${volts}` : `${percent}${volts}`} />
       <Stat icon={Footprints} label="Steps" value={`${stats.steps.toLocaleString()} / ${stats.goal.toLocaleString()}`} />
       <Stat icon={Gauge} label="Power mode" value={titleCase(stats.mode)} />
       <Stat icon={Clock} label="Uptime" value={formatUptime(stats.uptime)} />
@@ -178,7 +178,7 @@ const WatchPanel: React.FC = () => {
 
           {connected && stats && <StatsGrid stats={stats} />}
           {connected && !stats && (
-            <p className="text-sm text-slate-500">Waiting for the watch's snapshot…</p>
+            <p className="text-sm text-slate-500">Waiting for the watch's snapshot...</p>
           )}
 
           {connected && (

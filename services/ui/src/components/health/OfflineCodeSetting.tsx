@@ -37,8 +37,8 @@ export default function OfflineCodeSetting() {
       </div>
       <p className="text-[11px] text-slate-400">
         {data.set
-          ? 'Set. It works on your children’s phones, tablets and PCs when they have no connection; each picks up a new or changed code the next time it is online.'
-          : 'For when a child’s phone, tablet or PC has no connection: 6 to 12 digits, yours only. A device learns it the next time it is online.'}
+          ? 'Set. It works on your children\'s phones, tablets and PCs when they have no connection; each picks up a new or changed code the next time it is online.'
+          : 'For when a child\'s phone, tablet or PC has no connection: 6 to 12 digits, yours only. A device learns it the next time it is online.'}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <PasswordField

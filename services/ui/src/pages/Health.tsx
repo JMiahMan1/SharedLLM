@@ -41,7 +41,7 @@ const Health = () => {
     const asked = searchParams.get('tab');
     return (['today', 'fitness', 'sleep', 'nutrition', 'health'] as const).find((t) => t === asked) ?? 'today';
   });
-  // The per-metric switches (Health → Health → Cards). A card the person
+  // The per-metric switches (Health > Health > Cards). A card the person
   // turned off is not rendered at all; while the profile loads, none are.
   const profileQuery = useQuery({ queryKey: ['health-profile'], queryFn: () => api.getHealthProfile() });
   const on = (key: HealthMetricSwitch) => metricOn(profileQuery.data, key);

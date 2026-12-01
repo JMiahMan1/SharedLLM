@@ -68,7 +68,7 @@ describe('WeatherRemindersPanel', () => {
       kind: 'rain', title: 'Cover the hay', people: ['alex'], threshold: 50,
       location: { name: 'Barn', latitude: 36.1234, longitude: -86.7 },
     });
-    expect(await screen.findByText(/Rain · chance 50% · next 12 h · Barn · @alex/)).toBeInTheDocument();
+    expect(await screen.findByText(/Rain \| chance 50% \| next 12 h \| Barn \| @alex/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Send Cover the hay to my phone now' }));
     await waitFor(() => expect(tests).toHaveLength(1));
@@ -133,7 +133,7 @@ describe('WeatherRemindersPanel', () => {
   it('edits and removes an existing reminder', async () => {
     stored.weather_reminders = JSON.stringify([{ id: 'pipes', kind: 'freeze', title: 'Drip the taps', people: [] }]);
     render();
-    expect(await screen.findByText(/Freeze · at or below 32°F · next 24 h · Home · everyone/)).toBeInTheDocument();
+    expect(await screen.findByText(/Freeze \| at or below 32°F \| next 24 h \| Home \| everyone/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect(screen.getByLabelText('Weather reminder title')).toHaveValue('Drip the taps');
     fireEvent.click(screen.getByRole('button', { name: 'Remove Drip the taps' }));
@@ -155,6 +155,6 @@ describe('WeatherRemindersPanel', () => {
     const [rule] = JSON.parse(saves[0].value);
     expect(rule).toMatchObject({ title: 'Close the barn', notify: false,
       actions: [{ type: 'ha_service', service: 'cover.close_cover', entity_id: 'cover.barn_door' }] });
-    expect(await screen.findByText(/no notice · runs cover.close_cover on cover.barn_door/)).toBeInTheDocument();
+    expect(await screen.findByText(/no notice \| runs cover.close_cover on cover.barn_door/)).toBeInTheDocument();
   });
 });

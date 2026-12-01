@@ -49,7 +49,7 @@ describe('theme pack schematic', () => {
     expect(theme.tokens.radius).toBe(16);
   });
 
-  it('serialize → parse round-trips', () => {
+  it('serialize -> parse round-trips', () => {
     const json = serializeThemePack(defaultPack as never);
     const parsed = parseThemePackJson(json);
     expect(parsed.id).toBe('jarvis-default');

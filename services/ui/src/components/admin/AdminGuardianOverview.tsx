@@ -32,7 +32,7 @@ export default function AdminGuardianOverview() {
           <p className="text-[11px] text-slate-400">Averages per child. Open a person above for the full picture.</p>
         </div>
       </div>
-      {isLoading && <p className="text-xs text-slate-400">Loading…</p>}
+      {isLoading && <p className="text-xs text-slate-400">Loading...</p>}
       {isError && <p className="text-xs text-rose-300">The screen-time overview could not be loaded.</p>}
       {children.length > 0 && (
         <div className="-mx-1 overflow-x-auto px-1">

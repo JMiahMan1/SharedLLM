@@ -14,7 +14,7 @@ on the request schema refuses the rest at the edge; this module simply never
 offers them.
 
 Bible 4xx answers are teaching messages (``"Unknown book"`` with the options,
-``"…has no verses in version X"``), so they surface as ``BibleRefusal`` -- the
+``"...has no verses in version X"``), so they surface as ``BibleRefusal`` -- the
 caller asked for something the corpus cannot give, and the detail is the fix.
 Transport failures and 5xx are ``BibleUnavailable``: an operator problem.
 """

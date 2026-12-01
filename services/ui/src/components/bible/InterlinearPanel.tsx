@@ -27,7 +27,7 @@ export default function InterlinearPanel({
         data-testid="bible-interlinear-panel"
       >
         <div className="flex items-center justify-between gap-3 mb-3">
-          <p className="text-sm font-semibold text-amber-300">Interlinear · {data.ref}</p>
+          <p className="text-sm font-semibold text-amber-300">Interlinear | {data.ref}</p>
           <button type="button" onClick={onClose} aria-label="Close interlinear" className="min-h-11 min-w-11 flex items-center justify-center rounded-xl text-slate-400 hover:text-white">
             <X size={16} />
           </button>
@@ -85,7 +85,7 @@ export default function InterlinearPanel({
         </div>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-          <span>{data.attribution}{data.verses.some((v) => v.words.some((w) => w.k)) ? ' · † not in every manuscript edition' : ''}</span>
+          <span>{data.attribution}{data.verses.some((v) => v.words.some((w) => w.k)) ? ' | † not in every manuscript edition' : ''}</span>
           {blbUrl && (
             <a href={blbUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 text-sky-300 hover:text-sky-200">
               <ExternalLink size={12} /> Blue Letter Bible

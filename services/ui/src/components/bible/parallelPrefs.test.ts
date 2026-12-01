@@ -32,7 +32,7 @@ describe('parallelPrefs', () => {
     spy.mockRestore();
   });
 
-  it('steps a pane from the reader’s own size and stops at the ends of the ladder', () => {
+  it('steps a pane from the reader\'s own size and stops at the ends of the ladder', () => {
     expect(paneSize(1, 0)).toMatchObject({ scale: 1, smallest: false, largest: false });
     expect(paneSize(1, 1).scale).toBe(1.15);
     expect(paneSize(1, -1)).toMatchObject({ scale: 0.85, smallest: true });

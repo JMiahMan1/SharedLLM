@@ -59,7 +59,7 @@ beforeEach(() => {
 describe('BibleSearchResults', () => {
   it('shows how many verses matched, marks the words and opens a verse', async () => {
     const { onOpen } = renderResults();
-    expect(await screen.findByTestId('bible-search-summary')).toHaveTextContent('2 verses · faith');
+    expect(await screen.findByTestId('bible-search-summary')).toHaveTextContent('2 verses | faith');
     const marks = await screen.findAllByText('faith', { selector: 'mark' });
     expect(marks).toHaveLength(2);
     fireEvent.click(screen.getByText('Romans 1:17'));

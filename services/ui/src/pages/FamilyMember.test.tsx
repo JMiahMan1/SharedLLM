@@ -128,8 +128,8 @@ describe('The family member page (a parent)', () => {
     expect(await screen.findByTestId('member-today-left')).toHaveTextContent('45 min left today');
     expect(screen.getByTestId('member-next-routine')).toHaveTextContent('Bedtime in 2 h 10 min');
     const concern = await screen.findByTestId('concern');
-    expect(concern).toHaveTextContent('Bullying · High');
-    expect(concern).toHaveTextContent('In a text message: “nobody likes you”');
+    expect(concern).toHaveTextContent('Bullying | High');
+    expect(concern).toHaveTextContent('In a text message: "nobody likes you"');
     expect(await within(concern).findByText(/Has anyone said anything/)).toBeInTheDocument();
   });
 
@@ -165,8 +165,8 @@ describe('The family member page (a parent)', () => {
     wrap(<FamilyMember />, '/family/member/sam');
     const card = await screen.findByTestId('open-requests');
     await waitFor(() => expect(card).toHaveTextContent('Installed Roblox'));
-    expect(card).toHaveTextContent('Asks for 30 more minutes: “one more level”');
-    expect(card).toHaveTextContent('Asks to open minecraft.net: “school project”');
+    expect(card).toHaveTextContent('Asks for 30 more minutes: "one more level"');
+    expect(card).toHaveTextContent('Asks to open minecraft.net: "school project"');
     expect(card).not.toHaveTextContent('tiktok.com');
 
     fireEvent.click(within(card).getByRole('button', { name: 'Approve app' }));
@@ -234,7 +234,7 @@ describe('The family member page (a parent)', () => {
     wrap(<FamilyMember />, '/family/member/sam?section=faith');
     fireEvent.click(await screen.findByRole('button', { name: /Write Sam a note/ }));
     fireEvent.change(screen.getByLabelText(/Your note to Sam/), { target: { value: 'Love you. Can we talk tonight?' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send in chat…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send in chat...' }));
     expect(screen.getByTestId('share-sheet')).toHaveTextContent('Love you. Can we talk tonight?');
   });
 
