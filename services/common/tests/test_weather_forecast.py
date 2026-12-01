@@ -178,3 +178,63 @@ def test_a_day_past_the_forecast_or_another_place_is_left_to_the_model():
     assert wx.answer_weather(fc, "what's the weather on Saturday", now=NOW) == ""
     assert wx.answer_weather(fc, "what's the weather in Seattle", now=NOW) == ""
     assert wx.answer_weather({}, "what's the weather", now=NOW) == ""
+
+
+# --- moon phase & planning hints -------------------------------------------------------
+
+
+@pytest.mark.parametrize("day, expected_phase, min_illum, max_illum", [
+    # NASA/USNO 2026 lunar phases: New Moon 2026-11-09 07:02 UTC,
+    # First Quarter 2026-11-17 11:48 UTC, Full Moon 2026-11-24 14:53 UTC.
+    ("2026-11-09", "New Moon", 0.0, 5.0),
+    ("2026-11-17", "First Quarter", 40.0, 65.0),
+    ("2026-11-24", "Full Moon", 95.0, 100.0),
+])
+def test_moon_phase_matches_known_dates(day, expected_phase, min_illum, max_illum):
+    m = wx.moon_phase(day)
+    assert m["phase"] == expected_phase
+    assert min_illum <= m["illumination"] <= max_illum
+    assert 0.0 <= m["age_days"] < wx.MOON_SYNODIC
+
+
+def test_parse_forecast_includes_moon_and_extra_fields_with_back_compat():
+    data = raw()
+    data["current"].update({"wind_direction_10m": 180, "surface_pressure": 1015.2, "uv_index": 4.2,
+                            "cloud_cover": 35, "visibility": 10000, "dew_point_2m": 52.1})
+    data["hourly"]["uv_index"] = [8.5 if h == 12 else 2.0 for h in range(48)]
+    data["hourly"]["apparent_temperature"] = [48 + h % 24 for h in range(48)]
+    data["daily"]["uv_index_max"] = [8.5, 5.0]
+    data["daily"]["wind_direction_10m_dominant"] = [190, 210]
+    data["daily"]["precipitation_hours"] = [2.0, 0.0]
+    data["daily"]["daylight_duration"] = [38200.0, 38100.0]
+
+    fc = wx.parse_forecast(data, now=NOW)
+    assert fc["current"]["wind_dir"] == 180.0
+    assert fc["current"]["pressure"] == 1015.2
+    assert fc["current"]["uv"] == 4.2
+    assert fc["daily"][0]["uv_max"] == 8.5
+    assert fc["daily"][0]["moon_phase"] in wx._MOON_PHASES
+    assert "moon_illumination" in fc["daily"][0]
+    assert isinstance(fc["hints"], list)
+    assert fc["daily"][0]["hints"] == fc["hints"]
+
+
+def test_planning_hints_cover_rain_outdoor_uv_jacket_and_freeze():
+    data = raw()
+    # Rain 2-4 PM (hours 14, 15); UV >= 8 at 11 AM-1 PM (hours 11, 12); mild & dry 8-11 AM
+    data["hourly"]["precipitation_probability"] = [80 if h in (14, 15) else 5 for h in range(48)]
+    data["hourly"]["precipitation"] = [0.2 if h in (14, 15) else 0.0 for h in range(48)]
+    data["hourly"]["uv_index"] = [9.0 if h in (11, 12) else 2.0 for h in range(48)]
+    data["hourly"]["is_day"] = [1 if 7 <= (h % 24) <= 17 else 0 for h in range(48)]
+    data["hourly"]["apparent_temperature"] = [38.0 if h == 7 else 60.0 for h in range(48)]
+    data["daily"]["temperature_2m_min"] = [40.0, 28.0]
+
+    fc = wx.parse_forecast(data, now=local_ts(3, 6))
+    today_hints = fc["daily"][0]["hints"]
+    assert "Rain likely 2 PM–4 PM." in today_hints
+    assert "Best outdoor window 7 AM–11 AM." in today_hints
+    assert "High UV 11 AM–1 PM." in today_hints
+    assert "Bring a jacket tonight (feels like 38°F)." in today_hints
+
+    tomorrow_hints = fc["daily"][1]["hints"]
+    assert "Freeze (28°F)." in tomorrow_hints

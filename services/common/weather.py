@@ -15,9 +15,10 @@ the conversion, so a threshold in a reminder is always in the units shown.
 """
 from __future__ import annotations
 
+import math
 import logging
 import re
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any
 
 import aiohttp
@@ -54,13 +55,24 @@ def convert(measure: str, value: float, src: str, dst: str) -> float:
         out = value * _TO_METRIC[measure] if dst == "metric" else value / _TO_METRIC[measure]
     return round(out, 1)
 
+#: What Open-Meteo is asked for, and what each reader finds in the answer. The
+#: extra fields are the ones the planning UI reads: humidity, the apparent
+#: temperature, wind from, the UV index, the daylight flag, visibility, the dew
+#: point and the pressure now; the UV high, the dominant wind and how much of a
+#: day actually rained, the daylight duration, from the daily answer. The old
+#: readers only ever used the first columns, which is why the first entries keep
+#: their names.
 _CURRENT = ("temperature_2m", "apparent_temperature", "relative_humidity_2m", "precipitation",
-            "weather_code", "wind_speed_10m", "wind_gusts_10m", "is_day")
+            "weather_code", "wind_speed_10m", "wind_gusts_10m", "is_day", "wind_direction_10m",
+            "surface_pressure", "uv_index", "cloud_cover", "visibility", "dew_point_2m")
 _HOURLY = ("temperature_2m", "precipitation_probability", "precipitation", "snowfall",
-           "weather_code", "wind_speed_10m", "wind_gusts_10m", "cloud_cover")
+           "weather_code", "wind_speed_10m", "wind_gusts_10m", "cloud_cover", "relative_humidity_2m",
+           "apparent_temperature", "wind_direction_10m", "uv_index", "is_day", "visibility", "dew_point_2m",
+           "surface_pressure")
 _DAILY = ("weather_code", "temperature_2m_max", "temperature_2m_min", "precipitation_sum",
           "precipitation_probability_max", "snowfall_sum", "wind_gusts_10m_max", "sunrise", "sunset",
-          "cloud_cover_mean")
+          "cloud_cover_mean", "uv_index_max", "wind_direction_10m_dominant", "precipitation_hours",
+          "daylight_duration")
 
 #: The night a day's ``night_cloud`` describes: 9 PM that evening to 2 AM the
 #: next morning, local time (the hours someone would be out under the stars).
@@ -152,6 +164,169 @@ def _night_cloud(hourly: dict, day: str) -> float | None:
     return round(sum(values) / len(values))
 
 
+# --- Moon phase (computed locally, no extra API) ----------------------------------
+
+
+#: Synodic month, new moon to new moon, in days.
+MOON_SYNODIC = 29.530588853
+#: A known new moon: 2000-01-06 18:14 UTC (JD 2451550.1).
+MOON_NEW_MOON = datetime(2000, 1, 6, 18, 14, tzinfo=UTC)
+#: Phase names by quarter of the cycle (0 = new, 4 = full).
+_MOON_PHASES = (
+    "New Moon", "Waxing Crescent", "First Quarter", "Waxing Gibbous",
+    "Full Moon", "Waning Gibbous", "Last Quarter", "Waning Crescent",
+)
+
+
+def _moon_day(day: Any) -> datetime:
+    if isinstance(day, str):
+        return datetime.strptime(day, "%Y-%m-%d")
+    if isinstance(day, datetime):
+        return day
+    if isinstance(day, date):
+        return datetime(day.year, day.month, day.day)
+    return datetime(1970, 1, 1)
+
+
+def moon_phase(day: Any) -> dict:
+    """The moon for a forecast day: ``{"phase", "illumination", "age_days"}``.
+
+    The standard astronomical approximation (phase = days since the known new
+    moon over the 29.53-day synodic month; illumination from the cosine of that
+    phase), evaluated at 12:00 UTC for the calendar date so it stays within
+    ±1 day of published tables (e.g., NASA/USNO 2026: New Moon 2026-11-09
+    07:02 UTC, Full Moon 2026-11-24 14:53 UTC).
+    """
+    d = _moon_day(day)
+    ts = datetime(d.year, d.month, d.day, 12, tzinfo=UTC).timestamp()
+    age = (ts - MOON_NEW_MOON.timestamp()) / 86400
+    age %= MOON_SYNODIC
+    frac = age / MOON_SYNODIC
+    index = int(frac * 8 + 0.5) % 8
+    return {
+        "phase": _MOON_PHASES[index],
+        "illumination": round(100 * (1 - math.cos(2 * math.pi * frac)) / 2, 1),
+        "age_days": round(age, 2),
+    }
+
+
+# --- Planning hints (deterministic, no LLM) --------------------------------------
+
+
+#: "Bring a jacket tonight" under this low; "Freeze tonight" at or below it.
+JACKET_TEMP = {"imperial": 45.0, "metric": 7.0}
+FREEZE_TEMP = {"imperial": 32.0, "metric": 0.0}
+#: Dry, mild, calm enough and not extreme-UV hours make a good outdoor window.
+MILD_TEMP = {"imperial": (45.0, 85.0), "metric": (7.0, 29.0)}
+WINDY_TEMP = {"imperial": 12.0, "metric": 19.0}
+UV_HIGH = 8
+
+
+def _hours_of_day(forecast: dict, day: dict) -> list[dict]:
+    start = day.get("ts") or 0
+    end = start + 86400
+    return [h for h in (forecast.get("hourly") or []) if start <= (h.get("ts") or 0) < end]
+
+
+def _wet(h: dict) -> bool:
+    return (h.get("precip_prob") or 0) >= 50 or (h.get("precip") or 0) > 0
+
+
+def _longest_run(hours: list[dict], pred) -> list[dict]:
+    """Longest contiguous run of hourly slots satisfying ``pred``."""
+    best: list[dict] = []
+    cur: list[dict] = []
+    for h in hours:
+        if pred(h):
+            if cur and (h.get("ts") or 0) - (cur[-1].get("ts") or 0) > 3600:
+                if len(cur) > len(best):
+                    best = cur
+                cur = []
+            cur.append(h)
+        else:
+            if len(cur) > len(best):
+                best = cur
+            cur = []
+    return cur if len(cur) > len(best) else best
+
+
+def _window_label(seq: list[dict], offset: int) -> str:
+    if len(seq) == 1:
+        return _clock(seq[0]["ts"], offset)
+    return f"{_clock(seq[0]['ts'], offset)}–{_clock(seq[-1]['ts'] + 3600, offset)}"
+
+
+def _is_daytime_hour(h: dict, offset: int) -> bool:
+    if h.get("is_day") is not None:
+        return bool(h["is_day"])
+    hour = datetime.fromtimestamp(h["ts"], timezone(timedelta(seconds=offset))).hour
+    return 6 <= hour < 21
+
+
+def planning_hints(forecast: dict, day_index: int = 0) -> list[str]:
+    """Plain planning lines for one day of the forecast, today being day 0.
+
+    Rain window, best outdoor window, high-UV window and the jacket/freeze
+    advice, from the forecast's own numbers. No model, no network, so the same
+    answer comes back every reader and the cache can hold it.
+    """
+    daily = forecast.get("daily") or []
+    if not daily:
+        return []
+    day = daily[day_index] if 0 <= day_index < len(daily) else daily[0]
+    if not day:
+        return []
+    system = units_for((forecast.get("units") or {}).get("system"))
+    unit = (forecast.get("units") or {}).get("temp", "°")
+    offset = int(forecast.get("utc_offset_seconds") or 0)
+    hours = _hours_of_day(forecast, day)
+    hints: list[str] = []
+
+    wet = _longest_run(hours, _wet)
+    if wet:
+        if len(wet) == 1:
+            prob = wet[0].get("precip_prob")
+            tail = f" ({round(prob)}%)" if prob is not None else ""
+            hints.append(f"Rain likely {_clock(wet[0]['ts'], offset)}{tail}.")
+        else:
+            hints.append(f"Rain likely {_window_label(wet, offset)}.")
+
+    mild_low, mild_high = MILD_TEMP[system]
+    wind_max = WINDY_TEMP[system]
+    best = _longest_run(
+        hours,
+        lambda h: (
+            not _wet(h)
+            and _is_daytime_hour(h, offset)
+            and (t := h.get("temp")) is not None
+            and mild_low <= t <= mild_high
+            and (h.get("wind") or 0) <= wind_max
+            and (h.get("uv") or 0) < UV_HIGH
+        ),
+    )
+    if len(best) >= 2:
+        hints.append(f"Best outdoor window {_window_label(best, offset)}.")
+
+    uv_hours = _longest_run(hours, lambda h: (h.get("uv") or 0) >= UV_HIGH)
+    if uv_hours:
+        hints.append(f"High UV {_window_label(uv_hours, offset)}.")
+    elif (day.get("uv_max") or 0) >= UV_HIGH:
+        hints.append(f"High UV (max {round(day['uv_max'])}).")
+
+    low = day.get("low")
+    if low is not None and low <= FREEZE_TEMP[system]:
+        hints.append("Freeze tonight." if day_index == 0 else f"Freeze ({round(low)}{unit}).")
+    elif low is not None and low <= JACKET_TEMP[system]:
+        feels_vals = [h["feels_like"] for h in hours if h.get("feels_like") is not None]
+        feels = min(feels_vals) if feels_vals else low
+        if day_index == 0:
+            hints.append(f"Bring a jacket tonight (feels like {round(feels)}{unit}).")
+        else:
+            hints.append(f"Bring a jacket (low {round(low)}{unit}).")
+
+    return hints
+
+
 def parse_forecast(raw: dict, *, units: str = "imperial", now: float | None = None,
                    name: str | None = None) -> dict:
     """Open-Meteo's answer as the forecast shape every reader uses.
@@ -177,6 +352,13 @@ def parse_forecast(raw: dict, *, units: str = "imperial", now: float | None = No
         "wind": _num(cur.get("wind_speed_10m")),
         "gust": _num(cur.get("wind_gusts_10m")),
         "is_day": bool(cur.get("is_day", 1)),
+        # Extra fields the planning UI reads; None when Open-Meteo left them out.
+        "wind_dir": _num(cur.get("wind_direction_10m")),
+        "pressure": _num(cur.get("surface_pressure")),
+        "uv": _num(cur.get("uv_index")),
+        "cloud": _num(cur.get("cloud_cover")),
+        "visibility": _num(cur.get("visibility")),
+        "dew_point": _num(cur.get("dew_point_2m")),
     }
 
     hourly = []
@@ -205,6 +387,15 @@ def parse_forecast(raw: dict, *, units: str = "imperial", now: float | None = No
             "wind": _num(col("wind_speed_10m")),
             "gust": _num(col("wind_gusts_10m")),
             "cloud": _num(col("cloud_cover")),
+            "visibility": _num(col("visibility")),
+            "dew_point": _num(col("dew_point_2m")),
+            "surface_pressure": _num(col("surface_pressure")),
+            # The extra fields the planning UI reads; None when Open-Meteo left them out.
+            "feels_like": _num(col("apparent_temperature")),
+            "humidity": _num(col("relative_humidity_2m")),
+            "wind_dir": _num(col("wind_direction_10m")),
+            "uv": _num(col("uv_index")),
+            "is_day": _num(col("is_day")),
         })
 
     daily = []
@@ -216,6 +407,8 @@ def parse_forecast(raw: dict, *, units: str = "imperial", now: float | None = No
             return values[i] if i < len(values) else None
 
         dl, di = describe(dcol("weather_code"))
+        # Compute moon phase for this day
+        moon = moon_phase(day)
         daily.append({
             "date": day,
             "ts": _epoch(f"{day}T00:00", offset),
@@ -232,10 +425,20 @@ def parse_forecast(raw: dict, *, units: str = "imperial", now: float | None = No
             "sunset": dcol("sunset"),
             "cloud": _num(dcol("cloud_cover_mean")),
             "night_cloud": _night_cloud(h, day),
+            "moon_phase": moon["phase"],
+            "moon_illumination": moon["illumination"],
+            "moon_age_days": moon["age_days"],
+            # The extra fields the planning UI reads; None when Open-Meteo left them out.
+            "uv_max": _num(dcol("uv_index_max")),
+            "wind_dir_dominant": _num(dcol("wind_direction_10m_dominant")),
+            "precip_hours": _num(dcol("precipitation_hours")),
+            "daylight": _num(dcol("daylight_duration")),
+            "dew_point_2m_max": _num(dcol("dew_point_2m_max")),
+            "surface_pressure_max": _num(dcol("surface_pressure_max")),
         })
 
     u = UNITS[units_for(units)]
-    return {
+    out = {
         "source": "open-meteo",
         "location": {
             "name": name or "Home",
@@ -252,6 +455,10 @@ def parse_forecast(raw: dict, *, units: str = "imperial", now: float | None = No
         "daily": daily,
         "fetched_at": now,
     }
+    for idx, day_item in enumerate(daily):
+        day_item["hints"] = planning_hints(out, idx)
+    out["hints"] = daily[0]["hints"] if daily else []
+    return out
 
 
 def request_params(lat: float, lon: float, units: str = "imperial") -> dict:
