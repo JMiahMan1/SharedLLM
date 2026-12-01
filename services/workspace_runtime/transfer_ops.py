@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
-import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
 
-import services.workspace_runtime.main as main_mod
 from services.workspace_runtime.main import (
     WorkspaceRef,
     _require_internal_secret,
@@ -20,7 +18,7 @@ from services.workspace_runtime.main import (
     get_workspace_lock,
     resolve_safe_path,
 )
-from services.workspace_runtime.nextcloud_sync import NextcloudSyncError, WebDavClient
+from services.workspace_runtime.nextcloud_sync import NextcloudSyncError
 
 transfer_router = APIRouter()
 
@@ -134,10 +132,7 @@ def _norm_rel(path: str) -> str:
 
 def _dest_for(remote_path: str, dest_path: str | None, is_dir: bool) -> str:
     base = os.path.basename(remote_path.rstrip("/")) or "imported"
-    if not dest_path or not str(dest_path).strip():
-        dest = f"imported/{base}"
-    else:
-        dest = str(dest_path).strip()
+    dest = f"imported/{base}" if not dest_path or not str(dest_path).strip() else str(dest_path).strip()
     dest = dest.replace("\\", "/")
     if dest.endswith("/"):
         dest = dest + base
@@ -245,7 +240,6 @@ def _add_webdav_helpers():
             raise NextcloudSyncError(f"Nextcloud PROPFIND {path} returned HTTP {resp.status_code}")
         # parse first response
         import xml.etree.ElementTree as ET
-        from urllib.parse import unquote, urlparse
         root = ET.fromstring(resp.content)
         ns = {"d": "DAV:"}
         for response in root.findall("d:response", ns):
@@ -273,31 +267,28 @@ def _add_webdav_helpers():
             raw = self._propfind(path, "1")
         except Exception as exc:
             raise NextcloudSyncError(str(exc)) from exc
-        # _propfind returns (abs_path, RemoteEntry) but entry.path=""; need base_path
-        base_abs = self.base_path + str(__import__("pathlib").PurePosixPath("/" + path.strip("/"))).rstrip("/")
-        # Actually compute from first? Use _propfind abs paths.
         out = []
-        seen_self = False
         for abs_path, entry in raw:
-            if abs_path == base_abs or abs_path.rstrip("/") == base_abs.rstrip("/"):
-                seen_self = True
+            # Convert the server's absolute DAV path into a clean user-relative
+            # Nextcloud path (never containing base_path).
+            user_path = abs_path
+            if user_path.startswith(self.base_path):
+                user_path = user_path[len(self.base_path):]
+            if not user_path.startswith("/"):
+                user_path = "/" + user_path
+            user_path = user_path.rstrip("/") or "/"
+            # Skip the folder being listed itself.
+            if user_path.rstrip("/") == path.rstrip("/"):
                 continue
-            # derive rel
-            prefix = base_abs.rstrip("/") + "/"
-            if not abs_path.startswith(prefix):
+            name = os.path.basename(user_path.rstrip("/"))
+            if not name:
                 continue
-            rel = abs_path[len(prefix):].rstrip("/")
-            # unquote already? _propfind returns unquoted abs_path
-            from urllib.parse import unquote
-            rel = unquote(rel)
-            name = rel.split("/")[-1] if rel else os.path.basename(abs_path)
-            # size/modified not in RemoteEntry; need re-propfind? RemoteEntry has size/etag but not modified.
             out.append({
                 "name": name,
-                "path": abs_path if abs_path.startswith("/") else "/" + abs_path,
+                "path": user_path,
                 "is_dir": entry.is_dir,
                 "size": entry.size,
-                "modified": "",
+                "modified": getattr(entry, "modified", "") or "",
                 "etag": entry.etag,
             })
         return out
@@ -359,7 +350,6 @@ def nextcloud_import(req: NextcloudImportRequest, x_internal_secret: str | None 
                 raise HTTPException(status_code=404, detail=f"Remote path not found: {remote_path}")
             info = _remote_info(client, remote_path)
             is_dir = info.get("is_dir", False)
-            base_name = os.path.basename(remote_path.rstrip("/")) or "imported"
             dest_rel = _dest_for(remote_path, req.dest_path, is_dir)
             final_dest = resolve_safe_path(workspace_path, dest_rel, must_exist=False)
 
@@ -401,10 +391,8 @@ def nextcloud_import(req: NextcloudImportRequest, x_internal_secret: str | None 
                 client.download(src, target)
                 _record_origin(workspace_path, dst, "nextcloud", src)
                 imported.append(dst)
-                try:
+                with contextlib.suppress(OSError):
                     total += target.stat().st_size
-                except OSError:
-                    pass
                 if total > MAX_IMPORT_BYTES:
                     raise HTTPException(status_code=400, detail="Import too large")
             # record top-level origin for folder? already per file
@@ -433,13 +421,16 @@ def nextcloud_export(req: NextcloudExportRequest, x_internal_secret: str | None 
     try:
         with lock:
             remote_dest = _safe_remote_path(req.remote_path)
+            if remote_dest == "/":
+                raise HTTPException(status_code=400, detail="Refusing to overwrite Nextcloud root")
             src_rel = _norm_rel(req.workspace_path)
             src = resolve_safe_path(workspace_path, src_rel, must_exist=True)
 
             # exists check
             if client.exists(remote_dest):
                 if not req.overwrite:
-                    raise HTTPException(status_code=409, detail="Destination already exists", )
+                    from fastapi.responses import JSONResponse
+                    return JSONResponse(status_code=409, content={"detail": "Destination already exists", "exists": True, "remote_path": remote_dest})
                 # overwrite: delete remote dest first? upload overwrites files; for folder, delete to avoid stale
                 if src.is_dir():
                     client.delete(remote_dest)
@@ -520,6 +511,8 @@ def nextcloud_delete_source(req: NextcloudDeleteSourceRequest, x_internal_secret
                     raise HTTPException(status_code=404, detail="No origin metadata for path")
             else:
                 raise HTTPException(status_code=400, detail="remote_path or workspace_path required")
+            if not remote_path or remote_path == "/":
+                raise HTTPException(status_code=400, detail="Refusing to delete Nextcloud root")
             if not req.confirm:
                 raise HTTPException(status_code=400, detail="confirm=true required")
             if not client.exists(remote_path):
@@ -536,15 +529,18 @@ def nextcloud_delete_source(req: NextcloudDeleteSourceRequest, x_internal_secret
         if close:
             close()
 
-    # update sidecar? remove origin entry if workspace_path provided
-    if req.workspace_path:
-        try:
-            rel = _norm_rel(req.workspace_path)
-            origins = _load_origins(workspace_path)
-            origins.pop(rel, None)
-            _sidecar(workspace_path).write_text(json.dumps(origins, indent=2, sort_keys=True))
-        except Exception:
-            pass
+    # update sidecar: remove origin entry if workspace_path provided, or any
+    # entry whose source_path matches the deleted remote path.
+    try:
+        origins = _load_origins(workspace_path)
+        if req.workspace_path:
+            origins.pop(_norm_rel(req.workspace_path), None)
+        for rel, meta in list(origins.items()):
+            if isinstance(meta, dict) and meta.get("source_path") == remote_path:
+                origins.pop(rel, None)
+        _sidecar(workspace_path).write_text(json.dumps(origins, indent=2, sort_keys=True))
+    except Exception:
+        pass
 
     return {"status": "SUCCESS", "deleted": remote_path}
 

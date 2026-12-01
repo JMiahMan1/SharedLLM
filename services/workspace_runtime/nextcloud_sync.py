@@ -53,7 +53,7 @@ SYNC_DIRECTIONS = ("both", "push", "pull")
 # Paths that are never synced, whatever the workspace's own excludes say: git
 # metadata is per-clone state (syncing it between machines corrupts repos), and
 # partially written transfer files must not travel.
-ALWAYS_EXCLUDED = (".git", "*.sharedllm-partial")
+ALWAYS_EXCLUDED = (".git", "*.sharedllm-partial", ".jarvis_imports.json")
 
 _DAV_NS = {"d": "DAV:"}
 _PROPFIND_BODY = (
@@ -106,6 +106,7 @@ class RemoteEntry:
     is_dir: bool
     etag: str = ""
     size: int = 0
+    modified: str = ""
 
 
 @dataclass(frozen=True)
@@ -263,7 +264,8 @@ class WebDavClient:
                 size = int(size_text)
             except ValueError:
                 size = 0
-            out.append((abs_path, RemoteEntry(path="", is_dir=is_dir, etag=etag, size=size)))
+            modified = prop.findtext("d:getlastmodified", default="", namespaces=_DAV_NS) or ""
+            out.append((abs_path, RemoteEntry(path="", is_dir=is_dir, etag=etag, size=size, modified=modified)))
         return out
 
     def exists(self, path: str) -> bool:
@@ -300,7 +302,7 @@ class WebDavClient:
                 rel = abs_path[len(root_abs):].strip("/")
                 if rel == rel_dir:
                     continue  # the folder itself
-                entries[rel] = RemoteEntry(path=rel, is_dir=entry.is_dir, etag=entry.etag, size=entry.size)
+                entries[rel] = RemoteEntry(path=rel, is_dir=entry.is_dir, etag=entry.etag, size=entry.size, modified=entry.modified)
                 if entry.is_dir:
                     pending.append(rel)
         return entries

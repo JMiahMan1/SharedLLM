@@ -10601,6 +10601,10 @@ async def proxy_note_attachment(request: Request):
 @app.post("/api/notes/send-to-workspace")
 async def proxy_send_note_to_workspace(request: Request):
     body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Expected a JSON object")
+    if not body.get("workspace_id") and not body.get("local_path"):
+        raise HTTPException(status_code=400, detail="workspace_id or local_path is required")
     # Read the note content from Nextcloud via execution service.
     read_payload = {
         "action": "read",
@@ -10615,7 +10619,21 @@ async def proxy_send_note_to_workspace(request: Request):
         headers={"X-Internal-Secret": INTERNAL_SECRET},
         timeout=aiohttp.ClientTimeout(total=60),
     )
-    read_data = await read_resp.json() if read_resp.status == 200 else {}
+    if read_resp.status != 200:
+        return await _proxy_json_response(read_resp)
+    try:
+        read_data = await read_resp.json()
+    except Exception:
+        read_data = {}
+    if not isinstance(read_data, dict):
+        read_data = {}
+    status = str(read_data.get("status") or "").upper()
+    if status in ("ERROR", "FAILURE"):
+        message = str(read_data.get("message") or "Note read failed")
+        code = 404 if "not found" in message.lower() else 400
+        if isinstance(read_data.get("status_code"), int):
+            code = read_data["status_code"]
+        return JSONResponse(status_code=code, content=read_data)
     content = ""
     if isinstance(read_data, dict):
         content = read_data.get("content") or read_data.get("text") or ""
