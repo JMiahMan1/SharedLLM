@@ -56,7 +56,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from services.common import notify
 from services.common.sealed import is_sealed
-from services.gateway import private_chat
+from services.gateway import private_chat, private_chat_messages
 
 log = logging.getLogger("gateway.beloved")
 
@@ -119,7 +119,17 @@ PREF_HOUR_MIN, PREF_HOUR_MAX = 7, 21
 _lock = threading.Lock()
 
 _ID = re.compile(r"^[0-9a-f]{32}$")
+_ITEM_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _FENCE = "```jarvis-envelope"
+
+#: Chat video actions: metadata only, never any content.
+MEDIA_ACTIONS = frozenset({"view", "save"})
+#: Cap on tracked chat video messages per couple so disk stays bounded.
+MAX_MEDIA_EVENTS = 5_000
+#: Cap on tracked gallery items per couple so disk stays bounded.
+MAX_GALLERY_STATS = 10_000
+#: Repeat-view summary threshold (once per message per day at 3+ views).
+REPEAT_VIEW_SUMMARY_MIN = 3
 
 
 # --- Store --------------------------------------------------------------------
@@ -285,6 +295,162 @@ def record_activity(token: str, who: str, what: str) -> None:
         os.replace(tmp, path)
 
 
+def _json_dict_load(path: Path, label: str, token: str) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text())
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        log.warning("[beloved] %s: %s unreadable; starting empty", token, label)
+        return {}
+    return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, dict)} if isinstance(data, dict) else {}
+
+
+def _json_dict_save(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, sort_keys=True))
+    os.replace(tmp, path)
+
+
+def _media_events_path(token: str) -> Path:
+    private_chat.get_store()._chat_path(token)
+    return get_store().root / "beloved" / token / "media_events.json"
+
+
+def load_media_events(token: str) -> dict[str, dict[str, Any]]:
+    """Per-message video view/save counters (metadata only, never content)."""
+    return _json_dict_load(_media_events_path(token), "media_events", token)
+
+
+def record_media_event(token: str, message_id: int, action: str, now: int | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Record a view or save on a partner's chat video message. Metadata only."""
+    ts = int(now if now is not None else time.time())
+    today = time.strftime("%Y-%m-%d", time.gmtime(ts))
+    key = str(message_id)
+    meta: dict[str, Any] = {"first_view": False, "first_save": False, "summary_views": None}
+    with _lock:
+        data = load_media_events(token)
+        cur = dict(data.get(key) or {})
+        views = int(cur.get("views") or 0)
+        first_viewed_at = cur.get("first_viewed_at")
+        last_viewed_at = cur.get("last_viewed_at")
+        saved = bool(cur.get("saved", False))
+        saved_at = cur.get("saved_at")
+        last_summary_day = cur.get("last_summary_day")
+
+        if action == "view":
+            views += 1
+            if not first_viewed_at:
+                first_viewed_at = ts
+            last_viewed_at = ts
+            if views == 1:
+                meta["first_view"] = True
+            elif views >= REPEAT_VIEW_SUMMARY_MIN and last_summary_day != today:
+                last_summary_day = today
+                meta["summary_views"] = views
+        elif action == "save":
+            if not saved:
+                saved = True
+                saved_at = ts
+                meta["first_save"] = True
+
+        entry: dict[str, Any] = {
+            "views": views,
+            "first_viewed_at": first_viewed_at,
+            "last_viewed_at": last_viewed_at,
+            "saved": saved,
+            "saved_at": saved_at,
+        }
+        if last_summary_day:
+            entry["last_summary_day"] = last_summary_day
+        data[key] = entry
+        if len(data) > MAX_MEDIA_EVENTS:
+            keep = sorted(
+                data.items(),
+                key=lambda kv: max(int(kv[1].get("last_viewed_at") or 0), int(kv[1].get("saved_at") or 0)),
+                reverse=True,
+            )[:MAX_MEDIA_EVENTS]
+            data = dict(keep)
+        _json_dict_save(_media_events_path(token), data)
+    return entry, meta
+
+
+def _gallery_stats_path(token: str) -> Path:
+    private_chat.get_store()._chat_path(token)
+    return get_store().root / "beloved" / token / "gallery_stats.json"
+
+
+def load_gallery_stats(token: str) -> dict[str, dict[str, Any]]:
+    """Per-gallery-item view counts and favourites per spouse (metadata only)."""
+    return _json_dict_load(_gallery_stats_path(token), "gallery_stats", token)
+
+
+def _public_gallery_item(entry: dict[str, Any]) -> dict[str, Any]:
+    raw_views = entry.get("views") if isinstance(entry.get("views"), dict) else {}
+    views: dict[str, dict[str, int]] = {}
+    total = 0
+    for who, info in raw_views.items():
+        if isinstance(who, str) and isinstance(info, dict):
+            count = max(0, int(info.get("count") or 0))
+            last_at = max(0, int(info.get("last_viewed_at") or 0))
+            views[who] = {"count": count, "last_viewed_at": last_at}
+            total += count
+    raw_favs = entry.get("favourites") if isinstance(entry.get("favourites"), dict) else {}
+    favourites = {str(who): bool(val) for who, val in raw_favs.items() if isinstance(who, str)}
+    return {
+        "views": views,
+        "favourites": favourites,
+        "total_views": total,
+        "favourited": any(favourites.values()),
+    }
+
+
+def _trim_gallery_stats(data: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    if len(data) <= MAX_GALLERY_STATS:
+        return data
+    keep = sorted(
+        data.items(),
+        key=lambda kv: (
+            any(bool(v) for v in (kv[1].get("favourites") or {}).values()),
+            max((int(v.get("last_viewed_at") or 0) for v in (kv[1].get("views") or {}).values() if isinstance(v, dict)), default=0),
+        ),
+        reverse=True,
+    )[:MAX_GALLERY_STATS]
+    return dict(keep)
+
+
+def record_gallery_view(token: str, item_id: str, user: str, now: int | None = None) -> dict[str, Any]:
+    """Increment the caller's view count and update last_viewed_at for a gallery item."""
+    ts = int(now if now is not None else time.time())
+    with _lock:
+        data = load_gallery_stats(token)
+        entry = dict(data.get(item_id) or {})
+        views = dict(entry.get("views") or {})
+        mine = dict(views.get(user) or {})
+        views[user] = {"count": int(mine.get("count") or 0) + 1, "last_viewed_at": ts}
+        entry["views"] = views
+        data[item_id] = entry
+        data = _trim_gallery_stats(data)
+        _json_dict_save(_gallery_stats_path(token), data)
+    return entry
+
+
+def set_gallery_favourite(token: str, item_id: str, user: str, favourite: bool | None = None) -> dict[str, Any]:
+    """Set or toggle the caller's favourite flag on a gallery item."""
+    with _lock:
+        data = load_gallery_stats(token)
+        entry = dict(data.get(item_id) or {})
+        favs = dict(entry.get("favourites") or {})
+        cur = bool(favs.get(user, False))
+        favs[user] = (not cur) if favourite is None else bool(favourite)
+        entry["favourites"] = favs
+        data[item_id] = entry
+        data = _trim_gallery_stats(data)
+        _json_dict_save(_gallery_stats_path(token), data)
+    return entry
+
+
 # --- Who may see it ---------------------------------------------------------
 
 
@@ -444,6 +610,43 @@ async def _tell_spouse_seen(token: str, chat: dict[str, Any], user: str,
     return bool(sent)
 
 
+async def _tell_spouse_media(
+    token: str,
+    chat: dict[str, Any],
+    user: str,
+    people: dict[str, dict[str, Any]],
+    message_id: int,
+    meta: dict[str, Any],
+) -> bool:
+    """Content-free notice to the video sender on first view, save, or daily 3+ view summary."""
+    person = people.get(user) or {}
+    name = str(person.get("display_name") or "").strip() or str(person.get("username") or "").strip() or "Your beloved"
+    if meta.get("first_view"):
+        body = f"{name} viewed your video in chat"
+        tag = f"beloved-media-view:{token}:{message_id}"
+    elif meta.get("first_save"):
+        body = f"{name} saved your video from chat"
+        tag = f"beloved-media-save:{token}:{message_id}"
+    elif meta.get("summary_views"):
+        body = f"{name} has watched your video {int(meta['summary_views'])} times"
+        tag = f"beloved-media-summary:{token}:{message_id}"
+    else:
+        return False
+
+    spouse = [m for m in chat["members"] if m != user]
+    target = notify.link("chat", chat=token, private=1, focus=f"msg-{message_id}")
+    sent = await notify.send_many(
+        spouse,
+        lambda recipient: notify.notice(
+            recipient, "nudge", "Beloved", body,
+            link=target, priority=4, tag=tag, kind="nudge",
+            actions=[notify.view_action(target)],
+            data={"beloved": True, "private": True},
+        ),
+    )
+    return bool(sent)
+
+
 # --- Routes -------------------------------------------------------------------
 
 
@@ -559,6 +762,75 @@ async def put_prefs(token: str, request: Request):
         prefs["encourage_hour"] = hour
     current = prefs_for(await asyncio.to_thread(load_prefs, token), user)
     return await asyncio.to_thread(set_prefs, token, user, {**current, **prefs})
+
+
+@router.get("/media-events")
+async def get_media_events(token: str, request: Request):
+    """Per-message video view/save counters for the couple (visible to both spouses, always)."""
+    user, _chat, _people = await _couple(request, token)
+    events = await asyncio.to_thread(load_media_events, token)
+    return {"me": user, "events": events}
+
+
+@router.post("/media-event")
+async def post_media_event(token: str, request: Request):
+    """Record a view or save on the other spouse's chat video message. Metadata only."""
+    user, chat, people = await _couple(request, token)
+    body = await _body(request)
+    message_id = body.get("message_id")
+    if isinstance(message_id, bool) or not isinstance(message_id, int) or not (1 <= message_id <= 2**53):
+        raise HTTPException(status_code=422, detail="message_id must be a positive integer.")
+    action = body.get("action")
+    if action not in MEDIA_ACTIONS:
+        raise HTTPException(status_code=422, detail="action must be view or save.")
+    author = await asyncio.to_thread(private_chat_messages.author, token, message_id)
+    if author is None:
+        raise HTTPException(status_code=404, detail="No such message.")
+    if author == user:
+        return {"recorded": False, "notified": False, "event": None}
+    entry, meta = await asyncio.to_thread(record_media_event, token, message_id, action)
+    notified = await _tell_spouse_media(token, chat, user, people, message_id, meta)
+    return {"recorded": True, "notified": notified, "event": entry}
+
+
+@router.get("/gallery-stats")
+async def get_gallery_stats(token: str, request: Request):
+    """Per-item view counts and favourites for the couple's private gallery (visible to both, always)."""
+    user, _chat, _people = await _couple(request, token)
+    raw = await asyncio.to_thread(load_gallery_stats, token)
+    return {"me": user, "items": {k: _public_gallery_item(v) for k, v in raw.items()}}
+
+
+def _gallery_item_id(body: dict[str, Any]) -> str:
+    item_id = body.get("item_id")
+    if not isinstance(item_id, str) or not _ITEM_ID.match(item_id):
+        raise HTTPException(status_code=422, detail="item_id must be a valid item identifier.")
+    return item_id
+
+
+@router.post("/gallery-stats/view")
+async def post_gallery_view(token: str, request: Request):
+    """Record a gallery item view by the caller (no notice sent)."""
+    user, _chat, _people = await _couple(request, token)
+    body = await _body(request)
+    item_id = _gallery_item_id(body)
+    entry = await asyncio.to_thread(record_gallery_view, token, item_id, user)
+    return {"item_id": item_id, **_public_gallery_item(entry)}
+
+
+@router.post("/gallery-stats/favourite")
+async def post_gallery_favourite(token: str, request: Request):
+    """Set or toggle the caller's favourite flag on a gallery item (no notice sent)."""
+    user, _chat, _people = await _couple(request, token)
+    body = await _body(request)
+    item_id = _gallery_item_id(body)
+    fav: bool | None = None
+    if "favourite" in body and body["favourite"] is not None:
+        if not isinstance(body["favourite"], bool):
+            raise HTTPException(status_code=422, detail="favourite must be true or false.")
+        fav = body["favourite"]
+    entry = await asyncio.to_thread(set_gallery_favourite, token, item_id, user, fav)
+    return {"item_id": item_id, **_public_gallery_item(entry)}
 
 
 @router.post("/{kind}")

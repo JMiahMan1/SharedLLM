@@ -531,3 +531,156 @@ def test_prefs_default_and_update_only_the_caller(couple):
 def test_bad_preferences_are_refused(couple, body):
     resp = couple["client"].put(f"{BASE}/prefs", json=body, headers=_as("alex"))
     assert resp.status_code == 422
+
+
+# --- Chat video views and saves -----------------------------------------------
+
+
+def _store_message(env, token: str = TOKEN, by: str = "alex") -> int:
+    from services.gateway import private_chat_messages
+
+    record = private_chat_messages.get_store().append(token, by, _envelope())
+    return int(record["id"])
+
+
+def test_chat_video_view_and_save_notify_and_count(couple, monkeypatch):
+    c = couple["client"]
+    mid = _store_message(couple, TOKEN, by="alex")
+    # Even with share_activity off, chat video views/saves are transparent between the couple.
+    assert c.put(f"{BASE}/prefs", json={"share_activity": False}, headers=_as("sam")).status_code == 200
+
+    # First view by the other spouse notifies once with display name and links to the message.
+    t0 = 1_760_000_000
+    monkeypatch.setattr(beloved.time, "time", lambda: t0)
+    r1 = c.post(f"{BASE}/media-event", json={"message_id": mid, "action": "view"}, headers=_as("sam"))
+    assert r1.status_code == 200, r1.text
+    d1 = r1.json()
+    assert d1["recorded"] is True and d1["notified"] is True
+    assert d1["event"]["views"] == 1
+    assert d1["event"]["first_viewed_at"] == t0
+    assert d1["event"]["last_viewed_at"] == t0
+    assert len(couple["notices"]) == 1
+    n1 = couple["notices"][0]
+    assert n1["user"] == "alex"
+    assert n1["body"] == "Sam viewed your video in chat"
+    assert f"msg-{mid}" in json.dumps(n1)
+    assert "Encrypted" not in json.dumps(n1)
+
+    # Second view counts, no notice.
+    monkeypatch.setattr(beloved.time, "time", lambda: t0 + 60)
+    r2 = c.post(f"{BASE}/media-event", json={"message_id": mid, "action": "view"}, headers=_as("sam"))
+    assert r2.json()["notified"] is False
+    assert r2.json()["event"]["views"] == 2
+    assert len(couple["notices"]) == 1
+
+    # Third view triggers the once-per-day summary notice.
+    monkeypatch.setattr(beloved.time, "time", lambda: t0 + 120)
+    r3 = c.post(f"{BASE}/media-event", json={"message_id": mid, "action": "view"}, headers=_as("sam"))
+    assert r3.json()["notified"] is True
+    assert r3.json()["event"]["views"] == 3
+    assert len(couple["notices"]) == 2
+    assert couple["notices"][1]["body"] == "Sam has watched your video 3 times"
+
+    # Fourth view on the same day does NOT send another summary notice.
+    monkeypatch.setattr(beloved.time, "time", lambda: t0 + 180)
+    r4 = c.post(f"{BASE}/media-event", json={"message_id": mid, "action": "view"}, headers=_as("sam"))
+    assert r4.json()["notified"] is False
+    assert r4.json()["event"]["views"] == 4
+    assert len(couple["notices"]) == 2
+
+    # Fifth view on the next day sends a fresh daily summary.
+    monkeypatch.setattr(beloved.time, "time", lambda: t0 + 86_400)
+    r5 = c.post(f"{BASE}/media-event", json={"message_id": mid, "action": "view"}, headers=_as("sam"))
+    assert r5.json()["notified"] is True
+    assert r5.json()["event"]["views"] == 5
+    assert couple["notices"][2]["body"] == "Sam has watched your video 5 times"
+
+    # Save notifies once and sets saved=True.
+    rs = c.post(f"{BASE}/media-event", json={"message_id": mid, "action": "save"}, headers=_as("sam"))
+    assert rs.status_code == 200
+    assert rs.json()["notified"] is True
+    assert rs.json()["event"]["saved"] is True
+    assert couple["notices"][3]["body"] == "Sam saved your video from chat"
+    assert rs.json()["event"]["views"] == 5
+
+    # Both spouses see the counts even with share_activity off.
+    for who in ("alex", "sam"):
+        ev = c.get(f"{BASE}/media-events", headers=_as(who)).json()["events"][str(mid)]
+        assert ev["views"] == 5 and ev["saved"] is True
+
+
+def test_chat_video_own_message_ignored_and_other_chat_rejected(couple):
+    c = couple["client"]
+    own_mid = _store_message(couple, TOKEN, by="alex")
+    r_own = c.post(f"{BASE}/media-event", json={"message_id": own_mid, "action": "view"}, headers=_as("alex"))
+    assert r_own.status_code == 200
+    assert r_own.json()["recorded"] is False and r_own.json()["notified"] is False
+    assert couple["notices"] == []
+
+    # Message from another chat (or missing message) is rejected with 404.
+    _store_message(couple, "otherchat999", by="alex")
+    other_mid = _store_message(couple, "otherchat999", by="alex")
+    r_other = c.post(f"{BASE}/media-event", json={"message_id": other_mid, "action": "view"}, headers=_as("sam"))
+    assert r_other.status_code == 404
+
+
+@pytest.mark.parametrize("caller", NOT_THE_COUPLE)
+def test_media_events_are_404_for_everyone_else(couple, caller):
+    c = couple["client"]
+    mid = _store_message(couple, TOKEN, by="alex")
+    answers = [
+        c.get(f"{BASE}/media-events", headers=_as(caller)),
+        c.post(f"{BASE}/media-event", json={"message_id": mid, "action": "view"}, headers=_as(caller)),
+    ]
+    for resp in answers:
+        assert resp.status_code == 404, (caller, resp.status_code, resp.text)
+        assert resp.json()["detail"] == "Not available."
+    assert couple["notices"] == []
+
+
+# --- Gallery favourites and views ---------------------------------------------
+
+
+def test_gallery_stats_views_and_favourites_transparent_between_spouses(couple):
+    c = couple["client"]
+    item_id = "a" * 32
+    # Turn off share_activity for both; gallery views and favourites are still transparent.
+    assert c.put(f"{BASE}/prefs", json={"share_activity": False}, headers=_as("alex")).status_code == 200
+    assert c.put(f"{BASE}/prefs", json={"share_activity": False}, headers=_as("sam")).status_code == 200
+
+    assert c.post(f"{BASE}/gallery-stats/view", json={"item_id": item_id}, headers=_as("alex")).status_code == 200
+    assert c.post(f"{BASE}/gallery-stats/view", json={"item_id": item_id}, headers=_as("alex")).status_code == 200
+    assert c.post(f"{BASE}/gallery-stats/view", json={"item_id": item_id}, headers=_as("sam")).status_code == 200
+    assert c.post(f"{BASE}/gallery-stats/favourite", json={"item_id": item_id, "favourite": True}, headers=_as("sam")).status_code == 200
+
+    # No notices are ever sent for gallery views or favourites.
+    assert couple["notices"] == []
+
+    # Both spouses see both spouses' counts and favourites.
+    for who in ("alex", "sam"):
+        stats = c.get(f"{BASE}/gallery-stats", headers=_as(who)).json()["items"][item_id]
+        assert stats["views"]["alex"]["count"] == 2
+        assert stats["views"]["sam"]["count"] == 1
+        assert stats["total_views"] == 3
+        assert stats["favourites"]["sam"] is True
+        assert stats["favourited"] is True
+
+    # Toggling favourite off works.
+    off = c.post(f"{BASE}/gallery-stats/favourite", json={"item_id": item_id, "favourite": False}, headers=_as("sam")).json()
+    assert off["favourited"] is False
+    assert "Encrypted" not in (couple["root"] / "beloved" / TOKEN / "gallery_stats.json").read_text()
+
+
+@pytest.mark.parametrize("caller", NOT_THE_COUPLE)
+def test_gallery_stats_are_404_for_everyone_else(couple, caller):
+    c = couple["client"]
+    item_id = "b" * 32
+    answers = [
+        c.get(f"{BASE}/gallery-stats", headers=_as(caller)),
+        c.post(f"{BASE}/gallery-stats/view", json={"item_id": item_id}, headers=_as(caller)),
+        c.post(f"{BASE}/gallery-stats/favourite", json={"item_id": item_id, "favourite": True}, headers=_as(caller)),
+    ]
+    for resp in answers:
+        assert resp.status_code == 404, (caller, resp.status_code, resp.text)
+        assert resp.json()["detail"] == "Not available."
+    assert couple["notices"] == []
