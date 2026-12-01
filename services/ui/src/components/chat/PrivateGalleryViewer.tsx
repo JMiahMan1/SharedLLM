@@ -4,10 +4,12 @@ import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import type { GalleryItemStats } from '../../lib/beloved/activity';
 import type { PrivateVault } from '../../lib/privateChatCrypto';
-import { formatDuration } from '../../lib/privateVideoMedia';
+import { formatDuration, playVideoWithSoundFallback } from '../../lib/privateVideoMedia';
+import { prepareMediaPlayback } from '../../plugins/mediaSession';
 import { timeLabel } from './chatModel';
 import { itemBlobs, shownPicture, stampLabel, type GalleryItem } from './privateGalleryModel';
 import { errorText } from './privateChatModel';
+import { NoSoundBadge, TapForSoundButton } from './PrivateVideo';
 import { usePrivateVideo } from './usePrivateVideo';
 import { noSave, usePrivatePicture } from './usePrivatePicture';
 
@@ -226,7 +228,19 @@ export default function PrivateGalleryViewer({
   const [playingBlob, setPlayingBlob] = useState('');
   const playing = Boolean(item?.video) && playingBlob === item?.blob;
   const clip = usePrivateVideo(token, playing && item?.video ? item.video : null, vault);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [needsSoundTap, setNeedsSoundTap] = useState(false);
   const kind = item?.video ? 'video' : item?.audio ? 'voice note' : 'photo';
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!clip.url || !el) return;
+    void prepareMediaPlayback();
+    void playVideoWithSoundFallback(el, {
+      startMuted: item?.video?.hasAudio === false,
+      onMutedFallback: () => setNeedsSoundTap(true),
+    });
+  }, [clip.url, item?.video?.hasAudio]);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [showComments, setShowComments] = useState(true);
@@ -404,19 +418,45 @@ export default function PrivateGalleryViewer({
           }`}
         >
           {item.video && clip.url ? (
-            <video
-              src={clip.url}
-              poster={url || undefined}
-              controls
-              autoPlay
-              playsInline
-              controlsList="nodownload noremoteplayback"
-              disablePictureInPicture
-              disableRemotePlayback
-              {...noSave}
-              className="h-full w-full select-none object-contain"
-              data-testid="private-gallery-video-playing"
-            />
+            <div className="relative flex h-full w-full items-center justify-center">
+              <video
+                ref={videoRef}
+                src={clip.url}
+                poster={url || undefined}
+                controls
+                autoPlay
+                playsInline
+                onVolumeChange={(event) => {
+                  const el = event.currentTarget;
+                  if (!el.muted && el.volume > 0) setNeedsSoundTap(false);
+                }}
+                controlsList="nodownload noremoteplayback"
+                disablePictureInPicture
+                disableRemotePlayback
+                {...noSave}
+                className="h-full w-full select-none object-contain"
+                data-testid="private-gallery-video-playing"
+              />
+              {item.video.hasAudio === false && (
+                <NoSoundBadge className="absolute left-3 top-3" testId="private-gallery-video-no-sound" />
+              )}
+              {needsSoundTap && item.video.hasAudio !== false && (
+                <TapForSoundButton
+                  onTap={() => {
+                    const el = videoRef.current;
+                    if (el) {
+                      el.muted = false;
+                      el.volume = 1;
+                      void el.play().catch(() => {});
+                    }
+                    void prepareMediaPlayback();
+                    setNeedsSoundTap(false);
+                  }}
+                  testId="private-gallery-video-unmute"
+                  className="absolute bottom-16 left-1/2 z-10 -translate-x-1/2"
+                />
+              )}
+            </div>
           ) : item.video && url ? (
             <button
               type="button"

@@ -214,6 +214,8 @@ export interface VideoPayload {
   clip: string;
   /** Bytes per piece (the last may be shorter). */
   chunk_bytes: number;
+  /** False when recorded without a microphone/audio track; omitted/true otherwise. */
+  hasAudio?: boolean;
   name?: string;
   sent_at?: number;
   taken_at?: number;
@@ -632,6 +634,8 @@ function readVideo(raw: VideoPayload, stamp: (value: unknown) => number | undefi
   const width = whole(raw.width);
   const height = whole(raw.height);
   if (width && height) Object.assign(out, { width, height });
+  if (raw.hasAudio === false) out.hasAudio = false;
+  else if (raw.hasAudio === true) out.hasAudio = true;
   if (typeof raw.name === 'string' && raw.name) out.name = raw.name.slice(0, 500);
   const sentAt = stamp(raw.sent_at);
   const takenAt = stamp(raw.taken_at);

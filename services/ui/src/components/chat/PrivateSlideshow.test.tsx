@@ -108,6 +108,27 @@ describe('private slideshow: a clip that cannot play', () => {
     fireEvent.error(screen.getByTestId('private-slideshow-video'));
     expect(screen.getByTestId('private-slideshow-video-failed').textContent).toContain('could not be played');
   });
+
+  it('falls back to muted when unmuted play is refused, shows Tap for sound, and unmutes on tap', async () => {
+    clip.url = 'blob:clip';
+    const play = vi
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockImplementationOnce(() => Promise.reject(new DOMException('Not allowed', 'NotAllowedError')))
+      .mockResolvedValue(undefined);
+    show();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const video = screen.getByTestId('private-slideshow-video') as HTMLVideoElement;
+    expect(play).toHaveBeenCalledTimes(2);
+    expect(video.muted).toBe(true);
+    const unmuteBtn = screen.getByTestId('private-slideshow-unmute');
+    expect(unmuteBtn.textContent).toContain('Tap for sound');
+    fireEvent.click(unmuteBtn);
+    expect(video.muted).toBe(false);
+    expect(screen.queryByTestId('private-slideshow-unmute')).toBeNull();
+  });
 });
 
 describe('private slideshow: closing', () => {

@@ -187,3 +187,52 @@ export async function readClip(source: Blob, knownDuration?: number): Promise<Cl
     canvas.height = 0;
   }
 }
+
+/**
+ * Whether a MediaRecorder mime type allows audio: when `codecs=` is present,
+ * an audio codec must be listed (so e.g. `video/webm;codecs=vp8` returns false);
+ * a bare container like `video/webm` or `video/mp4` returns true.
+ */
+export function mimeHasAudio(mime: string): boolean {
+  const match = /;\s*codecs\s*=\s*"?([^";]+)"?/i.exec(mime);
+  if (!match) return true;
+  return /\b(mp4a|opus|vorbis|aac|mp3|flac|pcm|alac|ac-3|ec-3)\b/i.test(match[1]);
+}
+
+/**
+ * Start a video with sound when allowed; if the browser refuses autoplay with
+ * sound, fall back to muted playback and notify `onMutedFallback` so the UI
+ * can show a "Tap for sound" control.
+ */
+export async function playVideoWithSoundFallback(
+  video: HTMLVideoElement,
+  options: {
+    startMuted?: boolean;
+    onMutedFallback?: () => void;
+    onFailed?: (reason: string) => void;
+  } = {},
+): Promise<void> {
+  const interrupted = (error: unknown) => error instanceof DOMException && error.name === 'AbortError';
+  video.muted = Boolean(options.startMuted);
+  if (!video.muted) video.volume = 1;
+  try {
+    await video.play();
+  } catch (first) {
+    if (interrupted(first)) return;
+    if (!video.muted) {
+      video.muted = true;
+      try {
+        await video.play();
+        options.onMutedFallback?.();
+        return;
+      } catch (second) {
+        if (interrupted(second)) return;
+        const why = second instanceof Error && second.message ? second.message : String(second);
+        options.onFailed?.(why);
+        return;
+      }
+    }
+    const why = first instanceof Error && first.message ? first.message : String(first);
+    options.onFailed?.(why);
+  }
+}
