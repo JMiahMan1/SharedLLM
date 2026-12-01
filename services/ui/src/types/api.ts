@@ -1761,6 +1761,42 @@ export interface FamilyGamesResponse {
   unpublished: FamilyGameCard[];
 }
 
+/**
+ * One planned family game session: when the family plays, who is invited, and
+ * how the answering went. The server stores it (Redis) and makes it a calendar
+ * event; the invite and reminder notices ride the same notices the family
+ * already gets (category "games").
+ */
+export interface FamilyGameNight {
+  id: string;
+  organiser: string;
+  game_slug: string | null;
+  title: string;
+  /** The start as the household's zone wrote it: ISO with its offset (or naive). */
+  start_time: string;
+  duration_minutes: number;
+  repeat_weekly_on: string | null;
+  invitees: string[];
+  /** username -> "join" | "decline"; the organiser may answer for nobody but themselves. */
+  rsvp: Record<string, string>;
+  status: string;
+  description?: string | null;
+  room_code?: string | null;
+  calendar_event_id?: string | null;
+  calendar_integration?: string | null;
+  /** The next occurrence's ISO start, for the list. */
+  next_occurrence?: string | null;
+}
+
+/** The household's upcoming game nights (POST /api/family/game-nights/list). */
+export interface FamilyGameNightsResponse {
+  status: string;
+  message: string;
+  /** Which execution service answered (game_nights, ...): the gateway proxies through execution. */
+  service?: string;
+  detail?: { nights?: FamilyGameNight[] } | null;
+}
+
 export interface ArcadeGamesResponse {
   success: boolean;
   arcade_available: boolean;

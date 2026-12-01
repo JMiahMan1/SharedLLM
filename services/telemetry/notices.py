@@ -28,7 +28,7 @@ DEFAULT_CATEGORY = "general"
 #: Known categories: used for preference defaults and UI switches.
 KNOWN_CATEGORIES = frozenset({
     "admin", "app_updates", "bible", "calendar", "chat", "call",
-    "family_presence", "family_safety", "garden", "health", "home",
+    "family_presence", "family_safety", "garden", "games", "health", "home",
     "jobs", "leave_by", "raven", "reports", "timers", "weather",
 })
 ACTION_TYPES = ("view", "callback", "reply")
