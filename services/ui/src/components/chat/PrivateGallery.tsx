@@ -461,7 +461,7 @@ export default function PrivateGallery({
         )}
       </div>
       {items.length > 0 && (
-        <div className="flex shrink-0 gap-1.5 overflow-x-auto px-2 pt-2 sm:px-4" role="radiogroup" aria-label="Show">
+        <div className="flex shrink-0 gap-1.5 overflow-x-auto px-2 py-2 sm:px-4" role="radiogroup" aria-label="Show">
           {filters.map((f) => (
             <button
               key={f.value}
@@ -493,7 +493,7 @@ export default function PrivateGallery({
           </button>
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-[max(1rem,var(--safe-bottom))] pt-2 sm:px-4">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-[max(1rem,var(--safe-bottom))] pt-0 sm:px-4">
         {entries.isError && (
           <p className="mb-2 rounded-xl border border-amber-400/20 bg-amber-500/10 p-3 text-sm text-amber-100" role="alert">
             {errorText(entries.error, 'Could not load the pictures added to the gallery.')}

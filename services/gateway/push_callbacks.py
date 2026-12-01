@@ -332,7 +332,7 @@ async def _garden_proxy(
     """Proxy a Garden service call as the already-authenticated caller.
 
     Reuses ``garden_routes._verified_headers`` (resolves identity from Bearer
-    token only — never spoofable client headers) and ``garden_routes._call``
+    token only, never spoofable client headers) and ``garden_routes._call``
     (passes through all status codes).
     """
     from services.gateway import garden_routes

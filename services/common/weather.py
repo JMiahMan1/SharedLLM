@@ -255,7 +255,7 @@ def _longest_run(hours: list[dict], pred) -> list[dict]:
 def _window_label(seq: list[dict], offset: int) -> str:
     if len(seq) == 1:
         return _clock(seq[0]["ts"], offset)
-    return f"{_clock(seq[0]['ts'], offset)}–{_clock(seq[-1]['ts'] + 3600, offset)}"
+    return f"{_clock(seq[0]['ts'], offset)}-{_clock(seq[-1]['ts'] + 3600, offset)}"
 
 
 def _is_daytime_hour(h: dict, offset: int) -> bool:

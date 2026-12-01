@@ -3,7 +3,7 @@
 Modelled exactly on gateway/beloved_encouragements.py: one warm line a day,
 chosen from metadata, inside the person's hour, never in the quiet hours, once
 per day per person (a ``once`` key per user per day means a restart never sends
-twice). This one points the household at Family Games — the games published to
+twice). This one points the household at Family Games, the games published to
 the family shelf (``FamilyGames``), never the arcade-only board: a favourite or
 recommended pick from the shelf's own games, or, when the arcade's live rooms
 show family members playing together, an invite to join that room. The

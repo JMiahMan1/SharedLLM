@@ -25,8 +25,10 @@ const video: VideoPayload = {
   t: 'video',
   poster: 'p'.repeat(32),
   chunks: ['c'.repeat(32)],
+  clip: 'k'.repeat(24),
+  chunk_bytes: 1024,
   mime: 'video/mp4',
-  bytes: 1024,
+  size: 1024,
   duration: 12,
 };
 

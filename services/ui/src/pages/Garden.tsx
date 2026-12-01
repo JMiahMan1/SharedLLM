@@ -282,16 +282,16 @@ function WeatherBanner({ weather }: { weather: GardenWeatherSummary | null }) {
       )}
       {rain_skipped.length > 0 && (
         <div className="mb-3">
-          <h3 className="text-xs font-semibold text-amber-400 mb-1">Rain skip — watering postponed</h3>
+          <h3 className="text-xs font-semibold text-amber-400 mb-1">Rain skip: watering postponed</h3>
           <p className="text-sm text-amber-200 mb-1">
-            {rain_skipped.map((r) => r.nickname).join(", ")} — skipped ({rain_skipped[0]?.rain_in ?? 0} in rain).
+            {rain_skipped.map((r) => r.nickname).join(", ")}: skipped ({rain_skipped[0]?.rain_in ?? 0} in rain).
             Next care due tomorrow.
           </p>
         </div>
       )}
       {frost_alerts.length > 0 && (
         <div className="mb-3">
-          <h3 className="text-xs font-semibold text-amber-400 mb-1">Frost alert — cover or bring inside</h3>
+          <h3 className="text-xs font-semibold text-amber-400 mb-1">Frost alert: cover or bring inside</h3>
           <p className="text-sm text-amber-200 mb-1">
             {frost_alerts.map((a) => a.advice).join(" ")}
           </p>
@@ -301,7 +301,7 @@ function WeatherBanner({ weather }: { weather: GardenWeatherSummary | null }) {
         <div className="mb-3">
           <h3 className="text-xs font-semibold text-amber-400 mb-1">Heat advisory</h3>
           <p className="text-sm text-amber-200 mb-1">
-            High {heat_advisory.high_f}°F forecast — {heat_advisory.advice}
+            High {heat_advisory.high_f}°F forecast: {heat_advisory.advice}
           </p>
         </div>
       )}
@@ -965,7 +965,7 @@ function EditPlantModal({ plant, onClose }: { plant: GardenPlant; onClose: () =>
               <label htmlFor="garden-edit-pot-material" className="block text-xs text-slate-400 mb-1">Pot material</label>
               <select id="garden-edit-pot-material" value={potMaterial} onChange={(e) => setPotMaterial(e.target.value)}
                 className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white">
-                <option value="">—</option>
+                <option value="">-</option>
                 <option value="terracotta">Terracotta</option>
                 <option value="plastic">Plastic</option>
                 <option value="ceramic">Ceramic</option>
@@ -983,7 +983,7 @@ function EditPlantModal({ plant, onClose }: { plant: GardenPlant; onClose: () =>
               <label htmlFor="garden-edit-window" className="block text-xs text-slate-400 mb-1">Window</label>
               <select id="garden-edit-window" value={windowDirection} onChange={(e) => setWindowDirection(e.target.value)}
                 className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white">
-                <option value="">—</option>
+                <option value="">-</option>
                 {['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'].map((dir) => (
                   <option key={dir} value={dir}>{dir.toUpperCase()}</option>
                 ))}
@@ -1183,7 +1183,7 @@ function SkylightChorePanel({
               {options.eligible_assignees.map((who) => (
                 <option key={who.username} value={who.username} disabled={!who.skylight_name}>
                   {who.display_name}{who.is_self ? ' (You)' : ''}{who.family_role ? ` (${who.family_role})` : ''}
-                  {who.skylight_name ? '' : ' — not on the Skylight chart'}
+                  {who.skylight_name ? '' : ' (not on the Skylight chart)'}
                 </option>
               ))}
             </select>
@@ -1382,23 +1382,23 @@ export function PlantDetail() {
           <div className="space-y-3 text-sm text-slate-300">
             <div className="flex justify-between">
               <span>Watering:</span>
-              <span className="text-white">{plant.species?.watering_method || '—'}</span>
+              <span className="text-white">{plant.species?.watering_method || '-'}</span>
             </div>
             <div className="flex justify-between">
               <span>Dryness cue:</span>
-              <span className="text-white">{plant.species?.dryness_cue || '—'}</span>
+              <span className="text-white">{plant.species?.dryness_cue || '-'}</span>
             </div>
             <div className="flex justify-between">
               <span>Water quality:</span>
-              <span className="text-white">{plant.species?.water_quality || '—'}</span>
+              <span className="text-white">{plant.species?.water_quality || '-'}</span>
             </div>
             <div className="flex justify-between">
               <span>Light:</span>
-              <span className="text-white">{plant.species?.light_level || '—'}</span>
+              <span className="text-white">{plant.species?.light_level || '-'}</span>
             </div>
             <div className="flex justify-between">
               <span>Misting:</span>
-              <span className="text-white">{plant.species?.misting_rule || '—'}</span>
+              <span className="text-white">{plant.species?.misting_rule || '-'}</span>
             </div>
             {plant.category === 'herb' && plant.species?.pinching_bolting_notes && (
               <div className="flex justify-between">
@@ -1420,12 +1420,12 @@ export function PlantDetail() {
           <div className="flex items-center gap-2">
             <ShieldAlert size={16} />
             <span className="text-sm text-slate-300">
-              {plant.species?.toxicity_level || 'Unknown'}{plant.species?.toxicity_notes ? ` — ${plant.species.toxicity_notes}` : ''}
+              {plant.species?.toxicity_level || 'Unknown'}{plant.species?.toxicity_notes ? `: ${plant.species.toxicity_notes}` : ''}
             </span>
           </div>
           <div className="mt-3">
             <h4 className="text-xs font-semibold text-slate-500 mb-1">Common pests</h4>
-            <p className="text-sm text-slate-300">{plant.species?.common_pests || '—'}</p>
+            <p className="text-sm text-slate-300">{plant.species?.common_pests || '-'}</p>
           </div>
         </div>
 
@@ -1439,16 +1439,16 @@ export function PlantDetail() {
             <div className="flex justify-between">
               <span>Drainage:</span>
               <span className={plant.has_drainage ? 'text-emerald-400' : 'text-red-400'}>
-                {plant.has_drainage ? 'Yes' : 'No — water sparingly'}
+                {plant.has_drainage ? 'Yes' : 'No (water sparingly)'}
               </span>
             </div>
             <div className="flex justify-between">
               <span>Window:</span>
-              <span className="text-white">{plant.window_direction || '—'}</span>
+              <span className="text-white">{plant.window_direction || '-'}</span>
             </div>
             <div className="flex justify-between">
               <span>Distance:</span>
-              <span className="text-white">{plant.distance_from_window != null ? plant.distance_from_window + ' ft' : '—'}</span>
+              <span className="text-white">{plant.distance_from_window != null ? plant.distance_from_window + ' ft' : '-'}</span>
             </div>
           </div>
         </div>
@@ -1569,7 +1569,7 @@ export function PlantDetail() {
                 <span className="ml-2 px-1 py-0.5 rounded text-[10px] bg-amber-500/10 text-amber-400 border border-amber-500/20">
                   {h.disposition}
                 </span>
-                {h.notes && <span className="ml-2 text-slate-400">— {h.notes}</span>}
+                {h.notes && <span className="ml-2 text-slate-400">- {h.notes}</span>}
               </div>
             ))
           )}
@@ -1587,7 +1587,7 @@ export function PlantDetail() {
                 <span className="text-slate-500">{new Date(log.created_at).toLocaleDateString()}</span>
                 <span className="text-white">{log.action}</span>
                 {log.performed_by && <span className="ml-2 text-slate-500">by {log.performed_by}</span>}
-                {log.notes && <span className="ml-2 text-slate-400">— {log.notes}</span>}
+                {log.notes && <span className="ml-2 text-slate-400">- {log.notes}</span>}
               </div>
             ))
           )}
@@ -2091,7 +2091,7 @@ function AddPlantModal({
       .slice(0, 60) || 'custom_plant';
     setLookupError(null);
     setLookupMode(true);
-    setLookupWarnings(['Custom entry with default 7-day watering cadence — you can tune it after adding.']);
+    setLookupWarnings(['Custom entry with default 7-day watering cadence; you can tune it after adding.']);
     setLookupDraft({
       key: `custom_${slug}`,
       category: 'houseplant',
@@ -2393,7 +2393,7 @@ function AddPlantModal({
                 Review drafted species
               </h3>
               <p className="text-xs text-slate-400 mb-2">
-                {lookupDraft.common_name} — {lookupDraft.scientific_name || ''}
+                {lookupDraft.common_name}{lookupDraft.scientific_name ? ` (${lookupDraft.scientific_name})` : ''}
               </p>
               {lookupWarnings.length > 0 && (
                 <p className="text-xs text-amber-300 mb-2">

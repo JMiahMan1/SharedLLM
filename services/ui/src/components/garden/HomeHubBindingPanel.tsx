@@ -318,10 +318,10 @@ export function HomeHubBindingPanel({
       {own?.moisture_override_enabled && own.readings?.moisture_pct != null && (
         <p className="mt-2 text-[11px] text-slate-300">
           {own.readings.moisture_pct < own.moisture_threshold_pct
-            ? `Dry at ${own.readings.moisture_pct}% (below ${own.moisture_threshold_pct}%) — watering is due now.`
+            ? `Dry at ${own.readings.moisture_pct}% (below ${own.moisture_threshold_pct}%): watering is due now.`
             : own.readings.moisture_pct >= own.moisture_threshold_pct + 15
-              ? `Moist at ${own.readings.moisture_pct}% — watering is being held off.`
-              : `Soil at ${own.readings.moisture_pct}% — the schedule applies.`}
+              ? `Moist at ${own.readings.moisture_pct}%: watering is being held off.`
+              : `Soil at ${own.readings.moisture_pct}%: the schedule applies.`}
         </p>
       )}
 
@@ -421,7 +421,7 @@ function SaveControls({
           </select>
         </label>
         <label className={labelClass} htmlFor="bind-max-minutes">
-          Max run minutes (1–30)
+          Max run minutes (1-30)
           <input
             id="bind-max-minutes"
             type="number"
@@ -433,7 +433,7 @@ function SaveControls({
           />
         </label>
         <label className={labelClass} htmlFor="bind-daily-max">
-          Daily max runs (1–4)
+          Daily max runs (1-4)
           <input
             id="bind-daily-max"
             type="number"

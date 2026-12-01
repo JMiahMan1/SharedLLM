@@ -7,7 +7,7 @@ unconfigured.
 
 Responsibilities:
   * Rain skip for uncovered outdoor beds only (observed rain last 24h +
-    upcoming 12h forecast >= threshold) — logs ``rain_auto_skip`` care logs,
+    upcoming 12h forecast >= threshold); logs ``rain_auto_skip`` care logs,
     postpones ``next_due_at`` by 24h, dedupes per rain episode.
   * Heatwave boost (forecast daily high >= 90°F / 32.2°C, dry): the poller
     brings outdoor watering forward to ``interval * heat_factor`` (0.75), once
@@ -20,7 +20,7 @@ Responsibilities:
     notices via Telemetry with ``once`` keys.
   * Weather summary object exposed on ``GET /today``.
 
-Nothing here raises when weather is away — every function returns a safe
+Nothing here raises when weather is away; every function returns a safe
 default and logs one line.
 """
 from __future__ import annotations
@@ -444,7 +444,7 @@ async def apply_rain_skip(session: Session, profile: GardenProfile | None) -> li
                 action="rain_skip",
                 performed_by=None,
                 source="rain_auto_skip",
-                notes=f"Skipped — {rain_in:.2f} in rain forecast/observed",
+                notes=f"Skipped: {rain_in:.2f} in rain forecast/observed",
                 created_at=_now_iso(),
             )
         )
@@ -525,7 +525,7 @@ async def check_frost_alerts(
     """Cross-reference active outdoor plants vs forecast lows by frost tolerance.
 
     Returns a list of alert dicts: ``{"at_risk": [...], "safe": [...],
-    "min_temp_f", "advice"}`` — empty when no outdoor plants are at risk.
+    "min_temp_f", "advice"}`` (empty when no outdoor plants are at risk).
     """
     daily = (forecast or {}).get("daily") or []
     low = _daily_low_f(daily, 1, units)
@@ -717,7 +717,7 @@ async def check_wind_advisory(session: Session, forecast: dict | None, seed_get,
     return {
         "gusts_mph": round(gusts, 1),
         "names": warned,
-        "advice": f"High winds ({gusts:.0f} mph) — secure tall/trellis and potted outdoor plants.",
+        "advice": f"High winds ({gusts:.0f} mph): secure tall/trellis and potted outdoor plants.",
     }
 
 
@@ -842,7 +842,7 @@ async def dispatch_weather_notices(
             key = f"{ONCE_PREFIX}:frost:{member}:{today}"
             await _send_urgent_notice(
                 member,
-                "Frost alert — cover or bring inside",
+                "Frost alert: cover or bring inside",
                 f"Forecast low {alert.get('min_temp_f')}°F: {names}. {alert.get('safe_names') and 'Safe: ' + ', '.join(alert['safe_names']) or ''}".strip(),
                 key,
                 _plants_link(alert.get("plant_ids")),
@@ -868,7 +868,7 @@ async def dispatch_weather_notices(
             await _send_urgent_notice(
                 member,
                 "Heat advisory",
-                f"High {ha.get('high_f')}°F forecast — {ha.get('advice')}",
+                f"High {ha.get('high_f')}°F forecast: {ha.get('advice')}",
                 key,
             )
 

@@ -121,7 +121,7 @@ describe('RavenLiveTrace', () => {
     });
 
     vi.useFakeTimers();
-    // Advance 10 s — no further calls should happen after the 404 stops the poll.
+    // Advance 10 s; no further calls should happen after the 404 stops the poll.
     vi.advanceTimersByTime(10000);
 
     expect(api.getRavenMission).toHaveBeenCalledTimes(1);

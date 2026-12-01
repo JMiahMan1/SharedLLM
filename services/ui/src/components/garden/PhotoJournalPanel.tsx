@@ -85,7 +85,7 @@ function DiagnosisBody({ diagnosis }: { diagnosis: GardenDiagnosis }) {
             {diagnosis.likely_causes.map((cause) => (
               <li key={cause.cause} className="text-[11px] text-slate-300">
                 <span className="text-white">{cause.cause}</span> ({cause.confidence})
-                {cause.why ? ` — ${cause.why}` : ''}
+                {cause.why ? `: ${cause.why}` : ''}
               </li>
             ))}
           </ul>

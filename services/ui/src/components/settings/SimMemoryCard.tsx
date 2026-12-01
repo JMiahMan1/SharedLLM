@@ -257,7 +257,7 @@ function SimProblemRow({ problem }: { problem: SimProblem }) {
           </span>
         )}
         <span className="ml-auto text-[10px] text-slate-500">
-          {problem.updated_at ? new Date(problem.updated_at * 1000).toLocaleDateString() : '—'}
+          {problem.updated_at ? new Date(problem.updated_at * 1000).toLocaleDateString() : '-'}
         </span>
       </div>
 

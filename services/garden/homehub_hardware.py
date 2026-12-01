@@ -370,7 +370,7 @@ def moisture_verdict(binding: HomeHubBinding | None, snapshot: dict[str, Any]) -
             "due": False,
             "hold": True,
             "moisture_pct": pct,
-            "reason": f"Soil moisture is {pct:g}% — holding off",
+            "reason": f"Soil moisture is {pct:g}%, holding off",
         }
     return {"applies": True, "due": False, "moisture_pct": pct, "reason": None}
 

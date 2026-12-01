@@ -83,17 +83,17 @@ export function ZoneFrostPanel({ profile }: { profile?: GardenProfile }) {
         <div className="bg-white/5 rounded-lg p-2">
           <div className="text-slate-400">USDA Zone</div>
           <div className="text-white font-bold">
-            {profile?.hardiness_zone ?? '—'}
+            {profile?.hardiness_zone ?? '-'}
             {profile?.zone_source === 'auto' ? ' (auto)' : ''}
           </div>
         </div>
         <div className="bg-white/5 rounded-lg p-2">
           <div className="text-slate-400">Last Spring Frost</div>
-          <div className="text-white font-bold">{profile?.last_spring_frost_mmdd ?? '—'}</div>
+          <div className="text-white font-bold">{profile?.last_spring_frost_mmdd ?? '-'}</div>
         </div>
         <div className="bg-white/5 rounded-lg p-2">
           <div className="text-slate-400">First Fall Frost</div>
-          <div className="text-white font-bold">{profile?.first_fall_frost_mmdd ?? '—'}</div>
+          <div className="text-white font-bold">{profile?.first_fall_frost_mmdd ?? '-'}</div>
         </div>
         <div className="bg-white/5 rounded-lg p-2">
           <div className="text-slate-400">Family Size</div>
@@ -1057,7 +1057,7 @@ export function TimelinePanel({ planId, planYear }: { planId: string; planYear: 
     setBusy(true);
     try {
       const results = await Promise.allSettled(entries.map((entry) => api.addCalendarEvent({
-        summary: `Garden: ${entry.name} — ${entry.stage}`,
+        summary: `Garden: ${entry.name} (${entry.stage})`,
         // `start_time` is an ISO instant: a date alone made Calendar guess.
         start_time: `${planYear}-${entry.date} 09:00`,
       })));

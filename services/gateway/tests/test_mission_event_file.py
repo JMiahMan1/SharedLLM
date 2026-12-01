@@ -246,7 +246,7 @@ class TestEventLogResult:
 
 
 class TestRecordRawSignature:
-    """record_raw takes (event_type, payload) — one arg raises TypeError."""
+    """record_raw takes (event_type, payload); one arg raises TypeError."""
 
     def test_record_raw_two_args_appends(self):
         stream = _make_stream()

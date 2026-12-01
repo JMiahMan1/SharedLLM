@@ -231,9 +231,9 @@ def test_planning_hints_cover_rain_outdoor_uv_jacket_and_freeze():
 
     fc = wx.parse_forecast(data, now=local_ts(3, 6))
     today_hints = fc["daily"][0]["hints"]
-    assert "Rain likely 2 PM–4 PM." in today_hints
-    assert "Best outdoor window 7 AM–11 AM." in today_hints
-    assert "High UV 11 AM–1 PM." in today_hints
+    assert "Rain likely 2 PM-4 PM." in today_hints
+    assert "Best outdoor window 7 AM-11 AM." in today_hints
+    assert "High UV 11 AM-1 PM." in today_hints
     assert "Bring a jacket tonight (feels like 38°F)." in today_hints
 
     tomorrow_hints = fc["daily"][1]["hints"]

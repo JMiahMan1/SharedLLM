@@ -76,7 +76,7 @@ jobs:
           pip install -r services/gateway/requirements.txt
           pip install -r services/storage/requirements.txt
           pip install -r services/logging/requirements.txt
-          pip install pytest pytest-asyncio pytest-httpx respx
+          pip install pytest pytest-asyncio pytest-httpx respx fakeredis icalendar
 
       - name: Run unit tests
         env:
@@ -110,7 +110,7 @@ jobs:
           pip install -r services/gateway/requirements.txt
           pip install -r services/storage/requirements.txt
           pip install -r services/logging/requirements.txt
-          pip install pytest pytest-asyncio pytest-httpx respx redis
+          pip install pytest pytest-asyncio pytest-httpx respx fakeredis icalendar redis
 
       - name: Run contract tests
         env:
@@ -151,7 +151,7 @@ jobs:
           pip install -r services/gateway/requirements.txt
           pip install -r services/storage/requirements.txt
           pip install -r services/logging/requirements.txt
-          pip install pytest pytest-asyncio pytest-httpx respx redis testcontainers
+          pip install pytest pytest-asyncio pytest-httpx respx fakeredis icalendar redis testcontainers
 
       - name: Pull shared base image from GHCR
         run: |
@@ -278,7 +278,7 @@ jobs:
           pip install -r services/gateway/requirements.txt
           pip install -r services/storage/requirements.txt
           pip install -r services/logging/requirements.txt
-          pip install pytest pytest-asyncio pytest-httpx respx redis testcontainers
+          pip install pytest pytest-asyncio pytest-httpx respx fakeredis icalendar redis testcontainers
 
       - name: Pull shared base image from GHCR
         run: |

@@ -183,7 +183,7 @@ function prettyName(node: string): string {
 }
 
 function dropInName(raw: string): string {
-  return raw.replace(/\s*[-–—]?\s*drop[\s-]?in\s*$/i, '').trim();
+  return raw.replace(/\s*[-\u2013\u2014]?\s*drop[\s-]?in\s*$/i, '').trim();
 }
 
 /** The one entity that proves a state belongs to an adopted Echo. */
