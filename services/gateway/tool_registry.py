@@ -612,6 +612,9 @@ _RAVEN_TOOL_TABLE: tuple[tuple, ...] = (
     ("LightControlRequest", SVC_EXECUTION, "POST", "/execute/light", False,
      "Control Home Assistant lights (on/off/brightness/color).",
      "payload fields: action, entity_id, brightness_pct, color_temp, rgb_color."),
+    ("NightLightRequest", SVC_EXECUTION, "POST", "/execute/night_light", False,
+     "Turn the night light on or off. Picks one built-in or dimmable room light at low brightness; never controls multiple lights.",
+     "payload fields: action, room, brightness_pct."),
     ("MediaPlayRequest", SVC_EXECUTION, "POST", "/execute/media/play", False,
      "Play media via Music Assistant / HA (playlists, favorites, stream). With search_everywhere=true the "
      "query (a title, artist, audiobook, podcast or video) is searched in every source that is set up and the "
@@ -968,6 +971,7 @@ SINGLE_TURN_EXCLUDED: dict[str, str] = {
 #: video and casting stay: they have direct paths that work without a hub.
 HUB_TOOLS: frozenset[str] = frozenset({
     "LightControlRequest",
+    "NightLightRequest",
     "MediaStatusRequest",
     "ClimateRequest",
     "SecurityRequest",
