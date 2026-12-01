@@ -681,6 +681,14 @@ export const JarvisAssist: JarvisAssistPlugin = {
       : web.assistantRole(),
   requestAssistantRole: () =>
     Capacitor.isNativePlatform() ? native.requestAssistantRole().catch(() => undefined) : web.requestAssistantRole(),
+  requestMicrophone: async () => {
+    if (!Capacitor.isNativePlatform()) return { granted: true };
+    try {
+      return (await native.requestMicrophone?.()) ?? { granted: true };
+    } catch {
+      return { granted: true };
+    }
+  },
   /**
    * The web turn is what runs on every device - including inside the phone app,
    * where `start()` deliberately uses it so a tap can never start a microphone

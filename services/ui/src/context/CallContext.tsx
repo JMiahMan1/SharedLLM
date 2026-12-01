@@ -16,7 +16,8 @@ import { api } from '../services/api';
 import type { ActiveCall, CallParticipant } from '../types/api';
 import { useAuth } from './AuthContext';
 import { storageGetSync } from '../lib/storage';
-import { callEnded, callStarted } from '../lib/callSession';
+import { callEnded, callStarted, phoneCallActive } from '../lib/callSession';
+import MediaSession, { phoneAudioAvailable } from '../plugins/mediaSession';
 import {
   AUTO_DROP_IN_EVENT,
   clearLegacyAutoDropIn,
@@ -356,6 +357,9 @@ export class CallSession {
     if (this.callRegistered) {
       this.callRegistered = false;
       callEnded();
+      if (!phoneCallActive() && phoneAudioAvailable()) {
+        void MediaSession.resetCommunicationMode({ callActive: false }).catch(() => {});
+      }
     }
 
     for (const peer of this.peers.values()) {

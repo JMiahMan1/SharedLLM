@@ -272,4 +272,21 @@ describe('the vault and clips', () => {
       URL.revokeObjectURL = real.revoke;
     }
   });
+
+  it('preserves picked video bytes untouched and roundtrips hasAudio: false', async () => {
+    const k = await key();
+    const originalBytes = fakeClip(4096);
+    const picked = new File([originalBytes], 'phone-clip.mp4', { type: 'video/mp4' });
+    const chunks: Uint8Array<ArrayBuffer>[] = [];
+    const sealed = await encryptVideo(k, picked, async (cipher) => {
+      chunks.push(cipher);
+      return chunks.length.toString(16).padStart(32, '0');
+    });
+    const openedBlob = await decryptVideo(k, { mime: 'video/mp4', ...sealed }, async (_id, i) => chunks[i].slice());
+    expect(new Uint8Array(await openedBlob.arrayBuffer())).toEqual(originalBytes);
+
+    const silentPayload: VideoPayload = { t: 'video', mime: 'video/webm', duration: 3, poster: 'd'.repeat(32), hasAudio: false, ...sealed };
+    const openedMsg = await openMessage(k, await sealMessage(k, silentPayload));
+    expect(openedMsg).toMatchObject({ t: 'video', hasAudio: false });
+  });
 });
