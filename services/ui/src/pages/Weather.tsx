@@ -19,13 +19,13 @@ import {
 import { useWeather } from '../hooks/useWeather';
 import { useAuth } from '../context/AuthContext';
 import { WeatherGlyph, MoonPhaseGlyph } from '../components/widgets/WeatherGlyph';
+import { WeatherScene } from '../components/weather/WeatherScene';
 import {
   dayLabel,
   formatClock,
   parseLocalIsoTs,
   planningHints,
   round,
-  skyGradient,
   uvLevel,
   windCardinal,
   type MoonPhase,
@@ -199,7 +199,6 @@ export default function Weather() {
   const weekMax = weekHighs.length ? Math.max(...weekHighs) : 100;
   const weekSpan = Math.max(1, weekMax - weekMin);
 
-  const gradient = skyGradient(current.icon, isDay, today?.sunrise, today?.sunset, nowTs, offset);
   const uvVal = current.uv ?? today?.uv_max ?? null;
   const uvInfo = uvLevel(uvVal);
   const windDir = windCardinal(current.wind_dir);
@@ -254,10 +253,11 @@ export default function Weather() {
 
       {/* Hero */}
       <section
-        className={`glass-panel rounded-3xl bg-gradient-to-br ${gradient} p-5 sm:p-6`}
+        className="glass-panel relative overflow-hidden rounded-3xl p-5 sm:p-6"
         data-testid="weather-hero"
       >
-        <div className="flex flex-wrap items-start justify-between gap-4">
+        <WeatherScene forecast={data} now={nowTs} />
+        <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-1.5 text-sm font-medium text-slate-200">
               <MapPin size={15} className="shrink-0 text-sky-300" aria-hidden="true" />

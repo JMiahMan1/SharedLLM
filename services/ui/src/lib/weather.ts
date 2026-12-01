@@ -826,3 +826,233 @@ export function skyGradient(
   return 'from-sky-900/80 via-indigo-950/60 to-slate-900/95';
 }
 
+export type ScenePhase = 'night' | 'dawn' | 'day' | 'dusk';
+export type ScenePrecipitationKind = 'none' | 'drizzle' | 'rain' | 'sleet' | 'snow';
+
+export interface ScenePalette {
+  top: string;
+  mid: string;
+  bottom: string;
+  horizonGlow: string;
+}
+
+export interface WeatherSceneDescriptor {
+  phase: ScenePhase;
+  /** 0..1 weight near sunrise/sunset for smooth dawn/dusk transitions. */
+  twilightWeight: number;
+  sky: ScenePalette;
+  celestial: {
+    body: 'sun' | 'moon';
+    /** 0..1 progress along the sky arc (0 = rise, 0.5 = zenith, 1 = set). */
+    position: number;
+    moon: MoonPhase;
+  };
+  stars: {
+    visible: boolean;
+    /** 0..1 opacity based on darkness and sky clarity. */
+    opacity: number;
+  };
+  clouds: {
+    /** 0..1 cloud coverage. */
+    cover: number;
+    count: number;
+    opacity: number;
+    /** 0..1 normalized drift speed from wind. */
+    driftSpeed: number;
+    stormy: boolean;
+  };
+  precipitation: {
+    kind: ScenePrecipitationKind;
+    /** 0..1 intensity. */
+    intensity: number;
+  };
+  thunder: {
+    active: boolean;
+    intensity: number;
+  };
+  fog: {
+    active: boolean;
+    opacity: number;
+  };
+}
+
+function clamp01(n: number): number {
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(1, n));
+}
+
+function defaultCloudCover(icon: WeatherIcon): number {
+  switch (icon) {
+    case 'clear': return 0.05;
+    case 'partly_cloudy': return 0.45;
+    case 'fog': return 0.7;
+    case 'cloudy':
+    case 'drizzle':
+    case 'rain':
+    case 'sleet':
+    case 'snow':
+      return 0.85;
+    case 'storm':
+      return 0.95;
+  }
+}
+
+function scenePaletteFor(phase: ScenePhase, icon: WeatherIcon, fogActive: boolean): ScenePalette {
+  if (icon === 'storm') {
+    return { top: '#0b1020', mid: '#1e1b3a', bottom: '#0f172a', horizonGlow: '#4c1d95' };
+  }
+  if (icon === 'rain' || icon === 'drizzle' || icon === 'sleet') {
+    return phase === 'night'
+      ? { top: '#080e1a', mid: '#132033', bottom: '#0c1624', horizonGlow: '#1e3a5f' }
+      : { top: '#1a293d', mid: '#233c54', bottom: '#152436', horizonGlow: '#385e7a' };
+  }
+  if (icon === 'snow') {
+    return phase === 'night'
+      ? { top: '#0a111f', mid: '#18283b', bottom: '#111d2b', horizonGlow: '#294861' }
+      : { top: '#24364a', mid: '#385169', bottom: '#1e3040', horizonGlow: '#6b8fa8' };
+  }
+  if (fogActive || icon === 'cloudy') {
+    return phase === 'night'
+      ? { top: '#0c111b', mid: '#18202c', bottom: '#101620', horizonGlow: '#2b3648' }
+      : { top: '#25303d', mid: '#3a4857', bottom: '#232c38', horizonGlow: '#64748b' };
+  }
+  if (phase === 'dawn') {
+    return { top: '#161b3a', mid: '#4c2c4d', bottom: '#7c3f38', horizonGlow: '#f59e0b' };
+  }
+  if (phase === 'dusk') {
+    return { top: '#111633', mid: '#45274a', bottom: '#6e323c', horizonGlow: '#fb923c' };
+  }
+  if (phase === 'night') {
+    return { top: '#060a17', mid: '#0f1833', bottom: '#162344', horizonGlow: '#1e3a8a' };
+  }
+  return { top: '#0c3b66', mid: '#15548a', bottom: '#1e6aa3', horizonGlow: '#38bdf8' };
+}
+
+/**
+ * Derive a structured, deterministic scene descriptor from a forecast and timestamp.
+ * Pure helper shared by the web `WeatherScene` component and the Android widget.
+ */
+export function sceneFor(forecast: WeatherResponse, now?: number): WeatherSceneDescriptor {
+  const current = forecast.current;
+  const today = forecast.daily[0];
+  const tomorrow = forecast.daily[1];
+  const offset = forecast.utc_offset_seconds || 0;
+  const t = now ?? current.ts ?? forecast.fetched_at ?? Math.floor(Date.now() / 1000);
+
+  const sunriseTs = parseLocalIsoTs(today?.sunrise, offset);
+  const sunsetTs = parseLocalIsoTs(today?.sunset, offset);
+  const nextSunriseTs = parseLocalIsoTs(tomorrow?.sunrise, offset) ?? (sunriseTs != null ? sunriseTs + 86400 : null);
+
+  const twilightWindow = 3600; // ±60 min around sunrise/sunset
+  const isDayBySun = sunriseTs != null && sunsetTs != null && sunsetTs > sunriseTs
+    ? t >= sunriseTs && t <= sunsetTs
+    : Boolean(current.is_day);
+
+  let phase: ScenePhase = isDayBySun ? 'day' : 'night';
+  let twilightWeight = 0;
+  if (sunriseTs != null && Math.abs(t - sunriseTs) <= twilightWindow) {
+    phase = 'dawn';
+    twilightWeight = clamp01(1 - Math.abs(t - sunriseTs) / twilightWindow);
+  } else if (sunsetTs != null && Math.abs(t - sunsetTs) <= twilightWindow) {
+    phase = 'dusk';
+    twilightWeight = clamp01(1 - Math.abs(t - sunsetTs) / twilightWindow);
+  }
+
+  let arcPosition = 0.5;
+  if (isDayBySun) {
+    if (sunriseTs != null && sunsetTs != null && sunsetTs > sunriseTs) {
+      arcPosition = clamp01((t - sunriseTs) / (sunsetTs - sunriseTs));
+    }
+  } else if (sunsetTs != null && sunriseTs != null) {
+    if (t >= sunsetTs && nextSunriseTs != null && nextSunriseTs > sunsetTs) {
+      arcPosition = clamp01((t - sunsetTs) / (nextSunriseTs - sunsetTs));
+    } else {
+      const prevSunsetTs = sunsetTs - 86400;
+      if (sunriseTs > prevSunsetTs) {
+        arcPosition = clamp01((t - prevSunsetTs) / (sunriseTs - prevSunsetTs));
+      }
+    }
+  }
+
+  const moon: MoonPhase = {
+    phase: today?.moon_phase ?? current.moon_phase ?? 'First Quarter',
+    illumination: today?.moon_illumination ?? current.moon_illumination ?? 50,
+    age_days: today?.moon_age_days ?? current.moon_age_days ?? 7,
+  };
+
+  const rawCloud = current.cloud ?? today?.cloud;
+  const cover = rawCloud != null && Number.isFinite(rawCloud)
+    ? clamp01(rawCloud / 100)
+    : defaultCloudCover(current.icon);
+
+  const windMax = forecast.units?.system === 'metric' ? 45 : 30;
+  const driftSpeed = clamp01(Math.max(0.15, (current.wind ?? 5) / windMax));
+
+  const stormy = current.icon === 'storm' || (current.code != null && [95, 96, 99].includes(current.code));
+  const cloudCount = cover <= 0.08 ? 0 : Math.min(6, Math.max(1, Math.round(cover * 6)));
+  const cloudOpacity = cover <= 0.08 ? 0 : Number((0.28 + cover * 0.62).toFixed(2));
+
+  let precipKind: ScenePrecipitationKind = 'none';
+  if (current.icon === 'drizzle') precipKind = 'drizzle';
+  else if (current.icon === 'rain' || current.icon === 'storm') precipKind = 'rain';
+  else if (current.icon === 'sleet') precipKind = 'sleet';
+  else if (current.icon === 'snow') precipKind = 'snow';
+  else if ((current.precip ?? 0) > 0) precipKind = 'rain';
+
+  const precipAmount = current.precip ?? forecast.hourly[0]?.precip ?? 0;
+  const precipNorm = forecast.units?.system === 'metric' ? precipAmount / 6 : precipAmount / 0.25;
+  let precipIntensity = 0;
+  if (precipKind === 'drizzle') precipIntensity = clamp01(Math.max(0.28, precipNorm));
+  else if (precipKind === 'rain') precipIntensity = clamp01(Math.max(stormy ? 0.78 : 0.45, precipNorm));
+  else if (precipKind === 'sleet') precipIntensity = clamp01(Math.max(0.5, precipNorm));
+  else if (precipKind === 'snow') precipIntensity = clamp01(Math.max(0.45, precipNorm));
+
+  const fogActive = current.icon === 'fog' || (current.visibility != null && current.visibility < 2000);
+  const fogOpacity = !fogActive
+    ? 0
+    : current.icon === 'fog'
+      ? 0.75
+      : clamp01(1 - (current.visibility ?? 1000) / 2000) * 0.75 + 0.15;
+
+  const starsVisible = (phase === 'night' || ((phase === 'dawn' || phase === 'dusk') && twilightWeight < 0.65))
+    && cover < 0.75
+    && !stormy
+    && !fogActive;
+  const starDarkness = phase === 'night' ? 1 : clamp01(1 - twilightWeight * 1.4);
+  const starsOpacity = starsVisible ? Number((starDarkness * clamp01(1 - cover * 1.1)).toFixed(2)) : 0;
+
+  return {
+    phase,
+    twilightWeight: Number(twilightWeight.toFixed(2)),
+    sky: scenePaletteFor(phase, current.icon, fogActive),
+    celestial: {
+      body: isDayBySun ? 'sun' : 'moon',
+      position: Number(arcPosition.toFixed(3)),
+      moon,
+    },
+    stars: {
+      visible: starsVisible,
+      opacity: starsOpacity,
+    },
+    clouds: {
+      cover: Number(cover.toFixed(2)),
+      count: cloudCount,
+      opacity: cloudOpacity,
+      driftSpeed: Number(driftSpeed.toFixed(2)),
+      stormy,
+    },
+    precipitation: {
+      kind: precipKind,
+      intensity: Number(precipIntensity.toFixed(2)),
+    },
+    thunder: {
+      active: stormy,
+      intensity: stormy ? 0.85 : 0,
+    },
+    fog: {
+      active: fogActive,
+      opacity: Number(fogOpacity.toFixed(2)),
+    },
+  };
+}
+
