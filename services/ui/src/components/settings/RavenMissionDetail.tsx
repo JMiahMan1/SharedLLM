@@ -6,10 +6,10 @@ import Modal from '../ui/Modal';
 import { api } from '../../services/api';
 import { artifactKind, downloadBlobUrl } from '../../lib/artifactKinds';
 import { errorText } from '../../lib/errorText';
-import { downloadMissionLog, parseMissionLog } from '../../lib/missionLog';
+import { downloadMissionLog, isStoppedResult, MISSION_ACTIVE, MISSION_TERMINAL, parseMissionLog } from '../../lib/missionLog';
 import { MissionTimeline } from './MissionTimeline';
-
-const RUNNING = ['executing', 'running', 'scheduled', 'queued'];
+import { confirmDialog } from '../ui/confirmDialog';
+import { Link } from 'react-router-dom';
 
 const formatDuration = (secs: number | null | undefined) =>
   secs == null ? 'No data' : `${Math.floor(secs / 60)}m ${secs % 60}s`;
@@ -28,15 +28,17 @@ interface RavenMissionDetailProps {
  */
 export default function RavenMissionDetail({ missionId, onClose, onRefined }: RavenMissionDetailProps) {
   const [refinePrompt, setRefinePrompt] = useState('');
+  const [guidance, setGuidance] = useState('');
+  const [steering, setSteering] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   const { data: mission, isLoading, isError } = useQuery({
     queryKey: ['raven-mission', missionId],
     queryFn: () => api.getRavenMission(missionId as number),
     enabled: missionId != null,
-    refetchInterval: (q) => (RUNNING.includes(q.state.data?.status ?? '') ? 4000 : false),
+    refetchInterval: (q) => (MISSION_ACTIVE.includes(q.state.data?.status ?? '') ? 4000 : false),
   });
-  const running = RUNNING.includes(mission?.status ?? '');
+  const running = MISSION_ACTIVE.includes(mission?.status ?? '');
 
   useEffect(() => {
     if (!running) return;
@@ -95,7 +97,13 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
               </div>
               <div className="min-w-0">
                 <span className="text-slate-500 uppercase font-black text-[10px] block">Workspace</span>
-                <span className="text-blue-300 font-mono block mt-1 truncate">{mission.workspace_id || 'None'}</span>
+                {mission.workspace_id ? (
+                  <Link to={`/workspaces?select=${mission.workspace_id}`} className="text-blue-300 font-mono block sm:inline-block mt-1 truncate hover:text-blue-200">
+                    {mission.workspace_id}
+                  </Link>
+                ) : (
+                  <span className="text-blue-300 font-mono block mt-1 truncate">None</span>
+                )}
               </div>
             </div>
 
@@ -106,11 +114,22 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
             </Section>
 
             {mission.result && (
-              <Section label="Result">
+              <Section label={mission.status === 'failed' ? <span className="text-red-300">Why it failed</span> : 'Result'}>
+                {isStoppedResult(mission.result) && (
+                  <span className="inline-block mb-2 px-2 py-0.5 rounded bg-slate-500/20 text-slate-300 text-[10px] font-black uppercase tracking-widest">
+                    STOPPED
+                  </span>
+                )}
                 <div className="bg-black/30 border border-white/5 p-3 rounded-lg text-xs text-emerald-300 max-h-40 overflow-y-auto whitespace-pre-wrap break-words">
                   {mission.result}
                 </div>
               </Section>
+            )}
+            {mission.status === 'failed' && mission.error_summary && (
+              <div className="bg-black/30 border border-red-500/20 p-3 rounded-lg text-xs text-red-300/90">
+                <span className="block text-[10px] font-black uppercase tracking-widest mb-1">Why it failed</span>
+                {mission.error_summary}
+              </div>
             )}
 
             {mission.last_llm_reply && (
@@ -123,7 +142,7 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
 
             {mission.workspace_id && (
               <Section label="Files in the workspace">
-                <MissionArtifacts workspaceId={mission.workspace_id} />
+                <MissionArtifacts workspaceId={mission.workspace_id} refreshKey={mission.status} />
               </Section>
             )}
 
@@ -143,32 +162,88 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
               </div>
             </Section>
 
-            <div className="pt-4 border-t border-white/5">
-              <label htmlFor="raven-refine" className="text-xs font-bold text-slate-300 mb-1 flex items-center gap-1.5">
-                <Activity size={14} className="text-indigo-400" />
-                Follow-up instructions
-              </label>
-              <p className="text-[11px] text-slate-500 mb-2">
-                Raven runs again in the same workspace with this mission&rsquo;s history.
-              </p>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <textarea
-                  id="raven-refine"
-                  value={refinePrompt}
-                  onChange={(e) => setRefinePrompt(e.target.value)}
-                  placeholder="e.g. Fix the failing test and push again"
-                  rows={2}
-                  disabled={refine.isPending}
-                  className="glass-input flex-1 text-sm resize-none"
-                />
-                <button
-                  onClick={() => refine.mutate({ id: mission.id, prompt: refinePrompt })}
-                  disabled={!refinePrompt.trim() || refine.isPending}
-                  className="glass-button min-h-11 px-4 text-[10px] font-black uppercase tracking-widest text-indigo-300 disabled:opacity-50"
-                >
-                  {refine.isPending ? 'Sending...' : 'Refine'}
-                </button>
+            {MISSION_ACTIVE.includes(mission.status) && !MISSION_TERMINAL.includes(mission.status) && (
+              <div className="pt-4 border-t border-white/5">
+                <label htmlFor="raven-steer" className="text-xs font-bold text-slate-300 mb-1 flex items-center gap-1.5">
+                  Send guidance
+                </label>
+                <p className="text-[11px] text-slate-500 mb-2">
+                  Guidance is delivered to the running mission at the next step.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <textarea
+                    id="raven-steer"
+                    value={guidance}
+                    onChange={(e) => setGuidance(e.target.value)}
+                    placeholder="e.g. Focus on the failing test first"
+                    rows={2}
+                    disabled={steering}
+                    className="glass-input flex-1 text-sm resize-none"
+                  />
+                  <button
+                    onClick={async () => {
+                      if (!guidance.trim()) return;
+                      setSteering(true);
+                      try {
+                        await api.steerRavenMission(mission.id, guidance.trim());
+                        toast.success('Guidance sent');
+                        setGuidance('');
+                      } catch (e: unknown) {
+                        toast.error(errorText(e, 'Failed to send guidance'));
+                      } finally {
+                        setSteering(false);
+                      }
+                    }}
+                    disabled={!guidance.trim() || steering}
+                    className="glass-button min-h-11 px-4 text-[10px] font-black uppercase tracking-widest text-indigo-300 disabled:opacity-50"
+                  >
+                    {steering ? 'Sending...' : 'Send guidance'}
+                  </button>
+                </div>
               </div>
+            )}
+
+            <div className="pt-4 border-t border-white/5">
+              {MISSION_TERMINAL.includes(mission.status) ? (
+                <>
+                  <label htmlFor="raven-refine" className="text-xs font-bold text-slate-300 mb-1 flex items-center gap-1.5">
+                    <Activity size={14} className="text-indigo-400" />
+                    Follow-up instructions
+                  </label>
+                  <p className="text-[11px] text-slate-500 mb-2">
+                    Raven runs this mission again. The current result and log are replaced - download the log first if you need it.
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <textarea
+                      id="raven-refine"
+                      value={refinePrompt}
+                      onChange={(e) => setRefinePrompt(e.target.value)}
+                      placeholder="e.g. Fix the failing test and push again"
+                      rows={2}
+                      disabled={refine.isPending}
+                      className="glass-input flex-1 text-sm resize-none"
+                    />
+                    <button
+                      onClick={async () => {
+                        if (!refinePrompt.trim()) return;
+                        if (await confirmDialog({
+                          title: 'Refine this mission?',
+                          body: `Raven runs mission #${mission.id} again with your follow-up. The current result and log are replaced - download the log first if you need it.`,
+                          confirmLabel: 'Refine mission',
+                        })) refine.mutate({ id: mission.id, prompt: refinePrompt });
+                      }}
+                      disabled={!refinePrompt.trim() || refine.isPending}
+                      className="glass-button min-h-11 px-4 text-[10px] font-black uppercase tracking-widest text-indigo-300 disabled:opacity-50"
+                    >
+                      {refine.isPending ? 'Sending...' : 'Refine'}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <p className="text-sm text-slate-400">
+                  Refine is available once the mission finishes or is stopped.
+                </p>
+              )}
             </div>
           </>
         )}
@@ -177,7 +252,7 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
   );
 }
 
-function Section({ label, action, children }: { label: string; action?: React.ReactNode; children: React.ReactNode }) {
+function Section({ label, action, children }: { label: React.ReactNode; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div>
       <div className="flex items-center justify-between gap-2 mb-1.5">
@@ -192,7 +267,7 @@ function Section({ label, action, children }: { label: string; action?: React.Re
 const PREVIEW_KINDS = new Set(['audio', 'video', 'image', 'pdf', 'text']);
 const MAX_PREVIEW_BYTES = 25 * 1024 * 1024;
 
-function MissionArtifacts({ workspaceId }: { workspaceId: string }) {
+function MissionArtifacts({ workspaceId, refreshKey }: { workspaceId: string; refreshKey?: string }) {
   const [entries, setEntries] = useState<{ path: string; size: number }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [blobs, setBlobs] = useState<Record<string, { url: string; text?: string }>>({});
@@ -211,7 +286,8 @@ function MissionArtifacts({ workspaceId }: { workspaceId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [workspaceId]);
+    // A status change means a new attempt started (or the old one ended): re-read the list.
+  }, [workspaceId, refreshKey]);
 
   // Blob URLs hold the file in memory until revoked: release them on close.
   const urls = useRef<string[]>([]);
@@ -236,9 +312,9 @@ function MissionArtifacts({ workspaceId }: { workspaceId: string }) {
 
   useEffect(() => {
     if (!entries) return;
-    // Preview small files only; large ones load when downloaded.
+    // Auto-preview small images only; other previewable files wait for Preview.
     entries
-      .filter((e) => PREVIEW_KINDS.has(artifactKind(e.path)) && e.size <= MAX_PREVIEW_BYTES)
+      .filter((e) => artifactKind(e.path) === 'image' && e.size <= MAX_PREVIEW_BYTES)
       .forEach((e) => void loadBlob(e.path, artifactKind(e.path)));
   }, [entries, loadBlob]);
 
@@ -262,6 +338,15 @@ function MissionArtifacts({ workspaceId }: { workspaceId: string }) {
               <span className="text-[11px] text-slate-300 font-mono truncate" title={e.path}>{e.path.split('/').pop()}</span>
               <div className="flex items-center gap-1.5 shrink-0">
                 <span className="text-[10px] text-slate-500">{formatBytes(e.size)}</span>
+                {PREVIEW_KINDS.has(kind) && (
+                  <button
+                    onClick={() => void loadBlob(e.path, kind)}
+                    className="min-h-11 px-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 border border-white/10"
+                    aria-label={`Preview ${e.path}`}
+                  >
+                    Preview
+                  </button>
+                )}
                 <button
                   onClick={() => void download(e.path)}
                   className="min-h-11 min-w-11 flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 rounded"

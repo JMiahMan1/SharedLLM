@@ -274,14 +274,18 @@ def mission_url(mission: dict) -> str:
 def mission_link(mission: dict) -> dict[str, Any]:
     """Where a mission's notice opens: its workspace, else the Lab's missions tab."""
     workspace = mission.get("workspace_id")
-    return notify.link("workspaces", select=workspace) if workspace else notify.link("lab", tab="missions")
+    if workspace:
+        return notify.link("workspaces", select=workspace)
+    # A finished mission's notice goes to the Lab's missions tab, on this
+    # mission: the tab opens the detail for it (and drops the parameter).
+    return notify.link("lab", tab="missions", mission=mission.get("id"))
 
 
 async def mission_finished(user: str, mission_id: Any, status: str, result: str, workspace_id: str | None) -> bool:
     """Tell the person who started a mission how it ended."""
     if not user:
         return False
-    url = mission_link({"workspace_id": workspace_id})
+    url = mission_link({"id": mission_id, "workspace_id": workspace_id})
     title = f"Mission #{mission_id} finished" if status == "completed" else f"Mission #{mission_id} failed"
     return await notify.send(notify.notice(
         user, "raven", title, _summary(result) or status, link=url, tag=f"mission:{mission_id}",

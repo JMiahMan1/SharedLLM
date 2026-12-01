@@ -2321,15 +2321,21 @@ def read_file(req: FileReadRequest, x_internal_secret: str | None = Header(defau
         raise HTTPException(status_code=400, detail=f"Path is not a file: {req.relative_path}")
     # Read only what is returned: opening a multi-GB log used to load all of
     # it into memory before keeping the first max_bytes.
+    file_size = target.stat().st_size
     with target.open("rb") as fh:
         raw = fh.read(req.max_bytes + 1)
     text = raw.decode("utf-8", errors="replace")
+    truncated = len(raw) > req.max_bytes or len(text) > req.max_bytes
     return {
         "status": "SUCCESS",
         "workspace": workspace,
         "relative_path": req.relative_path,
         "content": text[: req.max_bytes],
-        "truncated": len(raw) > req.max_bytes or len(text) > req.max_bytes,
+        "truncated": truncated,
+        "size": file_size,
+        # Only hash when the bytes we hold are the whole file. A truncated
+        # editor must not mistake this hash for a base version it can save.
+        "sha256": None if truncated else _sha256_bytes(raw),
     }
 
 
