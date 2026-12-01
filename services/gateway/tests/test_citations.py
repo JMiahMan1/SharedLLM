@@ -896,6 +896,24 @@ def test_extract_required_items_returns_at_most_twelve():
     assert len(items) == 12
 
 
+def test_extract_required_items_uses_last_numbered_list_when_multiple_lists_present():
+    query = (
+        "Selection priority:\n"
+        "1. Prefer official docs.\n"
+        "2. Prefer recent sources.\n"
+        "3. Prefer primary sources.\n"
+        "Deliverables:\n"
+        "1. Summarize the architecture.\n"
+        "2. List the risks.\n"
+        "3. Recommend next steps.\n"
+    )
+    assert citations.extract_required_items(query) == [
+        "Summarize the architecture.",
+        "List the risks.",
+        "Recommend next steps.",
+    ]
+
+
 def test_verify_required_items_flags_missing_item():
     """An item whose keywords do not appear in any verified section becomes a problem."""
     report = (
@@ -1562,3 +1580,38 @@ def test_source_quote_find_shows_at_most_ten_matches():
     assert "showing first 10 of 12" in result["message"]
     assert "L10:" in result["message"]
     assert "L11:" not in result["message"]
+
+
+def test_sources_alias_path_resolves_without_ambiguity():
+    from services.gateway.source_store import source_path
+
+    key = "repo/services/execution/handlers/light.py"
+    text = "\n".join(f"line {n}" for n in range(1, 21))
+    sources = {key: text}
+    persisted = source_path(key)
+    report = (
+        "## Findings\n\n"
+        f"See light.py:10, services/execution/handlers/light.py:10, "
+        f"repo/services/execution/handlers/light.py:10, and {persisted}:10.\n"
+    )
+    problems = citations.verify_citations(report, sources)
+    assert problems == []
+
+
+def test_sources_alias_path_respects_line_bounds():
+    from services.gateway.source_store import source_path
+
+    key = "repo/services/execution/handlers/light.py"
+    text = "\n".join(f"line {n}" for n in range(1, 6))
+    sources = {key: text}
+    persisted = source_path(key)
+    report = f"## Findings\n\nSee {persisted}:10.\n"
+    problems = citations.verify_citations(report, sources)
+    assert any(problem.kind == "line_range" for problem in problems)
+
+
+def test_dotfile_source_path_is_not_stripped():
+    sources = {".sources/example.txt": "a\nb\nc\n"}
+    report = "## Findings\n\nSee .sources/example.txt:2.\n"
+    problems = citations.verify_citations(report, sources)
+    assert problems == []

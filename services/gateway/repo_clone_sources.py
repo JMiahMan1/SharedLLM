@@ -43,6 +43,21 @@ _BOOL_FLAGS = frozenset({
 })
 
 
+def _clean_dir(raw: object) -> str | None:
+    """Normalize a workspace-relative directory/path token.
+
+    Strips quotes/whitespace, normalizes backslashes, removes leading ``./`` and
+    ``/`` prefixes, and trims trailing slashes. Returns ``None`` for empty, ``.``,
+    or ``..`` values.
+    """
+    cleaned = str(raw or "").replace("\\", "/").strip().strip("'\"")
+    cleaned = re.sub(r"^(?:\./|/)+", "", cleaned)
+    cleaned = cleaned.rstrip("/")
+    if not cleaned or cleaned in (".", ".."):
+        return None
+    return cleaned
+
+
 def normalize_repo_url(raw: str) -> str | None:
     """Normalize a git URL to the canonical ``https`` repo URL (no ``.git``).
 
@@ -193,7 +208,7 @@ def _parse_clone_segment(command: str) -> CloneRecord | None:
     if url is None:
         return None
     if len(bare) > 1:
-        target_dir = bare[-1].strip("/") or None
+        target_dir = _clean_dir(bare[-1])
     branch_flags = [a for a in args if a in ("-b", "--branch")]
     if branch_flags and ref is None:
         positions = [args.index(f) for f in branch_flags]
@@ -202,11 +217,9 @@ def _parse_clone_segment(command: str) -> CloneRecord | None:
     if target_dir is None:
         # git's default: the repository's last path component.
         _, path = urlsplit(url).netloc, urlsplit(url).path.strip("/")
-        target_dir = path.rsplit("/", 1)[-1]
-    if target_dir:
-        target_dir = target_dir.rstrip("/")
-        if target_dir in (".", "..", ""):
-            target_dir = None
+        target_dir = _clean_dir(path.rsplit("/", 1)[-1])
+    else:
+        target_dir = _clean_dir(target_dir)
     return CloneRecord(url=url, target_dir=target_dir, ref=ref)
 
 
@@ -222,7 +235,7 @@ def parse_git_checkout(command: object, cwd: str | None = None) -> tuple[str, st
         if not tokens:
             continue
         if tokens[0] == "cd" and len(tokens) > 1:
-            directory = tokens[1].strip("/") or None
+            directory = _clean_dir(tokens[1])
             continue
         git_at = next((i for i, t in enumerate(tokens) if t == "git"), None)
         if git_at is None:
@@ -230,17 +243,17 @@ def parse_git_checkout(command: object, cwd: str | None = None) -> tuple[str, st
         rest = tokens[git_at + 1:]
         dir_from_args: str | None = None
         if len(rest) >= 2 and rest[0] == "-C":
-            dir_from_args = rest[1].strip("/") or None
+            dir_from_args = _clean_dir(rest[1])
             rest = rest[2:]
         if not rest or rest[0] not in ("checkout", "switch"):
             continue
         ref = next((t for t in rest[1:] if not t.startswith("-")), None)
         if not ref or ref == "-":
             continue
-        target = dir_from_args or directory or (str(cwd).strip().strip("/") if cwd else None)
+        target = dir_from_args or directory or _clean_dir(cwd)
         if not target:
             continue
-        return target.strip("/"), ref.replace("origin/", "")
+        return target, ref.replace("origin/", "")
     return None
 
 
@@ -303,18 +316,23 @@ def clone_dir_prefixes(record: CloneRecord) -> list[str]:
     """Workspace-relative directory prefixes the clone's files live under."""
     prefixes: list[str] = []
     if record.target_dir:
-        prefixes.append(record.target_dir.strip("/"))
-    default_dir = record.repo
+        cleaned = _clean_dir(record.target_dir)
+        if cleaned:
+            prefixes.append(cleaned)
+    default_dir = _clean_dir(record.repo)
     if default_dir:
         prefixes.append(default_dir)
     seen: set[str] = set()
     out: list[str] = []
     for prefix in prefixes:
-        key = prefix.lower().strip("/")
-        if not key or key in seen:
+        cleaned = _clean_dir(prefix)
+        if not cleaned:
+            continue
+        key = cleaned.lower()
+        if key in seen:
             continue
         seen.add(key)
-        out.append(prefix)
+        out.append(cleaned)
     return out
 
 
@@ -359,14 +377,31 @@ def remap_read_paths_after_clone(
             continue
         owner, repo = target
         for prefix in clone_dir_prefixes(record):
-            prefix_key = f"{prefix.lower()}/"
+            cleaned_prefix = _clean_dir(prefix)
+            if not cleaned_prefix:
+                continue
+            prefix_key = f"{cleaned_prefix.lower()}/"
             for path_key in recorded_path_keys:
-                clean = str(path_key or "").strip().lower()
+                cleaned_path = _clean_dir(path_key)
+                if not cleaned_path:
+                    continue
+                clean = cleaned_path.lower()
                 if not clean.startswith(prefix_key):
                     continue
                 rel = clean[len(prefix_key):]
                 if not rel:
                     continue
+                target_key = path_key if sources.get(path_key) is not None else cleaned_path
+                rel_existing = sources.get(citations.normalize_url(rel) or rel)
+                if rel_existing is None or citations.is_alias_source(rel_existing) or citations.is_dead_source(rel_existing):
+                    before_rel = sources.get(citations.normalize_url(rel) or rel)
+                    citations.record_url_alias(sources, rel, target_key)
+                    after_rel = sources.get(citations.normalize_url(rel) or rel)
+                    if after_rel != before_rel:
+                        alias_by_target.setdefault(target_key, []).append(rel)
+                        rel_key = citations.normalize_url(rel) or rel
+                        if rel_key not in aliases:
+                            aliases.append(rel_key)
                 for ref in _ref_candidates(record):
                     for spelling in (
                         f"https://github.com/{owner}/{repo}/blob/{ref}/{rel}",
@@ -375,16 +410,22 @@ def remap_read_paths_after_clone(
                     ):
                         key = citations.normalize_url(spelling)
                         before = sources.get(key)
-                        citations.record_url_alias(sources, spelling, path_key)
+                        citations.record_url_alias(sources, spelling, target_key)
                         if sources.get(key) != before:
-                            alias_by_target.setdefault(path_key, []).append(spelling)
+                            alias_by_target.setdefault(target_key, []).append(spelling)
                             if key not in aliases:
                                 aliases.append(key)
     # Persist alias mappings on the target read records so restarts keep them.
     if persisted is not None:
-        for path_key, spellings in alias_by_target.items():
+        for target_key, spellings in alias_by_target.items():
+            cleaned_target = _clean_dir(target_key) or str(target_key or "")
             existing = next(
-                (item for item in persisted if str(item.get("source") or "") == path_key),
+                (
+                    item
+                    for item in persisted
+                    if str(item.get("source") or "") == target_key
+                    or (_clean_dir(item.get("source")) or "") == cleaned_target
+                ),
                 None,
             )
             if existing is not None:
@@ -394,13 +435,15 @@ def remap_read_paths_after_clone(
 
 def _dir_matches(directory: str, prefixes: list[str]) -> bool:
     """True when *directory* names one of the clone's workspace directories."""
-    dir_key = directory.lower().strip("/")
-    if not dir_key:
+    cleaned_dir = _clean_dir(directory)
+    if not cleaned_dir:
         return False
+    dir_key = cleaned_dir.lower()
     for prefix in prefixes:
-        prefix_key = prefix.lower().strip("/")
-        if not prefix_key:
+        cleaned_prefix = _clean_dir(prefix)
+        if not cleaned_prefix:
             continue
+        prefix_key = cleaned_prefix.lower()
         if dir_key == prefix_key or dir_key.endswith(f"/{prefix_key}"):
             return True
         if prefix_key.endswith(f"/{dir_key}"):

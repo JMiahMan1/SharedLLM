@@ -428,13 +428,18 @@ def _matched_suffix_keys(
     return matches
 
 
+def _strip_leading_dot_slash(raw: str) -> str:
+    """Strip leading ./ and / prefixes without dropping a dotfile name."""
+    return re.sub(r"^(?:\./|/)+", "", str(raw or ""))
+
+
 def _source_path_suffix_key(sources: dict[str, str], file_ref: str) -> str | None:
     """The canonical key of a fetched file resolved by path suffix.
 
     Two recorded files matching the same suffix are ambiguous: refuse.
     """
 
-    want = (file_ref or "").replace("\\", "/").strip().strip("`\"'").lstrip("./").lower()
+    want = _strip_leading_dot_slash((file_ref or "").replace("\\", "/").strip().strip("`\"'")).lower()
     if not want:
         return None
     matches = _matched_suffix_keys(sources, want, None)
@@ -765,11 +770,11 @@ def _source_file(sources: dict[str, str], file_ref: str) -> str | None:
     rather than verify a citation that may point at the wrong file.
     """
 
-    want = file_ref.replace("\\", "/").lstrip("./").lower()
+    want = _strip_leading_dot_slash(file_ref.replace("\\", "/")).lower()
     if not want:
         return None
     matches = _matched_suffix_keys(sources, want, want.rsplit("/", 1)[-1])
-    return sources.get(matches[0]) if len(matches) == 1 else None
+    return _resolved_alias_value(sources, matches[0]) if len(matches) == 1 else None
 
 
 def _source_file_suffix(sources: dict[str, str], file_ref: str) -> str | None:
@@ -782,11 +787,11 @@ def _source_file_suffix(sources: dict[str, str], file_ref: str) -> str | None:
     the same suffix are ambiguous: refuse.
     """
 
-    want = file_ref.replace("\\", "/").strip().strip("`\"'").lstrip("./").lower()
+    want = _strip_leading_dot_slash(file_ref.replace("\\", "/").strip().strip("`\"'")).lower()
     if not want:
         return None
     matches = _matched_suffix_keys(sources, want, None)
-    return sources.get(matches[0]) if len(matches) == 1 else None
+    return _resolved_alias_value(sources, matches[0]) if len(matches) == 1 else None
 
 
 def _backticked_code_paths(text: str) -> list[str]:
@@ -833,7 +838,7 @@ def _section_has_verified_citation(section: str, sources: dict[str, str]) -> boo
     """True when a section cites at least one fetched URL or fetched file path."""
 
     for url in _cited_urls(section):
-        text = sources.get(normalize_url(url))
+        text = _resolved_alias_value(sources, normalize_url(url))
         if text is not None and not is_dead_source(text):
             return True
     for file_ref, _start, _end in _line_refs(section):
@@ -1261,11 +1266,11 @@ def find_quote_match(
     window = len(block_lines)
 
     for raw_key, text in (sources or {}).items():
-        if is_dead_source(text) or not text:
+        if is_dead_source(text) or is_alias_source(text) or not text:
             continue
         key = _resolved_alias_target(sources, raw_key)
-        resolved_text = sources.get(key)
-        if resolved_text is None or is_dead_source(resolved_text):
+        resolved_text = _resolved_alias_value(sources, key)
+        if resolved_text is None or is_dead_source(resolved_text) or is_alias_source(resolved_text):
             continue
         source_lines = [
             "" if line in (UNREAD_LINE, WORKSPACE_READ_TAIL) else line
@@ -1357,7 +1362,7 @@ def replace_invented_code_quotes(
     fetched_lines = [
         _normalize_line(line)
         for text in (sources or {}).values()
-        if not is_dead_source(text)
+        if not is_dead_source(text) and not is_alias_source(text)
         for line in str(text).splitlines()
         if _normalize_line(line)
     ]
@@ -1386,7 +1391,8 @@ def replace_invented_code_quotes(
                 "contains a matching span."
             )
             continue
-        body = "\n".join(sources[found.source].splitlines()[found.start_line - 1:found.end_line])
+        source_text = _resolved_alias_value(sources, found.source) or sources.get(found.source, "")
+        body = "\n".join(str(source_text).splitlines()[found.start_line - 1:found.end_line])
         replacement = _fence(body, _fence_language(found.source, info))
         parts.append(report[last:match.start()])
         parts.append(replacement)
@@ -1434,7 +1440,7 @@ def verify_citations(
         key = normalize_url(url)
         if not key:
             continue
-        source = sources.get(key)
+        source = _resolved_alias_value(sources, key)
         if source is None:
             fetch_url = github_raw_url(url) or url
             add(
@@ -1482,7 +1488,7 @@ def verify_citations(
     # Line fragments (#L120-L140) on an existing fetched URL.
     for url, start, end, raw in dict.fromkeys(_fragment_refs(report)):
         key = normalize_url(url)
-        source = sources.get(key) if key else None
+        source = _resolved_alias_value(sources, key) if key else None
         if source is None or is_dead_source(source):
             # Detector (a) reports the URL; this reports the line citation itself
             # so a report cannot treat a dead link's line range as sourced.
@@ -1543,7 +1549,7 @@ def verify_citations(
 
     for url, start, end, raw in dict.fromkeys(_fragment_refs(report)):
         key = normalize_url(url)
-        source = sources.get(key) if key else None
+        source = _resolved_alias_value(sources, key) if key else None
         if source is None or is_dead_source(source):
             continue
         length = _line_count(source)
@@ -1583,7 +1589,7 @@ def verify_citations(
     fetched_lines = [
         _normalize_line(line)
         for text in sources.values()
-        if not is_dead_source(text)
+        if not is_dead_source(text) and not is_alias_source(text)
         for line in text.splitlines()
         if line not in (UNREAD_LINE, WORKSPACE_READ_TAIL) and _normalize_line(line)
     ]
@@ -1761,11 +1767,27 @@ def extract_required_items(query: str) -> list[str]:
     Trailing parentheticals such as ``(for example ...)`` are stripped from each
     item.  Up to twelve items are returned.
     """
-    items = []
+    numbered: list[tuple[int, int, str]] = []
     for match in _REQUIRED_ITEM_RE.finditer(query or ""):
         text = _strip_trailing_paren(match.group(1))
-        if text:
-            items.append(text)
+        if not text:
+            continue
+        num_match = re.match(r"\s*(?:\((\d+)\)|(\d+)[.)])", match.group(0))
+        num = int(num_match.group(1) or num_match.group(2)) if num_match else 0
+        numbered.append((match.start(), num, text))
+    numbered.sort(key=lambda pair: pair[0])
+    if not numbered:
+        return []
+    sequences: list[list[str]] = []
+    current: list[tuple[int, str]] = []
+    for _pos, num, item in numbered:
+        if current and (num == 1 or num <= current[-1][0]):
+            sequences.append([entry[1] for entry in current])
+            current = []
+        current.append((num, item))
+    if current:
+        sequences.append([entry[1] for entry in current])
+    items = sequences[0] if len(sequences) == 1 else sequences[-1]
     if len(items) < 2:
         return []
     return items[:12]
@@ -1806,20 +1828,41 @@ def verified_sections_with_citations(
 
 
 def _prepare_sources(sources: dict[str, str] | None) -> dict[str, str]:
-    """Normalize URL keys and resolve aliases so either spelling resolves.
+    """Normalize URL keys and preserve aliases so suffix matching can collapse them.
 
     Callers normally produce keys via ``normalize_url()``; this helper is also
     applied to the dict passed by ``verified_section_headings`` so that a blob
     URL key and its raw equivalent are treated as the same source.
     """
+    from services.gateway.source_store import source_path
+
     normalized: dict[str, str] = {}
     for key, text in (sources or {}).items():
         normalized.setdefault(normalize_url(key) or key, text)
-    return {
-        key: resolved
-        for key in normalized
-        if (resolved := _resolved_alias_value(normalized, key)) is not None
-    }
+
+    prepared: dict[str, str] = {}
+    for key in list(normalized.keys()):
+        target = _resolved_alias_target(normalized, key)
+        resolved = _resolved_alias_value(normalized, key)
+        if resolved is None:
+            continue
+        if is_alias_source(normalized.get(key)) and target != key:
+            prepared[key] = f"{ALIAS_PREFIX}{target}"
+            prepared.setdefault(target, resolved)
+            continue
+
+        prepared[key] = resolved
+        if is_dead_source(resolved):
+            continue
+        if key == MISSION_SOURCE_KEY or normalize_url(MISSION_SOURCE_KEY) == key:
+            continue
+        persisted_path = normalize_url(source_path(key)) or source_path(key)
+        if not persisted_path or persisted_path == key:
+            continue
+        if persisted_path in prepared or persisted_path in normalized:
+            continue
+        prepared[persisted_path] = f"{ALIAS_PREFIX}{key}"
+    return prepared
 
 
 def verified_section_headings(

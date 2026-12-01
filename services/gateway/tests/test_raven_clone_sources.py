@@ -159,3 +159,74 @@ def test_update_clone_refs_points_the_record_at_the_checked_out_ref():
         records, agent_loop.repo_clone_sources.parse_git_checkout("git -C widgets checkout v9.9.9")
     )
     assert updated[0].ref == "v9.9.9"
+
+
+def test_parse_git_clone_normalizes_dot_slash_target_dir():
+    record = rcs.parse_git_clone("git clone https://github.com/org/repo ./repo")
+    assert record is not None
+    assert record.target_dir == "repo"
+
+
+def test_parse_git_checkout_normalizes_dot_slash_paths():
+    assert rcs.parse_git_checkout("cd ./repo && git checkout v2") == ("repo", "v2")
+    assert rcs.parse_git_checkout("git -C ./repo checkout v2") == ("repo", "v2")
+    assert rcs.parse_git_checkout("git checkout v2", cwd="./repo") == ("repo", "v2")
+
+
+def test_remap_read_paths_after_clone_aliases_rel_path_and_handles_dot_slash_keys():
+    sources: dict[str, str] = {}
+    record = rcs.CloneRecord(url="https://github.com/acme/widgets", target_dir="repo", ref="main")
+    path_key = "repo/services/execution/handlers/light.py"
+    sources[path_key] = "line1\nline2\n"
+    aliases = rcs.remap_read_paths_after_clone(sources, [record], ["./" + path_key], persisted=[])
+    rel = "services/execution/handlers/light.py"
+    rel_key = citations.normalize_url(rel)
+    assert rel_key in sources
+    assert citations.is_alias_source(sources[rel_key])
+    assert citations._resolved_alias_target(sources, rel_key) == path_key
+    assert rel_key in aliases
+
+
+def test_clone_aliases_preserve_suffix_collapse_and_verify_all_citation_forms():
+    from services.gateway.source_store import source_path
+
+    sources: dict[str, str] = {}
+    record = rcs.parse_git_clone(
+        "git clone --branch microservices https://github.com/JMiahMan1/SharedLLM ./repo"
+    )
+    assert record is not None
+
+    rcs.register_clone_source(sources, record)
+    path_key = "repo/services/execution/handlers/light.py"
+    citations.record_source(sources, path_key, "\n".join(f"line {n}" for n in range(1, 21)))
+    rcs.remap_read_paths_after_clone(sources, [record], [path_key])
+
+    persisted = source_path(path_key)
+    citation_forms = [
+        "services/execution/handlers/light.py:10",
+        "repo/services/execution/handlers/light.py:10",
+        persisted,
+        f"{persisted}:10",
+        "https://raw.githubusercontent.com/JMiahMan1/SharedLLM/microservices/services/execution/handlers/light.py#L10",
+        "https://github.com/JMiahMan1/SharedLLM/blob/microservices/services/execution/handlers/light.py#L10",
+    ]
+    for citation in citation_forms:
+        report = f"## Findings\n\nSee {citation}.\n"
+        problems = citations.verify_citations(report, sources, require_citations=True)
+        assert problems == [], (citation, [problem.message for problem in problems])
+
+    sources_with_conflict = dict(sources)
+    citations.record_source(
+        sources_with_conflict, "repo/a/light.py", "\n".join(f"a {n}" for n in range(1, 21))
+    )
+    citations.record_source(
+        sources_with_conflict, "repo/b/light.py", "\n".join(f"b {n}" for n in range(1, 21))
+    )
+    ambiguous = citations.verify_citations(
+        "## Findings\n\nSee light.py:10.\n", sources_with_conflict, require_citations=True
+    )
+    assert ambiguous, "bare basename should remain ambiguous across distinct files"
+    assert any(
+        problem.kind in {"unfetched_line_source", "ambiguous_line_source"}
+        for problem in ambiguous
+    ) or any("ambiguous" in problem.message.lower() for problem in ambiguous)

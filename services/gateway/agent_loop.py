@@ -1368,6 +1368,54 @@ def _fill_write_paths(action_name: str, payload: object) -> list[str]:
     return paths
 
 
+def _is_verification_or_delivery_shell(payload: object) -> bool:
+    """True for shell commands that verify or deliver work, not read-only research."""
+    if not isinstance(payload, dict):
+        return False
+    command = payload.get("command")
+    if isinstance(command, (list, tuple)):
+        command = " ".join(str(part) for part in command if str(part).strip())
+    if not isinstance(command, str):
+        return False
+    cmd = " ".join(command.strip().split())
+    if not cmd:
+        return False
+
+    segments = [seg.strip() for seg in re.split(r"&&|\|\||;|\n|\|", cmd) if seg.strip()]
+    if not segments:
+        return False
+
+    read_only_patterns = (
+        r"^(?:cat|sed|head|tail|grep|rg|find|ls|wc|awk)\b",
+        r"^git\s+(?:-C\s+\S+\s+)?(?:log|show|blame)\b",
+    )
+    is_pure_read_only = all(
+        any(re.search(pattern, seg, re.IGNORECASE) for pattern in read_only_patterns)
+        for seg in segments
+    )
+    if is_pure_read_only:
+        return False
+
+    verify_patterns = (
+        r"\bpytest\b",
+        r"\bpython(?:3)?\s+-m\s+pytest\b",
+        r"\bruff\b",
+        r"\bflake8\b",
+        r"\bmypy\b",
+        r"\bvitest\b",
+        r"\bjest\b",
+        r"\bnpm\s+test\b",
+        r"\bnpm\s+run\b",
+        r"\bcargo\s+test\b",
+        r"\bgo\s+test\b",
+        r"\bgit\s+(?:-C\s+\S+\s+)?(?:add|commit|status|diff|checkout\s+-b|switch\s+-c)\b",
+        r"\bpandoc\b",
+        r"\bpython(?:3)?\s+(?:-\w+\s+)*-m\b",
+        r"\bpython(?:3)?\s+\S+\.py\b",
+    )
+    return any(re.search(pattern, cmd, re.IGNORECASE) for pattern in verify_patterns)
+
+
 def deliverable_writing_gate(
     *,
     escalate: bool,
@@ -1407,6 +1455,8 @@ def deliverable_writing_gate(
             )
         return None
     if not deadline_due:
+        if normalized == "workspaceshellrequest" and _is_verification_or_delivery_shell(payload):
+            return None
         if normalized in _RESEARCH_BLOCK_ACTIONS and research_refusal_due:
             return (
                 f"REFUSED: {deliverable_path} still has pending sections; fill them "
@@ -8319,6 +8369,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         _escalation_armed
                         and not _gate_due
                         and _gate_normalized in _RESEARCH_BLOCK_ACTIONS
+                        and not (
+                            _gate_normalized == "workspaceshellrequest"
+                            and _is_verification_or_delivery_shell(_call_payload(_gate_call))
+                        )
                     ):
                         _escalation_research_attempts += 1
                     _gate_refusal = deliverable_write_too_large(
@@ -9138,6 +9192,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     _escalation_armed
                     and not _gate_due
                     and _gate_normalized in _RESEARCH_BLOCK_ACTIONS
+                    and not (
+                        _gate_normalized == "workspaceshellrequest"
+                        and _is_verification_or_delivery_shell(_call_payload(tool_data))
+                    )
                 ):
                     _escalation_research_attempts += 1
                 _gate_refusal = deliverable_write_too_large(
