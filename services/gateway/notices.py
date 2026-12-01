@@ -39,6 +39,121 @@ async def _redis(r=None):
         await client.aclose()
 
 
+# --------------------------------------------------------------------- games
+#
+# Family game play: the score proxy tells the player about a personal best or a
+# top rank, and dethrones tell the players they beat a score that is now theirs.
+
+
+GAME_CATEGORY = "games"
+
+
+def game_day_key(now: float) -> str:
+    """The local day a notice is for (the once-per-day key's day part)."""
+    return time.strftime("%Y-%m-%d", time.gmtime(now))
+
+
+def game_score_encouragement(
+    user: str, *, slug: str, title: str, score: int, personal_best: bool, top_rank: bool, now: float = 0.0
+) -> dict[str, Any] | None:
+    """The warm, encouraging notice owed to the player who just set a personal best or a top rank.
+
+    Kid-first wording, no shame either way: the point is the play, not the score.
+    Returns None when the reply says neither, so an ordinary score sends nothing.
+    """
+    if top_rank:
+        notice_title = f"Top of the board in {title}"
+        body = f"You scored {score} in {title} and took the top spot on the family board. Way to play!"
+    elif personal_best:
+        notice_title = f"New high score in {title}"
+        body = f"You scored {score} in {title}. That is your personal best - high five!"
+    else:
+        return None
+    target = notify.link("family", tab="games", play=slug)
+    return notify.notice(
+        user, GAME_CATEGORY, notice_title, body,
+        link=target, tag=f"game:{slug}:{user}", once=f"games:score:{user}:{slug}:{game_day_key(now)}",
+        kind="game_score", actions=[notify.view_action(target)],
+    )
+
+
+def game_score_rematch(
+    user: str, *, slug: str, title: str, score: int, beater: str, now: float = 0.0
+) -> dict[str, Any]:
+    """The friendly ``<beater> just beat your score in <game> - want a rematch?`` to a dethroned member."""
+    body = f"{beater} just beat your score in {title} - want a rematch?"
+    target = notify.link("family", tab="games", play=slug)
+    return notify.notice(
+        user, GAME_CATEGORY, f"{beater} beat your score", body,
+        link=target, tag=f"game:{slug}:{user}", once=f"games:score:{user}:{slug}:{game_day_key(now)}",
+        kind="game_rematch", actions=[notify.view_action(target)],
+    )
+
+
+def dethroned_members(payload: dict[str, Any] | None, *, beater: str = "") -> list[str]:
+    """The family members this score dethroned (the ``dethroned`` list of the arcade's reply).
+
+    Tolerates alpaca not sending the field yet, so an older reply means no dethrone
+    and therefore no rematch. Entries are usernames; the person who scored (``beater``)
+    is never told of a dethrone they caused themselves.
+    """
+    raw = (payload or {}).get("dethroned")
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    for entry in raw:
+        name = str(entry.get("username") or entry.get("user") or entry or "").strip().lower() if isinstance(entry, dict) else str(entry or "").strip().lower()
+        if not name or name == str(beater or "").strip().lower() or name in out:
+            continue
+        out.append(name)
+    return out
+
+
+def game_round_worth_a_notice(payload: dict[str, Any] | None) -> bool:
+    """Whether the arcade's score reply mentions anything worth a notice (a
+    personal best, a top rank, or a dethrone).
+
+    A plain save sends nothing, and callers use this cheap check to skip the
+    work (and the family shelf lookup) for the common quiet round.
+    """
+    if not isinstance(payload, dict):
+        return False
+    if any(payload.get(key) for key in ("personal_best", "top_rank", "is_top")):
+        return True
+    try:
+        if int(payload.get("rank") or 0) == 1:
+            return True
+    except (TypeError, ValueError):
+        pass
+    return dethroned_members(payload) != []
+
+
+async def game_score_notices(
+    *, slug: str, payload: dict[str, Any] | None, user: str, score: int, title: str, now: float = 0.0
+) -> int:
+    """One score, one round of encouragements: the player's own best, the rematches owed.
+
+    The arcade's reply decides both. A personal best or a top rank tells the player
+    something warm (``game_score_encouragement``); a ``dethroned`` list (tolerated
+    absent) tells every family member they beat that the dethroned person just scored,
+    and they get the friendly rematch question. Returns how many notices went.
+    """
+    reply = payload if isinstance(payload, dict) else {}
+    sent = 0
+    personal_best = bool(reply.get("personal_best") or reply.get("top_rank") or reply.get("is_top"))
+    top_rank = bool(reply.get("top_rank")) or bool(reply.get("is_top")) or int(reply.get("rank") or 0) == 1
+    notice = game_score_encouragement(
+        user, slug=slug, title=title, score=score, personal_best=personal_best, top_rank=top_rank, now=now,
+    )
+    if notice:
+        sent += int(await notify.send(notice))
+    beater = str(reply.get("beater") or "") or user
+    for dethroned in dethroned_members(reply, beater=beater):
+        notice = game_score_rematch(dethroned, slug=slug, title=title, score=score, beater=beater, now=now)
+        sent += int(await notify.send(notice))
+    return sent
+
+
 # --------------------------------------------------------------------- songs
 #
 # A song is written on the audio server and takes minutes. The gateway keeps
