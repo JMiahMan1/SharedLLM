@@ -1771,6 +1771,40 @@ def extract_required_items(query: str) -> list[str]:
     return items[:12]
 
 
+def verified_sections_with_citations(
+    report_md: str, sources: dict[str, str]
+) -> dict[str, frozenset[str]]:
+    """Map H2 headings with verified citations to the citation strings they cite.
+
+    The stored strings are the citation tokens as they literally appear in the
+    report (URLs, fetched file paths, line refs), so a later rewrite can be
+    matched against a previous version even when headings were renamed: a
+    section counts as carried forward when all of a previous section's verified
+    citations still appear somewhere in the new draft.
+    """
+    sources = _prepare_sources(sources)
+    out: dict[str, frozenset[str]] = {}
+    for heading, body in _report_sections(report_md or ""):
+        cited: set[str] = set()
+        for url in _cited_urls(body):
+            key = normalize_url(url)
+            text = sources.get(key)
+            if text is not None and not is_dead_source(text):
+                cited.add(url)
+        for file_ref, _start, _end in _line_refs(body):
+            if _source_file_suffix(sources, file_ref) is not None:
+                cited.add(file_ref)
+        for file_ref in _backticked_code_paths(body):
+            if _source_file_suffix(sources, file_ref) is not None:
+                cited.add(file_ref)
+        for file_ref in _FILE_MENTION_RE.findall(body):
+            if _source_file_suffix(sources, file_ref) is not None:
+                cited.add(file_ref)
+        if cited:
+            out.setdefault(heading, frozenset(cited))
+    return out
+
+
 def _prepare_sources(sources: dict[str, str] | None) -> dict[str, str]:
     """Normalize URL keys and resolve aliases so either spelling resolves.
 
@@ -1812,7 +1846,7 @@ def _norm_heading(h: str) -> str:
     h = re.sub(r"^#+\s*", "", h)
     # Strip optional numbering prefix like "1.", "Q1:", "(1)", "Question 1 -".
     h = re.sub(
-        r"^(?:q(?:uestion)?\s*)?\d+\s*[.):\-]\s*",
+        r"^(?:q(?:uestion)?\s+)?(?:(?:\d+)|(?:\(q?\d+\)))\s*[.):\-\u2013\u2014]\s*",
         "",
         h,
         flags=re.IGNORECASE,
@@ -1823,15 +1857,71 @@ def _norm_heading(h: str) -> str:
     return " ".join(h.split())
 
 
-def dropped_verified_sections(previous: set[str], report_md: str) -> set[str]:
-    """Return verified-section headings from *previous* that are absent in *report_md*.
+def _heading_number(h: str) -> str | None:
+    """Return the leading number shown in *heading* ("Q1.", "1.", "(1)") or None."""
+    clean = re.sub(r"^#+\s*", "", (h or "").strip())
+    m = re.match(
+        r"^(?:q(?:uestion)?\s*)?\(?(\d+)\)?(?:\s*[.):\-\u2013\u2014]\s*|\s+|$)",
+        clean,
+        flags=re.IGNORECASE,
+    )
+    return m.group(1) if m else None
 
-    Comparison is case-insensitive and ignores numbering / punctuation so that
-    "## 1. Keepalive" and "## Keepalive" are treated as the same section.
+
+def section_key(heading: str) -> tuple[str | None, str]:
+    """Return the stable key of a heading: its leading number and normalized text."""
+    return _heading_number(heading), _norm_heading(heading)
+
+
+def dropped_verified_sections(
+    previous: set[str],
+    report_md: str,
+    *,
+    previous_citations: dict[str, frozenset[str]] | None = None,
+) -> set[str]:
+    """Return verified-section headings from *previous* that are absent in report_md.
+
+    Matched by stable key rather than exact heading text:
+    1. leading number - a heading showing the same number ("1." / "Q1." / "(1)")
+       carries the old section even when the wording is renamed;
+    2. otherwise normalized heading text;
+    3. as a fallback, a previous section whose verified citations now appear in
+       some other section counts as carried forward (requires *previous_citations*
+       mapping previous headings to their verified citation URLs).
+
+    A section is reported as dropped only when no later section carries its
+    number, its normalized text, or its verified citations.
     """
-    current = set(re.findall(r"^## .+$", report_md or "", re.MULTILINE))
-    cur_norm = {_norm_heading(h) for h in current}
-    return {h for h in previous if _norm_heading(h) not in cur_norm}
+    current_headings = set(re.findall(r"^## .+$", report_md or "", re.MULTILINE))
+    cur_nums: dict[str, str | None] = {h: _heading_number(h) for h in current_headings}
+    cur_norms = {_norm_heading(h) for h in current_headings}
+
+    # Citation fallback: citations verified in previous sections that now appear
+    # somewhere in the current draft keep those sections alive.
+    carried_by_citation: set[str] = set()
+    if previous_citations:
+        current_bodies = report_md or ""
+        cur_titles = _report_sections(current_bodies)
+        for prev_heading, citations in previous_citations.items():
+            if not citations:
+                continue
+            if all(c in current_bodies for c in citations):
+                carried_by_citation.add(prev_heading)
+                continue
+            for _cur_heading, cur_body in cur_titles:
+                if cur_body and all(c in cur_body for c in citations):
+                    carried_by_citation.add(prev_heading)
+                    break
+
+    matched: set[str] = set()
+    for h in previous:
+        num = _heading_number(h)
+        norm = _norm_heading(h)
+        if (num is not None and any(n == num for n in cur_nums.values() if n)) or \
+                (norm in cur_norms) or \
+                (h in carried_by_citation):
+            matched.add(h)
+    return {h for h in previous if h not in matched}
 
 
 def verify_required_items(
