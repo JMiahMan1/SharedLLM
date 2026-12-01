@@ -5636,6 +5636,11 @@ export const api = {
     return resp.data;
   },
 
+  async steerRavenMission(idOrSlug: string | number, message: string): Promise<{ status: string; message: string }> {
+    const resp = await apiClient.post(`/api/raven/missions/${idOrSlug}/steer`, { message });
+    return resp.data;
+  },
+
   async getMissionLogs(id: number | string): Promise<{ logs: string[]; source?: 'full' | 'live' | 'summary' }> {
     const resp = await apiClient.get(`/api/raven/missions/${id}/logs`);
     return resp.data;

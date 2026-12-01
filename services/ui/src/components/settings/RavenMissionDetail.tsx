@@ -28,6 +28,8 @@ interface RavenMissionDetailProps {
  */
 export default function RavenMissionDetail({ missionId, onClose, onRefined }: RavenMissionDetailProps) {
   const [refinePrompt, setRefinePrompt] = useState('');
+  const [guidance, setGuidance] = useState('');
+  const [steering, setSteering] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   const { data: mission, isLoading, isError } = useQuery({
@@ -160,6 +162,47 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
               </div>
             </Section>
 
+            {MISSION_ACTIVE.includes(mission.status) && !MISSION_TERMINAL.includes(mission.status) && (
+              <div className="pt-4 border-t border-white/5">
+                <label htmlFor="raven-steer" className="text-xs font-bold text-slate-300 mb-1 flex items-center gap-1.5">
+                  Send guidance
+                </label>
+                <p className="text-[11px] text-slate-500 mb-2">
+                  Guidance is delivered to the running mission at the next step.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <textarea
+                    id="raven-steer"
+                    value={guidance}
+                    onChange={(e) => setGuidance(e.target.value)}
+                    placeholder="e.g. Focus on the failing test first"
+                    rows={2}
+                    disabled={steering}
+                    className="glass-input flex-1 text-sm resize-none"
+                  />
+                  <button
+                    onClick={async () => {
+                      if (!guidance.trim()) return;
+                      setSteering(true);
+                      try {
+                        await api.steerRavenMission(mission.id, guidance.trim());
+                        toast.success('Guidance sent');
+                        setGuidance('');
+                      } catch (e: unknown) {
+                        toast.error(errorText(e, 'Failed to send guidance'));
+                      } finally {
+                        setSteering(false);
+                      }
+                    }}
+                    disabled={!guidance.trim() || steering}
+                    className="glass-button min-h-11 px-4 text-[10px] font-black uppercase tracking-widest text-indigo-300 disabled:opacity-50"
+                  >
+                    {steering ? 'Sending...' : 'Send guidance'}
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="pt-4 border-t border-white/5">
               {MISSION_TERMINAL.includes(mission.status) ? (
                 <>
@@ -269,9 +312,9 @@ function MissionArtifacts({ workspaceId, refreshKey }: { workspaceId: string; re
 
   useEffect(() => {
     if (!entries) return;
-    // Preview small files only; large ones load when downloaded.
+    // Auto-preview small images only; other previewable files wait for Preview.
     entries
-      .filter((e) => PREVIEW_KINDS.has(artifactKind(e.path)) && e.size <= MAX_PREVIEW_BYTES)
+      .filter((e) => artifactKind(e.path) === 'image' && e.size <= MAX_PREVIEW_BYTES)
       .forEach((e) => void loadBlob(e.path, artifactKind(e.path)));
   }, [entries, loadBlob]);
 
@@ -295,6 +338,15 @@ function MissionArtifacts({ workspaceId, refreshKey }: { workspaceId: string; re
               <span className="text-[11px] text-slate-300 font-mono truncate" title={e.path}>{e.path.split('/').pop()}</span>
               <div className="flex items-center gap-1.5 shrink-0">
                 <span className="text-[10px] text-slate-500">{formatBytes(e.size)}</span>
+                {PREVIEW_KINDS.has(kind) && (
+                  <button
+                    onClick={() => void loadBlob(e.path, kind)}
+                    className="min-h-11 px-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 border border-white/10"
+                    aria-label={`Preview ${e.path}`}
+                  >
+                    Preview
+                  </button>
+                )}
                 <button
                   onClick={() => void download(e.path)}
                   className="min-h-11 min-w-11 flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 rounded"

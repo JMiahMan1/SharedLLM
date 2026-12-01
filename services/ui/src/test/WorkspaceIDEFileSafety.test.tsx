@@ -165,7 +165,7 @@ describe('workspace IDE file safety', () => {
     fireEvent.click(await screen.findByText('big.txt'));
 
     const banner = await screen.findByTestId('ws-truncated-banner');
-    expect(banner).toHaveTextContent(/Showing the first 200 KB of .* — read-only\./);
+    expect(banner).toHaveTextContent(/Showing the first 200 KB of .*read-only\./);
     expect(within(banner).getByRole('button', { name: 'Download full file' })).toBeInTheDocument();
     expect(reads[0]?.max_bytes).toBe(200000);
 

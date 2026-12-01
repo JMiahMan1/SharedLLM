@@ -15326,6 +15326,61 @@ async def resume_mission(request: Request, id_or_slug: str):
 
         return {"status": "SUCCESS", "message": f"Mission {real_id} resumed. LLM access restored."}
 
+class MissionSteerRequest(BaseModel):
+    message: str
+
+@app.post("/api/raven/missions/{id_or_slug}/steer")
+async def steer_mission(request: Request, id_or_slug: str, body: MissionSteerRequest):
+    creds = await _mission_creds_from_request(request)
+    if not creds:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    text = (body.message or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Guidance message cannot be empty")
+    if len(text) > 2000:
+        text = text[:2000]
+
+    caller = creds.get("user") or creds.get("rag_user") or str(creds.get("id") or "unknown")
+
+    async with borrow_http_client() as client:
+        m_resp = await client.get(f"{IDENTITY_SVC}/api/raven/missions/{id_or_slug}", headers={"X-Internal-Secret": INTERNAL_SECRET})
+        if m_resp.status != 200:
+            raise HTTPException(status_code=m_resp.status, detail="Mission not found")
+        mission_data = await m_resp.json()
+        real_id = mission_data["id"]
+        _ensure_mission_owner(creds, mission_data)
+
+        finished = {"completed", "failed", "cancelled", "killed"}
+        if mission_data.get("status") in finished:
+            raise HTTPException(status_code=409, detail="Mission is already finished; cannot steer it.")
+
+        import time as _time
+
+        import redis.asyncio as redis
+
+        from services.gateway.config import REDIS_URL
+
+        entry = {"user": caller, "message": text, "ts": datetime.now(UTC).isoformat()}
+        key = f"raven:mission:steer:{real_id}"
+        r = redis.from_url(REDIS_URL, decode_responses=True)
+        try:
+            await r.rpush(key, json.dumps(entry))
+            await r.expire(key, 86400)
+            # Record a user_guidance event in the live event stream/history so
+            # live trace and Inspect show it immediately.
+            history_key = f"raven:mission:history:{real_id}"
+            msg_obj = {"type": "user_guidance", "data": f"Guidance from {caller}: {text}", "timestamp": _time.time()}
+            msg_str = json.dumps(msg_obj)
+            await r.rpush(history_key, msg_str)
+            await r.ltrim(history_key, -10000, -1)
+            await r.expire(history_key, 86400)
+            await r.publish(f"raven:mission:stream:{real_id}", msg_str)
+        finally:
+            await r.close()
+
+        return {"status": "SUCCESS", "message": f"Guidance queued for mission {real_id}."}
+
 class MissionRefineRequest(BaseModel):
     prompt: str
 
@@ -15352,7 +15407,7 @@ async def refine_mission(request: Request, id_or_slug: str, body: MissionRefineR
         # (queued, running, or paused mid-flight). Refuse until it is finished or
         # stopped, so the old attempt cannot be orphaned mid-flight.
         if mission_data.get("status") in {"queued", "executing", "paused", "pending", "scheduled"}:
-            raise HTTPException(status_code=409, detail="Mission is still running — stop it or wait for it to finish")
+            raise HTTPException(status_code=409, detail="Mission is still running  -  stop it or wait for it to finish")
 
         # Capture history log before resetting database fields
         history_log = mission_data.get("output_log")

@@ -97,6 +97,7 @@ import type { WorkspaceSyncDirection } from '../../types/api';
 import { confirmDialog } from '../ui/confirmDialog';
 import BottomSheet from '../ui/BottomSheet';
 import WorkspaceStudio from './WorkspaceStudio';
+import WorkspaceLiveMissionPanel from './WorkspaceLiveMissionPanel';
 import {
   ImportFromNextcloudModal,
   PullNotesModal,
@@ -468,6 +469,7 @@ export default function WorkspaceIDE({
 
   const [missions, setMissions] = useState<RavenMission[]>([]);
   const [missionsLoading, setMissionsLoading] = useState(false);
+  const [showLiveMission, setShowLiveMission] = useState(false);
   const [refineInput, setRefineInput] = useState('');
   const [refineBusy, setRefineBusy] = useState(false);
   // Workspace chats: each opens as a tab (`chat:<id>`) and keeps its own turn running.
@@ -1111,7 +1113,7 @@ export default function WorkspaceIDE({
             toast.success(
               copied
                 ? `Copied your version to the clipboard and reloaded ${pathToSave}`
-                : `Reloaded ${pathToSave} (clipboard unavailable — your version was not copied)`,
+                : `Reloaded ${pathToSave} (clipboard unavailable  -  your version was not copied)`,
             );
           } else {
             return false;
@@ -1128,7 +1130,7 @@ export default function WorkspaceIDE({
     [active, mdRichPaths, workspace.id],
   );
 
-  // Rich → source must not drop the last 300 ms of typing: flush the rich DOM
+  // Rich -> source must not drop the last 300 ms of typing: flush the rich DOM
   // into the tab buffer before the editor is swapped out.
   const toggleMarkdownRich = useCallback(async () => {
     if (!active || active.kind !== 'markdown' || active.truncated) return;
@@ -2922,7 +2924,22 @@ export default function WorkspaceIDE({
                 )}
 
                 <div className="pt-3">
-                  <p className="px-1 pb-1 text-[10px] uppercase tracking-wide text-slate-500">Raven missions</p>
+                  <div className="flex items-center justify-between px-1 pb-1">
+                    <p className="text-[10px] uppercase tracking-wide text-slate-500">Raven missions</p>
+                    <button
+                      type="button"
+                      onClick={() => setShowLiveMission((v) => !v)}
+                      className="text-[10px] text-indigo-300 hover:text-indigo-200"
+                      aria-label="Toggle live mission panel"
+                    >
+                      {showLiveMission ? 'Hide live' : 'Live mission'}
+                    </button>
+                  </div>
+                  {showLiveMission && (
+                    <div className="mb-2">
+                      <WorkspaceLiveMissionPanel workspaceId={workspace.id} />
+                    </div>
+                  )}
                   {missionsLoading ? (
                     <div className="flex items-center justify-center py-4 text-slate-500 text-xs">
                       <Loader2 size={14} className="animate-spin mr-2" /> Loading...
@@ -3119,7 +3136,7 @@ export default function WorkspaceIDE({
                   role="alert"
                   className="flex shrink-0 flex-col gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200 sm:flex-row sm:items-center sm:justify-between"
                 >
-                  <span className="min-w-0">Showing the first 200 KB of {formatBytes(active.size) || 'unknown size'} — read-only.</span>
+                  <span className="min-w-0">Showing the first 200 KB of {formatBytes(active.size) || 'unknown size'}  -  read-only.</span>
                   <button
                     type="button"
                     onClick={() => void downloadFile()}

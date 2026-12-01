@@ -5006,6 +5006,46 @@ async def _save_b64_artifact(workspace_id: str, relative_path: str, content_base
 _stream_redis = None
 _redis_cmd: "redis.Redis | None" = None  # shared command connection (GET/SET only; never used for pub/sub)
 
+async def _drain_mission_steer(mission_id: int) -> list[dict]:
+    """Drain queued steer entries for a mission (best-effort; never raises)."""
+    entries: list[dict] = []
+    if not mission_id:
+        return entries
+    global _stream_redis
+    try:
+        if not _stream_redis:
+            _stream_redis = redis.from_url(REDIS_URL, decode_responses=True)
+        key = f"raven:mission:steer:{mission_id}"
+        while True:
+            try:
+                raw = await _stream_redis.lpop(key)
+            except Exception:
+                break
+            if raw is None:
+                break
+            try:
+                entry = json.loads(raw)
+                if not isinstance(entry, dict):
+                    entry = {"user": "unknown", "message": str(raw)}
+            except Exception:
+                entry = {"user": "unknown", "message": str(raw)}
+            entries.append(entry)
+    except Exception as e:
+        import logging as _l
+        _l.getLogger(__name__).warning(f"[AgentLoop] Failed to drain steer queue for mission {mission_id}: {e}")
+    return entries
+
+
+def _format_user_guidance(entries: list[dict]) -> str:
+    lines = [f"Guidance from {e.get('user', 'unknown')}: {e.get('message', '')}" for e in entries]
+    body = "\n".join(lines)
+    return (
+        "HIGH PRIORITY USER GUIDANCE (takes precedence over the current plan):\n"
+        + body
+        + "\nAdjust your plan to follow this guidance."
+    )
+
+
 
 async def _get_redis_cmd() -> "redis.Redis":
     """Return a shared Redis connection for non-pub/sub commands.
@@ -7707,6 +7747,19 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             except Exception as e:
                 log.error(f"[AgentLoop] Error in mission pause/resume handling: {e}")
 
+        # --- LIVE STEER: drain any queued user guidance at iteration start ---
+        _drained_guidance: list = []
+        if mission_id:
+            try:
+                _drained_guidance = await _drain_mission_steer(mission_id)
+                for _entry in _drained_guidance:
+                    try:
+                        await stream_event("user_guidance", f"Guidance from {_entry.get('user', 'unknown')}: {_entry.get('message', '')}")
+                    except Exception as _se:
+                        log.warning(f"[AgentLoop] Failed to emit user_guidance event: {_se}")
+            except Exception as _de:
+                log.warning(f"[AgentLoop] Steer drain failed: {_de}")
+
         # --- DELIVERABLE SKELETON (harness-written, no model call) ---
         # Report missions with a required deliverable file get their section
         # skeleton BEFORE any research happens: one ## block per derived
@@ -7963,6 +8016,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             _objectives_line = _discipline.line()
             if _objectives_line:
                 user_content += "\n\n" + _objectives_line
+            if _drained_guidance:
+                user_content += "\n\n" + _format_user_guidance(_drained_guidance)
 
             # Maintain a running, compacted conversation so the model retains learned
             # context across the mission instead of only seeing the last tool result.
