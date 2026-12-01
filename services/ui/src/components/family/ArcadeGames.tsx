@@ -5,6 +5,7 @@ import Modal from '../ui/Modal';
 import ArcadeHighscores from './ArcadeHighscores';
 import ArcadeScoreboard from './ArcadeScoreboard';
 import GameArtwork from './GameArtwork';
+import GameShortcutButton from './GameShortcutButton';
 import { api } from '../../services/api';
 import type { ArcadeGameCard, ArcadeGamesResponse, ArcadeSort } from '../../types/api';
 
@@ -134,6 +135,7 @@ function GameCard({ game, playBase, onPlay }: { game: ArcadeGameCard; playBase: 
         >
           <Play size={14} fill="currentColor" /> Play
         </a>
+        <GameShortcutButton game={game} />
       </div>
     </div>
   );

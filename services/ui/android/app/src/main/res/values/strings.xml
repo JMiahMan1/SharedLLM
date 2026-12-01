@@ -25,6 +25,9 @@
     <string name="health_today_widget_description">Today\'s steps, readiness, sleep and water from your Health page</string>
     <string name="health_today_refresh_description">Refresh health today</string>
     <string name="games_widget_description">Family Games: play now, join games in progress, high scores and your stats</string>
+    <string name="game_widget_description">One game: tap to play it straight away</string>
+    <string name="music_shortcut_short">Music</string>
+    <string name="music_shortcut_long">Open the media player</string>
     <string name="games_widget_refresh_description">Refresh Family Games</string>
     <string name="bible_widget_description">Bible: today\'s verse, continue reading, today\'s plan, quiz and memory verses</string>
     <string name="bible_widget_refresh_description">Refresh Bible</string>

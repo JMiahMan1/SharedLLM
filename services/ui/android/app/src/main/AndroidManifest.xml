@@ -131,6 +131,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Long-press the Jarvis icon: Music opens the media player. -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <provider
@@ -225,6 +229,18 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/games_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widgets.GameWidget"
+            android:exported="true"
+            android:label="Game">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/game_widget_info" />
         </receiver>
 
         <receiver
@@ -386,6 +402,16 @@
             android:name=".widgets.ConfigureSingleNoteActivity"
             android:exported="true"
             android:label="Choose a note"
+            android:theme="@style/AppTheme.NoActionBar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".widgets.ConfigureGameWidgetActivity"
+            android:exported="true"
+            android:label="Choose a game"
             android:theme="@style/AppTheme.NoActionBar">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
