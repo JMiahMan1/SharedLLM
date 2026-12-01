@@ -329,6 +329,137 @@ async def test_arcade_score_requires_a_captured_score(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_personal_best_score_sends_the_encouraging_round(monkeypatch):
+    from services.gateway import main
+
+    class _Resp:
+        status = 200
+
+        async def json(self, content_type=None):
+            return {"success": True, "score": 1234, "personal_best": True, "title": "Space Invaders", "dethroned": ["sam"]}
+
+        async def text(self):
+            return ""
+
+    seen = {}
+
+    class _Client:
+        async def post(self, url, **kwargs):
+            seen["url"] = url
+            seen["json"] = kwargs.get("json")
+            return _Resp()
+
+    @asynccontextmanager
+    async def fake_client():
+        yield _Client()
+
+    rounds = []
+
+    async def game_score_notices(*, slug, payload, user, score, title, now=None):
+        rounds.append({"slug": slug, "payload": payload, "user": user, "score": score, "title": title})
+        return 0
+
+    monkeypatch.setattr(main, "shared_http_client", fake_client)
+    monkeypatch.setattr(main, "_require_identity_from_request", AsyncMock(return_value={"user": "alex"}))
+    monkeypatch.setattr(main, "_family_published_slugs", AsyncMock(return_value={"space-invaders", "family-checkers"}))
+    monkeypatch.setattr("services.gateway.notices.game_score_notices", game_score_notices)
+    request = MagicMock()
+    request.json = AsyncMock(return_value={"score": 1234, "capture_id": "capture-1"})
+
+    response = await main.proxy_arcade_score("space-invaders", request)
+
+    assert response.status_code == 200
+    assert rounds == [{
+        "slug": "space-invaders", "user": "alex", "score": 1234, "title": "Space Invaders",
+        "payload": {"success": True, "score": 1234, "personal_best": True, "title": "Space Invaders", "dethroned": ["sam"]},
+    }]
+    assert seen["url"] == f"{main.ALPACA_ARCADE_URL}/api/games/space-invaders/scores"
+    assert seen["json"] == {"initials": "ALE", "score": 1234, "player_id": "alex", "capture_id": "capture-1"}
+
+
+@pytest.mark.asyncio
+async def test_a_score_without_a_personal_best_or_a_dethrone_sends_no_round(monkeypatch):
+    from services.gateway import main
+
+    class _Resp:
+        status = 200
+
+        async def json(self, content_type=None):
+            return {"success": True, "score": 10}
+
+        async def text(self):
+            return ""
+
+    class _Client:
+        async def post(self, url, **kwargs):
+            return _Resp()
+
+    @asynccontextmanager
+    async def fake_client():
+        yield _Client()
+
+    rounds = []
+
+    async def game_score_notices(*, slug, payload, user, score, title, now=None):
+        rounds.append({"slug": slug, "payload": payload})
+        return 0
+
+    monkeypatch.setattr(main, "shared_http_client", fake_client)
+    monkeypatch.setattr(main, "_require_identity_from_request", AsyncMock(return_value={"user": "alex"}))
+    monkeypatch.setattr("services.gateway.notices.game_score_notices", game_score_notices)
+    request = MagicMock()
+    request.json = AsyncMock(return_value={"score": 10, "capture_id": "capture-2"})
+
+    response = await main.proxy_arcade_score("space-invaders", request)
+
+    assert response.status_code == 200
+    # A plain save is not a round at all: nothing is even asked for.
+    assert rounds == []
+
+
+@pytest.mark.asyncio
+async def test_an_arcade_only_score_sends_no_round(monkeypatch):
+    """Score encouragements are for Family Games only: the same endpoint also
+    records the benchmark shelf's scores, and those stay quiet."""
+    from services.gateway import main
+
+    class _Resp:
+        status = 200
+
+        async def json(self, content_type=None):
+            return {"success": True, "score": 1234, "personal_best": True, "title": "Space Invaders", "dethroned": ["sam"]}
+
+        async def text(self):
+            return ""
+
+    class _Client:
+        async def post(self, url, **kwargs):
+            return _Resp()
+
+    @asynccontextmanager
+    async def fake_client():
+        yield _Client()
+
+    rounds = []
+
+    async def game_score_notices(*, slug, payload, user, score, title, now=None):
+        rounds.append({"slug": slug, "payload": payload})
+        return 0
+
+    monkeypatch.setattr(main, "shared_http_client", fake_client)
+    monkeypatch.setattr(main, "_require_identity_from_request", AsyncMock(return_value={"user": "alex"}))
+    monkeypatch.setattr(main, "_family_published_slugs", AsyncMock(return_value={"family-checkers", "family-jubilee"}))
+    monkeypatch.setattr("services.gateway.notices.game_score_notices", game_score_notices)
+    request = MagicMock()
+    request.json = AsyncMock(return_value={"score": 1234, "capture_id": "capture-3"})
+
+    response = await main.proxy_arcade_score("space-invaders", request)
+
+    assert response.status_code == 200
+    assert rounds == []
+
+
+@pytest.mark.asyncio
 async def test_arcade_games_forwards_the_requested_sort(monkeypatch):
     from services.gateway import main
 
@@ -587,8 +718,9 @@ async def test_arcade_live_lists_rooms_for_any_signed_in_member(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_arcade_live_reports_an_unreachable_arcade(monkeypatch):
-    from services.gateway import main
     import aiohttp
+
+    from services.gateway import main
 
     class _Client:
         async def get(self, url, **kwargs):
