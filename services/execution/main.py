@@ -2786,13 +2786,17 @@ async def _announce_one(req: AnnouncementRequest) -> ExecutionResult:
     # Last resort: local Piper (try tts.piper, then tts.speak with tts.piper entity)
     if not result.get("ok") and not ha_down:
         log.info("[announce] Falling back to HA Piper...")
+        # The spoken payload alone goes plain: the written notifications keep their text.
+        from services.common.spoken_text import plain_speech
+
+        spoken_message = plain_speech(req.message)
         result = await ha_client.call_service(ha_url, ha_token, "tts", "piper", target_player, {
-            "message": req.message
+            "message": spoken_message
         })
         if not result.get("ok"):
             result = await ha_client.call_service(
                 ha_url, ha_token, "tts", "speak", "tts.piper",
-                {"media_player_entity_id": target_player, "message": req.message},
+                {"media_player_entity_id": target_player, "message": spoken_message},
             )
 
     # 4. Verify playback actually happened (through HA; a direct play was
