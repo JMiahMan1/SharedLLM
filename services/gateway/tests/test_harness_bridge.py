@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import asynccontextmanager
 
 import pytest
+from fastapi import HTTPException
 
 from services.gateway import agent_loop, orchestrator
 from services.gateway import harness_bridge as bridge
@@ -55,6 +57,44 @@ def _assert_delegation_call(action, captured, expected):
 def _creds(**overrides) -> ResolvedCredentials:
     body = {"user": "alice", "is_admin": False, **overrides}
     return ResolvedCredentials(**body)
+
+
+async def _fake_prompt(_query: str) -> str:
+    return "system"
+
+
+class _FakeMissionResponse:
+    status = 200
+
+    def __init__(self, payload: dict):
+        self._payload = payload
+
+    async def json(self):
+        return self._payload
+
+    async def text(self):
+        return "ok"
+
+
+class _FakeMissionClient:
+    def __init__(self) -> None:
+        self.posted = {}
+
+    async def post(self, url, json=None, headers=None):
+        self.posted["mission"] = json
+        return _FakeMissionResponse({"id": 99})
+
+    async def patch(self, url, json=None, headers=None):
+        return _FakeMissionResponse({})
+
+
+class _FakeJobQueue:
+    def __init__(self) -> None:
+        self.jobs = []
+
+    async def enqueue_job(self, user_id, job):
+        self.jobs.append((user_id, job))
+        return "job-99"
 
 
 # --- depth, cycles, context reset -------------------------------------------
@@ -173,6 +213,48 @@ async def test_delegate_to_raven_returns_a_mission_id_and_keeps_callers_identity
     assert handoff["harness_call_chain"] == ["voice"]
     assert len(handoff["context_summary"]) <= 1500
     assert bridge.HARNESS_CALL_DEPTH.get() == 0
+
+
+async def test_delegate_to_raven_resolves_a_username_only_owner(monkeypatch):
+    """A workspace chat hands Raven a username; the mission is owned by that person.
+
+    The delegation bridge receives the caller's creds as a ``ResolvedCredentials``
+    that may carry only the username (a workspace chat's turn identity), so the
+    owner lookup resolves the name through Identity instead of refusing it as
+    "not one".
+    """
+    client = _FakeMissionClient()
+
+    @asynccontextmanager
+    async def _fake_borrow():
+        yield client
+
+    async def _settings():
+        return {"coding_model": "coder"}
+
+    async def _resolve(payload: dict):
+        if payload.get("rag_user") == "alice" or payload.get("user_id") == 7:
+            return {"user": "alice", "id": 7, "is_admin": False}
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    monkeypatch.setattr(gateway_main, "resolve_identity", _resolve)
+    monkeypatch.setattr(gateway_main, "get_llm_settings", _settings)
+    monkeypatch.setattr(gateway_main, "_build_raven_system_prompt", _fake_prompt)
+    monkeypatch.setattr(gateway_main, "borrow_http_client", _fake_borrow)
+    monkeypatch.setattr(gateway_main, "job_queue", _FakeJobQueue())
+
+    result = json.loads(
+        await bridge.delegate_to_raven(
+            "Fix the failing tests in the billing service",
+            _creds(user="alice"),
+            source_harness="chat",
+        )
+    )
+
+    assert result["status"] == "SUCCESS"
+    assert result["mission_id"] == 99
+    # The mission was created for the person the username named, not refused.
+    assert client.posted["mission"]["user_id"] == 7
 
 
 async def test_voice_delegate_raven_fast_returns_the_spoken_confirmation(monkeypatch):

@@ -39,6 +39,12 @@ class IntentClassificationResponse(BaseModel):
 
 class ResolvedCredentials(BaseModel):
     user: str
+    #: Numeric Identity PK of the person this identity is (None for the household
+    #: and anonymous identities). Mirrors services/identity/schemas.py; needed for
+    #: ownership checks (a Raven mission is owned by a real person) and it must
+    #: survive a pydantic round-trip, or the numeric id resolves back to the bare
+    #: username and the mission is refused as "not one".
+    id: int | None = None
     github_token: str | None = None
     gitlab_token: str | None = None
     git_token: str | None = None
