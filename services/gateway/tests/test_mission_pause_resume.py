@@ -37,7 +37,9 @@ class TestPauseMission:
 
         monkeypatch.setattr("redis.asyncio", mock_redis_module)
 
-        with patch("aiohttp.ClientSession.get", new=AsyncMock(return_value=mock_mission_resp)), patch("services.gateway.main._resolve_identity_from_request", new=AsyncMock(return_value={"user": "admin", "is_admin": True})):
+        with patch("aiohttp.ClientSession.get", new=AsyncMock(return_value=mock_mission_resp)), patch(
+            "aiohttp.ClientSession.patch", new=AsyncMock(return_value=_aio_resp(200, {"status": "SUCCESS"}))
+        ), patch("services.gateway.main._resolve_identity_from_request", new=AsyncMock(return_value={"user": "admin", "is_admin": True})):
             response = client.post("/api/raven/missions/42/pause")
             assert response.status_code == 200
             data = response.json()
@@ -66,7 +68,9 @@ class TestResumeMission:
 
         monkeypatch.setattr("redis.asyncio", mock_redis_module)
 
-        with patch("aiohttp.ClientSession.get", new=AsyncMock(return_value=mock_mission_resp)), patch("services.gateway.main._resolve_identity_from_request", new=AsyncMock(return_value={"user": "admin", "is_admin": True})):
+        with patch("aiohttp.ClientSession.get", new=AsyncMock(return_value=mock_mission_resp)), patch(
+            "aiohttp.ClientSession.patch", new=AsyncMock(return_value=_aio_resp(200, {"status": "SUCCESS"}))
+        ), patch("services.gateway.main._resolve_identity_from_request", new=AsyncMock(return_value={"user": "admin", "is_admin": True})):
             response = client.post("/api/raven/missions/42/resume")
             assert response.status_code == 200
             data = response.json()

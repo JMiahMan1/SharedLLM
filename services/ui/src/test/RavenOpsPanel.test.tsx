@@ -1,12 +1,17 @@
-import { describe, it, expect, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
+import { describe, expect, it, vi } from 'vitest';
 import { server } from './setup';
 import RavenOpsPanel from '../components/settings/RavenOpsPanel';
 import { renderWithProviders } from './render';
+import { confirmDialog } from '../components/ui/confirmDialog';
 
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
+
+// Destructive answers draw the app's own dialog now; tests answer it.
+vi.mock('../components/ui/confirmDialog', () => ({ confirmDialog: vi.fn(async () => true) }));
+const confirmMock = vi.mocked(confirmDialog);
 
 describe('RavenOpsPanel', () => {
   it('starts a mission through the real missions endpoint', async () => {
@@ -30,6 +35,18 @@ describe('RavenOpsPanel', () => {
     await user.click(screen.getByRole('button', { name: /start mission/i }));
 
     await waitFor(() => expect(posted).toMatchObject({ query: 'Check why the geo service restarts' }));
+  });
+
+  it('asks before dismissing a proposed fix', async () => {
+    server.use(http.get('/api/admin/raven/queue', () => HttpResponse.json([
+      { id: 11, mission_type: 'admin_fix', status: 'pending', progress: 0, proposed_mission: 'Fix the geo service', error_summary: 'it keeps restarting', created_at: '2026-05-15T00:00:00Z', priority: 1 },
+    ])));
+    renderWithProviders(<RavenOpsPanel />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /dismiss/i }));
+
+    await waitFor(() => expect(confirmMock).toHaveBeenCalledTimes(1));
+    expect(confirmMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Dismiss this mission?', danger: true }));
   });
 
   it('shows no fake controls (search test, load bar, cleanup interval, compliance claim)', async () => {

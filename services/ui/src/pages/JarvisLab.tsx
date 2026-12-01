@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Play, RefreshCcw, Terminal, Wrench, Zap, Eye, Filter, Trash2, Pause, PlayCircle, FlaskConical, Shield } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { CheckCircle2, Play, RefreshCcw, Terminal, Wrench, Zap, Eye, Filter, Trash2, Pause, PlayCircle, FlaskConical, Shield, Square, Plus, Search, ExternalLink } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { errorText } from '../lib/errorText';
+import { MISSION_ACTIVE, MISSION_PAUSEABLE, MISSION_TERMINAL, isStoppedResult } from '../lib/missionLog';
 import { api } from '../services/api';
 import type { LogEntry, RavenMission, SmokeTestResult, Workspace } from '../services/api';
 import RavenLiveTrace from '../components/settings/RavenLiveTrace';
@@ -426,17 +427,33 @@ const LogTelemetryStream = () => {
   );
 };
 
-// Statuses a mission can be in (services/identity/models.py RavenMission.status).
-const STATUS_FILTERS = ['all', 'pending', 'queued', 'executing', 'paused', 'completed', 'failed'] as const;
-const isLive = (status: string) => status === 'executing' || status === 'running';
-
-const actionBtn = 'glass-button min-h-11 px-3 flex items-center gap-1 text-[10px] font-black uppercase tracking-widest disabled:opacity-50';
+const actionBtn = 'glass-button min-h-11 px-3 flex items-center gap-1 text-xs sm:text-[10px] font-black uppercase tracking-widest disabled:opacity-50';
 
 const MissionsPane = () => {
   const [missionQuery, setMissionQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<(typeof STATUS_FILTERS)[number]>('all');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
   const [liveMissionId, setLiveMissionId] = useState<number | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
+  const [missionSearch, setMissionSearch] = useState('');
+  const [liveAnnouncement, setLiveAnnouncement] = useState('');
+  const launchBoxRef = useRef<HTMLTextAreaElement | null>(null);
+  const prevMissionStatuses = useRef<Record<number, string>>({});
+
+  // A notice or a dashboard card deep-links here: /lab?tab=missions&mission=<id>.
+  // The pane opens that mission's detail and drops the parameter, so closing
+  // the detail and navigating again does not reopen it.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedMission = searchParams.get('mission');
+  useEffect(() => {
+    if (!linkedMission) return;
+    const id = Number(linkedMission);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- following the link
+    if (Number.isInteger(id) && id > 0) setDetailId(id);
+    setSearchParams((params) => {
+      params.delete('mission');
+      return params;
+    }, { replace: true });
+  }, [linkedMission, setSearchParams]);
 
   const { data: missions = [], refetch, isLoading, isError: missionsError } = useQuery<RavenMission[]>({
     queryKey: ['user-missions'],
@@ -455,25 +472,98 @@ const MissionsPane = () => {
 
   const createMissionMutation = useMutation({
     mutationFn: () => api.createUserMission(missionQuery.trim()),
-    onSuccess: () => {
+    onSuccess: (data) => {
       setMissionQuery('');
-      toast.success('Mission dispatched');
+      toast.success(`Mission #${data.mission.id} queued`);
+      setLiveMissionId(data.mission.id);
       refetch();
     },
     onError: (err: unknown) => toast.error(errorText(err, 'Failed to dispatch mission')),
   });
   const killMissionMutation = useMutation(act((id) => api.killRavenMission(id), 'Stop requested', 'Failed to stop mission'));
+  const cancelMissionMutation = useMutation(act((id) => api.cancelRavenMission(id), 'Mission cancelled', 'Failed to cancel mission'));
   const deleteMissionMutation = useMutation(act((id) => api.deleteRavenMission(id), 'Mission deleted', 'Failed to delete mission'));
   const pauseMissionMutation = useMutation(act((id) => api.pauseRavenMission(id), 'Mission paused', 'Failed to pause mission'));
   const resumeMissionMutation = useMutation(act((id) => api.resumeRavenMission(id), 'Mission resumed', 'Failed to resume mission'));
 
-  const filteredMissions = statusFilter === 'all' ? missions : missions.filter((m) => m.status === statusFilter);
+  const runAgainMutation = useMutation({
+    mutationFn: (mission: RavenMission) => api.createUserMission(mission.proposed_mission, mission.priority, mission.workspace_id ?? null),
+    onSuccess: (data) => {
+      toast.success(`Mission #${data.mission.id} queued`);
+      setLiveMissionId(data.mission.id);
+      refetch();
+    },
+    onError: (err: unknown) => toast.error(errorText(err, 'Failed to dispatch mission')),
+  });
+
+  // The chips come from the missions that are actually on screen, with counts;
+  // active missions lead, so an in-flight job never hides below a finished one.
+  const statusFilters = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const m of missions) counts.set(m.status, (counts.get(m.status) ?? 0) + 1);
+    const present = [...counts.entries()]
+      .sort((a, b) => {
+        const aLive = MISSION_ACTIVE.includes(a[0]) ? 0 : 1;
+        const bLive = MISSION_ACTIVE.includes(b[0]) ? 0 : 1;
+        if (aLive !== bLive) return aLive - bLive;
+        return a[0] < b[0] ? -1 : 1;
+      });
+    return [
+      { status: 'all', count: missions.length },
+      ...present.map(([status, count]) => ({ status, count })),
+    ];
+  }, [missions]);
+
+  const filteredMissions = useMemo(() => {
+    const needle = missionSearch.trim().toLowerCase().replace(/^#/, '');
+    const list = missions.filter((m) => statusFilter === 'all' || m.status === statusFilter);
+    const sorted = [...list].sort((a, b) => {
+      const aActive = MISSION_ACTIVE.includes(a.status) ? 0 : 1;
+      const bActive = MISSION_ACTIVE.includes(b.status) ? 0 : 1;
+      if (aActive !== bActive) return aActive - bActive;
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
+    if (!needle) return sorted;
+    return sorted.filter((m) => m.proposed_mission.toLowerCase().includes(needle) || m.id.toString().includes(needle));
+  }, [missions, statusFilter, missionSearch]);
+
+  // Coarse pointers (touch) get a newline on Enter; precise ones (desktop) send.
+  const [isCoarsePointer, setIsCoarsePointer] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia?.('(pointer: coarse)');
+    if (!mq) return;
+    const update = () => setIsCoarsePointer(mq.matches);
+    update();
+    const listener = (e: MediaQueryListEvent) => setIsCoarsePointer(e.matches);
+    if (typeof mq.addEventListener === 'function') mq.addEventListener('change', listener);
+    else if (typeof (mq as MediaQueryList & { addListener?: unknown }).addListener === 'function') (mq as MediaQueryList & { addListener: (l: unknown) => void }).addListener(listener);
+    return () => {
+      if (typeof mq.removeEventListener === 'function') mq.removeEventListener('change', listener);
+      else if (typeof (mq as MediaQueryList & { removeListener?: unknown }).removeListener === 'function') (mq as MediaQueryList & { removeListener: (l: unknown) => void }).removeListener(listener);
+    };
+  }, []);
+
+  // Polite live region: say what happened to a mission when it left the live set.
+  useEffect(() => {
+    const prev = prevMissionStatuses.current;
+    for (const m of missions) {
+      const before = prev[m.id];
+      if (before && before !== m.status && MISSION_TERMINAL.includes(m.status)) {
+        setLiveAnnouncement(`Mission #${m.id} ${m.status}`);
+      }
+    }
+    prevMissionStatuses.current = Object.fromEntries(missions.map((m) => [m.id, m.status]));
+  }, [missions]);
+
   const dispatch = () => {
     if (missionQuery.trim() && !createMissionMutation.isPending) createMissionMutation.mutate();
   };
 
   return (
     <section className="glass-panel p-4 sm:p-6">
+      {liveAnnouncement && (
+        <div aria-live="polite" role="status" className="sr-only">{liveAnnouncement}</div>
+      )}
       <div className="mb-6">
         <h3 className="text-xl font-bold text-white flex items-center gap-2">
           <Play size={20} className="text-indigo-400" />
@@ -500,18 +590,34 @@ const MissionsPane = () => {
 
       <div className="flex flex-col sm:flex-row gap-3 mb-8">
         <textarea
+          ref={launchBoxRef}
           value={missionQuery}
           onChange={(e) => setMissionQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
+            if (e.key !== 'Enter' || e.shiftKey) return;
+            e.preventDefault();
+            if (e.ctrlKey || e.metaKey) {
+              // Desktop shorthand for "send now".
               dispatch();
+              return;
             }
+            if (isCoarsePointer) {
+              // Touch: Enter makes a newline rather than sending.
+              const el = e.currentTarget;
+              const start = el.selectionStart ?? missionQuery.length;
+              const end = el.selectionEnd ?? missionQuery.length;
+              const next = `${missionQuery.slice(0, start)}\n${missionQuery.slice(end)}`;
+              setMissionQuery(next);
+              requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = start + 1; });
+              return;
+            }
+            dispatch();
           }}
           rows={3}
+          enterKeyHint="enter"
           aria-label="Mission"
           placeholder="Describe the task, e.g. 'Convert the PNGs in my Assets workspace to WebP'"
-          className="glass-input flex-1 resize-none"
+          className="glass-input flex-1 resize-none text-base"
         />
         <button
           onClick={dispatch}
@@ -522,27 +628,52 @@ const MissionsPane = () => {
         </button>
       </div>
 
-      <div className="flex items-center gap-2 mb-4 overflow-x-auto pb-1" role="group" aria-label="Filter by status">
-        <Filter size={14} className="text-slate-500 shrink-0" />
-        {STATUS_FILTERS.map(s => (
-          <button
-            key={s}
-            onClick={() => setStatusFilter(s)}
-            aria-pressed={statusFilter === s}
-            className={`min-h-11 px-3 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors whitespace-nowrap ${
-              statusFilter === s ? 'bg-indigo-500/30 text-indigo-300' : 'text-slate-500 hover:text-white'
-            }`}
-          >
-            {s}
-          </button>
-        ))}
+      {/* Phones: the launch box sits below the templates, so a thumb needs a way in. */}
+      <button
+        type="button"
+        onClick={() => {
+          launchBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          launchBoxRef.current?.focus({ preventScroll: true });
+        }}
+        className="lg:hidden fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+1rem)] min-h-14 z-40 glass-button flex items-center gap-2 px-5 text-indigo-300"
+      >
+        <Plus size={18} /> New mission
+      </button>
+
+      <div className="mb-4 flex flex-col sm:flex-row gap-2">
+        <div className="relative w-full sm:w-64">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+          <input
+            type="search"
+            value={missionSearch}
+            onChange={(e) => setMissionSearch(e.target.value)}
+            placeholder="Search missions or #id"
+            aria-label="Search missions"
+            className="glass-input w-full min-h-11 text-base pl-9 sm:w-64 sm:text-sm"
+          />
+        </div>
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-1" role="group" aria-label="Filter by status">
+          <Filter size={14} className="text-slate-500 shrink-0" />
+          {statusFilters.map((f) => (
+            <button
+              key={f.status}
+              onClick={() => setStatusFilter(f.status)}
+              aria-pressed={statusFilter === f.status}
+              className={`min-h-11 px-3 rounded-lg text-xs sm:text-[10px] font-black uppercase tracking-widest transition-colors whitespace-nowrap ${
+                statusFilter === f.status ? 'bg-indigo-500/30 text-indigo-300' : 'text-slate-500 hover:text-white'
+              }`}
+            >
+              {f.status === 'all' ? 'all' : `${f.status} (${f.count})`}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div className="space-y-4">
-        <h4 className="text-xs font-black uppercase tracking-widest text-slate-500 mb-2">
-          Missions ({filteredMissions.length})
-        </h4>
+      <h4 className="text-xs font-black uppercase tracking-widest text-slate-500 mb-2">
+        Missions ({filteredMissions.length})
+      </h4>
 
+      <div className="grid grid-cols-1 lg:grid lg:grid-cols-2 lg:gap-4">
         {isLoading ? (
           <p className="text-sm text-slate-500">Loading missions...</p>
         ) : missionsError ? (
@@ -558,23 +689,23 @@ const MissionsPane = () => {
             <div key={mission.id} className="glass-card p-4 border-l-4 border-l-indigo-500/50 flex flex-col gap-3 min-w-0">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-1">
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-widest ${
+                  <span className={`px-2 py-0.5 rounded text-xs sm:text-[10px] font-black uppercase tracking-widest ${
                     mission.status === 'completed' ? 'bg-emerald-500/10 text-emerald-300' :
                     mission.status === 'failed' ? 'bg-red-500/10 text-red-300' :
-                    isLive(mission.status) ? 'bg-indigo-500/10 text-indigo-300 animate-pulse' :
+                    MISSION_ACTIVE.includes(mission.status) ? 'bg-indigo-500/10 text-indigo-300 animate-pulse' :
                     'bg-slate-500/10 text-slate-300'
                   }`}>
                     {mission.status}
                   </span>
                   <span className="text-xs text-slate-400">#{mission.id}</span>
-                  <span className="text-[10px] text-slate-500 font-mono">
+                  <span className="text-xs sm:text-[10px] text-slate-500 font-mono">
                     {new Date(mission.started_at ?? mission.created_at).toLocaleString()}
                   </span>
                 </div>
                 <p className="text-sm text-white line-clamp-2 break-words">{mission.proposed_mission}</p>
               </div>
 
-              {(isLive(mission.status) || mission.progress > 0) && (
+              {(MISSION_ACTIVE.includes(mission.status) || mission.progress > 0) && (
                 <div className="w-full bg-black/40 rounded-full h-1.5 overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-500 ${
@@ -585,6 +716,10 @@ const MissionsPane = () => {
                 </div>
               )}
 
+              {mission.result && isStoppedResult(mission.result) && (
+                <span className="self-start px-2 py-0.5 rounded bg-slate-500/20 text-slate-300 text-xs sm:text-[10px] font-black uppercase tracking-widest">STOPPED</span>
+              )}
+
               {mission.result && (
                 <div className="p-3 bg-black/30 rounded-xl border border-white/5 text-xs text-slate-300 font-mono whitespace-pre-wrap break-words line-clamp-6">
                   {mission.result}
@@ -592,45 +727,79 @@ const MissionsPane = () => {
               )}
 
               <div className="flex flex-wrap items-center gap-2">
-                {isLive(mission.status) && (
+                {MISSION_ACTIVE.includes(mission.status) && (
                   <button onClick={() => setLiveMissionId(mission.id)} className={`${actionBtn} text-blue-300`}>
                     <Eye size={12} /> Watch live
                   </button>
                 )}
                 <button onClick={() => setDetailId(mission.id)} className={`${actionBtn} text-indigo-300`}>
-                  <Terminal size={12} /> {mission.status === 'completed' || mission.status === 'failed' || mission.status === 'paused' ? 'Inspect & refine' : 'Inspect'}
+                  <Terminal size={12} /> {MISSION_TERMINAL.includes(mission.status) ? 'Inspect & refine' : 'Inspect'}
                 </button>
-                {isLive(mission.status) && (
-                  <>
-                    <button onClick={() => pauseMissionMutation.mutate(mission.id)} disabled={pauseMissionMutation.isPending} className={`${actionBtn} text-yellow-300`}>
-                      <Pause size={12} /> Pause
-                    </button>
-                    <button
-                      onClick={async () => {
-                        if (await confirmDialog({ title: 'Stop this mission?', body: `Stop mission #${mission.id}?`, confirmLabel: 'Stop', danger: true })) killMissionMutation.mutate(mission.id);
-                      }}
-                      disabled={killMissionMutation.isPending}
-                      className={`${actionBtn} text-red-400`}
-                    >
-                      Stop
-                    </button>
-                  </>
+                {MISSION_PAUSEABLE.includes(mission.status) && (
+                  <button onClick={() => pauseMissionMutation.mutate(mission.id)} disabled={pauseMissionMutation.isPending} className={`${actionBtn} text-yellow-300`}>
+                    <Pause size={12} /> Pause
+                  </button>
+                )}
+                {(mission.status === 'executing' || mission.status === 'running' || mission.status === 'paused') && (
+                  <button
+                    onClick={async () => {
+                      if (await confirmDialog({ title: 'Stop this mission?', body: `Stop mission #${mission.id}?`, confirmLabel: 'Stop', danger: true })) killMissionMutation.mutate(mission.id);
+                    }}
+                    disabled={killMissionMutation.isPending}
+                    className={`${actionBtn} text-red-400`}
+                  >
+                    <Square size={12} /> Stop
+                  </button>
                 )}
                 {mission.status === 'paused' && (
                   <button onClick={() => resumeMissionMutation.mutate(mission.id)} disabled={resumeMissionMutation.isPending} className={`${actionBtn} text-emerald-300`}>
                     <PlayCircle size={12} /> Resume
                   </button>
                 )}
-                {!isLive(mission.status) && mission.status !== 'paused' && (
+                {(mission.status === 'pending' || mission.status === 'queued' || mission.status === 'scheduled') && (
                   <button
                     onClick={async () => {
-                      if (await confirmDialog({ title: 'Delete this mission?', body: `Delete mission #${mission.id} and its log?`, confirmLabel: 'Delete', danger: true })) deleteMissionMutation.mutate(mission.id);
+                      if (await confirmDialog({ title: 'Cancel this mission?', body: `Cancel mission #${mission.id}? Its queued job is cleaned up.`, confirmLabel: 'Cancel', danger: true })) cancelMissionMutation.mutate(mission.id);
                     }}
-                    disabled={deleteMissionMutation.isPending}
-                    className={`${actionBtn} text-slate-400 hover:text-red-300`}
+                    disabled={cancelMissionMutation.isPending}
+                    className={`${actionBtn} text-amber-300`}
                   >
-                    <Trash2 size={12} /> Delete
+                    <Square size={12} /> Cancel
                   </button>
+                )}
+                {MISSION_TERMINAL.includes(mission.status) && (
+                  <>
+                    <button
+                      onClick={() => runAgainMutation.mutate(mission)}
+                      disabled={runAgainMutation.isPending}
+                      className={`${actionBtn} text-emerald-300`}
+                    >
+                      <RefreshCcw size={12} /> Run again
+                    </button>
+                    <button
+                      onClick={() => {
+                        setMissionQuery(mission.proposed_mission);
+                        launchBoxRef.current?.focus();
+                      }}
+                      className={`${actionBtn} text-indigo-300`}
+                    >
+                      <Wrench size={12} /> Edit & re-run
+                    </button>
+                    <button
+                      onClick={async () => {
+                        if (await confirmDialog({ title: 'Delete this mission?', body: `Delete mission #${mission.id} and its log?`, confirmLabel: 'Delete', danger: true })) deleteMissionMutation.mutate(mission.id);
+                      }}
+                      disabled={deleteMissionMutation.isPending}
+                      className={`${actionBtn} text-slate-400 hover:text-red-300`}
+                    >
+                      <Trash2 size={12} /> Delete
+                    </button>
+                  </>
+                )}
+                {mission.workspace_id && (
+                  <Link to={`/workspaces?select=${mission.workspace_id}`} className={`${actionBtn} text-blue-300`}>
+                    <ExternalLink size={12} /> Open workspace
+                  </Link>
                 )}
               </div>
             </div>

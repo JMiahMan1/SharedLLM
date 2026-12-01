@@ -6,13 +6,25 @@ import { WordProcessorToolbar } from './WordProcessorToolbar';
 
 export interface MarkdownEditorHandle {
   save: () => Promise<void>;
+  /** Stop the debounce and report the current rich text to the parent. */
+  flush: () => Promise<string>;
+  /** Replace the buffer with a freshly read file after a save conflict. */
+  reload: (markdown: string) => void;
 }
 
 interface MarkdownEditorProps {
   workspaceId: string;
   path: string;
   initialMarkdown: string;
-  onDirtyChange?: (dirty: boolean) => void;
+  onChange?: (markdown: string) => void;
+  /** Hash of the file as opened, used to guard the standalone save path. */
+  expectedSha?: string;
+  /**
+   * When present the parent performs the write, so every file kind shares the
+   * same 409 conflict handling. It resolves false when the save did not land.
+   */
+  onSave?: (markdown: string) => Promise<boolean>;
+  readOnly?: boolean;
 }
 
 function escapeHtml(s: string): string {
@@ -204,7 +216,7 @@ function htmlToMarkdown(root: HTMLElement): string {
 }
 
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(function MarkdownEditor(
-  { workspaceId, path, initialMarkdown, onDirtyChange },
+  { workspaceId, path, initialMarkdown, onChange, expectedSha, onSave, readOnly = false },
   ref,
 ) {
   const editorRef = useRef<HTMLDivElement>(null);
@@ -212,45 +224,103 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   const [saving, setSaving] = useState(false);
   const dirtyRef = useRef(false);
   const loadedPathRef = useRef<string | null>(null);
+  const baseRef = useRef(initialMarkdown);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // The parent typically passes an inline handler (a new function every
-  // render). Keep the latest one in a ref so markDirty itself stays stable and
-  // never retriggers the content-loading effect.
-  const onDirtyChangeRef = useRef(onDirtyChange);
-  onDirtyChangeRef.current = onDirtyChange;
+  // The parent passes inline handlers (new functions every render). Refs keep
+  // the callbacks below stable so typing never retriggers the loading effect.
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
 
   const markDirty = useCallback((value: boolean) => {
     if (dirtyRef.current === value) return;
     dirtyRef.current = value;
     setDirty(value);
-    onDirtyChangeRef.current?.(value);
   }, []);
+
+  // Rich text lives in the DOM until it is converted. Debounce the conversion
+  // (the same markdown the source view uses) and hand it to the parent so the
+  // tab buffer always holds the real text, including across Rich/Source flips.
+  const emitChange = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (!editorRef.current) return baseRef.current;
+    const md = htmlToMarkdown(editorRef.current);
+    onChangeRef.current?.(md);
+    markDirty(md !== baseRef.current);
+    return md;
+  }, [markDirty]);
+
+  const flush = useCallback(async () => emitChange(), [emitChange]);
+
+  const reload = useCallback(
+    (markdown: string) => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = null;
+      baseRef.current = markdown;
+      if (editorRef.current) editorRef.current.innerHTML = markdownToHtml(markdown);
+      markDirty(false);
+      onChangeRef.current?.(markdown);
+    },
+    [markDirty],
+  );
 
   useEffect(() => {
     if (!editorRef.current) return;
     // Never clobber unsaved edits by reloading the same document.
     if (loadedPathRef.current === path && dirtyRef.current) return;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = null;
     editorRef.current.innerHTML = markdownToHtml(initialMarkdown);
+    baseRef.current = initialMarkdown;
     loadedPathRef.current = path;
     if (dirtyRef.current) {
-      dirtyRef.current = false;
-      setDirty(false);
-      onDirtyChangeRef.current?.(false);
+      markDirty(false);
+      onChangeRef.current?.(initialMarkdown);
     }
-  }, [initialMarkdown, path]);
+  }, [initialMarkdown, path, markDirty]);
 
-  const exec = useCallback((command: string, value?: string) => {
-    editorRef.current?.focus();
-    document.execCommand(command, false, value);
-    markDirty(true);
-  }, [markDirty]);
+  useEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+  }, []);
+
+  const scheduleChange = useCallback(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(emitChange, 300);
+  }, [emitChange]);
+
+  const exec = useCallback(
+    (command: string, value?: string) => {
+      if (readOnly) return;
+      editorRef.current?.focus();
+      document.execCommand(command, false, value);
+      markDirty(true);
+      scheduleChange();
+    },
+    [markDirty, readOnly, scheduleChange],
+  );
 
   const save = useCallback(async () => {
-    if (!dirtyRef.current || !editorRef.current) return;
+    if (readOnly || !dirtyRef.current || !editorRef.current) return;
+    const md = emitChange();
+    if (onSaveRef.current) {
+      const ok = await onSaveRef.current(md);
+      if (ok !== false) {
+        baseRef.current = md;
+        markDirty(false);
+      }
+      return;
+    }
+    // Standalone use (without a parent that owns conflicts): still guard the
+    // write with the hash we were opened with.
     setSaving(true);
     try {
-      const md = htmlToMarkdown(editorRef.current);
-      await api.writeWorkspaceFile(workspaceId, path, md);
+      await api.writeWorkspaceFile(workspaceId, path, md, expectedSha);
+      baseRef.current = md;
       markDirty(false);
       toast.success(`Saved ${path}`);
     } catch (e: unknown) {
@@ -259,24 +329,27 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     } finally {
       setSaving(false);
     }
-  }, [workspaceId, path, markDirty]);
+  }, [emitChange, expectedSha, markDirty, path, readOnly, workspaceId]);
 
-  useImperativeHandle(ref, () => ({ save }), [save]);
+  useImperativeHandle(ref, () => ({ save, flush, reload }), [save, flush, reload]);
 
   return (
     <div className="h-full flex flex-col">
       <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
         <FileType2 size={14} className="text-indigo-400" />
-        <span className="text-xs text-slate-400">Markdown (rich editor)</span>
+        <span className="text-xs text-slate-400">Markdown ({readOnly ? 'read-only rich editor' : 'rich editor'})</span>
       </div>
-      <WordProcessorToolbar dirty={dirty} saving={saving} onExec={exec} onSave={() => void save()} />
+      {!readOnly && <WordProcessorToolbar dirty={dirty} saving={saving} onExec={exec} onSave={() => void save()} />}
       <div className="flex-1 min-h-0 overflow-auto bg-white p-8">
         <div
           ref={editorRef}
-          contentEditable
+          contentEditable={!readOnly}
           suppressContentEditableWarning
           spellCheck={false}
-          onInput={() => markDirty(true)}
+          onInput={() => {
+            markDirty(true);
+            scheduleChange();
+          }}
           className="max-w-3xl mx-auto outline-none text-slate-900 leading-relaxed"
           style={{ fontFamily: 'Georgia, serif' }}
         />

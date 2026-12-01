@@ -69,7 +69,7 @@ import {
 import { CodeEditor } from '../editor/CodeEditor';
 import AiCapabilityStrip from './AiCapabilityStrip';
 import { MarkdownViewer } from './viewers/MarkdownViewer';
-import { MarkdownEditor } from './viewers/MarkdownEditor';
+import { MarkdownEditor, type MarkdownEditorHandle } from './viewers/MarkdownEditor';
 import { ImageViewer } from './viewers/ImageViewer';
 import { PdfViewer } from './viewers/PdfViewer';
 import { DocxEditor } from './viewers/DocxEditor';
@@ -97,6 +97,7 @@ import type { WorkspaceSyncDirection } from '../../types/api';
 import { confirmDialog } from '../ui/confirmDialog';
 import BottomSheet from '../ui/BottomSheet';
 import WorkspaceStudio from './WorkspaceStudio';
+import WorkspaceLiveMissionPanel from './WorkspaceLiveMissionPanel';
 import {
   ImportFromNextcloudModal,
   PullNotesModal,
@@ -129,6 +130,11 @@ interface OpenTab {
   dirty: boolean;
   language: string;
   baseContent: string;
+  /** True when the runtime sent only the first 200 KB: never save that buffer. */
+  truncated: boolean;
+  /** Full-file hash as opened; sent as expected_sha256 on save. */
+  baseSha?: string;
+  size?: number;
 }
 
 function formatBytes(n?: number | null): string {
@@ -177,6 +183,19 @@ function apiErr(e: unknown): string {
   return err?.response?.data?.detail || err?.message || 'Unknown error';
 }
 
+function isConflict(e: unknown): boolean {
+  return (e as { response?: { status?: number } })?.response?.status === 409;
+}
+
+/**
+ * The rich editor round-trips only the markdown it understands. Anything with
+ * a table, footnote or raw HTML would be silently damaged by that round trip,
+ * so those files stay in source view.
+ */
+function canUseRichMarkdown(markdown: string): boolean {
+  return !(/^\s*\|.*\|\s*$/m.test(markdown) || /\[\^/.test(markdown) || /<[a-z]/i.test(markdown));
+}
+
 const ACTIVITY: { id: View; icon: typeof FolderOpen; label: string }[] = [
   { id: 'explorer', icon: FolderOpen, label: 'Explorer' },
   { id: 'git', icon: GitBranch, label: 'Source Control' },
@@ -190,17 +209,22 @@ interface FileCtxMenuItemProps {
   label: string;
   onClick: () => void;
   danger?: boolean;
+  disabled?: boolean;
+  title?: string;
   className?: string;
 }
 
-function FileCtxMenuItem({ icon, label, onClick, danger, className }: FileCtxMenuItemProps) {
+function FileCtxMenuItem({ icon, label, onClick, danger, disabled, title, className }: FileCtxMenuItemProps) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
+      title={title}
       className={cn(
         'w-full flex items-center gap-2 px-3 py-1.5 text-left hover:bg-white/10',
         danger ? 'text-red-400 hover:bg-red-500/10' : 'text-slate-200',
+        disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent',
         className,
       )}
     >
@@ -445,6 +469,7 @@ export default function WorkspaceIDE({
 
   const [missions, setMissions] = useState<RavenMission[]>([]);
   const [missionsLoading, setMissionsLoading] = useState(false);
+  const [showLiveMission, setShowLiveMission] = useState(false);
   const [refineInput, setRefineInput] = useState('');
   const [refineBusy, setRefineBusy] = useState(false);
   // Workspace chats: each opens as a tab (`chat:<id>`) and keeps its own turn running.
@@ -647,7 +672,7 @@ export default function WorkspaceIDE({
           const url = URL.createObjectURL(blob);
           setTabs((prev) => [
             ...prev,
-            { path: entry.path, kind: 'image', content: '', imageUrl: url, dirty: false, language: 'plaintext', baseContent: '' },
+            { path: entry.path, kind: 'image', content: '', imageUrl: url, dirty: false, language: 'plaintext', baseContent: '', truncated: false },
           ]);
           setActiveTab(entry.path);
           await loadImageModels();
@@ -662,7 +687,7 @@ export default function WorkspaceIDE({
           const url = URL.createObjectURL(blob);
           setTabs((prev) => [
             ...prev,
-            { path: entry.path, kind: isAudioPath(entry.path) ? 'audio' : 'video', content: '', imageUrl: null, blobUrl: url, dirty: false, language: 'plaintext', baseContent: '' },
+            { path: entry.path, kind: isAudioPath(entry.path) ? 'audio' : 'video', content: '', imageUrl: null, blobUrl: url, dirty: false, language: 'plaintext', baseContent: '', truncated: false },
           ]);
           setActiveTab(entry.path);
         } catch (e: unknown) {
@@ -677,7 +702,7 @@ export default function WorkspaceIDE({
           const url = URL.createObjectURL(blob);
           setTabs((prev) => [
             ...prev,
-            { path: entry.path, kind, content: '', imageUrl: null, blobUrl: url, dirty: false, language: 'plaintext', baseContent: '' },
+            { path: entry.path, kind, content: '', imageUrl: null, blobUrl: url, dirty: false, language: 'plaintext', baseContent: '', truncated: false },
           ]);
           setActiveTab(entry.path);
         } catch (e: unknown) {
@@ -689,9 +714,13 @@ export default function WorkspaceIDE({
         try {
           const res = await api.readWorkspaceFile(workspace.id, entry.path);
           const content = typeof res?.content === 'string' ? res.content : '';
+          const truncated = res?.truncated === true;
           setTabs((prev) => [
             ...prev,
-            { path: entry.path, kind: 'markdown', content, imageUrl: null, dirty: false, language: 'markdown', baseContent: content },
+            {
+              path: entry.path, kind: 'markdown', content, imageUrl: null, dirty: false, language: 'markdown', baseContent: content,
+              truncated, baseSha: truncated ? undefined : res?.sha256 ?? undefined, size: res?.size,
+            },
           ]);
           setActiveTab(entry.path);
         } catch (e: unknown) {
@@ -702,9 +731,13 @@ export default function WorkspaceIDE({
       try {
         const res = await api.readWorkspaceFile(workspace.id, entry.path);
         const content = typeof res?.content === 'string' ? res.content : '';
+        const truncated = res?.truncated === true;
         setTabs((prev) => [
           ...prev,
-          { path: entry.path, kind: 'text', content, imageUrl: null, dirty: false, language: detectLanguage(entry.path), baseContent: content },
+          {
+            path: entry.path, kind: 'text', content, imageUrl: null, dirty: false, language: detectLanguage(entry.path), baseContent: content,
+            truncated, baseSha: truncated ? undefined : res?.sha256 ?? undefined, size: res?.size,
+          },
         ]);
         setActiveTab(entry.path);
       } catch (e: unknown) {
@@ -720,7 +753,7 @@ export default function WorkspaceIDE({
     setTabs((prev) =>
       prev.some((t) => t.path === path)
         ? prev
-        : [...prev, { path, kind: 'chat', content: title, imageUrl: null, dirty: false, language: 'plaintext', baseContent: '' }],
+        : [...prev, { path, kind: 'chat', content: title, imageUrl: null, dirty: false, language: 'plaintext', baseContent: '', truncated: false }],
     );
     setActiveTab(path);
   }, []);
@@ -741,7 +774,7 @@ export default function WorkspaceIDE({
           const url = URL.createObjectURL(blob);
           setTabs((prev) => [
             ...prev,
-            { path, kind: 'image', content: '', imageUrl: url, dirty: false, language: 'plaintext', baseContent: '' },
+            { path, kind: 'image', content: '', imageUrl: url, dirty: false, language: 'plaintext', baseContent: '', truncated: false },
           ]);
           setActiveTab(path);
           await loadImageModels();
@@ -756,7 +789,7 @@ export default function WorkspaceIDE({
           const url = URL.createObjectURL(blob);
           setTabs((prev) => [
             ...prev,
-            { path, kind: isAudioPath(path) ? 'audio' : 'video', content: '', imageUrl: null, blobUrl: url, dirty: false, language: 'plaintext', baseContent: '' },
+            { path, kind: isAudioPath(path) ? 'audio' : 'video', content: '', imageUrl: null, blobUrl: url, dirty: false, language: 'plaintext', baseContent: '', truncated: false },
           ]);
           setActiveTab(path);
         } catch {
@@ -771,7 +804,7 @@ export default function WorkspaceIDE({
           const url = URL.createObjectURL(blob);
           setTabs((prev) => [
             ...prev,
-            { path, kind, content: '', imageUrl: null, blobUrl: url, dirty: false, language: 'plaintext', baseContent: '' },
+            { path, kind, content: '', imageUrl: null, blobUrl: url, dirty: false, language: 'plaintext', baseContent: '', truncated: false },
           ]);
           setActiveTab(path);
         } catch {
@@ -783,9 +816,13 @@ export default function WorkspaceIDE({
         try {
           const res = await api.readWorkspaceFile(workspace.id, path);
           const content = typeof res?.content === 'string' ? res.content : '';
+          const truncated = res?.truncated === true;
           setTabs((prev) => [
             ...prev,
-            { path, kind: 'markdown', content, imageUrl: null, dirty: false, language: 'markdown', baseContent: content },
+            {
+              path, kind: 'markdown', content, imageUrl: null, dirty: false, language: 'markdown', baseContent: content,
+              truncated, baseSha: truncated ? undefined : res?.sha256 ?? undefined, size: res?.size,
+            },
           ]);
           setActiveTab(path);
         } catch {
@@ -796,9 +833,13 @@ export default function WorkspaceIDE({
       try {
         const res = await api.readWorkspaceFile(workspace.id, path);
         const content = typeof res?.content === 'string' ? res.content : '';
+        const truncated = res?.truncated === true;
         setTabs((prev) => [
           ...prev,
-          { path, kind: 'text', content, imageUrl: null, dirty: false, language: detectLanguage(path), baseContent: content },
+          {
+            path, kind: 'text', content, imageUrl: null, dirty: false, language: detectLanguage(path), baseContent: content,
+            truncated, baseSha: truncated ? undefined : res?.sha256 ?? undefined, size: res?.size,
+          },
         ]);
         setActiveTab(path);
       } catch {
@@ -813,7 +854,7 @@ export default function WorkspaceIDE({
   const initialPathHandledRef = useRef<string | null>(null);
   const docxEditorRef = useRef<{ save: () => Promise<void> } | null>(null);
   const odfViewerRef = useRef<{ save: () => Promise<void> } | null>(null);
-  const markdownEditorRef = useRef<{ save: () => Promise<void> } | null>(null);
+  const markdownEditorRef = useRef<MarkdownEditorHandle | null>(null);
   const [mdRichPaths, setMdRichPaths] = useState<Record<string, boolean>>({});
   useEffect(() => {
     if (!initialPath || initialPathHandledRef.current === initialPath) return;
@@ -942,17 +983,24 @@ export default function WorkspaceIDE({
     [tabs, activeTab],
   );
 
-  // Drop a tab without prompting (used after the underlying file is deleted).
-  const removeTab = useCallback(
+  // Drop every tab at or under a deleted path (a folder delete closes its
+  // children too), revoking preview URLs and moving the active tab if needed.
+  const removeTabsUnder = useCallback(
     (path: string) => {
+      const under = (p: string) => p === path || p.startsWith(`${path}/`);
+      tabsRef.current.filter((t) => under(t.path)).forEach((t) => {
+        if (t.imageUrl) URL.revokeObjectURL(t.imageUrl);
+        if (t.blobUrl) URL.revokeObjectURL(t.blobUrl);
+      });
       setTabs((prev) => {
-        const idx = prev.findIndex((t) => t.path === path);
-        const next = prev.filter((t) => t.path !== path);
-        if (activeTab === path) {
+        const idx = prev.findIndex((t) => under(t.path));
+        const next = prev.filter((t) => !under(t.path));
+        if (activeTab && under(activeTab)) {
           setActiveTab(next.length ? next[Math.min(idx, next.length - 1)].path : null);
         }
         return next;
       });
+      setMdRichPaths((prev) => Object.fromEntries(Object.entries(prev).filter(([p]) => !under(p))));
     },
     [activeTab],
   );
@@ -963,15 +1011,6 @@ export default function WorkspaceIDE({
       setTabs((prev) =>
         prev.map((t) => (t.path === activeTab ? { ...t, content: val, dirty: val !== t.baseContent } : t)),
       );
-    },
-    [activeTab],
-  );
-
-  // Stable per active document: an inline handler here would be recreated on
-  // every render, which used to reset the rich Markdown editor mid-keystroke.
-  const onMarkdownDirtyChange = useCallback(
-    (dirty: boolean) => {
-      setTabs((prev) => prev.map((t) => (t.path === activeTab ? { ...t, dirty } : t)));
     },
     [activeTab],
   );
@@ -992,34 +1031,119 @@ export default function WorkspaceIDE({
     }
   }, [active]);
 
-  const saveFile = useCallback(async () => {
-    if (!active) return;
-    if (active.kind === 'markdown' && mdRichPaths[active.path]) {
-      if (!markdownEditorRef.current) return;
+  /**
+   * One guarded write path for text and markdown (source or rich). The hash
+   * from the read is sent with every save; a 409 lets the person reload their
+   * text (copied to the clipboard first), overwrite, or cancel.
+   */
+  const saveFile = useCallback(
+    async (overrideContent?: string, pathOverride?: string): Promise<boolean> => {
+      const pathToSave = pathOverride ?? active?.path;
+      if (!pathToSave) return false;
+      const tab = tabsRef.current.find((t) => t.path === pathToSave) ?? (active?.path === pathToSave ? active : undefined);
+      if (!tab || (tab.kind !== 'text' && tab.kind !== 'markdown')) return false;
+      if (tab.truncated) {
+        toast.error('Only the first 200 KB is loaded. Download the full file instead of saving it.');
+        return false;
+      }
+      // The render's `active` can be newer than the effect-synced ref; never
+      // save an older buffer just because the ref has not caught up yet.
+      const latest = active?.path === pathToSave ? active : tab;
+      const content = overrideContent ?? latest.content;
+      if (overrideContent === undefined && !latest.dirty) return false;
+
+      const write = async (expectedSha?: string) => {
+        const res = await api.writeWorkspaceFile(workspace.id, pathToSave, content, expectedSha);
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.path === pathToSave
+              ? { ...t, content, baseContent: content, dirty: false, baseSha: res?.sha256 ?? t.baseSha }
+              : t,
+          ),
+        );
+        toast.success(`Saved ${pathToSave}`);
+      };
+
       setSaving(true);
       try {
-        await markdownEditorRef.current.save();
-        setTabs((prev) => prev.map((t) => (t.path === active.path ? { ...t, dirty: false } : t)));
+        try {
+          await write(tab.baseSha);
+        } catch (e: unknown) {
+          if (!isConflict(e)) throw e;
+          const choice = await confirmDialog({
+            title: 'This file changed since you opened it',
+            body: `${pathToSave} changed on disk after you opened it. Reload copies your text to the clipboard first; Overwrite replaces the newer file.`,
+            choices: [
+              { label: 'Reload', value: 'reload' },
+              { label: 'Overwrite', value: 'overwrite', danger: true },
+            ],
+          });
+          if (choice === 'overwrite') {
+            await write(undefined);
+          } else if (choice === 'reload') {
+            let copied = false;
+            try {
+              if (navigator.clipboard) {
+                await navigator.clipboard.writeText(content);
+                copied = true;
+              }
+            } catch {
+              // Clipboard access can be blocked; still reload as requested.
+            }
+            const fresh = await api.readWorkspaceFile(workspace.id, pathToSave);
+            const freshContent = typeof fresh?.content === 'string' ? fresh.content : '';
+            if (pathToSave === active?.path && tab.kind === 'markdown' && mdRichPaths[pathToSave] && markdownEditorRef.current) {
+              markdownEditorRef.current.reload(freshContent);
+            }
+            setTabs((prev) =>
+              prev.map((t) =>
+                t.path === pathToSave
+                  ? {
+                      ...t,
+                      content: freshContent,
+                      baseContent: freshContent,
+                      dirty: false,
+                      baseSha: fresh?.sha256 ?? undefined,
+                      truncated: fresh?.truncated === true,
+                      size: fresh?.size,
+                    }
+                  : t,
+              ),
+            );
+            toast.success(
+              copied
+                ? `Copied your version to the clipboard and reloaded ${pathToSave}`
+                : `Reloaded ${pathToSave} (clipboard unavailable  -  your version was not copied)`,
+            );
+          } else {
+            return false;
+          }
+        }
+        return true;
       } catch (e: unknown) {
         toast.error(`Save failed: ${apiErr(e)}`);
+        return false;
       } finally {
         setSaving(false);
       }
-      return;
-    }
-    if (active.kind !== 'text' && active.kind !== 'markdown') return;
-    if (!active.dirty) return;
-    setSaving(true);
-    try {
-      await api.writeWorkspaceFile(workspace.id, active.path, active.content);
-      setTabs((prev) => prev.map((t) => (t.path === active.path ? { ...t, dirty: false, baseContent: t.content } : t)));
-      toast.success(`Saved ${active.path}`);
-    } catch (e: unknown) {
-      toast.error(`Save failed: ${apiErr(e)}`);
-    } finally {
-      setSaving(false);
-    }
-  }, [active, workspace.id, mdRichPaths]);
+    },
+    [active, mdRichPaths, workspace.id],
+  );
+
+  // Rich -> source must not drop the last 300 ms of typing: flush the rich DOM
+  // into the tab buffer before the editor is swapped out.
+  const toggleMarkdownRich = useCallback(async () => {
+    if (!active || active.kind !== 'markdown' || active.truncated) return;
+    if (mdRichPaths[active.path] && markdownEditorRef.current) await markdownEditorRef.current.flush();
+    setMdRichPaths((prev) => ({ ...prev, [active.path]: !(prev[active.path] ?? false) }));
+  }, [active, mdRichPaths]);
+
+  const richBlockReason =
+    active?.kind === 'markdown' && active.truncated
+      ? 'Only the first 200 KB is loaded'
+      : active?.kind === 'markdown' && !mdRichPaths[active.path] && !canUseRichMarkdown(active.content)
+        ? 'Rich editing would lose tables/footnotes in this file'
+        : undefined;
 
   // Run the workspace linter against the active file and surface the results
   // in a VSCode-style Problems panel at the bottom of the editor.
@@ -1049,16 +1173,37 @@ export default function WorkspaceIDE({
     return () => window.removeEventListener('keydown', handler);
   }, [saveFile]);
 
-  const downloadFile = useCallback(() => {
+  const downloadFile = useCallback(async () => {
     if (!active || (active.kind !== 'text' && active.kind !== 'markdown')) return;
-    const blob = new Blob([active.content], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = active.path.split('/').pop() || 'file';
-    a.click();
-    URL.revokeObjectURL(url);
-  }, [active]);
+    let useBuffer = false;
+    if (active.dirty) {
+      const choice = await confirmDialog({
+        title: 'Download which version?',
+        body: 'Download your unsaved version or the saved file?',
+        choices: [
+          { label: 'Unsaved version', value: 'unsaved' },
+          { label: 'Saved file', value: 'saved' },
+        ],
+      });
+      if (choice === false) return;
+      useBuffer = choice === 'unsaved';
+    }
+    try {
+      // Never download a truncated in-memory buffer: it would silently lose
+      // everything past the first 200 KB.
+      const blob = useBuffer
+        ? new Blob([active.content], { type: 'text/plain;charset=utf-8' })
+        : await api.fetchWorkspaceFileRaw(workspace.id, active.path);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = active.path.split('/').pop() || 'file';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e: unknown) {
+      toast.error(`Download failed: ${apiErr(e)}`);
+    }
+  }, [active, workspace.id]);
 
   const downloadImage = useCallback(async () => {
     if (!active || active.kind !== 'image') return;
@@ -1081,13 +1226,13 @@ export default function WorkspaceIDE({
       try {
         await api.deleteWorkspaceFile(workspace.id, entry.path);
         toast.success(`Deleted ${entry.path}`);
-        removeTab(entry.path);
+        removeTabsUnder(entry.path);
         await loadDir(currentPath);
       } catch (e: unknown) {
         toast.error(`Delete failed: ${apiErr(e)}`);
       }
     },
-    [workspace.id, currentPath, loadDir, removeTab],
+    [workspace.id, currentPath, loadDir, removeTabsUnder],
   );
 
   const createNew = useCallback(
@@ -1097,7 +1242,9 @@ export default function WorkspaceIDE({
       const rel = currentPath === '.' ? name : `${currentPath}/${name}`;
       try {
         if (kind === 'file') {
-          await api.writeWorkspaceFile(workspace.id, rel, '');
+          // 'new' is the runtime's must-not-exist sentinel: an existing file is
+          // never touched, even if someone else created it a moment ago.
+          await api.writeWorkspaceFile(workspace.id, rel, '', 'new');
         } else {
           const res = await api.uploadWorkspaceFiles(workspace.id, currentPath, [], [name]);
           if (res.errors.length) throw new Error(res.errors[0].error);
@@ -1105,7 +1252,8 @@ export default function WorkspaceIDE({
         toast.success(`Created ${rel}`);
         await loadDir(currentPath);
       } catch (e: unknown) {
-        toast.error(`Create failed: ${apiErr(e)}`);
+        if (isConflict(e)) toast.error(`A file named ${rel} already exists`);
+        else toast.error(`Create failed: ${apiErr(e)}`);
       }
     },
     [workspace.id, currentPath, loadDir],
@@ -1149,16 +1297,54 @@ export default function WorkspaceIDE({
       const name = prompt(`Rename ${entry.path} to:`, base);
       if (!name || name === base) return;
       const newPath = parent === '.' ? name : `${parent}/${name}`;
+      const affected = tabsRef.current.filter((t) => t.path === entry.path || t.path.startsWith(`${entry.path}/`));
+      if (affected.some((t) => t.dirty)) {
+        const choice = await confirmDialog({
+          title: 'Save changes before renaming?',
+          body: `${entry.path} has unsaved changes. Save them first, discard them, or cancel the rename.`,
+          choices: [
+            { label: 'Save first', value: 'save' },
+            { label: 'Discard', value: 'discard', danger: true },
+          ],
+        });
+        if (choice === 'save') {
+          // A folder rename can have several dirty children; a cancelled or
+          // failed save must never be silently discarded by the move.
+          for (const tab of affected.filter((t) => t.dirty && (t.kind === 'text' || t.kind === 'markdown'))) {
+            if (!(await saveFile(undefined, tab.path))) return;
+          }
+          if (affected.some((t) => t.dirty && t.kind !== 'text' && t.kind !== 'markdown')) return;
+        } else if (choice === 'discard') {
+          // Discarding means the move carries the saved bytes only: the dirty
+          // buffer must not travel to the new path as if it were saved.
+          const discarded = new Set(affected.filter((t) => t.dirty).map((t) => t.path));
+          setTabs((prev) =>
+            prev.map((t) => (discarded.has(t.path) ? { ...t, content: t.baseContent, dirty: false } : t)),
+          );
+          if (active && discarded.has(active.path) && active.kind === 'markdown' && mdRichPaths[active.path]) {
+            markdownEditorRef.current?.reload(active.baseContent);
+          }
+        } else {
+          return;
+        }
+      }
+      const rekey = (p: string) =>
+        p === entry.path ? newPath : p.startsWith(`${entry.path}/`) ? newPath + p.slice(entry.path.length) : p;
       try {
         await api.moveWorkspaceFile(workspace.id, entry.path, newPath);
         toast.success(`Renamed to ${newPath}`);
-        removeTab(entry.path);
+        // Keep the open buffers (including children of a renamed folder), their
+        // rich/source preference and their base hash: moving a file does not
+        // change its bytes, so the hash still guards the next save.
+        setTabs((prev) => prev.map((t) => (rekey(t.path) === t.path ? t : { ...t, path: rekey(t.path) })));
+        setActiveTab((prev) => (prev ? rekey(prev) : prev));
+        setMdRichPaths((prev) => Object.fromEntries(Object.entries(prev).map(([p, rich]) => [rekey(p), rich])));
         await loadDir(currentPath);
       } catch (e: unknown) {
         toast.error(`Rename failed: ${apiErr(e)}`);
       }
     },
-    [workspace.id, currentPath, loadDir, removeTab, closeCtxMenu],
+    [active, mdRichPaths, workspace.id, currentPath, loadDir, saveFile, closeCtxMenu],
   );
 
   const overwriteOriginSource = useCallback(
@@ -2082,9 +2268,11 @@ export default function WorkspaceIDE({
             icon={<FileText size={14} />}
             label={mdRichPaths[active.path] ? 'Switch to source view' : 'Switch to rich editor'}
             className={phone ? sheetItemClass : undefined}
+            disabled={!!richBlockReason}
+            title={richBlockReason}
             onClick={() => {
               close();
-              setMdRichPaths((prev) => ({ ...prev, [active.path]: !(prev[active.path] ?? false) }));
+              void toggleMarkdownRich();
             }}
           />
         )}
@@ -2108,7 +2296,9 @@ export default function WorkspaceIDE({
     );
   };
 
-  const canSaveActive = active?.kind === 'text' || active?.kind === 'markdown' || active?.kind === 'docx' || active?.kind === 'odf';
+  const canSaveActive =
+    (active?.kind === 'text' || active?.kind === 'markdown' || active?.kind === 'docx' || active?.kind === 'odf') &&
+    !active.truncated;
   const saveActive = () => {
     if (!active) return;
     if (active.kind === 'docx' || active.kind === 'odf') saveDocumentTab();
@@ -2734,7 +2924,22 @@ export default function WorkspaceIDE({
                 )}
 
                 <div className="pt-3">
-                  <p className="px-1 pb-1 text-[10px] uppercase tracking-wide text-slate-500">Raven missions</p>
+                  <div className="flex items-center justify-between px-1 pb-1">
+                    <p className="text-[10px] uppercase tracking-wide text-slate-500">Raven missions</p>
+                    <button
+                      type="button"
+                      onClick={() => setShowLiveMission((v) => !v)}
+                      className="text-[10px] text-indigo-300 hover:text-indigo-200"
+                      aria-label="Toggle live mission panel"
+                    >
+                      {showLiveMission ? 'Hide live' : 'Live mission'}
+                    </button>
+                  </div>
+                  {showLiveMission && (
+                    <div className="mb-2">
+                      <WorkspaceLiveMissionPanel workspaceId={workspace.id} />
+                    </div>
+                  )}
                   {missionsLoading ? (
                     <div className="flex items-center justify-center py-4 text-slate-500 text-xs">
                       <Loader2 size={14} className="animate-spin mr-2" /> Loading...
@@ -2924,6 +3129,23 @@ export default function WorkspaceIDE({
                   </div>
                 ))}
               </div>
+
+              {active.truncated && (active.kind === 'text' || active.kind === 'markdown') && (
+                <div
+                  data-testid="ws-truncated-banner"
+                  role="alert"
+                  className="flex shrink-0 flex-col gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <span className="min-w-0">Showing the first 200 KB of {formatBytes(active.size) || 'unknown size'}  -  read-only.</span>
+                  <button
+                    type="button"
+                    onClick={() => void downloadFile()}
+                    className="min-h-11 shrink-0 rounded-lg border border-amber-400/40 px-3 py-2 text-sm font-semibold text-amber-100 hover:bg-amber-400/10 md:min-h-0 md:py-1"
+                  >
+                    Download full file
+                  </button>
+                </div>
+              )}
 
               {active.kind === 'chat' ? null : active.kind === 'image' ? (
                 <>
@@ -3177,14 +3399,15 @@ export default function WorkspaceIDE({
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
-                        onClick={() => setMdRichPaths((prev) => ({ ...prev, [active.path]: !(prev[active.path] ?? false) }))}
-                        className={cn('px-2.5 py-1.5 text-xs font-medium rounded', mdRichPaths[active.path] ? 'bg-indigo-600/30 text-indigo-300 hover:bg-indigo-600/50' : 'bg-white/10 hover:bg-white/20 text-slate-200')}
-                        title={mdRichPaths[active.path] ? 'Switch to source view' : 'Switch to rich markdown editor'}
+                        onClick={() => void toggleMarkdownRich()}
+                        disabled={!!richBlockReason}
+                        className={cn('px-2.5 py-1.5 text-xs font-medium rounded disabled:opacity-40 disabled:cursor-not-allowed', mdRichPaths[active.path] ? 'bg-indigo-600/30 text-indigo-300 hover:bg-indigo-600/50' : 'bg-white/10 hover:bg-white/20 text-slate-200')}
+                        title={richBlockReason ?? (mdRichPaths[active.path] ? 'Switch to source view' : 'Switch to rich markdown editor')}
                       >
                         {mdRichPaths[active.path] ? 'Source' : 'Rich'}
                       </button>
-                      <button onClick={downloadFile} disabled={!active} className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded disabled:opacity-30" title="Download"><Download size={15} /></button>
-                      <button onClick={saveFile} disabled={!active.dirty || saving} className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-40" title="Save (Ctrl+S)">{saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Save</button>
+                      <button onClick={() => void downloadFile()} disabled={!active} className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded disabled:opacity-30" title="Download"><Download size={15} /></button>
+                      <button onClick={() => void saveFile()} disabled={!active.dirty || !canSaveActive || saving} className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-40" title="Save (Ctrl+S)">{saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Save</button>
                     </div>
                   </div>
                   <div className="flex-1 min-h-0">
@@ -3194,10 +3417,13 @@ export default function WorkspaceIDE({
                         workspaceId={workspace.id}
                         path={active.path}
                         initialMarkdown={active.content}
-                        onDirtyChange={onMarkdownDirtyChange}
+                        expectedSha={active.baseSha}
+                        readOnly={active.truncated}
+                        onChange={onEditorChange}
+                        onSave={(md) => saveFile(md)}
                       />
                     ) : (
-                      <MarkdownViewer value={active.content} onChange={onEditorChange} height="100%" />
+                      <MarkdownViewer value={active.content} onChange={onEditorChange} height="100%" readOnly={active.truncated} />
                     )}
                   </div>
                 </>
@@ -3298,10 +3524,10 @@ export default function WorkspaceIDE({
                       <button onClick={gitDiffView} disabled={gitBusy || !gitEnabled} className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded bg-white/10 hover:bg-white/20 text-slate-200 disabled:opacity-40" title="View diff in editor">
                         <GitPullRequest size={13} /> Diff
                       </button>
-                      <button onClick={downloadFile} disabled={!active} className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded disabled:opacity-30" title="Download">
+                      <button onClick={() => void downloadFile()} disabled={!active} className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded disabled:opacity-30" title="Download">
                         <Download size={15} />
                       </button>
-                      <button onClick={saveFile} disabled={!active.dirty || saving} className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-40" title="Save (Ctrl+S)">
+                      <button onClick={() => void saveFile()} disabled={!active.dirty || !canSaveActive || saving} className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-40" title="Save (Ctrl+S)">
                         {saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
                         Save
                       </button>
@@ -3314,6 +3540,7 @@ export default function WorkspaceIDE({
                         onChange={onEditorChange}
                         language={language as never}
                         vim={vimMode}
+                        readOnly={active.truncated}
                         height="100%"
                       />
                     </div>

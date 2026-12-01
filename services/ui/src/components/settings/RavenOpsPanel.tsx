@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Activity, AlertTriangle, Clock, History, Play, PowerOff, Search, ShieldAlert, Square, Terminal, Trash2, Volume2 } from 'lucide-react';
+import { Activity, AlertTriangle, ChevronDown, Clock, History, Play, PowerOff, Search, ShieldAlert, Square, Terminal, Trash2, Volume2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api, type RavenConfig, type RavenMission } from '../../services/api';
 import { errorText } from '../../lib/errorText';
@@ -10,6 +10,7 @@ import RavenAuditLog from './RavenAuditLog';
 import RavenLiveTrace from './RavenLiveTrace';
 import RavenMissionDetail from './RavenMissionDetail';
 import { confirmDialog } from '../ui/confirmDialog';
+import { MISSION_ACTIVE } from '../../lib/missionLog';
 
 const SCAN_INTERVALS: [number, string][] = [
   [60, 'Every minute'],
@@ -18,8 +19,7 @@ const SCAN_INTERVALS: [number, string][] = [
   [86400, 'Daily'],
 ];
 
-const ACTIVE = ['running', 'executing', 'queued'];
-const btn = 'glass-button min-h-11 px-4 flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest disabled:opacity-50';
+const btn = 'glass-button min-h-11 px-4 flex items-center justify-center gap-2 text-xs sm:text-[10px] font-black uppercase tracking-widest disabled:opacity-50';
 
 const formatDuration = (secs?: number | null) => (secs == null ? '' : `${Math.floor(secs / 60)}m ${secs % 60}s`);
 
@@ -50,6 +50,8 @@ export default function RavenOpsPanel() {
     }, { replace: true });
   }, [linkedMission, setSearchParams]);
   const [missionPrompt, setMissionPrompt] = useState('');
+  // The Recent list caps itself at 15; "show all" lifts that cap on purpose.
+  const [showAllHistory, setShowAllHistory] = useState(false);
 
   const { data: config, isLoading: configLoading, isError: configError } = useQuery<RavenConfig>({
     queryKey: ['raven-config'],
@@ -88,7 +90,7 @@ export default function RavenOpsPanel() {
 
   // Start a mission by hand: the same POST /api/raven/missions the Lab uses.
   const startMissionMutation = useMutation({
-    mutationFn: (query: string) => api.createUserMission(query),
+    mutationFn: (vars: { query: string; workspaceId?: string | null }) => api.createUserMission(vars.query, 1, vars.workspaceId),
     onSuccess: (data) => {
       refreshMissions();
       toast.success(`Mission #${data.mission.id} queued`);
@@ -143,8 +145,9 @@ export default function RavenOpsPanel() {
 
   const current = { ...config, ...draftConfig };
   const triage = missions.filter((m) => m.mission_type === 'admin_fix' && m.status === 'pending');
-  const active = missions.filter((m) => ACTIVE.includes(m.status));
-  const history = missions.filter((m) => m.status === 'completed' || m.status === 'failed').slice(0, 15);
+  const active = missions.filter((m) => MISSION_ACTIVE.includes(m.status));
+  const finished = missions.filter((m) => m.status === 'completed' || m.status === 'failed');
+  const history = finished.slice(0, showAllHistory ? undefined : 15);
   const scanOptions = SCAN_INTERVALS.some(([v]) => v === current.raven_scan_interval)
     ? SCAN_INTERVALS
     : [...SCAN_INTERVALS, [current.raven_scan_interval, `Every ${current.raven_scan_interval}s`] as [number, string]];
@@ -301,7 +304,7 @@ export default function RavenOpsPanel() {
             <div className="min-w-0">
               <p className="text-sm font-bold text-white truncate">{mission.target_container || 'System'}</p>
               <p className="text-xs text-slate-400 line-clamp-2">{mission.error_summary}</p>
-              <p className="text-[10px] text-slate-500 mt-1">Found {new Date(mission.queued_at ?? mission.created_at).toLocaleString()}</p>
+              <p className="text-xs sm:text-[10px] text-slate-500 mt-1">Found {new Date(mission.queued_at ?? mission.created_at).toLocaleString()}</p>
             </div>
             <div className="flex flex-wrap gap-2">
               <button
@@ -315,7 +318,9 @@ export default function RavenOpsPanel() {
                 <Terminal size={12} /> Details
               </button>
               <button
-                onClick={() => deleteMissionMutation.mutate(mission.id)}
+                onClick={async () => {
+                  if (await confirmDialog({ title: 'Dismiss this mission?', body: `Dismiss mission #${mission.id}? Its queued job is cleaned up.`, confirmLabel: 'Dismiss', danger: true })) deleteMissionMutation.mutate(mission.id);
+                }}
                 disabled={deleteMissionMutation.isPending}
                 className={`${btn} text-slate-400`}
               >
@@ -332,14 +337,14 @@ export default function RavenOpsPanel() {
           <div key={mission.id} data-focus-id={`mission-${mission.id}`} className="glass-card p-4 border-l-4 border-l-emerald-500/50 flex flex-col gap-3 min-w-0">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 mb-1">
-                <span className="bg-emerald-500/10 text-emerald-300 px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-widest">{mission.status}</span>
+                <span className="bg-emerald-500/10 text-emerald-300 px-2 py-0.5 rounded text-xs sm:text-[10px] font-black uppercase tracking-widest">{mission.status}</span>
                 <span className="text-xs text-slate-400">#{mission.id} | {mission.mission_type}</span>
               </div>
               <p className="text-xs text-slate-300 line-clamp-2 break-words">{mission.proposed_mission}</p>
               <div className="w-full bg-black/40 rounded-full h-1.5 mt-2 overflow-hidden">
                 <div className="bg-emerald-500 h-1.5 rounded-full transition-all duration-500" style={{ width: `${mission.progress || 0}%` }} />
               </div>
-              <p className="text-[10px] text-slate-500 mt-1">
+              <p className="text-xs sm:text-[10px] text-slate-500 mt-1">
                 {mission.started_at
                   ? `Started ${new Date(mission.started_at).toLocaleString()}`
                   : `Queued ${new Date(mission.queued_at ?? mission.created_at).toLocaleString()}`}
@@ -365,6 +370,14 @@ export default function RavenOpsPanel() {
 
       <MissionSection icon={<Clock size={16} className="text-blue-400" />} title="Recent missions" loading={missionsLoading}
         empty="No finished missions yet.">
+        {finished.length > 15 && (
+          <button
+            onClick={() => setShowAllHistory((v) => !v)}
+            className={`${btn} text-slate-300 mb-3`}
+          >
+            <ChevronDown size={12} /> {showAllHistory ? 'Show fewer' : `Show all (${finished.length})`}
+          </button>
+        )}
         {history.map((mission) => (
           <button
             key={mission.id}
@@ -383,7 +396,7 @@ export default function RavenOpsPanel() {
               <span className="text-xs text-slate-400 truncate">{mission.target_container || mission.mission_type}</span>
             </div>
             <p className="text-xs text-slate-400 line-clamp-1 break-words">{mission.proposed_mission}</p>
-            <p className="text-[10px] text-slate-500 mt-1">
+            <p className="text-xs sm:text-[10px] text-slate-500 mt-1">
               {mission.completed_at ? new Date(mission.completed_at).toLocaleString() : ''}
               {mission.duration != null ? ` | ${formatDuration(mission.duration)}` : ''}
             </p>
@@ -410,7 +423,7 @@ export default function RavenOpsPanel() {
           className="glass-input w-full text-sm resize-y"
         />
         <button
-          onClick={() => startMissionMutation.mutate(missionPrompt.trim())}
+          onClick={() => startMissionMutation.mutate({ query: missionPrompt.trim() })}
           disabled={!missionPrompt.trim() || startMissionMutation.isPending}
           className={`${btn} mt-2 w-full sm:w-auto text-emerald-300`}
         >

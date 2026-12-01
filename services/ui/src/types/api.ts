@@ -2528,7 +2528,20 @@ export interface GitLogResponse {
 
 export interface WorkspaceFileReadResponse {
   content: string;
-  path: string;
+  relative_path: string;
+  /** The full on-disk length, even when only the first max_bytes came back. */
+  size?: number;
+  /** Hash of the complete file; absent when the response was truncated. */
+  sha256?: string | null;
+  truncated: boolean;
+}
+
+export interface WorkspaceFileWriteResponse {
+  status: string;
+  message?: string;
+  created?: boolean;
+  sha256?: string;
+  previous_sha256?: string | null;
 }
 
 export interface WorkspaceFileWriteRequest {

@@ -153,7 +153,7 @@ ROUTES: dict[str, Route] = {
                    description="Accounts and integrations; voice recordings waiting for an answer"),
     "admin": _r("/admin/{section}", query=("mission", "device"), choices={"section": ADMIN_SECTIONS}, focus=("mission",),
                 guard="admin", description="An admin tab; Raven Ops opens a mission with ?mission="),
-    "lab": _r("/lab", query=("tab",), choices={"tab": ("tests", "missions", "training")}, guard="admin",
+    "lab": _r("/lab", query=("tab", "mission"), choices={"tab": ("tests", "missions", "training")}, guard="admin",
               description="Jarvis Lab"),
 }
 

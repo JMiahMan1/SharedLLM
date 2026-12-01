@@ -508,6 +508,7 @@
     "lab": {
       "path": "/lab",
       "query": [
+        "mission",
         "tab"
       ],
       "hashes": [],

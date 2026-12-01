@@ -172,6 +172,7 @@ import type {
   TagsResponse,
   ShowRequest,
   WorkspaceFileReadResponse,
+  WorkspaceFileWriteResponse,
   WorkspaceFileListResponse,
   GitStatusResponse,
   GitBranchesResponse,
@@ -5543,8 +5544,8 @@ export const api = {
     return resp.data;
   },
 
-  async createUserMission(query: string, priority = 1): Promise<{ status: string; mission: RavenMission }> {
-    const resp = await apiClient.post('/api/raven/missions', { query, priority });
+  async createUserMission(query: string, priority = 1, workspaceId?: string | null): Promise<{ status: string; mission: RavenMission }> {
+    const resp = await apiClient.post('/api/raven/missions', { query, priority, workspace_id: workspaceId ?? null });
     return resp.data;
   },
 
@@ -5606,6 +5607,11 @@ export const api = {
     );
   },
 
+  async cancelRavenMission(id: number): Promise<{ status: string; message: string }> {
+    const resp = await apiClient.post(`/api/raven/missions/${id}/cancel`);
+    return resp.data;
+  },
+
   async killRavenMission(id: number): Promise<{ status: string; message: string }> {
     const resp = await apiClient.post(`/api/raven/missions/${id}/kill`);
     return resp.data;
@@ -5627,6 +5633,11 @@ export const api = {
 
   async refineRavenMission(id: number, prompt: string): Promise<{ status: string; message: string; mission_id: number }> {
     const resp = await apiClient.post(`/api/raven/missions/${id}/refine`, { prompt });
+    return resp.data;
+  },
+
+  async steerRavenMission(idOrSlug: string | number, message: string): Promise<{ status: string; message: string }> {
+    const resp = await apiClient.post(`/api/raven/missions/${idOrSlug}/steer`, { message });
     return resp.data;
   },
 
@@ -6802,13 +6813,23 @@ export const api = {
     return resp.data;
   },
 
-  async readWorkspaceFile(workspaceId: string, relative_path: string): Promise<WorkspaceFileReadResponse> {
-    const resp = await apiClient.post('/api/workspaces/files/read', { workspace_id: workspaceId, relative_path });
+  async readWorkspaceFile(workspaceId: string, relative_path: string, maxBytes = 200000): Promise<WorkspaceFileReadResponse> {
+    const resp = await apiClient.post('/api/workspaces/files/read', { workspace_id: workspaceId, relative_path, max_bytes: maxBytes });
     return resp.data;
   },
 
-  async writeWorkspaceFile(workspaceId: string, relative_path: string, content: string): Promise<{ status: string; message?: string }> {
-    const resp = await apiClient.post('/api/workspaces/files/write', { workspace_id: workspaceId, relative_path, content });
+  /**
+   * `expectedSha` is the hash returned when the file was opened (or the literal
+   * 'new' when it must not exist yet). The runtime answers 409 on a mismatch,
+   * so a stale editor can never overwrite somebody else's changes by accident.
+   */
+  async writeWorkspaceFile(workspaceId: string, relative_path: string, content: string, expectedSha?: string): Promise<WorkspaceFileWriteResponse> {
+    const resp = await apiClient.post('/api/workspaces/files/write', {
+      workspace_id: workspaceId,
+      relative_path,
+      content,
+      ...(expectedSha ? { expected_sha256: expectedSha } : {}),
+    });
     return resp.data;
   },
 
