@@ -238,3 +238,50 @@ def test_planning_hints_cover_rain_outdoor_uv_jacket_and_freeze():
 
     tomorrow_hints = fc["daily"][1]["hints"]
     assert "Freeze (28°F)." in tomorrow_hints
+
+
+def test_parse_forecast_sets_cache_version_and_old_cache_is_missed(monkeypatch):
+    import asyncio
+    import json
+    import time
+    from services.execution import weather as exec_weather
+
+    fc = wx.parse_forecast(raw(), now=NOW)
+    assert fc["cache_version"] == wx._CACHE_VERSION
+
+    loc = {"name": "Home", "latitude": 39.7392, "longitude": -104.9903}
+    key = exec_weather._forecast_key(loc, "imperial")
+    assert f":v{wx._CACHE_VERSION}:" in key
+
+    legacy_payload = dict(fc)
+    legacy_payload.pop("cache_version", None)
+    legacy_payload["fetched_at"] = time.time()
+    fresh_payload = dict(fc)
+    fresh_payload["fetched_at"] = time.time()
+
+    class FakeRedis:
+        def __init__(self):
+            self.store = {key: json.dumps(legacy_payload)}
+
+        async def get(self, k):
+            return self.store.get(k)
+
+        async def set(self, k, v, ex=None):
+            self.store[k] = v
+
+    fake_redis = FakeRedis()
+    fetched = []
+
+    async def fake_r():
+        return fake_redis
+
+    async def fake_fetch(lat, lon, *, units="imperial", base_url=None, name=None):
+        fetched.append((lat, lon, units))
+        return fresh_payload
+
+    monkeypatch.setattr(exec_weather, "_r", fake_r)
+    monkeypatch.setattr(exec_weather.wx, "fetch_forecast", fake_fetch)
+
+    result = asyncio.run(exec_weather.forecast_for(loc, cfg={}, max_age_s=900, units="imperial"))
+    assert len(fetched) == 1
+    assert result["cache_version"] == wx._CACHE_VERSION
