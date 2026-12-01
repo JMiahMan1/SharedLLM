@@ -725,3 +725,45 @@ input[type="range"] {
   from { background-position: 200% 0; }
   to { background-position: -200% 0; }
 }
+
+/* Living weather scenes (components/weather/WeatherScene.tsx) */
+@keyframes ws-twinkle {
+  0%, 100% { opacity: 0.35; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.1); }
+}
+@keyframes ws-cloud-drift {
+  0% { transform: translate3d(-12%, 0, 0); }
+  50% { transform: translate3d(12%, 0, 0); }
+  100% { transform: translate3d(-12%, 0, 0); }
+}
+@keyframes ws-rain-fall {
+  0% { transform: translate3d(0, -18%, 0); opacity: 0; }
+  15% { opacity: 0.85; }
+  85% { opacity: 0.85; }
+  100% { transform: translate3d(-14px, 118%, 0); opacity: 0; }
+}
+@keyframes ws-snow-fall {
+  0% { transform: translate3d(0, -12%, 0); opacity: 0; }
+  15% { opacity: 0.9; }
+  50% { transform: translate3d(10px, 52%, 0); opacity: 0.9; }
+  85% { opacity: 0.85; }
+  100% { transform: translate3d(-6px, 112%, 0); opacity: 0; }
+}
+@keyframes ws-fog-drift {
+  0%, 100% { transform: translate3d(-5%, 0, 0); opacity: 0.65; }
+  50% { transform: translate3d(5%, 0, 0); opacity: 0.9; }
+}
+@keyframes ws-lightning-flash {
+  0%, 88%, 92%, 100% { opacity: 0; }
+  89% { opacity: 0.85; }
+  90% { opacity: 0.15; }
+  91% { opacity: 0.65; }
+}
+.ws-paused .ws-anim {
+  animation-play-state: paused !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ws-anim {
+    animation: none !important;
+  }
+}

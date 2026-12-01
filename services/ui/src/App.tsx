@@ -38,6 +38,7 @@ const Recipes = lazy(() => import('./pages/Recipes'));
 const Profile = lazy(() => import('./pages/Profile'));
 const Family = lazy(() => import('./pages/Family'));
 const Calendar = lazy(() => import('./pages/Calendar'));
+const Weather = lazy(() => import('./pages/Weather'));
 const JarvisLab = lazy(() => import('./pages/JarvisLab'));
 const JarvisLabAdmin = lazy(() =>
   import('./pages/JarvisLab').then((m) => ({ default: m.JarvisLabAdmin })),
@@ -216,6 +217,7 @@ function App() {
             <Route path="/recipes" element={<ProtectedRoute isMobile={isMobile}><Recipes /></ProtectedRoute>} />
             <Route path="/family" element={<ProtectedRoute isMobile={isMobile}><Family /></ProtectedRoute>} />
             <Route path="/calendar" element={<ProtectedRoute isMobile={isMobile}><Calendar /></ProtectedRoute>} />
+            <Route path="/weather" element={<ProtectedRoute isMobile={isMobile}><Weather /></ProtectedRoute>} />
             <Route path="/media/*" element={<ProtectedRoute isMobile={isMobile}><Media /></ProtectedRoute>} />
             <Route path="/wander" element={<ProtectedRoute isMobile={isMobile}><Wander /></ProtectedRoute>} />
             <Route path="/fitness" element={<ProtectedRoute isMobile={isMobile}><Health /></ProtectedRoute>} />
