@@ -4419,6 +4419,8 @@ async def answer_state_question(query: str, creds: dict) -> str | None:
 
 def _voice_context_note(ctx: dict) -> str:
     """What the model is told about where a spoken request came from, and how to write for the ear."""
+    if not ctx:
+        return ""
     lines = ["Reply in plain spoken sentences: no Markdown, bullet lists, code blocks or emoji."]
     where = ctx.get("area")
     device = ctx.get("satellite_name") or ctx.get("device_name")
