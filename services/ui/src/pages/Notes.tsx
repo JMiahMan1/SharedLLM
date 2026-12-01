@@ -24,6 +24,7 @@ import {
   Rows3,
   Search,
   Share2,
+  Send,
   Sparkles,
   Square,
   Trash2,
@@ -31,6 +32,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Modal from '../components/ui/Modal';
+import { SendNoteToWorkspaceModal } from '../components/workspace/WorkspaceTransferModals';
 import { api } from '../services/api';
 import type { ExecutionResponse } from '../types/api';
 import { saveNote } from '../lib/noteSave';
@@ -262,6 +264,7 @@ export default function Notes() {
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [sendToWorkspaceNote, setSendToWorkspaceNote] = useState<NoteSummary | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
 
@@ -1728,6 +1731,19 @@ export default function Notes() {
                     >
                       <Copy size={14} />
                     </button>
+                    <button
+                      type="button"
+                      aria-label={`Send ${note.title} to workspace`}
+                      title="Send to workspace"
+                      className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-white/10 hover:text-slate-200"
+                      data-testid={`note-send-to-workspace-${note.path}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSendToWorkspaceNote(note);
+                      }}
+                    >
+                      <Send size={14} />
+                    </button>
                     {view === 'notes' && (
                       <button
                         type="button"
@@ -1820,6 +1836,22 @@ export default function Notes() {
               }
               onPersist={persistDraft}
               onTeach={(path, title) => void syncRag({ paths: [path] }, `"${title}"`)}
+              onSendToWorkspace={
+                editing.draft.path
+                  ? () => {
+                      const path = editing.draft!.path as string;
+                      const note = notes.find((n) => n.path === path);
+                      setSendToWorkspaceNote(
+                        note ?? {
+                          title: editing.title || 'Untitled',
+                          path,
+                          size: 0,
+                          modified: new Date().toISOString(),
+                        },
+                      );
+                    }
+                  : undefined
+              }
               onKeepBoth={keepBoth}
               onDone={finishEditing}
               onUseStored={() => reopenStored(editing.draft?.path, editing.draft?.draftKey ?? editing.draft?.path)}
@@ -1844,6 +1876,11 @@ export default function Notes() {
           )}
         </Modal>
       )}
+      <SendNoteToWorkspaceModal
+        open={Boolean(sendToWorkspaceNote)}
+        onClose={() => setSendToWorkspaceNote(null)}
+        note={sendToWorkspaceNote ? { title: sendToWorkspaceNote.title, path: sendToWorkspaceNote.path, storage: STORAGE } : null}
+      />
     </div>
   );
 }
@@ -1910,6 +1947,8 @@ const NoteEditor = forwardRef<
     onSetPlaceReminder?: (place: Place | null, on?: 'arrive' | 'leave') => Promise<void>;
     /** Teach Jarvis this (saved) note. */
     onTeach?: (path: string, title: string) => void;
+    /** Copy this note into a workspace. */
+    onSendToWorkspace?: () => void;
   }
 >(function NoteEditor(
   {
@@ -1928,6 +1967,7 @@ const NoteEditor = forwardRef<
     placeWaiting,
     onSetPlaceReminder,
     onTeach,
+    onSendToWorkspace,
   },
   handle,
 ) {
@@ -2417,6 +2457,16 @@ const NoteEditor = forwardRef<
               data-testid="note-teach"
             >
               <Sparkles size={14} /> Teach Jarvis
+            </button>
+          )}
+          {onSendToWorkspace && draft.path && (
+            <button
+              type="button"
+              className="glass-button min-h-11 px-3 py-2 text-xs"
+              onClick={onSendToWorkspace}
+              data-testid="note-send-to-workspace"
+            >
+              <Send size={14} /> Send to workspace
             </button>
           )}
           <button
