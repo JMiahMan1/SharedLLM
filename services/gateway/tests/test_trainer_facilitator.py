@@ -61,6 +61,40 @@ def _dream_ok() -> dict:
     }
 
 
+@pytest.fixture(autouse=True)
+def _fake_rag(monkeypatch: pytest.MonkeyPatch):
+    """Fake the RAG seam for every test here, unless the test overrides it.
+
+    A cycle that ran an evaluation reaches the RAG ledger (``sim_history`` ->
+    ``/rag/sim/history``), and the tests are supposed to run the whole cycle
+    against fakes. The real client would do a genuine hostname lookup (``rag``),
+    which the suite-wide no-real-DNS guard refuses - and which on a slow network
+    is exactly the executor hang this suite must avoid.
+    """
+    from services.gateway.trainer import dream as dream_mod
+
+    async def fake_dream(user_id, **kwargs):
+        return _dream_ok()
+
+    async def fake_sim_history(user_id="default", **kwargs):
+        return {"count": 0, "problems": []}
+
+    async def fake_ingest_proposals(proposals, *, user_id="default", limit=3):
+        return {"written": [], "failed": []}
+
+    async def fake_record_eval_outcomes(report, *, user_id="default", limit=20):
+        return 0
+
+    async def fake_consolidate_sim():
+        return {"consolidated": 0}
+
+    monkeypatch.setattr(dream_mod, "dream", fake_dream)
+    monkeypatch.setattr(dream_mod, "sim_history", fake_sim_history)
+    monkeypatch.setattr(dream_mod, "ingest_proposals", fake_ingest_proposals)
+    monkeypatch.setattr(dream_mod, "record_eval_outcomes", fake_record_eval_outcomes)
+    monkeypatch.setattr(dream_mod, "consolidate_sim", fake_consolidate_sim)
+
+
 def test_a_capability_with_no_screen_becomes_a_ui_proposal():
     features = [
         {"kind": "route", "tags": ["media"], "service": "execution"},
