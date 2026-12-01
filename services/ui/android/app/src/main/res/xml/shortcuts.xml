@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Static launcher shortcuts (long-press the Jarvis icon). The Music shortcut
+  opens the media player through the same jarvis://open page a notification
+  uses; MainActivity parses the URI and hands it to the SPA.
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/mi_music_note"
+        android:shortcutId="media_music"
+        android:shortcutLongLabel="@string/music_shortcut_long"
+        android:shortcutShortLabel="@string/music_shortcut_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="jarvis://open/media"
+            android:targetClass="com.jarvisos.app.MainActivity"
+            android:targetPackage="com.jarvisos.app" />
+    </shortcut>
+</shortcuts>

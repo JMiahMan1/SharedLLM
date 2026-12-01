@@ -1,10 +1,13 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import FamilyGames from './FamilyGames';
 import { api } from '../../services/api';
 import type { FamilyGameCard, FamilyGamesResponse } from '../../types/api';
+import type { ChatShortcutPluginInterface, ChatShortcutRequest } from '../../plugins/chatShortcut';
+
+vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
 
 vi.mock('../../services/api', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
@@ -78,6 +81,25 @@ function renderIt(url = '/family?tab=games') {
   );
 }
 
+function stubShortcutPlugin() {
+  const pinned: ChatShortcutRequest[] = [];
+  const plugin: ChatShortcutPluginInterface = {
+    supported: vi.fn(async () => ({ supported: true })),
+    pin: vi.fn(async () => ({ requested: true, updated: false })),
+    pinIcon: vi.fn(async (request: ChatShortcutRequest) => {
+      pinned.push(request);
+      return { requested: true, updated: false };
+    }),
+    disable: vi.fn(async () => undefined),
+  };
+  window.__jarvisChatShortcutMock = plugin;
+  return { pinned };
+}
+
+afterEach(() => {
+  delete window.__jarvisChatShortcutMock;
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   m.partyRooms.mockResolvedValue({ success: true, rooms: [] });
@@ -120,6 +142,28 @@ describe('FamilyGames', () => {
     expect(screen.getByTestId('family-rating-family-cloud-hop')).toHaveTextContent('4.5 · 4 votes');
     expect(m.scoreboard).toHaveBeenCalledWith('family');
     expect(m.highscores).toHaveBeenCalledWith('family');
+  });
+
+  it('adds a game icon to the home screen on Android, with the game page', async () => {
+    const { pinned } = stubShortcutPlugin();
+    m.getFamilyGames.mockResolvedValue(base);
+    renderIt();
+    fireEvent.click(await screen.findByTestId('game-shortcut-family-cloud-hop'));
+    await waitFor(() => expect(pinned).toHaveLength(1));
+    expect(pinned[0]).toMatchObject({
+      id: 'game:family-cloud-hop',
+      label: 'cloud hop',
+      path: '/family?tab=games&play=family-cloud-hop',
+      color: '#123456',
+      monogram: 'CH',
+    });
+  });
+
+  it('offers no home-screen button on the web', async () => {
+    m.getFamilyGames.mockResolvedValue(base);
+    renderIt();
+    await screen.findByTestId('family-game-family-cloud-hop');
+    expect(screen.queryByTestId('game-shortcut-family-cloud-hop')).not.toBeInTheDocument();
   });
 
   it('tells players when nothing has made the shelf yet', async () => {

@@ -7,6 +7,7 @@ import { formatTimeLeft, normalizePlayedAt } from '../format';
 import { detailPath, itemKind, itemSubtitle, playRequestFor } from '../items';
 import { ActiveOutputCard } from '../components/ActiveOutputCard';
 import { MediaCard } from '../components/MediaCard';
+import MusicShortcutButton from '../components/MusicShortcutButton';
 import { OutputPicker } from '../components/OutputPicker';
 import { PlayingInYourHome } from '../components/PlayingInYourHome';
 import { SearchEntry } from '../components/SearchEntry';
@@ -150,6 +151,8 @@ export default function ListenNowPage() {
           {shelf('Radio', items(radio), { seeAll: '/media/library/radio' })}
         </>
       )}
+
+      <MusicShortcutButton />
 
       <Link to="/media/library" className={`${secondaryButton} w-full`}>
         <Library size={18} aria-hidden />
