@@ -14,6 +14,12 @@ import { api } from '../services/api';
 
 export type WeatherIcon = 'clear' | 'partly_cloudy' | 'cloudy' | 'fog' | 'drizzle' | 'rain' | 'sleet' | 'snow' | 'storm';
 
+export interface MoonPhase {
+  phase: string;
+  illumination: number;
+  age_days: number;
+}
+
 export interface WeatherHour {
   time: string;
   ts: number;
@@ -28,6 +34,15 @@ export interface WeatherHour {
   gust: number | null;
   /** Cloud cover, % (older servers leave it out). */
   cloud?: number | null;
+  /** UV index for this hour. */
+  uv?: number | null;
+  feels_like?: number | null;
+  humidity?: number | null;
+  wind_dir?: number | null;
+  is_day?: number | null;
+  visibility?: number | null;
+  dew_point?: number | null;
+  surface_pressure?: number | null;
 }
 
 export interface WeatherDay {
@@ -48,6 +63,15 @@ export interface WeatherDay {
   cloud?: number | null;
   /** Mean cloud cover from 9 PM that evening to 2 AM, %; null past the hourly forecast. */
   night_cloud?: number | null;
+  /** Moon phase name, illumination %, and age in days. */
+  moon_phase?: string;
+  moon_illumination?: number;
+  moon_age_days?: number;
+  uv_max?: number | null;
+  wind_dir_dominant?: number | null;
+  precip_hours?: number | null;
+  daylight?: number | null;
+  hints?: string[];
 }
 
 export interface WeatherHeadsUp {
@@ -76,6 +100,15 @@ export interface WeatherResponse {
     wind: number | null;
     gust: number | null;
     is_day: boolean;
+    wind_dir?: number | null;
+    pressure?: number | null;
+    uv?: number | null;
+    cloud?: number | null;
+    visibility?: number | null;
+    dew_point?: number | null;
+    moon_phase?: string;
+    moon_illumination?: number;
+    moon_age_days?: number;
   };
   hourly: WeatherHour[];
   daily: WeatherDay[];
@@ -84,6 +117,8 @@ export interface WeatherResponse {
   /** True when the forecast is for the person's own place, not the household's. */
   personal?: boolean;
   heads_up?: WeatherHeadsUp[];
+  hints?: string[];
+  aqi?: { us_aqi?: number | null; pm2_5?: number | null } | null;
 }
 
 export interface WeatherEnergyDay {
@@ -120,9 +155,15 @@ const ICONS: Record<WeatherIcon, LucideIcon> = {
   storm: CloudLightning,
 };
 
-/** The icon for a condition; a clear night is a moon. */
-export function weatherIcon(icon: WeatherIcon | string | undefined, isDay = true): LucideIcon {
-  if (icon === 'clear' && !isDay) return Moon;
+/** The icon for a condition; a clear night is a moon with phase. */
+export function weatherIcon(icon: WeatherIcon | string | undefined, isDay = true, moonPhase?: MoonPhase): LucideIcon {
+  if (icon === 'clear' && !isDay) {
+    if (moonPhase) {
+      // We'll set the moon's phase via class/style in the caller
+      return Moon;
+    }
+    return Moon;
+  }
   return ICONS[(icon as WeatherIcon)] ?? Cloud;
 }
 
@@ -638,5 +679,150 @@ export async function saveSensorMetrics(list: WeatherSensorMetric[]): Promise<vo
 
 export async function saveHooks(list: WeatherHook[]): Promise<void> {
   await api.updateSetting(WEATHER_HOOKS_SETTING, JSON.stringify(list));
+}
+
+/** Planning hints for one day of the forecast, today being day 0. */
+export function planningHints(forecast: WeatherResponse, dayIndex = 0): string[] {
+  const daily = forecast.daily || [];
+  if (!daily.length) return [];
+  const day = daily[dayIndex] || daily[0];
+  if (!day) return [];
+  if (day.hints && day.hints.length > 0) return day.hints;
+  if (dayIndex === 0 && forecast.hints && forecast.hints.length > 0) return forecast.hints;
+
+  const isMetric = forecast.units?.system === 'metric';
+  const unit = forecast.units?.temp || (isMetric ? '°C' : '°F');
+  const offset = forecast.utc_offset_seconds || 0;
+  const start = day.ts || 0;
+  const end = start + 86400;
+  const hours = (forecast.hourly || []).filter((h) => !start || (h.ts >= start && h.ts < end));
+  const hints: string[] = [];
+
+  const wet = hours.filter((h) => (h.precip_prob || 0) >= 50 || (h.precip || 0) > 0);
+  if (wet.length > 0) {
+    const first = wet[0];
+    const last = wet[wet.length - 1];
+    if (first.ts === last.ts) {
+      const prob = last.precip_prob;
+      hints.push(`Rain likely ${hourLabel(first.ts, offset)}${prob != null ? ` (${Math.round(prob)}%)` : ''}.`);
+    } else {
+      hints.push(`Rain likely ${hourLabel(first.ts, offset)}–${hourLabel(last.ts + 3600, offset)}.`);
+    }
+  }
+
+  const mildLow = isMetric ? 7 : 45;
+  const mildHigh = isMetric ? 29 : 85;
+  const windMax = isMetric ? 19 : 12;
+  const uvHigh = 8;
+  const best = hours.filter(
+    (h) =>
+      (h.precip_prob || 0) < 50 &&
+      (h.precip || 0) <= 0 &&
+      h.is_day !== 0 &&
+      h.temp != null &&
+      h.temp >= mildLow &&
+      h.temp <= mildHigh &&
+      (h.wind || 0) <= windMax &&
+      (h.uv || 0) < uvHigh,
+  );
+  if (best.length >= 2) {
+    hints.push(`Best outdoor window ${hourLabel(best[0].ts, offset)}–${hourLabel(best[best.length - 1].ts + 3600, offset)}.`);
+  }
+
+  const uvWindow = hours.filter((h) => (h.uv || 0) >= uvHigh);
+  if (uvWindow.length > 0) {
+    hints.push(`High UV ${hourLabel(uvWindow[0].ts, offset)}–${hourLabel(uvWindow[uvWindow.length - 1].ts + 3600, offset)}.`);
+  }
+
+  const low = day.low;
+  if (low != null && low <= (isMetric ? 0 : 32)) {
+    hints.push(dayIndex === 0 ? 'Freeze tonight.' : `Freeze (${Math.round(low)}${unit}).`);
+  } else if (low != null && low <= (isMetric ? 7 : 45)) {
+    const feelsVals = hours.map((h) => h.feels_like).filter((v): v is number => v != null);
+    const feels = feelsVals.length ? Math.min(...feelsVals) : low;
+    hints.push(
+      dayIndex === 0
+        ? `Bring a jacket tonight (feels like ${Math.round(feels)}${unit}).`
+        : `Bring a jacket (low ${Math.round(low)}${unit}).`,
+    );
+  }
+
+  return hints;
+}
+
+/** Parse an Open-Meteo local wall-clock ISO string ("2026-11-03T06:11") into epoch seconds. */
+export function parseLocalIsoTs(iso: string | null | undefined, offsetSeconds: number): number | null {
+  if (!iso) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso);
+  if (!m) return null;
+  const utcMs = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
+  return Math.floor(utcMs / 1000) - offsetSeconds;
+}
+
+/** Format epoch seconds in the forecast's timezone, respecting 12h/24h preference. */
+export function formatClock(ts: number, offsetSeconds: number, use24h = false): string {
+  const d = new Date((ts + offsetSeconds) * 1000);
+  const h = d.getUTCHours();
+  const min = d.getUTCMinutes();
+  if (use24h) {
+    return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+  }
+  const suffix = h < 12 ? 'AM' : 'PM';
+  const h12 = h % 12 || 12;
+  return min === 0 ? `${h12} ${suffix}` : `${h12}:${String(min).padStart(2, '0')} ${suffix}`;
+}
+
+export function windCardinal(deg: number | null | undefined): string {
+  if (deg == null || !Number.isFinite(deg)) return '';
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  return dirs[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+}
+
+export function uvLevel(uv: number | null | undefined): { label: string; tone: string } {
+  if (uv == null || !Number.isFinite(uv)) return { label: '-', tone: 'text-slate-400' };
+  if (uv < 3) return { label: 'Low', tone: 'text-emerald-300' };
+  if (uv < 6) return { label: 'Moderate', tone: 'text-amber-300' };
+  if (uv < 8) return { label: 'High', tone: 'text-orange-300' };
+  if (uv < 11) return { label: 'Very High', tone: 'text-rose-300' };
+  return { label: 'Extreme', tone: 'text-fuchsia-300' };
+}
+
+/** Subtle glass-friendly sky gradient for time of day (dawn/day/dusk/night) and condition. */
+export function skyGradient(
+  icon: WeatherIcon,
+  isDay: boolean,
+  sunriseIso?: string | null,
+  sunsetIso?: string | null,
+  nowTs?: number | null,
+  offsetSeconds = 0,
+): string {
+  const sunriseTs = parseLocalIsoTs(sunriseIso, offsetSeconds);
+  const sunsetTs = parseLocalIsoTs(sunsetIso, offsetSeconds);
+  const t = nowTs ?? Math.floor(Date.now() / 1000);
+
+  let phase: 'dawn' | 'day' | 'dusk' | 'night' = isDay ? 'day' : 'night';
+  if (sunriseTs && Math.abs(t - sunriseTs) <= 3600) phase = 'dawn';
+  else if (sunsetTs && Math.abs(t - sunsetTs) <= 3600) phase = 'dusk';
+
+  if (icon === 'storm') return 'from-slate-900/95 via-violet-950/70 to-slate-950/95';
+  if (icon === 'rain' || icon === 'drizzle' || icon === 'sleet') {
+    return phase === 'night'
+      ? 'from-slate-950/95 via-slate-900/90 to-sky-950/70'
+      : 'from-slate-800/90 via-sky-950/70 to-slate-900/95';
+  }
+  if (icon === 'snow') {
+    return phase === 'night'
+      ? 'from-slate-950/95 via-slate-900/85 to-cyan-950/60'
+      : 'from-slate-800/80 via-cyan-950/50 to-slate-900/90';
+  }
+  if (icon === 'cloudy' || icon === 'fog') {
+    return phase === 'night'
+      ? 'from-slate-950/95 via-slate-900/90 to-slate-950/95'
+      : 'from-slate-800/85 via-slate-800/75 to-slate-900/95';
+  }
+  if (phase === 'dawn') return 'from-indigo-950/90 via-rose-950/50 to-amber-950/40';
+  if (phase === 'dusk') return 'from-slate-950/90 via-amber-950/55 to-indigo-950/80';
+  if (phase === 'night') return 'from-slate-950/95 via-indigo-950/75 to-slate-950/95';
+  return 'from-sky-900/80 via-indigo-950/60 to-slate-900/95';
 }
 
