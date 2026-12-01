@@ -38,7 +38,7 @@ function TripsCard({ username, name }: { username: string; name: string }) {
               Left {placeName(t.start_location)} at {clock(t.start_time)}
               {t.status === 'completed' ? `, arrived at ${placeName(t.end_location)} at ${clock(t.end_time)}` : ', on the way now'}
             </p>
-            <p className="text-[10px] text-slate-500">{t.distance_miles.toFixed(1)} mi · {Math.round(t.duration_seconds / 60)} min{t.activity_type ? ` · ${t.activity_type}` : ''}</p>
+            <p className="text-[10px] text-slate-500">{t.distance_miles.toFixed(1)} mi | {Math.round(t.duration_seconds / 60)} min{t.activity_type ? ` | ${t.activity_type}` : ''}</p>
           </li>
         ))}
       </ol>

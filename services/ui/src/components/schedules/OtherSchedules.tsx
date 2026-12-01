@@ -50,7 +50,7 @@ export default function OtherSchedules({ catalog }: { catalog?: Catalog }) {
             <button type="button" className="min-h-11 min-w-0 flex-1 text-left" onClick={() => setEditing(s)} aria-label={`Open ${s.name || s.schedule_id}`}>
               <span className="block truncate text-sm font-semibold text-white">{s.name || s.schedule_id}</span>
               <span className="block text-xs text-slate-500">
-                {weekdaysText(s.weekdays)} · {s.timeslots.map((t) => slotStartText(t.start)).join(', ')}
+                {weekdaysText(s.weekdays)} | {s.timeslots.map((t) => slotStartText(t.start)).join(', ')}
               </span>
               <span className="block text-xs text-slate-400">
                 {s.enabled && s.next_trigger ? `Next: ${momentText(s.next_trigger)}` : s.enabled ? 'Nothing coming up' : 'Off'}

@@ -45,11 +45,11 @@ function summary(result: HealthConnectResult | null): string | null {
   }
   if (result.workouts?.skipped) parts.push(`${result.workouts.skipped} already on Fitness`);
   if (result.error) parts.push(ERRORS[result.error] ?? result.error);
-  return parts.length ? parts.join(' · ') : null;
+  return parts.length ? parts.join(' | ') : null;
 }
 
 /**
- * Health → Health: connect this phone's Health Connect so sleep, resting
+ * Health > Health: connect this phone's Health Connect so sleep, resting
  * heart rate, HRV, weight and walks/runs/rides flow in (tagged
  * `health_connect`). Android only; steps are not imported because the phone
  * already counts them.
@@ -138,7 +138,7 @@ export default function HealthConnectCard() {
             <p className="text-slate-400">
               {status.backgroundAvailable
                 ? 'Background reading is off, so it syncs when you open Jarvis. Allow it in Health Connect to sync hourly.'
-                : `This ${device}’s Health Connect only allows reading while Jarvis is open, so it syncs when you open the app.`}
+                : `This ${device}'s Health Connect only allows reading while Jarvis is open, so it syncs when you open the app.`}
             </p>
           )}
           <div className="flex flex-wrap gap-2">
@@ -166,7 +166,7 @@ export default function HealthConnectCard() {
             </button>
           </div>
           <p className="text-[11px] text-slate-500">
-            Disconnecting stops the import and removes Jarvis’s access. Readings already imported stay in Health (marked Health Connect).
+            Disconnecting stops the import and removes Jarvis's access. Readings already imported stay in Health (marked Health Connect).
           </p>
         </div>
       ) : (

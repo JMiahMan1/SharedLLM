@@ -71,7 +71,7 @@ function EnergyLine() {
       {next.length > 0 && (
         <p className="text-[11px] text-slate-400">
           Expected:{' '}
-          {next.map((d, i) => `${dayLabel(d.date, i + 1)} ~${round(d.kwh)} kWh`).join(' · ')}
+          {next.map((d, i) => `${dayLabel(d.date, i + 1)} ~${round(d.kwh)} kWh`).join(' | ')}
         </p>
       )}
     </div>
@@ -90,7 +90,7 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
       <div className="flex min-w-0 items-center gap-2">
         <Sun size={16} className="shrink-0 text-sky-300" aria-hidden="true" />
         <h3 className="truncate text-sm font-bold text-white">
-          Weather{data?.location?.name && data.location.name !== 'Home' ? ` · ${data.location.name}` : ''}
+          Weather{data?.location?.name && data.location.name !== 'Home' ? ` | ${data.location.name}` : ''}
         </h3>
       </div>
       {settingsButton}
@@ -103,7 +103,7 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
         {header}
         <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center" aria-busy="true">
           <CloudSun size={28} className="animate-pulse text-slate-600" aria-hidden="true" />
-          <p className="text-xs text-slate-500">Reading the forecast…</p>
+          <p className="text-xs text-slate-500">Reading the forecast...</p>
         </div>
       </div>
     );
@@ -184,7 +184,7 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
           </p>
           <p className="mt-1 truncate text-xs text-slate-300">
             {current.label}
-            {today ? ` · H ${round(today.high)}° L ${round(today.low)}°` : ''}
+            {today ? ` | H ${round(today.high)}° L ${round(today.low)}°` : ''}
           </p>
         </div>
         {roomy && (

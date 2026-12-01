@@ -18,7 +18,7 @@ export function withVideoCalls(rules: ScreenRules | undefined, patch: Partial<Re
   return full;
 }
 
-/** A video-call frame's concern: where and when, in words ("Video call · Chrome (facetime.apple.com) · 3:41 PM"). */
+/** A video-call frame's concern: where and when, in words ("Video call | Chrome (facetime.apple.com) | 3:41 PM"). */
 export function videoCallLine(concern: GuardianConcern): string | null {
   if (concern.feature !== 'video_call') return null;
   const call = concern.video_call || {};
@@ -28,7 +28,7 @@ export function videoCallLine(concern: GuardianConcern): string | null {
   const time = when && !Number.isNaN(when.getTime())
     ? when.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
     : '';
-  return ['Video call', where, time].filter(Boolean).join(' · ');
+  return ['Video call', where, time].filter(Boolean).join(' | ');
 }
 
 /** Whether a video-call flag was sent to the parents, in their words. */
@@ -36,8 +36,8 @@ export function videoCallAlertText(concern: GuardianConcern): string | null {
   const alert = concern.alert;
   if (concern.feature !== 'video_call' || !alert) return null;
   if (alert.state === 'unsure') return 'Unsure, not sent';
-  if (alert.state === 'sent') return `Checked twice on ${alert.confirmed_frames} frames · parents notified`;
-  return 'Checked twice · already notified for this call';
+  if (alert.state === 'sent') return `Checked twice on ${alert.confirmed_frames} frames | parents notified`;
+  return 'Checked twice | already notified for this call';
 }
 
 /** Why a phone cannot take video call screenshots, or null when it can (or has not said). */

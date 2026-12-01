@@ -55,7 +55,7 @@ function RequestVerdict({ id, vetting }: { id: number; vetting: RequestVetting }
         <p className={`break-words font-semibold ${vetting.over_age ? 'text-amber-200' : 'text-slate-200'}`}>{rating}</p>
       )}
       {checking ? (
-        <p className="text-slate-400" role="status">Checking its Play listing and reviews…</p>
+        <p className="text-slate-400" role="status">Checking its Play listing and reviews...</p>
       ) : !found ? (
         <p className="break-words text-slate-300">{vetting.line}</p>
       ) : null}
@@ -82,7 +82,7 @@ function RequestVerdict({ id, vetting }: { id: number; vetting: RequestVetting }
       {found && !checking && (vetting.concerns || []).length === 0 && vetting.review_state === 'ready' && (
         <p className="text-emerald-200/90">The review found nothing to worry about.</p>
       )}
-      {facts.length > 0 && <p className="break-words text-slate-400">{facts.join(' · ')}</p>}
+      {facts.length > 0 && <p className="break-words text-slate-400">{facts.join(' | ')}</p>}
       {vetting.summary && <p className="break-words leading-relaxed text-slate-300">{vetting.summary}</p>}
     </div>
   );
@@ -216,7 +216,7 @@ export default function RequestsCard({ username, name, kinds = ALL_KINDS, histor
               <div className="flex items-start justify-between gap-2">
                 <p className="text-xs font-medium leading-relaxed text-slate-100">
                   {row.kind === 'time' ? `Asks for ${(row.request as ScreenTimeRequest).minutes} more minutes` : requestLine(row.request as GuardRequest)}
-                  {row.request.note ? `: “${row.request.note}”` : ''}
+                  {row.request.note ? `: "${row.request.note}"` : ''}
                 </p>
                 <span className="shrink-0 rounded-full border border-sky-400/20 bg-sky-400/10 px-2 py-0.5 text-[10px] font-medium text-sky-200">
                   {relativeTime(row.at)}

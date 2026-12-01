@@ -12,7 +12,7 @@ export default function AccessRefused({ what = 'This page is for admins.' }: { w
     <div className="flex min-h-[50vh] items-center justify-center p-4" data-testid="access-refused" role="alert">
       <div className="glass-panel w-full max-w-sm space-y-3 rounded-2xl border border-white/10 p-5 text-center">
         <ShieldOff className="mx-auto text-amber-300" size={28} aria-hidden />
-        <h1 className="text-lg font-semibold text-white">You can’t open this here</h1>
+        <h1 className="text-lg font-semibold text-white">You can't open this here</h1>
         <p className="text-sm text-slate-300">{what} Ask an admin if you need something from it.</p>
         <Link
           to="/"

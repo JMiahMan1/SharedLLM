@@ -101,7 +101,7 @@ export default function RealtimePlayer({ camera, token, onGiveUp }: {
       {!playing && (
         <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-400" role="status">
           <Loader2 className="animate-spin" size={22} aria-hidden />
-          <span className="text-xs">{camera.battery ? 'Waking the camera…' : 'Connecting…'}</span>
+          <span className="text-xs">{camera.battery ? 'Waking the camera...' : 'Connecting...'}</span>
           {reason && <span className="text-[11px] text-slate-500">Trying another way ({reason})</span>}
         </span>
       )}

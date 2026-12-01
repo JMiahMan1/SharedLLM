@@ -112,7 +112,7 @@ test.describe('notification deep links', () => {
     await page.goto('/admin/ops?mission=4');
     const refused = page.getByTestId('access-refused');
     await expect(refused).toBeVisible();
-    await expect(refused).toContainText('You can’t open this here');
+    await expect(refused).toContainText('You can\'t open this here');
     await expect(refused.getByRole('link', { name: 'Go to the dashboard' })).toBeVisible();
     // Nothing of the admin page is loaded behind it.
     await expect(page.getByRole('tablist', { name: 'Admin sections' })).toHaveCount(0);

@@ -77,7 +77,7 @@ describe('HealthSleep: estimate from device use', () => {
     });
   });
 
-  it('an edited estimate is saved as the person’s own log', async () => {
+  it('an edited estimate is saved as the person\'s own log', async () => {
     wrap(<HealthSleep />);
     fireEvent.change(screen.getByLabelText('Woke on'), { target: { value: '2026-10-21' } });
     fireEvent.click(screen.getByTestId('estimate-sleep'));

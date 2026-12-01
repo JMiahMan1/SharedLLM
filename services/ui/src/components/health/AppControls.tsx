@@ -102,7 +102,7 @@ export default function AppControls({ username, name, rules }: { username: strin
       title={`Apps on ${name}'s ${device}`}
       icon={AppWindow}
       testId="app-controls"
-      aside={shown ? [blocked.size && `${blocked.size} off`, Object.keys(limits).length && `${Object.keys(limits).length} limited`].filter(Boolean).join(' · ') || undefined : undefined}
+      aside={shown ? [blocked.size && `${blocked.size} off`, Object.keys(limits).length && `${Object.keys(limits).length} limited`].filter(Boolean).join(' | ') || undefined : undefined}
     >
       {apps.length === 0 ? (
         <p className="text-[11px] text-slate-400">No app use reported yet. Apps show up here once {name}'s {device} shares its usage.</p>
@@ -121,8 +121,8 @@ export default function AppControls({ username, name, rules }: { username: strin
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 text-[11px] text-slate-500">
-                    {todayMs.get(pkg) ? `${duration(todayMs.get(pkg) || 0)} today · ` : ''}
-                    {millis ? `${duration(millis)} this week` : 'not used this week'} · <span className={tone} data-testid={`app-state-${pkg}`}>{state}</span>
+                    {todayMs.get(pkg) ? `${duration(todayMs.get(pkg) || 0)} today | ` : ''}
+                    {millis ? `${duration(millis)} this week` : 'not used this week'} | <span className={tone} data-testid={`app-state-${pkg}`}>{state}</span>
                   </span>
                   {!off && (
                     <label className="flex shrink-0 items-center gap-1.5 text-[11px] text-slate-400">

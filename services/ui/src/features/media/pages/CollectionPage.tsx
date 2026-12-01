@@ -25,16 +25,16 @@ const LIBRARY_BACK: Record<CollectionKind, { tab: string; label: string }> = {
   playlist: { tab: 'playlists', label: 'Playlists' },
 };
 
-/** "4 songs · 52 min" from the children MA listed. */
+/** "4 songs | 52 min" from the children MA listed. */
 function summary(children: MediaItemChild[], kind: CollectionKind): string {
   if (kind === 'artist') return children.length ? `${children.length} album${children.length === 1 ? '' : 's'}` : '';
   const total = children.reduce((s, c) => s + (c.duration ?? 0), 0);
   const songs = `${children.length} song${children.length === 1 ? '' : 's'}`;
-  return total > 0 ? `${songs} · ${formatDuration(total)}` : songs;
+  return total > 0 ? `${songs} | ${formatDuration(total)}` : songs;
 }
 
 /**
- * An album, artist or playlist (§4.2): a hero with the artwork, Play and
+ * An album, artist or playlist (Section 4.2): a hero with the artwork, Play and
  * Shuffle on the selected output, then the tracks (or, for an artist, the
  * albums) from `/api/media/item`. The route carries the Music Assistant URI
  * (`/media/album/<provider>/<id>`).
@@ -64,8 +64,8 @@ export default function CollectionPage({ kind }: { kind: CollectionKind }) {
       <div className="space-y-4">
         <BackToLibrary to={`/media/library/${LIBRARY_BACK[kind].tab}`} label={LIBRARY_BACK[kind].label} />
         {notFound
-          ? <EmptyState title={`This ${label} isn’t in your library`} detail="It may have been removed from your music library." action={{ label: 'Go to your library', to: '/media/library' }} />
-          : <ErrorRetry title={`Couldn’t load this ${label}`} detail="Your music library did not answer." onRetry={() => void q.refetch()} />}
+          ? <EmptyState title={`This ${label} isn't in your library`} detail="It may have been removed from your music library." action={{ label: 'Go to your library', to: '/media/library' }} />
+          : <ErrorRetry title={`Couldn't load this ${label}`} detail="Your music library did not answer." onRetry={() => void q.refetch()} />}
       </div>
     );
   }
@@ -92,7 +92,7 @@ export default function CollectionPage({ kind }: { kind: CollectionKind }) {
         <div className="min-w-0 flex-1 space-y-2">
           <p className={`text-xs font-medium uppercase tracking-wide ${muted}`}>{KIND_LABEL[kind]}</p>
           <h1 className={`text-[clamp(1.5rem,4vw,2.25rem)] font-bold leading-tight ${text}`}>{detail.name}</h1>
-          <p className={`text-sm ${muted}`}>{[detail.artist, summary(children, kind)].filter(Boolean).join(' · ')}</p>
+          <p className={`text-sm ${muted}`}>{[detail.artist, summary(children, kind)].filter(Boolean).join(' | ')}</p>
           {detail.description ? <p className={`line-clamp-3 max-w-2xl text-sm ${muted}`}>{detail.description}</p> : null}
           {req ? (
             <div className="flex flex-wrap items-center gap-2 pt-2">

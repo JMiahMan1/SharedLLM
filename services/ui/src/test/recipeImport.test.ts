@@ -54,7 +54,7 @@ describe('recipeImport', () => {
   it('writes the note body with tags, times, source, and checklists', () => {
     const note = buildRecipeNote(RECIPE);
     expect(note).toContain('Tags: #level-1 #30-minutes #5-ingredients');
-    expect(note).toContain('Times: prep 15 min · total 25 min · 6 servings');
+    expect(note).toContain('Times: prep 15 min | total 25 min | 6 servings');
     expect(note).toContain('Source: https://example.com/recipes/lemonade - imported from example.com');
     expect(note).toContain('## Ingredients');
     expect(note).toContain('- [ ] 4 cups water');
@@ -85,7 +85,7 @@ describe('the stated nutrition goes into the note, where Health reads it', () =>
       nutrition: { calories: 350.24, fat_g: 12, sat_fat_g: 3, sodium_mg: 640, carbs_g: 41, protein_g: 25 },
     });
     expect(note).toContain('## Nutrition');
-    expect(note).toContain('*Per serving, as stated by the submitter - foodcom:* 350.2 kcal · 12 g fat · 3 g sat fat');
+    expect(note).toContain('*Per serving, as stated by the submitter - foodcom:* 350.2 kcal \u00b7 12 g fat \u00b7 3 g sat fat');
     const parsed = parseRecipeNutrition(note);
     expect(parsed).toEqual({
       status: 'ok',

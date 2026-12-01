@@ -130,7 +130,7 @@ test.describe('Devices: light groups', () => {
     const row = panel.getByTestId('light-group');
     await expect(row).toHaveCount(1);
     await expect(row.getByRole('heading', { name: 'Pantry lights' })).toBeVisible();
-    await expect(row).toContainText('Pantry · 7 lights · 6 on');
+    await expect(row).toContainText('Pantry | 7 lights | 6 on');
     await expect(row.getByTestId('light-group-member')).toHaveCount(7);
     await layout(page);
     await snap(page, info, 'light-groups-list');
@@ -156,7 +156,7 @@ test.describe('Devices: light groups', () => {
     await expect(editor).toHaveCount(0);
     expect(run.calls.at(-1)).toEqual({ method: 'PATCH', path: '/api/homehub/light_groups/g1',
       body: { name: 'Reading corner', area_id: null, entities: ['light.den_lamp', 'light.den_reading'] } });
-    await expect(panel.getByTestId('light-group')).toContainText('No room · 2 lights');
+    await expect(panel.getByTestId('light-group')).toContainText('No room | 2 lights');
     await panel.getByRole('button', { name: 'Remove Reading corner' }).click();
     await page.getByRole('button', { name: 'Remove', exact: true }).click();
     await expect(panel.getByTestId('light-groups-empty')).toBeVisible();

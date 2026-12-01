@@ -22,7 +22,7 @@ describe('AccountAuditPanel', () => {
     );
     renderWithProviders(<AccountAuditPanel users={['alex', 'sam']} />);
     expect(await screen.findByText('alex edited sam')).toBeInTheDocument();
-    expect(screen.getByText(/Nextcloud password cleared · admin → off/)).toBeInTheDocument();
-    expect(screen.getByText(/PATCH \/api\/users\/sam · 192\.0\.2\.30/)).toBeInTheDocument();
+    expect(screen.getByText(/Nextcloud password cleared | admin to off/)).toBeInTheDocument();
+    expect(screen.getByText(/PATCH \/api\/users\/sam | 192\.0\.2\.30/)).toBeInTheDocument();
   });
 });

@@ -130,7 +130,7 @@ export default function AdoptDeviceDialog({ title, intro, needs: initialNeeds, s
               <p className="text-sm font-semibold text-white">{STEP_TITLES[waiting.step] || 'Waiting for the device'}</p>
               {waiting.message && <p className="text-sm text-slate-300">{waiting.message}</p>}
               <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-400">
-                <Loader2 size={12} className="animate-spin" /> Waiting…
+                <Loader2 size={12} className="animate-spin" /> Waiting...
               </p>
             </div>
           </div>
@@ -211,7 +211,7 @@ export default function AdoptDeviceDialog({ title, intro, needs: initialNeeds, s
               disabled={busy || missing}
               className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-sky-600 px-4 text-sm font-semibold text-white disabled:opacity-50"
             >
-              {busy && <Loader2 size={14} className="animate-spin" />} {busy ? 'Working…' : (session ? 'Continue' : submitLabel)}
+              {busy && <Loader2 size={14} className="animate-spin" />} {busy ? 'Working...' : (session ? 'Continue' : submitLabel)}
             </button>
           )}
         </div>

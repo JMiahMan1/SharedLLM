@@ -106,7 +106,7 @@ describe('ClimateWidget', () => {
   it('shows the live setpoint, status and controls for one configured device', async () => {
     renderWidget({ config: { devices: ['climate.living_room'] } });
 
-    expect(await screen.findByText('Heating · 44% RH')).toBeInTheDocument();
+    expect(await screen.findByText('Heating | 44% RH')).toBeInTheDocument();
     expect(screen.getByText('Living Room')).toBeInTheDocument();
     expect(screen.getByText('22')).toBeInTheDocument();
     expect(screen.getByText('Humidity 44%')).toBeInTheDocument();

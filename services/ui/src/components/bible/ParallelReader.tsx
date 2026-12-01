@@ -251,7 +251,7 @@ export default function ParallelReader({
                 </span>
               </p>
               <p>
-                “Not in this translation.” marks a verse one side leaves out; that is never counted as a difference.
+                "Not in this translation." marks a verse one side leaves out; that is never counted as a difference.
               </p>
             </>
           ) : (

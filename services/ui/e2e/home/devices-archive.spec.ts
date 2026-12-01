@@ -85,7 +85,7 @@ test.describe('Devices: archived devices', () => {
     await expect(rows).toHaveCount(3);
     await expect(rows.nth(0)).toContainText('A Matter night light');
     await expect(rows.nth(1)).toContainText('Garage plug');
-    await expect(rows.nth(1)).toContainText('Tasmota · Garage');
+    await expect(rows.nth(1)).toContainText('Tasmota | Garage');
     await expect(rows.nth(1).getByTestId('archived-last-seen')).toContainText('130 d ago');
     await expect(rows.nth(1).getByTestId('archived-deletion')).toContainText('unless it comes back');
     await expect(rows.nth(2)).toContainText("Tablet, sky's");

@@ -13,7 +13,7 @@ const STATE_STYLE: Record<TaggedConcordance['state'], string> = {
 
 const STATE_LABEL: Record<TaggedConcordance['state'], string> = {
   installed: 'In the Bible app',
-  installing: 'Installing…',
+  installing: 'Installing...',
   ready: 'Ready to install',
   failed: 'Install was refused',
   'needs attention': 'Cannot be read',
@@ -64,7 +64,7 @@ export default function ConcordanceSection({ onFailed }: { onFailed: (error: unk
       <p className="text-[11px] text-slate-500">
         Tag a Strong&apos;s concordance <span className="text-slate-300">Concordance</span> or{' '}
         <span className="text-slate-300">Strong&apos;s</span> in Calibre and its Hebrew and Greek dictionaries become the
-        word study in the reader (tap a verse › Word study).
+        word study in the reader (tap a verse &gt; Word study).
         {data?.installed.installed
           ? ` Installed: ${data.installed.entries.toLocaleString()} entries, ${data.installed.occurrences.toLocaleString()} verse references.`
           : ''}
@@ -76,7 +76,7 @@ export default function ConcordanceSection({ onFailed }: { onFailed: (error: unk
       )}
       {data?.job.state === 'failed' && data.job.message && <p className="text-xs text-amber-300/90">{data.job.message}</p>}
       {listing.isLoading ? (
-        <p className="flex items-center gap-2 text-xs text-slate-400"><Loader2 size={13} className="animate-spin" /> Reading the library…</p>
+        <p className="flex items-center gap-2 text-xs text-slate-400"><Loader2 size={13} className="animate-spin" /> Reading the library...</p>
       ) : listing.isError ? (
         <p className="text-xs text-amber-300/90">{listing.error instanceof Error ? listing.error.message : 'The library could not be read.'}</p>
       ) : !data?.books.length ? (

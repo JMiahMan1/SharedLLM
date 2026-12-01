@@ -51,7 +51,7 @@ export interface DailyStepPoint {
   /** `YYYY-MM-DD`. */
   date: string;
   steps: number;
-  /** Single-letter weekday (`M`, `T`, …) for a compact chart axis. */
+  /** Single-letter weekday (`M`, `T`, ...) for a compact chart axis. */
   weekday: string;
 }
 

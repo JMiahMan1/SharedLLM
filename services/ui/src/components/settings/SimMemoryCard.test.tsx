@@ -105,7 +105,7 @@ describe('SimMemoryCard', () => {
     expect(within(portable).getByTestId('sim-harness-badge')).toHaveTextContent('Raven');
     expect(within(portable).getByTestId('sim-status-badge')).toHaveTextContent('Portable');
     expect(within(portable).getByTestId('sim-model-chips')).toHaveTextContent('✓ qwen3:8b');
-    expect(within(portable).getByTestId('sim-model-chips')).toHaveTextContent('↓ llama3:8b');
+    expect(within(portable).getByTestId('sim-model-chips')).toHaveTextContent('v llama3:8b');
     expect(within(portable).getByText('Admins only')).toBeInTheDocument();
 
     const voice = rowFor('Keep voice answers short.');

@@ -116,12 +116,12 @@ export default function ShoppingList({
       </div>
 
       <div className="glass-panel rounded-3xl border border-white/5 p-4">
-        {query.isLoading && <p className="flex items-center gap-2 text-sm text-slate-400"><Loader2 size={14} className="animate-spin" /> Reading the list…</p>}
+        {query.isLoading && <p className="flex items-center gap-2 text-sm text-slate-400"><Loader2 size={14} className="animate-spin" /> Reading the list...</p>}
         {query.isError && <p className="text-sm text-amber-200">Could not read the shopping list.</p>}
         {!query.isLoading && items.length === 0 && (
           <div className="flex flex-col items-center gap-2 py-8 text-center text-sm text-slate-400">
             <ShoppingCart size={28} className="text-slate-600" />
-            Plan the week’s dinners, then build the list from them.
+            Plan the week's dinners, then build the list from them.
             <button type="button" onClick={onGoToWeek} className="glass-button min-h-11 px-4 text-xs">Go to the week</button>
           </div>
         )}
@@ -154,7 +154,7 @@ export default function ShoppingList({
           })}
         </ul>
         <form className="mt-3 flex gap-2" onSubmit={(event) => { event.preventDefault(); add(); }}>
-          <input value={adding} onChange={(event) => setAdding(event.target.value)} placeholder="Add something…" aria-label="Add to the shopping list" className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base sm:text-sm" />
+          <input value={adding} onChange={(event) => setAdding(event.target.value)} placeholder="Add something..." aria-label="Add to the shopping list" className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base sm:text-sm" />
           <button type="submit" className="glass-button min-h-11 px-3 text-xs"><Plus size={14} /> Add</button>
         </form>
         {items.some((item) => item.checked) && (

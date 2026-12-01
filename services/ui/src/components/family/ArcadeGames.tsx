@@ -352,7 +352,7 @@ export default function ArcadeGames() {
                 Scores save automatically when you finish.
               </span>
               {submitScore.isPending && (
-                <span className="text-[10px] text-sky-300">Saving captured score…</span>
+                <span className="text-[10px] text-sky-300">Saving captured score...</span>
               )}
               {submitScore.isSuccess && (
                 <span className="text-[10px] text-emerald-300">

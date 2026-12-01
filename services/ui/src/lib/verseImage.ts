@@ -30,7 +30,7 @@ export async function renderVerseImage(
   let lines: string[] = [];
   for (; fontSize >= 30; fontSize -= 4) {
     ctx.font = `${fontSize}px Georgia, 'Times New Roman', serif`;
-    lines = wrap(ctx, `“${text.trim()}”`, width);
+    lines = wrap(ctx, `"${text.trim()}"`, width);
     if (lines.length * fontSize * 1.4 <= size * 0.62) break;
   }
   const lineHeight = fontSize * 1.4;
@@ -44,7 +44,7 @@ export async function renderVerseImage(
 
   ctx.font = `600 ${Math.round(size * 0.04)}px system-ui, -apple-system, sans-serif`;
   ctx.fillStyle = tone.number;
-  ctx.fillText(`${reference}${version ? ` · ${version.toUpperCase()}` : ''}`, margin, size - margin);
+  ctx.fillText(`${reference}${version ? ` | ${version.toUpperCase()}` : ''}`, margin, size - margin);
 
   return new Promise((resolve, reject) =>
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('The image could not be made.'))), 'image/png'),

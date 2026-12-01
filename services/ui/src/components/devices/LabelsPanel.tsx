@@ -88,7 +88,7 @@ export default function LabelsPanel() {
   const labels = list.data ?? [];
   return (
     <SetupSection title="Labels" icon={Tag} testId="labels">
-      {list.isLoading && <p className="p-4 text-sm text-slate-500">Loading labels…</p>}
+      {list.isLoading && <p className="p-4 text-sm text-slate-500">Loading labels...</p>}
       {list.error && <p className="p-4 text-sm text-amber-300/90" role="alert">{failureText(list.error)}</p>}
       {list.data && labels.length === 0 && (
         <p className="p-4 text-sm text-slate-500">No labels yet. A label groups devices across rooms, like "Night lights".</p>

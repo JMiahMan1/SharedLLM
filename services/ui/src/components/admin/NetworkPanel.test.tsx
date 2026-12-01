@@ -65,7 +65,7 @@ describe('NetworkPanel', () => {
     vi.mocked(api.getNetworkStatus).mockResolvedValue(HOGGED);
     renderPanel();
     expect(await screen.findByText('Connected')).toBeTruthy();
-    expect(screen.getByText('Congested · 82% busy')).toBeTruthy();
+    expect(screen.getByText('Congested | 82% busy')).toBeTruthy();
     expect(screen.getByText('55% airtime')).toBeTruthy();
     // Under 1% is not worth showing.
     expect(screen.queryByText('0% airtime')).toBeNull();

@@ -48,7 +48,7 @@ function EventRow({ ev }: { ev: RestartEvent }) {
           <span className="min-w-0 flex-1">
             <span className="block text-sm text-slate-100">{ev.summary}</span>
             <span className="block text-xs text-slate-400">
-              {ago(ev.at)}{ev.cause ? ` · ${ev.cause}` : ''}
+              {ago(ev.at)}{ev.cause ? ` | ${ev.cause}` : ''}
             </span>
           </span>
           <ChevronRight size={16} className="mt-1 shrink-0 text-slate-500 motion-safe:transition-transform group-open:rotate-90" aria-hidden />

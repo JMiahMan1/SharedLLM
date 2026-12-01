@@ -166,7 +166,7 @@ export default function RecipeView({
     setBusy('skylight');
     try {
       const res = await api.sendSkylightRecipe({ title: recipe.title, body });
-      if (res.status === 'SUCCESS') toast.success(res.message || `Sent “${recipe.title}” to Skylight`);
+      if (res.status === 'SUCCESS') toast.success(res.message || `Sent "${recipe.title}" to Skylight`);
       else toast.error(res.message || 'Skylight could not take that recipe');
     } catch {
       toast.error('Skylight could not take that recipe');
@@ -177,7 +177,7 @@ export default function RecipeView({
 
   const remove = async () => {
     setMenuOpen(false);
-    if (!(await confirmDialog({ title: 'Delete this recipe?', body: `Delete “${recipe.title}” from the family cookbook?`, confirmLabel: 'Delete', danger: true }))) return;
+    if (!(await confirmDialog({ title: 'Delete this recipe?', body: `Delete "${recipe.title}" from the family cookbook?`, confirmLabel: 'Delete', danger: true }))) return;
     setBusy('delete');
     try {
       const res = await api.cookbookDelete(recipe.path);
@@ -234,7 +234,7 @@ export default function RecipeView({
             <p className="flex flex-wrap items-center gap-x-2 text-[11px] font-medium uppercase tracking-wider text-purple-300/90">
               <span className="flex items-center gap-1"><ChefHat size={11} aria-hidden /> {MEAL_LABELS[recipe.meal] ?? recipe.meal}</span>
               {recipe.proteins.map((protein) => (
-                <span key={protein}>· {PROTEIN_LABELS[protein] ?? protein}</span>
+                <span key={protein}>| {PROTEIN_LABELS[protein] ?? protein}</span>
               ))}
             </p>
             <h2 className="mt-1 text-2xl font-bold leading-tight tracking-tight text-white sm:text-3xl">{recipe.title}</h2>
@@ -242,12 +242,12 @@ export default function RecipeView({
               Added by {recipe.can_change && recipe.owner_label !== 'an admin' ? 'you' : recipe.owner_label}
               {sourceUrl ? (
                 <>
-                  {' · '}
+                  {' | '}
                   <a href={sourceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 align-middle text-purple-300 hover:underline pointer-coarse:min-h-11">
                     {sourceSite || 'source'} <ExternalLink size={10} />
                   </a>
                 </>
-              ) : sourceSite ? ` · ${sourceSite}` : ''}
+              ) : sourceSite ? ` | ${sourceSite}` : ''}
             </p>
           </div>
 
@@ -357,7 +357,7 @@ export default function RecipeView({
       </div>
 
       {bodyQuery.isLoading && (
-        <p className="flex items-center gap-2 text-sm text-slate-400"><Loader2 size={14} className="animate-spin" /> Opening the recipe…</p>
+        <p className="flex items-center gap-2 text-sm text-slate-400"><Loader2 size={14} className="animate-spin" /> Opening the recipe...</p>
       )}
       {bodyQuery.data && !ok && <p className="text-sm text-amber-200">{bodyQuery.data.message || 'Could not open that recipe.'}</p>}
 
@@ -409,9 +409,9 @@ export default function RecipeView({
             )}
             {perServing ? (
               <div className="rounded-2xl border border-white/5 bg-black/20 p-3 text-xs text-slate-300" data-testid="recipe-nutrition">
-                <p className="text-[10px] uppercase tracking-wider text-slate-500">Per serving{perServing.source ? ` · ${perServing.source}` : ''}</p>
+                <p className="text-[10px] uppercase tracking-wider text-slate-500">Per serving{perServing.source ? ` | ${perServing.source}` : ''}</p>
                 <p className="mt-1">
-                  <span className="text-base font-semibold text-white">{Math.round(perServing.calories)}</span> kcal · P {perServing.protein_g} g · C {perServing.carbs_g} g · F {perServing.fat_g} g
+                  <span className="text-base font-semibold text-white">{Math.round(perServing.calories)}</span> kcal | P {perServing.protein_g} g | C {perServing.carbs_g} g | F {perServing.fat_g} g
                 </p>
                 {total ? <p className="mt-1 text-slate-500">{servings} servings: {total.calories} kcal in all</p> : null}
               </div>
@@ -439,7 +439,7 @@ export default function RecipeView({
                         </ul>
                         <p data-testid="recipe-estimate-total">
                           {estimate.totals
-                            ? `${estimate.complete ? 'Whole recipe' : `Whole recipe, partial (${estimate.unknown} unknown)`}: ${Math.round(estimate.totals.calories ?? 0)} kcal${baseServings ? ` · ${Math.round((estimate.totals.calories ?? 0) / baseServings)} kcal a serving` : ''}`
+                            ? `${estimate.complete ? 'Whole recipe' : `Whole recipe, partial (${estimate.unknown} unknown)`}: ${Math.round(estimate.totals.calories ?? 0)} kcal${baseServings ? ` | ${Math.round((estimate.totals.calories ?? 0) / baseServings)} kcal a serving` : ''}`
                             : 'No ingredient could be matched, so there is no estimate.'}
                         </p>
                       </>

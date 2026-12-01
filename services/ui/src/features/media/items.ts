@@ -61,7 +61,7 @@ export function canQueue(item: ItemLike): boolean {
   return playRequestFor(item) !== null;
 }
 
-/** `library://album/12` → { provider: 'library', type: 'album', id: '12' }. */
+/** `library://album/12` -> { provider: 'library', type: 'album', id: '12' }. */
 export function parseMaUri(uri: string): { provider: string; type: string; id: string } | null {
   const m = /^([^:/]+):\/\/([a-z_]+)\/(.+)$/.exec(uri);
   return m ? { provider: m[1], type: m[2], id: m[3] } : null;
@@ -87,9 +87,9 @@ export function detailPath(item: Pick<ItemLike, 'uri' | 'media_type'>): string |
   return `/media/${kind}/${encodeURIComponent(parsed.provider)}/${encodeURIComponent(parsed.id)}`;
 }
 
-/** "Artist · Album" style subtitle from what the item carries. */
+/** "Artist | Album" style subtitle from what the item carries. */
 export function itemSubtitle(item: { artist?: string; album?: string; media_type: string; uri: string }): string {
   const kind = itemKind(item);
   if (kind === 'playlist' || kind === 'radio') return KIND_LABEL[kind];
-  return [item.artist, kind === 'track' ? item.album : ''].filter(Boolean).join(' · ') || KIND_LABEL[kind];
+  return [item.artist, kind === 'track' ? item.album : ''].filter(Boolean).join(' | ') || KIND_LABEL[kind];
 }

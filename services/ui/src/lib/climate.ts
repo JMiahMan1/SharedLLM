@@ -129,7 +129,7 @@ export function statusLine(device: DeviceEntry, attrs: ClimateAttributes): strin
   if (device.state === 'unavailable' || device.state === 'unknown') return 'Unavailable';
   const parts = [attrs.hvac_action ? titleize(attrs.hvac_action) : modeVisual(attrs.hvac_mode).label];
   if (typeof attrs.humidity === 'number') parts.push(`${Math.round(attrs.humidity)}% RH`);
-  return parts.join(' · ');
+  return parts.join(' | ');
 }
 
 export function entityLabel(device: DeviceEntry): string {

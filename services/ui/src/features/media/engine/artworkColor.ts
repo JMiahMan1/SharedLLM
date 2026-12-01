@@ -3,7 +3,7 @@ import { proxiedImage } from '../../../lib/mediaImage';
 import { useMediaToken } from '../../../lib/mediaToken';
 
 /**
- * The artwork accent (§6.5): a vivid colour from the cover, made readable on
+ * The artwork accent (Section 6.5): a vivid colour from the cover, made readable on
  * the dark player surfaces, exposed as `--media-accent` / `--media-accent-soft`
  * on the player roots. Without a usable cover the theme's own accent is used.
  */

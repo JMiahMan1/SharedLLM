@@ -84,11 +84,11 @@ export default function ImportedDevotionals({
           onClick={() => setBook(null)}
           className="flex min-h-11 items-center gap-2 rounded-xl border border-white/5 bg-white/[0.02] px-3 text-xs text-slate-300 transition-colors hover:bg-white/[0.05]"
         >
-          ← All devotionals
+          &lt;- All devotionals
         </button>
         {detail.isLoading ? (
           <p className="flex items-center gap-2 text-xs text-slate-400">
-            <Loader2 size={14} className="animate-spin" /> Opening {book.title}…
+            <Loader2 size={14} className="animate-spin" /> Opening {book.title}...
           </p>
         ) : (
           <p className="text-xs text-rose-300">{errorText(detail.error, 'Could not open that book')}</p>
@@ -123,8 +123,8 @@ export default function ImportedDevotionals({
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-xs text-slate-200">{item.title}</span>
                 <span className="block truncate text-[10px] text-slate-500">
-                  {item.author.trim() ? `${item.author.trim()} · ` : ''}
-                  {item.chapter_count} readings · {cadenceOf(item) === 'week' ? 'weekly' : 'daily'}
+                  {item.author.trim() ? `${item.author.trim()} | ` : ''}
+                  {item.chapter_count} readings | {cadenceOf(item) === 'week' ? 'weekly' : 'daily'}
                 </span>
               </span>
             </button>

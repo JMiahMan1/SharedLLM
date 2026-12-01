@@ -319,11 +319,11 @@ function LockScreen({
           </p>
         ) : !info ? (
           <p className="mt-4 flex items-center justify-center gap-2 text-sm text-slate-400">
-            <Loader2 size={14} className="animate-spin" /> Loading…
+            <Loader2 size={14} className="animate-spin" /> Loading...
           </p>
         ) : method === 'checking' ? (
           <p className="mt-4 flex items-center justify-center gap-2 text-sm text-slate-400">
-            <Loader2 size={14} className="animate-spin" /> Loading…
+            <Loader2 size={14} className="animate-spin" /> Loading...
           </p>
         ) : method === 'phone' ? (
           <>
@@ -335,7 +335,7 @@ function LockScreen({
               className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-rose-600 text-sm font-semibold text-white disabled:opacity-50"
             >
               {busy ? <Loader2 size={15} className="animate-spin" /> : <Fingerprint size={15} />}
-              {busy ? 'Waiting for the phone…' : 'Use phone lock'}
+              {busy ? 'Waiting for the phone...' : 'Use phone lock'}
             </button>
             <button
               type="button"
@@ -377,7 +377,7 @@ function LockScreen({
               className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-rose-600 text-sm font-semibold text-white disabled:opacity-50"
             >
               {busy ? <Loader2 size={15} className="animate-spin" /> : <KeyRound size={15} />}
-              {busy ? 'Unlocking…' : 'Unlock'}
+              {busy ? 'Unlocking...' : 'Unlock'}
             </button>
             <p className="mt-3 text-xs text-slate-400">It locks again whenever you leave it.</p>
           </>
@@ -1380,7 +1380,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
                     <span className="italic text-amber-100">Not encrypted (sent outside Jarvis): {message.message}</span>
                   ) : payload === undefined ? (
                     <span className="flex items-center gap-2 text-slate-300">
-                      <Loader2 size={13} className="animate-spin" /> Decrypting…
+                      <Loader2 size={13} className="animate-spin" /> Decrypting...
                     </span>
                   ) : payload === 'unreadable' ? (
                     <span className="italic opacity-80">This message could not be decrypted.</span>

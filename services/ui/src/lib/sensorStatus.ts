@@ -50,7 +50,7 @@ const LABELS: Record<string, SensorLabel> = {
   steps: {
     title: 'Step tracking',
     gap: 'Your daily steps and streaks will have gaps.',
-    lagging: 'Reconnecting automatically. Today’s total may lag a little.',
+    lagging: 'Reconnecting automatically. Today\'s total may lag a little.',
   },
 };
 

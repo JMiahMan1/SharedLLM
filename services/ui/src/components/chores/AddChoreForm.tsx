@@ -124,7 +124,7 @@ export default function AddChoreForm({ person, personName, people, onAdded, auto
       </div>
       <button type="submit" disabled={add.isPending}
         className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--site-accent-border)] bg-[var(--site-accent-soft)] text-sm font-medium text-[var(--site-accent-text)] disabled:opacity-50">
-        <Plus size={15} /> {add.isPending ? 'Adding…' : 'Add chore'}
+        <Plus size={15} /> {add.isPending ? 'Adding...' : 'Add chore'}
       </button>
     </form>
   );

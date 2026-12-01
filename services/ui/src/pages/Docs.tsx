@@ -49,7 +49,7 @@ const Docs = () => {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
           <input
             type="search"
-            placeholder="Find a document…"
+            placeholder="Find a document..."
             aria-label="Find a document"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
@@ -72,7 +72,7 @@ const Docs = () => {
 
       <div className="flex-1 flex gap-6 min-h-0">
         <nav className="hidden md:flex w-64 shrink-0 flex-col gap-1 overflow-y-auto pr-2 custom-scrollbar" aria-label="Documents">
-          {docsList.isLoading && <p className="text-xs text-slate-500 px-4 py-3">Loading…</p>}
+          {docsList.isLoading && <p className="text-xs text-slate-500 px-4 py-3">Loading...</p>}
           {!docsList.isLoading && filteredDocs.length === 0 && (
             <p className="text-xs text-slate-500 px-4 py-3">No documents match.</p>
           )}
@@ -114,7 +114,7 @@ const Docs = () => {
           ) : docsList.isLoading || doc.isLoading ? (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-4">
               <div className="w-12 h-12 border-4 border-indigo-500/20 border-t-indigo-500 rounded-full animate-spin" />
-              <p className="text-slate-400 font-medium">Loading…</p>
+              <p className="text-slate-400 font-medium">Loading...</p>
             </div>
           ) : (
             <MarkdownViewer markdown={doc.data || ''} />

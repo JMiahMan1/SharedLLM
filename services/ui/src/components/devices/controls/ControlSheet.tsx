@@ -24,7 +24,7 @@ export default function ControlSheet({ entity, siblings, area, onClose }: {
         <div className="min-w-0">
           <h2 className="line-clamp-2 break-words text-lg font-bold leading-tight text-white">{entity.name}</h2>
           <p className={`mt-0.5 truncate text-sm ${offline ? 'text-rose-200' : 'text-slate-400'}`}>
-            {[area, line].filter(Boolean).join(' · ')}</p>
+            {[area, line].filter(Boolean).join(' | ')}</p>
         </div>
       </div>
     )}>

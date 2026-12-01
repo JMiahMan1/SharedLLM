@@ -39,7 +39,7 @@ const SystemStoragePanel = () => {
     quota.mutate({ user: row.user, bytes: Math.round(gb * 1024 ** 3) });
   };
 
-  if (usage.isLoading) return <p className="text-sm text-slate-400">Reading storage usage…</p>;
+  if (usage.isLoading) return <p className="text-sm text-slate-400">Reading storage usage...</p>;
   if (usage.isError) return <p className="text-sm text-rose-300">{errorText(usage.error, 'Storage usage is unavailable')}</p>;
   if (!usage.data) return null;
 
@@ -77,7 +77,7 @@ const SystemStoragePanel = () => {
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <p className="min-w-0 break-all text-sm font-semibold text-white">{row.user}</p>
                       <p className="text-xs text-slate-400">
-                        {formatBytes(row.used) || '0 B'} of {formatBytes(row.quota) || '0 B'} · {row.count} file{row.count === 1 ? '' : 's'}
+                        {formatBytes(row.used) || '0 B'} of {formatBytes(row.quota) || '0 B'} | {row.count} file{row.count === 1 ? '' : 's'}
                       </p>
                     </div>
                     <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden mt-2">

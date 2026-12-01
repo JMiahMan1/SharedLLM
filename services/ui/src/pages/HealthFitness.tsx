@@ -223,7 +223,7 @@ const Health = () => {
         </div>
         {isRefreshing && (
           <p className="mt-2 text-[11px] text-slate-500" role="status">
-            Refreshing…
+            Refreshing...
           </p>
         )}
       </header>
@@ -627,7 +627,7 @@ function ActiveWorkoutRow({
               hour: 'numeric',
               minute: '2-digit',
             })}
-            {' · elapsed '}
+            {' | elapsed '}
             <ElapsedTimer startTime={workout.start_time} />
           </p>
         </div>
@@ -638,7 +638,7 @@ function ActiveWorkoutRow({
         className="flex items-center gap-2 px-4 py-2 rounded-xl bg-purple-600/80 hover:bg-purple-500 text-white text-xs font-bold transition-all min-h-11 pointer-coarse:min-h-11 disabled:opacity-50 shrink-0"
       >
         <Square size={13} />
-        {stopping ? 'Saving…' : 'Stop & Save'}
+        {stopping ? 'Saving...' : 'Stop & Save'}
       </button>
     </div>
   );
@@ -763,7 +763,7 @@ function TrendsPanel({ currentUsername }: { currentUsername?: string }) {
           ) : (
             <div className="p-3 rounded-xl bg-white/[0.02] border border-white/5 text-[11px] text-slate-500">
               {loading
-                ? 'Analyzing your activity with AI…'
+                ? 'Analyzing your activity with AI...'
                 : 'AI analysis unavailable right now. The stats above are live from your recorded data.'}
             </div>
           )}

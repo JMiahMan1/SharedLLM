@@ -46,7 +46,7 @@ export default function LocationBackgroundNotice() {
     return (
       <Notice
         icon={<MapPinOff size={16} className="text-amber-400 shrink-0 mt-0.5" />}
-        text="Location is set to “While using the app”, so sharing stops soon after you close Jarvis and your family sees where you were hours ago. Choose “Allow all the time”."
+        text={'Location is set to "While using the app", so sharing stops soon after you close Jarvis and your family sees where you were hours ago. Choose "Allow all the time".'}
         action="Allow all the time"
         onAction={requestBackgroundLocation}
       />

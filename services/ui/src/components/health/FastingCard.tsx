@@ -149,7 +149,7 @@ export default function FastingCard() {
               </p>
               <p className="text-[11px] text-slate-400">
                 {clock.reached ? 'Thanks be to God. Break it gently, then end the fast.' : 'left'}
-                {clock.day && active.days ? ` · day ${Math.min(clock.day, active.days)} of ${active.days}` : ''}
+                {clock.day && active.days ? ` | day ${Math.min(clock.day, active.days)} of ${active.days}` : ''}
               </p>
             </>
           ) : (
@@ -157,8 +157,8 @@ export default function FastingCard() {
           )}
           <p className="mt-1 text-[11px] text-slate-500" data-testid="fasting-times">
             Began {localWhen(active.started_at, now)}
-            {clock.ends ? ` · ends ${localWhen(clock.ends, now)}` : ' · no end set'}
-            {clock.remainingSeconds !== null ? ` · ${formatCountdown(clock.elapsedSeconds)} so far` : ''}
+            {clock.ends ? ` | ends ${localWhen(clock.ends, now)}` : ' | no end set'}
+            {clock.remainingSeconds !== null ? ` | ${formatCountdown(clock.elapsedSeconds)} so far` : ''}
             {correcting === null && (
               <button
                 type="button"
@@ -328,8 +328,8 @@ export default function FastingCard() {
           {data.recent.map((fast) => (
             <li key={fast.id} className="flex justify-between gap-2">
               <span>
-                {fast.kind_name ? `${fast.kind_name} · ` : ''}
-                {localWhen(fast.started_at, now)} → {fast.ended_at ? localWhen(fast.ended_at, now) : ''}
+                {fast.kind_name ? `${fast.kind_name} | ` : ''}
+                {localWhen(fast.started_at, now)} to {fast.ended_at ? localWhen(fast.ended_at, now) : ''}
               </span>
               <span className="tabular-nums">{formatMinutes(fast.elapsed_minutes)}</span>
             </li>

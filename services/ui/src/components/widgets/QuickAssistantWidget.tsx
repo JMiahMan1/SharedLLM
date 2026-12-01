@@ -122,7 +122,7 @@ const QuickAssistantWidget = ({ settingsButton }: IWidgetProps) => {
               </div>
             </div>
           ))}
-          {sending && <p className="text-xs text-slate-500 animate-pulse">Thinking…</p>}
+          {sending && <p className="text-xs text-slate-500 animate-pulse">Thinking...</p>}
         </div>
       )}
 

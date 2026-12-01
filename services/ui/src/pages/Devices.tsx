@@ -132,7 +132,7 @@ function AppControls({ owner }: { owner: string }) {
     },
     onError: (e: Error) => toast.error(e.message || 'Could not save app control'),
   });
-  if (isLoading) return <p className="text-xs text-slate-500">Loading app control…</p>;
+  if (isLoading) return <p className="text-xs text-slate-500">Loading app control...</p>;
   if (error || !data) return <p className="text-xs text-amber-300/90">App control could not be read for @{owner}.</p>;
   // The server holds new installs unless a parent switches this off, and the
   // phone assumes the same, so an answer that has not arrived yet must not read
@@ -289,7 +289,7 @@ function formatEntityState(ent: EsphomeEntityRow): string | null {
     const parts = [String(ent.state)];
     if (ent.volume_pct != null) parts.push(`${ent.volume_pct}%`);
     if (ent.muted) parts.push('muted');
-    return parts.join(' · ');
+    return parts.join(' | ');
   }
   return ent.unit ? `${ent.state} ${ent.unit}` : String(ent.state);
 }
@@ -436,7 +436,7 @@ function EsphomeDeviceSection({
       <div className="rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-2.5 text-xs space-y-2">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
-            ESPHome companion device · native TCP API &amp; OTA
+            ESPHome companion device | native TCP API &amp; OTA
           </p>
           <p className="mt-1 text-slate-300">
             Managed over ESPHome native protocol rather than Android MDM. Wake the {deviceNoun(device.kind)} before probing, controlling, or pushing OTA firmware if it sleeps between checks.
@@ -449,12 +449,12 @@ function EsphomeDeviceSection({
         )}
         {probeInfo && (
           <p className="text-emerald-300" data-testid={`mdm-esphome-info-${device.device_key}`}>
-            Online · {[
+            Online | {[
               probeInfo.friendly_name || probeInfo.name,
               probeInfo.model,
               probeInfo.esphome_version ? `ESPHome ${String(probeInfo.esphome_version)}` : null,
               probeInfo.project_version ? `fw ${String(probeInfo.project_version)}` : null,
-            ].filter(Boolean).join(' · ')}
+            ].filter(Boolean).join(' | ')}
           </p>
         )}
 
@@ -522,7 +522,7 @@ function EsphomeDeviceSection({
                       aria-label={`Glance text for ${device.label || target}`}
                       value={glanceLine}
                       onChange={(e) => setGlanceLine(e.target.value)}
-                      placeholder="Watch face glance text…"
+                      placeholder="Watch face glance text..."
                       className="glass-input flex-1 min-w-[140px] bg-black/30 px-2 py-1 text-xs"
                       data-testid={`mdm-esphome-glance-input-${device.device_key}`}
                     />
@@ -557,7 +557,7 @@ function EsphomeDeviceSection({
                       aria-label={`Notification message for ${device.label || target}`}
                       value={notifyMsg}
                       onChange={(e) => setNotifyMsg(e.target.value)}
-                      placeholder="Message to show on watch…"
+                      placeholder="Message to show on watch..."
                       className="glass-input flex-1 min-w-[140px] bg-black/30 px-2 py-1 text-xs"
                       data-testid={`mdm-esphome-notify-msg-${device.device_key}`}
                     />
@@ -665,7 +665,7 @@ function EsphomeDeviceSection({
                         {label}{' '}
                         <span className="text-[10px] uppercase text-slate-500">({domain || 'entity'})</span>
                         {stateSummary ? (
-                          <span className="ml-1.5 text-[11px] text-emerald-300">· {stateSummary}</span>
+                          <span className="ml-1.5 text-[11px] text-emerald-300">| {stateSummary}</span>
                         ) : null}
                       </span>
 
@@ -979,7 +979,7 @@ function DeviceCard({
   device: MdmDevice;
   members?: MdmMember[];
   isAdmin?: boolean;
-  /** Minor owners of this family (username → display name), so a child's phone shows their notice settings. */
+  /** Minor owners of this family (username -> display name), so a child's phone shows their notice settings. */
   minorOwners?: Map<string, string>;
   onRefresh: () => void;
   onOpenDetails: (device: MdmDevice) => void;
@@ -1012,7 +1012,7 @@ function DeviceCard({
   const facts: Array<[string, string]> = esphome
     ? [
         ['Owner', device.owner_display_name || device.owner_username || 'unknown'],
-        ['Platform', `ESPHome · ${deviceKindLabel(device.kind)}`],
+        ['Platform', `ESPHome | ${deviceKindLabel(device.kind)}`],
         ['Hardware', device.hardware || device.model || 'unknown'],
         ['ESPHome', device.esphome_version || 'unknown'],
         ['Firmware', device.app_version || 'unknown'],
@@ -1023,7 +1023,7 @@ function DeviceCard({
         ['Owner', device.owner_display_name || device.owner_username || 'unknown'],
         ['Form factor', deviceKindLabel(device.kind)],
         ['Model', [device.manufacturer, device.model].filter(Boolean).join(' ') || 'unknown'],
-        [isWindowsPc ? 'Windows' : 'Android', [device.os_version, device.os_build].filter(Boolean).join(' · ') || 'unknown'],
+        [isWindowsPc ? 'Windows' : 'Android', [device.os_version, device.os_build].filter(Boolean).join(' | ') || 'unknown'],
         ['Jarvis app', device.app_version ? `${device.app_version}${device.app_build ? ` (build ${device.app_build})` : ''}` : 'unknown'],
         ...(batteryText ? ([['Battery', batteryText]] as Array<[string, string]>) : []),
         ['Last seen', device.last_seen_at ? relativeTime(device.last_seen_at) : 'never'],
@@ -1119,7 +1119,7 @@ function DeviceCard({
       className={`glass-button border-red-500/30 bg-red-600/20 px-3 text-xs text-red-200 ${TOUCH}`}
       data-testid={`mdm-delete-${device.device_key}`}
     >
-      {remove.isPending ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />} Delete…
+      {remove.isPending ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />} Delete...
     </button>
   ) : null;
 
@@ -1132,7 +1132,7 @@ function DeviceCard({
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm text-white">{device.label || device.model || deviceKindLabel(device.kind)}</span>
           <span className="block truncate text-xs text-slate-500" data-testid={`mdm-device-badge-${device.device_key}`}>
-            {devicePlatformLabel(device)} · {deviceKindLabel(device.kind)} · {device.device_key}
+            {devicePlatformLabel(device)} | {deviceKindLabel(device.kind)} | {device.device_key}
           </span>
         </span>
         {isAdmin && members.length > 0 && (
@@ -1199,7 +1199,7 @@ function DeviceCard({
         <>
           <div className="rounded-xl border border-white/5 bg-black/20 p-2 text-xs">
             <p className="text-[10px] uppercase tracking-wider text-slate-500">
-              Protection {guard?.reportedAt ? `· reported ${relativeTime(guard.reportedAt)}` : ''}
+              Protection {guard?.reportedAt ? `| reported ${relativeTime(guard.reportedAt)}` : ''}
             </p>
             {guard ? (
               <ul className="mt-1 grid grid-cols-1 gap-x-3 gap-y-1 sm:grid-cols-2" data-testid={`mdm-guard-${device.device_key}`}>
@@ -1266,7 +1266,7 @@ function DeviceCard({
                 className={`glass-button border-red-500/30 bg-red-600/20 px-3 text-xs text-red-200 ${TOUCH}`}
                 data-testid={`mdm-wipe-${device.device_key}`}
               >
-                <ShieldAlert size={14} /> Wipe…
+                <ShieldAlert size={14} /> Wipe...
               </button>
             )}
           </div>
@@ -1407,7 +1407,7 @@ function LibraryBooks() {
   return (
     <div className="border-t border-white/5 pt-2" data-testid="mdm-library-books">
       <p className="text-[10px] uppercase tracking-wider text-slate-500">From the family library (read-only)</p>
-      {isLoading && <p className="mt-1 text-xs text-slate-500">Loading library…</p>}
+      {isLoading && <p className="mt-1 text-xs text-slate-500">Loading library...</p>}
       {error && <p className="mt-1 text-xs text-amber-300/90">The family library could not be loaded.</p>}
       {data && !data.configured && <p className="mt-1 text-xs text-slate-500">{data.reason}</p>}
       {data?.configured && data.error && <p className="mt-1 text-xs text-amber-300/90">{data.error}</p>}
@@ -1456,7 +1456,7 @@ function AuditLogPanel() {
     <Panel title="Activity log" icon={History}
       aside={<span className="text-xs text-slate-500">{data?.events.length ?? 0} recent</span>}>
       <div className="space-y-1 p-4" data-testid="mdm-audit">
-        {isLoading && <p className="text-xs text-slate-500">Loading activity…</p>}
+        {isLoading && <p className="text-xs text-slate-500">Loading activity...</p>}
         {error && <p className="text-xs text-amber-300/90">The activity log could not be loaded.</p>}
         {data && data.events.length === 0 && (
           <p className="text-xs text-slate-500">No device-management actions have been taken yet.</p>
@@ -1600,7 +1600,7 @@ export default function Devices() {
           icon={Cpu}
           aside={<span className="text-xs text-slate-500">{myDevices.data?.length ?? 0} device(s)</span>}
         >
-          {myDevices.isLoading && <p className="p-4 text-sm text-slate-500">Loading your devices…</p>}
+          {myDevices.isLoading && <p className="p-4 text-sm text-slate-500">Loading your devices...</p>}
           {myDevices.data && myDevices.data.length === 0 && (
             <p className="p-4 text-sm text-slate-500" data-testid="my-devices-empty">
               No devices currently assigned to you. An administrator can assign an ESPHome watch, speaker, or smart display.
@@ -1641,7 +1641,7 @@ export default function Devices() {
 
   const refused = isAxiosError(inventory.error) && inventory.error.response?.status === 403;
   const members = inventory.data?.members ?? [];
-  // Minors in the family (username → display name): their devices show the
+  // Minors in the family (username -> display name): their devices show the
   // parent-side notice settings next to App control.
   const minorOwners = new Map<string, string>();
   for (const m of family.data ?? []) {
@@ -1744,7 +1744,7 @@ export default function Devices() {
               <div className="mt-3 rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3" data-testid="devices-drop-in-banner">
                 <div className="flex items-center gap-2 mb-1">
                   <span className="text-xs font-semibold text-indigo-200">Drop-In active</span>
-                  <span className="text-xs text-slate-400">· {dropInNode}</span>
+                  <span className="text-xs text-slate-400">| {dropInNode}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <button

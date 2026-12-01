@@ -81,7 +81,7 @@ beforeEach(() => {
 
 describe('video call helpers', () => {
   it('labels a frame with the call and whether it was sent', () => {
-    expect(videoCallLine(FRAME)).toMatch(/^Video call · Chrome \(facetime\.apple\.com\) · /);
+    expect(videoCallLine(FRAME)).toMatch(/^Video call | Chrome \(facetime\.apple\.com\) | /);
     expect(videoCallAlertText(FRAME)).toBe('Unsure, not sent');
     expect(videoCallAlertText({ ...FRAME, alert: { state: 'sent', confirmed_frames: 2, needed: 2 } })).toMatch(/parents notified/);
     expect(videoCallLine({ ...FRAME, feature: 'media' })).toBeNull();
@@ -105,7 +105,7 @@ describe('video call helpers', () => {
 describe('ConcernsCard with a video call frame', () => {
   it('shows the call, the unsent state, both checks, review, export and the block button', async () => {
     wrap(<ConcernsCard username="kid1" name="Kid One" />);
-    expect(await screen.findByTestId('concern-video-call')).toHaveTextContent('Video call · Chrome (facetime.apple.com)');
+    expect(await screen.findByTestId('concern-video-call')).toHaveTextContent('Video call | Chrome (facetime.apple.com)');
     expect(screen.getByTestId('concern-alert-state')).toHaveTextContent('Unsure, not sent');
     expect(screen.getByTestId('concern-second-check')).toHaveTextContent('did not agree. ordinary clothing');
     expect(screen.getByTestId('concern-review')).toBeInTheDocument();

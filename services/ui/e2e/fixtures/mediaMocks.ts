@@ -63,7 +63,7 @@ function emptyVariant(name: string): unknown {
 
 /**
  * The unified endpoints answer 200 even when one service is down, with what
- * the other sent and a note in `errors` (§4.5): drop the down service's
+ * the other sent and a note in `errors` (Section 4.5): drop the down service's
  * items (Audiobookshelf items are `abs://`) and say why.
  */
 function partialVariant(body: unknown, scenario: MediaScenario): unknown {
@@ -171,7 +171,7 @@ export async function mockMediaApi(page: Page, scenario: MediaScenario = 'happy'
   const catchAll = (route: Route): Promise<void> => {
     const url = route.request().url();
     // Only the profile itself is answered by seedAuth; anything under it
-    // (/api/users/me/theme…) must not fall through to the network, where the
+    // (/api/users/me/theme...) must not fall through to the network, where the
     // dev server's proxy would send it to a real gateway.
     if (new URL(url).pathname === '/api/users/me') return route.fallback();
     if (new URL(url).pathname === INTEGRATIONS_STATUS_PATH) return route.fulfill({ json: integrationsStatus() });

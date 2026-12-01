@@ -65,12 +65,12 @@ export default function TaggedBiblesSection({
         </button>
       </div>
       <p className="text-[11px] text-slate-500">
-        Tag a book <span className="text-slate-300">Bible</span> in Calibre (Knowledge → Family library) and it is installed
+        Tag a book <span className="text-slate-300">Bible</span> in Calibre (Knowledge &gt; Family library) and it is installed
         here {tagged.data ? `within ${tagged.data.auto_sync_hours} hours` : 'automatically'}, with its study notes. Only that
         exact tag counts.
       </p>
       {tagged.isLoading ? (
-        <p className="flex items-center gap-2 text-xs text-slate-400"><Loader2 size={13} className="animate-spin" /> Reading the library…</p>
+        <p className="flex items-center gap-2 text-xs text-slate-400"><Loader2 size={13} className="animate-spin" /> Reading the library...</p>
       ) : tagged.isError ? (
         <p className="text-xs text-amber-300/90">{tagged.error instanceof Error ? tagged.error.message : 'The library could not be read.'}</p>
       ) : books.length === 0 ? (
@@ -86,8 +86,8 @@ export default function TaggedBiblesSection({
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-slate-100">{book.title}</p>
                     <p className="text-[11px] text-slate-400">
-                      {book.code ? `${book.code.toUpperCase()}${book.edition && book.edition !== book.code ? ` · ${book.edition_name || book.edition}` : ' · text only'}` : 'Translation not recognised'}
-                      {book.format ? ` · ${book.format}` : ''}
+                      {book.code ? `${book.code.toUpperCase()}${book.edition && book.edition !== book.code ? ` | ${book.edition_name || book.edition}` : ' | text only'}` : 'Translation not recognised'}
+                      {book.format ? ` | ${book.format}` : ''}
                     </p>
                     <p className={`mt-0.5 flex items-center gap-1 text-[11px] ${STATE_STYLE[book.state]}`}>
                       {book.state === 'installed' && <CheckCircle2 size={12} />}

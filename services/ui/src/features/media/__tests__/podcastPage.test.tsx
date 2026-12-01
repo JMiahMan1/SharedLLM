@@ -79,7 +79,7 @@ describe('PodcastPage (P5-T6)', () => {
   it('says when Music Assistant cannot find the podcast\'s episodes, or there are none', async () => {
     server.use(http.get('/api/media/podcast-episodes', () => HttpResponse.json({ detail: 'not in MA' }, { status: 404 })));
     const a = renderAt('/media/podcast/pod-1');
-    expect(await screen.findByText('Couldn’t load the episodes', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText('Couldn\'t load the episodes', {}, { timeout: 5000 })).toBeInTheDocument();
     a.unmount();
     server.use(http.get('/api/media/podcast-episodes', () => HttpResponse.json({ status: 'SUCCESS', episodes: [] })));
     renderAt('/media/podcast/pod-1');
@@ -90,6 +90,6 @@ describe('PodcastPage (P5-T6)', () => {
   it('says when the podcast is gone', async () => {
     server.use(http.get('/api/media/item', () => HttpResponse.json({ detail: 'x' }, { status: 404 })));
     renderAt('/media/podcast/gone');
-    expect(await screen.findByText('This podcast isn’t in your library', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText('This podcast isn\'t in your library', {}, { timeout: 5000 })).toBeInTheDocument();
   });
 });

@@ -61,7 +61,7 @@ describe('DigitalWellbeingCard', () => {
     expect(api.getUsage).toHaveBeenCalledWith('dad', 14);
   });
 
-  it('shows a minor nothing: their raw data is the parents’', () => {
+  it('shows a minor nothing: their raw data is the parents\'', () => {
     auth.user = { username: 'kid', family_role: 'child', is_minor: true };
     const { container } = renderCard();
     expect(container).toBeEmptyDOMElement();

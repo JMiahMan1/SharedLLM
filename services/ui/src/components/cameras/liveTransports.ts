@@ -173,7 +173,7 @@ export function startMse(video: HTMLVideoElement, url: string, cb: TransportCall
         try {
           sb = ms.addSourceBuffer(msg.value);
         } catch {
-          state.fail('This browser cannot play the camera’s video format');
+          state.fail('This browser cannot play the camera\'s video format');
           return;
         }
         sb.mode = 'segments';

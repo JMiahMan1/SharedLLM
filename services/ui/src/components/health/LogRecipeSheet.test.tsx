@@ -16,7 +16,7 @@ const BODY = [
   '- [ ] beans',
   '',
   '## Nutrition',
-  '*Per serving, as stated by the submitter - foodcom:* 400 kcal · 10 g fat · 600 mg sodium · 50 g carbs · 8 g fiber · 4 g sugar · 20 g protein',
+  '*Per serving, as stated by the submitter - foodcom:* 400 kcal \u00b7 10 g fat \u00b7 600 mg sodium \u00b7 50 g carbs \u00b7 8 g fiber \u00b7 4 g sugar \u00b7 20 g protein',
 ].join('\n');
 
 const wrap = (ui: ReactElement) =>
@@ -34,7 +34,7 @@ describe('LogRecipeSheet', () => {
 
     expect(screen.getByTestId('log-recipe-per-serving')).toHaveTextContent('400 kcal');
     fireEvent.click(screen.getByRole('button', { name: '1½ servings' }));
-    expect(screen.getByTestId('log-recipe-totals')).toHaveTextContent('600 kcal · protein 30 g · carbs 75 g · fat 15 g');
+    expect(screen.getByTestId('log-recipe-totals')).toHaveTextContent('600 kcal | protein 30 g | carbs 75 g | fat 15 g');
     fireEvent.click(screen.getByTestId('log-recipe-submit'));
 
     await waitFor(() => expect(api.addFood).toHaveBeenCalledTimes(1));
@@ -83,7 +83,7 @@ describe('LogRecipeSheet', () => {
       <LogRecipeSheet
         title="Soup"
         path="Recipes/Soup.md"
-        body={'## Nutrition\n*Per serving - foodcom:* 200 kcal · 4 g fat'}
+        body={'## Nutrition\n*Per serving - foodcom:* 200 kcal \u00b7 4 g fat'}
         onClose={vi.fn()}
       />,
     );

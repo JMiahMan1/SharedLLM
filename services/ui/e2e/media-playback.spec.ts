@@ -210,7 +210,7 @@ async function waitForLocalPlayerOverlay(page: Page, timeout: number = 15000): P
 
 // Test Suites
 
-test.describe('@live ABS Audiobook → Study TV', () => {
+test.describe('@live ABS Audiobook -> Study TV', () => {
   test.beforeEach(async ({ page }) => {
     const logged = await loginAsAdmin(page);
     if (!logged) test.skip();
@@ -289,7 +289,7 @@ test.describe('@live ABS Audiobook → Study TV', () => {
   });
 });
 
-test.describe('@live MA Music → Study TV', () => {
+test.describe('@live MA Music -> Study TV', () => {
   test.beforeEach(async ({ page }) => {
     const logged = await loginAsAdmin(page);
     if (!logged) test.skip();
@@ -407,7 +407,7 @@ test.describe('@live MA Music → Study TV', () => {
   });
 });
 
-test.describe('@live ABS Audiobook → Web Player (Browser)', () => {
+test.describe('@live ABS Audiobook -> Web Player (Browser)', () => {
   test.beforeEach(async ({ page }) => {
     const logged = await loginAsAdmin(page);
     if (!logged) test.skip();
@@ -518,7 +518,7 @@ test.describe('@live ABS Audiobook → Web Player (Browser)', () => {
   });
 });
 
-test.describe('@live MA Music → Web Player (Browser)', () => {
+test.describe('@live MA Music -> Web Player (Browser)', () => {
   test.beforeEach(async ({ page }) => {
     const logged = await loginAsAdmin(page);
     if (!logged) test.skip();
@@ -586,7 +586,7 @@ test.describe('@live MA Music → Web Player (Browser)', () => {
   });
 });
 
-test.describe('@live ABS Audiobook → Web Player (Android App / Mobile)', () => {
+test.describe('@live ABS Audiobook -> Web Player (Android App / Mobile)', () => {
   test.use({ viewport: { width: 375, height: 812 } });
 
   test.beforeEach(async ({ page }) => {
@@ -693,7 +693,7 @@ test.describe('@live ABS Audiobook → Web Player (Android App / Mobile)', () =>
   });
 });
 
-test.describe('@live MA Music → Web Player (Android App / Mobile)', () => {
+test.describe('@live MA Music -> Web Player (Android App / Mobile)', () => {
   test.use({ viewport: { width: 375, height: 812 } });
 
   test.beforeEach(async ({ page }) => {
@@ -759,7 +759,7 @@ test.describe('@live MA Music → Web Player (Android App / Mobile)', () => {
   });
 });
 
-test.describe('@live ABS Audiobook → Other Devices', () => {
+test.describe('@live ABS Audiobook -> Other Devices', () => {
   test.beforeEach(async ({ page }) => {
     const logged = await loginAsAdmin(page);
     if (!logged) test.skip();

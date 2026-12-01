@@ -26,7 +26,7 @@ interface CardModel {
 }
 
 /**
- * Listen Now (§4.2): what is playing here and around the house, then shelves
+ * Listen Now (Section 4.2): what is playing here and around the house, then shelves
  * of books in progress, recent listening, playlists, favourites and radio,
  * all from one `/api/media/home` call. Each shelf has its own loading,
  * empty and error state; one service being down leaves the other's shelves
@@ -127,7 +127,7 @@ export default function ListenNowPage() {
       <PlayingInYourHome />
 
       {home.isError ? (
-        <ErrorRetry title="Couldn’t load your music" detail="The media service did not answer." onRetry={() => void home.refetch()} />
+        <ErrorRetry title="Couldn't load your music" detail="The media service did not answer." onRetry={() => void home.refetch()} />
       ) : notConnected ? (
         <EmptyState
           title="Connect your music"

@@ -51,7 +51,7 @@ beforeEach(() => {
 });
 
 describe('Blue Letter Bible links', () => {
-  it('are real links in the reader’s translation, so a tap opens them', async () => {
+  it('are real links in the reader\'s translation, so a tap opens them', async () => {
     apiMock.getBibleInterlinear.mockResolvedValue({ ref: 'John 3:16', available: false, attribution: null, verses: [] });
     renderSheet();
     await waitFor(() => expect(screen.getByTestId('bible-action-blb').tagName).toBe('A'));
@@ -60,7 +60,7 @@ describe('Blue Letter Bible links', () => {
     expect(apiMock.getBlbLink).toHaveBeenCalledWith('John 3:16', undefined, 'nkjv');
   });
 
-  it('falls back to Blue Letter Bible’s interlinear when none is imported', async () => {
+  it('falls back to Blue Letter Bible\'s interlinear when none is imported', async () => {
     apiMock.getBibleInterlinear.mockResolvedValue({ ref: 'John 3:16', available: false, attribution: null, verses: [] });
     renderSheet();
     await waitFor(() => expect(screen.getByTestId('bible-action-interlinear').tagName).toBe('A'));
@@ -114,14 +114,14 @@ describe('sharing to the family chat', () => {
 });
 
 describe('verseShareText', () => {
-  it('matches the chat’s verse line', () => {
+  it('matches the chat\'s verse line', () => {
     expect(verseShareText('John 3:16', ' For God so loved ', 'nkjv')).toBe('📖 John 3:16 (NKJV): "For God so loved"');
     expect(verseShareText('John 3:16', 'For God', undefined, '  ')).toBe('📖 John 3:16: "For God"');
   });
 });
 
 describe('Word study', () => {
-  it('is offered once a Strong’s concordance is installed, and opens on the verse', async () => {
+  it('is offered once a Strong\'s concordance is installed, and opens on the verse', async () => {
     apiMock.getBibleInterlinear.mockResolvedValue({ ref: 'John 3:16', available: false, attribution: null, verses: [] });
     apiMock.getBibleLexiconStatus.mockResolvedValue({ installed: true, entries: 14000, occurrences: 200000, source: 's' });
     apiMock.getBibleLexiconVerse.mockResolvedValue({ reference: 'John 3:16', source: 'concordance', words: [] });

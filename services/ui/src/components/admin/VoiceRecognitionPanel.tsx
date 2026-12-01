@@ -34,7 +34,7 @@ function Spread({ label, s }: { label: string; s: ScoreSpread | null }) {
       <p className="mb-1 font-medium uppercase tracking-wider text-slate-500">{label}</p>
       {s ? (
         <p className="text-slate-200">
-          {s.n} scores · lowest {pct(s.min)} · typical {pct(s.median)} · highest {pct(s.max)}
+          {s.n} scores | lowest {pct(s.min)} | typical {pct(s.median)} | highest {pct(s.max)}
         </p>
       ) : (
         <p className="text-slate-500">None yet</p>
@@ -97,7 +97,7 @@ export const VoiceRecognitionPanel: FC = () => {
       </div>
 
       {isError && <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200">{errorText(error, 'Could not load voice recognition')}</p>}
-      {isPending && <p className="text-sm text-slate-400">Loading…</p>}
+      {isPending && <p className="text-sm text-slate-400">Loading...</p>}
 
       {cal && (
         <div className="mb-5 space-y-2" data-testid="voice-calibration">

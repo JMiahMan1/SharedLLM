@@ -128,7 +128,7 @@ describe('LibraryPage (P5-T3)', () => {
 
     server.use(http.get('/api/media/library/:tab', () => HttpResponse.json({ detail: 'x' }, { status: 500 })));
     renderAt('/media/library/artists');
-    expect(await screen.findByText('Couldn’t load artists', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText('Couldn\'t load artists', {}, { timeout: 5000 })).toBeInTheDocument();
   });
 
   it('UX-40 points to settings when no audiobook server is connected', async () => {

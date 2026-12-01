@@ -58,7 +58,7 @@ describe('JarvisLab page', () => {
 });
 
 describe('RavenAuditLog', () => {
-  it('shows the selected mission’s full log, fetched by id', async () => {
+  it('shows the selected mission\'s full log, fetched by id', async () => {
     server.use(
       http.get('/api/admin/raven/queue', () => HttpResponse.json([mission({ output_log: null })])),
       http.get('/api/raven/missions/:id', () => HttpResponse.json(mission({ output_log: LOG }))),

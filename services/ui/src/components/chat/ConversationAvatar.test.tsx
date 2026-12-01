@@ -29,7 +29,7 @@ const member = (over: Partial<FamilyMember> = {}): FamilyMember => ({
 });
 
 describe('ConversationAvatar', () => {
-  it('gives a direct message the other person’s uploaded picture', () => {
+  it('gives a direct message the other person\'s uploaded picture', () => {
     const people = buildFamilyLookup([member()]);
     render(
       <ConversationAvatar

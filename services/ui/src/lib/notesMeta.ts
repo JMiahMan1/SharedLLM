@@ -120,7 +120,7 @@ export function hasStoredHeader(content: string): boolean {
 /** A card preview: the note's text without its stored header. */
 export function notePreview(content: string, max = 220): string {
   const body = noteBody(content).trim();
-  return body.length > max ? `${body.slice(0, max)}…` : body;
+  return body.length > max ? `${body.slice(0, max)}...` : body;
 }
 
 /**

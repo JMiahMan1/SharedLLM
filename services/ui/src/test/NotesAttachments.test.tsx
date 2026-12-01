@@ -65,7 +65,7 @@ describe('Note attachments', () => {
     vi.unstubAllGlobals();
   });
 
-  it('shows a note’s photo on its card and in the visual editor, and saves the line back unchanged', async () => {
+  it('shows a note\'s photo on its card and in the visual editor, and saves the line back unchanged', async () => {
     const user = userEvent.setup();
     const calls: AttachmentCall[] = [];
     serveGarden(calls);
@@ -107,7 +107,7 @@ describe('Note attachments', () => {
     expect(writes().at(-1)?.content).toContain('![bed.png](.attachments.77/bed.png)');
   });
 
-  it('deletes an attachment’s file and its link, after asking', async () => {
+  it('deletes an attachment\'s file and its link, after asking', async () => {
     const user = userEvent.setup();
     const calls: AttachmentCall[] = [];
     serveGarden(calls);
@@ -168,7 +168,7 @@ describe('Note attachments', () => {
     });
   });
 
-  it('shows the server’s refusal and leaves the text alone', async () => {
+  it('shows the server\'s refusal and leaves the text alone', async () => {
     const user = userEvent.setup();
     const calls: AttachmentCall[] = [];
     serveGarden(calls, {

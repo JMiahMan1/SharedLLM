@@ -135,7 +135,7 @@ export default function RavenOpsPanel() {
   });
 
   if (configLoading) {
-    return <div className="text-slate-400 animate-pulse text-sm">Loading Raven settings…</div>;
+    return <div className="text-slate-400 animate-pulse text-sm">Loading Raven settings...</div>;
   }
   if (configError || !config) {
     return <div className="text-red-400 text-sm">Raven settings could not be loaded.</div>;
@@ -261,7 +261,7 @@ export default function RavenOpsPanel() {
             disabled={downloadModelsMutation.isPending}
             className={`${btn} text-blue-300`}
           >
-            {downloadModelsMutation.isPending ? 'Downloading…' : 'Download voice models'}
+            {downloadModelsMutation.isPending ? 'Downloading...' : 'Download voice models'}
           </button>
         </div>
         {!voices.length && (
@@ -333,7 +333,7 @@ export default function RavenOpsPanel() {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 mb-1">
                 <span className="bg-emerald-500/10 text-emerald-300 px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-widest">{mission.status}</span>
-                <span className="text-xs text-slate-400">#{mission.id} · {mission.mission_type}</span>
+                <span className="text-xs text-slate-400">#{mission.id} | {mission.mission_type}</span>
               </div>
               <p className="text-xs text-slate-300 line-clamp-2 break-words">{mission.proposed_mission}</p>
               <div className="w-full bg-black/40 rounded-full h-1.5 mt-2 overflow-hidden">
@@ -385,7 +385,7 @@ export default function RavenOpsPanel() {
             <p className="text-xs text-slate-400 line-clamp-1 break-words">{mission.proposed_mission}</p>
             <p className="text-[10px] text-slate-500 mt-1">
               {mission.completed_at ? new Date(mission.completed_at).toLocaleString() : ''}
-              {mission.duration != null ? ` · ${formatDuration(mission.duration)}` : ''}
+              {mission.duration != null ? ` | ${formatDuration(mission.duration)}` : ''}
             </p>
           </button>
         ))}
@@ -415,7 +415,7 @@ export default function RavenOpsPanel() {
           className={`${btn} mt-2 w-full sm:w-auto text-emerald-300`}
         >
           <Play size={12} />
-          {startMissionMutation.isPending ? 'Queuing…' : 'Start mission'}
+          {startMissionMutation.isPending ? 'Queuing...' : 'Start mission'}
         </button>
       </section>
 
@@ -483,7 +483,7 @@ function MissionSection({ icon, title, loading, empty, children }: {
     <section className="pt-6 border-t border-white/10">
       <h4 className="flex items-center gap-2 text-sm font-bold text-slate-300 mb-4 uppercase tracking-widest">{icon}{title}</h4>
       {loading ? (
-        <p className="text-slate-500 text-sm">Loading…</p>
+        <p className="text-slate-500 text-sm">Loading...</p>
       ) : children.length === 0 ? (
         <p className="rounded-2xl border border-white/5 bg-white/5 px-4 py-6 text-center text-sm text-slate-500">{empty}</p>
       ) : (

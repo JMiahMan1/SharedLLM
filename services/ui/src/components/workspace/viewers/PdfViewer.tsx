@@ -57,7 +57,7 @@ export function PdfViewer({ url }: PdfViewerProps) {
 
   return (
     <div className="h-full w-full overflow-auto custom-scrollbar bg-[#1a1f2e] p-3">
-      {loading && <div className="text-slate-400 text-sm p-4">Loading PDF…</div>}
+      {loading && <div className="text-slate-400 text-sm p-4">Loading PDF...</div>}
       {error && <div className="text-red-400 text-sm p-4">PDF error: {error}</div>}
       {pages > 0 && <div className="text-[11px] text-slate-500 mb-2">{pages} page(s)</div>}
       <div ref={containerRef} className="flex flex-col items-center" />

@@ -339,7 +339,7 @@ export default function RoomMapPanel() {
           </fieldset>
 
           {loadError && <p className="text-sm text-amber-300/90" role="alert" data-testid="room-map-load-error">{failureText(loadError)}</p>}
-          {(map.isLoading || areas.isLoading) && <p className="text-sm text-slate-500">Loading rooms…</p>}
+          {(map.isLoading || areas.isLoading) && <p className="text-sm text-slate-500">Loading rooms...</p>}
           {areas.data && areas.data.length === 0 && (
             <p className="text-sm text-slate-500">The hub has no rooms yet. Add rooms (areas) first, then map them.</p>
           )}
@@ -351,8 +351,8 @@ export default function RoomMapPanel() {
                   <p className="break-words text-sm font-medium text-white">{r.name}</p>
                   <p className="text-xs text-slate-400">
                     <span className={`mr-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${STATE_TONE[r.state]}`}>{STATE_TEXT[r.state]}</span>
-                    {r.state !== 'not_mapped' && `${percent(r.accuracy)} · ${r.sessions} pass${r.sessions === 1 ? '' : 'es'}`}
-                    {r.last_recorded && ` · ${relativeTime(r.last_recorded)}`}
+                    {r.state !== 'not_mapped' && `${percent(r.accuracy)} | ${r.sessions} pass${r.sessions === 1 ? '' : 'es'}`}
+                    {r.last_recorded && ` | ${relativeTime(r.last_recorded)}`}
                   </p>
                   {r.staleWhy && r.staleWhy !== map.data?.stale_reason && <p className="text-xs text-amber-300">{r.staleWhy}</p>}
                 </div>
@@ -378,7 +378,7 @@ export default function RoomMapPanel() {
             <div className="space-y-2 rounded-xl bg-white/5 p-3 text-sm" data-testid="room-map-summary">
               <p className="text-white">
                 Overall accuracy <strong>{percent(map.data.overall_accuracy)}</strong>
-                <span className="text-xs text-slate-400"> · {map.data.method === 'fingerprint' ? 'room fingerprints' : 'nearest listener'}</span>
+                <span className="text-xs text-slate-400"> | {map.data.method === 'fingerprint' ? 'room fingerprints' : 'nearest listener'}</span>
               </p>
               {map.data.stale_reason && <p className="text-xs text-amber-300" data-testid="room-map-stale">{map.data.stale_reason}</p>}
               {pairs.length > 0 && (

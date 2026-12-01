@@ -493,7 +493,7 @@ const DeviceControlWidget = ({ settingsButton }: IWidgetProps) => {
               <span>{getDomainLabel(device.domain)}</span>
               {room && (
                 <>
-                  <span>•</span>
+                  <span>|</span>
                   <span className="truncate">{room}</span>
                 </>
               )}
@@ -696,7 +696,7 @@ const DeviceControlWidget = ({ settingsButton }: IWidgetProps) => {
                 onClick={() => setActiveTab('all')}
                 className="text-[10px] text-indigo-400 hover:text-indigo-300 font-bold mt-2 hover:underline"
               >
-                Browse All Devices →
+                Browse All Devices
               </button>
             </div>
           ) : (

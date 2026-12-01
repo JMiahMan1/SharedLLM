@@ -176,7 +176,7 @@ export default function BibleMemorize({ page }: { page?: string }) {
                     <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-500">
                       <LevelDots level={v.level} />
                       <span>{v.mastered ? 'Mastered' : STAGE_LABEL[v.stage]}</span>
-                      <span>· {days <= 0 ? <span className="text-fuchsia-300">due now</span> : `next in ${days} day${days === 1 ? '' : 's'}`}</span>
+                      <span>| {days <= 0 ? <span className="text-fuchsia-300">due now</span> : `next in ${days} day${days === 1 ? '' : 's'}`}</span>
                     </div>
                   </div>
                   <button
@@ -379,7 +379,7 @@ function RecallCard({
           autoFocus
           autoCapitalize="sentences"
           aria-label="Type the verse"
-          placeholder={stage === 'read' ? 'Type it as you read it…' : 'Type the verse…'}
+          placeholder={stage === 'read' ? 'Type it as you read it...' : 'Type the verse...'}
           className="w-full rounded-2xl border border-white/10 bg-slate-900 p-4 font-serif text-lg text-white placeholder-slate-500 outline-none focus:border-fuchsia-400"
         />
       )}

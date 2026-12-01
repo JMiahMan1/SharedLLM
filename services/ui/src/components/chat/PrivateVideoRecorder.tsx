@@ -353,7 +353,7 @@ export default function PrivateVideoRecorder({
         <p className="shrink-0 px-4 pt-2 text-center text-xs text-slate-300" data-testid="private-recorder-length">
           {formatDuration(clip?.duration ?? 0)}
           {stoppedBy === 'time' ? ' (stopped at the 3 minute limit)' : stoppedBy === 'size' ? ' (stopped at the size limit)' : ''}
-          {sending && sending.count > 0 ? ` · Sending ${sending.done} of ${sending.count}` : ''}
+          {sending && sending.count > 0 ? ` | Sending ${sending.done} of ${sending.count}` : ''}
         </p>
       )}
       {onPhoto && stage === 'ready' && (

@@ -236,7 +236,7 @@ export default function TelemetryReportsPanel() {
           </button>
         )}
         <button type="button" className={btn} onClick={requestNow} disabled={requesting}>
-          {requesting ? 'Queuing…' : 'Request report now'}
+          {requesting ? 'Queuing...' : 'Request report now'}
         </button>
         {activeJob && (
           <button
@@ -255,7 +255,7 @@ export default function TelemetryReportsPanel() {
           {activeJob.enabled
             ? `Next run: ${activeJob.next_run_at ? new Date(activeJob.next_run_at).toLocaleString() : 'Not scheduled'}`
             : 'Paused: no scheduled runs until resumed'}
-          {activeJob.last_status ? ` · last: ${activeJob.last_status}` : ''}
+          {activeJob.last_status ? ` | last: ${activeJob.last_status}` : ''}
         </p>
       )}
 
@@ -274,7 +274,7 @@ export default function TelemetryReportsPanel() {
       <div className="space-y-2">
         <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Recent reports</h3>
         {loading ? (
-          <p className="text-xs text-slate-500">Loading…</p>
+          <p className="text-xs text-slate-500">Loading...</p>
         ) : reports.length === 0 ? (
           <p className="text-xs text-slate-500">No reports yet. Request one whenever you want.</p>
         ) : (
@@ -287,7 +287,7 @@ export default function TelemetryReportsPanel() {
             >
               <div className="flex items-center justify-between text-[11px] text-slate-500">
                 <span className="uppercase tracking-wider">
-                  {report.period} · {report.type}
+                  {report.period} | {report.type}
                 </span>
                 <span>{new Date(report.generated_at).toLocaleString()}</span>
               </div>

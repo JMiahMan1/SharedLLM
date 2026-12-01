@@ -17,7 +17,7 @@ export interface RowItem extends MenuItemSource {
 
 /**
  * One item in a list: artwork (or its number), title, who it is by, length,
- * and the "…" menu. A collection opens its page; anything else plays on the
+ * and the "..." menu. A collection opens its page; anything else plays on the
  * selected output, with a spinner on this row only while it starts.
  */
 export function TrackRow({

@@ -78,12 +78,12 @@ function BookRow({ book, isAdmin }: { book: LibraryBook; isAdmin: boolean }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm font-semibold text-slate-100">
           {book.title}
-          <span className="font-normal text-slate-400"> · {book.authors.join(' & ') || 'Unknown'}</span>
-          {book.series ? <span className="text-[11px] text-slate-500"> · {book.series}{book.series_index ? ` #${book.series_index}` : ''}</span> : null}
+          <span className="font-normal text-slate-400"> | {book.authors.join(' & ') || 'Unknown'}</span>
+          {book.series ? <span className="text-[11px] text-slate-500"> | {book.series}{book.series_index ? ` #${book.series_index}` : ''}</span> : null}
         </p>
         <span className={`text-[10px] ${book.readable ? 'text-slate-500' : 'text-amber-300'}`}>
           {book.formats.join(', ') || 'no file'}
-          {!book.readable && book.formats.length ? ' · Jarvis sees the title only' : ''}
+          {!book.readable && book.formats.length ? ' | Jarvis sees the title only' : ''}
         </span>
       </div>
       <BookTags book={book} isAdmin={isAdmin} />
@@ -187,7 +187,7 @@ function AddBook({ onDone }: { onDone: () => void }) {
         // Added, but the catalogues did not know it (or one answered with an error): the person should know.
         toast(out.message, { duration: 10_000 });
       } else {
-        toast.success(`Added “${out.title}”${out.tags.length ? ` with ${out.tags.join(', ')}` : ''}. Jarvis is indexing it now.`);
+        toast.success(`Added "${out.title}"${out.tags.length ? ` with ${out.tags.join(', ')}` : ''}. Jarvis is indexing it now.`);
       }
       void queryClient.invalidateQueries({ queryKey: ['library'] });
       onDone();
@@ -238,7 +238,7 @@ function AddBook({ onDone }: { onDone: () => void }) {
           <>
             <FileCheck size={22} className="text-emerald-300" aria-hidden />
             <span className="text-sm font-semibold text-slate-100" data-testid="library-chosen-file">{file.name}</span>
-            <span className="text-[11px] text-slate-400">{(file.size / 1_048_576).toFixed(1)} MB · click to choose a different file</span>
+            <span className="text-[11px] text-slate-400">{(file.size / 1_048_576).toFixed(1)} MB | click to choose a different file</span>
           </>
         ) : (
           <>
@@ -272,7 +272,7 @@ function AddBook({ onDone }: { onDone: () => void }) {
         </button>
       </div>
 
-      {inspect.isPending && <p className="flex items-center gap-2 text-xs text-slate-400"><Loader2 size={13} className="animate-spin" /> Reading the book and looking it up…</p>}
+      {inspect.isPending && <p className="flex items-center gap-2 text-xs text-slate-400"><Loader2 size={13} className="animate-spin" /> Reading the book and looking it up...</p>}
       {found && (
         <p className="text-[11px] text-slate-400" data-testid="library-found">
           {sourcesLine(found.sources) || 'Nothing found; fill it in by hand.'} Check everything before adding.
@@ -322,7 +322,7 @@ function AddBook({ onDone }: { onDone: () => void }) {
               >
                 {tag.name}
                 {!tag.existing ? <span className="ml-1 text-[10px] text-amber-300">new</span> : null}
-                <span className="ml-1 text-[10px] text-slate-500">· {tag.why}</span>
+                <span className="ml-1 text-[10px] text-slate-500">| {tag.why}</span>
               </button>
             );
           })}
@@ -360,7 +360,7 @@ function AuditList({ title, list }: { title: string; list: LibraryAuditList }) {
       <summary className="cursor-pointer text-xs font-semibold text-slate-200">{title} ({list.count.toLocaleString()})</summary>
       <p className="text-[11px] text-slate-500">{list.why}</p>
       <ul className="mt-1 space-y-0.5 text-[12px] text-slate-300">
-        {list.books.map((b) => <li key={b.id}>{b.title} · {b.authors.join(' & ')} (id {b.id})</li>)}
+        {list.books.map((b) => <li key={b.id}>{b.title} | {b.authors.join(' & ')} (id {b.id})</li>)}
         {list.count > list.books.length ? <li className="text-slate-500">and {list.count - list.books.length} more</li> : null}
       </ul>
     </details>
@@ -426,7 +426,7 @@ export default function LibraryPanel({ isAdmin }: { isAdmin: boolean }) {
       {auditing && (
         <div className="mt-3 space-y-3 rounded-xl border border-white/5 bg-black/10 p-3" data-testid="library-audit">
           {audit.isLoading ? (
-            <p className="flex items-center gap-2 text-xs text-slate-400"><Loader2 size={13} className="animate-spin" /> Reading the whole shelf…</p>
+            <p className="flex items-center gap-2 text-xs text-slate-400"><Loader2 size={13} className="animate-spin" /> Reading the whole shelf...</p>
           ) : audit.isError ? (
             <p className="text-xs text-amber-300">{errorText(audit.error, 'The audit could not be run.')}</p>
           ) : audit.data ? (
@@ -477,7 +477,7 @@ export default function LibraryPanel({ isAdmin }: { isAdmin: boolean }) {
       </div>
 
       {books.isLoading ? (
-        <p className="mt-3 flex items-center gap-2 text-xs text-slate-400"><Loader2 size={13} className="animate-spin" /> Opening the library…</p>
+        <p className="mt-3 flex items-center gap-2 text-xs text-slate-400"><Loader2 size={13} className="animate-spin" /> Opening the library...</p>
       ) : books.isError ? (
         <p className="mt-3 text-xs text-amber-300">{errorText(books.error, 'The library could not be read.')}</p>
       ) : (

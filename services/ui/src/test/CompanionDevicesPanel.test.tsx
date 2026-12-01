@@ -143,6 +143,6 @@ describe('CompanionDevicesPanel', () => {
     expect(screen.getByLabelText('Battery Charging')).toBeInTheDocument();  // no % on USB
     fireEvent.click(screen.getByRole('button', { name: 'Battery history for Jarvis Watch' }));
     expect(await screen.findByLabelText('Battery, last 24 hours')).toBeInTheDocument();
-    expect(screen.getByText(/3 readings · 62% now/)).toBeInTheDocument();
+    expect(screen.getByText(/3 readings | 62% now/)).toBeInTheDocument();
   });
 });

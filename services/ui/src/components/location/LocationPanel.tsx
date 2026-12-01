@@ -666,7 +666,7 @@ const LocationPanel = () => {
             <option value="none">None / Passenger / Walking</option>
             {vehicles.map((v) => (
               <option key={v.id} value={v.id}>
-                {v.name} ({v.mpg} MPG · ${typeof v.cost_per_gallon === 'number' ? v.cost_per_gallon.toFixed(2) : '0.00'}/{v.fuel_type === 'electric' ? 'kWh' : 'gal'})
+                {v.name} ({v.mpg} MPG | ${typeof v.cost_per_gallon === 'number' ? v.cost_per_gallon.toFixed(2) : '0.00'}/{v.fuel_type === 'electric' ? 'kWh' : 'gal'})
               </option>
             ))}
           </select>
@@ -681,7 +681,7 @@ const LocationPanel = () => {
                 <span className="text-xs font-semibold text-white">{currentVehicle.name}</span>
               </div>
               <span className="text-xs text-slate-400 capitalize">
-                {currentVehicle.fuel_type} · {currentVehicle.mpg} MPG
+                {currentVehicle.fuel_type} | {currentVehicle.mpg} MPG
               </span>
             </div>
 
@@ -985,7 +985,7 @@ const LocationPanel = () => {
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-white truncate">{v.name}</p>
                         <p className="text-[11px] text-slate-400 truncate">
-                          {v.mpg} MPG · ${typeof v.cost_per_gallon === 'number' ? v.cost_per_gallon.toFixed(2) : '0.00'}/{v.fuel_type === 'electric' ? 'kWh' : 'gal'} ·{' '}
+                          {v.mpg} MPG | ${typeof v.cost_per_gallon === 'number' ? v.cost_per_gallon.toFixed(2) : '0.00'}/{v.fuel_type === 'electric' ? 'kWh' : 'gal'} |{' '}
                           <span className="capitalize">{v.fuel_type}</span>
                         </p>
                       </div>

@@ -26,7 +26,7 @@ function NowPlaying({ e, name, send, disabled }: Pick<ControlProps, 'e' | 'name'
   const f = mediaFeatures(e);
   const a = e.attributes ?? {};
   const title = str(a.media_title) || str(a.app_name) || words(e.state);
-  const sub = [str(a.media_artist) || str(a.media_series_title), str(a.media_album_name)].filter(Boolean).join(' · ');
+  const sub = [str(a.media_artist) || str(a.media_series_title), str(a.media_album_name)].filter(Boolean).join(' | ');
   const duration = num(a.media_duration);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

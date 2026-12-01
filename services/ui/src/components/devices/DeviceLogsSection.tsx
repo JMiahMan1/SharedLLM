@@ -45,7 +45,7 @@ function Marker({ item }: { item: LogMarkerItem }) {
   return (
     <div className="my-1 flex justify-center" data-testid="log-marker" data-event={item.event}>
       <span className={`max-w-full rounded-full border px-2.5 py-0.5 text-center font-sans text-[11px] font-medium ${MARKER_TONE[item.event] ?? MARKER_DEFAULT}`}>
-        {timeText(item.at)} · {item.message}
+        {timeText(item.at)} | {item.message}
       </span>
     </div>
   );
@@ -197,10 +197,10 @@ export default function DeviceLogsSection({ deviceId, deviceName }: { deviceId: 
 
   const statusText = {
     idle: '',
-    connecting: 'Connecting…',
+    connecting: 'Connecting...',
     live: paused ? `Paused${waiting ? `, ${waiting} new line${waiting === 1 ? '' : 's'} waiting` : ''}` : 'Live',
     offline: 'Device offline. New lines appear when it reconnects.',
-    retrying: `The log stream was interrupted${problem ? ` (${problem})` : ''}. Trying again…`,
+    retrying: `The log stream was interrupted${problem ? ` (${problem})` : ''}. Trying again...`,
     refused: problem ?? 'The log cannot be shown.',
   }[status];
 
@@ -261,7 +261,7 @@ export default function DeviceLogsSection({ deviceId, deviceName }: { deviceId: 
                 className="h-[55vh] max-h-[36rem] min-h-48 overflow-y-auto overflow-x-hidden rounded-xl bg-black/40 p-2 font-mono text-[11px] leading-snug text-slate-300">
                 {shown.length === 0 && (
                   <p className="p-2 font-sans text-xs text-slate-500">
-                    {search ? 'No lines match.' : status === 'connecting' ? 'Waiting for the device…' : 'No lines yet.'}
+                    {search ? 'No lines match.' : status === 'connecting' ? 'Waiting for the device...' : 'No lines yet.'}
                   </p>
                 )}
                 {shown.map((item, i) => (item.type === 'marker'

@@ -48,7 +48,7 @@ test.describe('Devices: voice hold music', () => {
 
     await panel.getByTestId('hold-music-file').setInputFiles(WAV);
     await expect(panel.getByRole('radio', { name: /Upload your own/ })).toBeChecked();
-    await expect(panel.getByTestId('hold-music-clip')).toContainText('our-theme.wav · 24.5 s');
+    await expect(panel.getByTestId('hold-music-clip')).toContainText('our-theme.wav | 24.5 s');
     await expect(panel.getByRole('alert')).toHaveCount(0);
     await expectTapTargets(panel);
     await expectNoHorizontalOverflow(page);

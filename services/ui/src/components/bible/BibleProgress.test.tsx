@@ -36,7 +36,7 @@ vi.mock('../../services/api', () => ({
       ],
       members: ['parent', 'child'],
       count: 2,
-      note: 'Nobody has shared their reading yet. Share it in Settings → Share my activity.',
+      note: 'Nobody has shared their reading yet. Share it in Settings > Share my activity.',
     }),
   },
 }));
@@ -190,7 +190,7 @@ describe('BibleProgress', () => {
     vi.mocked(api.getBibleActivityFeed).mockResolvedValue({
       entries: [],
       members: [],
-      note: 'Nobody has shared their reading yet. Share it in Settings → Share my activity.',
+      note: 'Nobody has shared their reading yet. Share it in Settings > Share my activity.',
     });
     renderProgress([]);
     await waitFor(() => expect(screen.getByText(/Nobody has shared their reading yet/)).toBeInTheDocument());

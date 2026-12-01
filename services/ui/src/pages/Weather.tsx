@@ -132,7 +132,7 @@ export default function Weather() {
       <div className="mx-auto max-w-4xl space-y-4 p-4" aria-busy="true">
         <div className="glass-panel flex min-h-[220px] flex-col items-center justify-center gap-2 rounded-3xl p-6 text-center">
           <Sun size={32} className="animate-pulse text-sky-300" aria-hidden="true" />
-          <p className="text-sm text-slate-400">Loading forecast…</p>
+          <p className="text-sm text-slate-400">Loading forecast...</p>
         </div>
       </div>
     );
@@ -273,7 +273,7 @@ export default function Weather() {
             </div>
             <p className="text-xs text-slate-300">
               Feels like {round(current.feels_like)}{units.temp}
-              {today && ` · High ${round(today.high)}° · Low ${round(today.low)}°`}
+              {today && ` | High ${round(today.high)}° | Low ${round(today.low)}°`}
             </p>
           </div>
 
@@ -449,8 +449,8 @@ export default function Weather() {
                     data-testid={`day-detail-${d.date}`}
                   >
                     <p className="text-xs text-slate-300">
-                      {d.label} · High {round(d.high)}{units.temp}, Low {round(d.low)}{units.temp}
-                      {d.moon_phase ? ` · ${d.moon_phase} (${Math.round(d.moon_illumination ?? 0)}%)` : ''}
+                      {d.label} | High {round(d.high)}{units.temp}, Low {round(d.low)}{units.temp}
+                      {d.moon_phase ? ` | ${d.moon_phase} (${Math.round(d.moon_illumination ?? 0)}%)` : ''}
                     </p>
                     {dayHints.length > 0 && (
                       <ul className="flex flex-wrap gap-1.5">
@@ -511,7 +511,7 @@ export default function Weather() {
             )}
           </div>
           <p className="text-xs text-slate-400">
-            {windDir ? `${windDir} · ` : ''}Gusts {round(current.gust)} {units.wind}
+            {windDir ? `${windDir} | ` : ''}Gusts {round(current.gust)} {units.wind}
           </p>
         </div>
 

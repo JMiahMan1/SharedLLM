@@ -29,14 +29,14 @@ const IDENTITY_RULE =
   'smooth, slim or otherwise alter the face.';
 
 const SINGLE_RULE =
-  'Keep the person’s face exactly as it is in the original photo: same ' +
+  'Keep the person\'s face exactly as it is in the original photo: same ' +
   'identity, same features, same skin tone. Do not beautify, smooth or ' +
   'otherwise alter the face.';
 
 const PLURAL_RULE =
   'Keep each person recognisably the same individual as in the original, and ' +
   'keep them consistent with one another: do not blend their faces together ' +
-  'and do not give anyone another person’s features. Do not beautify, smooth ' +
+  'and do not give anyone another person\'s features. Do not beautify, smooth ' +
   'or otherwise alter any face.';
 
 /** Nudge the model away from the original framing, which is the usual failure. */

@@ -163,7 +163,7 @@ export default function GamePlayer({ slug, title, src, frameRef, onClose, emoji,
           className="h-36 w-36 rounded-3xl border border-white/25 shadow-2xl"
         />
         <span className="text-2xl font-black tracking-tight text-white drop-shadow">{title}</span>
-        <span className="text-xs font-medium uppercase tracking-widest text-white/75">Loading arcade cabinet…</span>
+        <span className="text-xs font-medium uppercase tracking-widest text-white/75">Loading arcade cabinet...</span>
         <span className="mt-1 h-2 w-32 overflow-hidden rounded-full bg-black/30 p-0.5">
           <span className="block h-full w-1/2 animate-pulse rounded-full bg-white/95" />
         </span>

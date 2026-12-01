@@ -124,7 +124,7 @@ describe('PresenceWidget', () => {
     );
     renderWithProviders(<PresenceWidget {...props} />);
 
-    expect(await screen.findByText('Home → Study')).toBeInTheDocument();
+    expect(await screen.findByText('Home to Study')).toBeInTheDocument();
     // formatMiles drops the decimal at >= 10 miles, so this is "12 mi".
     expect(screen.getByText(/^12 mi$/)).toBeInTheDocument();
     expect(screen.getByText(/Alex/)).toBeInTheDocument();

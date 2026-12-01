@@ -142,7 +142,7 @@ export function benchmarkLine(benchmarks: TrainerBenchmarks | null | undefined):
   if (!benchmarks.total) return 'no benchmark results yet';
   const weak = (benchmarks.weak_categories ?? []).slice(0, 3);
   if (!weak.length) return 'every graded category is above 60';
-  return weak.map((item) => `${item.category} ${item.score}/100`).join(' · ');
+  return weak.map((item) => `${item.category} ${item.score}/100`).join(' | ');
 }
 
 /** Alpaca's model inventory, as `GET /api/trainer/models` reports it. */
@@ -219,7 +219,7 @@ export function freeVramLabel(hardware: TrainerHardware | null | undefined): str
 
 /** Whether a pass can run now, and the one line that explains it. */
 export function hardwareVerdict(hardware: TrainerHardware | null | undefined): { ready: boolean; label: string } {
-  if (!hardware) return { ready: false, label: 'asking the model host…' };
+  if (!hardware) return { ready: false, label: 'asking the model host...' };
   if (!hardware.reachable) {
     return { ready: false, label: hardware.reasons?.[0] || 'the model host did not answer' };
   }
@@ -336,7 +336,7 @@ export function scrubLabel(
   if (row.scrub_dropped_steps) {
     parts.push(`${row.scrub_dropped_steps} step${row.scrub_dropped_steps === 1 ? '' : 's'} removed`);
   }
-  return parts.join(' · ');
+  return parts.join(' | ');
 }
 
 /** How an outcome reads: only a checked success is green. */
@@ -398,18 +398,18 @@ export function healthRows(health: TeacherHealth | null | undefined): { label: s
   return [
     {
       label: 'Last sync from the Mac',
-      value: sync ? `${when(sync.at)} · ${sync.ok ? 'ok' : 'failed'} · ${sync.queue_length} queued` : 'never',
+      value: sync ? `${when(sync.at)} | ${sync.ok ? 'ok' : 'failed'} | ${sync.queue_length} queued` : 'never',
       failing: failing.has('sync'),
     },
     {
       label: 'Last lessons written',
-      value: health?.lessons ? `${when(health.lessons.at)} · ${health.lessons.written} new, ${health.lessons.total} in all` : 'never',
+      value: health?.lessons ? `${when(health.lessons.at)} | ${health.lessons.written} new, ${health.lessons.total} in all` : 'never',
       failing: failing.has('lessons'),
     },
     {
       label: 'Last teacher evaluation',
       value: evaluation?.at
-        ? `${when(evaluation.at)} · ${evaluation.passed ?? 0}/${evaluation.cases ?? 0} passed`
+        ? `${when(evaluation.at)} | ${evaluation.passed ?? 0}/${evaluation.cases ?? 0} passed`
         : evaluation?.waiting
           ? `waiting for an idle card since ${when(evaluation.waiting.since)}`
           : 'never',
@@ -418,7 +418,7 @@ export function healthRows(health: TeacherHealth | null | undefined): { label: s
     {
       label: 'Last dataset snapshot',
       value: health?.snapshot
-        ? `${when(health.snapshot.at)} · ${health.snapshot.train_rows} train / ${health.snapshot.eval_rows} eval rows`
+        ? `${when(health.snapshot.at)} | ${health.snapshot.train_rows} train / ${health.snapshot.eval_rows} eval rows`
         : 'none yet',
       failing: failing.has('snapshot'),
     },

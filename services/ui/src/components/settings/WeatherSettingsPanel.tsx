@@ -79,7 +79,7 @@ function OwnPlaceForm({ initial, places, saving, onSave }: {
           aria-label="Use a saved place"
           className="glass-input w-full bg-black/30"
         >
-          <option value="" disabled>Use a saved place…</option>
+          <option value="" disabled>Use a saved place...</option>
           {places.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       )}

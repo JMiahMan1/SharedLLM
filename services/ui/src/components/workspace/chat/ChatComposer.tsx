@@ -151,7 +151,7 @@ export default function ChatComposer({
           }}
           aria-label="Workspace prompt"
           rows={compact ? 2 : 1}
-          placeholder={running ? 'Type to queue a follow-up…' : askModeMeta(mode).placeholder}
+          placeholder={running ? 'Type to queue a follow-up...' : askModeMeta(mode).placeholder}
           className="min-h-12 md:min-h-10 max-h-[40dvh] flex-1 resize-none rounded-xl border border-white/10 bg-black/50 px-3 py-2.5 md:py-2 text-base md:text-sm text-white placeholder-slate-600 outline-none focus:border-indigo-500"
         />
         {running && onStop && (
@@ -177,7 +177,7 @@ export default function ChatComposer({
       </div>
       {!compact && (
         <p className="hidden md:flex items-center gap-1 text-[10px] text-slate-500">
-          <CornerDownLeft size={10} /> Enter to {running ? 'queue' : 'send'} · Shift+Enter for a new line{running ? ' · Esc to stop' : ''} · {askModeMeta(mode).blurb}
+          <CornerDownLeft size={10} /> Enter to {running ? 'queue' : 'send'} | Shift+Enter for a new line{running ? ' | Esc to stop' : ''} | {askModeMeta(mode).blurb}
         </p>
       )}
 

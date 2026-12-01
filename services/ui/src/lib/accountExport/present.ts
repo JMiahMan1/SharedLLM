@@ -292,7 +292,7 @@ export function presentExport(
         at: null,
         item: {
           title: str(r.display_name) || str(r.username),
-          subtitle: [sentence(r.family_role) === 'Other' ? '' : sentence(r.family_role), r.birth_date ? `Born ${date(r.birth_date)}` : ''].filter(Boolean).join(' · '),
+          subtitle: [sentence(r.family_role) === 'Other' ? '' : sentence(r.family_role), r.birth_date ? `Born ${date(r.birth_date)}` : ''].filter(Boolean).join(' | '),
           facts: [
             { label: 'User name', value: str(r.username) },
             { label: 'Voice Jarvis uses', value: words(r.preferred_tts_voice) },
@@ -339,7 +339,7 @@ export function presentExport(
         at: null,
         item: {
           title: sentence(r.widget_key),
-          subtitle: [r.visibility === 'hidden' ? 'Hidden' : 'Shown', sentence(r.size), r.is_pinned ? 'Pinned' : ''].filter(Boolean).join(' · '),
+          subtitle: [r.visibility === 'hidden' ? 'Hidden' : 'Shown', sentence(r.size), r.is_pinned ? 'Pinned' : ''].filter(Boolean).join(' | '),
         },
       }),
       workspace_sessions: (r) => {
@@ -347,7 +347,7 @@ export function presentExport(
         const tabs = arr(d.tabs).length;
         return {
           at: when(r.updated_at),
-          item: { title: str(d.currentPath) || 'Workspace', subtitle: [tabs ? count(tabs, 'open tab', 'open tabs') : '', r.updated_at ? `Last used ${dateTime(r.updated_at)}` : ''].filter(Boolean).join(' · ') },
+          item: { title: str(d.currentPath) || 'Workspace', subtitle: [tabs ? count(tabs, 'open tab', 'open tabs') : '', r.updated_at ? `Last used ${dateTime(r.updated_at)}` : ''].filter(Boolean).join(' | ') },
         };
       },
       workspace_chats: (r, c) => {
@@ -357,7 +357,7 @@ export function presentExport(
           at: when(r.updated_at || r.created_at),
           item: {
             title: str(r.title) || 'Workspace chat',
-            subtitle: [dateTime(r.updated_at || r.created_at), count(msgs.length, 'message', 'messages')].filter(Boolean).join(' · '),
+            subtitle: [dateTime(r.updated_at || r.created_at), count(msgs.length, 'message', 'messages')].filter(Boolean).join(' | '),
             transcript: msgs
               .map((m) => ({ who: m.role === 'user' ? 'me' : 'jarvis', text: partsText(m.parts), at: dateTime(m.created_at) }) as PresentedTurn)
               .filter((t) => t.text),
@@ -376,7 +376,7 @@ export function presentExport(
       },
       feature_usage: (r) => ({
         at: when(r.last_used_at),
-        item: { title: sentence(r.feature), subtitle: [num(r.uses) !== null ? count(num(r.uses) as number, 'use', 'uses') : '', r.last_used_at ? `last ${date(r.last_used_at)}` : ''].filter(Boolean).join(' · ') },
+        item: { title: sentence(r.feature), subtitle: [num(r.uses) !== null ? count(num(r.uses) as number, 'use', 'uses') : '', r.last_used_at ? `last ${date(r.last_used_at)}` : ''].filter(Boolean).join(' | ') },
       }),
       screen_rules: (r) => ({ at: when(r.updated_at), item: { title: 'Screen time rules', subtitle: r.updated_at ? `Set ${date(r.updated_at)}` : '', facts: settingsFacts(r.data) } }),
       recommendation_lanes: (r) => ({ at: when(r.updated_at), item: { title: 'Recommendations', facts: settingsFacts(r.data) } }),
@@ -389,36 +389,36 @@ export function presentExport(
             num(r.limit_min) !== null ? `of ${num(r.limit_min)} min limit` : '',
             (() => { const n = num(r.extra_min); return n !== null && n > 0 ? `${n} extra min granted` : ''; })(),
             (() => { const n = num(r.locks); return n !== null && n > 0 ? `${n} locks` : ''; })(),
-          ].filter(Boolean).join(' · '),
+          ].filter(Boolean).join(' | '),
         },
       }),
       screen_time_requests: (r) => ({
         at: when(r.created_at || r.day),
         item: {
           title: `Asked for ${count(num(r.minutes) || 0, 'minute', 'minutes')} more`,
-          subtitle: [date(r.day), sentence(r.status), num(r.granted_minutes) ? `${num(r.granted_minutes)} granted` : ''].filter(Boolean).join(' · '),
+          subtitle: [date(r.day), sentence(r.status), num(r.granted_minutes) ? `${num(r.granted_minutes)} granted` : ''].filter(Boolean).join(' | '),
           detail: str(r.note),
         },
       }),
       guard_requests: (r) => ({
         at: when(r.created_at),
-        item: { title: str(r.label) || sentence(r.target) || 'Request', subtitle: [sentence(r.kind), sentence(r.status), dateTime(r.created_at)].filter(Boolean).join(' · '), detail: str(r.note) },
+        item: { title: str(r.label) || sentence(r.target) || 'Request', subtitle: [sentence(r.kind), sentence(r.status), dateTime(r.created_at)].filter(Boolean).join(' | '), detail: str(r.note) },
       }),
       unlock_requests: (r) => ({
         at: when(r.created_at),
         item: {
           title: `Asked to unlock for ${count(num(r.minutes_asked) || 0, 'minute', 'minutes')}`,
-          subtitle: [sentence(r.device_kind), sentence(r.status), num(r.minutes_granted) ? `${num(r.minutes_granted)} granted` : '', dateTime(r.created_at)].filter(Boolean).join(' · '),
+          subtitle: [sentence(r.device_kind), sentence(r.status), num(r.minutes_granted) ? `${num(r.minutes_granted)} granted` : '', dateTime(r.created_at)].filter(Boolean).join(' | '),
           detail: str(r.note),
         },
       }),
-      chore_checks: (r) => ({ at: when(r.day || r.created_at), item: { title: str(r.title) || 'Chore', subtitle: [date(r.day), sentence(r.status)].filter(Boolean).join(' · ') } }),
-      guardian_notes_written: (r) => ({ at: when(r.created_at), item: { title: `About ${str(r.child)}`, subtitle: [dateTime(r.created_at), r.shared ? 'Shared with the other parent' : ''].filter(Boolean).join(' · '), detail: str(r.text) } }),
+      chore_checks: (r) => ({ at: when(r.day || r.created_at), item: { title: str(r.title) || 'Chore', subtitle: [date(r.day), sentence(r.status)].filter(Boolean).join(' | ') } }),
+      guardian_notes_written: (r) => ({ at: when(r.created_at), item: { title: `About ${str(r.child)}`, subtitle: [dateTime(r.created_at), r.shared ? 'Shared with the other parent' : ''].filter(Boolean).join(' | '), detail: str(r.text) } }),
       account_history: (r) => {
         const changed = arr(r.changes).map((x) => words((x as AnyRow).field)).filter(Boolean);
         return {
           at: when(r.at),
-          item: { title: sentence(str(r.action).replace(/\./g, ' ')), subtitle: [dateTime(r.at), r.actor && r.actor !== r.target ? `by ${str(r.actor)}` : ''].filter(Boolean).join(' · '), detail: changed.length ? `Changed: ${changed.join(', ')}` : str(r.note) },
+          item: { title: sentence(str(r.action).replace(/\./g, ' ')), subtitle: [dateTime(r.at), r.actor && r.actor !== r.target ? `by ${str(r.actor)}` : ''].filter(Boolean).join(' | '), detail: changed.length ? `Changed: ${changed.join(', ')}` : str(r.note) },
         };
       },
     },
@@ -452,7 +452,7 @@ export function presentExport(
           at: when(r.night),
           item: {
             title: `${duration(num(r.duration_minutes)) || 'Sleep'}${r.night ? `, night of ${date(r.night)}` : ''}`,
-            subtitle: [span, eff !== null ? `${nf(eff > 1 ? eff : eff * 100, 0)}% efficient` : '', r.quality ? `${sentence(r.quality)} quality` : ''].filter(Boolean).join(' · '),
+            subtitle: [span, eff !== null ? `${nf(eff > 1 ? eff : eff * 100, 0)}% efficient` : '', r.quality ? `${sentence(r.quality)} quality` : ''].filter(Boolean).join(' | '),
             detail: str(r.note),
           },
         };
@@ -461,7 +461,7 @@ export function presentExport(
         const scores = (['mood', 'energy', 'stress', 'soreness'] as const)
           .filter((k) => num(r[k]) !== null)
           .map((k) => `${cap(k)} ${num(r[k])}`);
-        return { at: when(r.day), item: { title: `Check-in, ${date(r.day)}`, subtitle: scores.join(' · '), detail: str(r.note) } };
+        return { at: when(r.day), item: { title: `Check-in, ${date(r.day)}`, subtitle: scores.join(' | '), detail: str(r.note) } };
       },
       food: (r) => {
         const kcal = num(r.calories);
@@ -470,8 +470,8 @@ export function presentExport(
           at: when(r.day),
           item: {
             title: str(r.name) || 'Food',
-            subtitle: [sentence(r.meal), date(r.day), kcal !== null ? `${nf((kcal || 0) * (servings || 1), 0)} kcal` : '', servings && servings !== 1 ? `${nf(servings)} servings` : ''].filter(Boolean).join(' · '),
-            detail: [num(r.protein_g) !== null ? `Protein ${nf(num(r.protein_g) as number)} g` : '', num(r.carbs_g) !== null ? `Carbs ${nf(num(r.carbs_g) as number)} g` : '', num(r.fat_g) !== null ? `Fat ${nf(num(r.fat_g) as number)} g` : ''].filter(Boolean).join(' · '),
+            subtitle: [sentence(r.meal), date(r.day), kcal !== null ? `${nf((kcal || 0) * (servings || 1), 0)} kcal` : '', servings && servings !== 1 ? `${nf(servings)} servings` : ''].filter(Boolean).join(' | '),
+            detail: [num(r.protein_g) !== null ? `Protein ${nf(num(r.protein_g) as number)} g` : '', num(r.carbs_g) !== null ? `Carbs ${nf(num(r.carbs_g) as number)} g` : '', num(r.fat_g) !== null ? `Fat ${nf(num(r.fat_g) as number)} g` : ''].filter(Boolean).join(' | '),
           },
         };
       },
@@ -483,7 +483,7 @@ export function presentExport(
           at: start,
           item: {
             title: `${sentence(r.kind) || 'Fast'}${minutes !== null ? `, ${duration(minutes)}` : r.ended_at ? '' : ' (not finished)'}`,
-            subtitle: [dateTime(r.started_at), num(r.target_hours) ? `goal ${num(r.target_hours)} h` : ''].filter(Boolean).join(' · '),
+            subtitle: [dateTime(r.started_at), num(r.target_hours) ? `goal ${num(r.target_hours)} h` : ''].filter(Boolean).join(' | '),
             detail: str(r.intention),
           },
         };
@@ -503,16 +503,16 @@ export function presentExport(
       cycle_periods: (r) => ({ at: when(r.start_day), item: { title: `Period from ${date(r.start_day)}${r.end_day ? ` to ${date(r.end_day)}` : ''}`, subtitle: r.flow ? `${sentence(r.flow)} flow` : '', detail: str(r.note) } }),
       cycle_logs: (r) => ({
         at: when(r.day),
-        item: { title: `Cycle log, ${date(r.day)}`, subtitle: [listOf(r.symptoms_json), r.mood ? `Mood ${words(r.mood)}` : '', r.energy ? `Energy ${words(r.energy)}` : ''].filter(Boolean).join(' · '), detail: str(r.note) },
+        item: { title: `Cycle log, ${date(r.day)}`, subtitle: [listOf(r.symptoms_json), r.mood ? `Mood ${words(r.mood)}` : '', r.energy ? `Energy ${words(r.energy)}` : ''].filter(Boolean).join(' | '), detail: str(r.note) },
       }),
       recipe_ratings: (r) => {
         const stars = Math.max(0, Math.min(5, num(r.stars) || 0));
         return { at: when(r.updated_at), item: { title: str(r.recipe).split('/').pop()?.replace(/\.[a-z]+$/i, '') || 'Recipe', subtitle: `${'★'.repeat(stars)}${'☆'.repeat(5 - stars)}` } };
       },
       recipes_made: (r) => ({ at: when(r.day), item: { title: str(r.recipe).split('/').pop()?.replace(/\.[a-z]+$/i, '') || 'Recipe', subtitle: `Made ${date(r.day)}` } }),
-      shares_given: (r) => ({ at: when(r.created_at), item: { title: `Shared with ${str(r.viewer)}`, subtitle: [sentence(r.scope), r.created_at ? `since ${date(r.created_at)}` : ''].filter(Boolean).join(' · ') } }),
-      cheers_sent: (r) => ({ at: when(r.day), item: { title: `You cheered ${str(r.to_user)}`, subtitle: [sentence(r.kind), date(r.day)].filter(Boolean).join(' · ') } }),
-      cheers_received: (r) => ({ at: when(r.day), item: { title: `${cap(str(r.from_user))} cheered you`, subtitle: [sentence(r.kind), date(r.day)].filter(Boolean).join(' · ') } }),
+      shares_given: (r) => ({ at: when(r.created_at), item: { title: `Shared with ${str(r.viewer)}`, subtitle: [sentence(r.scope), r.created_at ? `since ${date(r.created_at)}` : ''].filter(Boolean).join(' | ') } }),
+      cheers_sent: (r) => ({ at: when(r.day), item: { title: `You cheered ${str(r.to_user)}`, subtitle: [sentence(r.kind), date(r.day)].filter(Boolean).join(' | ') } }),
+      cheers_received: (r) => ({ at: when(r.day), item: { title: `${cap(str(r.from_user))} cheered you`, subtitle: [sentence(r.kind), date(r.day)].filter(Boolean).join(' | ') } }),
       challenges_joined: (r) => ({ at: when(r.joined_at), item: { title: 'Family challenge', subtitle: r.joined_at ? `Joined ${date(r.joined_at)}` : '' } }),
     },
     bible: {
@@ -532,28 +532,28 @@ export function presentExport(
         at: when(r.created_at),
         item: {
           title: verseRef(r),
-          subtitle: [r.kind === 'bookmark' ? 'Bookmark' : `${cap(words(r.color)) || 'Highlight'}${r.kind === 'highlight' || !r.kind ? ' highlight' : ''}`, str(r.version_code).toUpperCase(), date(r.created_at)].filter(Boolean).join(' · '),
+          subtitle: [r.kind === 'bookmark' ? 'Bookmark' : `${cap(words(r.color)) || 'Highlight'}${r.kind === 'highlight' || !r.kind ? ' highlight' : ''}`, str(r.version_code).toUpperCase(), date(r.created_at)].filter(Boolean).join(' | '),
           detail: str(r.note_preview),
           swatch: r.kind === 'bookmark' ? undefined : COLORS[str(r.color).toLowerCase()] || (str(r.color).startsWith('#') ? str(r.color) : undefined),
         },
       }),
       memory_verses: (r) => ({
         at: when(r.created_at),
-        item: { title: str(r.ref) || verseRef(r), subtitle: [`Level ${num(r.level) || 0} of 5`, r.due_on ? `next review ${date(r.due_on)}` : ''].filter(Boolean).join(' · ') },
+        item: { title: str(r.ref) || verseRef(r), subtitle: [`Level ${num(r.level) || 0} of 5`, r.due_on ? `next review ${date(r.due_on)}` : ''].filter(Boolean).join(' | ') },
       }),
       plan_enrollments: (r) => {
         const done = str(r.completed_days).split(',').filter(Boolean).length;
         return {
           at: when(r.started_on),
-          item: { title: sentence(r.plan_id), subtitle: [`Started ${date(r.started_on)}`, count(done, 'day read', 'days read'), r.finished_on ? `finished ${date(r.finished_on)}` : r.active === false ? 'stopped' : ''].filter(Boolean).join(' · ') },
+          item: { title: sentence(r.plan_id), subtitle: [`Started ${date(r.started_on)}`, count(done, 'day read', 'days read'), r.finished_on ? `finished ${date(r.finished_on)}` : r.active === false ? 'stopped' : ''].filter(Boolean).join(' | ') },
         };
       },
       plan_reflections: (r) => ({ at: when(r.updated_at), item: { title: `${sentence(r.plan_id)}, day ${str(r.day)}`, subtitle: date(r.updated_at), detail: str(r.text) } }),
       reading_events: (r) => ({ at: when(r.day), item: { title: str(r.ref) ? `${sentence(r.kind)}: ${words(r.ref)}` : sentence(r.kind), subtitle: date(r.day) } }),
-      achievements: (r) => ({ at: when(r.earned_on), item: { title: sentence(r.achievement_id), subtitle: [`Earned ${date(r.earned_on)}`, num(r.points) ? count(num(r.points) as number, 'point', 'points') : ''].filter(Boolean).join(' · ') } }),
+      achievements: (r) => ({ at: when(r.earned_on), item: { title: sentence(r.achievement_id), subtitle: [`Earned ${date(r.earned_on)}`, num(r.points) ? count(num(r.points) as number, 'point', 'points') : ''].filter(Boolean).join(' | ') } }),
       game_scores: (r) => ({
         at: when(r.created_at || r.day),
-        item: { title: `${sentence(r.mode)}: ${str(r.correct)} of ${str(r.total)}`, subtitle: [date(r.day), num(r.duration_ms) ? duration((num(r.duration_ms) as number) / 60000).replace(/^0 min$/, 'under a minute') : ''].filter(Boolean).join(' · ') },
+        item: { title: `${sentence(r.mode)}: ${str(r.correct)} of ${str(r.total)}`, subtitle: [date(r.day), num(r.duration_ms) ? duration((num(r.duration_ms) as number) / 60000).replace(/^0 min$/, 'under a minute') : ''].filter(Boolean).join(' | ') },
       }),
       study_sessions: (r, c) => {
         const turns = (c.all.study_session_turns || []).filter((t) => t.session_id === r.id);
@@ -563,13 +563,13 @@ export function presentExport(
           if (str(t.question)) transcript.push({ who: 'me', text: str(t.question), at: dateTime(t.created_at) });
           if (str(t.answer)) transcript.push({ who: 'jarvis', text: str(t.answer) });
         }
-        return { at: when(r.updated_at || r.created_at), item: { title: str(r.title) || str(r.reference) || 'Bible study', subtitle: [str(r.reference) !== str(r.title) ? str(r.reference) : '', dateTime(r.updated_at || r.created_at)].filter(Boolean).join(' · '), transcript } };
+        return { at: when(r.updated_at || r.created_at), item: { title: str(r.title) || str(r.reference) || 'Bible study', subtitle: [str(r.reference) !== str(r.title) ? str(r.reference) : '', dateTime(r.updated_at || r.created_at)].filter(Boolean).join(' | '), transcript } };
       },
       study_session_turns: () => null,
-      plan_groups_joined: (r) => ({ at: when(r.joined_at || r.created_at), item: { title: 'Reading plan group', subtitle: [sentence(r.status), r.joined_at ? `joined ${date(r.joined_at)}` : ''].filter(Boolean).join(' · ') } }),
+      plan_groups_joined: (r) => ({ at: when(r.joined_at || r.created_at), item: { title: 'Reading plan group', subtitle: [sentence(r.status), r.joined_at ? `joined ${date(r.joined_at)}` : ''].filter(Boolean).join(' | ') } }),
     },
     geo: {
-      places: (r) => ({ at: when(r.created_at), item: { title: str(r.name) || 'Saved place', subtitle: [r.scope === 'family' ? 'Shared with the family' : 'Just you', num(r.radius) ? `${nf(num(r.radius) as number, 0)} m around it` : '', r.important ? 'Important' : ''].filter(Boolean).join(' · ') } }),
+      places: (r) => ({ at: when(r.created_at), item: { title: str(r.name) || 'Saved place', subtitle: [r.scope === 'family' ? 'Shared with the family' : 'Just you', num(r.radius) ? `${nf(num(r.radius) as number, 0)} m around it` : '', r.important ? 'Important' : ''].filter(Boolean).join(' | ') } }),
       place_reminders: (r) => ({ at: when(r.created_at), item: { title: str(r.title) || 'Reminder', subtitle: `When you ${r.on === 'leave' ? 'leave' : 'arrive at'} ${str(r.zone_name) || 'a place'}` } }),
       trips: (r) => {
         const from = place(r.start_location);
@@ -580,8 +580,8 @@ export function presentExport(
           at: start,
           item: {
             title: from && to ? (from === to ? `Around ${from}` : `${from} to ${to}`) : from || to || 'Trip',
-            subtitle: [start ? `${dayLongF.format(start)}, ${timeF.format(start)}${end ? ` to ${timeF.format(end)}` : ''}` : '', miles(num(r.distance_miles)), duration(num(r.duration_seconds) !== null ? (num(r.duration_seconds) as number) / 60 : null)].filter(Boolean).join(' · '),
-            detail: [str(r.vehicle_name), sentence(r.activity_type) !== 'Driving' ? sentence(r.activity_type) : ''].filter(Boolean).join(' · '),
+            subtitle: [start ? `${dayLongF.format(start)}, ${timeF.format(start)}${end ? ` to ${timeF.format(end)}` : ''}` : '', miles(num(r.distance_miles)), duration(num(r.duration_seconds) !== null ? (num(r.duration_seconds) as number) / 60 : null)].filter(Boolean).join(' | '),
+            detail: [str(r.vehicle_name), sentence(r.activity_type) !== 'Driving' ? sentence(r.activity_type) : ''].filter(Boolean).join(' | '),
           },
         };
       },
@@ -592,7 +592,7 @@ export function presentExport(
           at: start,
           item: {
             title: `${sentence(r.activity_type) || 'Workout'}${num(r.duration_seconds) ? `, ${duration((num(r.duration_seconds) as number) / 60)}` : ''}`,
-            subtitle: [start ? `${dayLongF.format(start)}, ${timeF.format(start)}` : '', miles(num(r.distance_miles)), steps ? count(steps, 'step', 'steps') : ''].filter(Boolean).join(' · '),
+            subtitle: [start ? `${dayLongF.format(start)}, ${timeF.format(start)}` : '', miles(num(r.distance_miles)), steps ? count(steps, 'step', 'steps') : ''].filter(Boolean).join(' | '),
             detail: r.auto_detected ? 'Found from your location' : str(r.notes),
           },
         };

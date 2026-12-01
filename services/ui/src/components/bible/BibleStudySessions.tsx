@@ -66,7 +66,7 @@ function studyMarkdown(session: BibleStudySession): string {
  */
 export default function BibleStudySessions({ reference, version, edition, onOpenRef }: Props) {
   const client = useQueryClient();
-  // "Reading" was a placeholder for “no passage selected”. It turned the
+  // "Reading" was a placeholder for "no passage selected". It turned the
   // primary action into "Study Reading", which reads like a mode rather than
   // a passage. Treat it as no reference and ask for one instead.
   const studyReference = reference === 'Reading' ? '' : reference;
@@ -147,7 +147,7 @@ export default function BibleStudySessions({ reference, version, edition, onOpen
       setExportMessage('No workspace is available to export into.');
       return;
     }
-    setExportMessage('Exporting…');
+    setExportMessage('Exporting...');
     const safeRef = (open.reference || `study-${open.id}`)
       .replace(/[^a-z0-9._-]+/gi, '-')
       .replace(/^-+|-+$/g, '')
@@ -203,13 +203,13 @@ export default function BibleStudySessions({ reference, version, edition, onOpen
             type="search"
             value={memoryQuery}
             onChange={(event) => setMemoryQuery(event.target.value)}
-            placeholder="Search past studies and answers…"
+            placeholder="Search past studies and answers..."
             className="min-h-10 pointer-coarse:min-h-11 min-w-0 flex-1 bg-transparent text-xs text-slate-200 outline-none placeholder:text-slate-500"
           />
         </div>
         {memoryQuery.trim().length >= 2 ? (
           memory.isLoading ? (
-            <p className="mt-2 text-[11px] text-slate-500">Searching…</p>
+            <p className="mt-2 text-[11px] text-slate-500">Searching...</p>
           ) : (memory.data?.results ?? []).length === 0 ? (
             <p className="mt-2 text-[11px] text-slate-500">No saved study matches that yet.</p>
           ) : (
@@ -236,7 +236,7 @@ export default function BibleStudySessions({ reference, version, edition, onOpen
       ) : null}
 
       {sessions.isLoading ? (
-        <p className="text-xs text-slate-500">Loading studies…</p>
+        <p className="text-xs text-slate-500">Loading studies...</p>
       ) : (sessions.data?.sessions ?? []).length === 0 ? null : (
         <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {(sessions.data?.sessions ?? []).map((session) => (
@@ -248,7 +248,7 @@ export default function BibleStudySessions({ reference, version, edition, onOpen
               <button type="button" onClick={() => setOpenId(session.id)} className="min-w-0 flex-1 text-left">
                 <span className="block truncate text-xs font-medium text-slate-200">{session.title || session.reference}</span>
                 <span className="block truncate text-[10px] text-slate-500">
-                  {session.reference} · {session.version || 'default translation'}
+                  {session.reference} | {session.version || 'default translation'}
                 </span>
               </button>
               <button
@@ -275,7 +275,7 @@ export default function BibleStudySessions({ reference, version, edition, onOpen
 
       {openId !== null && detail.isLoading ? (
         <p className="text-xs text-slate-500 flex items-center gap-2">
-          <Loader2 size={13} className="animate-spin" /> Opening study…
+          <Loader2 size={13} className="animate-spin" /> Opening study...
         </p>
       ) : null}
 
@@ -291,7 +291,7 @@ export default function BibleStudySessions({ reference, version, edition, onOpen
               onChange={(event) => setExportWorkspace(event.target.value)}
               className="min-h-10 pointer-coarse:min-h-11 min-w-0 flex-1 rounded-lg bg-slate-800/80 border border-white/10 px-3 text-xs text-slate-200"
             >
-              <option value="">Choose a workspace…</option>
+              <option value="">Choose a workspace...</option>
               {(workspaces.data ?? []).map((workspace) => (
                 <option key={workspace.id} value={workspace.id}>
                   {workspace.display_name}

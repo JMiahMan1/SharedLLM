@@ -138,7 +138,7 @@ const PeoplePanel = ({ people, discovered, onSave, onClose }: Props) => {
                     className="rounded-lg border px-2 py-1 text-xs outline-none"
                     style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}
                   >
-                    <option value="">Select…</option>
+                    <option value="">Select...</option>
                     {draft.filter((o) => o.id !== p.id).map((o) => (
                       <option key={o.id} value={o.id}>{o.name}</option>
                     ))}
@@ -148,7 +148,7 @@ const PeoplePanel = ({ people, discovered, onSave, onClose }: Props) => {
             </div>
           ))}
           {draft.length === 0 && (
-            <p className="text-[11px]" style={{ color: 'var(--os-ink-soft)' }}>No people yet. Use “+ New person” on a calendar above.</p>
+            <p className="text-[11px]" style={{ color: 'var(--os-ink-soft)' }}>No people yet. Use "+ New person" on a calendar above.</p>
           )}
         </div>
       </div>

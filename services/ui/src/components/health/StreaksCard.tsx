@@ -49,8 +49,8 @@ export default function StreaksCard() {
                       ? habit.best > 0
                         ? `Best ${habit.best}. Today is a fine day to start again.`
                         : 'Starts with your first log.'
-                      : `${habit.today_done ? 'Today counted' : 'Today still open'}${habit.best > habit.current ? ` · best ${habit.best}` : ''}${
-                          habit.rest_days ? ` · ${habit.rest_days} rest day${habit.rest_days === 1 ? '' : 's'}` : ''
+                      : `${habit.today_done ? 'Today counted' : 'Today still open'}${habit.best > habit.current ? ` | best ${habit.best}` : ''}${
+                          habit.rest_days ? ` | ${habit.rest_days} rest day${habit.rest_days === 1 ? '' : 's'}` : ''
                         }`}
                 </p>
               </li>

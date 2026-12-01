@@ -222,8 +222,8 @@ export default function CoachCard() {
 
       <p className="mt-4 flex items-start gap-1.5 border-t border-white/5 pt-3 text-[11px] text-slate-400">
         <MessageCircle size={12} className="mt-0.5 shrink-0 text-purple-300" />
-        Ask Jarvis in chat: “How did I sleep?”, “How much protein is left?”, “How was my week?” or “How are my
-        goals?” It answers from your own logs only.
+        Ask Jarvis in chat: "How did I sleep?", "How much protein is left?", "How was my week?" or "How are my
+        goals?" It answers from your own logs only.
       </p>
     </section>
   );

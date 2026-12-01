@@ -192,7 +192,7 @@ export const HomeAlertsPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
       </fieldset>
 
       <div className="max-h-[28rem] space-y-3 overflow-y-auto pr-2">
-        {isPending && <p className="text-xs text-slate-400">Loading home alerts…</p>}
+        {isPending && <p className="text-xs text-slate-400">Loading home alerts...</p>}
         {error && (
           <p className="text-xs text-red-300">
             Could not load home alerts: {error instanceof Error ? error.message : 'unknown error'}
@@ -207,9 +207,9 @@ export const HomeAlertsPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
               <p className="truncate font-mono text-sm text-white">{alert.entity_id}</p>
               <p className="mt-1 text-xs text-slate-400">
                 {HOME_ALERT_EVENTS[alert.event].label}
-                {alert.minutes ? ` · ${alert.minutes} min` : ''}
-                {alert.watts ? ` · ${alert.watts} W` : ''}
-                {' · '}
+                {alert.minutes ? ` | ${alert.minutes} min` : ''}
+                {alert.watts ? ` | ${alert.watts} W` : ''}
+                {' | '}
                 {alert.people.length ? alert.people.map((p) => `@${p}`).join(', ') : 'everyone'}
               </p>
             </div>

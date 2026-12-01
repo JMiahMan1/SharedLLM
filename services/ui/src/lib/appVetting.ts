@@ -135,14 +135,14 @@ export function profileLines(profile: GuardAppProfile | null | undefined): strin
 export function unusedLine(app: UnusedApp, now: number = Date.now()): string {
   const when = app.never_used ? `No use recorded since it was installed ${sinceWords(app.first_install, now)}` : `Last used ${sinceWords(app.last_used, now)}`;
   const size = sizeWords(app.size_bytes);
-  return size ? `${when} · ${size}` : when;
+  return size ? `${when} | ${size}` : when;
 }
 
 /** The rating against the limit, in words a parent reads at a glance. */
 export function ratingLine(v: Pick<RequestVetting, 'rating' | 'limit' | 'over_age'>): string | null {
   if (!v.rating) return null;
-  if (!v.limit) return `Rated ${v.rating} · no age limit set`;
-  return v.over_age ? `Rated ${v.rating} · above the ${v.limit} limit` : `Rated ${v.rating} · within the ${v.limit} limit`;
+  if (!v.limit) return `Rated ${v.rating} | no age limit set`;
+  return v.over_age ? `Rated ${v.rating} | above the ${v.limit} limit` : `Rated ${v.rating} | within the ${v.limit} limit`;
 }
 
 /** An age in years from a YYYY-MM-DD birth date, or null. */

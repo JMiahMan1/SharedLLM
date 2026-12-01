@@ -79,9 +79,9 @@ export default function Schedules() {
               {climate.data.energy?.in_window && (
                 <span className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 text-amber-100">
                   <Zap size={14} aria-hidden /> {climate.data.energy.window || 'Rate window'}
-                  {typeof climate.data.energy.power_kw === 'number' ? ` · ${climate.data.energy.power_kw.toFixed(1)} kW` : ''}
-                  {climate.data.energy.shed.length ? ` · ${climate.data.energy.shed.length} off to save power` : ''}
-                  {climate.data.energy.comforted?.length ? ` · ${climate.data.energy.comforted.length} back on for comfort` : ''}
+                  {typeof climate.data.energy.power_kw === 'number' ? ` | ${climate.data.energy.power_kw.toFixed(1)} kW` : ''}
+                  {climate.data.energy.shed.length ? ` | ${climate.data.energy.shed.length} off to save power` : ''}
+                  {climate.data.energy.comforted?.length ? ` | ${climate.data.energy.comforted.length} back on for comfort` : ''}
                 </span>
               )}
             </div>
@@ -125,8 +125,8 @@ export default function Schedules() {
                       onClick={() => setProgram(p)} aria-label={`Open program ${p.name}`}>
                       <span className="text-sm font-semibold text-white">{p.name}{p.enabled ? '' : ' (off)'}</span>
                       <span className="text-xs text-slate-500">
-                        {weekdaysText(p.weekdays)} · {p.entity_ids.map((id) => thermostats.find((t) => t.entity_id === id)?.name || 'a thermostat you cannot see').join(', ')}
-                        {p.start_date || p.end_date ? ` · ${p.start_date ?? '...'} to ${p.end_date ?? '...'}` : ''}
+                        {weekdaysText(p.weekdays)} | {p.entity_ids.map((id) => thermostats.find((t) => t.entity_id === id)?.name || 'a thermostat you cannot see').join(', ')}
+                        {p.start_date || p.end_date ? ` | ${p.start_date ?? '...'} to ${p.end_date ?? '...'}` : ''}
                       </span>
                       {p.reason && <span className="text-[11px] text-amber-200">{p.reason}</span>}
                     </button>

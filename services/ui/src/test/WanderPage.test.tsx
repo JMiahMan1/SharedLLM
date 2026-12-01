@@ -231,7 +231,7 @@ describe('Wander page', () => {
     expect(all).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('filters to the caller’s own trips on the My Trips tab', async () => {
+  it('filters to the caller\'s own trips on the My Trips tab', async () => {
     const user = userEvent.setup();
     useWanderHandlers({
       trips: () =>

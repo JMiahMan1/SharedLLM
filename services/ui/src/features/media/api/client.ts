@@ -11,7 +11,7 @@ import type {
 } from '../types';
 
 /**
- * Typed wrappers for the unified media endpoints (§7.5). The older
+ * Typed wrappers for the unified media endpoints (Section 7.5). The older
  * per-service routes stay on `services/api.ts`; these are the ones the media
  * screens are built on. Each throws on HTTP failure so a query shows its own
  * error state; partial upstream failures come back in `errors`.
@@ -103,7 +103,7 @@ export function postAbsProgressOnExit(req: AbsProgressRequest): void {
   }
 }
 
-/** `abs://<id>` → `<id>`; null for anything that is not an Audiobookshelf item. */
+/** `abs://<id>` -> `<id>`; null for anything that is not an Audiobookshelf item. */
 export function absItemId(uri: string | null | undefined): string | null {
   if (!uri || !uri.startsWith('abs://')) return null;
   const rest = uri.slice('abs://'.length);

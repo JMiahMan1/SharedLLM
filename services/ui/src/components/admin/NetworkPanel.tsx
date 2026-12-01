@@ -67,7 +67,7 @@ export const NetworkPanel: FC = () => {
     onError: () => toast.error('Could not check the network'),
   });
 
-  if (isPending) return <p className="text-sm text-slate-400 p-4">Loading the network…</p>;
+  if (isPending) return <p className="text-sm text-slate-400 p-4">Loading the network...</p>;
 
   const s = status ?? { configured: false };
   const radios = s.radios ?? [];
@@ -93,8 +93,8 @@ export const NetworkPanel: FC = () => {
                 </span>
               </div>
               <p className="text-xs text-slate-400 truncate">
-                {s.router?.model ? `${s.router.model} · OpenWrt ${s.router.version ?? ''} · up ${formatUptime(s.router.uptime)}` : 'Router monitoring'}
-                {s.checked_at ? ` · checked ${relativeTime(s.checked_at)}` : ''}
+                {s.router?.model ? `${s.router.model} | OpenWrt ${s.router.version ?? ''} | up ${formatUptime(s.router.uptime)}` : 'Router monitoring'}
+                {s.checked_at ? ` | checked ${relativeTime(s.checked_at)}` : ''}
               </p>
             </div>
           </div>
@@ -123,7 +123,7 @@ export const NetworkPanel: FC = () => {
         {s.error && <p className="text-xs text-rose-300">{s.error}</p>}
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <Stat icon={Globe} label="Internet" value={s.internet == null ? '…' : s.internet ? 'Up' : 'Down'} good={s.internet} />
+          <Stat icon={Globe} label="Internet" value={s.internet == null ? '...' : s.internet ? 'Up' : 'Down'} good={s.internet} />
           <Stat icon={Router} label="Router memory free" value={s.router?.memory_free_pct != null ? `${s.router.memory_free_pct}%` : 'No data'} />
           <Stat icon={Wifi} label="Wi-Fi devices" value={String(radios.reduce((n, r) => n + r.clients.length, 0))} />
           <Stat
@@ -222,10 +222,10 @@ const RadioCard: FC<{ radio: NetworkRadio }> = ({ radio }) => {
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
           <Wifi size={15} className="text-purple-300" /> {radio.ssid || radio.device}
-          <span className="text-xs font-normal text-slate-400">{radio.band}{radio.channel ? ` · channel ${radio.channel}` : ''}</span>
+          <span className="text-xs font-normal text-slate-400">{radio.band}{radio.channel ? ` | channel ${radio.channel}` : ''}</span>
         </h3>
         <span className={`text-xs font-semibold ${style.text}`}>
-          {style.label}{radio.busy_pct != null ? ` · ${radio.busy_pct.toFixed(0)}% busy` : ''}
+          {style.label}{radio.busy_pct != null ? ` | ${radio.busy_pct.toFixed(0)}% busy` : ''}
         </span>
       </div>
       <div className="mb-3 h-2 overflow-hidden rounded-full bg-white/5" aria-hidden>
@@ -240,7 +240,7 @@ const RadioCard: FC<{ radio: NetworkRadio }> = ({ radio }) => {
               <div className="min-w-0">
                 <p className="truncate text-sm text-white">{c.name}</p>
                 <p className="truncate text-[11px] text-slate-500">
-                  {[c.ip, c.signal != null ? `${signalLabel(c.signal)} (${c.signal} dBm)` : null, `${c.tx_mbps} Mbit/s`].filter(Boolean).join(' · ')}
+                  {[c.ip, c.signal != null ? `${signalLabel(c.signal)} (${c.signal} dBm)` : null, `${c.tx_mbps} Mbit/s`].filter(Boolean).join(' | ')}
                 </p>
               </div>
               {c.airtime_pct != null && c.airtime_pct >= 1 && (
@@ -290,7 +290,7 @@ const RouterLoginForm: FC<{ status: NetworkStatus; onSaved: (s: NetworkStatus) =
         />
       </div>
       <button type="submit" disabled={save.isPending} className="glass-button min-h-11 px-4 text-xs font-semibold">
-        {save.isPending ? 'Checking…' : 'Save and check'}
+        {save.isPending ? 'Checking...' : 'Save and check'}
       </button>
     </form>
   );
@@ -307,7 +307,7 @@ const UsageSection: FC<{ hours: number; onHours: (h: number) => void; usage: Net
           <h3 className="text-sm font-semibold text-white">Data use</h3>
           {usage && (
             <p className="text-[11px] text-slate-500">
-              {formatBytes(total) || '0 B'} in all ·{' '}
+              {formatBytes(total) || '0 B'} in all |{' '}
               {usage.source === 'nlbw' ? 'every device, wired and Wi-Fi' : "Wi-Fi devices only (the router's traffic counter is not set up)"}
             </p>
           )}
@@ -353,7 +353,7 @@ const UsageSection: FC<{ hours: number; onHours: (h: number) => void; usage: Net
                 <div className="flex items-baseline justify-between gap-2 text-xs">
                   <span className="min-w-0 truncate text-slate-200">
                     {d.name}
-                    <span className="text-slate-500">{[d.ip, d.network].filter(Boolean).map((x) => ` · ${x}`).join('')}</span>
+                    <span className="text-slate-500">{[d.ip, d.network].filter(Boolean).map((x) => ` | ${x}`).join('')}</span>
                   </span>
                   <span className="shrink-0 font-mono text-slate-300">
                     <ArrowDown size={11} className="inline" /> {formatBytes(d.down) || '0 B'}{' '}
@@ -425,7 +425,7 @@ const OutagesSection: FC = () => {
                 {new Date(o.start * 1000).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
               </span>
               <span className={o.end ? 'text-slate-400' : 'font-semibold text-rose-300'}>
-                {o.end ? minutes(o.minutes) : `down now · ${minutes(o.minutes)}`}
+                {o.end ? minutes(o.minutes) : `down now | ${minutes(o.minutes)}`}
               </span>
             </li>
           ))}

@@ -91,11 +91,11 @@ function AssistantMessage({
             </span>
           )}
           {meta?.model && <span>{meta.model}</span>}
-          {!!meta?.context_chars && <span>· {meta.context_chars.toLocaleString()} chars retrieved</span>}
-          {meta?.status === 'aborted' && <span className="text-amber-300">· stopped</span>}
+          {!!meta?.context_chars && <span>| {meta.context_chars.toLocaleString()} chars retrieved</span>}
+          {meta?.status === 'aborted' && <span className="text-amber-300">| stopped</span>}
           {streaming && parts.length === 0 && (
             <span className="flex items-center gap-1 text-indigo-300">
-              <Loader2 size={11} className="animate-spin" /> Working…
+              <Loader2 size={11} className="animate-spin" /> Working...
             </span>
           )}
         </div>
@@ -157,7 +157,7 @@ function ReasoningPart({ text, active }: { text: string; active: boolean }) {
       >
         <ChevronRight size={12} className={`transition-transform ${isOpen ? 'rotate-90' : ''}`} />
         <Brain size={12} className={active ? 'animate-pulse text-fuchsia-300' : ''} />
-        {active ? 'Thinking…' : 'Thought'}
+        {active ? 'Thinking...' : 'Thought'}
         {!isOpen && text.length > 0 && <span className="ml-auto text-[10px] text-slate-600">{text.length.toLocaleString()} chars</span>}
       </button>
       {isOpen ? (

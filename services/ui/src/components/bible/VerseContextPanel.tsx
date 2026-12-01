@@ -115,7 +115,7 @@ export default function VerseContextPanel({ verse, onClose, onOpenRef }: VerseCo
 
         {loading ? (
           <p className="text-sm text-slate-400" data-testid="bible-context-loading">
-            Reading the passage and its study notes…
+            Reading the passage and its study notes...
           </p>
         ) : error ? (
           <div className="space-y-3" data-testid="bible-context-error">

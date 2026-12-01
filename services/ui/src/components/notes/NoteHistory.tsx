@@ -93,7 +93,7 @@ export default function NoteHistory({
       </h4>
       {list.isLoading ? (
         <p className="flex items-center gap-2 text-xs text-slate-400" role="status">
-          <Loader2 size={13} className="animate-spin" /> Loading versions…
+          <Loader2 size={13} className="animate-spin" /> Loading versions...
         </p>
       ) : list.isError ? (
         <p className="text-xs text-rose-300" role="alert">
@@ -129,7 +129,7 @@ export default function NoteHistory({
         <div className="space-y-2 border-t border-white/5 pt-2">
           {preview.isLoading ? (
             <p className="flex items-center gap-2 text-xs text-slate-400" role="status">
-              <Loader2 size={13} className="animate-spin" /> Reading that version…
+              <Loader2 size={13} className="animate-spin" /> Reading that version...
             </p>
           ) : preview.isError ? (
             <p className="text-xs text-rose-300" role="alert">

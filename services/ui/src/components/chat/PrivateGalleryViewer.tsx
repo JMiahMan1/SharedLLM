@@ -309,7 +309,7 @@ export default function PrivateGalleryViewer({
             </span>
             {totalViews > 0 && (
               <span className="ml-2 text-xs font-normal tabular-nums text-slate-300" data-testid="private-gallery-views">
-                · Viewed {totalViews}×
+                | Viewed {totalViews}×
               </span>
             )}
           </p>
@@ -326,7 +326,7 @@ export default function PrivateGalleryViewer({
                   item.details?.width && item.details?.height ? `${item.details.width}×${item.details.height}` : undefined,
                 ]
                   .filter(Boolean)
-                  .join(' · ')}
+                  .join(' | ')}
               </p>
               {item.details?.gps && (
                 <p className="flex items-center gap-1 truncate text-xs text-slate-400" data-testid="private-gallery-place">
@@ -543,7 +543,7 @@ export default function PrivateGalleryViewer({
             className="absolute bottom-3 left-1/2 flex min-h-11 -translate-x-1/2 items-center rounded-full bg-black/60 px-4 text-xs font-semibold text-white ring-1 ring-white/20 backdrop-blur"
             data-testid="private-gallery-zoom-reset"
           >
-            {Math.round(zoom.view.scale * 100)}% · Fit
+            {Math.round(zoom.view.scale * 100)}% | Fit
           </button>
         )}
       </div>

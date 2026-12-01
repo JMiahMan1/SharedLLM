@@ -35,10 +35,10 @@ export default function SuggestionsPanel({ suggestions, onApproved }: { suggesti
         <div key={suggestion.path} className="space-y-2 rounded-2xl border border-white/10 bg-black/20 p-3">
           <p className="text-xs text-slate-300">
             <span className="font-semibold text-slate-100">{suggestion.recipe_title || suggestion.recipe}</span>
-            {' · '}
+            {' | '}
             {suggestion.mine ? `you suggested this; waiting for ${suggestion.owner_label}` : `from ${suggestion.by}`}
           </p>
-          {suggestion.message && <p className="text-xs italic text-slate-400">“{suggestion.message}”</p>}
+          {suggestion.message && <p className="text-xs italic text-slate-400">"{suggestion.message}"</p>}
           <div className="grid gap-2 sm:grid-cols-2">
             <details className="rounded-lg border border-white/10 p-2" open={!suggestion.current}>
               <summary className="cursor-pointer text-[11px] text-slate-400">Now</summary>

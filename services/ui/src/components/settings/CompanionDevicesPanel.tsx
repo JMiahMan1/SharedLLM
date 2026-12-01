@@ -85,7 +85,7 @@ function BatteryHistory({ deviceKey }: { deviceKey: string }) {
   const points = data
     .filter((r) => r.pct != null)
     .map((r) => ({ at: Date.parse(r.at), value: r.pct as number }));
-  if (isLoading) return <p className="text-xs text-slate-500">Loading battery history…</p>;
+  if (isLoading) return <p className="text-xs text-slate-500">Loading battery history...</p>;
   if (isError) return <p className="text-xs text-amber-200">Could not read this device's battery history.</p>;
   if (points.length < 2) return <p className="text-xs text-slate-500">Not enough battery reports in the last day yet.</p>;
   const charging = data.filter((r) => r.usb).length;
@@ -93,8 +93,8 @@ function BatteryHistory({ deviceKey }: { deviceKey: string }) {
     <>
       <Sparkline points={points} ariaLabel="Battery, last 24 hours" />
       <figcaption className="mt-1 text-[11px] text-slate-500">
-        {points.length} readings · {Math.round(points[points.length - 1].value)}% now
-        {charging ? ` · ${charging} while charging (no % on USB)` : ''}
+        {points.length} readings | {Math.round(points[points.length - 1].value)}% now
+        {charging ? ` | ${charging} while charging (no % on USB)` : ''}
       </figcaption>
     </>
   );
@@ -217,7 +217,7 @@ const CompanionDevicesPanel: React.FC<Props> = ({ scope = 'mine' }) => {
               <div className="space-y-2">
                 {discover.isPending && (
                   <p className="flex items-center gap-2 text-sm text-slate-400">
-                    <Loader2 size={16} className="animate-spin" /> Looking for devices on your network…
+                    <Loader2 size={16} className="animate-spin" /> Looking for devices on your network...
                   </p>
                 )}
                 {discover.isError && !discover.isPending && (
@@ -325,7 +325,7 @@ const CompanionDevicesPanel: React.FC<Props> = ({ scope = 'mine' }) => {
       )}
 
       <ul className="divide-y divide-white/5">
-        {isLoading && <li className="p-4 sm:p-6 text-sm text-slate-500">Loading…</li>}
+        {isLoading && <li className="p-4 sm:p-6 text-sm text-slate-500">Loading...</li>}
         {!isLoading && devicesError && (
           <li className="p-4 sm:p-6 text-sm text-amber-200">
             Could not read your paired devices just now. Reload to try again.
@@ -341,7 +341,7 @@ const CompanionDevicesPanel: React.FC<Props> = ({ scope = 'mine' }) => {
             d.app_version ? `v${d.app_version}` : '',
             HOW[d.registered_by] ?? d.registered_by,
             lastSeen(d.last_seen_at),
-          ].filter(Boolean).join(' · ');
+          ].filter(Boolean).join(' | ');
           return (
             <li key={d.device_key} className={`flex flex-wrap items-center gap-3 px-4 sm:px-6 py-3 ${touch}`}>
               <button

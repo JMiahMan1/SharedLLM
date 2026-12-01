@@ -138,7 +138,7 @@ export default function FamilyPanel() {
                 </div>
                 {person.sharing_locked && (
                   <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-amber-200">
-                    Minor · sharing locked on
+                    Minor | sharing locked on
                   </span>
                 )}
               </div>
@@ -194,7 +194,7 @@ export default function FamilyPanel() {
                   className="glass-button min-h-11 px-4 py-2 text-sm disabled:opacity-50"
                   data-testid={`family-save-${person.username}`}
                 >
-                  {saving === person.username ? 'Saving…' : 'Save'}
+                  {saving === person.username ? 'Saving...' : 'Save'}
                 </button>
               )}
             </div>

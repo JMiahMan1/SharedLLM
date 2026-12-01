@@ -320,7 +320,7 @@ export default function BibleReadAloud({ reference, version, voice, onVoiceChang
           className="min-h-11 px-4 rounded-xl text-sm font-medium bg-sky-500/20 text-sky-200 hover:bg-sky-500/30 disabled:opacity-60 flex items-center gap-2"
         >
           {working ? <Loader2 size={15} className="animate-spin" /> : state === 'playing' ? <Pause size={15} /> : <Play size={15} />}
-          {working ? 'Preparing…' : state === 'paused' ? 'Resume' : state === 'playing' ? 'Pause' : 'Read this passage'}
+          {working ? 'Preparing...' : state === 'paused' ? 'Resume' : state === 'playing' ? 'Pause' : 'Read this passage'}
         </button>
 
         {options.length > 1 ? (
@@ -378,7 +378,7 @@ export default function BibleReadAloud({ reference, version, voice, onVoiceChang
               onChange={(event) => setSpeaker(event.target.value)}
               className="min-h-11 rounded-xl bg-slate-800/80 border border-white/10 px-3 text-xs text-slate-200"
             >
-              <option value="">Speaker…</option>
+              <option value="">Speaker...</option>
               {speakerOptions.map((device) => (
                 <option key={device.id} value={device.id}>
                   {device.name}
@@ -412,7 +412,7 @@ export default function BibleReadAloud({ reference, version, voice, onVoiceChang
       ) : listening ? (
         <p className="mt-2 text-xs text-slate-500" data-testid="bible-read-aloud-progress">
           {progress.total > 1 ? `Part ${Math.min(progress.played, progress.total)} of ${progress.total}` : 'Playing'}
-          {cachedAll ? ' · from the narration cache' : ''}
+          {cachedAll ? ' | from the narration cache' : ''}
         </p>
       ) : null}
 

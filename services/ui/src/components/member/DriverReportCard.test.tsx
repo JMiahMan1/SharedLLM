@@ -36,7 +36,7 @@ describe('DriverReportCard', () => {
     expect(events).toHaveTextContent('Hard braking3');
     expect(events).toHaveTextContent('Phone in use2 (3.5 min)');
     expect(screen.getByText('Home to School')).toBeInTheDocument();
-    expect(screen.getByText('2 hard braking · 1 over 80 mph')).toBeInTheDocument();
+    expect(screen.getByText('2 hard braking | 1 over 80 mph')).toBeInTheDocument();
   });
 
   it('says so when there was no driving', async () => {

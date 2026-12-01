@@ -95,7 +95,7 @@ const RichNoteEditor = forwardRef<
     initialMarkdown: string;
     onChange: (markdown: string) => void;
     label?: string;
-    /** Draws an attachment line (`![](.attachments.…)`) as its picture, player or file. */
+    /** Draws an attachment line (`![](.attachments....)`) as its picture, player or file. */
     renderAttachment?: (link: string) => ReactNode;
   }
 >(function RichNoteEditor({ initialMarkdown, onChange, label = 'Note content', renderAttachment }, handle) {
@@ -249,7 +249,7 @@ const RichNoteEditor = forwardRef<
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const root = ref.current;
     if (!root) return;
-    // Alt+↑ / Alt+↓ moves the line the caret is on (a checklist row or any
+    // Alt+Up / Alt+Down moves the line the caret is on (a checklist row or any
     // other line) past its neighbour, keeping the caret where it was.
     if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       const block = currentBlock(root);
@@ -347,7 +347,7 @@ const RichNoteEditor = forwardRef<
               <button
                 type="button"
                 data-grip={index}
-                aria-label={`Move “${row.text || 'empty item'}”`}
+                aria-label={`Move "${row.text || 'empty item'}"`}
                 title="Drag to move, or use the arrow keys"
                 // The grip is the only place a touch drags instead of scrolling.
                 style={{ touchAction: 'none' }}
@@ -384,7 +384,7 @@ const RichNoteEditor = forwardRef<
               </button>
               <button
                 type="button"
-                aria-label={`Delete “${row.text || 'empty item'}”`}
+                aria-label={`Delete "${row.text || 'empty item'}"`}
                 title="Delete item"
                 className="pointer-events-auto flex h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-md text-slate-400 hover:bg-white/10 hover:text-rose-300"
                 onMouseDown={(e) => e.preventDefault()}

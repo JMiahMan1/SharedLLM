@@ -45,7 +45,7 @@ export const MusicAssistantUsersCard: FC = () => {
   if (isLoading) {
     return (
       <div className="p-4 glass-card border-white/5 bg-white/5 rounded-xl text-xs text-slate-400">
-        Loading Music Assistant accounts…
+        Loading Music Assistant accounts...
       </div>
     );
   }
@@ -98,7 +98,7 @@ export const MusicAssistantUsersCard: FC = () => {
                   }`}
                 >
                   {user.role}
-                  {user.enabled ? '' : ' · disabled'}
+                  {user.enabled ? '' : ' | disabled'}
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -118,7 +118,7 @@ export const MusicAssistantUsersCard: FC = () => {
                   className="glass-button min-h-11 px-3 text-[10px] font-black uppercase tracking-widest flex items-center gap-2 disabled:opacity-40"
                 >
                   <KeyRound size={14} />
-                  {pending ? 'Setting…' : 'Set'}
+                  {pending ? 'Setting...' : 'Set'}
                 </button>
               </div>
             </li>

@@ -128,9 +128,9 @@ export default function ConversationList({
         {visible.length === 0 && (
           <li className="px-4 py-8 text-center text-sm text-slate-500">
             {loading
-              ? 'Loading conversations…'
+              ? 'Loading conversations...'
               : query
-                ? `No chats match “${query}”.`
+                ? `No chats match "${query}".`
                 : 'No conversations yet. Start one with the pencil above.'}
           </li>
         )}

@@ -28,7 +28,7 @@ const DeviceSites: FC<{ device: SiteDevice; hours: number; onBack: () => void }>
         <div className="min-w-0">
           <p className="break-words text-sm font-semibold text-white">{device.name}</p>
           <p className="text-[11px] text-slate-500">
-            {[device.ip, device.network, `${groups.length} sites`].filter(Boolean).join(' · ')}
+            {[device.ip, device.network, `${groups.length} sites`].filter(Boolean).join(' | ')}
           </p>
         </div>
       </div>
@@ -40,7 +40,7 @@ const DeviceSites: FC<{ device: SiteDevice; hours: number; onBack: () => void }>
       {sites.isLoading ? (
         <div className="flex justify-center py-6" role="status" aria-label="Loading sites"><Loader2 className="animate-spin text-slate-500" /></div>
       ) : sites.isError ? (
-        <p className="text-sm text-red-300">{errorText(sites.error, 'Couldn’t read this device’s sites')}</p>
+        <p className="text-sm text-red-300">{errorText(sites.error, 'Couldn\'t read this device\'s sites')}</p>
       ) : shown.length === 0 ? (
         <p className="text-xs text-slate-500">{needle ? 'No site matches.' : 'No lookups in this period.'}</p>
       ) : (
@@ -57,7 +57,7 @@ const DeviceSites: FC<{ device: SiteDevice; hours: number; onBack: () => void }>
                     <span className="block h-full rounded-full bg-cyan-500" style={{ width: `${Math.max(2, (100 * g.lookups) / top)}%` }} />
                   </span>
                   <span className="mt-1 block text-[11px] text-slate-500">
-                    Last {lastSeen(g.last)}{g.domains.length > 1 ? ` · ${g.domains.length} names, tap to see` : ''}
+                    Last {lastSeen(g.last)}{g.domains.length > 1 ? ` | ${g.domains.length} names, tap to see` : ''}
                   </span>
                 </summary>
                 {g.domains.length > 1 && (
@@ -103,7 +103,7 @@ export const SitesSection: FC = () => {
         <div>
           <h3 className="flex items-center gap-2 text-sm font-semibold text-white"><Globe size={15} aria-hidden />Sites by device</h3>
           <p className="text-[11px] text-slate-500">
-            From the router’s lookups, kept 30 days. Apps look sites up on their own too, so a lookup is not always a visit.
+            From the router's lookups, kept 30 days. Apps look sites up on their own too, so a lookup is not always a visit.
           </p>
         </div>
         <div className="flex gap-1" role="group" aria-label="Sites period">
@@ -121,7 +121,7 @@ export const SitesSection: FC = () => {
       ) : devices.isLoading ? (
         <div className="flex justify-center py-6" role="status" aria-label="Loading devices"><Loader2 className="animate-spin text-slate-500" /></div>
       ) : devices.isError ? (
-        <p className="text-sm text-red-300">{errorText(devices.error, 'Couldn’t read the router’s lookups')}</p>
+        <p className="text-sm text-red-300">{errorText(devices.error, 'Couldn\'t read the router\'s lookups')}</p>
       ) : !devices.data?.receiving ? (
         <p className="text-xs text-slate-500">The router is not sending its log to Jarvis yet.</p>
       ) : (
@@ -144,7 +144,7 @@ export const SitesSection: FC = () => {
                       <span className="shrink-0 font-mono text-slate-300">{d.lookups.toLocaleString()}</span>
                     </span>
                     <span className="block text-[11px] text-slate-500">
-                      {[d.ip, d.network, `${d.domains.toLocaleString()} names`, `last ${lastSeen(d.last)}`].filter(Boolean).join(' · ')}
+                      {[d.ip, d.network, `${d.domains.toLocaleString()} names`, `last ${lastSeen(d.last)}`].filter(Boolean).join(' | ')}
                     </span>
                   </button>
                 </li>

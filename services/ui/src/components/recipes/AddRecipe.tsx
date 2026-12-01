@@ -229,9 +229,9 @@ export default function AddRecipe({
               <h2 className="text-xl font-bold text-white">{imported.title}</h2>
               <p className="text-xs text-slate-400">
                 {imported.site}
-                {imported.total_minutes ? ` · ${imported.total_minutes} min` : ''}
-                {imported.yield ? ` · ${imported.yield}` : ''}
-                {` · ${imported.ingredients.length} ingredients · ${imported.instructions.length} steps`}
+                {imported.total_minutes ? ` | ${imported.total_minutes} min` : ''}
+                {imported.yield ? ` | ${imported.yield}` : ''}
+                {` | ${imported.ingredients.length} ingredients | ${imported.instructions.length} steps`}
               </p>
               {imported.description ? <p className="text-xs text-slate-500">{imported.description}</p> : null}
               {nutritionLine(imported) ? (
@@ -242,7 +242,7 @@ export default function AddRecipe({
               {imported.source_kind !== 'photo' && imported.ingredients.length > 0 && (
                 <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs text-slate-300">
                   {imported.ingredients.slice(0, 8).map((item) => <li key={item}>{item}</li>)}
-                  {imported.ingredients.length > 8 ? <li className="list-none text-slate-500">and {imported.ingredients.length - 8} more…</li> : null}
+                  {imported.ingredients.length > 8 ? <li className="list-none text-slate-500">and {imported.ingredients.length - 8} more...</li> : null}
                 </ul>
               )}
             </div>
@@ -262,7 +262,7 @@ export default function AddRecipe({
                     return (
                       <div key={phrase} className="flex flex-wrap items-center gap-1.5">
                         <span className={`min-w-0 max-w-full truncate ${done ? 'line-through opacity-60' : ''}`} title={phrase}>
-                          {done ? '✓' : '•'} {phrase}
+                          {done ? '✓' : '-'} {phrase}
                         </span>
                         <input
                           value={fixes[phrase] ?? ''}
@@ -315,7 +315,7 @@ export default function AddRecipe({
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search 300,000 recipes: chicken chili, banana bread…"
+                placeholder="Search 300,000 recipes: chicken chili, banana bread..."
                 aria-label="Search recipes"
                 enterKeyHint="search"
                 type="search"
@@ -366,7 +366,7 @@ export default function AddRecipe({
             <section className={card}>
               <h3 className="flex items-center gap-2 text-sm font-semibold text-white"><Link2 size={15} /> From a link</h3>
               <p className="text-xs text-slate-400">Paste a recipe page; Jarvis reads its recipe and photo.</p>
-              <input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://…" aria-label="Recipe link" className="glass-input min-h-11 w-full px-3 text-base sm:text-sm" />
+              <input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://..." aria-label="Recipe link" className="glass-input min-h-11 w-full px-3 text-base sm:text-sm" />
               <button type="button" onClick={() => void readLink()} disabled={importing} className="glass-button min-h-11 w-full px-3 text-sm disabled:opacity-60">
                 {importing ? <Loader2 size={14} className="animate-spin" /> : <Link2 size={14} />}
                 Read the link
@@ -377,7 +377,7 @@ export default function AddRecipe({
               <p className="text-xs text-slate-400">A recipe card, cookbook page or handwriting, read by the local vision model.</p>
               <button type="button" onClick={() => photoRef.current?.click()} disabled={readingPhoto} data-testid="recipe-photo-button" className="glass-button min-h-11 w-full px-3 text-sm disabled:opacity-60">
                 {readingPhoto ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />}
-                {readingPhoto ? 'Reading the photo…' : 'Take or choose a photo'}
+                {readingPhoto ? 'Reading the photo...' : 'Take or choose a photo'}
               </button>
               <input
                 ref={photoRef}

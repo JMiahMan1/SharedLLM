@@ -37,9 +37,9 @@ async function setUp(page: Page, { ringing = false } = {}): Promise<Mocks> {
         people: [{ username: 'parent', name: 'Parent', minor: false }, { username: 'robin', name: 'Robin', minor: true }],
         settings: [
           { username: 'parent', name: 'Parent', minor: false, allow_from: ['robin'], configured: true, can_edit: true, devices: [
-            { device_key: 'parent-phone', label: 'Parent’s phone with a long device name', kind: 'phone', drop_in: true, drop_in_video: false }] },
+            { device_key: 'parent-phone', label: 'Parent\'s phone with a long device name', kind: 'phone', drop_in: true, drop_in_video: false }] },
           { username: 'robin', name: 'Robin', minor: true, allow_from: ['parent'], configured: true, can_edit: true, devices: [
-            { device_key: 'robin-tablet', label: 'Robin’s tablet', kind: 'tablet', drop_in: true, drop_in_video: false }] },
+            { device_key: 'robin-tablet', label: 'Robin\'s tablet', kind: 'tablet', drop_in: true, drop_in_video: false }] },
         ],
       });
     }

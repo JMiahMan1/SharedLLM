@@ -42,7 +42,7 @@ export function MediaCard({
   progress?: number;
   /** Extra line, e.g. "2h 13m left". */
   label?: string | null;
-  /** Adds the "…" menu (Play next, Add to queue, Go to, Favorite). */
+  /** Adds the "..." menu (Play next, Add to queue, Go to, Favorite). */
   menuItem?: MenuItemSource;
 }) {
   const body = (

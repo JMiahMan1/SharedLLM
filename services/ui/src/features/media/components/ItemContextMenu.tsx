@@ -14,7 +14,7 @@ export interface MenuItemSource extends ItemLike {
 }
 
 /**
- * The "…" menu on every row and card (P5-T7): Play next and Add to queue on
+ * The "..." menu on every row and card (P5-T7): Play next and Add to queue on
  * whichever output is selected (this device, a Music Assistant speaker or a
  * Home Assistant speaker, through the same routing as Play), Go to artist and
  * album, and Favorite. A real menu: arrow keys move, Escape closes and puts

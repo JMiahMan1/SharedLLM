@@ -56,10 +56,10 @@ export default function InterlinearAdminSection() {
               ? (
                 <span className="flex items-center gap-1.5">
                   <CheckCircle2 size={12} className="text-emerald-300" />
-                  {coverage.data!.verse_count.toLocaleString()} verses · {greek} NT and {hebrew} OT books
+                  {coverage.data!.verse_count.toLocaleString()} verses | {greek} NT and {hebrew} OT books
                 </span>
               )
-              : 'None installed. Verses open Blue Letter Bible’s interlinear until one is.'}
+              : 'None installed. Verses open Blue Letter Bible\'s interlinear until one is.'}
         </p>
         <p className="text-[11px] text-slate-500">
           Upload the TAGNT (New Testament) and TAHOT (Old Testament) .txt files from{' '}
@@ -88,7 +88,7 @@ export default function InterlinearAdminSection() {
           className="w-full min-h-11 rounded-xl text-xs font-medium bg-amber-500/20 text-amber-200 hover:bg-amber-500/30 disabled:opacity-50 flex items-center justify-center gap-1.5"
         >
           {upload.isPending ? <Loader2 size={13} className="animate-spin" /> : <FileUp size={13} />}
-          {upload.isPending ? 'Importing…' : files.length > 1 ? `Import ${files.length} files` : 'Import'}
+          {upload.isPending ? 'Importing...' : files.length > 1 ? `Import ${files.length} files` : 'Import'}
         </button>
         {log.length > 0 && (
           <pre className="max-h-40 overflow-auto text-[10px] leading-relaxed whitespace-pre-wrap text-slate-400" data-testid="bible-admin-interlinear-log">

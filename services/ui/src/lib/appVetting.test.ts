@@ -28,8 +28,8 @@ describe('app vetting words', () => {
   });
 
   it('compares the rating with the limit', () => {
-    expect(ratingLine({ rating: 'Teen', limit: 'Everyone 10+', over_age: true })).toBe('Rated Teen · above the Everyone 10+ limit');
-    expect(ratingLine({ rating: 'Everyone', limit: 'Teen', over_age: false })).toBe('Rated Everyone · within the Teen limit');
+    expect(ratingLine({ rating: 'Teen', limit: 'Everyone 10+', over_age: true })).toBe('Rated Teen | above the Everyone 10+ limit');
+    expect(ratingLine({ rating: 'Everyone', limit: 'Teen', over_age: false })).toBe('Rated Everyone | within the Teen limit');
     expect(ratingLine({ rating: 'Teen', limit: null, over_age: null })).toMatch(/no age limit/);
     expect(ratingLine({ rating: null, limit: 'Teen', over_age: null })).toBeNull();
   });
@@ -44,7 +44,7 @@ describe('app vetting words', () => {
     expect(unusedLine({ package: 'a.b', label: 'B', last_used: NOW - 40 * DAY, first_install: null, size_bytes: null,
       days_unused: 40, never_used: false, devices: [] }, NOW)).toBe('Last used 40 days ago');
     expect(unusedLine({ package: 'a.b', label: 'B', last_used: null, first_install: NOW - 90 * DAY, size_bytes: 2_000_000,
-      days_unused: 90, never_used: true, devices: [] }, NOW)).toBe('No use recorded since it was installed 3 months ago · 2 MB');
+      days_unused: 90, never_used: true, devices: [] }, NOW)).toBe('No use recorded since it was installed 3 months ago | 2 MB');
   });
 
   it('works an age out of a birth date', () => {

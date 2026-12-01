@@ -447,7 +447,7 @@ export const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(function
   if (loading) {
     return (
       <div className="h-full flex items-center justify-center text-sm text-slate-400">
-        <Loader2 size={16} className="animate-spin mr-2" /> Loading document…
+        <Loader2 size={16} className="animate-spin mr-2" /> Loading document...
       </div>
     );
   }

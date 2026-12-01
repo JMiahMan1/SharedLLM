@@ -49,11 +49,11 @@ describe('the studio panel helpers', () => {
 
   it('shows nothing before the profile has loaded', () => {
     expect(stepsFor(undefined)).toEqual([]);
-    expect(stackLine(undefined)).toBe('detecting…');
+    expect(stackLine(undefined)).toBe('detecting...');
   });
 
   it('names the stack and its preview port', () => {
-    expect(stackLine(profile())).toBe('Node (Vite) · preview on 5173');
+    expect(stackLine(profile())).toBe('Node (Vite) | preview on 5173');
     expect(stackLine(profile({ stack: 'unknown', label: 'A workspace of files', preview_port: null }))).toBe(
       'no project detected',
     );

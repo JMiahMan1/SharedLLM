@@ -75,13 +75,13 @@ export default function RavenLiveTrace({ isOpen, onClose, missionId }: RavenLive
           ws.close();
           return;
         }
-        setError("Can't reach the server, retrying…");
+        setError("Can't reach the server, retrying...");
       });
     };
 
     // Deferred so the effect does not set state synchronously.
     requestAnimationFrame(() => {
-      if (!stoppedRef.current) setLogs([{ type: 'system', data: `Connecting to mission #${missionId}…` }]);
+      if (!stoppedRef.current) setLogs([{ type: 'system', data: `Connecting to mission #${missionId}...` }]);
     });
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
@@ -193,7 +193,7 @@ export default function RavenLiveTrace({ isOpen, onClose, missionId }: RavenLive
           )}
           {isConnected && !finished && (
             <div className="flex items-center gap-2 text-slate-500 pt-2 opacity-50 text-xs">
-              <Loader size={12} className="animate-spin" /> Waiting for the next step…
+              <Loader size={12} className="animate-spin" /> Waiting for the next step...
             </div>
           )}
         </div>

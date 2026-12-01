@@ -212,8 +212,8 @@ export default function MakeMusic() {
       {job && (
         <p className={`text-xs ${job.status === 'error' ? 'text-rose-300' : 'text-slate-300'}`} role="status" data-testid="song-status">
           {songStatus(job)}
-          {job.status === 'running' && ' · this can take a few minutes; you can leave this page.'}
-          {job.status === 'done' && job.meta?.duration_s ? ` · ${minutes(job.meta.duration_s)}` : ''}
+          {job.status === 'running' && ' | this can take a few minutes; you can leave this page.'}
+          {job.status === 'done' && job.meta?.duration_s ? ` | ${minutes(job.meta.duration_s)}` : ''}
         </p>
       )}
       {error && (

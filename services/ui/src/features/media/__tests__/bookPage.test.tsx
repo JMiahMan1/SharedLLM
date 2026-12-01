@@ -52,8 +52,8 @@ describe('BookPage (P5-T5)', () => {
   it('shows the book, how far in, and resumes it on this device', async () => {
     renderAt('/media/book/book-1');
     expect(await screen.findByRole('heading', { name: 'Project Hail Mary', level: 1 })).toBeInTheDocument();
-    expect(screen.getByText(/Andy Weir · 16:12:00/)).toBeInTheDocument();
-    expect(await screen.findByText(/42% listened · 9h 23m left/)).toBeInTheDocument();
+    expect(screen.getByText(/Andy Weir | 16:12:00/)).toBeInTheDocument();
+    expect(await screen.findByText(/42% listened | 9h 23m left/)).toBeInTheDocument();
     expect(screen.getByText('A lone astronaut wakes up on a ship with no memory.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Resume' }));
     await waitFor(() => expect(web.state.play).toHaveBeenCalledWith('library://audiobook/7'));
@@ -122,20 +122,20 @@ describe('BookPage (P5-T5)', () => {
   it('says when the book is gone or the server failed', async () => {
     server.use(http.get('/api/media/item', () => HttpResponse.json({ detail: 'x' }, { status: 404 })));
     const a = renderAt('/media/book/nope');
-    expect(await screen.findByText('This book isn’t in your library', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText('This book isn\'t in your library', {}, { timeout: 5000 })).toBeInTheDocument();
     a.unmount();
     server.use(http.get('/api/media/item', () => HttpResponse.json({ detail: 'x' }, { status: 502 })));
     renderAt('/media/book/nope');
-    expect(await screen.findByText('Couldn’t load this book', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText('Couldn\'t load this book', {}, { timeout: 5000 })).toBeInTheDocument();
   });
 
   it('says why the server could not load it, not just that it failed', async () => {
     // Live, 2026-11-21: a listener with an ABS password but no API key saw only
     // "Couldn't load this book" while the gateway knew exactly what was wrong.
-    const why = 'Audiobookshelf needs this account’s ABS username and password (or an API key).';
+    const why = 'Audiobookshelf needs this account\'s ABS username and password (or an API key).';
     server.use(http.get('/api/media/item', () => HttpResponse.json({ detail: why }, { status: 400 })));
     renderAt('/media/book/book-1');
-    expect(await screen.findByText('Couldn’t load this book', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText('Couldn\'t load this book', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText(why)).toBeInTheDocument();
   });
 

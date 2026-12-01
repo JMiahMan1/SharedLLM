@@ -15,7 +15,7 @@ export function paragraphs(verses: BibleVerse[]): BibleVerse[][] {
       current = [];
     }
     current.push(verse);
-    const ends = /[.!?]["'”’)\]]*\s*$/.test(verse.text.trim());
+    const ends = /[.!?]["'\u201d\u2019)\]]*\s*$/.test(verse.text.trim());
     if ((ends && current.length >= 3) || current.length >= 8) {
       out.push(current);
       current = [];

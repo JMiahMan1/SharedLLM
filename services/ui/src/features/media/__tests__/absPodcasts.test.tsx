@@ -170,8 +170,8 @@ describe('podcasts in Audiobookshelf', () => {
 describe('the podcast line and the problem', () => {
   it('names the newest episode and how long ago it was', () => {
     expect(lineFor(show({ newest_episode_at: '2026-07-28T07:00:00Z', days_since_episode: 120 }) as never))
-      .toBe('11 episodes · newest 2026-07-28 (120 days old)');
-    expect(lineFor(show({ episodes: 1, newest_episode_at: null }) as never)).toBe('1 episode · no episodes yet');
+      .toBe('11 episodes | newest 2026-07-28 (120 days old)');
+    expect(lineFor(show({ episodes: 1, newest_episode_at: null }) as never)).toBe('1 episode | no episodes yet');
   });
 
   it('says one thing, and says the first thing that is actually wrong', () => {

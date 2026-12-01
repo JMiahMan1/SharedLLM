@@ -117,7 +117,7 @@ export function nutritionLine(recipe: Pick<ImportedRecipe, 'nutrition' | 'site'>
   );
   if (parts.length === 0) return null;
   const who = recipe.site === 'food.com' ? 'the submitter - foodcom' : 'the recipe page - link';
-  return `*Per serving, as stated by ${who}:* ${parts.join(' · ')}`;
+  return `*Per serving, as stated by ${who}:* ${parts.join(' \u00b7 ')}`;
 }
 
 /** The note body for an imported recipe (title/category come from the save). */
@@ -134,7 +134,7 @@ export function buildRecipeNote(recipe: ImportedRecipe, extraLabels: string[] = 
     yieldText,
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(' | ');
 
   const labels = [...guessLabels(recipe), ...extraLabels];
   const source = recipe.source_url

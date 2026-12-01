@@ -302,7 +302,7 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
                   autoFocus
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
-                  placeholder="Ask in writing…"
+                  placeholder="Ask in writing..."
                   aria-label="Ask in writing"
                   className="h-12 flex-1 rounded-full border border-white/10 bg-white/5 px-5 text-base text-white placeholder:text-white/35 focus:border-white/25 focus:outline-none"
                 />

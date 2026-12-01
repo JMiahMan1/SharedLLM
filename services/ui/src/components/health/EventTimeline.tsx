@@ -90,14 +90,14 @@ export default function EventTimeline({ userId, days = 30 }: Props) {
         <h2 className="text-sm font-semibold text-slate-300">Timeline</h2>
         {data && !data.empty && (
           <span className="text-[10px] text-slate-500 font-mono">
-            {data.total_events} event{data.total_events === 1 ? '' : 's'} · last{' '}
+            {data.total_events} event{data.total_events === 1 ? '' : 's'} | last{' '}
             {data.window_days} days
           </span>
         )}
       </div>
 
       {isLoading && (
-        <p className="px-1 pt-3 text-xs text-slate-500">Loading your timeline…</p>
+        <p className="px-1 pt-3 text-xs text-slate-500">Loading your timeline...</p>
       )}
 
       {data?.empty && (

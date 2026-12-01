@@ -98,7 +98,7 @@ describe('LibraryPanel', () => {
       title: 'A Hunger for God', authors: ['John Piper'], comments: 'Desiring God through fasting and prayer.',
       publisher: 'Crossway', published: '1997', isbn: '9781581349184', language: 'en', series: '', subjects: ['Fasting'],
       cover_url: 'https://books.google.com/cover.jpg', cover_preview: '',
-      tags: [{ name: 'fasting', why: 'mentions “fasting”', existing: false }, { name: 'prayer', why: 'mentions “prayer”', existing: true }],
+      tags: [{ name: 'fasting', why: 'mentions "fasting"', existing: false }, { name: 'prayer', why: 'mentions "prayer"', existing: true }],
       sources: { title: 'the file', comments: 'Google Books', cover: 'Google Books' },
     });
     vi.mocked(api.libraryAddBook).mockResolvedValue({ book_id: 12, title: 'A Hunger for God', tags: ['fasting'], path: 'x' });
@@ -155,7 +155,7 @@ describe('LibraryPanel', () => {
   it('says so when the book could not be identified', async () => {
     vi.mocked(api.libraryAddBook).mockResolvedValue({
       book_id: 14, title: 'book', tags: [], path: 'x', identified: false,
-      message: 'Added “book”, but I could not identify it in the book catalogues. Please check the title and author.',
+      message: 'Added "book", but I could not identify it in the book catalogues. Please check the title and author.',
     });
     renderPanel(true);
     fireEvent.click(await screen.findByTestId('library-add-button'));
@@ -222,7 +222,7 @@ describe('LibraryPanel book catalogues', () => {
   it('tells the person when a catalogue answered with an error while adding', async () => {
     vi.mocked(api.libraryAddBook).mockResolvedValue({
       book_id: 15, title: 'Harbor Lights', tags: [], path: 'x', identified: true,
-      message: 'Added “Harbor Lights”. Filled in from the file and the catalogues: comments. Google Books answered 429.',
+      message: 'Added "Harbor Lights". Filled in from the file and the catalogues: comments. Google Books answered 429.',
       catalogues: { asked: ['Google Books'], used: [], skipped: [], errors: [{ source: 'Google Books', error: 'Google Books answered 429.' }] },
     });
     renderPanel(true);

@@ -853,7 +853,7 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
               disabled={loadingConversations}
               className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-xl bg-rose-500/20 px-3 font-medium text-rose-100 hover:bg-rose-500/30 disabled:opacity-50"
             >
-              {loadingConversations ? 'Retrying…' : 'Try again'}
+              {loadingConversations ? 'Retrying...' : 'Try again'}
             </button>
           </div>
         ) : (
@@ -942,8 +942,8 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
                     <Lock size={11} aria-hidden /> End to end encrypted
                   </span>
                 ) : jarvisThinking
-                  ? 'Jarvis is thinking…'
-                  : activeConversation?.description || (isGroup ? 'Family group · @Jarvis to ask' : 'Direct message')}
+                  ? 'Jarvis is thinking...'
+                  : activeConversation?.description || (isGroup ? 'Family group | @Jarvis to ask' : 'Direct message')}
               </p>
             </div>
           </button>
