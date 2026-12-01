@@ -2,7 +2,17 @@
 
 Media fixtures live in conftest_media.py (named per the media overhaul plan);
 re-export them here so pytest auto-discovers them.
+
+No test may ever do a real DNS lookup: the gateway's response-logging
+background task (services/gateway/main.py ``secure_logging_middleware`` ->
+``emit_log``) resolves the logging service's hostname on every non-routine
+response, and on a slow network that lookup can hang for minutes - long enough
+to freeze the whole suite (the asyncio default executor stuck in
+``socket.getaddrinfo`` while the TestClient's loop shuts down). Loopback and
+mocked hosts are allowed; anything else fails the test at once, naming the host.
 """
+import ipaddress
+import socket
 import types
 
 import anyio.from_thread
@@ -10,6 +20,66 @@ import pytest
 from conftest_media import client, fake_identity, upstream  # noqa: F401
 
 WORKSPACE_CALLER = {"user": "alice", "is_admin": False}
+
+#: Hostnames that are local by name, not by address: allowed through the guard.
+_LOCAL_HOSTNAMES = frozenset({"localhost", "localhost.localdomain", "ip6-localhost"})
+
+
+def _is_ip_literal(host: object) -> bool:
+    """Whether ``host`` is an IP literal (127.0.0.1, ::1, 172.16.2.205, ...).
+
+    An IP literal never leaves the machine to be resolved, so a test may probe
+    any of them (the recipe tests deliberately check private and link-local
+    addresses) without a real lookup.
+    """
+    name = str(host or "")
+    if not name:
+        return True
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return False
+
+
+def _is_loopback(host: object) -> bool:
+    """Whether ``host`` is safe to let through without a real DNS lookup.
+
+    True for loopback (127.0.0.1, ::1, ...) and local names (localhost, ...);
+    also True for any IP literal, because an address written as a literal never
+    leaves the machine to be resolved in the first place - probing private or
+    link-local addresses (the recipe tests check 172.16.2.205 / 169.254.169.254)
+    is not a DNS lookup, so it must not be refused.
+    """
+    name = str(host or "")
+    if not name:
+        return True
+    if _is_ip_literal(name):
+        return True
+    return name.lower() in _LOCAL_HOSTNAMES
+
+
+@pytest.fixture(autouse=True)
+def _no_real_dns(monkeypatch):
+    """Refuse any real DNS lookup for a host that is not loopback in gateway tests.
+
+    Loopback (localhost / 127.0.0.1 / ::1) is allowed; hosts a test has mocked
+    (respx / httpx / aiohttp fakes) never reach ``socket.getaddrinfo`` at all.
+    Anything else fails immediately with a clear error naming the host, so a real
+    lookup can neither hang the suite nor phone home from a test.
+    """
+    real_getaddrinfo = socket.getaddrinfo
+
+    def guarded(host, port, family=0, type=socket.SOCK_STREAM, proto=0, flags=0):
+        host_str = str(host)
+        if not _is_loopback(host_str):
+            raise RuntimeError(
+                f"[gateway-tests] Refused a real DNS lookup for host {host_str!r} (port {port}): "
+                "tests must not resolve real hostnames. Point the service at a fake URL or mock it."
+            )
+        return real_getaddrinfo(host, port, family, type, proto, flags)
+
+    monkeypatch.setattr(socket, "getaddrinfo", guarded)
 
 
 @pytest.fixture(autouse=True)
