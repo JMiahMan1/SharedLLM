@@ -64,6 +64,7 @@ from services.gateway.tool_registry import (
     hub_tool_guide,
     names_withheld_hub_tool,
     promote_tool_discriminator,
+    restore_tool_sub_action,
     single_turn_tools,
 )
 
@@ -2467,12 +2468,8 @@ async def _run_single_tool(action: str, tool_data: dict, query: str, creds: Reso
             payload = tool_data.get("payload", tool_data)
             payload["user_context"] = creds.model_dump()
 
-            if action in ("lightcontrolrequest", "climaterequest", "haservicerequest"):
-                act_val = str(payload.get("action", "")).lower().replace("_", "")
-                if act_val in SINGLE_TURN_TOOL_ENDPOINTS or not payload.get("action"):
-                    sub = payload.pop("sub_action", None) or payload.pop("device_action", None) or tool_data.get("sub_action") or tool_data.get("device_action")
-                    if sub:
-                        payload["action"] = sub
+            if isinstance(payload, dict):
+                restore_tool_sub_action(payload, tool_data, tool_names=SINGLE_TURN_TOOL_ENDPOINTS)
 
             if action == "storageindexrequest":
                 payload = {

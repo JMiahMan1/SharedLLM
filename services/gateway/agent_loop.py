@@ -90,7 +90,12 @@ from services.gateway.repo_clone_sources import (
 from services.gateway.schemas import ResolvedCredentials
 from services.gateway.studio import actions as studio_actions
 from services.gateway.studio import tools as studio_tools
-from services.gateway.tool_registry import hub_tool_prompt, hub_tool_withheld, promote_tool_discriminator
+from services.gateway.tool_registry import (
+    hub_tool_prompt,
+    hub_tool_withheld,
+    promote_tool_discriminator,
+    restore_tool_sub_action,
+)
 from services.shared.media_validation import MEDIA_EXTS, media_extension, rewrite_media_extension, validate_media_bytes
 
 _LESSON_MARKERS = ("RULE:", "ROOT CAUSE:", "OUTCOME:", "CONFIDENCE:", "SUPERSEDES:")
@@ -3557,7 +3562,14 @@ def _is_read_only_call(call: dict | None) -> bool:
     action = _normalized_action(call)
     if action == "gitoperationrequest":
         payload = (call or {}).get("payload")
-        verb = str((payload or {}).get("action") if isinstance(payload, dict) else "").lower()
+        payload = payload if isinstance(payload, dict) else {}
+        verb = str(
+            payload.get("action")
+            or payload.get("sub_action")
+            or (call or {}).get("sub_action")
+            or (call or {}).get("device_action")
+            or ""
+        ).lower()
         return verb in _READ_ONLY_GIT_VERBS
     return action in READ_ONLY_ACTIONS
 
@@ -3735,6 +3747,7 @@ async def _execute_read_only_group(
                 for k, v in call.items()
                 if k not in ("action", "@type", "type", "tool", "payload")
             }
+        restore_tool_sub_action(payload, call, tool_names=ALLOWED_TOOLS)
         if user_context:
             payload.setdefault("user_context", user_context)
         if workspace_id:
@@ -9400,13 +9413,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     payload["k"] = max(1, min(_k, KNOWLEDGE_SEARCH_MAX_K))
                     payload.setdefault("min_similarity", RAG_SEARCH_MIN_SIMILARITY)
 
-                # RECOVERY: ensure light/climate/ha_service payload has the device action
-                if lookup_action in ("lightcontrolrequest", "climaterequest", "haservicerequest") and isinstance(payload, dict):
-                    act_val = str(payload.get("action", "")).lower().replace("_", "")
-                    if act_val in ALLOWED_TOOLS or not payload.get("action"):
-                        sub = payload.pop("sub_action", None) or payload.pop("device_action", None) or tool_data.get("sub_action") or tool_data.get("device_action")
-                        if sub:
-                            payload["action"] = sub
+                # RECOVERY: restore promoted sub_action/device_action into payload.action
+                if isinstance(payload, dict):
+                    restore_tool_sub_action(payload, tool_data, tool_names=ALLOWED_TOOLS)
 
                 # Special handling: WorkspaceSettingsUpdateRequest PATCHes an existing
                 # workspace's settings (repo_url, git_remote, default_branch, display_name,
