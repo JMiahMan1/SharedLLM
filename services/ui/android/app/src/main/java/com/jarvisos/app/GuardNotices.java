@@ -21,7 +21,7 @@ import java.util.Set;
 /**
  * What the screen guard tells the child on their own phone, as ordinary
  * Jarvis notices (PushNotice through PushNotifier, the "Family safety"
- * channel): the one-minute warning before a lock, and "… is blocked" with an
+ * channel): the one-minute warning before a lock, and "... is blocked" with an
  * "Ask a parent" button, a push callback ({@code guard_ask}) the server runs
  * like any other notification button. Also what the guard reads off the
  * phone: its user-installed apps (install approvals), and the apps, VPNs and

@@ -88,6 +88,6 @@ final class PrivateEnvelope {
         }
         text = text.trim();
         if (text.isEmpty()) return null;
-        return text.length() > MAX_PREVIEW ? text.substring(0, MAX_PREVIEW - 1) + "…" : text;
+        return text.length() > MAX_PREVIEW ? text.substring(0, MAX_PREVIEW - 1) + "..." : text;
     }
 }

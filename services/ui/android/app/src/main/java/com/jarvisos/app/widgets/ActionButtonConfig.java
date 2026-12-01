@@ -114,7 +114,7 @@ public final class ActionButtonConfig {
         return "w_" + appWidgetId;
     }
 
-    /** Ordered map of domain → available HA services for the picker. */
+    /** Ordered map of domain -> available HA services for the picker. */
     public static Map<String, String> servicesForDomain(String domain) {
         Map<String, String> m = new LinkedHashMap<>();
         if ("cover".equals(domain)) {
@@ -134,7 +134,7 @@ public final class ActionButtonConfig {
         } else {
             m.put("turn_on", "Turn on / Open");
             m.put("turn_off", "Turn off / Close");
-            // Third option: single switch that flips on↔off based on current state
+            // Third option: single switch that flips on<->off based on current state
             m.put("toggle", "Switch (on/off)");
         }
         return m;

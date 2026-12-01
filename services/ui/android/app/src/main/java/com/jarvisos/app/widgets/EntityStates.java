@@ -26,7 +26,7 @@ public final class EntityStates {
         return v;
     }
 
-    /** "72.456" → "72.5", "1500.0" → "1,500"; anything not numeric comes back as is. */
+    /** "72.456" -> "72.5", "1500.0" -> "1,500"; anything not numeric comes back as is. */
     public static String number(String state) {
         if (state == null) return "-";
         try {

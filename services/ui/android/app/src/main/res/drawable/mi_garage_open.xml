@@ -5,7 +5,7 @@
     android:viewportWidth="24"
     android:viewportHeight="24"
     android:tint="#FFFFFF">
-    <!-- Material Symbols "garage_door_open", 960 grid → 24dp -->
+    <!-- Material Symbols "garage_door_open", 960 grid -> 24dp -->
     <group
         android:scaleX="0.026552"
         android:scaleY="0.026552"

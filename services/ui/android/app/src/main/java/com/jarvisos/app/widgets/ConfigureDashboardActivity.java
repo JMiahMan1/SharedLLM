@@ -244,7 +244,7 @@ public class ConfigureDashboardActivity extends Activity {
                 resultLists[idx].setVisibility(labels.isEmpty() ? View.GONE : View.VISIBLE);
                 entityStatus.setVisibility(View.VISIBLE);
                 entityStatus.setText(labels.isEmpty()
-                    ? "No matches for “" + q + "”"
+                    ? "No matches for \"" + q + "\""
                     : labels.size() + " matches. Tap to select");
             });
         }), 250);
@@ -262,7 +262,7 @@ public class ConfigureDashboardActivity extends Activity {
             int dot = id.indexOf('.');
             name = dot >= 0 ? id.substring(dot + 1).replace('_', ' ') : id;
         }
-        previews[i].setText(state != null ? name + " · " + state : name);
+        previews[i].setText(state != null ? name + " - " + state : name);
     }
 
     private void applyLive(int cellIndex) {
@@ -294,7 +294,7 @@ public class ConfigureDashboardActivity extends Activity {
         }
         entityProgress.setVisibility(View.VISIBLE);
         entityStatus.setVisibility(View.VISIBLE);
-        entityStatus.setText("Loading entities…");
+        entityStatus.setText("Loading entities...");
         final int gen = ++loadGeneration;
         WidgetUpdater.onBackground(() -> {
             final List<String> ids = new ArrayList<>();

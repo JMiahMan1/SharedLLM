@@ -98,10 +98,10 @@ public final class ScreenTimeFormat {
         if (s == null) return "Unavailable";
         if (locked(s)) {
             String l1 = line1(s, tz);
-            return reasonTitle(EntityNames.text(s, "reason")) + (l1.startsWith("Until ") ? " · " + l1.toLowerCase(java.util.Locale.ROOT) : "");
+            return reasonTitle(EntityNames.text(s, "reason")) + (l1.startsWith("Until ") ? ", " + l1.toLowerCase(java.util.Locale.ROOT) : "");
         }
         String l1 = line1(s, tz);
         String used = "Used " + WidgetTime.minutes(s.optInt("used_min", 0));
-        return l1.isEmpty() ? used : used + " · " + l1;
+        return l1.isEmpty() ? used : used + ", " + l1;
     }
 }
