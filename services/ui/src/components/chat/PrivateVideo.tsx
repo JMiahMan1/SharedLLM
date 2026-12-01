@@ -1,5 +1,6 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Loader2, Play, Trash2, X } from 'lucide-react';
+import type { BelovedMediaEvent } from '../../lib/beloved/activity';
 import type { PrivateVault, VideoPayload } from '../../lib/privateChatCrypto';
 import { formatDuration } from '../../lib/privateVideoMedia';
 import { noSave, usePrivatePicture } from './usePrivatePicture';
@@ -24,14 +25,21 @@ export function PrivateVideoBubble({
   video,
   vault,
   onOpen,
+  mediaStats,
 }: {
   token: string;
   video: VideoPayload;
   vault: PrivateVault;
   onOpen: () => void;
+  mediaStats?: BelovedMediaEvent;
 }) {
   const { url, failed } = usePrivatePicture(token, video.poster, 'image/jpeg', vault);
   const length = formatDuration(video.duration);
+  const views = mediaStats?.views ?? 0;
+  const saved = Boolean(mediaStats?.saved);
+  const statusParts: string[] = [];
+  if (views > 0) statusParts.push(`Viewed · ${views}×`);
+  if (saved) statusParts.push('Saved');
   return (
     <button
       type="button"
@@ -61,6 +69,14 @@ export function PrivateVideoBubble({
           <Play size={22} className="ml-0.5 fill-white" />
         </span>
       </span>
+      {statusParts.length > 0 && (
+        <span
+          className="pointer-events-none absolute bottom-1.5 left-1.5 max-w-[calc(100%-4rem)] truncate rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-white/95"
+          data-testid="private-video-status-badge"
+        >
+          {statusParts.join(' · ')}
+        </span>
+      )}
       {video.duration > 0 && (
         <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-white" data-testid="private-video-duration">
           {length}
@@ -85,6 +101,8 @@ export function PrivateVideoPlayer({
   onReact,
   mine,
   actions,
+  own = false,
+  onViewed,
 }: {
   token: string;
   vault: PrivateVault;
@@ -97,9 +115,17 @@ export function PrivateVideoPlayer({
   /** React to the clip (either parent's); the player closes so its bubble can play the animation. */
   onReact?: (emoji: string) => void;
   mine?: ReadonlySet<string>;
+  own?: boolean;
+  onViewed?: () => void;
 }) {
   const { url: poster } = usePrivatePicture(token, video.poster, 'image/jpeg', vault);
   const { url, failed, progress } = usePrivateVideo(token, video, vault);
+  const viewedFired = useRef(false);
+  useEffect(() => {
+    if (viewedFired.current || own || !onViewed) return;
+    viewedFired.current = true;
+    onViewed();
+  }, [own, onViewed]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
