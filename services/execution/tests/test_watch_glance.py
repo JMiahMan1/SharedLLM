@@ -8,7 +8,7 @@ from services.execution import watch_glance
 
 def test_the_line_is_short_and_readable():
     etas = [("sam", {"to": "Home", "duration_s": 1080}), ("kate", {"to": "Home", "duration_s": 4500})]
-    assert watch_glance.glance_line(etas) == "Sam · home 18m  Kate · home 1h15"
+    assert watch_glance.glance_line(etas) == "Sam | home 18m  Kate | home 1h15"
     assert watch_glance.glance_line([("sam", {"arrived": True})]) == ""
     assert len(watch_glance.glance_line([("x" * 80, {"duration_s": 60})])) <= watch_glance.MAX_LEN
 
@@ -47,7 +47,7 @@ async def test_only_others_on_the_move_are_asked_about_as_the_owner():
         "default": {"speed": 30, "updated_at": now - 3600},      # stale: no
     })
     line = await watch_glance.line_for("alex", session)
-    assert line == "Sam · home 10m"
+    assert line == "Sam | home 10m"
     assert len(session.asked) == 1
     url, params = session.asked[0]
     assert url.endswith("/people/sam/eta") and params["viewer"] == "alex"

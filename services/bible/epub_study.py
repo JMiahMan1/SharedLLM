@@ -8,7 +8,7 @@ two ways this module reads:
 * **By id.** A publisher's ids encode the canonical position as eight
   digits, book-chapter-verse (``01001002`` is Genesis 1:2), behind a prefix
   that says what the block is. Measured against the books in the family
-  library: footnotes are ``fn19003000a`` (NIV Zondervan), ``f01001002-…``
+  library: footnotes are ``fn19003000a`` (NIV Zondervan), ``f01001002-...``
   (NKJV Apply the Word) and ``f43001004.1`` (ESV); cross references are
   ``x01001001a`` (NIV) and ``c43001001.a`` (ESV, the id sits on a link inside
   the paragraph); articles, charts and character profiles are sidebars

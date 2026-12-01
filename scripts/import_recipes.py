@@ -512,7 +512,7 @@ def nutrition_line(jsonld: dict, cand: Candidate) -> str:
         return "*Nutrition was not stated by the submitter.*"
     return (
         "*Per serving, as stated by the submitter - foodcom:* "
-        + " · ".join(parts)
+        + " | ".join(parts)
     )
 
 
@@ -560,7 +560,7 @@ def render_note(cand: Candidate, level: int, jsonld: dict | None) -> str:
         for label, value in (("prep", prep), ("cook", cook), ("total", total))
         if value is not None
     ]
-    times_line = " · ".join(
+    times_line = " | ".join(
         [*known_times, f"servings {SERVINGS_TARGET} (scaled from {cand.servings})"]
     )
     lines = [

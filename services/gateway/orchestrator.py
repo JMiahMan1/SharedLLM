@@ -1753,7 +1753,7 @@ async def _fetch_rag_context(
     #    POST /rag/dream/validate so future dreaming can weight them.
     # 2. PRIORITY HITS: top-scoring lessons (by applied_count +
     #    confidence + recency) for quick reference during the mission.
-    # This creates a verify→learn→re-verify RSI cycle. It is curriculum, so it
+    # This creates a verify->learn->re-verify RSI cycle. It is curriculum, so it
     # answers to skip_curriculum like the protocol lessons do: a research turn
     # has no mission to validate on, and returning this as its only context
     # while grounding removed the search tools is how a question about a
@@ -2348,7 +2348,7 @@ def normalize_single_turn_call(tool_data: dict) -> dict:
                     _pl[_pk] = _pl.pop("file_path")
                     break
 
-    # Last normalization: tool/name → action (only if action still unset)
+    # Last normalization: tool/name -> action (only if action still unset)
     if "action" not in tool_data:
         if "tool" in tool_data:
             tool_data["action"] = tool_data.pop("tool")
@@ -2395,7 +2395,7 @@ async def _run_single_tool(action: str, tool_data: dict, query: str, creds: Reso
     ``workspace_id``, when the turn belongs to a workspace, overrides whatever
     workspace the model named or the query implied for workspace file tools.
     """
-    # Normalize action: strip underscores/spaces, lowercase → canonical form
+    # Normalize action: strip underscores/spaces, lowercase -> canonical form
     action = re.sub(r'[\s_]+', '', action).lower()
 
     # The Explorer subagent's firewall: a read-only turn may only observe. This

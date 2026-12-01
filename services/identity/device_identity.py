@@ -177,7 +177,7 @@ def _moves(session: Session, keep: Device, merge: Device) -> list[str]:
         moves.append(f"{push_registrations} push registration{'s' if push_registrations != 1 else ''} removed")
     added = sorted(set(_json_object(merge.capabilities)) - set(_json_object(keep.capabilities)))
     if added:
-        moves.append("capabilities: " + ", ".join(added[:6]) + ("…" if len(added) > 6 else ""))
+        moves.append("capabilities: " + ", ".join(added[:6]) + ("..." if len(added) > 6 else ""))
     missing = [label for field, label in FILL_FIELDS
                if not getattr(keep, field, None) and getattr(merge, field, None)]
     if _empty_list(keep.entity_ids) and not _empty_list(merge.entity_ids):

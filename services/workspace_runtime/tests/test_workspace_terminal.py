@@ -180,7 +180,7 @@ def _mock_auth_context(
 
 
 def test_terminal_rejects_missing_token(client):
-    """No token → close(1008, 'Missing authentication token')."""
+    """No token -> close(1008, 'Missing authentication token')."""
     with pytest.raises(WebSocketDisconnect) as exc, client.websocket_connect("/ws/workspace/ws1/terminal"):
         pass
     assert exc.value.code == 1008
@@ -188,7 +188,7 @@ def test_terminal_rejects_missing_token(client):
 
 
 def test_terminal_rejects_invalid_token(client):
-    """Invalid token (401) → close(1008, 'Invalid token')."""
+    """Invalid token (401) -> close(1008, 'Invalid token')."""
 
     async def mock_auth_get(*_args, **_kwargs):
         resp = MagicMock()
@@ -211,7 +211,7 @@ def test_terminal_rejects_invalid_token(client):
 
 
 def test_terminal_auth_service_unavailable(client):
-    """Auth timeout → close(1011, 'Auth service unavailable')."""
+    """Auth timeout -> close(1011, 'Auth service unavailable')."""
     from services.workspace_runtime import main as main_mod
 
     mock_wrapper = MagicMock()
@@ -233,7 +233,7 @@ def test_terminal_auth_service_unavailable(client):
 
 
 def test_terminal_docker_unavailable(client):
-    """Docker daemon down → close(1011, 'Docker unavailable')."""
+    """Docker daemon down -> close(1011, 'Docker unavailable')."""
     _setup_test_workspace(client)
 
     with (
@@ -248,7 +248,7 @@ def test_terminal_docker_unavailable(client):
 
 
 def test_terminal_container_not_found(client):
-    """Container doesn't exist → close(1011, 'Container unavailable')."""
+    """Container doesn't exist -> close(1011, 'Container unavailable')."""
     import docker
 
     _setup_test_workspace(client)

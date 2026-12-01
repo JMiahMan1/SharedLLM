@@ -10,7 +10,7 @@ The ladder (each mission is its own test so a failure stops the run):
   2. ``web-read-basics``:       use WebReadRequest, extract title+paragraphs.
   3. ``web-scraper-basics``:    use WebScraperRequest (NEW tool), save prices.
   4. ``web-tool-selection``:    pick the CHEAPEST sufficient tool; justify.
-  5. ``web-chaining-memory``:   chain search→read AND apply past lessons.
+  5. ``web-chaining-memory``:   chain search->read AND apply past lessons.
 
 Each mission:
   * creates a dedicated workspace (exact id given in the prompt),

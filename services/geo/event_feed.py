@@ -125,7 +125,7 @@ class Event:
             # group it is listed under, which is the bug the steps timezone
             # fix was about.
             "time_label": self.time_label,
-            "icon": KIND_ICONS.get(self.kind, "•"),
+            "icon": KIND_ICONS.get(self.kind, "-"),
         }
 
 
@@ -235,7 +235,7 @@ def events_from_workouts(workouts: Iterable[dict], tz: timezone) -> list[Event]:
                 kind="workout",
                 at=at,
                 title=label,
-                detail=" · ".join(bits),
+                detail=" | ".join(bits),
                 meta={
                     k: w.get(k)
                     for k in ("workout_id", "activity_type", "duration_seconds", "distance_miles")
@@ -282,7 +282,7 @@ def events_from_trips(trips: Iterable[dict], tz: timezone) -> list[Event]:
                 kind="drive",
                 at=at,
                 title="Drive",
-                detail=" · ".join(bits),
+                detail=" | ".join(bits),
                 meta={
                     k: t.get(k) for k in ("trip_id", "distance_miles", "duration_seconds") if t.get(k) is not None
                 },

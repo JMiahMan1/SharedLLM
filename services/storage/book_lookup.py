@@ -256,7 +256,7 @@ def suggest_tags(found: dict[str, Any], existing: list[str], limit: int = MAX_TA
             candidates.append((uses, name, str(subject)))
     for _uses, name, subject in sorted(candidates, key=lambda c: (-c[0], c[1].lower())):
         if name.lower() not in picked:
-            picked[name.lower()] = {"name": name, "why": f"subject “{subject}”", "existing": True}
+            picked[name.lower()] = {"name": name, "why": f'subject "{subject}"', "existing": True}
     if len(picked) < limit:
         # Then a library tag the subject names in so many words ("American poetry" is
         # Poetry), most used first: the library's shelf, never the catalogue's heading.
@@ -269,7 +269,7 @@ def suggest_tags(found: dict[str, Any], existing: list[str], limit: int = MAX_TA
             pattern = rf"\b{re.escape(name.lower())}\b"
             subject = next((x for x in subjects if re.search(pattern, x)), None)
             if subject:
-                picked[name.lower()] = {"name": name, "why": f"subject “{subject}”", "existing": True}
+                picked[name.lower()] = {"name": name, "why": f'subject "{subject}"', "existing": True}
     text = " ".join([found.get("title") or "", " ".join(found.get("subjects") or []), (found.get("comments") or "")[:2000]]).lower()
     topics: list[dict[str, Any]] = []
     for topic, words in TOPICS.items():
@@ -279,7 +279,7 @@ def suggest_tags(found: dict[str, Any], existing: list[str], limit: int = MAX_TA
         hit = next((w for w in words if re.search(rf"\b{re.escape(w)}\b", text)), None)
         if hit:
             name = by_lower.get(topic) or by_lower.get(f"jarvis:{topic}") or topic
-            topics.append({"name": name, "why": f"mentions “{hit.strip()}”", "existing": name.lower() in by_lower})
+            topics.append({"name": name, "why": f'mentions "{hit.strip()}"', "existing": name.lower() in by_lower})
     out = [*picked.values(), *[t for t in topics if t["name"].lower() not in picked]]
     return out[:limit]
 
@@ -439,7 +439,7 @@ async def lookup(base: dict[str, Any], filename: str, existing_tags: list[str], 
                     report_of["used"].append(source)
                     identified = True
                 else:
-                    rejected.append(f"{source} suggested “{found['title']}”")
+                    rejected.append(f'{source} suggested "{found["title"]}"')
     layers.append(("the file name", stem))
 
     out: dict[str, Any] = {}
@@ -543,7 +543,7 @@ def report(title: str, identified: bool, filled: dict[str, str], rejected: list[
     tail = f" {line}" if line else ""
     if identified:
         named = ", ".join(k for k in (*FIELDS, "tags") if k in filled) or "nothing new"
-        return f"Added “{title}”. Filled in from the file and the catalogues: {named}.{tail}"
+        return f'Added "{title}". Filled in from the file and the catalogues: {named}.{tail}'
     why = f" ({'; '.join(rejected)}, which did not match)" if rejected else ""
-    return (f"Added “{title}”, but I could not identify it in the book catalogues{why}. "
+    return (f'Added "{title}", but I could not identify it in the book catalogues{why}. '
             f"Please check the title and author.{tail}")

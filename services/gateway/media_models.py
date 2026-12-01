@@ -1,4 +1,4 @@
-"""Pydantic response models for the unified media endpoints (§7.5).
+"""Pydantic response models for the unified media endpoints (Section 7.5).
 
 These models are the wire contract between the gateway and the UI. The
 schema-dump test (P2-T33) exports their JSON Schema to
@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 
 class MediaErrorInfo(BaseModel):
-    """Per-service failure notes for a partial response (§4.5)."""
+    """Per-service failure notes for a partial response (\u00a74.5)."""
 
     ma: str | None = None
     abs: str | None = None

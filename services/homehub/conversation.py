@@ -48,7 +48,7 @@ CONVERSATION_WAIT_S = 10.0
 MAX_EXPANSIONS = 1024
 DEFAULT_RESPONSE = "Done"
 
-_PUNCT = re.compile(r"[.,!?;:\"“”¿¡]")
+_PUNCT = re.compile(r"[.,!?;:\"\u201c\u201d¿¡]")
 _SPACE = re.compile(r"\s+")
 
 

@@ -1,4 +1,4 @@
-"""Media routes authenticate URLs with the signed ``?mt=`` token only (§7.4).
+"""Media routes authenticate URLs with the signed ``?mt=`` token only (Section 7.4).
 
 The legacy ``?token=<api key>`` on media stream and image routes was retired in
 Phase 9 once the web UI and the Android app had moved to ``mt``. Other routes

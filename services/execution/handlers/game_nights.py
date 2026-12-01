@@ -206,8 +206,8 @@ def game_night_invite(user: str, night: dict) -> dict:
     body = (
         f"{night.get('title') or (slug or 'Family game time')}"
         + (f" - {_when(start)}" if start else "")
-        + f" · {int(night.get('duration_minutes') or 60)} min"
-        + (f" · every {weekday}" if recurring else "")
+        + f" | {int(night.get('duration_minutes') or 60)} min"
+        + (f" | every {weekday}" if recurring else "")
         + ". Join in or can't make it."
     )
     return notify.notice(

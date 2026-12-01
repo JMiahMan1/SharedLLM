@@ -1047,7 +1047,7 @@ async def _replace_resent_fix(r, entity_id: str, clean_id: str, point: dict, enc
 # Each person's current HA zone is kept in geo:zone_state:{user}. Entering a
 # zone, or leaving one (by ZONE_EXIT_MARGIN_M past its edge, so GPS jitter at
 # the boundary does not flap), notifies the family members who may see them
-# (sharing consent): "Alex left Work · home in about 22 min", "Sam
+# (sharing consent): "Alex left Work | home in about 22 min", "Sam
 # arrived at Home". Whether someone wants these is their family_presence
 # notification preference, which telemetry applies.
 
@@ -3132,7 +3132,7 @@ def _poi_label_from_nominatim(data: dict) -> str | None:
     """Extract a business / place-of-interest name from a Nominatim reverse result."""
     if not isinstance(data, dict):
         return None
-    # Top-level name is usually the POI (store, church, park…) when present.
+    # Top-level name is usually the POI (store, church, park...) when present.
     name = data.get("name")
     if name and isinstance(name, str) and name.strip():
         # Skip when name is just the street echoed back.
@@ -3342,8 +3342,8 @@ async def _upgrade_trip_place_names(trips: list[dict], budget: float = TRIP_NAME
 async def _resolve_place_details(lat: float, lon: float) -> dict:
     """Resolve coordinates to {name, address, source}.
 
-    Name follows the same priority as _resolve_place_name (HA zone → POI →
-    street → coords). Address is the full Nominatim display_name; HA zones
+    Name follows the same priority as _resolve_place_name (HA zone -> POI ->
+    street -> coords). Address is the full Nominatim display_name; HA zones
     carry no street address so it stays None there.
     """
     address = None
@@ -4616,7 +4616,7 @@ def _is_street_only_name(name: str | None) -> bool:
         return False
     # Has a place-ish qualifier (business words, apostrophe possessives with & etc.)
     # Single capitalized words that aren't street suffixes alone: keep.
-    # Otherwise: pure "North Maple Trail" / "12345, North Maple Trail" → street.
+    # Otherwise: pure "North Maple Trail" / "12345, North Maple Trail" -> street.
     return not re.search(r"\b(store|market|walmart|target|costco|starbucks|subway|"
                          r"pharmacy|clinic|bank|church|school|park|restaurant|cafe|"
                          r"dollar|gas|fuel|auto|tire|dental|vet|gym|salon)\b", n, re.I)
@@ -4633,12 +4633,12 @@ async def _resolve_place_if_better(stored: str | None, lat: float, lon: float) -
         source = "coords" if resolved.startswith("Location (") else (
             "osm" if ", " in resolved else "ha_zone"
         )
-        # Single-token non-street (zone / POI) → ha_zone-ish; multi-part OSM POI → osm.
+        # Single-token non-street (zone / POI) -> ha_zone-ish; multi-part OSM POI -> osm.
         if not resolved.startswith("Location ("):
             source = "osm" if ", " in resolved else "ha_zone"
         return resolved, source
     # Resolved is street or coords: keep a non-street stored name if we had one
-    # (already returned above). Street stored + street resolved → use fresh resolve.
+    # (already returned above). Street stored + street resolved -> use fresh resolve.
     if resolved.startswith("Location ("):
         if stored:
             return stored, "stored"
@@ -4716,7 +4716,7 @@ async def get_location_suggestions(
 @app.get("/trips/{trip_id}/locations")
 async def get_trip_locations(trip_id: str, viewer: str | None = None, is_admin: str | None = None):
     """Resolved start/end locations for a trip: coordinates plus a human-readable
-    place name (HA zone → nearby business → street → coords)."""
+    place name (HA zone -> nearby business -> street -> coords)."""
     r = await get_redis()
     if not r:
         raise HTTPException(status_code=503, detail="Redis unavailable")
@@ -6319,10 +6319,10 @@ def _build_trends_context(user: str, days: int, daily_steps: dict, workouts: lis
         avg = int(statistics.mean(values))
         lines.append("Daily steps (hardware pedometer, by date):")
         for d, v in daily_steps.items():
-            marker = " ← today" if d == datetime.now(ZoneInfo(APP_TIMEZONE)).strftime("%Y-%m-%d") else ""
+            marker = " <- today" if d == datetime.now(ZoneInfo(APP_TIMEZONE)).strftime("%Y-%m-%d") else ""
             lines.append(f"  {d}: {v:,}{marker}")
         best_day = max(daily_steps, key=daily_steps.get)
-        lines.append(f"  Average: {avg:,}/day · Best: {best_day} ({max(values):,})")
+        lines.append(f"  Average: {avg:,}/day | Best: {best_day} ({max(values):,})")
     else:
         lines.append("Daily steps: no pedometer data available yet.")
     lines.append("")

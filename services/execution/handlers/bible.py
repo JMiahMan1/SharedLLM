@@ -92,7 +92,7 @@ def _verse_lines(verses: list[dict], *, text_chars: int | None = None) -> list[s
     for verse in verses:
         text = str(verse.get("text") or "")
         if text_chars is not None and len(text) > text_chars:
-            text = text[:text_chars] + "…"
+            text = text[:text_chars] + "..."
         lines.append(f"{verse.get('reference') or verse.get('osis')} {text}".strip())
     return lines
 

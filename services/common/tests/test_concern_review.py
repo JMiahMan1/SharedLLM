@@ -80,7 +80,7 @@ def test_a_group_names_its_members_without_the_blanks():
 
 def test_the_summary_reads_the_same_everywhere():
     context = concern_review.message_context(MMS_META)
-    assert concern_review.message_summary(context) == 'From Alex (MMS) · Message: "look at this"'
+    assert concern_review.message_summary(context) == 'From Alex (MMS) | Message: "look at this"'
     assert concern_review.message_summary(context, with_text=False) == "From Alex (MMS)"
     sent = concern_review.message_context({**MMS_META, "direction": "out"})
     assert concern_review.message_summary(sent, with_text=False) == "Sent to Alex (MMS)"
