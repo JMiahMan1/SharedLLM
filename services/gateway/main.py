@@ -4418,8 +4418,10 @@ async def answer_state_question(query: str, creds: dict) -> str | None:
 
 
 def _voice_context_note(ctx: dict) -> str:
-    """What the model is told about where a spoken request came from."""
-    lines = []
+    """What the model is told about where a spoken request came from, and how to write for the ear."""
+    if not ctx:
+        return ""
+    lines = ["Reply in plain spoken sentences: no Markdown, bullet lists, code blocks or emoji."]
     where = ctx.get("area")
     device = ctx.get("satellite_name") or ctx.get("device_name")
     if where:
@@ -4561,6 +4563,7 @@ async def _speech_stream_gen(job_id: str, model: str, reply_voice: str | None,
     (``_voice_new_fields``) when the speaker sounded like nobody enrolled.
     """
     from services.common.spoken_names import speakable
+    from services.common.spoken_text import plain_speech
     from services.gateway.speech_stream import speech_rest
 
     new_fields = new_fields or {}
@@ -4584,7 +4587,11 @@ async def _speech_stream_gen(job_id: str, model: str, reply_voice: str | None,
             if parsed.get("type") == "speech_turn":
                 spoken.clear()
             elif parsed.get("type") == "speech" and str(parsed.get("text") or "").strip():
-                text = speakable(str(parsed["text"]).strip(), spoken_names)
+                # The voice hears plain sentences: Markdown and decoration cleaned out line by line
+                # (line-local, so the whole reply cleans into the same words speech_rest matches).
+                text = speakable(plain_speech(str(parsed["text"]).strip()), spoken_names)
+                if not text:
+                    continue  # nothing was left to say
                 spoken.append(text)
                 said += 1
                 yield json.dumps(_make_ollama_chunk(text, model, speech=True, voice=reply_voice)) + "\n"
@@ -4593,7 +4600,7 @@ async def _speech_stream_gen(job_id: str, model: str, reply_voice: str | None,
             reply = str(ans) if ans is not None else ""
             if isinstance(ans, str):
                 _thinking, reply = extract_thinking_and_content(ans)
-            reply = speakable(reply.strip(), spoken_names)
+            reply = speakable(plain_speech(reply.strip()), spoken_names)
             rest = speech_rest(reply, spoken)
             # What reached the satellite early, so a reply spoken whole can be told from one streamed.
             log.info(f"[speech_stream] job {job_id}: {said} sentences streamed before the end, "
