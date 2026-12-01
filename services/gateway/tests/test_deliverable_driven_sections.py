@@ -1,0 +1,466 @@
+"""Deliverable-driven missions: sections, skeleton, progress, and gates.
+
+Covers the "drive missions by the deliverable, not by the step count" brief:
+
+1. section derivation from numbered questions / bullets / no-list fallbacks;
+2. the harness-written skeleton (pending marker per section);
+3. pending detection and the "N of M sections answered" progress notice;
+4. the escalation before the hard deadline, the output-size guard and the
+   truncation notice;
+5. salvage filling only still-pending sections;
+6. the two mission shapes the brief names (three-question research report and a
+   single-deliverable plan mission).
+"""
+
+from __future__ import annotations
+
+import json
+
+from services.gateway import agent_loop, citations
+from services.gateway import deliverable_sections as ds
+from services.gateway.deliverable_sections import (
+    FALLBACK_SECTION_TITLE,
+    PENDING_MARKER,
+    deliverable_max_write_chars,
+    deliverable_progress,
+    deliverable_stall_steps,
+    deliverable_title_from_path,
+    deliverable_write_too_large,
+    derive_sections,
+    merge_pending_section_bodies,
+    parse_section_state,
+    pending_titles,
+    progress_notice,
+    render_skeleton,
+    section_heading,
+    stall_notice,
+    truncated_write_notice,
+)
+
+THREE_QUESTION_QUERY = (
+    "Research the aiosendspin server. 1. How does the keepalive work? "
+    "2. How does it recover after a failed heartbeat? 3. What did the logs show "
+    "about the reconnect? Write findings as report.md with a URL for every claim."
+)
+PLAN_QUERY = "Write a plan for the weekend trip as plan.md"
+
+THREE_SECTIONS = [
+    "1. How does the keepalive work?",
+    "2. How does it recover after a failed heartbeat?",
+    "3. What did the logs show about the reconnect?",
+]
+
+DRAFT = (
+    "# How the Server Keeps Alive\n\n"
+    "## 1. How does the keepalive work?\n"
+    "The server pings every 30 seconds.\n\n"
+    "## 2. How does it recover after a failed heartbeat?\n"
+    f"{PENDING_MARKER}\n\n"
+    "## 3. What did the logs show about the reconnect?\n"
+    f"{PENDING_MARKER}\n"
+)
+
+SALVAGE = (
+    "# How the Server Keeps Alive\n\n"
+    "## 1. How does the keepalive work?\n"
+    "IGNORED: section 1 was already answered.\n\n"
+    "## 2. How does it recover after a failed heartbeat?\n"
+    "The server backs off with jitter before retrying.\n"
+)
+
+
+# ------------------------------------------------------------------ derivation
+
+
+def test_derive_sections_uses_numbered_questions_in_order():
+    sections = derive_sections(
+        "Research it. 1. First question? 2. Second question? 3. Third question?"
+    )
+    assert sections == [
+        "1. First question?",
+        "2. Second question?",
+        "3. Third question?",
+    ]
+
+
+def test_derive_sections_falls_back_to_bullets_when_unnumbered():
+    sections = derive_sections("The tradeoffs are\n- cost\n- risk")
+    assert sections == ["1. cost", "2. risk"]
+
+
+def test_derive_sections_falls_back_to_a_single_findings_section():
+    assert derive_sections(PLAN_QUERY) == [FALLBACK_SECTION_TITLE]
+
+
+def test_derive_sections_is_not_tuned_to_any_one_topic():
+    assert derive_sections("How does the Raven keepalive work?") == [FALLBACK_SECTION_TITLE]
+
+
+# -------------------------------------------------------------------- skeleton
+
+
+def test_render_skeleton_writes_one_pending_section_per_derived_item():
+    skeleton = render_skeleton(
+        "How the Server Keeps Alive", ["1. How does it keep alive?", "2. How does it recover?"]
+    )
+    assert skeleton.startswith("# How the Server Keeps Alive")
+    assert "## 1. How does it keep alive?" in skeleton
+    assert "## 2. How does it recover?" in skeleton
+    assert skeleton.count(PENDING_MARKER) == 2
+    assert skeleton.endswith(PENDING_MARKER + "\n")
+
+
+def test_render_skeleton_single_section_uses_the_fallback_heading():
+    skeleton = render_skeleton("Weekend Trip", [FALLBACK_SECTION_TITLE])
+    assert skeleton == f"# Weekend Trip\n\n## {FALLBACK_SECTION_TITLE}\n\n{PENDING_MARKER}\n"
+
+
+# ------------------------------------------------------------------- pending
+
+
+def test_is_pending_body_only_for_empty_or_marker_bodies():
+    from services.gateway.deliverable_sections import is_pending_body
+
+    assert is_pending_body("") is True
+    assert is_pending_body("   \n  ") is True
+    assert is_pending_body(PENDING_MARKER) is True
+    assert is_pending_body("  _Pending: no cited answer yet._  ") is True
+    assert is_pending_body("The server pings every 30 seconds.") is False
+
+
+# ------------------------------------------------------------------- progress
+
+
+def test_deliverable_progress_counts_answered_and_pending_sections():
+    assert deliverable_progress(DRAFT, THREE_SECTIONS) == (3, 1, [THREE_SECTIONS[1], THREE_SECTIONS[2]])
+    assert pending_titles(DRAFT, THREE_SECTIONS) == [THREE_SECTIONS[1], THREE_SECTIONS[2]]
+    complete = DRAFT.replace(f"{PENDING_MARKER}", "The server backs off with jitter.")
+    assert deliverable_progress(complete, THREE_SECTIONS) == (3, 3, [])
+
+
+def test_progress_notice_names_the_count_and_the_pending_sections():
+    notice = progress_notice("report.md", 3, 1, [THREE_SECTIONS[1], THREE_SECTIONS[2]])
+    assert notice.startswith("DELIVERABLE PROGRESS report.md: 1 of 3 sections answered; pending: ")
+    assert "Fill sections one at a time" in notice
+    assert THREE_SECTIONS[1] in notice
+    assert THREE_SECTIONS[2] in notice
+
+
+def test_stall_notice_tells_the_model_to_fill_with_what_it_knows():
+    notice = stall_notice("report.md", [THREE_SECTIONS[0]])
+    assert notice.startswith("DELIVERABLE STALL")
+    assert "Fill the pending sections" in notice
+    assert "marking any gaps honestly" in notice
+
+
+# -------------------------------------------------------------------- notices
+
+
+def test_truncated_write_notice_names_the_path_and_the_fix():
+    notice = truncated_write_notice("report.md")
+    assert notice.startswith("Your last write destined for report.md was cut off before it could be saved.")
+    assert "Write one section at a time" in notice
+    assert truncated_write_notice().startswith("Your last write was cut off before it could be saved.")
+
+
+def test_oversized_write_notice_names_length_and_limit():
+    notice = ds.oversized_write_notice("report.md", 12000, 8000)
+    assert notice.startswith("DELIVERABLE WRITE TOO LARGE: your write to report.md was 12000 characters")
+    assert "limit 8000" in notice
+    assert "Write one section at a time" in notice
+
+
+# -------------------------------------------------------------------- config
+
+
+def test_deliverable_max_write_chars_defaults_to_eight_thousand(monkeypatch):
+    monkeypatch.delenv("DELIVERABLE_MAX_WRITE_CHARS", raising=False)
+    assert deliverable_max_write_chars() == 8000
+
+
+def test_deliverable_max_write_chars_honors_an_override(monkeypatch):
+    monkeypatch.setenv("DELIVERABLE_MAX_WRITE_CHARS", "10")
+    assert deliverable_max_write_chars() == 10
+
+
+def test_deliverable_stall_steps_defaults_to_eight(monkeypatch):
+    monkeypatch.delenv("DELIVERABLE_STALL_STEPS", raising=False)
+    monkeypatch.delenv("DELLIVERABLE_STALL_STEPS", raising=False)
+    assert deliverable_stall_steps() == 8
+
+
+def test_deliverable_stall_steps_honors_the_env_override(monkeypatch):
+    monkeypatch.setenv("DELIVERABLE_STALL_STEPS", "3")
+    assert deliverable_stall_steps() == 3
+
+
+# ------------------------------------------------------------------- output guard
+
+
+def test_output_size_guard_refuses_a_single_large_deliverable_write():
+    refusal = deliverable_write_too_large(
+        "workspacefilewriterequest", {"file_path": "report.md", "content": "x" * 9000}, "report.md"
+    )
+    assert refusal is not None
+    assert "DELIVERABLE WRITE TOO LARGE" in refusal
+    assert "9000 characters" in refusal
+    assert "Write one section at a time" in refusal
+
+
+def test_output_size_guard_allows_a_small_write():
+    assert (
+        deliverable_write_too_large(
+            "workspacefilewriterequest", {"file_path": "report.md", "content": "x" * 8000}, "report.md"
+        )
+        is None
+    )
+
+
+def test_output_size_guard_ignores_other_paths_and_reads():
+    assert (
+        deliverable_write_too_large(
+            "workspacefilewriterequest", {"file_path": "notes.md", "content": "x" * 9000}, "report.md"
+        )
+        is None
+    )
+    assert (
+        deliverable_write_too_large(
+            "webreadrequest", {"url": "https://example.com"}, "report.md"
+        )
+        is None
+    )
+
+
+# ------------------------------------------------------------------------ parse
+
+
+def test_parse_section_state_reads_the_mission_blob():
+    assert parse_section_state(json.dumps({"total": 3, "answered": 2})) == {
+        "sections_total": 3,
+        "sections_answered": 2,
+    }
+    assert parse_section_state(json.dumps({"total": 2, "answered": 5})) == {
+        "sections_total": 2,
+        "sections_answered": 2,
+    }
+    assert parse_section_state(json.dumps({"total": 3, "answered": 1}).encode()) == {
+        "sections_total": 3,
+        "sections_answered": 1,
+    }
+    assert parse_section_state("not json") is None
+
+
+# --------------------------------------------------------------------- salvage
+
+
+def test_salvage_only_fills_still_pending_sections():
+    merged = merge_pending_section_bodies(DRAFT, SALVAGE, THREE_SECTIONS)
+    # An answered section keeps its body; a pending one is filled by salvage.
+    assert "The server pings every 30 seconds." in merged
+    assert "The server backs off with jitter before retrying." in merged
+    assert "IGNORED" not in merged
+
+
+# ------------------------------------------------------------------ escalation
+
+
+def _sections_gate(
+    action_name: str,
+    *,
+    pending: list[str] | None = None,
+    payload: dict | None = None,
+    deadline_due: bool = False,
+    escalate: bool = True,
+) -> str | None:
+    return agent_loop.deliverable_writing_gate(
+        escalate=escalate,
+        deadline_due=deadline_due,
+        pending_sections=pending if pending is not None else list(THREE_SECTIONS),
+        deliverable_path="report.md",
+        action_name=action_name,
+        payload=payload,
+        research_refusal_due=True,
+    )
+
+
+def test_writing_gate_is_inert_without_escalation_or_pending_sections():
+    assert (
+        agent_loop.deliverable_writing_gate(
+            escalate=False,
+            deadline_due=False,
+            pending_sections=list(THREE_SECTIONS),
+            deliverable_path="report.md",
+        )
+        is None
+    )
+    assert _sections_gate("websearchrequest", pending=[]) is None
+
+
+def test_writing_gate_allows_the_section_fill_before_the_deadline():
+    assert (
+        _sections_gate(
+            "workspacefilepatchrequest",
+            pending=list(THREE_SECTIONS),
+            payload={"file_path": "report.md", "patch": [{"new_text": "the answer"}]},
+        )
+        is None
+    )
+
+
+def test_writing_gate_refuses_research_until_a_section_is_filled():
+    refusal = _sections_gate(
+        "webreadrequest", pending=list(THREE_SECTIONS), payload={"url": "https://example.com/x"}
+    )
+    assert refusal is not None
+    assert "report.md" in refusal
+    assert "the keepalive work?" in refusal or "How does the keepalive work?" in refusal
+    assert agent_loop.deliverable_writing_gate(
+        escalate=True,
+        deadline_due=False,
+        pending_sections=list(THREE_SECTIONS),
+        deliverable_path="report.md",
+        action_name="webreadrequest",
+        payload={"url": "https://example.com/x"},
+        research_refusal_due=False,
+    ) is None
+
+
+def test_writing_gate_refuses_everything_but_a_deliverable_fill_at_the_hard_deadline():
+    refusal = _sections_gate(
+        "webreadrequest", pending=list(THREE_SECTIONS), deadline_due=True
+    )
+    assert refusal is not None
+    assert "hard deadline" in refusal.lower() or "REFUSED at the hard deadline" in refusal
+
+    assert (
+        _sections_gate(
+            "workspacefilewriterequest",
+            pending=list(THREE_SECTIONS),
+            payload={"file_path": "report.md", "content": "the answer"},
+            deadline_due=True,
+        )
+        is None
+    )
+    assert (
+        _sections_gate(
+            "workspacefilepatchrequest",
+            pending=list(THREE_SECTIONS),
+            payload={"file_path": "notes.md", "patch": [{"new_text": "the answer"}]},
+            deadline_due=True,
+        )
+        is not None
+    )
+
+
+# ---------------------------------------------------------------- mission shapes
+
+
+def test_three_question_research_report_drives_three_sections():
+    sections = derive_sections(THREE_QUESTION_QUERY)
+    assert sections == THREE_SECTIONS
+    skeleton = render_skeleton("AiSendspin", sections)
+    assert deliverable_progress(skeleton, sections) == (3, 0, list(THREE_SECTIONS))
+    assert pending_titles(skeleton, sections) == list(THREE_SECTIONS)
+    # The gate names the pending sections for a research mission that asks for
+    # one URL per claim.
+    assert _sections_gate("websearchrequest", pending=list(THREE_SECTIONS)) is not None
+
+
+def test_single_deliverable_plan_mission_is_one_findings_section():
+    assert derive_sections(PLAN_QUERY) == [FALLBACK_SECTION_TITLE]
+    refusal = _sections_gate(
+        "websearchrequest", pending=[FALLBACK_SECTION_TITLE], payload={"query": "best campsite"}
+    )
+    assert refusal is not None
+    assert FALLBACK_SECTION_TITLE in refusal
+
+
+# ------------------------------------------------------------------ deliverable budget
+
+
+def test_deliverable_budget_helpers_are_the_brief_thresholds():
+    assert agent_loop.DELIVERABLE_WRITE_NOW_FRACTION == 0.75
+    assert agent_loop.DELIVERABLE_HARD_FRACTION == 0.85
+    assert frozenset(
+        {"workspacefilewriterequest", "multifileeditrequest"}
+    ) == agent_loop.DELIVERABLE_WRITE_ACTIONS
+    assert "workspacefilepatchrequest" in agent_loop.DELIVERABLE_FILL_ACTIONS
+    assert "webreadrequest" in agent_loop._RESEARCH_BLOCK_ACTIONS
+    assert agent_loop._deliverable_budget_due(75, 100, None, None) is True
+    assert agent_loop._deliverable_budget_due(74, 100, None, None) is False
+
+
+# ------------------------------------------------------------------ titles & refusals
+
+
+def test_deliverable_title_from_path_turns_a_path_into_a_title():
+    assert deliverable_title_from_path("reports/quarterly_findings.md") == "Quarterly findings"
+    assert deliverable_title_from_path("plan.md") == "Plan"
+
+
+def test_gate_refusal_names_the_pending_sections_and_the_fix():
+    refusal = ds.gate_refusal("webreadrequest", "report.md", [THREE_SECTIONS[1]], hard=False)
+    assert refusal.startswith("ACTION REFUSED (webreadrequest)")
+    assert "report.md" in refusal
+    assert THREE_SECTIONS[1] in refusal
+    assert "WorkspaceFilePatchRequest" in refusal
+    assert "one section per write" in refusal
+
+
+def test_gate_refusal_at_the_hard_deadline_names_the_research_phase_over():
+    refusal = ds.gate_refusal("websearchrequest", "report.md", [FALLBACK_SECTION_TITLE], hard=True)
+    assert "The research phase is over" in refusal
+    assert FALLBACK_SECTION_TITLE in refusal
+
+
+def test_section_heading_renders_a_numbered_title():
+    assert section_heading("How does it keep alive?", 2) == "## 2. How does it keep alive?"
+    assert section_heading("Findings") == "## Findings"
+
+
+# ------------------------------------------------------- rename-surviving citations
+
+
+def test_verified_citations_merge_across_a_heading_rename():
+    previous = {
+        "1. How does the keepalive work?": frozenset(
+            {"https://github.com/acme/widgets/blob/v1.2.3/src/server.py#L1-L2"}
+        ),
+    }
+    sources = {
+        citations.normalize_url("https://raw.githubusercontent.com/acme/widgets/v1.2.3/src/server.py"): (
+            "one\ntwo\n" + citations.UNREAD_LINE + "\n" + citations.WORKSPACE_READ_TAIL
+        ),
+    }
+    renamed = (
+        "## The keepalive mechanism\n\n"
+        "The server pings every 30 seconds; see "
+        "https://github.com/acme/widgets/blob/v1.2.3/src/server.py#L1-L2.\n"
+    )
+    evidence = citations.verified_sections_with_citations(renamed, sources)
+    assert evidence
+    assert agent_loop.merge_verified_citations(previous, evidence)
+
+
+def test_dropped_verified_sections_survives_a_heading_rename():
+    previous = {"1. How does the keepalive work?"}
+    previous_citations = {
+        "1. How does the keepalive work?": frozenset(
+            {"https://github.com/acme/widgets/blob/v1.2.3/src/server.py#L1-L2"}
+        ),
+    }
+    renamed = (
+        "# How the Server Keeps Alive\n\n"
+        "## The keepalive mechanism\n\n"
+        "The server pings every 30 seconds; see "
+        "https://github.com/acme/widgets/blob/v1.2.3/src/server.py#L1-L2.\n\n"
+        f"## 2. How does it recover after a failed heartbeat?\n{ds.PENDING_MARKER}\n\n"
+        f"## 3. What did the logs show about the reconnect?\n{ds.PENDING_MARKER}\n"
+    )
+    assert citations.dropped_verified_sections(previous, renamed, previous_citations=previous_citations) == set()
+
+
+def test_dropped_verified_sections_reports_a_genuinely_missing_section():
+    assert citations.dropped_verified_sections(
+        {"1. How does the keepalive work?"}, "# How the Server Keeps Alive\n\nNothing here yet.\n"
+    ) == {"1. How does the keepalive work?"}

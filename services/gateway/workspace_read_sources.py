@@ -784,12 +784,17 @@ def _isolate_outputs(
             continue
         if segment.kind != "read":
             continue
-        if not synced and segment.spec is not None and segment.spec.kind not in (
-            "rg",
-            "grep",
+        if (
+            not synced
+            and segment.spec is not None
+            and segment.spec.kind not in ("rg", "grep")
+            and not (segment.spec.kind == "sed" and segment.spec.start is not None)
         ):
             # An unnumbered read's first line cannot be placed in the stream
-            # after opaque output; a grep hit names its own file and line.
+            # after opaque output; a grep hit names its own file and line. A sed
+            # read with an explicit line range already names its window, so it
+            # stays attributable even when an earlier segment was opaque (a
+            # `git clone ... && sed -n 'A,Bp' file` command).
             continue
         follow = next(
             (k for k in range(index + 1, len(chain)) if chain[k].kind == "echo"),

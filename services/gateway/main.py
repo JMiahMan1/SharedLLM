@@ -170,6 +170,7 @@ from services.gateway.config import (
     WORKSPACE_RUNTIME_SVC,
 )
 from services.gateway.config_validator import validate_config
+from services.gateway.deliverable_sections import parse_section_state
 from services.gateway.external_agent import run_external_agent
 from services.gateway.history import get_history, get_long_term_memory, ping_redis, update_history
 from services.gateway.intent_engine import engine, is_raven_intent
@@ -14995,7 +14996,34 @@ async def get_mission_details(request: Request, id_or_slug: str):
         mission = await resp.json()
         # Reading a mission is an owner-scoped action, same as mutating one.
         _ensure_mission_owner(creds, mission)
+        mission = await _attach_mission_sections_state(mission)
         return mission
+
+async def _attach_mission_sections_state(mission: dict) -> dict:
+    """Attach ``sections_total``/``sections_answered`` to a mission dict.
+
+    The agent loop mirrors live deliverable-section progress into Redis under
+    ``raven:mission:sections:<id>``; the mission view reads it so the IDE can
+    show "2 of 3 answered" without parsing the report. Best effort: a missing
+    or stale blob leaves the mission dict unchanged.
+    """
+    try:
+        import redis.asyncio as redis
+
+        from services.gateway.config import REDIS_URL
+
+        key = f"raven:mission:sections:{mission.get('id')}"
+        r = redis.from_url(REDIS_URL, decode_responses=True)
+        try:
+            raw = await r.get(key)
+        finally:
+            await r.close()
+        state = parse_section_state(raw)
+        if state:
+            mission = {**mission, **state}
+    except Exception as e:  # a Redis hiccup never hides the mission
+        log.warning(f"[raven] Mission section state unavailable: {e}")
+    return mission
 
 def _ensure_mission_owner(creds: dict, mission_data: dict) -> None:
     """403 unless the caller owns the mission or is an admin.
@@ -15292,6 +15320,7 @@ async def get_user_missions(request: Request):
                 m for m in missions
                 if m.get("user_id") is None or m.get("user_id") == caller_id
             ]
+        missions = [await _attach_mission_sections_state(m) for m in missions]
         return JSONResponse(status_code=resp.status, content=missions)
 
 @app.patch("/api/raven/missions/{id_or_slug}")
