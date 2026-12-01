@@ -274,3 +274,15 @@ def test_a_parent_can_disable_and_enable_notifications_for_a_minor(as_user):
     assert resp["preferences"]["raven"] is False
     assert resp["preferences"]["bible"] is False
 
+
+
+def test_the_games_category_is_a_switch_a_parent_can_control(as_user):
+    client = as_user("taylor")
+    resp = client.get("/api/users/me/notification-preferences").json()
+    # The household's games encouragement is a category like any other: a minor
+    # can only switch what their parent allowed, and the safety categories cannot.
+    assert "games" in resp["preferences"]
+    assert "games" in resp["locked"]
+    assert as_user("mom").put("/api/screen-time/taylor/rules", json={"notification_disabled": ["games"]}).status_code == 200
+    client = as_user("taylor")
+    assert client.get("/api/users/me/notification-preferences").json()["preferences"]["games"] is False
