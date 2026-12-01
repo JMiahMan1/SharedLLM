@@ -69,6 +69,23 @@ class TestCaptureMissionArtifacts:
 
         assert result is None
 
+    @pytest.mark.asyncio
+    async def test_uses_mission_owner_user_context_for_user_owned_mission(self):
+        mock_client = MagicMock()
+        mock_client.post = AsyncMock(return_value=_aio_resp(200, {"entries": EXPECTED_ENTRIES}))
+        mock_ctx = MagicMock()
+        mock_ctx.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_ctx.__aexit__ = AsyncMock(return_value=False)
+
+        payload = {"creds": {"user": "jeremiah", "is_admin": False}}
+        with patch("services.gateway.background_worker._shared_http_client", return_value=mock_ctx):
+            result = await _capture_mission_artifacts("mission-1", "ws-1", payload=payload)
+
+        assert result == json.dumps(EXPECTED_ENTRIES)
+        _, kwargs = mock_client.post.call_args
+        body = kwargs["json"]
+        assert body["user_context"] == {"user": "jeremiah", "is_admin": False}
+
 
 class TestRavenMissionArtifactsSchema:
     def test_update_schema_accepts_artifacts(self):
