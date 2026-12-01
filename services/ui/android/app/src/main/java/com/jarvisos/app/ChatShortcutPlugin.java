@@ -25,24 +25,26 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Home-screen shortcuts for chat conversations (JS: JarvisChatShortcut).
+ * Home-screen shortcuts (JS: JarvisChatShortcut).
  *
- * A pinned shortcut shows the other person's name and picture (or their
- * initials on their colour) and opens MainActivity with the conversation's
- * page in {@link PushNotifier#EXTRA_OPEN_PATH}, exactly as a notification tap
- * does. The same shortcut is published as a long-lived conversation shortcut,
- * so it is also on a long-press of the Jarvis icon.
+ * <p>Originally chat conversations only; now also one game on the Family
+ * Games shelf and the Music page. A pinned shortcut shows a name and picture
+ * (or initials on a colour) and opens MainActivity with the page in
+ * {@link PushNotifier#EXTRA_OPEN_PATH}, exactly as a notification tap does.
  *
- * A shortcut carries a name, a picture and a page only: never message text
- * and never anything that opens a private chat. Its page is the chat itself,
- * which opens on the lock screen unless it is already unlocked in the app.
+ * <p>A conversation is also published as a long-lived conversation shortcut,
+ * so it is on a long-press of the Jarvis icon. Games and Music are pinned only:
+ * they do not take the few long-press slots chat relies on.
+ *
+ * <p>A shortcut carries a name, a picture and an allow-listed page only: never
+ * message text and never an arbitrary URL.
  */
 @CapacitorPlugin(name = "JarvisChatShortcut")
 public class ChatShortcutPlugin extends Plugin {
 
     /** Ids are "chat:" plus the conversation's token, so adding again updates rather than duplicates. */
     static final String ID_PREFIX = "chat:";
-    /** The only pages a chat shortcut may open: a conversation in the Family hub. */
+    /** A conversation in the Family hub (kept for older callers). */
     static final String PATH_PREFIX = "/family?chat=";
     /** Long-press lists stay short; Android also caps them (getMaxShortcutCountPerActivity). */
     static final int MAX_DYNAMIC = 4;
@@ -63,7 +65,7 @@ public class ChatShortcutPlugin extends Plugin {
         String label = call.getString("label", "");
         String path = call.getString("path", "");
         if (!validId(id) || !validPath(path) || label == null || label.trim().isEmpty()) {
-            call.reject("A chat shortcut needs a chat id, a name and a chat page");
+            call.reject("A shortcut needs an id, a name and an allowed page");
             return;
         }
         Context ctx = getContext();
@@ -71,13 +73,52 @@ public class ChatShortcutPlugin extends Plugin {
             ShortcutInfoCompat info = build(ctx, id, label.trim(), path,
                     parseColour(call.getString("color", "")),
                     call.getString("monogram", ""),
-                    decode(call.getString("icon", "")));
+                    decode(call.getString("icon", "")), true);
             keepRoomFor(ctx, id);
             ShortcutManagerCompat.pushDynamicShortcut(ctx, info);
 
             JSObject ret = new JSObject();
             if (isPinned(ctx, id)) {
                 // On the home screen already (perhaps greyed out after a delete): bring it back up to date.
+                ShortcutManagerCompat.enableShortcuts(ctx, Collections.singletonList(info));
+                ShortcutManagerCompat.updateShortcuts(ctx, Collections.singletonList(info));
+                ret.put("updated", true);
+                ret.put("requested", false);
+            } else if (ShortcutManagerCompat.isRequestPinShortcutSupported(ctx)) {
+                ret.put("updated", false);
+                ret.put("requested", ShortcutManagerCompat.requestPinShortcut(ctx, info, null));
+            } else {
+                ret.put("updated", false);
+                ret.put("requested", false);
+            }
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Could not add the shortcut: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Pin a game or the Music page without publishing it in the long-press
+     * list. A game icon is a home-screen app icon of its own; it should not
+     * push a conversation out of the few long-press slots.
+     */
+    @PluginMethod
+    public void pinIcon(PluginCall call) {
+        String id = call.getString("id", "");
+        String label = call.getString("label", "");
+        String path = call.getString("path", "");
+        if (!validId(id) || !validPath(path) || label == null || label.trim().isEmpty()) {
+            call.reject("A shortcut needs an id, a name and an allowed page");
+            return;
+        }
+        Context ctx = getContext();
+        try {
+            ShortcutInfoCompat info = build(ctx, id, label.trim(), path,
+                    parseColour(call.getString("color", "")),
+                    call.getString("monogram", ""),
+                    decode(call.getString("icon", "")), false);
+            JSObject ret = new JSObject();
+            if (isPinned(ctx, id)) {
                 ShortcutManagerCompat.enableShortcuts(ctx, Collections.singletonList(info));
                 ShortcutManagerCompat.updateShortcuts(ctx, Collections.singletonList(info));
                 ret.put("updated", true);
@@ -105,7 +146,8 @@ public class ChatShortcutPlugin extends Plugin {
         String id = call.getString("id", "");
         String label = call.getString("label", "");
         String path = call.getString("path", "");
-        if (!validId(id) || !validPath(path) || label == null || label.trim().isEmpty()) {
+        if (!ShortcutPaths.validChatId(id) || !ShortcutPaths.validChatPath(path)
+                || label == null || label.trim().isEmpty()) {
             call.reject("A chat shortcut needs a chat id, a name and a chat page");
             return;
         }
@@ -129,7 +171,7 @@ public class ChatShortcutPlugin extends Plugin {
     @PluginMethod
     public void disable(PluginCall call) {
         String id = call.getString("id", "");
-        if (!validId(id)) {
+        if (!ShortcutPaths.validChatId(id)) {
             call.reject("Not a chat shortcut");
             return;
         }
@@ -146,34 +188,39 @@ public class ChatShortcutPlugin extends Plugin {
     }
 
     static boolean validId(String id) {
-        return id != null && id.startsWith(ID_PREFIX) && id.length() > ID_PREFIX.length();
+        return ShortcutPaths.validId(id);
     }
 
     static boolean validPath(String path) {
-        return path != null && path.startsWith(PATH_PREFIX) && path.length() > PATH_PREFIX.length();
+        return ShortcutPaths.validPath(path);
     }
 
     static ShortcutInfoCompat build(Context ctx, String id, String label, String path, int colour,
                                             String monogram, Bitmap picture) {
+        return build(ctx, id, label, path, colour, monogram, picture, true);
+    }
+
+    static ShortcutInfoCompat build(Context ctx, String id, String label, String path, int colour,
+                                            String monogram, Bitmap picture, boolean conversation) {
         IconCompat icon = IconCompat.createWithAdaptiveBitmap(iconBitmap(picture, colour, monogram, label));
         Intent intent = new Intent(ctx, MainActivity.class)
                 .setAction(Intent.ACTION_VIEW)
-                // One data URI per conversation, like a notification's, so two are never merged.
+                // One data URI per shortcut, like a notification's, so two are never merged.
                 .setData(Uri.parse("jarvis://open" + path))
                 .putExtra(PushNotifier.EXTRA_OPEN_PATH, path)
-                // MainActivity is singleTask: a running Jarvis gets onNewIntent and opens the chat.
+                // MainActivity is singleTask: a running Jarvis gets onNewIntent and opens the page.
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        Person person = new Person.Builder().setName(label).setKey(id).setIcon(icon).build();
-        return new ShortcutInfoCompat.Builder(ctx, id)
+        ShortcutInfoCompat.Builder builder = new ShortcutInfoCompat.Builder(ctx, id)
                 .setShortLabel(label)
                 .setLongLabel(label)
                 .setIcon(icon)
                 .setIntent(intent)
-                .setPerson(person)
-                .setIsConversation()
-                .setLongLived(true)
-                .setRank(0)
-                .build();
+                .setRank(0);
+        if (conversation) {
+            Person person = new Person.Builder().setName(label).setKey(id).setIcon(icon).build();
+            builder.setPerson(person).setIsConversation().setLongLived(true);
+        }
+        return builder.build();
     }
 
     /** The same icon drawn round at `size` px, for the picker's list. */

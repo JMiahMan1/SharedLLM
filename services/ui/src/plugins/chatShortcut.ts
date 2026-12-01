@@ -33,6 +33,11 @@ export interface ChatShortcutPluginInterface {
   /** `updated`: it was on the home screen already; `requested`: Android is adding it (it may show its own dialog). */
   pin(options: ChatShortcutRequest): Promise<{ requested: boolean; updated: boolean }>;
   /**
+   * Pin a game or Music without publishing it in the long-press list. Not on
+   * APKs before this build; callers fall back to `pin`.
+   */
+  pinIcon?(options: ChatShortcutRequest): Promise<{ requested: boolean; updated: boolean }>;
+  /**
    * A chat was opened: keep it for the launcher's widget list ("Jarvis chat")
    * and the long-press list, without pinning. Not on APKs before build 689.
    */

@@ -92,7 +92,7 @@ final class ChatShortcutStore {
                 JSONObject o = new JSONObject((String) e.getValue());
                 String label = o.optString("label", "");
                 String path = o.optString("path", "");
-                if (!ChatShortcutPlugin.validId(id) || !ChatShortcutPlugin.validPath(path) || label.trim().isEmpty()) continue;
+                if (!ShortcutPaths.validChatId(id) || !ShortcutPaths.validChatPath(path) || label.trim().isEmpty()) continue;
                 out.add(new Entry(id, label, path, o.optInt("colour", 0xFF6D28D9), o.optString("monogram", ""), o.optLong("at", 0)));
             } catch (Exception ignored) {
                 // A damaged entry is skipped.
