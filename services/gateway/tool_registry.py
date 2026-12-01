@@ -779,13 +779,16 @@ _RAVEN_TOOL_TABLE: tuple[tuple, ...] = (
      "Audiobookshelf: libraries, search, status.",
      "payload fields: action, query, book_id, episode_id, entity_id, library_id, limit."),
     ("BibleRequest", SVC_EXECUTION, "POST", "/execute/bible", False,
-     "Holy Bible, read-only: read passages, search verses, study notes by "
-     "edition, verse of the day, catalogue. No state or mark writes exist.",
+     "Holy Bible, read-only: action=\"read\" fetches verbatim Scripture; "
+     "action=\"study_notes\" reads installed local study Bible commentary "
+     "(use action=\"catalogue\" to see installed versions/editions). Also "
+     "supports search and verse of the day. No state or mark writes exist.",
      "payload fields: action, ref, q, version, edition, kind, cross_version, book, limit, day, scope."),
     ("CalibreRequest", SVC_EXECUTION, "POST", "/execute/calibre", False,
-     "Calibre library, as its librarian: list or search the shelf, fetch one "
-     "book's metadata or text, list tags, books by tag, audit for copies and "
-     "gaps; add/remove tags (admins). action=chapters lists a book's chapters "
+     "Calibre library for local books, commentaries, and reference texts "
+     "instead of web search: list or search the shelf, fetch one book's "
+     "metadata or text, list tags, books by tag, audit for copies and gaps; "
+     "add/remove tags (admins). action=chapters lists a book's chapters "
      "(the author's numbering; front matter is not counted). action=find with "
      "query (title and/or author) and text (words or a phrase) scans that one "
      "book's own file, without an index, and returns chapter, part and a passage "
