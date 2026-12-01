@@ -389,7 +389,7 @@ function defaultNightStart(): string {
   return toLocalInputValue(d);
 }
 
-/** `Fri Dec 04 · 7:00 PM` — one line a phone can read in a blink. */
+/** `Fri Dec 04 · 7:00 PM`: one line a phone can read in a blink. */
 function formatNightWhen(value: string | null | undefined): string {
   if (!value) return 'Any time';
   const d = new Date(value);
@@ -412,7 +412,7 @@ interface ScheduleNightBody {
 
 /**
  * The "Schedule game time" sheet: pick the game, when it starts, how long it
- * runs and how often, invite the family, maybe link a room — the night becomes
+ * runs and how often, invite the family, maybe link a room, and the night becomes
  * a calendar event and rides the invites and reminders out via the notices.
  */
 function GameNightSheet({
@@ -676,7 +676,7 @@ function GameNightCard({ night, me }: { night: FamilyGameNight; me: string | nul
         ) : null}
         {invited && myResponse && (
           <span className="text-[11px] font-semibold text-slate-300" data-testid={`family-game-night-mine-${night.id}`}>
-            {myResponse === 'join' ? 'You are in — see you there.' : "You can't make it."}
+            {myResponse === 'join' ? 'You are in, see you there.' : "You can't make it."}
           </span>
         )}
         {cancel.isError && <span className="text-[11px] text-rose-300">Could not cancel that night.</span>}

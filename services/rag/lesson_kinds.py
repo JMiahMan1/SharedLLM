@@ -10,12 +10,12 @@ being silently filed among the lessons.
 The names in this set are the real metadata values the code produces, not the
 conceptual labels used in docs:
 
-* ``learning``             — execution learning handler and seeded protocol lessons
-* ``benchmark_curriculum`` — benchmark category lessons
-* ``benchmark_result``     — benchmark score update written onto those lessons
-* ``improvement_proposal`` — accepted trainer proposals
-* ``worked_example``       — teacher trace lessons
-* ``avoid``                — Raven failure lessons
+* ``learning``             - execution learning handler and seeded protocol lessons
+* ``benchmark_curriculum`` - benchmark category lessons
+* ``benchmark_result``     - benchmark score update written onto those lessons
+* ``improvement_proposal`` - accepted trainer proposals
+* ``worked_example``       - teacher trace lessons
+* ``avoid``                - Raven failure lessons
 """
 
 from typing import Any

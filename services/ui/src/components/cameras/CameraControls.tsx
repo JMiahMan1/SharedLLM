@@ -148,7 +148,7 @@ function SettingRow({ item, cameraName, onDone }: { item: CameraControl; cameraN
           onChange={(e) => setValue(Number(e.target.value))}
           onPointerUp={() => value !== null && void set('number', 'set_value', { value })}
           onKeyUp={() => value !== null && void set('number', 'set_value', { value })} />
-        <span className="w-10 text-right text-xs tabular-nums text-slate-200">{Number.isFinite(current) ? current : '–'}</span>
+        <span className="w-10 text-right text-xs tabular-nums text-slate-200">{Number.isFinite(current) ? current : '-'}</span>
       </span>
     );
   } else if (item.domain === 'select') {

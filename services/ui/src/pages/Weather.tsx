@@ -125,6 +125,7 @@ export default function Weather() {
   const [showAllDays, setShowAllDays] = useState(false);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const use24h = useMemo(() => prefers24Hour(), []);
+  const [fallbackNowTs] = useState(() => Math.floor(Date.now() / 1000));
 
   if (isLoading) {
     return (
@@ -161,7 +162,7 @@ export default function Weather() {
   const offset = data.utc_offset_seconds || 0;
   const today = daily[0];
   const isDay = Boolean(current.is_day);
-  const nowTs = current.ts ?? data.fetched_at ?? Math.floor(Date.now() / 1000);
+  const nowTs = current.ts ?? data.fetched_at ?? fallbackNowTs;
   const todayMoon: MoonPhase | undefined = today?.moon_phase
     ? {
         phase: today.moon_phase,

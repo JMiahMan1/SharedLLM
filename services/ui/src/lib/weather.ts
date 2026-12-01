@@ -706,7 +706,7 @@ export function planningHints(forecast: WeatherResponse, dayIndex = 0): string[]
       const prob = last.precip_prob;
       hints.push(`Rain likely ${hourLabel(first.ts, offset)}${prob != null ? ` (${Math.round(prob)}%)` : ''}.`);
     } else {
-      hints.push(`Rain likely ${hourLabel(first.ts, offset)}–${hourLabel(last.ts + 3600, offset)}.`);
+      hints.push(`Rain likely ${hourLabel(first.ts, offset)}-${hourLabel(last.ts + 3600, offset)}.`);
     }
   }
 
@@ -726,12 +726,12 @@ export function planningHints(forecast: WeatherResponse, dayIndex = 0): string[]
       (h.uv || 0) < uvHigh,
   );
   if (best.length >= 2) {
-    hints.push(`Best outdoor window ${hourLabel(best[0].ts, offset)}–${hourLabel(best[best.length - 1].ts + 3600, offset)}.`);
+    hints.push(`Best outdoor window ${hourLabel(best[0].ts, offset)}-${hourLabel(best[best.length - 1].ts + 3600, offset)}.`);
   }
 
   const uvWindow = hours.filter((h) => (h.uv || 0) >= uvHigh);
   if (uvWindow.length > 0) {
-    hints.push(`High UV ${hourLabel(uvWindow[0].ts, offset)}–${hourLabel(uvWindow[uvWindow.length - 1].ts + 3600, offset)}.`);
+    hints.push(`High UV ${hourLabel(uvWindow[0].ts, offset)}-${hourLabel(uvWindow[uvWindow.length - 1].ts + 3600, offset)}.`);
   }
 
   const low = day.low;

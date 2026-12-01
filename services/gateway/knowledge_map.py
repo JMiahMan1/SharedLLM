@@ -217,7 +217,7 @@ def knowledge_map_for(surface: str, *, is_admin: bool, guide: str = "") -> str:
     if surface not in ("single_turn", "raven"):
         raise ValueError(f"unknown knowledge-map surface {surface!r}")
     headings = re.findall(r"(?m)^###? .*$", guide or "")
-    # The protocol's compact schema is one line per tool: ``- `NameRequest(fields)` — ...``.
+    # The protocol's compact schema is one line per tool: ``- `NameRequest(fields)`: ...``.
     # Recognize those too, so the map never lists a tool the prompt already documents.
     compact = re.findall(r"(?m)^- `?([A-Za-z]+Request)\(", guide or "")
     documented = frozenset(

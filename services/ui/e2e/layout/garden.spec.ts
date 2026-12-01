@@ -203,7 +203,7 @@ async function openGarden(page: Page, path = '/garden'): Promise<Run> {
           frost_alerts: [{ plant_id: 'plant-basil', advice: 'Bring tender herbs inside tonight (31°F).' }],
           heat_advisory: null,
           wind_advisory: null,
-          summary: 'Overnight low 31°F — protect tender plants.',
+          summary: 'Overnight low 31°F: protect tender plants.',
         },
         by_room: {
           'Living Room': [
@@ -212,7 +212,7 @@ async function openGarden(page: Page, path = '/garden'): Promise<Run> {
               nickname: 'Monty',
               common_name: 'Monstera Deliciosa',
               action: 'water',
-              care_cue: 'Top 2 in dry — water thoroughly',
+              care_cue: 'Top 2 in dry: water thoroughly',
               location_name: 'Living Room',
               toxicity_level: 'toxic_pets',
               assigned_to: 'mother',
@@ -355,7 +355,7 @@ async function openGarden(page: Page, path = '/garden'): Promise<Run> {
             culinary_aliases: ['green bean'], usda_acidity_class: 'low_acid',
             safety: {
               level: 'pressure_canner_required',
-              title: 'Low-acid — Pressure Canner Required',
+              title: 'Low-acid: Pressure Canner Required',
               message: 'Pressure canning is required for plain low-acid vegetables. Never water-bath can unacidified low-acid food: botulism risk. Follow a tested USDA recipe.',
               source: 'USDA Complete Guide to Home Canning / NCHFP / Ball Blue Book',
             },
@@ -371,7 +371,7 @@ async function openGarden(page: Page, path = '/garden'): Promise<Run> {
             culinary_aliases: ['tomato'], usda_acidity_class: 'high_acid',
             safety: {
               level: 'water_bath_safe',
-              title: 'High-acid — Water-Bath Safe',
+              title: 'High-acid: Water-Bath Safe',
               message: 'Water-bath canning is safe for high-acid foods. Tomatoes need added acid: bottled lemon juice or citric acid per USDA.',
               source: 'USDA Complete Guide to Home Canning / NCHFP / Ball Blue Book',
             },
@@ -390,7 +390,7 @@ async function openGarden(page: Page, path = '/garden'): Promise<Run> {
             missing_crops: [], optional_matched: [], optional_missing: ['basil', 'garlic'],
             ready: true, matched_count: 1, required_count: 1,
             safety: {
-              level: 'water_bath_safe', title: 'High-acid — Water-Bath Safe',
+              level: 'water_bath_safe', title: 'High-acid: Water-Bath Safe',
               message: 'Water-bath canning is safe for high-acid foods.',
               source: 'USDA Complete Guide to Home Canning / NCHFP / Ball Blue Book',
             },
@@ -654,7 +654,7 @@ test.describe('Garden UI on every form factor', () => {
     // 5. Pantry tab (Coming Ready Soon, USDA callouts, combos, goal progress, batches)
     await main.getByRole('button', { name: 'Pantry', exact: true }).click();
     await expect(main.getByRole('heading', { name: 'Coming Ready Soon' })).toBeVisible();
-    await expect(main.getByText('Low-acid — Pressure Canner Required')).toBeVisible();
+    await expect(main.getByText('Low-acid: Pressure Canner Required')).toBeVisible();
     await expect(main.getByText(/28 \/ 40 quarts put up \(70%\)/)).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-pantry');
 

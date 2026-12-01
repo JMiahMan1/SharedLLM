@@ -636,8 +636,8 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                     dt_end = parsed_end
                 # Skylight gets what its calendar_events endpoint supports:
                 # summary, starts_at/ends_at, description and an rrule. It has
-                # no attendee field — who is invited shows in the game-night
-                # notices, not on the Skylight screen — and it ignores fields
+                # no attendee field: who is invited shows in the game-night
+                # notices, not on the Skylight screen, and it ignores fields
                 # it does not know.
                 body: dict = {
                     "summary": req.summary,

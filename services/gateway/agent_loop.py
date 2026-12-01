@@ -936,7 +936,7 @@ def build_research_redirect_message(
                 item for item in (suggestions or []) if isinstance(item, dict) and item.get("url")
             ]
             if clean:
-                rendered = " — Did you mean: " + "; ".join(
+                rendered = " - Did you mean: " + "; ".join(
                     f"{item['url']}" + (f" ({item['reason']})" if item.get("reason") else "")
                     for item in clean[:3]
                 )
@@ -1015,12 +1015,12 @@ def research_call_refusal(
                     break
         if resolved:
             message = (
-                f"Already fetched as {resolved} at iteration {prior} — use that "
+                f"Already fetched as {resolved} at iteration {prior}; use that "
                 "result; do not repeat this call."
             )
         else:
             message = (
-                f"Already fetched at iteration {prior} — use the earlier result; "
+                f"Already fetched at iteration {prior}; use the earlier result; "
                 "do not repeat this call."
             )
         if dead:
@@ -1506,7 +1506,7 @@ def is_system_maintenance_task(query: str | None) -> bool:
 def sanitize_for_llm(obj: Any, depth: int = 0) -> Any:
     """Recursively sanitize any object to remove credentials before feeding to LLM.
 
-    This is a credential scrubber only — it does NOT touch ``full_content`` or
+    This is a credential scrubber only: it does NOT touch ``full_content`` or
     ``truncated``; those are preserved for source persistence and stripped
     separately by :func:`strip_full_content` where tool results become model
     context.
@@ -5947,7 +5947,7 @@ class MissionEventStream:
         leave the buffer, so a failed write retries later without losing what
         an earlier shard already persisted or dropping past events. One
         unserializable event degrades to a string stub instead of poisoning
-        every later flush — that once cut a mission's event log off mid-run.
+        every later flush, which once cut a mission's event log off mid-run.
         Seq only goes up so earlier chunks are never overwritten.
         """
         if not self.mission_id or not workspace_id or not self._file_buf:
@@ -6989,7 +6989,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             )
             if dropped:
                 if relative_path not in problems_by_report:
-                    # The report is clean but lost a verified section — create
+                    # The report is clean but lost a verified section; create
                     # an entry and remove it from _verified_files if it was clean.
                     _verified_files.discard(relative_path)
                     problems_by_report[relative_path] = []
@@ -6997,7 +6997,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     CitationProblem(
                         "dropped_section",
                         (
-                            f"Section(s) that had verified citations were removed — restore them: "
+                            f"Section(s) that had verified citations were removed; restore them: "
                             f"{', '.join(sorted(dropped))}"
                         ),
                         "Restore these sections with their citations.",
@@ -7085,7 +7085,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             problems.append(
                 CitationProblem(
                     "dropped_section",
-                    f"Section that had verified citations was removed — restore it: {heading}",
+                    f"Section that had verified citations was removed; restore it: {heading}",
                     "Restore this section with its citations.",
                 )
             )
@@ -9986,7 +9986,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                 )
                         if is_verification_action(lookup_action, payload):
                             # A verification run clears the "unverified" state for
-                            # every written file (language-agnostic lint/test) —
+                            # every written file (language-agnostic lint/test),
                             # except a gated report, which only a passing citation
                             # check can verify.
                             _cited = set(_gated_report_paths()) if _citations_required() else set()

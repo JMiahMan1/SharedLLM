@@ -102,7 +102,7 @@ function InsightRow({ insight, onApply }: { insight: GuardianInsight; onApply?: 
           className="mt-2 min-h-8 rounded-lg border border-amber-300/30 bg-amber-300/10 px-2.5 text-[11px] font-semibold text-amber-100 hover:bg-amber-300/20 pointer-coarse:min-h-10"
           data-testid={`apply-${insight.id}`}
         >
-          Use {hm(insight.action.minutes)} — review & save
+          Use {hm(insight.action.minutes)} (review & save)
         </button>
       )}
     </li>

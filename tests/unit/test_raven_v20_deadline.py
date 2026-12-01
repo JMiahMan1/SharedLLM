@@ -1,7 +1,7 @@
 """v20 ledger: Raven keeps its promise.
 
 Fixes for the Sendspin v20 run:
-1. A hard deadline gate at 85% of the budget — only the deliverable write executes.
+1. A hard deadline gate at 85% of the budget: only the deliverable write executes.
 2. A bounded salvage write when the loop exits on a cap with the deliverable missing.
 3. A truthful 'failed' status when the deliverable still was not written.
 4. Event shards that survive every iteration and unserializable payloads.

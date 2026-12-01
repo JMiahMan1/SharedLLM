@@ -1,19 +1,19 @@
 """3-Tier Unknown / Rare Species Lookup for Jarvis Garden (Phase 3).
 
-Tier 1: offline ``/data/plants-seed.db`` first — instant hit if already known.
+Tier 1: offline ``/data/plants-seed.db`` first (instant hit if already known).
 Tier 2: optional live open botanical lookup (Wikipedia REST summary, public
 HTTPS only, strict timeout, graceful fallback) + *"Ask Jarvis"* to draft a
-structured care profile for user review — NEVER auto-saved unreviewed.
+structured care profile for user review; NEVER auto-saved unreviewed.
 Tier 3: user reviews and saves permanently into local ``custom_species``.
 
 Endpoints:
-  * ``POST /species/lookup`` — accepts ``{"name": "...", "category": "..."}``;
+  * ``POST /species/lookup``: accepts ``{"name": "...", "category": "..."}``;
     returns ``{"draft": true, "source": ..., "species": {...}, "warnings": [...]}``
     for user review (adult/admin only).
-  * ``POST /species/custom`` — validates enums, winter_multiplier >= 1.0, and
+  * ``POST /species/custom``: validates enums, winter_multiplier >= 1.0, and
     low-acid canning safety; saves permanently into ``custom_species``
     (adult/admin only).
-  * ``DELETE /species/custom/{key}`` — removes a custom species (adult/admin only).
+  * ``DELETE /species/custom/{key}``: removes a custom species (adult/admin only).
 
 ``resolve_species(session, key)`` unifies resolution across both the read-only
 seed and ``custom_species`` so ``GET /species/search``, ``GET /species/{key}``,
@@ -525,7 +525,7 @@ async def handle_species_lookup(
     wiki = await _fetch_json(WIKIPEDIA_SUMMARY_URL.format(title=wiki_title))
     wiki_summary = (wiki or {}).get("extract") if wiki else None
     if wiki is None:
-        warnings.append("Wikipedia lookup unavailable — draft will be based on name only.")
+        warnings.append("Wikipedia lookup unavailable; draft will be based on name only.")
 
     # Tier 2b: ask Jarvis (LLM) to draft a structured care profile.
     draft = await _draft_via_llm(name, category, wiki_summary, warnings)
@@ -569,7 +569,7 @@ async def handle_species_lookup(
             "reviewed_at": None,
             "custom": True,
         }
-        warnings.append("LLM draft unavailable — basic manual draft shown; review all fields before saving.")
+        warnings.append("LLM draft unavailable; basic manual draft shown; review all fields before saving.")
 
     return {
         "draft": True,

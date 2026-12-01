@@ -1,4 +1,4 @@
-"""Jarvis Garden service — Species-Smart Houseplants MVP (Phase 1).
+"""Jarvis Garden service: Species-Smart Houseplants MVP (Phase 1).
 
 Port 8012, container `sharedllm_garden`.  Stores household garden state in
 `/data/garden.db` (SQLite, `GARDEN_DATABASE_URL` / `GARDEN_DB_PATH` override)
@@ -344,7 +344,7 @@ PARENT_ROLES = frozenset({"mother", "father", "admin"})
 
 
 def _require_parent_or_admin(request: Request) -> None:
-    """403 unless the caller is a parent or admin (mother/father/admin only — never adult_child/teen/child)."""
+    """403 unless the caller is a parent or admin (mother/father/admin only, never adult_child/teen/child)."""
     role = _role(request)
     if role not in PARENT_ROLES and not _is_admin(request):
         raise HTTPException(
@@ -673,7 +673,7 @@ async def species_lookup(
     """Look up an unknown/rare species (3-tier: seed -> Wikipedia + LLM draft -> custom_species).
 
     Accepts ``{"name": "...", "category": "..."}``.  Returns a draft for user
-    review — never auto-saves unreviewed AI drafts.  Adults and admins only.
+    review; never auto-saves unreviewed AI drafts.  Adults and admins only.
     """
     _require_admin_or_adult(request)
     body = await request.json()
@@ -1915,7 +1915,7 @@ async def test_notice(
             user=user,
             category="garden",
             title="Garden Morning Digest (test)",
-            body=f"{user}, everything is caught up — no plants need care today.",
+            body=f"{user}, everything is caught up; no plants need care today.",
             link=notify.link("garden"),
             kind="garden_digest_test",
         )
@@ -1929,7 +1929,7 @@ async def test_notice(
             link=digest["link"],
             kind="garden_digest_test",
         )
-    # Dispatch via Telemetry (actually await it — no fire-and-forget).
+    # Dispatch via Telemetry (actually await it, no fire-and-forget).
     try:
         from services.common import notify as _notify
         await _notify.send(payload)
@@ -1985,7 +1985,7 @@ async def log_care(
 def snooze_plant(
     plant_id: str,
     request: Request,
-    still_damp: bool = Query(True, description="\"Still damp\" — nudges calibration factor upward"),
+    still_damp: bool = Query(True, description="\"Still damp\" (nudges calibration factor upward)"),
     postpone_days: float = Query(2.0, ge=0.5, le=14.0, description="Days to postpone the next due date"),
     session: Session = Depends(get_session),
 ):
