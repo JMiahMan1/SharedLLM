@@ -216,3 +216,29 @@ def test_verify_citations_rejects_unfetched_bible_and_calibre_urls():
     messages = " ".join(p.message for p in unfetched)
     assert "bible://nkjv/john-3-16" in messages
     assert "calibre://book/99/chapter/2/part/1" in messages
+
+
+def test_verify_citations_accepts_natural_scripture_refs_for_fetched_bible_source():
+    sources: dict[str, str] = {}
+    citations.record_source(sources, "bible://nkjv/Isaiah 9:2-3", "The people who walked in darkness")
+
+    report = (
+        "## Scripture\n\n"
+        "The prophecy points to hope (Isaiah 9:2-3, NKJV).\n"
+    )
+    problems = citations.verify_citations(report, sources, require_citations=True)
+    assert not [p for p in problems if p.kind == "uncited_section"]
+
+    report_single = (
+        "## Scripture\n\n"
+        "The prophecy points to hope (Isaiah 9:2, NKJV).\n"
+    )
+    problems_single = citations.verify_citations(report_single, sources, require_citations=True)
+    assert not [p for p in problems_single if p.kind == "uncited_section"]
+
+    report_unfetched = (
+        "## Scripture\n\n"
+        "Another passage says something (John 3:16, NKJV).\n"
+    )
+    problems_unfetched = citations.verify_citations(report_unfetched, sources, require_citations=True)
+    assert any(p.kind == "uncited_section" for p in problems_unfetched)

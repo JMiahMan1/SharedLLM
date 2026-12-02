@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 # Per-source and per-mission limits for fetched text kept for verification.
 MAX_SOURCE_BYTES = 200 * 1024
@@ -834,6 +834,109 @@ def _report_sections(report_md: str) -> list[tuple[str, str]]:
     return sections
 
 
+_BIBLE_REF_TAIL_RE = re.compile(r"^(?P<book>.+?)-(?P<chapter>\d+)-(?P<start>\d+)-(?P<end>\d+)$")
+_BIBLE_REF_SINGLE_RE = re.compile(r"^(?P<book>.+?)-(?P<chapter>\d+)-(?P<verse>\d+)$")
+_BIBLE_REF_CHAPTER_RE = re.compile(r"^(?P<book>.+?)-(?P<chapter>\d+)$")
+
+
+def _bible_ref_from_source_key(key: str) -> tuple[str, int, int, int] | None:
+    raw = str(key or "").strip()
+    if not raw:
+        return None
+    try:
+        parts = urlsplit(raw)
+    except ValueError:
+        return None
+    scheme = (parts.scheme or "").lower()
+    if scheme != "bible":
+        return None
+    host = (parts.netloc or "").lower()
+    path = [unquote(p) for p in (parts.path or "").split("/") if p]
+    if host in {"votd", "search"}:
+        return None
+    ref_slug = (
+        (path[1] if len(path) >= 2 else "")
+        if host in {"study-notes", "study_notes"}
+        else (path[0] if path else "")
+    )
+    ref_slug = str(ref_slug or "").strip().lower()
+    ref_slug = re.sub(r"[\s:]+", "-", ref_slug)
+    ref_slug = re.sub(r"[^a-z0-9\-]+", "-", ref_slug).strip("-")
+    if not ref_slug:
+        return None
+    match = _BIBLE_REF_TAIL_RE.match(ref_slug)
+    if match:
+        book = match.group("book")
+        chapter = int(match.group("chapter"))
+        start = int(match.group("start"))
+        end = int(match.group("end"))
+        if end < start:
+            start, end = end, start
+        return book, chapter, start, end
+    match = _BIBLE_REF_SINGLE_RE.match(ref_slug)
+    if match:
+        book = match.group("book")
+        chapter = int(match.group("chapter"))
+        verse = int(match.group("verse"))
+        return book, chapter, verse, verse
+    match = _BIBLE_REF_CHAPTER_RE.match(ref_slug)
+    if match:
+        book = match.group("book")
+        chapter = int(match.group("chapter"))
+        return book, chapter, 1, 999
+    return None
+
+
+def _bible_book_pattern(book_slug: str) -> str:
+    words = [w for w in re.split(r"[^a-z0-9]+", str(book_slug or "").lower()) if w]
+    if not words:
+        return ""
+    return r"\s+".join(re.escape(w) for w in words)
+
+
+def _fetched_bible_refs(sources: dict[str, str]) -> list[tuple[str, str, int, int, int]]:
+    refs: list[tuple[str, str, int, int, int]] = []
+    for key, value in (sources or {}).items():
+        if is_dead_source(value) or is_alias_source(value):
+            continue
+        parsed = _bible_ref_from_source_key(key)
+        if parsed is None:
+            continue
+        book, chapter, start, end = parsed
+        refs.append((key, book, chapter, start, end))
+    return refs
+
+
+def _section_fetched_bible_citation_keys(section: str, sources: dict[str, str]) -> set[str]:
+    body = section or ""
+    if not body:
+        return set()
+    cited: set[str] = set()
+    for key, book_slug, chapter, start, end in _fetched_bible_refs(sources):
+        book_pat = _bible_book_pattern(book_slug)
+        if not book_pat:
+            continue
+        # Match "Book Chapter:Verse", "Book Chapter:Start-End", or whole-chapter "Book Chapter".
+        ref_re = re.compile(
+            rf"\b{book_pat}\s+{chapter}\s*:\s*(?P<start>\d+)(?:\s*[-\u2013\u2014]\s*(?P<end>\d+))?\b",
+            re.IGNORECASE,
+        )
+        matched = False
+        for match in ref_re.finditer(body):
+            m_start = int(match.group("start"))
+            m_end = int(match.group("end") or m_start)
+            lo, hi = (m_start, m_end) if m_end >= m_start else (m_end, m_start)
+            if lo <= end and hi >= start:
+                cited.add(key)
+                matched = True
+                break
+        if not matched and start == 1 and end == 999:
+            chapter_re = re.compile(rf"\b{book_pat}\s+{chapter}\b(?!\s*:)", re.IGNORECASE)
+            if chapter_re.search(body):
+                cited.add(key)
+    return cited
+
+
 def _section_has_verified_citation(section: str, sources: dict[str, str]) -> bool:
     """True when a section cites at least one fetched URL or fetched file path."""
 
@@ -864,7 +967,7 @@ def _section_has_verified_citation(section: str, sources: dict[str, str]) -> boo
             normalized_quote = _normalize_line(quote)
             if normalized_quote and normalized_quote in normalized_mission:
                 return True
-    return False
+    return bool(_section_fetched_bible_citation_keys(section, sources))
 
 
 _METADATA_RE = re.compile(
@@ -1822,6 +1925,7 @@ def verified_sections_with_citations(
         for file_ref in _FILE_MENTION_RE.findall(body):
             if _source_file_suffix(sources, file_ref) is not None:
                 cited.add(file_ref)
+        cited.update(_section_fetched_bible_citation_keys(body, sources))
         if cited:
             out.setdefault(heading, frozenset(cited))
     return out
@@ -1965,6 +2069,80 @@ def dropped_verified_sections(
                 (h in carried_by_citation):
             matched.add(h)
     return {h for h in previous if h not in matched}
+
+
+_DELIVERABLE_EXTS = (
+    "md|markdown|txt|docx|pdf|html|htm|json|yaml|yml|csv|py|ts|tsx|js|jsx|"
+    "go|rs|java|rb|sh|sql|toml|xml|rst|tex|doc|pptx|xlsx"
+)
+_DELIVERABLE_FILE_RE = re.compile(
+    rf"(?<![A-Za-z0-9_./\\-])"
+    rf"(?P<path>(?:[A-Za-z0-9_./@+\-]+/)*[A-Za-z0-9_.@+\-]+\.({_DELIVERABLE_EXTS}))"
+    rf"(?![A-Za-z0-9_./\\-])",
+    re.IGNORECASE,
+)
+
+
+def _normalize_deliverable_path(path: str) -> str:
+    normalized = str(path or "").strip().replace("\\", "/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    return normalized.lower()
+
+
+def _deliverable_file_mentions(item: str) -> set[str]:
+    text = str(item or "")
+    # Strip backticks/asterisks so code-span and bold filenames are detected
+    # without breaking underscores inside filenames like my_report.md.
+    text = text.replace("`", " ").replace("*", " ")
+    mentions: set[str] = set()
+    for match in _DELIVERABLE_FILE_RE.finditer(text):
+        raw = match.group("path").strip().strip(".,;:()[]{}\"'_")
+        normalized = _normalize_deliverable_path(raw)
+        if normalized:
+            mentions.add(normalized)
+    return mentions
+
+
+def _has_bounded_path(item_norm: str, candidate: str) -> bool:
+    if not candidate:
+        return False
+    return bool(
+        re.search(
+            rf"(?<![A-Za-z0-9_.\-]){re.escape(candidate)}(?![A-Za-z0-9_.\-/])",
+            item_norm,
+        )
+    )
+
+
+def required_items_for_file(required_items: list[str], relative_path: str) -> list[str]:
+    """Filter required items to those that apply to a specific deliverable file.
+
+    Items that mention no explicit deliverable filenames are kept for every file
+    so single-report missions behave identically to before. Items that mention
+    deliverable filenames are kept only when one of those filenames matches the
+    target file by normalized relative path or basename.
+    """
+    target = _normalize_deliverable_path(relative_path)
+    target_base = target.rsplit("/", 1)[-1] if target else ""
+    filtered: list[str] = []
+    for item in list(required_items or []):
+        mentions = _deliverable_file_mentions(item)
+        if not mentions:
+            filtered.append(item)
+            continue
+        item_norm = _normalize_deliverable_path(str(item or "").replace("`", " ").replace("*", " "))
+        if (
+            _has_bounded_path(item_norm, target)
+            or _has_bounded_path(item_norm, target_base)
+            or any(
+                mention == target
+                or (target_base and mention.rsplit("/", 1)[-1] == target_base)
+                for mention in mentions
+            )
+        ):
+            filtered.append(item)
+    return filtered
 
 
 def verify_required_items(
