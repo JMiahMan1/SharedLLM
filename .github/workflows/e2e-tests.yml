@@ -76,6 +76,7 @@ jobs:
           pip install -r services/gateway/requirements.txt
           pip install -r services/storage/requirements.txt
           pip install -r services/logging/requirements.txt
+          pip install -r services/execution/requirements.txt
           pip install pytest pytest-asyncio pytest-httpx respx fakeredis icalendar
 
       - name: Run unit tests
