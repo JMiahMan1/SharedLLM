@@ -121,7 +121,9 @@ export default function NativeBridge() {
       // '/?voice=1' used to land on '/' and do nothing, which is why the tile looked
       // broken.
       if (isVoicePath(path)) {
-        navigate('/');
+        // The assistant is a sheet over whatever page is showing, so a voice
+        // trigger never navigates: it raises the request and the shell's voice
+        // host claims it (over the dashboard when nothing else is up).
         openVoiceAssistant();
         return;
       }

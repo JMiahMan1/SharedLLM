@@ -34,6 +34,8 @@ public final class VoiceTurnRules {
     public static final int MAX_TURN_MS = 15000;
     /** While a reply is playing, this much sustained loudness means "stop talking". */
     public static final int BARGE_IN_MS = 250;
+    /** The speaker settling at the start of a reply is not a person interrupting it. */
+    public static final int BARGE_IN_PLAYBACK_GRACE_MS = 350;
     /** A room's own noise floor is tracked slowly, and never above this. */
     public static final int FLOOR_CEILING = 4000;
     /** Below this, nothing is speech no matter how quiet the room is. */
@@ -91,6 +93,13 @@ public final class VoiceTurnRules {
     /** Whether sustained loudness during playback should cut the reply off. */
     public static boolean bargeIn(int loudMs) {
         return loudMs >= BARGE_IN_MS;
+    }
+
+    /** Whether loudness is a person interrupting, rather than the reply's own speaker output. */
+    public static boolean bargeIn(int loudMs, long playbackMs, int rms, int floor, boolean echoCancelled) {
+        boolean clearOfOwnVoice = echoCancelled
+                || rms > Math.max(MIN_SPEECH_RMS * 3, floor * 4);
+        return bargeIn(loudMs) && playbackMs >= BARGE_IN_PLAYBACK_GRACE_MS && clearOfOwnVoice;
     }
 
     /** Lowercase, no punctuation, single spaces: what wake and stop matching work on. */
