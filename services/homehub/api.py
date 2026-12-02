@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import re
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -120,7 +121,7 @@ def _error(status: int, message: str) -> JSONResponse:
 #: Each of these filters or checks by entity (``Principal.may_view`` / ``may_control``).
 LIMITED_PATHS = ("/api/", "/api/config", "/api/states", "/api/services", "/api/events", "/api/history/period",
                  "/api/logbook", "/api/camera_proxy/", "/api/image_proxy/", "/api/camera_proxy_stream/",
-                 "/api/config/entity_registry", "/api/mobile_app/registrations", "/api/tts_proxy/", "/api/tts_stream/", "/api/webhook/",
+                 "/api/config/entity_registry", "/api/mobile_app/registrations", "/api/tts_proxy/", "/api/tts_stream/", "/api/wake_models/", "/api/webhook/",
                  "/api/websocket", "/auth/")
 #: WebSocket commands a limited user may send besides the core ones api.py checks itself.
 LIMITED_WS = {"auth/current_user", "mobile_app/push_notification_channel", "mobile_app/push_notification_confirm",
@@ -538,6 +539,49 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
             return Response(b"", media_type="audio/wav", headers=headers)
         return StreamingResponse(clip_stream.body(), media_type="audio/wav", headers=headers)
 
+    @api.api_route("/api/wake_models/{token}/{filename}", methods=["GET", "HEAD"])
+    async def wake_model_file(token: str, filename: str, request: Request) -> Response:
+        """A household wake word model for ESPHome satellites; the unguessable token is the credential."""
+        import secrets
+
+        from services.homehub import hassmic
+
+        m = re.fullmatch(r"([a-z0-9][a-z0-9_-]{0,39})\.(json|tflite)", filename)
+        if not m or not secrets.compare_digest(token, hassmic.wake_models_token(hub)):
+            return _error(404, "Not found")
+        model_id, ext = m.group(1), m.group(2)
+        local_dir = hassmic.local_wake_models_dir(hub)
+        if not local_dir:
+            return _error(404, "Not found")
+        jpath = os.path.join(local_dir, f"{model_id}.json")
+        if not os.path.isfile(jpath):
+            return _error(404, "Not found")
+        try:
+            manifest = await asyncio.to_thread(hassmic._read, jpath)
+            doc = hassmic.validate_manifest(model_id, manifest)
+            model_name = hassmic.validate_model_filename(doc.get("model") or f"{model_id}.tflite")
+            if ext == "json":
+                # Keep the manifest self-contained in this folder (ESPHome resolves the model relative to it).
+                out = {**doc, "model": model_name}
+                body = json.dumps(out, separators=(",", ":")).encode()
+                media_type = "application/json"
+            else:
+                if filename != model_name:
+                    return _error(404, "Not found")
+                mpath = os.path.join(local_dir, model_name)
+                if not os.path.isfile(mpath):
+                    return _error(404, "Not found")
+                body = await asyncio.to_thread(hassmic._read, mpath)
+                if not hassmic.is_tflite(body) or len(body) > hassmic.MODEL_MAX_BYTES:
+                    return _error(404, "Not found")
+                media_type = "application/octet-stream"
+        except hassmic.HassmicError:
+            return _error(404, "Not found")
+        headers = {"Cache-Control": "no-store"}
+        if request.method == "HEAD":
+            return Response(b"", media_type=media_type, headers=headers)
+        return Response(body, media_type=media_type, headers=headers)
+
     @api.api_route("/api/esphome/ffmpeg_proxy/{device}/{name}", methods=["GET", "HEAD"])
     async def esphome_ffmpeg_proxy(device: str, name: str, request: Request) -> Response:
         """Audio converted to the format an ESPHome media player asked for (``esphome_audio.py``).
@@ -870,6 +914,95 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
         await runtime.stop_entry(entry_id)
         runtime.start_entry(entry)
         return {"entry_id": entry_id, "options": entry.options, "state": "reloading"}
+
+    # -- household wake word models (admin) -------------------------------------------------
+    @app.get("/hub/wake_models")
+    async def hub_wake_models(request: Request) -> dict[str, Any]:
+        admin(request)
+        from services.homehub import hassmic
+
+        cache = hassmic.wake_model_cache(hub)
+        return {"models": await cache.available_models()}
+
+    @app.get("/hub/wake_models/{model_id}/satellite_url")
+    async def hub_wake_model_satellite_url(model_id: str, request: Request) -> dict[str, Any]:
+        admin(request)
+        from services.homehub import hassmic
+
+        if not hassmic.MODEL_ID.match(model_id):
+            raise HTTPException(400, detail="Invalid model id")
+        cache = hassmic.wake_model_cache(hub)
+        if not cache.is_local(model_id):
+            raise HTTPException(404, detail="Local wake word model not found")
+        token = hassmic.wake_models_token(hub)
+        path = f"/api/wake_models/{token}/{model_id}.json"
+        base = str(request.base_url).rstrip("/")
+        return {"model_id": model_id, "path": path, "url": base + path}
+
+    @app.post("/hub/wake_models/upload")
+    async def hub_wake_model_upload(request: Request) -> dict[str, Any]:
+        admin(request)
+        from services.homehub import hassmic
+
+        form = await request.form()
+        model_id = str(form.get("model_id") or "").strip()
+        manifest_up = form.get("manifest")
+        model_up = form.get("model") or form.get("tflite")
+        if not hasattr(manifest_up, "read") or not hasattr(model_up, "read"):
+            raise HTTPException(400, detail="Upload both manifest (.json) and model (.tflite) files")
+        manifest_name = str(getattr(manifest_up, "filename", "") or "")
+        if not model_id:
+            # "<id>.json" or "<id>.<something>.json" -> model id from the manifest filename
+            base = os.path.basename(manifest_name)
+            model_id = base[:-5] if base.endswith(".json") else base
+        if not hassmic.MODEL_ID.match(model_id):
+            raise HTTPException(400, detail="Invalid model id")
+        manifest = await manifest_up.read()
+        model = await model_up.read()
+        try:
+            doc = hassmic.validate_manifest(model_id, manifest)
+        except hassmic.HassmicError as exc:
+            raise HTTPException(400, detail=str(exc)) from None
+        model_name = hassmic.validate_model_filename(doc.get("model") or f"{model_id}.tflite")
+        if len(model) > hassmic.MODEL_MAX_BYTES or not hassmic.is_tflite(model):
+            raise HTTPException(400, detail="model.tflite is not a TensorFlow Lite model or is over 1 MiB")
+        local_dir = hassmic.local_wake_models_dir(hub)
+        if not local_dir:
+            raise HTTPException(503, detail="HomeHub has no data directory for wake word models")
+        os.makedirs(local_dir, exist_ok=True)
+        jpath = os.path.join(local_dir, f"{model_id}.json")
+        mpath = os.path.join(local_dir, model_name)
+        await asyncio.to_thread(hassmic.WakeModelCache._write, jpath, manifest)
+        await asyncio.to_thread(hassmic.WakeModelCache._write, mpath, model)
+        # A replaced model must not be served from a stale download cache.
+        cache = hassmic.wake_model_cache(hub)
+        cache.forget(model_id)
+        return {"status": "ok", "model_id": model_id, "wake_word": doc.get("wake_word"), "model": model_name}
+
+    @app.delete("/hub/wake_models/{model_id}")
+    async def hub_wake_model_delete(model_id: str, request: Request) -> dict[str, Any]:
+        admin(request)
+        from services.homehub import hassmic
+
+        if not hassmic.MODEL_ID.match(model_id):
+            raise HTTPException(400, detail="Invalid model id")
+        local_dir = hassmic.local_wake_models_dir(hub)
+        if not local_dir:
+            raise HTTPException(404, detail="Local wake word model not found")
+        jpath = os.path.join(local_dir, f"{model_id}.json")
+        if not os.path.isfile(jpath):
+            raise HTTPException(404, detail="Local wake word model not found")
+        # Remove the manifest and the tflite it names (if safe), plus any same-id tflite.
+        try:
+            doc = hassmic.validate_manifest(model_id, await asyncio.to_thread(hassmic._read, jpath))
+            model_name = hassmic.validate_model_filename(doc.get("model") or f"{model_id}.tflite")
+        except hassmic.HassmicError:
+            model_name = f"{model_id}.tflite"
+        for name in {f"{model_id}.json", model_name, f"{model_id}.tflite"}:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(os.path.join(local_dir, name))
+        hassmic.wake_model_cache(hub).forget(model_id)
+        return {"status": "ok", "model_id": model_id}
 
     app.include_router(api)
     app.include_router(discovery_api.build_router(runtime, auth))

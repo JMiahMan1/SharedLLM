@@ -83,6 +83,47 @@ DEFAULT_WAKE_MODELS = ("hey_jarvis", "okay_nabu", "hey_mycroft", "alexa")
 MODEL_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 MODEL_MAX_BYTES = 1 << 20
 MANIFEST_MAX_BYTES = 8192
+#: Household-trained models live here under the hub's data dir (overridable by HUB_WAKE_MODELS_DIR).
+LOCAL_WAKE_MODELS_DIRNAME = "wake_models"
+LOCAL_WAKE_MODELS_ENV = "HUB_WAKE_MODELS_DIR"
+
+
+def local_wake_models_dir(hub: Any) -> str | None:
+    """The household wake-model folder: env override, else <hub data dir>/wake_models."""
+    override = os.environ.get(LOCAL_WAKE_MODELS_ENV, "").strip()
+    if override:
+        return override if os.path.isabs(override) else os.path.join(str(getattr(hub, "data_dir", "") or ""), override)
+    data_dir = getattr(hub, "data_dir", None)
+    return os.path.join(data_dir, LOCAL_WAKE_MODELS_DIRNAME) if data_dir else None
+
+
+WAKE_MODELS_TOKEN_KEY = "wake_models_token"
+
+
+def wake_models_token(hub: Any) -> str:
+    """The unguessable token that lets ESPHome satellites fetch household wake models (stable, stored once)."""
+    store = getattr(hub, "store", None)
+    if store is not None:
+        tok = store.get_kv(WAKE_MODELS_TOKEN_KEY)
+        if isinstance(tok, str) and len(tok) >= 20:
+            return tok
+    tok = secrets.token_urlsafe(24)
+    if store is not None:
+        store.set_kv(WAKE_MODELS_TOKEN_KEY, tok)
+    return tok
+
+
+def wake_model_cache(hub: Any) -> WakeModelCache:
+    """The hub's shared wake-model cache (download cache + local household folder)."""
+    cache = getattr(hub, "_hassmic_models", None)
+    if cache is None:
+        data_dir = getattr(hub, "data_dir", None)
+        if not data_dir:
+            raise HassmicError("HomeHub has no data directory to keep wake word models in")
+        cache = WakeModelCache(os.path.join(data_dir, "hassmic_wake_models"),
+                               local_dir=local_wake_models_dir(hub))
+        hub._hassmic_models = cache
+    return cache
 
 #: Wake word sensitivity, per Echo (entry option ``echo_wake_sensitivity``): how far each model's published
 #: operating point moves. A detection is the mean of the model's last ``sliding_window_size`` probabilities (one
@@ -604,6 +645,16 @@ class EchoWeb:
 
 # -- wake word models -----------------------------------------------------------------------------------------
 
+_MODEL_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\.tflite$")
+
+
+def validate_model_filename(name: Any) -> str:
+    """A model file name that stays in its folder (no paths, no traversal)."""
+    if not isinstance(name, str) or "/" in name or "\\" in name or ".." in name or not _MODEL_FILE.fullmatch(name):
+        raise HassmicError(f"wake word model file {name!r} is not a plain .tflite filename")
+    return name
+
+
 def validate_manifest(model_id: str, raw: bytes) -> dict[str, Any]:
     """An ESPHome microWakeWord v2 manifest that hassmic takes (``mww_store.c`` ``parse_manifest``), or an error."""
     if len(raw) > MANIFEST_MAX_BYTES:
@@ -627,15 +678,18 @@ def validate_manifest(model_id: str, raw: bytes) -> dict[str, Any]:
     window = micro.get("sliding_window_size", 5)
     if not isinstance(window, int) or not 1 <= window <= 20:
         raise HassmicError(f"wake word model {model_id}: its sliding_window_size is not 1-20")
+    if "model" in doc:
+        validate_model_filename(doc["model"])
     return doc
 
 
 class WakeModelCache:
-    """ESPHome's microWakeWord models, downloaded once into HomeHub's data dir and checked before use."""
+    """Wake word models: local household models first, then HomeHub's download cache, then ESPHome's GitHub."""
 
-    def __init__(self, directory: str, base_url: str | None = None) -> None:
+    def __init__(self, directory: str, base_url: str | None = None, local_dir: str | None = None) -> None:
         self.directory = directory
         self.base_url = (base_url or WAKE_MODELS_URL).rstrip("/")
+        self.local_dir = local_dir
         self._locks: dict[str, asyncio.Lock] = {}
 
     def _paths(self, model_id: str) -> tuple[str, str]:
@@ -644,8 +698,54 @@ class WakeModelCache:
     def _digest_path(self, model_id: str) -> str:
         return os.path.join(self.directory, f"{model_id}.sha256")
 
+    def _local_manifest_path(self, model_id: str) -> str | None:
+        if not self.local_dir:
+            return None
+        path = os.path.join(self.local_dir, f"{model_id}.json")
+        return path if os.path.isfile(path) else None
+
+    def is_local(self, model_id: str) -> bool:
+        return self._local_manifest_path(model_id) is not None
+
+    def local_model_ids(self) -> list[str]:
+        """Model ids present in the local household folder, sorted."""
+        if not self.local_dir or not os.path.isdir(self.local_dir):
+            return []
+        out: list[str] = []
+        for name in os.listdir(self.local_dir):
+            if not name.endswith(".json"):
+                continue
+            model_id = name[:-5]
+            if MODEL_ID.match(model_id):
+                out.append(model_id)
+        return sorted(out)
+
+    async def local_models(self) -> list[dict[str, Any]]:
+        """Local household models with their wake word label, for the Devices page."""
+        out: list[dict[str, Any]] = []
+        for model_id in self.local_model_ids():
+            wake_word = model_id.replace("_", " ").title()
+            try:
+                manifest, _model = await self.get(model_id)
+                doc = validate_manifest(model_id, manifest)
+                wake_word = str(doc.get("wake_word") or wake_word)
+            except HassmicError:
+                pass
+            out.append({"id": model_id, "wake_word": wake_word, "source": "household", "label": "Household"})
+        return out
+
+    async def available_models(self) -> list[dict[str, Any]]:
+        """Every model id HomeHub can install, with a source label (official or Household)."""
+        out: list[dict[str, Any]] = []
+        for model_id in DEFAULT_WAKE_MODELS:
+            wake_word = model_id.replace("_", " ").title()
+            out.append({"id": model_id, "wake_word": wake_word, "source": "official", "label": "Official"})
+        for m in await self.local_models():
+            out.append(m)
+        return out
+
     def forget(self, model_id: str) -> None:
-        """Drop a cached model (the Echo refused it): the next ``get`` downloads it again."""
+        """Drop a cached download (the Echo refused it): local source files are never deleted."""
         if not MODEL_ID.match(model_id):
             return
         for path in (*self._paths(model_id), self._digest_path(model_id)):
@@ -689,12 +789,37 @@ class WakeModelCache:
             f.write(data)
         os.replace(tmp, path)
 
+    async def _record_digest(self, model_id: str, model: bytes) -> None:
+        os.makedirs(self.directory, exist_ok=True)
+        await asyncio.to_thread(self._write, self._digest_path(model_id),
+                                hashlib.sha256(model).hexdigest().encode())
+
+    async def _local(self, model_id: str) -> tuple[bytes, bytes] | None:
+        jpath = self._local_manifest_path(model_id)
+        if jpath is None:
+            return None
+        manifest = await asyncio.to_thread(_read, jpath)
+        doc = validate_manifest(model_id, manifest)
+        model_name = validate_model_filename(doc.get("model") or f"{model_id}.tflite")
+        mpath = os.path.join(self.local_dir, model_name)
+        if not os.path.isfile(mpath):
+            raise HassmicError(f"wake word model {model_id}: {model_name} is missing from the local wake models folder")
+        model = await asyncio.to_thread(_read, mpath)
+        if len(model) > MODEL_MAX_BYTES or not is_tflite(model):
+            raise HassmicError(f"wake word model {model_id}: {model_name} is not a TensorFlow Lite model "
+                               "or is over 1 MiB")
+        await self._record_digest(model_id, model)
+        return manifest, model
+
     async def get(self, model_id: str) -> tuple[bytes, bytes]:
-        """``(manifest JSON bytes, model.tflite bytes)``, from the cache or downloaded once."""
+        """``(manifest JSON bytes, model.tflite bytes)``: local household folder, then cache, then GitHub."""
         if not MODEL_ID.match(model_id):
             raise HassmicError(f"{model_id!r} is not a wake word model id (a-z, 0-9, _ and -, at most 40)")
         lock = self._locks.setdefault(model_id, asyncio.Lock())
         async with lock:
+            local = await self._local(model_id)
+            if local is not None:
+                return local
             jpath, mpath = self._paths(model_id)
             if os.path.isfile(jpath) and os.path.isfile(mpath):
                 manifest = await asyncio.to_thread(_read, jpath)
@@ -718,8 +843,7 @@ class WakeModelCache:
             os.makedirs(self.directory, exist_ok=True)
             await asyncio.to_thread(self._write, mpath, model)
             await asyncio.to_thread(self._write, jpath, manifest)
-            await asyncio.to_thread(self._write, self._digest_path(model_id),
-                                    hashlib.sha256(model).hexdigest().encode())
+            await self._record_digest(model_id, model)
             log.info("hassmic: downloaded wake word model %s (%d bytes)", model_id, len(model))
             return manifest, model
 
@@ -1332,12 +1456,7 @@ class HassmicManager:
     # -- wake word models -----------------------------------------------------------------------------------------
     def _cache(self) -> WakeModelCache:
         if self.model_cache is None:
-            data_dir = getattr(self.hub, "data_dir", None)
-            if not data_dir:
-                raise HassmicError("HomeHub has no data directory to keep wake word models in")
-            self.model_cache = getattr(self.hub, "_hassmic_models", None) or WakeModelCache(
-                os.path.join(data_dir, "hassmic_wake_models"))
-            self.hub._hassmic_models = self.model_cache
+            self.model_cache = wake_model_cache(self.hub)
         return self.model_cache
 
     async def ensure_models(self) -> list[str]:

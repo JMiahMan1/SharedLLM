@@ -22,6 +22,7 @@ export interface WakeDetection {
 export interface WakeWordInfo {
   sensitivity: HubEntity | null;
   detectionsEntityId: string | null;
+  models: HubEntity | null;
   warning: string;
   reason: string | null;
   note: string | null;
@@ -33,6 +34,7 @@ export const DEFAULT_WARNING = 'More sensitive means more accidental wake-ups, e
 
 const SENSITIVITY_SUFFIX = '_wake_word_sensitivity';
 const DETECTIONS_SUFFIX = '_wake_word_detections';
+const MODELS_SUFFIX = '_wake_word_models';
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
@@ -61,12 +63,14 @@ function detection(raw: unknown): WakeDetection | null {
 export function wakeWordInfo(entities: HardwareEntity[]): WakeWordInfo | null {
   const select = find(entities, 'select', SENSITIVITY_SUFFIX);
   const sensor = find(entities, 'sensor', DETECTIONS_SUFFIX);
-  if (!select && !sensor) return null;
+  const models = find(entities, 'sensor', MODELS_SUFFIX);
+  if (!select && !sensor && !models) return null;
   const attrs = select?.state?.attributes ?? {};
   const raw = sensor?.state?.attributes?.detections;
   return {
     sensitivity: select?.state ?? null,
     detectionsEntityId: sensor?.entity_id ?? null,
+    models: models?.state ?? null,
     warning: text(attrs.warning) ?? DEFAULT_WARNING,
     reason: text(attrs.reason),
     note: text(attrs.note),
@@ -78,7 +82,7 @@ export function wakeWordInfo(entities: HardwareEntity[]): WakeWordInfo | null {
 export function wakeWordEntityIds(entities: HardwareEntity[]): Set<string> {
   return new Set(entities
     .filter((e) => (e.domain === 'select' && e.entity_id.endsWith(SENSITIVITY_SUFFIX))
-      || (e.domain === 'sensor' && e.entity_id.endsWith(DETECTIONS_SUFFIX)))
+      || (e.domain === 'sensor' && (e.entity_id.endsWith(DETECTIONS_SUFFIX) || e.entity_id.endsWith(MODELS_SUFFIX))))
     .map((e) => e.entity_id));
 }
 
