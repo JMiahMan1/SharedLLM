@@ -1,5 +1,7 @@
 """Storms, official warnings and the morning outlook (docs/WEATHER.md)."""
+import json
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from services.execution import weather as w
@@ -7,6 +9,15 @@ from services.execution import weather as w
 H = 3600
 NOW = 1_800_000_000 - (1_800_000_000 % H) + 600  # ten past an hour
 OFFSET = -6 * H
+
+AZ_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "nws_alerts_az_2026-12-02.json"
+AZ_NOW = datetime(2026, 12, 2, 15, 0, tzinfo=ZoneInfo("America/Phoenix")).timestamp()
+AZ_OFFSET = -7 * H
+
+
+def az_alerts():
+    return w.parse_nws_alerts(json.loads(AZ_FIXTURE.read_text()))
+
 
 
 def hour(i, **kw):
@@ -329,6 +340,65 @@ def test_alert_upgrade_and_end_notes_use_same_treatment():
     assert ended["title"] == "Severe Thunderstorm Warning ended"
     assert ended["body"] == "Severe Thunderstorm Warning has ended."
     assert ended["data"]["link"]["href"] == "/weather?alert=urn%3Asvr2"
+
+
+def test_real_yavapai_gauge_flood_warning_reads_cleanly():
+    alert = az_alerts()[0]
+    note = w._alert_note(alert, "new", AZ_OFFSET, AZ_NOW)
+    assert note["title"] == "Flash Flood Warning for Yavapai County"
+    assert note["body"] == (
+        "At 256 PM MST, A gauge on Sycamore Creek near Dugas (SNDA3) has reported a peak "
+        "around 8.23 feet and has started to decrease over the past 45 minutes. Flooding of "
+        "washes and creeks will occur, some dirt roads will become muddy and impassable. "
+        "Until 4:15 PM. Source: NWS Flagstaff AZ."
+    )
+
+
+def test_real_gila_flood_warning_reads_cleanly():
+    alert = az_alerts()[1]
+    note = w._alert_note(alert, "new", AZ_OFFSET, AZ_NOW)
+    assert note["title"] == "Flash Flood Warning for Gila County, Maricopa County and 1 more"
+    assert note["body"] == (
+        "At 252 PM MST, Doppler radar indicated thunderstorms producing heavy rain across the "
+        "warned area. Between 1 and 2 inches of rain have fallen. Turn around, don't drown when "
+        "encountering flooded roads. Most flood deaths occur in vehicles. Flooding is occurring "
+        "or is imminent. Until 6:45 PM."
+    )
+
+
+def test_real_maricopa_flood_warning_reads_cleanly():
+    alert = az_alerts()[2]
+    note = w._alert_note(alert, "new", AZ_OFFSET, AZ_NOW)
+    assert note["title"] == "Flood Warning for Maricopa County"
+    assert note["body"] == (
+        "What: Small stream flooding caused by excessive rainfall is expected. Where: Maricopa "
+        "County. Impacts: Flooding of rivers, creeks, streams, and other low-lying and "
+        "flood-prone locations is imminent or occurring. Turn around, don't drown when "
+        "encountering flooded roads. Until 6:15 PM."
+    )
+
+
+def test_real_agua_fria_flood_warning_reads_cleanly():
+    alert = az_alerts()[3]
+    note = w._alert_note(alert, "new", AZ_OFFSET, AZ_NOW)
+    assert note["title"] == "Flash Flood Warning for Yavapai County"
+    assert note["body"] == (
+        "At 221 PM MST, a river gauge on the Agua Fria River at Old Black Canyon Highway (AFBA3) "
+        "has shown a rise of over 3 feet in the past hour from heavy rain over the Agua Fria "
+        "River. Turn Around, Don't Drown! Until 4:00 PM. Source: NWS Flagstaff AZ."
+    )
+
+
+def test_real_flood_watch_reads_cleanly():
+    alert = az_alerts()[4]
+    note = w._alert_note(alert, "new", AZ_OFFSET, AZ_NOW)
+    assert note["title"] == "Flood Watch for Cave Creek/New River, New River Mesa and 9 more"
+    assert note["body"] == (
+        "What: Flooding caused by excessive rainfall continues to be possible. Where: Cave "
+        "Creek/New River, New River Mesa and 9 more. Impacts: Excessive runoff may result in "
+        "flooding of rivers, creeks, streams, and other low-lying and flood-prone locations. "
+        "Until 5:00 PM. Source: NWS Phoenix AZ."
+    )
 
 
 # --- the morning outlook ----------------------------------------------------
