@@ -148,6 +148,7 @@ from services.execution.schemas import (
     WebReadRequest,
     WebScraperRequest,
     WebSearchRequest,
+    WorkspaceBrowseRequest,
     WorkspaceFilePatchRequest,
     WorkspaceFileReadRequest,
     WorkspaceFileWriteRequest,
@@ -2046,6 +2047,21 @@ async def execute_workspace_multi_edit(request: Request):
     req = MultiFileEditRequest(**body)
     res = await workspace.handle_workspace_multi_edit(req)
     if res.status == "FAILURE":
+        raise HTTPException(status_code=400, detail=res.message)
+    return res
+
+
+@app.post("/execute/workspace_browse", response_model=ExecutionResult)
+async def execute_workspace_browse(request: Request):
+    body = await request.json()
+    body = _normalize_llm_body(body)
+    if "user_context" not in body:
+        body["user_context"] = {"user": "", "is_admin": False}
+    req = WorkspaceBrowseRequest(**body)
+    res = await workspace.handle_workspace_browse(req)
+    if res.status == "FAILURE":
+        if "denied" in (res.message or "").lower() or "protected secret" in (res.message or "").lower():
+            raise HTTPException(status_code=403, detail=res.message)
         raise HTTPException(status_code=400, detail=res.message)
     return res
 

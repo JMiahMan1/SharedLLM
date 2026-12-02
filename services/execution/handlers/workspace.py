@@ -20,6 +20,7 @@ from services.execution.document_text import is_text_file
 from services.execution.schemas import (
     ExecutionResult,
     MultiFileEditRequest,
+    WorkspaceBrowseRequest,
     WorkspaceFilePatchRequest,
     WorkspaceFileReadRequest,
     WorkspaceFileWriteRequest,
@@ -1945,4 +1946,276 @@ async def handle_workspace_lint(req) -> ExecutionResult:
 
     except Exception as e:
         log.error(f"Workspace lint failed: {e}")
+        return _fail(str(e))
+
+
+_SECRET_BASENAMES = {".env"}
+_SECRET_GLOBS = (".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*id_rsa*", "*id_ed25519*")
+
+
+def _is_secret_path(path: str) -> bool:
+    base = os.path.basename((path or "").replace("\\", "/")).lower()
+    if base in _SECRET_BASENAMES:
+        return True
+    import fnmatch
+    return any(fnmatch.fnmatch(base, pat) for pat in _SECRET_GLOBS)
+
+
+def _is_workspace_readable_by(ws: dict, user: str) -> bool:
+    """Strict same-owner-or-shared check. Never allows another user's private workspace."""
+    if not user:
+        return False
+    owner_user = ws.get("owner_user")
+    access_policy = ws.get("access_policy") or "authenticated"
+    # Admin-only workspaces are not readable cross-workspace unless same owner.
+    if access_policy == "admin_only" and owner_user != user:
+        return False
+    if owner_user == user:
+        return True
+    if owner_user == "default":
+        return True
+    if not owner_user and access_policy == "authenticated":
+        return True
+    # Explicit shared_with support if present.
+    shared_with = ws.get("shared_with")
+    return bool(isinstance(shared_with, (list, tuple, set)) and user in shared_with)
+
+
+def _browse_user_context(req: WorkspaceBrowseRequest) -> dict:
+    ctx = getattr(req, "user_context", None)
+    if hasattr(ctx, "model_dump"):
+        ctx = ctx.model_dump()
+    elif hasattr(ctx, "dict"):
+        ctx = ctx.dict()
+    if not isinstance(ctx, dict):
+        ctx = {}
+    # Cross-workspace enforcement: never use admin privileges for this tool.
+    ctx = {**ctx}
+    ctx["is_admin"] = False
+    ctx["user"] = str(ctx.get("user") or "").strip()
+    return ctx
+
+
+def _strip_leading_dot_slash(path: str) -> str:
+    clean = str(path or "").strip().replace("\\", "/")
+    while clean.startswith("./"):
+        clean = clean[2:]
+    return clean.lstrip("/")
+
+
+async def _ws_runtime_json(method: str, path: str, *, json_body: dict | None = None, params: dict | None = None) -> tuple[int, dict]:
+    import aiohttp
+    url = f"{WORKSPACE_RUNTIME_SVC_URL}{path}"
+    headers = {"X-Internal-Secret": INTERNAL_SECRET}
+    timeout = aiohttp.ClientTimeout(total=15.0)
+    async with aiohttp.ClientSession(timeout=timeout) as client:
+        req_fn = client.get if method.upper() == "GET" else client.post
+        kwargs = {"headers": headers}
+        if params is not None:
+            kwargs["params"] = params
+        if json_body is not None:
+            kwargs["json"] = json_body
+        async with req_fn(url, **kwargs) as resp:
+            try:
+                data = await resp.json()
+            except Exception:
+                text = await resp.text()
+                data = {"status": "ERROR", "message": text}
+            if not isinstance(data, dict):
+                data = {"status": "ERROR", "message": str(data)}
+            return resp.status, data
+
+
+async def handle_workspace_browse(req: WorkspaceBrowseRequest) -> ExecutionResult:
+    try:
+        action = (req.action or "list_workspaces").strip().lower()
+        user_ctx = _browse_user_context(req)
+        user = str(user_ctx.get("user") or "").strip()
+        if not user:
+            return _fail("Access denied: authenticated user is required to browse workspaces.")
+
+        if action == "list_workspaces":
+            status, data = await _ws_runtime_json("GET", "/workspaces", params={"rag_user": user})
+            if status != 200:
+                return _fail(f"Failed to list workspaces: {data.get('detail') or data.get('message') or status}")
+            workspaces = data.get("workspaces") or []
+            visible = []
+            for ws in workspaces:
+                if not isinstance(ws, dict):
+                    continue
+                if _is_workspace_readable_by(ws, user):
+                    visible.append({
+                        "id": ws.get("id"),
+                        "display_name": ws.get("display_name"),
+                        "owner_user": ws.get("owner_user"),
+                        "access_policy": ws.get("access_policy"),
+                        "scope": ws.get("scope"),
+                        "is_shared": bool(ws.get("owner_user") == "default" or (not ws.get("owner_user") and ws.get("access_policy") == "authenticated")),
+                    })
+            return _ok(f"Found {len(visible)} accessible workspace(s).", {"workspaces": visible})
+
+        target_ws = (req.target_workspace_id or "").strip()
+        if not target_ws:
+            return _fail("target_workspace_id is required for this action")
+
+        # Resolve target workspace and enforce ownership/sharing before any file op.
+        status, resolved = await _ws_runtime_json(
+            "POST", "/workspace/resolve",
+            json_body={"workspace_id": target_ws, "user_context": user_ctx},
+        )
+        if status != 200 or resolved.get("status") != "SUCCESS":
+            return _fail(f"Cannot access workspace '{target_ws}': {resolved.get('detail') or resolved.get('message') or status}")
+        ws_meta = resolved.get("workspace") or {}
+        if not _is_workspace_readable_by(ws_meta, user):
+            return _fail(
+                f"Access denied: workspace '{target_ws}' is not owned by '{user}' and is not shared.",
+                {"workspace_id": target_ws, "owner_user": ws_meta.get("owner_user")},
+            )
+
+        safe_target = ws_meta.get("id") or target_ws
+
+        if action == "list_files":
+            rel_path = (req.path or ".").strip() or "."
+            if _is_secret_path(rel_path):
+                return _fail(f"Access denied: '{rel_path}' is a protected secret path.")
+            status, data = await _ws_runtime_json(
+                "POST", "/files/list",
+                json_body={
+                    "workspace_id": safe_target,
+                    "user_context": user_ctx,
+                    "relative_path": rel_path,
+                    "recursive": bool(req.recursive),
+                    "max_depth": int(req.max_depth or 3),
+                    "max_entries": 500,
+                    "include_dirs": True,
+                },
+            )
+            if status != 200:
+                return _fail(f"Failed to list files in '{safe_target}': {data.get('detail') or data.get('message') or status}")
+            entries = data.get("entries") or []
+            # Filter secret paths from listing
+            filtered = []
+            for e in entries:
+                if not isinstance(e, dict):
+                    continue
+                p = str(e.get("path") or e.get("relative_path") or "")
+                if _is_secret_path(p):
+                    continue
+                filtered.append(e)
+            return _ok(
+                f"Listed {len(filtered)} entrie(s) in {safe_target}:{rel_path}.",
+                {"workspace_id": safe_target, "path": rel_path, "entries": filtered, "truncated": bool(data.get("truncated"))},
+            )
+
+        if action == "read_file":
+            rel_path = (req.path or "").strip()
+            if not rel_path or rel_path == ".":
+                return _fail("path (file_path) is required for read_file")
+            if _is_secret_path(rel_path):
+                return _fail(f"Access denied: '{rel_path}' is a protected secret path.")
+            max_bytes = 256 * 1024
+            status, data = await _ws_runtime_json(
+                "POST", "/files/read",
+                json_body={
+                    "workspace_id": safe_target,
+                    "user_context": user_ctx,
+                    "relative_path": rel_path,
+                    "max_bytes": max_bytes,
+                },
+            )
+            if status != 200 or data.get("status") != "SUCCESS":
+                return _fail(f"Failed to read '{rel_path}' in '{safe_target}': {data.get('detail') or data.get('message') or status}")
+            content = str(data.get("content") or "")
+            lines = content.splitlines()
+            total_lines = len(lines)
+            start = max(0, int(req.offset_lines or 0))
+            end = min(total_lines, start + int(req.limit_lines or 200))
+            sliced = "\n".join(lines[start:end])
+            truncated = bool(data.get("truncated")) or end < total_lines
+            clean_path = _strip_leading_dot_slash(rel_path)
+            return _ok(
+                f"Read {end - start} line(s) from {safe_target}:{clean_path}.",
+                {
+                    "workspace_id": safe_target,
+                    "file_path": clean_path,
+                    "content": sliced,
+                    "total_lines": total_lines,
+                    "offset_lines": start,
+                    "limit_lines": int(req.limit_lines or 200),
+                    "truncated": truncated,
+                    "source_uri": f"workspace://{safe_target}/{clean_path}",
+                },
+            )
+
+        if action == "search":
+            query = (req.query or "").strip()
+            if not query:
+                return _fail("query is required for search")
+            rel_path = (req.path or ".").strip() or "."
+            if _is_secret_path(rel_path):
+                return _fail(f"Access denied: '{rel_path}' is a protected secret path.")
+            # Recursive list, then name/content search.
+            status, data = await _ws_runtime_json(
+                "POST", "/files/list",
+                json_body={
+                    "workspace_id": safe_target,
+                    "user_context": user_ctx,
+                    "relative_path": rel_path,
+                    "recursive": True,
+                    "max_depth": int(req.max_depth or 5),
+                    "max_entries": 500,
+                    "include_dirs": False,
+                },
+            )
+            if status != 200:
+                return _fail(f"Failed to search '{safe_target}': {data.get('detail') or data.get('message') or status}")
+            entries = data.get("entries") or []
+            q_lower = query.lower()
+            matches = []
+            for e in entries:
+                if not isinstance(e, dict):
+                    continue
+                p = str(e.get("path") or e.get("relative_path") or "")
+                if not p or _is_secret_path(p):
+                    continue
+                name_match = q_lower in os.path.basename(p).lower() or q_lower in p.lower()
+                content_matches = []
+                # Only content-search small-ish text-like files
+                ext = os.path.splitext(p)[1].lower()
+                text_exts = {".py", ".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".js", ".ts", ".tsx", ".jsx", ".html", ".css", ".sh", ".rst", ".ini", ".cfg", ".xml", ".csv"}
+                if ext in text_exts or not ext:
+                    r_status, r_data = await _ws_runtime_json(
+                        "POST", "/files/read",
+                        json_body={
+                            "workspace_id": safe_target,
+                            "user_context": user_ctx,
+                            "relative_path": p,
+                            "max_bytes": 64 * 1024,
+                        },
+                    )
+                    if r_status == 200 and r_data.get("status") == "SUCCESS":
+                        file_text = str(r_data.get("content") or "")
+                        for i, line in enumerate(file_text.splitlines(), 1):
+                            if q_lower in line.lower():
+                                content_matches.append({"line": i, "text": line[:300]})
+                                if len(content_matches) >= 5:
+                                    break
+                if name_match or content_matches:
+                    matches.append({
+                        "path": p,
+                        "name_match": name_match,
+                        "matches": content_matches[:5],
+                    })
+                if len(matches) >= 50:
+                    break
+            return _ok(
+                f"Found {len(matches)} match(es) for '{query}' in {safe_target}.",
+                {"workspace_id": safe_target, "query": query, "matches": matches},
+            )
+
+        return _fail(f"Unknown action '{action}'. Supported: list_workspaces, list_files, read_file, search")
+    except HTTPException:
+        raise
+    except Exception as e:
+        log.error(f"Workspace browse failed: {e}")
         return _fail(str(e))
