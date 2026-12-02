@@ -21634,6 +21634,109 @@ async def set_ma_user_password(request: Request):
     return {"status": "SUCCESS", **answer}
 
 
+@app.get("/api/homehub/wake-models")
+async def list_homehub_wake_models(request: Request):
+    """Household and official wake word models HomeHub can install (admin)."""
+    await _require_admin(request)
+    try:
+        from services.gateway import automation_routes
+
+        status, body = await automation_routes._hub("GET", "/hub/wake_models")
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"status": "FAILURE", "message": f"HomeHub unreachable: {type(e).__name__}"})
+    if status != 200:
+        return JSONResponse(status_code=status if status in (400, 404) else 502,
+                            content={"status": "FAILURE", "message": _hub_reason(body) or f"HomeHub answered {status}"})
+    return {"status": "SUCCESS", **(body if isinstance(body, dict) else {"models": []})}
+
+
+@app.get("/api/homehub/wake-models/{model_id}/satellite-url")
+async def homehub_wake_model_satellite_url(model_id: str, request: Request):
+    """The satellite-ready manifest URL for a local household wake model (admin)."""
+    await _require_admin(request)
+    try:
+        from services.gateway import automation_routes
+
+        status, body = await automation_routes._hub("GET", f"/hub/wake_models/{model_id}/satellite_url")
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"status": "FAILURE", "message": f"HomeHub unreachable: {type(e).__name__}"})
+    if status != 200 or not isinstance(body, dict):
+        return JSONResponse(status_code=status if status in (400, 404) else 502,
+                            content={"status": "FAILURE", "message": _hub_reason(body) or f"HomeHub answered {status}"})
+    return {"status": "SUCCESS", **body}
+
+
+@app.post("/api/homehub/wake-models/upload")
+async def upload_homehub_wake_model(request: Request):
+    """Upload a household wake word model pair (json + tflite) to HomeHub (admin)."""
+    await _require_admin(request)
+    try:
+        from services.gateway import automation_routes
+        from services.gateway.main import shared_http_client
+
+        base, token = automation_routes._homehub_base(), INTERNAL_SECRET
+        body = await request.body()
+        headers = {"Authorization": f"Bearer {token}"}
+        ct = request.headers.get("content-type")
+        if ct:
+            headers["Content-Type"] = ct
+        async with shared_http_client() as client, client.post(
+            f"{base}/hub/wake_models/upload", content=body, headers=headers,
+            timeout=aiohttp.ClientTimeout(total=60, connect=5),
+        ) as resp:
+            try:
+                answer = await resp.json(content_type=None)
+            except Exception:
+                answer = None
+            if resp.status != 200 or not isinstance(answer, dict):
+                return JSONResponse(status_code=resp.status if resp.status in (400, 404, 413, 503) else 502,
+                                    content={"status": "FAILURE", "message": _hub_reason(answer) or f"HomeHub answered {resp.status}"})
+            return {"status": "SUCCESS", **answer}
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"status": "FAILURE", "message": f"HomeHub unreachable: {type(e).__name__}"})
+
+
+@app.delete("/api/homehub/wake-models/{model_id}")
+async def delete_homehub_wake_model(model_id: str, request: Request):
+    """Delete a household wake word model from HomeHub (admin)."""
+    await _require_admin(request)
+    try:
+        from services.gateway import automation_routes
+
+        status, body = await automation_routes._hub("DELETE", f"/hub/wake_models/{model_id}")
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"status": "FAILURE", "message": f"HomeHub unreachable: {type(e).__name__}"})
+    if status != 200 or not isinstance(body, dict):
+        return JSONResponse(status_code=status if status in (400, 404) else 502,
+                            content={"status": "FAILURE", "message": _hub_reason(body) or f"HomeHub answered {status}"})
+    return {"status": "SUCCESS", **body}
+
+
+@app.post("/api/homehub/wake-models/{entry_id}/select")
+async def select_homehub_wake_models(entry_id: str, request: Request):
+    """Choose which wake word models an Echo installs (admin)."""
+    await _require_admin(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    models = body.get("echo_wake_models") if isinstance(body, dict) else None
+    if not isinstance(models, list):
+        return JSONResponse(status_code=400, content={"status": "FAILURE", "message": "echo_wake_models must be a list"})
+    try:
+        from services.gateway import automation_routes
+
+        status, answer = await automation_routes._hub(
+            "PATCH", f"/hub/entries/{entry_id}/options", json={"echo_wake_models": models}
+        )
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"status": "FAILURE", "message": f"HomeHub unreachable: {type(e).__name__}"})
+    if status != 200 or not isinstance(answer, dict):
+        return JSONResponse(status_code=status if status in (400, 404) else 502,
+                            content={"status": "FAILURE", "message": _hub_reason(answer) or f"HomeHub answered {status}"})
+    return {"status": "SUCCESS", **answer}
+
+
 @app.post("/api/media/audiobookshelf/users/tokens")
 async def issue_abs_user_tokens(request: Request):
     """Give members their own Audiobookshelf token, from the household's admin one.

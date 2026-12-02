@@ -123,3 +123,47 @@ stay available as they are.
 | HomeHub serving, one-Echo trial, rollout | 0.5 day plus a week of observation | none |
 
 Total: about 4 to 5 days of work and 8 to 10 GPU hours, spread over 3 or 4 quiet nights.
+
+## Household wake models
+
+Household wake word models are trained on family voices and are **LAN-only**: HomeHub serves them only to
+private/loopback callers, and they are not reachable from outside the home network.
+
+A household-trained microWakeWord v2 model (for example `hey_jarvis_family`) is a pair of files dropped into
+HomeHub's data dir: `<data>/wake_models/<id>.json` and the `.tflite` the manifest names (usually `<id>.tflite`).
+The folder is overridable with the `HUB_WAKE_MODELS_DIR` environment variable. Each file goes through the same
+validation as the official models (model id, v2 manifest, `model` a plain filename in the same folder, TensorFlow
+Lite header, size caps) and its sha256 is recorded like a download.
+
+**Install from Jarvis OS (admin, no shell):** upload the pair with `POST /hub/wake_models/upload` (multipart form
+fields `manifest` and `model`, optional `model_id`; the gateway proxies this at
+`POST /api/homehub/wake-models/upload`). Delete with `DELETE /hub/wake_models/{id}` (gateway:
+`DELETE /api/homehub/wake-models/{id}`). List available models with `GET /hub/wake_models` (gateway:
+`GET /api/homehub/wake-models`).
+
+**Choose per Echo:** add the model id to the Echo's `echo_wake_models` entry option (Devices > the Echo > Wake word
+models). Local models show with a "Household" label. HomeHub installs and tunes them like the official models, and
+the same per-Echo sensitivity presets apply.
+
+**ESPHome satellites (LAN-only):** HomeHub serves local models at `/api/wake_models/{token}/{id}.json` (and the sibling
+`.tflite`) to LAN callers only; the unguessable token is the credential (like `/api/tts_proxy/`). Get the satellite-ready
+LAN manifest URL with `GET /hub/wake_models/{id}/satellite_url` (gateway:
+`GET /api/homehub/wake-models/{id}/satellite-url`), then paste it into ESPHome:
+
+```yaml
+substitutions:
+  wake_model_url: "http://HOMEHUB_LAN_IP:8123/api/wake_models/<TOKEN>/<id>.json"
+
+micro_wake_word:
+  id: mww
+  models:
+    - model: ${wake_model_url}
+      probability_cutoff: 0.90
+      sliding_window_size: 5
+  on_wake_word_detected:
+    - voice_assistant.start:
+        wake_word: !lambda return wake_word;
+```
+
+Use the cutoff/window from the model's own evaluation; the sensitivity levels HomeHub applies to hassmic Echos do
+not change ESPHome satellites.
