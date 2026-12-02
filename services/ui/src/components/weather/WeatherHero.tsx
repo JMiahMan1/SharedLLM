@@ -36,6 +36,11 @@ export default function WeatherHero({
       aria-label="Current conditions"
     >
       <WeatherScene forecast={data} now={nowTs} />
+      {/* A soft floor scrim keeps the reading crisp over a bright horizon. */}
+      <div
+        className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/45 via-black/10 to-transparent"
+        aria-hidden="true"
+      />
       <div className="relative z-10 flex min-h-[268px] flex-col justify-between gap-5 p-4 sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-1.5">
@@ -67,18 +72,18 @@ export default function WeatherHero({
         <div className="flex items-end justify-between gap-3">
           <div className="min-w-0">
             <p className="flex items-baseline gap-1 on-scene">
-              <span className="text-6xl font-black leading-none tracking-tight sm:text-7xl">
+              <span className="text-7xl font-black leading-[0.85] tracking-tighter tabular-nums sm:text-8xl">
                 {round(current.temp)}
               </span>
               <span className="text-2xl font-semibold on-scene-muted sm:text-3xl">{units.temp}</span>
             </p>
-            <p className="mt-1.5 text-lg font-semibold on-scene sm:text-xl">{current.label}</p>
-            <p className="mt-0.5 text-xs on-scene-muted">
+            <p className="mt-2 text-lg font-semibold on-scene sm:text-xl">{current.label}</p>
+            <p className="mt-1 text-xs on-scene-muted sm:text-sm">
               Feels like {round(current.feels_like)}
               {units.temp}
             </p>
             {today && (
-              <p className="mt-0.5 text-xs on-scene-muted">
+              <p className="mt-0.5 text-xs on-scene-muted sm:text-sm">
                 High {round(today.high)}° | Low {round(today.low)}°
               </p>
             )}
@@ -86,7 +91,7 @@ export default function WeatherHero({
           <WeatherGlyph
             icon={current.icon}
             isDay={isDay}
-            size={76}
+            size={80}
             label={current.label}
             moonPhase={moonPhase}
           />

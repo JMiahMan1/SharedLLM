@@ -11,6 +11,8 @@ interface BottomSheetProps {
   children: ReactNode;
   /** Put on the panel so a test (or a page) can find this sheet by name. */
   testId?: string;
+  /** Extra classes for the panel, for a caller that needs a themed surface. */
+  panelClassName?: string;
 }
 
 /**
@@ -25,7 +27,7 @@ interface BottomSheetProps {
  * (the IDE is `fixed inset-0 z-50`) without that layer having to raise its
  * own stacking context.
  */
-export default function BottomSheet({ open, onClose, title, children, testId }: BottomSheetProps) {
+export default function BottomSheet({ open, onClose, title, children, testId, panelClassName }: BottomSheetProps) {
   const panelRef = useDialogFocus<HTMLDivElement>(open, onClose);
 
   useEffect(() => {
@@ -53,7 +55,7 @@ export default function BottomSheet({ open, onClose, title, children, testId }: 
         aria-label={title}
         tabIndex={-1}
         data-testid={testId}
-        className="relative flex max-h-[80dvh] w-full max-w-lg flex-col rounded-t-2xl border-t border-white/10 bg-[#0d1222] text-slate-200 shadow-2xl outline-none safe-area-bottom"
+        className={`relative flex max-h-[80dvh] w-full max-w-lg flex-col rounded-t-2xl border-t border-white/10 bg-[#0d1222] text-slate-200 shadow-2xl outline-none safe-area-bottom ${panelClassName ?? ''}`}
       >
         <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-white/20" aria-hidden="true" />
         <div className="flex shrink-0 items-center justify-between gap-3 px-4 pb-1 pt-2">

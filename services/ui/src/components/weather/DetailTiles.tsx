@@ -30,23 +30,30 @@ const TILE_ICON = {
 } satisfies Record<MetricKey, typeof Sun>;
 
 /**
+ * Short names for the narrow tile header. The full name stays in the tile's
+ * accessible label, so nothing is lost to a device reader.
+ */
+const TILE_LABEL: Partial<Record<MetricKey, string>> = {
+  precip: 'Precip',
+  sun: 'Sunrise',
+  aqi: 'Air quality',
+};
+
+/**
  * The detail grid: every reading that is not already in the hero, in two
- * columns on a phone. Each tile opens a plain-language detail sheet; the full
- * trend charts come in the next phase.
+ * columns on a phone and three once its own container is wide enough. Each
+ * tile opens a plain-language detail sheet.
  */
 export default function DetailTiles({
   data,
   nowTs,
   use24h,
   onOpen,
-  desktop = false,
 }: {
   data: WeatherResponse;
   nowTs: number;
   use24h: boolean;
   onOpen: (metric: MetricKey) => void;
-  /** On desktop the tile grid spans more columns. */
-  desktop?: boolean;
 }) {
   const hasAqi = data.aqi?.us_aqi != null;
   const metrics: MetricKey[] = ['uv', 'wind', 'humidity', 'pressure', 'visibility', 'precip'];
@@ -58,12 +65,13 @@ export default function DetailTiles({
   const moonPhase = moonForForecast(data);
 
   return (
-    <section className="space-y-2" aria-label="Weather details" data-testid="weather-detail-tiles">
+    <section className="@container space-y-2" aria-label="Weather details" data-testid="weather-detail-tiles">
       <h2 className="px-1 text-xs font-black uppercase tracking-widest text-slate-400">Weather details</h2>
-      <div className={`grid gap-3 ${desktop ? 'grid-cols-6' : 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-4'}`}>
+      <div className="grid grid-cols-2 gap-2.5 @[480px]:grid-cols-3">
         {metrics.map((key) => {
           const info = metricInfo(key, data, use24h);
           const Icon = TILE_ICON[key];
+          const label = TILE_LABEL[key] ?? info.label;
           return (
             <button
               key={key}
@@ -76,8 +84,8 @@ export default function DetailTiles({
             >
               <span className="flex items-center justify-between gap-2">
                 <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  <Icon size={13} className="shrink-0" aria-hidden="true" />
-                  <span className="truncate">{info.label}</span>
+                  <Icon size={13} className="shrink-0 text-sky-300" aria-hidden="true" />
+                  <span className="truncate">{label}</span>
                 </span>
                 <ChevronRight size={14} className="shrink-0 text-slate-500" aria-hidden="true" />
               </span>
@@ -108,7 +116,9 @@ export default function DetailTiles({
                 </span>
               ) : (
                 <span className="block">
-                  <span className="block break-words text-xl font-bold leading-tight text-white">{info.value}</span>
+                  <span className="block break-words text-xl font-bold leading-tight tracking-tight text-white tabular-nums">
+                    {info.value}
+                  </span>
                   <span className="block text-[11px] text-slate-400">{info.sub}</span>
                 </span>
               )}

@@ -357,3 +357,32 @@ test.describe('weather across form factors', () => {
     });
   }
 });
+
+for (const scheme of ['dark', 'light'] as const) {
+  for (const width of [375, 412, 768, 1024, 1440]) {
+    test(`local weather capture ${scheme} ${width}`, async ({ page }) => {
+      await page.addInitScript((mode) => {
+        localStorage.setItem('jarvis_theme_mode', mode);
+        localStorage.setItem('jarvis_site_theme_id', mode === 'light' ? 'clean-athletic' : 'aurora');
+      }, scheme);
+      // A tall viewport so the app shell's inner scroll area is not needed and
+      // one shot holds the whole page.
+      await page.setViewportSize({ width, height: 2400 });
+      await mockAll(page, 'ok');
+      await page.goto('/weather');
+      await expect(page.getByTestId('weather-hero')).toBeVisible();
+      await page.screenshot({ path: shotPath(`weather-visual-${scheme}-${width}`), fullPage: true });
+      console.log('weather-capture', scheme, width, await page.evaluate(() => {
+        const pageBox = document.querySelector('[data-testid="weather-page"]')?.getBoundingClientRect();
+        const mainBox = document.querySelector('main')?.getBoundingClientRect();
+        return {
+          innerWidth: window.innerWidth,
+          clientWidth: document.documentElement.clientWidth,
+          page: pageBox ? { x: pageBox.x, width: pageBox.width, height: pageBox.height } : null,
+          main: mainBox ? { x: mainBox.x, width: mainBox.width } : null,
+          scheme: document.documentElement.dataset.themeScheme,
+        };
+      }));
+    });
+  }
+}

@@ -401,7 +401,7 @@ export default function WeatherDetailSheet({
           aria-hidden="true"
         />
         <div
-          className="fixed inset-y-0 right-0 z-[70] flex h-full w-full max-w-[440px] flex-col border-l border-white/10 bg-[#0d1222] text-slate-200 shadow-2xl outline-none"
+          className="fixed inset-y-0 right-0 z-[70] flex h-full w-full max-w-[440px] flex-col border-l border-white/10 bg-[var(--color-bg-base)] text-slate-200 shadow-2xl outline-none motion-safe:animate-[slide-in-right_220ms_ease-out]"
           role="dialog"
           aria-modal="true"
           aria-label={sheetTitle(target, data, use24h)}
