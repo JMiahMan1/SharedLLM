@@ -35,10 +35,13 @@ function dropInActive(device: EspHomeDeviceSummary): boolean {
 
 function statusLabel(device: EspHomeDeviceSummary): string {
   if (!device.online) return 'Offline';
-  if (device.dropInState === 'connected') return 'Drop-In connected';
-  if (device.dropInState === 'calling') return 'Calling';
-  if (device.dropInState === 'ringing') return 'Ringing';
-  return 'Online';
+  switch (device.dropInState) {
+    case 'connected': return 'Drop-In connected';
+    case 'calling': return 'Calling';
+    case 'ringing': return 'Ringing';
+    case 'idle': return 'Ready';
+    default: return device.isEcho || device.dropInEntityId ? 'Status unknown' : 'Online';
+  }
 }
 
 function isEspHomeHardwareDevice(device: PhysicalDevice): boolean {
@@ -113,6 +116,10 @@ export default function EspHomeDevicesPanel({ onDropIn }: EspHomeDevicesPanelPro
   const loading = hardwareQuery.isPending || (esphomeDevices.length > 0 && detailQueries.some((q) => q.isPending));
   const loadError = hardwareQuery.isError ? messageError(hardwareQuery.error) : null;
   const updatesCount = espHomeUpdateCount(devices);
+  const updatable = devices.filter((device) => device.updateAvailable && device.updateEntityId);
+  const updateAllLabel = updatable.length > 0 && updatable.every((device) => device.isEcho)
+    ? 'Update all Echos'
+    : 'Update all';
   const areas = hardwareQuery.data?.areas ?? [];
   const openSummary = esphomeDevices.find((device) => device.id === openDeviceId) ?? null;
 
@@ -186,16 +193,39 @@ export default function EspHomeDevicesPanel({ onDropIn }: EspHomeDevicesPanelPro
   const toggleDropIn = (device: EspHomeDeviceSummary) => {
     const active = dropInActive(device);
     if (active && !device.endDropInEntityId) {
-      setActionError(`Home Hub has no end_drop_in button entity for ${device.name}.`);
+      // Name the gap instead of hiding it: the button stays visible and says
+      // exactly which entity hassmic must publish.
+      setActionError(`Home Hub has no end_drop_in button entity for ${device.name} (node ${device.node}). Publish button.${device.node}_end_drop_in to end Drop-In.`);
       return;
     }
-    if (!active && !onDropIn) return;
+    const entityId = device.dropInEntityId ?? device.satelliteEntityId;
+    if (!active && !entityId) {
+      setActionError(`Drop-In is unavailable for ${device.name}: Home Hub has published neither a drop-in sensor nor a satellite entity.`);
+      return;
+    }
     void runAction(`dropin:${device.deviceId}`, `Could not ${active ? 'end' : 'start'} Drop-In on ${device.name}`, async () => {
       if (active) {
         await api.callHaService('button', 'press', device.endDropInEntityId!);
       } else if (onDropIn) {
         await onDropIn(device);
+      } else if (device.node) {
+        // hassmic's ESPHome node exposes `<node>_drop_in`, not a hassmic domain service.
+        await api.callHaService('esphome', `${device.node}_drop_in`, entityId ?? '', { target: device.node });
       }
+    });
+  };
+
+  const pairBluetooth = (device: EspHomeDeviceSummary) => {
+    if (!device.btPairingEntityId) return;
+    void runAction(`bt-pair:${device.deviceId}`, `Could not pair the Bluetooth speaker on ${device.name}`, async () => {
+      await api.callHaService('switch', 'turn_on', device.btPairingEntityId!);
+    });
+  };
+
+  const disconnectBluetooth = (device: EspHomeDeviceSummary) => {
+    if (!device.btDisconnectEntityId) return;
+    void runAction(`bt-disconnect:${device.deviceId}`, `Could not disconnect the Bluetooth speaker on ${device.name}`, async () => {
+      await api.callHaService('button', 'press', device.btDisconnectEntityId!);
     });
   };
 
@@ -228,7 +258,7 @@ export default function EspHomeDevicesPanel({ onDropIn }: EspHomeDevicesPanelPro
             <Cpu size={18} aria-hidden /> ESPHome devices
           </h2>
           <p className="text-xs text-slate-400">
-            ESPHome devices managed by Home Hub.
+            ESPHome devices managed by Home Hub, including Echo Dots and Echo Shows adopted through hassmic / echo-dot-assist.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -239,7 +269,7 @@ export default function EspHomeDevicesPanel({ onDropIn }: EspHomeDevicesPanelPro
               disabled={updatingAll}
               className={`${TOUCH} rounded-xl bg-amber-500 px-3 text-sm font-semibold text-amber-950 hover:bg-amber-400 disabled:opacity-50`}
             >
-              {updatingAll ? 'Queuing...' : 'Update all'}
+              {updatingAll ? 'Queuing...' : updateAllLabel}
             </button>
           )}
           <span className="rounded-full bg-slate-800 px-3 py-1 text-xs text-slate-300" data-testid="esphome-devices-count">
@@ -266,7 +296,13 @@ export default function EspHomeDevicesPanel({ onDropIn }: EspHomeDevicesPanelPro
         <div role="status" className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/60 p-6 text-sm text-slate-300">
           <p className="text-base font-semibold text-slate-100">No ESPHome devices found</p>
           <p className="mt-2 max-w-2xl leading-relaxed">
-            ESPHome devices adopted in Home Hub will appear here.
+            Adopt an Echo Dot with the <code className="rounded bg-slate-800 px-1">donut</code> project or an
+            Echo Show with <code className="rounded bg-slate-800 px-1">crown</code>, then add the
+            <code className="mx-1 rounded bg-slate-800 px-1">echo-dot-assist</code> (hassmic) node so Home Hub
+            publishes its drop-in and satellite entities.
+          </p>
+          <p className="mt-2 max-w-2xl leading-relaxed">
+            Other ESPHome devices will appear here once they are adopted in Home Hub.
           </p>
         </div>
       )}
@@ -282,7 +318,9 @@ export default function EspHomeDevicesPanel({ onDropIn }: EspHomeDevicesPanelPro
             const wakeWord2 = wakeWord2Overrides[device.wakeWord2EntityId ?? ''] ?? device.wakeWord2;
             const hasVoiceControls = Boolean(device.wakeWordEntityId || device.wakeWord2EntityId || device.dndEntityId || device.muteEntityId);
             const hasDropIn = Boolean(device.dropInEntityId || device.endDropInEntityId);
-            const showDropInButton = hasDropIn && (active ? Boolean(device.endDropInEntityId) : Boolean(onDropIn));
+            // The End control stays visible even when the end_drop_in button is
+            // missing, so toggleDropIn can name the gap instead of hiding it.
+            const showDropInButton = active || hasDropIn;
             return (
               <article
                 key={device.deviceId}
@@ -297,6 +335,7 @@ export default function EspHomeDevicesPanel({ onDropIn }: EspHomeDevicesPanelPro
                     </h3>
                     <p className="truncate text-[11px] text-slate-400">
                       {[device.area, device.model].filter(Boolean).join(' - ') || 'ESPHome'}
+                      {device.node && <span className="ml-1 text-slate-500">node: {device.node}</span>}
                     </p>
                   </div>
                   <span
@@ -329,6 +368,11 @@ export default function EspHomeDevicesPanel({ onDropIn }: EspHomeDevicesPanelPro
                       {dndOn ? 'On' : 'Off'}
                     </button>
                   </div>
+                )}
+                {device.isEcho && !device.dndEntityId && (
+                  <p role="status" className="text-[11px] text-amber-300">
+                    Do Not Disturb control is not exposed by Home Hub for this node.
+                  </p>
                 )}
 
                 {device.muteEntityId && (
@@ -401,6 +445,12 @@ export default function EspHomeDevicesPanel({ onDropIn }: EspHomeDevicesPanelPro
                   </label>
                 )}
 
+                {device.isEcho && !device.wakeWordEntityId && (
+                  <p role="status" className="text-[11px] text-amber-300">
+                    No wake word select entity is published for this node.
+                  </p>
+                )}
+
                 {showDropInButton && (
                   <button
                     type="button"
@@ -413,6 +463,11 @@ export default function EspHomeDevicesPanel({ onDropIn }: EspHomeDevicesPanelPro
                   >
                     {active ? 'End Drop In' : 'Drop In'}
                   </button>
+                )}
+                {device.isEcho && !hasDropIn && (
+                  <p role="status" className="text-[11px] text-amber-300">
+                    Drop-In is unavailable for {device.name}: Home Hub has published neither a drop-in sensor nor a satellite entity.
+                  </p>
                 )}
 
                 <div className="rounded-xl bg-slate-800/50 p-3 text-xs text-slate-300">
@@ -459,6 +514,52 @@ export default function EspHomeDevicesPanel({ onDropIn }: EspHomeDevicesPanelPro
                     </a>
                   )}
                 </div>
+
+                {device.isEcho && !device.webUiUrl && (
+                  <p role="status" className="text-[11px] text-amber-300">
+                    Echo Settings URL is not published or is not a safe http(s) address.
+                  </p>
+                )}
+
+                {device.btPairingEntityId && (
+                  <div
+                    className={`${TOUCH} flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-800/70 px-3 pt-2 pb-1 text-xs text-slate-300`}
+                    aria-label={`Bluetooth speaker for ${device.name}`}
+                  >
+                    <span>Bluetooth Speaker</span>
+                    {device.btPairingOn ? (
+                      <span className="text-emerald-300">Paired</span>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label={`Pair Bluetooth on ${device.name}`}
+                        disabled={busy === `bt-pair:${device.deviceId}`}
+                        onClick={() => pairBluetooth(device)}
+                        className={`${TOUCH} rounded-lg border border-slate-600 px-2 text-xs font-semibold disabled:opacity-50 ${
+                          device.btPairingOn ? 'bg-amber-500/25 text-amber-200' : 'bg-slate-700 text-slate-300'
+                        }`}
+                      >
+                        Pair
+                      </button>
+                    )}
+                    {device.btDisconnectEntityId && (
+                      <button
+                        type="button"
+                        aria-label={`Disconnect Bluetooth on ${device.name}`}
+                        disabled={busy === `bt-disconnect:${device.deviceId}`}
+                        onClick={() => disconnectBluetooth(device)}
+                        className={`${TOUCH} rounded-lg border border-slate-600 px-2 text-xs font-semibold disabled:opacity-50`}
+                      >
+                        Disconnect
+                      </button>
+                    )}
+                    {device.btConnectedDevice && (
+                      <span className="text-[11px] text-slate-400">
+                        Connected: {device.btConnectedDevice}
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 {!hasVoiceControls && !hasDropIn && (
                   <p className="text-[11px] text-slate-500">No voice controls reported for this device.</p>

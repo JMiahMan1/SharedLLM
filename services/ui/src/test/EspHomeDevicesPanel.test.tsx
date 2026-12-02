@@ -208,7 +208,35 @@ describe('EspHomeDevicesPanel', () => {
     })));
   });
 
-  it('leaves out the end control when hassmic has no end_drop_in button', async () => {
+  it('starts Drop-In with the ESPHome service and ends it with the hassmic button', async () => {
+    const user = userEvent.setup();
+    const calls = await captureHaServices();
+    renderPanel();
+
+    await user.click(await screen.findByRole('button', { name: 'Drop In on Kitchen Echo' }));
+    await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({
+      domain: 'esphome',
+      service: 'kitchen_echo_drop_in',
+      entity_id: 'sensor.kitchen_echo_drop_in',
+      service_data: { target: 'kitchen_echo' },
+    })));
+    expect(calls.some((call) => call.domain === 'hassmic')).toBe(false);
+
+    const connected = ECHO_ENTITIES.map((entry) => (
+      entry.entity_id === 'sensor.kitchen_echo_drop_in' ? { ...entry, state: { state: 'connected', attributes: {} } } : entry
+    ));
+    useHardware({ details: { ...details, 'dev-echo': connected } });
+    renderPanel();
+
+    await user.click(await screen.findByRole('button', { name: 'End Drop In on Kitchen Echo' }));
+    await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({
+      domain: 'button', service: 'press', entity_id: 'button.kitchen_echo_end_drop_in',
+    })));
+  });
+
+  it('names the missing end_drop_in button instead of hiding it', async () => {
+    const user = userEvent.setup();
+    const calls = await captureHaServices();
     const connected = ECHO_ENTITIES
       .filter((entry) => entry.entity_id !== 'button.kitchen_echo_end_drop_in')
       .map((entry) => (entry.entity_id === 'sensor.kitchen_echo_drop_in'
@@ -219,7 +247,12 @@ describe('EspHomeDevicesPanel', () => {
 
     const echo = await screen.findByTestId('esphome-device-dev-echo');
     expect(within(echo).getByText('Drop-In connected')).toBeInTheDocument();
-    expect(within(echo).queryByRole('button', { name: /Drop In/ })).not.toBeInTheDocument();
+    await user.click(within(echo).getByRole('button', { name: 'End Drop In on Kitchen Echo' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Home Hub has no end_drop_in button entity for Kitchen Echo (node kitchen_echo). Publish button.kitchen_echo_end_drop_in to end Drop-In.',
+    );
+    expect(calls).toHaveLength(0);
   });
 
   it('changes the wake word immediately', async () => {
@@ -257,7 +290,7 @@ describe('EspHomeDevicesPanel', () => {
     await waitFor(() => expect(calls).toHaveLength(1));
   });
 
-  it('hides the Echo Settings link for an unsafe hub address', async () => {
+  it('accepts only http(s) URLs for the settings link and blocks javascript:', async () => {
     const entities = ECHO_ENTITIES.map((entry) => (entry.entity_id === 'sensor.kitchen_echo_web_ui_address'
       ? { ...entry, state: { state: 'javascript:alert(1)', attributes: {} } }
       : entry));
@@ -266,29 +299,121 @@ describe('EspHomeDevicesPanel', () => {
 
     const echo = await screen.findByTestId('esphome-device-dev-echo');
     expect(within(echo).queryByRole('link', { name: 'Echo Settings' })).not.toBeInTheDocument();
+    expect(within(echo).getByText(/not a safe http\(s\) address/i)).toBeInTheDocument();
   });
 
-  it('refreshes the hardware and every device detail after an action', async () => {
+  it('invalidates the hardware and every device detail after every control action', async () => {
     const user = userEvent.setup();
     await captureHaServices();
     const { invalidate } = renderPanel();
+    const echo = await screen.findByTestId('esphome-device-dev-echo');
+    const rootRefreshes = () => invalidate.mock.calls.filter(
+      ([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(['homehub-hardware']),
+    ).length;
 
-    await user.click(await screen.findByRole('switch', { name: 'Do Not Disturb for Kitchen Echo' }));
+    await user.click(within(echo).getByRole('switch', { name: 'Do Not Disturb for Kitchen Echo' }));
+    await waitFor(() => expect(rootRefreshes()).toBe(1));
 
+    await user.selectOptions(within(echo).getByRole('combobox', { name: 'Wake word for Kitchen Echo' }), 'Jarvis');
+    await waitFor(() => expect(rootRefreshes()).toBe(2));
+
+    await user.click(within(echo).getByRole('button', { name: 'Install firmware update for Kitchen Echo' }));
+    await waitFor(() => expect(rootRefreshes()).toBe(3));
+
+    await user.click(within(echo).getByRole('button', { name: 'Drop In on Kitchen Echo' }));
     await waitFor(() => {
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['homehub-hardware'] });
+      expect(rootRefreshes()).toBe(4);
       expect(invalidate.mock.calls.filter(
         ([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(['homehub-hardware', 'dev-echo']),
-      )).toHaveLength(1);
+      )).toHaveLength(4);
     });
   });
 
-  it('explains the empty state', async () => {
+  it('names missing Echo controls instead of inventing values', async () => {
+    useHardware({ details: { ...details, 'dev-echo': [entity('update.kitchen_echo_firmware', 'off')] } });
+    renderPanel();
+
+    const echo = await screen.findByTestId('esphome-device-dev-echo');
+    expect(within(echo).getByText('Status unknown')).toBeInTheDocument();
+    expect(within(echo).getByText('Do Not Disturb control is not exposed by Home Hub for this node.')).toBeInTheDocument();
+    expect(within(echo).getByText('No wake word select entity is published for this node.')).toBeInTheDocument();
+    expect(within(echo).getByText(/Drop-In is unavailable for Kitchen Echo/)).toBeInTheDocument();
+    expect(within(echo).getByText(/Echo Settings URL is not published/)).toBeInTheDocument();
+  });
+
+  it('explains the empty state and the adoption projects', async () => {
     useHardware({ devices: [] });
     renderPanel();
 
     expect(await screen.findByText('No ESPHome devices found')).toBeInTheDocument();
+    expect(screen.getByText(/donut/)).toBeInTheDocument();
+    expect(screen.getByText(/crown/)).toBeInTheDocument();
+    expect(screen.getAllByText(/echo-dot-assist/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/adopted in Home Hub/i)).toBeInTheDocument();
     expect(screen.getByTestId('esphome-devices-count')).toHaveTextContent('0 devices');
+  });
+
+  it('shows the Update all Echos button when every updatable device is an Echo', async () => {
+    const user = userEvent.setup();
+    const officeEcho = hardware({
+      id: 'dev-echo-2',
+      name: 'Office Echo',
+      model: 'hassmic Echo Show',
+      area_id: 'office',
+      area: 'Office',
+    });
+    useHardware({
+      devices: [...HARDWARE, officeEcho],
+      details: {
+        ...details,
+        'dev-voice': VOICE_ENTITIES.filter((entry) => entry.domain !== 'update'),
+        'dev-echo-2': [entity('update.office_echo_firmware', 'on')],
+      },
+    });
+    server.use(http.post('/api/homehub/echo_ota/update_all', () => HttpResponse.json({ queued: 2 })));
+    renderPanel();
+
+    const btn = await screen.findByRole('button', { name: /Update all Echos/i });
+    expect(btn).toBeInTheDocument();
+    await user.click(btn);
+  });
+
+  it('renders the Bluetooth speaker controls with their real states', async () => {
+    const user = userEvent.setup();
+    const calls = await captureHaServices();
+    // A plain ESPHome voice satellite still gets the speaker controls: they are
+    // driven by the entities, not by the Echo/hassmic label.
+    const bluetooth = [
+      ...VOICE_ENTITIES,
+      entity('switch.bedroom_voice_bluetooth_pairing', 'off'),
+      entity('button.bedroom_voice_bluetooth_disconnect', 'unknown'),
+      entity('sensor.bedroom_voice_bluetooth_device', 'Pixel'),
+    ];
+    useHardware({ details: { ...details, 'dev-voice': bluetooth } });
+    const first = renderPanel();
+
+    const voice = await screen.findByTestId('esphome-device-dev-voice');
+    expect(within(voice).getByLabelText('Bluetooth speaker for Bedroom Voice')).toBeInTheDocument();
+    expect(within(voice).getByText('Connected: Pixel')).toBeInTheDocument();
+    await user.click(within(voice).getByRole('button', { name: 'Pair Bluetooth on Bedroom Voice' }));
+    await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({
+      domain: 'switch', service: 'turn_on', entity_id: 'switch.bedroom_voice_bluetooth_pairing',
+    })));
+    await user.click(within(voice).getByRole('button', { name: 'Disconnect Bluetooth on Bedroom Voice' }));
+    await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({
+      domain: 'button', service: 'press', entity_id: 'button.bedroom_voice_bluetooth_disconnect',
+    })));
+
+    first.unmount();
+    const paired = bluetooth.map((entry) => (entry.entity_id === 'switch.bedroom_voice_bluetooth_pairing'
+      ? { ...entry, state: { state: 'on', attributes: {} } }
+      : entry));
+    useHardware({ details: { ...details, 'dev-voice': paired } });
+    renderPanel();
+
+    const pairedVoice = await screen.findByTestId('esphome-device-dev-voice');
+    expect(within(pairedVoice).getByText('Paired')).toBeInTheDocument();
+    expect(within(pairedVoice).queryByRole('button', { name: /Pair Bluetooth/ })).not.toBeInTheDocument();
   });
 
   it('shows a clear banner when the hardware registry cannot be read', async () => {

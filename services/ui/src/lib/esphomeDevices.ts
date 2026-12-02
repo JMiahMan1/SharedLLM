@@ -105,6 +105,11 @@ export interface EspHomeDeviceSummary {
   lightRingEntityId: string | null;
   lightRingOn: boolean;
   webUiUrl: string | null;
+  /** Bluetooth speaker entity IDs and state. */
+  btPairingEntityId: string | null;
+  btPairingOn: boolean;
+  btDisconnectEntityId: string | null;
+  btConnectedDevice: string | null;
   updateEntityId: string | null;
   updateAvailable: boolean;
   installedVersion: string | null;
@@ -481,6 +486,10 @@ export function buildEspHomeDevices(
       const wakeWords = findWakeWordEntities(rawEntities);
       const lightRing = firstBySuffix(rawEntities, 'lightRing');
       const webUi = firstBySuffix(rawEntities, 'webUi');
+      const btPairing = findByExactObjectSuffix(rawEntities, 'switch', '_bluetooth_pairing')
+        ?? findByExactObjectSuffix(rawEntities, 'switch', '_pairing');
+      const btDisconnect = findByExactObjectSuffix(rawEntities, 'button', '_bluetooth_disconnect');
+      const btConnected = findByExactObjectSuffix(rawEntities, 'sensor', '_bluetooth_device');
       const update = rawEntities.find((state) => domainOf(state.entity_id) === 'update');
       const dropInAttrs = attrs(dropIn);
       const wakeWord = usefulState(wakeWords.primary);
@@ -518,6 +527,10 @@ export function buildEspHomeDevices(
         lightRingEntityId: lightRing?.entity_id ?? null,
         lightRingOn: on(lightRing?.state),
         webUiUrl: isSafeHttpUrl(webUiCandidate) ? webUiCandidate : null,
+        btPairingEntityId: btPairing?.entity_id ?? null,
+        btPairingOn: on(btPairing?.state),
+        btDisconnectEntityId: btDisconnect?.entity_id ?? null,
+        btConnectedDevice: usefulState(btConnected),
         updateEntityId: update?.entity_id ?? null,
         updateAvailable: on(update?.state),
         installedVersion: text(attrs(update).installed_version),

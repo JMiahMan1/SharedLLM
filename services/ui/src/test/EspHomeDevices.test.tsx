@@ -79,6 +79,42 @@ describe('buildEspHomeDevices', () => {
     expect(device.online).toBe(true);
   });
 
+  it('reads Bluetooth speaker entities from the device entity list', () => {
+    const [paired] = buildEspHomeDevices(
+      [hardware({ id: 'dev-crown', name: 'Crown', model: 'Echo Show Crown' })],
+      {
+        'dev-crown': [
+          entity('sensor.crown_drop_in', 'idle'),
+          entity('switch.crown_bluetooth_pairing', 'on'),
+          entity('button.crown_bluetooth_disconnect', 'unknown'),
+          entity('sensor.crown_bluetooth_device', 'Pixel'),
+        ],
+      },
+    );
+    expect(paired).toMatchObject({
+      btPairingEntityId: 'switch.crown_bluetooth_pairing',
+      btPairingOn: true,
+      btDisconnectEntityId: 'button.crown_bluetooth_disconnect',
+      btConnectedDevice: 'Pixel',
+    });
+
+    const [idle] = buildEspHomeDevices(
+      [hardware({ id: 'dev-crown', name: 'Crown', model: 'Echo Show Crown' })],
+      {
+        'dev-crown': [
+          entity('sensor.crown_drop_in', 'idle'),
+          entity('switch.crown_bluetooth_pairing', 'off'),
+          entity('sensor.crown_bluetooth_device', 'unavailable'),
+        ],
+      },
+    );
+    expect(idle).toMatchObject({
+      btPairingOn: false,
+      btConnectedDevice: null,
+      btDisconnectEntityId: null,
+    });
+  });
+
   it('treats a plain ESPHome voice satellite as voice, not Echo', () => {
     const [device] = buildEspHomeDevices(
       [hardware({ id: 'dev-voice', name: 'Bedroom Voice', model: 'ESP32-S3-BOX-3' })],
@@ -200,6 +236,17 @@ describe('Echo fleet compatibility', () => {
       dropInWith: 'Dad',
       muteEntityId: 'switch.kitchen_microphone',
       muted: true,
+    });
+  });
+
+  it('falls back to the drop-in sensor attribute and reads mute/muted switches', () => {
+    const fleet = extractEchoFleet([
+      state('sensor.crown_drop_in', 'idle', { drop_in_with: 'Mom' }),
+      state('binary_sensor.crown_muted', 'on'),
+      state('switch.crown_microphone', 'on'), // on == not muted; the muted switch still wins
+    ]);
+    expect(fleet[0]).toMatchObject({
+      dropInWith: 'Mom', muteEntityId: 'binary_sensor.crown_muted', muted: true,
     });
   });
 
