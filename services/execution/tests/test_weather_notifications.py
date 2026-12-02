@@ -1,5 +1,6 @@
 """Storms, official warnings and the morning outlook (docs/WEATHER.md)."""
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -347,10 +348,9 @@ def test_real_yavapai_gauge_flood_warning_reads_cleanly():
     note = w._alert_note(alert, "new", AZ_OFFSET, AZ_NOW)
     assert note["title"] == "Flash Flood Warning for Yavapai County"
     assert note["body"] == (
-        "At 256 PM MST, A gauge on Sycamore Creek near Dugas (SNDA3) has reported a peak "
-        "around 8.23 feet and has started to decrease over the past 45 minutes. Flooding of "
-        "washes and creeks will occur, some dirt roads will become muddy and impassable. "
-        "Until 4:15 PM. Source: NWS Flagstaff AZ."
+        "At 2:56 PM, A gauge on Sycamore Creek near Dugas (SNDA3) has reported a peak "
+        "around 8.23 feet and has started to decrease over the past 45 minutes, but remains "
+        "elevated and will be slow to decrease. Until 4:15 PM. Source: NWS Flagstaff AZ."
     )
 
 
@@ -359,7 +359,7 @@ def test_real_gila_flood_warning_reads_cleanly():
     note = w._alert_note(alert, "new", AZ_OFFSET, AZ_NOW)
     assert note["title"] == "Flash Flood Warning for Gila County, Maricopa County and 1 more"
     assert note["body"] == (
-        "At 252 PM MST, Doppler radar indicated thunderstorms producing heavy rain across the "
+        "At 2:52 PM, Doppler radar indicated thunderstorms producing heavy rain across the "
         "warned area. Between 1 and 2 inches of rain have fallen. Turn around, don't drown when "
         "encountering flooded roads. Most flood deaths occur in vehicles. Flooding is occurring "
         "or is imminent. Until 6:45 PM."
@@ -383,9 +383,10 @@ def test_real_agua_fria_flood_warning_reads_cleanly():
     note = w._alert_note(alert, "new", AZ_OFFSET, AZ_NOW)
     assert note["title"] == "Flash Flood Warning for Yavapai County"
     assert note["body"] == (
-        "At 221 PM MST, a river gauge on the Agua Fria River at Old Black Canyon Highway (AFBA3) "
+        "At 2:21 PM, a river gauge on the Agua Fria River at Old Black Canyon Highway (AFBA3) "
         "has shown a rise of over 3 feet in the past hour from heavy rain over the Agua Fria "
-        "River. Turn Around, Don't Drown! Until 4:00 PM. Source: NWS Flagstaff AZ."
+        "River. Turn Around, Don't Drown! Avoid driving across the Squaw Valley Road low "
+        "water crossing in Black Canyon City. Until 4:00 PM."
     )
 
 
@@ -399,6 +400,13 @@ def test_real_flood_watch_reads_cleanly():
         "flooding of rivers, creeks, streams, and other low-lying and flood-prone locations. "
         "Until 5:00 PM. Source: NWS Phoenix AZ."
     )
+
+
+def test_nws_alert_bodies_have_plain_clock_times():
+    for alert in az_alerts():
+        for change in ("new", "update"):
+            body = w._alert_note(alert, change, AZ_OFFSET, AZ_NOW)["body"]
+            assert not re.search(r"\b\d{3,4}\s*(?:AM|PM)\b", body, re.I), body
 
 
 # --- the morning outlook ----------------------------------------------------
