@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import FamilyGames from './FamilyGames';
 import { api } from '../../services/api';
 import type { FamilyGameCard, FamilyGameNight, FamilyGamesResponse } from '../../types/api';
-import type { ChatShortcutPluginInterface, ChatShortcutRequest } from '../../plugins/chatShortcut';
+import type { ChatShortcutGame, ChatShortcutPluginInterface, ChatShortcutRequest } from '../../plugins/chatShortcut';
 
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
 
@@ -108,6 +108,7 @@ function renderIt(url = '/family?tab=games') {
 
 function stubShortcutPlugin() {
   const pinned: ChatShortcutRequest[] = [];
+  const published: ChatShortcutGame[][] = [];
   const plugin: ChatShortcutPluginInterface = {
     supported: vi.fn(async () => ({ supported: true })),
     pin: vi.fn(async () => ({ requested: true, updated: false })),
@@ -115,10 +116,13 @@ function stubShortcutPlugin() {
       pinned.push(request);
       return { requested: true, updated: false };
     }),
+    publishGames: vi.fn(async ({ games }) => {
+      published.push(games);
+    }),
     disable: vi.fn(async () => undefined),
   };
   window.__jarvisChatShortcutMock = plugin;
-  return { pinned };
+  return { pinned, published };
 }
 
 afterEach(() => {
@@ -210,6 +214,32 @@ describe('FamilyGames', () => {
     renderIt();
     await screen.findByTestId('family-game-family-cloud-hop');
     expect(screen.queryByTestId('game-shortcut-family-cloud-hop')).not.toBeInTheDocument();
+  });
+
+  it('publishes the loaded shelf so the launcher can list recent games', async () => {
+    const { published } = stubShortcutPlugin();
+    m.getFamilyGames.mockResolvedValue(base);
+    renderIt();
+    await screen.findByTestId('family-game-family-cloud-hop');
+    await waitFor(() => expect(published.length).toBeGreaterThan(0));
+    expect(published[0][0]).toMatchObject({
+      slug: 'family-cloud-hop',
+      name: 'cloud hop',
+      emoji: '☁️',
+      color: '#123456',
+      colorTo: '#654321',
+      plays: 3,
+    });
+  });
+
+  it('offers add all games at the top of the shelf on Android', async () => {
+    stubShortcutPlugin();
+    m.getFamilyGames.mockResolvedValue({
+      ...base,
+      games: [card('family-cloud-hop'), card('family-petal-swap')],
+    });
+    renderIt();
+    expect(await screen.findByTestId('game-shortcut-add-all')).toBeInTheDocument();
   });
 
   it('tells players when nothing has made the shelf yet', async () => {

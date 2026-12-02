@@ -1,8 +1,11 @@
 import {
   chatShortcutPlugin,
   chatShortcutSupported,
+  type ChatShortcutGame,
   type ChatShortcutPluginInterface,
   type ChatShortcutRequest,
+  type PinAllProgress,
+  type PinAllResult,
 } from './chatShortcut';
 
 /**
@@ -22,6 +25,7 @@ export interface GameShortcutTarget {
   emoji?: string;
   category?: string;
   art?: { from?: string; to?: string } | null;
+  plays?: number;
 }
 
 const COLORS = [
@@ -78,11 +82,39 @@ export function gameShortcutRequest(game: GameShortcutTarget): ChatShortcutReque
     label: title,
     path: gameShortcutPath(game.slug),
     color,
+    colorTo: isHex(game.art?.to) ? game.art.to : color,
     monogram: gameShortcutMonogram(title, game.slug),
-    // The game's own artwork, drawn on the colour: the launcher has no picture
-    // of its own for a shortcut, so the emoji is the art.
     emoji: game.emoji ?? '',
   };
+}
+
+/** The native game record used for dynamic launcher shortcuts and cached art. */
+export function gameShortcutInfo(game: GameShortcutTarget, lastPlayed?: number): ChatShortcutGame {
+  const request = gameShortcutRequest(game);
+  return {
+    slug: game.slug,
+    name: request.label,
+    emoji: game.emoji ?? '',
+    color: request.color,
+    colorTo: request.colorTo,
+    plays: Math.max(0, game.plays ?? 0),
+    ...(lastPlayed === undefined ? {} : { lastPlayed }),
+  };
+}
+
+/** Publish play history without requiring a launcher that supports direct pins. */
+export async function publishGameShortcuts(games: GameShortcutTarget[], lastPlayedSlug?: string): Promise<void> {
+  const plugin = gameShortcutPlugin();
+  if (!plugin?.publishGames) return;
+  const playedAt = lastPlayedSlug === undefined ? undefined : Date.now();
+  const payload = games.map((game) =>
+    gameShortcutInfo(game, game.slug === lastPlayedSlug ? playedAt : undefined),
+  );
+  try {
+    await plugin.publishGames({ games: payload });
+  } catch {
+    // Older APKs do not publish game shortcuts.
+  }
 }
 
 /** The one Music shortcut: opens the media player's Listen Now page. */
@@ -102,8 +134,7 @@ export const gameShortcutPlugin = chatShortcutPlugin;
 /** Whether this phone's launcher can pin shortcuts. */
 export const gameShortcutSupported = chatShortcutSupported;
 
-/**
- * Pin without publishing a long-press shortcut. Older APKs have no
+/** Pin without publishing a long-press shortcut. Older APKs have no
  * `pinIcon`; falling back to `pin` still opens the right page.
  */
 export async function pinGameShortcut(
@@ -111,4 +142,28 @@ export async function pinGameShortcut(
   request: ChatShortcutRequest,
 ): Promise<{ requested: boolean; updated: boolean }> {
   return plugin.pinIcon ? plugin.pinIcon(request) : plugin.pin(request);
+}
+
+/**
+ * Ask the launcher to pin every game it does not already have. Older APKs
+ * have no `pinAll`: nothing is requested, and the caller says so.
+ */
+export async function pinAllGameShortcuts(
+  plugin: ChatShortcutPluginInterface,
+  games: GameShortcutTarget[],
+): Promise<PinAllResult> {
+  if (!plugin.pinAll) {
+    // Every game still needs an icon, but this APK cannot ask for one.
+    return { total: games.length, missing: games.length, requested: 0, skipped: 0 };
+  }
+  return plugin.pinAll({ games: games.map((game) => gameShortcutInfo(game)) });
+}
+
+/** Listen for each "add all" pin request, in shelf order. Null on older APKs. */
+export async function watchPinAllProgress(
+  plugin: ChatShortcutPluginInterface,
+  listener: (progress: PinAllProgress) => void,
+): Promise<{ remove: () => Promise<void> } | null> {
+  if (!plugin.addListener) return null;
+  return plugin.addListener('pinAllProgress', listener);
 }

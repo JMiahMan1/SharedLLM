@@ -10,44 +10,36 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.util.Base64;
+
 import androidx.core.app.Person;
 import androidx.core.content.pm.ShortcutInfoCompat;
 import androidx.core.content.pm.ShortcutManagerCompat;
 import androidx.core.graphics.drawable.IconCompat;
+
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
-/**
- * Home-screen shortcuts (JS: JarvisChatShortcut).
- *
- * <p>Originally chat conversations only; now also one game on the Family
- * Games shelf and the Music page. A pinned shortcut shows a name and picture
- * (or initials on a colour) and opens MainActivity with the page in
- * {@link PushNotifier#EXTRA_OPEN_PATH}, exactly as a notification tap does.
- *
- * <p>A conversation is also published as a long-lived conversation shortcut,
- * so it is on a long-press of the Jarvis icon. Games and Music are pinned only:
- * they do not take the few long-press slots chat relies on.
- *
- * <p>A shortcut carries a name, a picture and an allow-listed page only: never
- * message text and never an arbitrary URL.
- */
+/** Home-screen pins and launcher shortcuts for chats, games and Music. */
 @CapacitorPlugin(name = "JarvisChatShortcut")
 public class ChatShortcutPlugin extends Plugin {
-
-    /** Ids are "chat:" plus the conversation's token, so adding again updates rather than duplicates. */
     static final String ID_PREFIX = "chat:";
-    /** A conversation in the Family hub (kept for older callers). */
     static final String PATH_PREFIX = "/family?chat=";
-    /** Long-press lists stay short; Android also caps them (getMaxShortcutCountPerActivity). */
     static final int MAX_DYNAMIC = 4;
-    /** Adaptive icon canvas: 108dp at 4x. The launcher shows the middle 72dp. */
+    /** Adaptive icon canvas: 108dp at 4x. Every launcher shows the middle 72dp. */
     static final int ICON_PX = 432;
     static final int VISIBLE_PX = 288;
 
@@ -60,50 +52,16 @@ public class ChatShortcutPlugin extends Plugin {
 
     @PluginMethod
     public void pin(PluginCall call) {
-        String id = call.getString("id", "");
-        String label = call.getString("label", "");
-        String path = call.getString("path", "");
-        if (!validId(id) || !validPath(path) || label == null || label.trim().isEmpty()) {
-            call.reject("A shortcut needs an id, a name and an allowed page");
-            return;
-        }
-        Context ctx = getContext();
-        try {
-            ShortcutInfoCompat info = build(ctx, id, label.trim(), path,
-                    parseColour(call.getString("color", "")),
-                    call.getString("monogram", ""),
-                    call.getString("emoji", ""),
-                    decode(call.getString("icon", "")), true);
-            keepRoomFor(ctx, id);
-            ShortcutManagerCompat.pushDynamicShortcut(ctx, info);
-
-            JSObject ret = new JSObject();
-            if (isPinned(ctx, id)) {
-                // On the home screen already (perhaps greyed out after a delete): bring it back up to date.
-                ShortcutManagerCompat.enableShortcuts(ctx, Collections.singletonList(info));
-                ShortcutManagerCompat.updateShortcuts(ctx, Collections.singletonList(info));
-                ret.put("updated", true);
-                ret.put("requested", false);
-            } else if (ShortcutManagerCompat.isRequestPinShortcutSupported(ctx)) {
-                ret.put("updated", false);
-                ret.put("requested", ShortcutManagerCompat.requestPinShortcut(ctx, info, null));
-            } else {
-                ret.put("updated", false);
-                ret.put("requested", false);
-            }
-            call.resolve(ret);
-        } catch (Exception e) {
-            call.reject("Could not add the shortcut: " + e.getMessage());
-        }
+        pin(call, true);
     }
 
-    /**
-     * Pin a game or the Music page without publishing it in the long-press
-     * list. A game icon is a home-screen app icon of its own; it should not
-     * push a conversation out of the few long-press slots.
-     */
+    /** Pin an icon without adding another entry to the long-press list. */
     @PluginMethod
     public void pinIcon(PluginCall call) {
+        pin(call, false);
+    }
+
+    private void pin(PluginCall call, boolean publish) {
         String id = call.getString("id", "");
         String label = call.getString("label", "");
         String path = call.getString("path", "");
@@ -113,11 +71,18 @@ public class ChatShortcutPlugin extends Plugin {
         }
         Context ctx = getContext();
         try {
-            ShortcutInfoCompat info = build(ctx, id, label.trim(), path,
-                    parseColour(call.getString("color", "")),
-                    call.getString("monogram", ""),
-                    call.getString("emoji", ""),
-                    decode(call.getString("icon", "")), false);
+            int colour = parseColour(call.getString("color", ""));
+            int colourTo = parseColourTo(call.getString("colorTo", ""), colour,
+                ShortcutPaths.validGameId(id));
+            ShortcutInfoCompat info = build(ctx, id, label.trim(), path, colour, colourTo,
+                call.getString("monogram", ""), call.getString("emoji", ""),
+                decode(call.getString("icon", "")), publish && ShortcutPaths.validChatId(id));
+            if (publish && dynamicCap(ctx) > 0) {
+                keepRoomFor(ctx, id);
+                ShortcutManagerCompat.pushDynamicShortcut(ctx, info);
+                publishDynamicGames(ctx);
+            }
+
             JSObject ret = new JSObject();
             if (isPinned(ctx, id)) {
                 ShortcutManagerCompat.enableShortcuts(ctx, Collections.singletonList(info));
@@ -137,11 +102,7 @@ public class ChatShortcutPlugin extends Plugin {
         }
     }
 
-    /**
-     * A chat was opened: keep it for the launcher's widget list ("Jarvis chat",
-     * ChatShortcutPickerActivity) and the long-press list on the Jarvis icon,
-     * without asking to pin anything.
-     */
+    /** Keep a chat in the picker and the long-press list without asking to pin it. */
     @PluginMethod
     public void offer(PluginCall call) {
         String id = call.getString("id", "");
@@ -158,9 +119,12 @@ public class ChatShortcutPlugin extends Plugin {
             String monogram = call.getString("monogram", "");
             Bitmap picture = decode(call.getString("icon", ""));
             ChatShortcutStore.put(ctx, id, label.trim(), path, colour, monogram, picture);
-            ShortcutInfoCompat info = build(ctx, id, label.trim(), path, colour, monogram, "", picture);
-            keepRoomFor(ctx, id);
-            ShortcutManagerCompat.pushDynamicShortcut(ctx, info);
+            ShortcutInfoCompat info = build(ctx, id, label.trim(), path, colour, monogram, picture);
+            if (dynamicCap(ctx) > 0) {
+                keepRoomFor(ctx, id);
+                ShortcutManagerCompat.pushDynamicShortcut(ctx, info);
+                publishDynamicGames(ctx);
+            }
             if (isPinned(ctx, id)) ShortcutManagerCompat.updateShortcuts(ctx, Collections.singletonList(info));
             call.resolve();
         } catch (Exception e) {
@@ -168,7 +132,91 @@ public class ChatShortcutPlugin extends Plugin {
         }
     }
 
-    /** The conversation is gone: the pinned shortcut greys out with the message, and leaves the long-press list. */
+    /** Upsert the two game shelves, then fit recent games and chats into the launcher cap. */
+    @PluginMethod
+    public void publishGames(PluginCall call) {
+        JSArray games = call.getArray("games");
+        if (games == null) {
+            call.reject("Games must be a list");
+            return;
+        }
+        Context ctx = getContext();
+        try {
+            List<GameShortcut> shelf = gamesFrom(games);
+            for (GameShortcut game : shelf) GameShortcutStore.put(ctx, game);
+            publishDynamicGames(ctx);
+            updatePinnedGames(ctx);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Could not publish game shortcuts: " + e.getMessage());
+        }
+    }
+
+    /**
+     * "Add all games to home screen": ask the launcher to pin every game it
+     * does not already have, one after another. Each pin shows the launcher's
+     * own confirmation; progress is reported as each request goes out.
+     */
+    @PluginMethod
+    public void pinAll(PluginCall call) {
+        JSArray rows = call.getArray("games");
+        if (rows == null) {
+            call.reject("Games must be a list");
+            return;
+        }
+        Context ctx = getContext();
+        try {
+            List<GameShortcut> shelf = gamesFrom(rows);
+            for (GameShortcut game : shelf) GameShortcutStore.put(ctx, game);
+            List<GameShortcut> unique = GameShortcutPlanner.unique(shelf);
+            publishDynamicGames(ctx);
+
+            Set<String> pinned = new HashSet<>();
+            for (ShortcutInfoCompat shortcut : ShortcutManagerCompat.getShortcuts(
+                    ctx, ShortcutManagerCompat.FLAG_MATCH_PINNED)) {
+                pinned.add(shortcut.getId());
+            }
+            List<GameShortcut> missing = GameShortcutPlanner.missing(unique, pinned);
+            int requested = 0;
+            if (ShortcutManagerCompat.isRequestPinShortcutSupported(ctx)) {
+                for (int i = 0; i < missing.size(); i++) {
+                    GameShortcut game = missing.get(i);
+                    if (ShortcutManagerCompat.requestPinShortcut(ctx, buildGame(ctx, game), null)) {
+                        requested++;
+                    }
+                    JSObject progress = new JSObject();
+                    progress.put("done", i + 1);
+                    progress.put("total", missing.size());
+                    progress.put("label", game.name);
+                    notifyListeners("pinAllProgress", progress);
+                }
+            }
+            JSObject ret = new JSObject();
+            ret.put("total", unique.size());
+            ret.put("missing", missing.size());
+            ret.put("requested", requested);
+            ret.put("skipped", unique.size() - missing.size());
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Could not add the game icons: " + e.getMessage());
+        }
+    }
+
+    /** The game rows a publish or "add all" call carries, in shelf order. */
+    private static List<GameShortcut> gamesFrom(JSArray rows) {
+        List<GameShortcut> games = new ArrayList<>();
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row == null) continue;
+            int colour = parseColour(row.optString("color"));
+            games.add(new GameShortcut(
+                row.optString("slug"), row.optString("name"), row.optString("emoji"),
+                colour, parseColourTo(row.optString("colorTo"), colour, true),
+                row.optLong("plays"), row.optLong("lastPlayed"), i));
+        }
+        return games;
+    }
+
     @PluginMethod
     public void disable(PluginCall call) {
         String id = call.getString("id", "");
@@ -182,6 +230,7 @@ public class ChatShortcutPlugin extends Plugin {
         try {
             ShortcutManagerCompat.disableShortcuts(getContext(), ids, message);
             ShortcutManagerCompat.removeLongLivedShortcuts(getContext(), ids);
+            publishDynamicGames(getContext());
         } catch (Exception ignored) {
             // Nothing pinned or published for it.
         }
@@ -197,26 +246,41 @@ public class ChatShortcutPlugin extends Plugin {
     }
 
     static ShortcutInfoCompat build(Context ctx, String id, String label, String path, int colour,
-                                            String monogram, String emoji, Bitmap picture) {
-        return build(ctx, id, label, path, colour, monogram, emoji, picture, true);
+                                    String monogram, Bitmap picture) {
+        return build(ctx, id, label, path, colour, colour, monogram, "", picture, true);
     }
 
     static ShortcutInfoCompat build(Context ctx, String id, String label, String path, int colour,
-                                            String monogram, String emoji, Bitmap picture, boolean conversation) {
-        IconCompat icon = IconCompat.createWithAdaptiveBitmap(iconBitmap(picture, colour, monogram, emoji, label));
+                                    String monogram, String emoji, Bitmap picture) {
+        return build(ctx, id, label, path, colour, colour, monogram, emoji, picture, true);
+    }
+
+    static ShortcutInfoCompat build(Context ctx, String id, String label, String path, int colour,
+                                    String monogram, Bitmap picture, boolean conversation) {
+        return build(ctx, id, label, path, colour, colour, monogram, "", picture, conversation);
+    }
+
+    static ShortcutInfoCompat build(Context ctx, String id, String label, String path, int colour,
+                                    String monogram, String emoji, Bitmap picture, boolean conversation) {
+        return build(ctx, id, label, path, colour, colour, monogram, emoji, picture, conversation);
+    }
+
+    private static ShortcutInfoCompat build(Context ctx, String id, String label, String path,
+                                            int colour, int colourTo, String monogram, String emoji,
+                                            Bitmap picture, boolean conversation) {
+        IconCompat icon = IconCompat.createWithAdaptiveBitmap(
+            iconBitmap(picture, colour, colourTo, monogram, emoji, label));
         Intent intent = new Intent(ctx, MainActivity.class)
-                .setAction(Intent.ACTION_VIEW)
-                // One data URI per shortcut, like a notification's, so two are never merged.
-                .setData(Uri.parse("jarvis://open" + path))
-                .putExtra(PushNotifier.EXTRA_OPEN_PATH, path)
-                // MainActivity is singleTask: a running Jarvis gets onNewIntent and opens the page.
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            .setAction(Intent.ACTION_VIEW)
+            .setData(Uri.parse("jarvis://open" + path))
+            .putExtra(PushNotifier.EXTRA_OPEN_PATH, path)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         ShortcutInfoCompat.Builder builder = new ShortcutInfoCompat.Builder(ctx, id)
-                .setShortLabel(label)
-                .setLongLabel(label)
-                .setIcon(icon)
-                .setIntent(intent)
-                .setRank(0);
+            .setShortLabel(label)
+            .setLongLabel(label)
+            .setIcon(icon)
+            .setIntent(intent)
+            .setRank(0);
         if (conversation) {
             Person person = new Person.Builder().setName(label).setKey(id).setIcon(icon).build();
             builder.setPerson(person).setIsConversation().setLongLived(true);
@@ -224,36 +288,95 @@ public class ChatShortcutPlugin extends Plugin {
         return builder.build();
     }
 
-    /** The same icon drawn round at `size` px, for the picker's list. */
+    static ShortcutInfoCompat buildGame(Context ctx, GameShortcut game) {
+        return build(ctx, game.id(), game.name, game.path(), game.colour, game.colourTo,
+            "", game.emoji, null, false);
+    }
+
+    /** The same chat icon drawn round at `size` px, for the chat picker. */
     static Bitmap roundIcon(Bitmap picture, int colour, String monogram, String label, int size) {
-        Bitmap full = iconBitmap(picture, colour, monogram, "", label);
+        Bitmap full = iconBitmap(picture, colour, colour, monogram, "", label);
         int inset = (ICON_PX - VISIBLE_PX) / 2;
         Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(out);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint);
         paint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN));
-        canvas.drawBitmap(full, new Rect(inset, inset, ICON_PX - inset, ICON_PX - inset), new Rect(0, 0, size, size), paint);
+        canvas.drawBitmap(full, new Rect(inset, inset, ICON_PX - inset, ICON_PX - inset),
+            new Rect(0, 0, size, size), paint);
         return out;
     }
 
-    /** Whether the launcher already has this shortcut on the home screen. */
+    private static void publishDynamicGames(Context ctx) {
+        List<ShortcutInfoCompat> existing = ShortcutManagerCompat.getDynamicShortcuts(ctx);
+        List<String> chatIds = new ArrayList<>();
+        Map<String, ShortcutInfoCompat> chats = new HashMap<>();
+        for (ShortcutInfoCompat shortcut : existing) {
+            if (!ShortcutPaths.validChatId(shortcut.getId())) continue;
+            chatIds.add(shortcut.getId());
+            chats.put(shortcut.getId(), shortcut);
+        }
+        List<GameShortcut> games = GameShortcutStore.list(ctx);
+        Map<String, GameShortcut> byId = new HashMap<>();
+        for (GameShortcut game : games) byId.put(game.id(), game);
+        int cap = dynamicCap(ctx);
+        List<String> ids = GameShortcutPlanner.ids(games, chatIds, cap, System.currentTimeMillis());
+        if (ids.isEmpty()) {
+            List<String> oldIds = new ArrayList<>();
+            for (ShortcutInfoCompat shortcut : existing) oldIds.add(shortcut.getId());
+            if (!oldIds.isEmpty()) ShortcutManagerCompat.removeDynamicShortcuts(ctx, oldIds);
+            return;
+        }
+        List<ShortcutInfoCompat> shortcuts = new ArrayList<>();
+        for (int rank = 0; rank < ids.size(); rank++) {
+            String id = ids.get(rank);
+            ShortcutInfoCompat shortcut = byId.containsKey(id)
+                ? buildGame(ctx, byId.get(id)) : chats.get(id);
+            if (shortcut != null) {
+                shortcuts.add(new ShortcutInfoCompat.Builder(ctx, shortcut.toShortcutInfo())
+                    .setRank(rank).build());
+            }
+        }
+        ShortcutManagerCompat.setDynamicShortcuts(ctx, shortcuts);
+    }
+
+    private static void updatePinnedGames(Context ctx) {
+        Set<String> pinned = new HashSet<>();
+        for (ShortcutInfoCompat shortcut : ShortcutManagerCompat.getShortcuts(
+                ctx, ShortcutManagerCompat.FLAG_MATCH_PINNED)) {
+            pinned.add(shortcut.getId());
+        }
+        List<ShortcutInfoCompat> updates = new ArrayList<>();
+        for (GameShortcut game : GameShortcutStore.list(ctx)) {
+            if (pinned.contains(game.id())) updates.add(buildGame(ctx, game));
+        }
+        if (!updates.isEmpty()) ShortcutManagerCompat.updateShortcuts(ctx, updates);
+    }
+
     private static boolean isPinned(Context ctx, String id) {
-        for (ShortcutInfoCompat s : ShortcutManagerCompat.getShortcuts(ctx, ShortcutManagerCompat.FLAG_MATCH_PINNED)) {
+        for (ShortcutInfoCompat s : ShortcutManagerCompat.getShortcuts(
+                ctx, ShortcutManagerCompat.FLAG_MATCH_PINNED)) {
             if (id.equals(s.getId())) return true;
         }
         return false;
     }
 
-    /** Keeps the long-press list within its cap by dropping the conversation added longest ago. */
+    /** Static Music shortcuts occupy launcher slots but are not in the dynamic list. */
+    private static int dynamicCap(Context ctx) {
+        int launcherCap = ShortcutManagerCompat.getMaxShortcutCountPerActivity(ctx);
+        int manifest = ShortcutManagerCompat.getShortcuts(
+            ctx, ShortcutManagerCompat.FLAG_MATCH_MANIFEST).size();
+        return GameShortcutPlanner.cap(launcherCap, manifest, MAX_DYNAMIC);
+    }
+
     private static void keepRoomFor(Context ctx, String id) {
-        int cap = Math.max(1, Math.min(MAX_DYNAMIC, ShortcutManagerCompat.getMaxShortcutCountPerActivity(ctx)));
+        int cap = dynamicCap(ctx);
         List<ShortcutInfoCompat> dynamic = new ArrayList<>(ShortcutManagerCompat.getDynamicShortcuts(ctx));
         for (ShortcutInfoCompat s : dynamic) {
-            if (id.equals(s.getId())) return;
+            if (id.equals(s.getId()) && dynamic.size() <= cap) return;
         }
         List<String> drop = new ArrayList<>();
-        while (dynamic.size() - drop.size() >= cap) {
+        while (dynamic.size() - drop.size() >= cap && dynamic.size() > drop.size()) {
             ShortcutInfoCompat oldest = null;
             for (ShortcutInfoCompat s : dynamic) {
                 if (drop.contains(s.getId())) continue;
@@ -261,6 +384,10 @@ public class ChatShortcutPlugin extends Plugin {
             }
             if (oldest == null) break;
             drop.add(oldest.getId());
+        }
+        if (cap <= 0) {
+            drop.clear();
+            for (ShortcutInfoCompat shortcut : dynamic) drop.add(shortcut.getId());
         }
         if (!drop.isEmpty()) ShortcutManagerCompat.removeDynamicShortcuts(ctx, drop);
     }
@@ -275,36 +402,33 @@ public class ChatShortcutPlugin extends Plugin {
         }
     }
 
-    /** #rrggbb from the web app; a calm purple when it is missing or not a colour. */
     static int parseColour(String value) {
-        try {
-            if (value != null && value.matches("#[0-9a-fA-F]{6}")) return Color.parseColor(value);
-        } catch (IllegalArgumentException ignored) {
-            // The default below.
-        }
+        if (validColour(value)) return Color.parseColor(value);
         return 0xFF6D28D9;
     }
 
-    /**
-     * The adaptive icon: the picture across the whole canvas, so whatever part
-     * a launcher shows is the picture with no coloured ring around it (One UI
-     * shows more than the 72dp minimum); with no picture, the colour with the
-     * game's emoji (or the initials) in white, sized to the part every
-     * launcher shows.
-     */
-    private static Bitmap iconBitmap(Bitmap picture, int colour, String monogram, String emoji, String label) {
+    private static int parseColourTo(String value, int colour, boolean game) {
+        if (validColour(value)) return Color.parseColor(value);
+        return game ? GameIconArt.gradientEnd(colour) : colour;
+    }
+
+    private static boolean validColour(String value) {
+        return value != null && value.matches("#[0-9a-fA-F]{6}");
+    }
+
+    private static Bitmap iconBitmap(Bitmap picture, int colour, int colourTo,
+                                     String monogram, String emoji, String label) {
+        if (picture == null || picture.getWidth() <= 0 || picture.getHeight() <= 0) {
+            return GameIconArt.bitmap(ICON_PX, VISIBLE_PX, colour, colourTo, emoji, monogram, label);
+        }
         Bitmap out = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(out);
         canvas.drawColor(colour);
-        if (picture != null && picture.getWidth() > 0 && picture.getHeight() > 0) {
-            int side = Math.min(picture.getWidth(), picture.getHeight());
-            Rect src = new Rect((picture.getWidth() - side) / 2, (picture.getHeight() - side) / 2,
-                    (picture.getWidth() + side) / 2, (picture.getHeight() + side) / 2);
-            Rect dst = new Rect(0, 0, ICON_PX, ICON_PX);
-            canvas.drawBitmap(picture, src, dst, new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG));
-            return out;
-        }
-        GameIconArt.drawText(canvas, emoji, monogram, label, ICON_PX, VISIBLE_PX);
+        int side = Math.min(picture.getWidth(), picture.getHeight());
+        Rect src = new Rect((picture.getWidth() - side) / 2, (picture.getHeight() - side) / 2,
+            (picture.getWidth() + side) / 2, (picture.getHeight() + side) / 2);
+        Rect dst = new Rect(0, 0, ICON_PX, ICON_PX);
+        canvas.drawBitmap(picture, src, dst, new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG));
         return out;
     }
 }
