@@ -3,7 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CloudSun } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
-import { parseLocation, type MyWeatherPrefs, type WeatherLocation, type WeatherUnits } from '../../lib/weather';
+import {
+  parseLocation,
+  type MyWeatherPrefs,
+  type WeatherLocation,
+  type WeatherNotifications,
+  type WeatherUnits,
+} from '../../lib/weather';
 import type { SavedPlace } from '../../types/api';
 
 /**
@@ -18,6 +24,20 @@ import type { SavedPlace } from '../../types/api';
  */
 
 const PREFS_KEY = ['weather', 'mine'];
+
+const DEFAULT_NOTIFICATIONS: WeatherNotifications = {
+  storms: true,
+  warnings: true,
+  outlook: true,
+  reminders: true,
+};
+
+const NOTIFICATION_ROWS: ReadonlyArray<readonly [keyof WeatherNotifications, string, string]> = [
+  ['storms', 'Storms and events', 'Thunderstorms, heavy rain, snow, wind, heat, cold and big drops.'],
+  ['warnings', 'Official warnings', 'Tornado, flood and other US National Weather Service warnings.'],
+  ['outlook', 'Morning outlook', 'High, low, rain, wind, UV, sunrise and sunset once a day.'],
+  ['reminders', 'Weather reminders', "The household's reminders that name you."],
+];
 
 type Choice = 'household' | 'follow' | 'own';
 
@@ -129,6 +149,10 @@ export default function WeatherSettingsPanel() {
 
   const current: Choice = choice ?? (prefs.data?.follow ? 'follow' : prefs.data?.location ? 'own' : 'household');
   const units = prefs.data?.units ?? 'household';
+  const notifications = prefs.data?.notifications ?? DEFAULT_NOTIFICATIONS;
+  const outlookTime = prefs.data?.outlook_time ?? '06:30';
+  const setNotification = (key: keyof WeatherNotifications, value: boolean) =>
+    save.mutate({ notifications: { ...notifications, [key]: value } });
 
   const choose = (next: Choice) => {
     setChoice(next);
@@ -206,6 +230,46 @@ export default function WeatherSettingsPanel() {
               <option value="metric">°C, km/h, mm</option>
             </select>
           </label>
+
+          <div className="space-y-2 border-t border-white/5 pt-3" data-testid="weather-notifications">
+            <h3 className="px-1 text-xs font-semibold uppercase tracking-wider text-slate-500">Notifications</h3>
+            {NOTIFICATION_ROWS.map(([key, label, hint]) => (
+              <label
+                key={key}
+                className="flex min-h-11 items-center justify-between gap-3 rounded-xl bg-black/20 px-3 py-2 text-sm text-slate-300"
+              >
+                <span className="min-w-0">
+                  <span className="block font-medium">{label}</span>
+                  <span className="mt-0.5 block text-xs text-slate-500">{hint}</span>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-label={label}
+                  checked={notifications[key]}
+                  disabled={prefs.isPending || save.isPending}
+                  onChange={(e) => setNotification(key, e.target.checked)}
+                  className="h-6 w-11 shrink-0 accent-[var(--site-accent)]"
+                />
+              </label>
+            ))}
+            {notifications.outlook && (
+              <label className="flex min-h-11 items-center justify-between gap-3 rounded-xl bg-black/20 px-3 py-2 text-sm text-slate-300">
+                <span>
+                  <span className="block font-medium">Morning time</span>
+                  <span className="mt-0.5 block text-xs text-slate-500">Local time for the outlook.</span>
+                </span>
+                <input
+                  type="time"
+                  aria-label="Morning outlook time"
+                  value={outlookTime}
+                  disabled={prefs.isPending || save.isPending}
+                  onChange={(e) => e.target.value && save.mutate({ outlook_time: e.target.value })}
+                  className="glass-input shrink-0 bg-black/30"
+                />
+              </label>
+            )}
+          </div>
         </>
       )}
     </section>

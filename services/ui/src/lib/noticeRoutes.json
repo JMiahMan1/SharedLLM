@@ -186,6 +186,20 @@
       "choices": {},
       "description": "The calendar, on a day"
     },
+    "weather": {
+      "path": "/weather",
+      "query": [
+        "alert",
+        "day"
+      ],
+      "hashes": [],
+      "hash_pattern": "",
+      "focus": [],
+      "guard": "member",
+      "query_guards": {},
+      "choices": {},
+      "description": "The weather page, at an alert or a day"
+    },
     "bible": {
       "path": "/bible",
       "query": [

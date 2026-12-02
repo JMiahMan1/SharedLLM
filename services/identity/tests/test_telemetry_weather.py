@@ -48,8 +48,11 @@ def test_a_person_sets_and_clears_their_own_weather_place(client):
         jordan = s.exec(select(User).where(User.username == "jordan")).first()
     app.dependency_overrides[require_api_key] = lambda: jordan
     try:
-        assert http.get("/api/users/me/weather").json() == {"status": "SUCCESS", "location": None, "units": None,
-                                                         "follow": False, "live": False}
+        assert http.get("/api/users/me/weather").json() == {
+            "status": "SUCCESS", "location": None, "units": None, "follow": False,
+            "notifications": {"storms": True, "warnings": True, "outlook": True, "reminders": True},
+            "outlook_time": "06:30", "live": False,
+        }
         got = http.put("/api/users/me/weather", json={"location": {"name": "Grandma's", "latitude": 35.12345,
                                                                    "longitude": -85.3}, "units": "metric"}).json()
         assert got["location"] == {"name": "Grandma's", "latitude": 35.1234, "longitude": -85.3}
@@ -108,5 +111,46 @@ def test_following_the_phone_uses_its_recent_fix_else_the_chosen_place(client):
         assert http.put("/api/users/me/weather", json={"follow": "yes"}).status_code == 422
         off = http.put("/api/users/me/weather", json={"follow": False}).json()
         assert off["follow"] is False and internal()["location"]["name"] == "Barn"
+    finally:
+        app.dependency_overrides = {}
+
+
+def test_weather_notice_settings_default_by_age_and_save_per_person(client):
+    from services.identity.main import require_api_key
+    from services.identity.models import User
+
+    http, engine = client
+    with Session(engine) as s:
+        parent = User(username="pat", hashed_password="x", family_role="mother")
+        child = User(username="kid", hashed_password="x", family_role="child")
+        s.add(parent)
+        s.add(child)
+        s.commit()
+        s.refresh(parent)
+    app.dependency_overrides[require_api_key] = lambda: parent
+    try:
+        adult = http.get("/api/users/me/weather").json()
+        assert adult["notifications"] == {"storms": True, "warnings": True, "outlook": True,
+                                          "reminders": True}
+        assert adult["outlook_time"] == "06:30"
+        kid = http.get("/api/internal/weather/prefs?username=kid", headers=secret()).json()
+        assert kid["notifications"]["outlook"] is False
+        assert kid["notifications"]["warnings"] is True
+
+        saved = http.put("/api/users/me/weather", json={
+            "notifications": {"storms": False, "outlook": False},
+            "outlook_time": "07:15",
+        }).json()
+        assert saved["notifications"] == {"storms": False, "warnings": True, "outlook": False,
+                                          "reminders": True}
+        assert saved["outlook_time"] == "07:15"
+        internal = http.get("/api/internal/weather/prefs?username=pat", headers=secret()).json()
+        assert internal["notifications"]["storms"] is False and internal["outlook_time"] == "07:15"
+
+        assert http.put("/api/users/me/weather", json={"notifications": {"storms": "yes"}}).status_code == 422
+        assert http.put("/api/users/me/weather", json={"notifications": {"tornado": True}}).status_code == 422
+        assert http.put("/api/users/me/weather", json={"outlook_time": "7:15"}).status_code == 422
+        reset = http.put("/api/users/me/weather", json={"notifications": None, "outlook_time": None}).json()
+        assert reset["notifications"]["storms"] is True and reset["outlook_time"] == "06:30"
     finally:
         app.dependency_overrides = {}
