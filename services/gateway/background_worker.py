@@ -60,6 +60,12 @@ from services.gateway.orchestrator import process_full_orchestration  # noqa: E4
 
 log = logging.getLogger("gateway.background_worker")
 
+#: Mission statuses that mean the work is over: a job for one of these is a
+#: leftover (a restart raced the finish) and must not run the mission again.
+TERMINAL_MISSION_STATUSES = frozenset(
+    {"completed", "failed", "killed", "cancelled", "rejected", "dismissed"}
+)
+
 
 async def _capture_mission_artifacts(
     mission_id: str, workspace_id: str | None, payload: dict[str, Any] | None = None
@@ -440,6 +446,18 @@ class RavenWorker:
                 orphans = [m for m in missions if m.get("status") in ("executing", "paused")]
                 for mission in orphans:
                     mid = mission["id"]
+                    # A job for this mission may already exist: the old worker's
+                    # job is still in the queue or the processing list (its
+                    # lease is what died with it). Enqueuing a second one ran
+                    # the mission twice, so let lease recovery resume that job
+                    # instead - it is the one holding the checkpoint.
+                    existing = await self.job_queue.find_jobs_for_mission(mid)
+                    if existing:
+                        log.warning(
+                            f"[RavenWorker] mission {mid} already has job {existing[0]}; "
+                            "letting lease recovery resume it"
+                        )
+                        continue
                     # Resolve model from Identity settings; never hardcode
                     coding_model = mission.get("coding_model") or await self._get_coding_model_from_settings()
                     payload = {
@@ -1122,6 +1140,9 @@ class RavenWorker:
         payload = job["payload"]
         user_id = job.get("user_id", "")
         heartbeat_task = None
+        #: Whether this job holds the mission's ownership claim (released below
+        #: however the job ends, so the next job for the mission may claim).
+        owns_mission = False
         # Bound before anything can raise: the finally block below reads it,
         # and a job cancelled while waiting for TIER2_SEMAPHORE used to end
         # in UnboundLocalError instead of its cancellation.
@@ -1161,6 +1182,33 @@ class RavenWorker:
                     started_iso = datetime.now(UTC).isoformat()
                     mission_id = payload.get("_mission_id")
                     if mission_id:
+                        # Exactly one job runs a mission. Claim it before any
+                        # mission state is touched: a restart, a lost lease or
+                        # orphan recovery can all have put a second job on this
+                        # mission, and only the claim decides who may proceed.
+                        owner = await self.job_queue.claim_mission(mission_id, job_id)
+                        if owner is not None:
+                            log.warning(
+                                f"[Worker] Job {job_id} is a duplicate for mission {mission_id} "
+                                f"(owned by {owner}); the mission is left untouched"
+                            )
+                            await self.job_queue.cancel_job(
+                                job_id, f"duplicate job for mission {mission_id} (owned by {owner})"
+                            )
+                            return
+                        owns_mission = True
+
+                        # A leftover job for a mission that already finished must
+                        # not redo it. A deliberate retry (``_retry_count`` from
+                        # _retry_with_bigger_model) is exempt: it is new work.
+                        status = await self._mission_status(mission_id)
+                        if status in TERMINAL_MISSION_STATUSES and not payload.get("_retry_count"):
+                            log.warning(
+                                f"[Worker] Job {job_id} skipped: mission {mission_id} is already {status}"
+                            )
+                            await self.job_queue.cancel_job(job_id, f"mission already {status}")
+                            return
+
                         try:
                             async with _shared_http_client() as client:
                                 await client.patch(
@@ -1477,6 +1525,35 @@ class RavenWorker:
                 heartbeat_task.cancel()
                 with suppress(asyncio.CancelledError):
                     await heartbeat_task
+            # The claim goes only after the heartbeat that refreshes it has
+            # stopped, and only while it is still ours (compare-and-delete), so
+            # a successor job can take the mission over as soon as this one ends.
+            if owns_mission:
+                try:
+                    await self.job_queue.release_mission(payload.get("_mission_id"), job_id)
+                except Exception as e:
+                    log.warning(f"[Worker] Could not release the claim of mission {mission_id}: {e}")
+
+    async def _mission_status(self, mission_id: Any) -> str | None:
+        """The mission's status in Identity, or None when it cannot be read.
+
+        Unknown means "go ahead": a hiccup talking to Identity must never stop
+        a mission that is really still running.
+        """
+        try:
+            async with _shared_http_client() as client:
+                resp = await client.get(
+                    f"{IDENTITY_SVC}/api/raven/missions/{mission_id}",
+                    headers={"X-Internal-Secret": INTERNAL_SECRET},
+                    timeout=5,
+                )
+                if resp.status != 200:
+                    return None
+                mission = await resp.json()
+                return mission.get("status") if isinstance(mission, dict) else None
+        except Exception as e:
+            log.warning(f"[Worker] Could not read mission {mission_id}'s status: {e}")
+            return None
 
     def _should_upgrade_model(self, result: str, payload: dict[str, Any]) -> bool:
         """
@@ -1786,6 +1863,12 @@ class RavenWorker:
                 json={"status": "executing", "result": f"Retrying with larger model ({upgrade_model}). Previous attempt: {result_str[:200]}"},
                 headers={"X-Internal-Secret": INTERNAL_SECRET}
             )
+
+        # Hand the mission over before the retry job exists: this job is ending,
+        # so its claim would otherwise cancel the retry it just enqueued.
+        job_id = payload.get("_job_id")
+        if job_id:
+            await self.job_queue.release_mission(mission_id, job_id)
 
         await self.job_queue.enqueue_job("raven_resume", payload)
         log.info(f"[Worker] Mission {mission_id} re-enqueued with {upgrade_model} as retry {retry_count}")
