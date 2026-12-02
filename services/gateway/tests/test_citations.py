@@ -1615,3 +1615,114 @@ def test_dotfile_source_path_is_not_stripped():
     report = "## Findings\n\nSee .sources/example.txt:2.\n"
     problems = citations.verify_citations(report, sources)
     assert problems == []
+
+
+# ---------------------------------------------------------------- required_items_for_file
+
+
+def test_required_items_for_file_isolates_sibling_deliverables():
+    items = [
+        "1. Joy-for-Advent-Study.md: Write a Bible study on joy.",
+        "2. Sermon-Manuscript-Joy-for-Advent.md: Write the sermon manuscript.",
+        "3. Slides-Outline-Joy-for-Advent.md: Write the slides outline.",
+    ]
+    assert citations.required_items_for_file(items, "Joy-for-Advent-Study.md") == [items[0]]
+    assert citations.required_items_for_file(items, "Sermon-Manuscript-Joy-for-Advent.md") == [items[1]]
+    assert citations.required_items_for_file(items, "Slides-Outline-Joy-for-Advent.md") == [items[2]]
+
+
+def test_required_items_for_file_preserves_fileless_items():
+    items = [
+        "1. Joy-for-Advent-Study.md: Write a Bible study on joy.",
+        "Include a short prayer at the end.",
+        "2. Sermon-Manuscript-Joy-for-Advent.md: Write the sermon manuscript.",
+    ]
+    filtered = citations.required_items_for_file(items, "Joy-for-Advent-Study.md")
+    assert filtered == [items[0], items[1]]
+
+
+def test_required_items_for_file_matches_relative_path_and_basename():
+    items = [
+        "reports/1. Joy-for-Advent-Study.md: Write a Bible study on joy.",
+        "reports/2. Sermon-Manuscript-Joy-for-Advent.md: Write the sermon manuscript.",
+    ]
+    assert citations.required_items_for_file(items, "reports/1. Joy-for-Advent-Study.md") == [items[0]]
+    assert citations.required_items_for_file(items, "1. Joy-for-Advent-Study.md") == [items[0]]
+    assert citations.required_items_for_file(items, "./reports/2. Sermon-Manuscript-Joy-for-Advent.md") == [items[1]]
+
+
+def test_required_items_for_file_handles_backticks_bold_and_multiple_files():
+    items = [
+        "Create `Sermon-Manuscript.md`, **Sermon-Manuscript.docx**, and Sermon-Extended-Script.md: include the full sermon.",
+        "Slides-Outline.md: outline the slides.",
+    ]
+    assert citations.required_items_for_file(items, "Sermon-Manuscript.md") == [items[0]]
+    assert citations.required_items_for_file(items, "Sermon-Manuscript.docx") == [items[0]]
+    assert citations.required_items_for_file(items, "Sermon-Extended-Script.md") == [items[0]]
+    assert citations.required_items_for_file(items, "Slides-Outline.md") == [items[1]]
+
+
+def test_required_items_for_file_does_not_leak_sibling_items_into_qna_only_missions():
+    items = [
+        "1. What is the main theme?",
+        "2. What are the key verses?",
+    ]
+    assert citations.required_items_for_file(items, "report.md") == items
+
+
+# ---------------------------------------------------------------- natural bible refs
+
+
+def test_verify_citations_accepts_natural_bible_reference_for_fetched_source():
+    sources: dict[str, str] = {}
+    citations.record_source(sources, "bible://nkjv/isaiah-9-2-3", "The people who walked in darkness")
+    report = (
+        "## Scripture\n\n"
+        "The prophecy points to hope (Isaiah 9:2-3, NKJV).\n"
+    )
+    problems = citations.verify_citations(report, sources, require_citations=True)
+    assert not [p for p in problems if p.kind == "uncited_section"]
+
+
+def test_verify_citations_accepts_single_verse_within_fetched_range():
+    sources: dict[str, str] = {}
+    citations.record_source(sources, "bible://nkjv/isaiah-9-2-3", "The people who walked in darkness")
+    report = (
+        "## Scripture\n\n"
+        "The prophecy points to hope (Isaiah 9:2, NKJV).\n"
+    )
+    problems = citations.verify_citations(report, sources, require_citations=True)
+    assert not [p for p in problems if p.kind == "uncited_section"]
+
+
+def test_verify_citations_rejects_unfetched_natural_bible_reference():
+    sources: dict[str, str] = {}
+    citations.record_source(sources, "bible://nkjv/isaiah-9-2-3", "The people who walked in darkness")
+    report = (
+        "## Scripture\n\n"
+        "Another passage says something (John 3:16, NKJV).\n"
+    )
+    problems = citations.verify_citations(report, sources, require_citations=True)
+    assert any(p.kind == "uncited_section" for p in problems)
+
+
+def test_required_items_for_file_preserves_underscores_and_avoids_suffix_collisions():
+    items = [
+        "1. `my_report.md`: Main analysis",
+        "2. `bible-study.md`: Separate study notes",
+    ]
+    assert citations.required_items_for_file(items, "my_report.md") == [items[0]]
+    assert citations.required_items_for_file(items, "study.md") == []
+
+
+def test_verify_citations_accepts_whole_chapter_bible_source():
+    sources: dict[str, str] = {}
+    citations.record_source(sources, "bible://nkjv/isaiah-35", "The wilderness and the wasteland shall be glad")
+    report = (
+        "## Wilderness Joy\n\n"
+        "The desert rejoices and blossoms (Isaiah 35:1-2, NKJV).\n\n"
+        "## Chapter Summary\n\n"
+        "Isaiah 35 traces restoration from exile to Zion.\n"
+    )
+    problems = citations.verify_citations(report, sources, require_citations=True)
+    assert not [p for p in problems if p.kind == "uncited_section"]

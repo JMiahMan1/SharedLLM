@@ -39,6 +39,7 @@ from services.gateway.citations import (
     record_mission_source,
     record_source,
     record_url_alias,
+    required_items_for_file,
     salvage_report,
     verified_section_headings,
     verified_sections_with_citations,
@@ -642,6 +643,7 @@ async def _workspace_read_raw(
     user_context: Mapping[str, Any] | None,
     *,
     max_bytes: int = MAX_SOURCE_BYTES + 10000,
+    quiet_not_found: bool = False,
 ) -> str | None:
     """Read one workspace file through the runtime's normal permission path.
 
@@ -672,9 +674,14 @@ async def _workspace_read_raw(
                 timeout=aiohttp.ClientTimeout(total=20.0),
             )
             if resp.status != 200:
-                log.warning(
-                    f"[AgentLoop] Could not read persisted source {relative_path}: HTTP {resp.status}"
-                )
+                if resp.status == 404 and quiet_not_found:
+                    log.debug(
+                        f"[AgentLoop] Could not read persisted source {relative_path}: HTTP {resp.status}"
+                    )
+                else:
+                    log.warning(
+                        f"[AgentLoop] Could not read persisted source {relative_path}: HTTP {resp.status}"
+                    )
                 return None
             body = await resp.json(content_type=None)
             if isinstance(body, dict) and isinstance(body.get("content"), str):
@@ -730,7 +737,9 @@ async def persist_source_records(
     if not workspace_id or not items:
         return {}
     index = source_store.load_index(
-        await _workspace_read_raw(workspace_id, source_store.INDEX_PATH, user_context)
+        await _workspace_read_raw(
+            workspace_id, source_store.INDEX_PATH, user_context, quiet_not_found=True
+        )
     )
     files: dict[str, str] = {}
     for record in items:
@@ -765,10 +774,12 @@ async def persist_source_records(
     # Only touch a root .gitignore when there is already one or the workspace is
     # a git repo: creating it earlier would suppress the default .gitignore that
     # GitOperationRequest seeds when a code mission initializes its repo.
-    existing_ignore = await _workspace_read_raw(workspace_id, ".gitignore", user_context)
+    existing_ignore = await _workspace_read_raw(
+        workspace_id, ".gitignore", user_context, quiet_not_found=True
+    )
     if existing_ignore is None:
         repo_head = await _workspace_read_raw(
-            workspace_id, ".git/HEAD", user_context, max_bytes=4096
+            workspace_id, ".git/HEAD", user_context, max_bytes=4096, quiet_not_found=True
         )
         if repo_head is None:
             return files
@@ -793,7 +804,9 @@ async def restore_sources_from_workspace(
     if not workspace_id:
         return {}
     index = source_store.load_index(
-        await _workspace_read_raw(workspace_id, source_store.INDEX_PATH, user_context)
+        await _workspace_read_raw(
+            workspace_id, source_store.INDEX_PATH, user_context, quiet_not_found=True
+        )
     )
     files: dict[str, str] = {}
     for key, record in index.items():
@@ -3694,7 +3707,9 @@ async def _source_quote_result(
     if not file_path and workspace_id and key:
         try:
             index = source_store.load_index(
-                await _workspace_read_raw(workspace_id, source_store.INDEX_PATH, user_context)
+                await _workspace_read_raw(
+            workspace_id, source_store.INDEX_PATH, user_context, quiet_not_found=True
+        )
             )
             record = index.get(key)
             if record is None:
@@ -7181,15 +7196,27 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         )
 
     def _persisted_sources_note(*, limit: int = 5) -> str:
-        """A short list of the persisted source files for research-closed turns."""
+        """A short list of persisted source files and fetched bible/calibre keys."""
+        parts: list[str] = []
         files = list(dict.fromkeys(_source_files.values()))[:limit]
-        if not files:
+        if files:
+            parts.append(
+                "Persisted source files: "
+                + ", ".join(files)
+                + " (SourceQuoteRequest quotes them exactly)."
+            )
+        bible_calibre = [
+            key
+            for key in dict.fromkeys((_mission_sources or {}).keys())
+            if str(key).lower().startswith(("bible://", "calibre://"))
+        ][:limit]
+        if bible_calibre:
+            parts.append(
+                "Fetched citable sources: " + ", ".join(bible_calibre)
+            )
+        if not parts:
             return ""
-        return (
-            " Persisted source files: "
-            + ", ".join(files)
-            + " (SourceQuoteRequest quotes them exactly)."
-        )
+        return " " + " ".join(parts)
 
     def _is_report_only() -> bool:
         """True when this mission's deliverables are documents, not code."""
@@ -7311,7 +7338,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 text = await _read_workspace_text(relative_path)
                 if text is None:
                     continue
-                problems = verify_required_items(text, _required_items, _mission_sources)
+                problems = verify_required_items(
+                    text, required_items_for_file(_required_items, relative_path), _mission_sources
+                )
                 for problem in problems:
                     if problem.kind != "required_item" or not problem.message.startswith("Not answered: "):
                         continue
@@ -7478,7 +7507,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             if text is None:
                 continue
             problems = verify_citations(
-                text, _mission_sources, require_citations=True, required_items=_required_items
+                text,
+                _mission_sources,
+                require_citations=True,
+                required_items=required_items_for_file(_required_items, relative_path),
             )
             if problems:
                 problems_by_report[relative_path] = problems
@@ -7549,10 +7581,25 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         f"{_persisted_paths_note(str(problem))}"
                     )
                     listed += 1
+            _github_involved = "github.com" in (query or "").lower() or "raw.githubusercontent.com" in (query or "").lower()
+            if not _github_involved:
+                _github_involved = any(
+                    "github.com" in str(k).lower() or "raw.githubusercontent.com" in str(k).lower()
+                    for k in (_mission_sources or {})
+                )
+            if _github_involved:
+                _citation_hint = (
+                    "Do not claim completion. Fetch https://raw.githubusercontent.com/<owner>/<repo>/<ref>/<path> "
+                    "and cite exact lines, or remove the claim."
+                )
+            else:
+                _citation_hint = (
+                    "Do not claim completion. Fetch and cite your verified sources "
+                    "(URLs, workspace files, bible:// or calibre:// sources), or remove unsupported claims."
+                )
             action_log.append(
                 f"ITERATION {iter_num}: CITATION CHECK FAILED ({len(all_problems)} unsupported claim(s)). "
-                "Do not claim completion. Fetch https://raw.githubusercontent.com/<owner>/<repo>/<ref>/<path> "
-                "and cite exact lines, or remove the claim."
+                f"{_citation_hint}"
                 f"{_persisted_sources_note()}"
             )
             return False, False, all_problems, None
@@ -7582,7 +7629,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         if text is None:
             return []
         problems = verify_citations(
-            text, _mission_sources, require_citations=True, required_items=_required_items
+            text,
+            _mission_sources,
+            require_citations=True,
+            required_items=required_items_for_file(_required_items, relative_path),
         )
         for problem in problems:
             log.warning(f"[AgentLoop] CITATION {relative_path}: {problem}")
@@ -10684,6 +10734,20 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             _citation_section_appended = False
                             _report_problems = await _verify_written_report(fp)
                             _report_feedback = citation_write_feedback(_report_problems)
+                            if not _report_problems:
+                                remaining_missing = [
+                                    p for p in await _missing_deliverable_names() if p != fp
+                                ]
+                                if remaining_missing:
+                                    _report_feedback = (
+                                        f"CITATIONS OK for {fp}. Still need to write: "
+                                        f"{', '.join(remaining_missing)} before calling MissionCompleteRequest."
+                                    )
+                                    _pending_finish_report = None
+                                else:
+                                    _pending_finish_report = fp
+                            else:
+                                _pending_finish_report = None
                             _report_feedback += _persisted_paths_note(_report_feedback)
                             _remember_citation_fix_urls(_report_feedback)
                             action_log.append(f"ITERATION {iter_num}: {_report_feedback}")
@@ -10697,7 +10761,6 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                     _detail = {}
                                     exec_data["detail"] = _detail
                                 _detail["citations_verified"] = not _report_problems
-                            _pending_finish_report = fp if not _report_problems else None
 
                         if (
                             not _gated_this_turn
