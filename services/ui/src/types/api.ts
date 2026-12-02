@@ -58,6 +58,37 @@ export interface Workspace {
   last_sync_at?: string | null;
   last_sync_status?: 'ok' | 'conflicts' | 'error' | null;
   last_sync_error?: string | null;
+  quota_mb?: number | null;
+}
+
+export interface WorkspaceStorageWorkspaceRow {
+  workspace_id: string;
+  display_name: string;
+  owner_user?: string | null;
+  quota_mb?: number | null;
+  used_bytes: number;
+  file_count: number;
+  artifact_count: number;
+}
+
+export interface WorkspaceStorageUserRow {
+  username: string;
+  workspace_count: number;
+  used_bytes: number;
+  quota_mb?: number | null;
+}
+
+export interface WorkspaceStorageSummaryResponse {
+  status: string;
+  workspaces: WorkspaceStorageWorkspaceRow[];
+  users: WorkspaceStorageUserRow[];
+}
+
+export interface UserWorkspaceQuotaRow {
+  username: string;
+  quota_mb?: number | null;
+  updated_at?: string | null;
+  updated_by?: string | null;
 }
 
 /**

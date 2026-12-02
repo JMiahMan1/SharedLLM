@@ -139,4 +139,42 @@ describe('Workspaces page', () => {
     await waitFor(() => expect(deletes).toHaveLength(2));
     expect(deletes[1]).toEqual({ delete_artifacts: false });
   });
+
+  it('admin sees Remove all files in the Edit modal and it calls purge with the matching id', async () => {
+    const purged: string[] = [];
+    confirmMock.mockResolvedValue(true);
+    server.use(
+      listOf(gitWs),
+      http.get('/api/workspaces/storage/summary', () =>
+        HttpResponse.json({
+          status: 'SUCCESS',
+          workspaces: [{ workspace_id: 'code', display_name: 'Code', owner_user: 'admin-user', quota_mb: 100, used_bytes: 2048, file_count: 2, artifact_count: 2 }],
+          users: [],
+        }),
+      ),
+      http.post('/api/workspaces/code/purge-files', async ({ request }) => {
+        const body = (await request.json()) as { confirm_workspace_id: string };
+        purged.push(body.confirm_workspace_id);
+        return HttpResponse.json({ status: 'SUCCESS', workspace_id: 'code', deleted_files: 2, deleted_dirs: 0, freed_bytes: 2048, used_bytes: 0 });
+      }),
+    );
+    renderWithProviders(<Workspaces />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Configure Code' }));
+    const dialog = await screen.findByRole('dialog', { name: /Configure/ });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove all files' }));
+
+    await waitFor(() => expect(purged).toEqual(['code']));
+  });
+
+  it('non-admin does not see Remove all files in the Edit modal', async () => {
+    server.use(
+      http.get('/api/users/me', () => HttpResponse.json({ id: 2, username: 'kid', is_admin: false, role: 'user' })),
+      listOf({ ...gitWs, owner_user: 'kid' }),
+    );
+    renderWithProviders(<Workspaces />);
+
+    expect(await screen.findByRole('button', { name: 'Open Code' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Configure Code' })).not.toBeInTheDocument();
+  });
 });

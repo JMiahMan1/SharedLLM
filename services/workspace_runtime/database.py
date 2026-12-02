@@ -61,6 +61,7 @@ WORKSPACE_COLUMNS: tuple[tuple[str, str], ...] = (
     ("last_sync_status", "VARCHAR"),
     ("last_sync_error", "VARCHAR"),
     ("created_at", "TIMESTAMP"),
+    ("quota_mb", "INTEGER"),
 )
 
 

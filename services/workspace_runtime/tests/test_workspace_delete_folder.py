@@ -11,7 +11,7 @@ from sqlmodel import Session, SQLModel, StaticPool, create_engine
 import services.workspace_runtime.database as database
 import services.workspace_runtime.main as main
 from services.workspace_runtime.main import app
-from services.workspace_runtime.models import Workspace
+from services.workspace_runtime.models import UserWorkspaceQuota, Workspace
 
 H = {"X-Internal-Secret": "test-secret"}
 
@@ -188,6 +188,38 @@ def test_internal_purge_user_removes_managed_private_workspace_folders(ws_env):
     with Session(engine) as session:
         assert session.get(Workspace, "alice-private") is None
         assert session.get(Workspace, "alice-shared") is not None
+
+
+def test_internal_purge_user_removes_user_workspace_quota_row(ws_env):
+    client, engine, _root = ws_env
+    admin_ctx = {"user": "admin-user", "is_admin": True}
+
+    # Set quotas for bob and alice via the PUT route as admin.
+    set_bob = client.put(
+        "/workspaces/quotas/users/bob",
+        json={"quota_mb": 100, "user_context": admin_ctx},
+        headers=H,
+    )
+    assert set_bob.status_code == 200, set_bob.text
+    set_alice = client.put(
+        "/workspaces/quotas/users/alice",
+        json={"quota_mb": 200, "user_context": admin_ctx},
+        headers=H,
+    )
+    assert set_alice.status_code == 200, set_alice.text
+
+    resp = client.post("/internal/users/bob/purge", headers=H)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["username"] == "bob"
+    assert body["removed"].get("userworkspacequota") == 1, body
+
+    # bob's quota row is gone; alice's row is untouched.
+    with Session(engine) as session:
+        assert session.get(UserWorkspaceQuota, "bob") is None
+        alice_row = session.get(UserWorkspaceQuota, "alice")
+        assert alice_row is not None
+        assert alice_row.quota_mb == 200
 
 
 def test_workspace_orphans_detects_unregistered_managed_folders(ws_env):

@@ -1,11 +1,15 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import Workspaces from '../pages/Workspaces';
 import WorkspaceIDE from '../components/workspace/WorkspaceIDE';
 import type { Workspace } from '../types/api';
 import { renderWithProviders } from './render';
 import { server } from './setup';
+
+// The IDE's file tree renders PdfViewer for PDFs; its pdfjs worker URL is
+// irrelevant to these navigation tests and happy-dom refuses the `?url` asset.
+vi.mock('../components/workspace/viewers/PdfViewer', () => ({ PdfViewer: () => null }));
 
 const listOf = (...workspaces: Record<string, unknown>[]) =>
   http.get('/api/workspaces', () => HttpResponse.json({ status: 'SUCCESS', workspaces }));
@@ -14,6 +18,18 @@ const listOf = (...workspaces: Record<string, unknown>[]) =>
 const noArtifacts = () =>
   http.post('/api/workspaces/files/list', () =>
     HttpResponse.json({ status: 'SUCCESS', relative_path: '.', entries: [], truncated: false }),
+  );
+
+const storageSummary = () =>
+  http.get('/api/workspaces/storage/summary', () =>
+    HttpResponse.json({
+      status: 'SUCCESS',
+      workspaces: [
+        { workspace_id: 'code', display_name: 'Code', owner_user: 'default', quota_mb: 100, used_bytes: 2048, file_count: 2, artifact_count: 2 },
+        { workspace_id: 'sermons', display_name: 'Sermons', owner_user: 'default', quota_mb: null, used_bytes: 1024, file_count: 1, artifact_count: 1 },
+      ],
+      users: [],
+    }),
   );
 
 const gitWs = {
@@ -69,7 +85,7 @@ const ideServer = () =>
 
 describe('Workspaces page on mobile', () => {
   it('filters the workspace list from the search box', async () => {
-    server.use(listOf(gitWs, nextcloudWs), noArtifacts());
+    server.use(listOf(gitWs, nextcloudWs), noArtifacts(), storageSummary());
     renderWithProviders(<Workspaces />);
 
     const search = await screen.findByPlaceholderText('Search workspaces...');
@@ -86,25 +102,17 @@ describe('Workspaces page on mobile', () => {
     expect(screen.queryByText('Sermons')).not.toBeInTheDocument();
   });
 
-  it('collapses and reopens the All Mission Artifacts panel', async () => {
-    server.use(listOf(gitWs), noArtifacts());
+  it('shows per-workspace artifact summary and artifacts action', async () => {
+    server.use(listOf(gitWs), noArtifacts(), storageSummary());
     renderWithProviders(<Workspaces />);
 
-    const toggle = await screen.findByRole('button', { name: /All Mission Artifacts/ });
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(await screen.findByText(/No artifacts found yet/)).toBeInTheDocument();
-
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText(/No artifacts found yet/)).not.toBeInTheDocument();
-
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(await screen.findByText(/No artifacts found yet/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Open artifacts for Code' })).toBeInTheDocument();
+    expect(await screen.findByText(/2 artifacts/i)).toBeInTheDocument();
+    expect(screen.getByText(/100 MB quota/i)).toBeInTheDocument();
   });
 
   it('hides per-workspace details and the push webhook behind one toggle', async () => {
-    server.use(listOf(gitWs), noArtifacts());
+    server.use(listOf(gitWs), noArtifacts(), storageSummary());
     renderWithProviders(<Workspaces />);
 
     const toggle = await screen.findByRole('button', { name: /Details & Webhook/ });
