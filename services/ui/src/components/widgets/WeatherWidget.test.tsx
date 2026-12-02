@@ -65,12 +65,20 @@ describe('WeatherWidget', () => {
     expect(screen.getByRole('list', { name: 'Next 12 hours' }).children).toHaveLength(12);
     expect(screen.getByText('3 PM')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'This week' })).not.toBeInTheDocument();
+
+    const humidity = screen.getByText('Humidity 83%');
+    expect(humidity).toBeInTheDocument();
+    expect(humidity.closest('.sr-only')).toBeNull();
+    expect(screen.getAllByTitle('Chance of precipitation').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/chance of precipitation/i).length).toBeGreaterThan(0);
   });
 
   it('adds the week when wide, and keeps small to the reading', async () => {
     server.use(http.get('/api/weather', () => HttpResponse.json(forecast)));
     const { unmount } = renderWidget('wide');
-    expect(await screen.findByRole('list', { name: 'This week' })).toHaveTextContent('Today');
+    const week = await screen.findByRole('list', { name: 'This week' });
+    expect(week).toHaveTextContent('Today');
+    expect(screen.getAllByTitle('Chance of precipitation').length).toBeGreaterThan(0);
     unmount();
     renderWidget('small');
     await screen.findByTestId('weather-now');

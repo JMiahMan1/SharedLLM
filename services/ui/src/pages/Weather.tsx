@@ -308,8 +308,13 @@ export default function Weather() {
 
       {/* Today planner: hints + 24-hour strip */}
       <section className="glass-panel space-y-3 rounded-2xl p-4" data-testid="weather-today-planner">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs font-black uppercase tracking-widest text-slate-400">Today&apos;s plan</h2>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <div className="flex items-center gap-2">
+            <h2 className="text-xs font-black uppercase tracking-widest text-slate-400">Today&apos;s plan</h2>
+            <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+              <Umbrella size={11} className="text-sky-300" aria-hidden="true" /> Precip chance
+            </span>
+          </div>
           {heads.length === 0 && (
             <Link
               to={isAdmin ? '/admin' : '/settings'}
@@ -371,9 +376,18 @@ export default function Weather() {
                 <span className="text-[11px] text-slate-400">{formatClock(h.ts, offset, use24h)}</span>
                 <WeatherGlyph icon={h.icon} isDay={hourIsDay} size={18} moonPhase={todayMoon} />
                 <span className="text-sm font-semibold text-white">{round(h.temp)}°</span>
-                <span className="text-[10px] text-sky-300">
-                  {(h.precip_prob ?? 0) > 0 ? `${Math.round(h.precip_prob!)}%` : '\u00A0'}
-                </span>
+                {(h.precip_prob ?? 0) > 0 ? (
+                  <span
+                    className="inline-flex items-center justify-center gap-0.5 text-[10px] text-sky-300"
+                    title="Chance of precipitation"
+                  >
+                    <Umbrella size={10} className="shrink-0" aria-hidden="true" />
+                    {Math.round(h.precip_prob!)}%
+                    <span className="sr-only"> chance of precipitation</span>
+                  </span>
+                ) : (
+                  <span className="text-[10px]">{'\u00A0'}</span>
+                )}
               </div>
             );
           })}
@@ -382,10 +396,15 @@ export default function Weather() {
 
       {/* 5-day list (expand to 7) */}
       <section className="glass-panel space-y-2 rounded-2xl p-4" data-testid="weather-daily-list">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs font-black uppercase tracking-widest text-slate-400">
-            {showAllDays ? '7-day forecast' : '5-day forecast'}
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <div className="flex items-center gap-2">
+            <h2 className="text-xs font-black uppercase tracking-widest text-slate-400">
+              {showAllDays ? '7-day forecast' : '5-day forecast'}
+            </h2>
+            <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+              <Umbrella size={11} className="text-sky-300" aria-hidden="true" /> Precip chance
+            </span>
+          </div>
           {daily.length > 5 && (
             <button
               type="button"
@@ -428,8 +447,17 @@ export default function Weather() {
                     {dayLabel(d.date, idx)}
                   </span>
                   <WeatherGlyph icon={d.icon} size={18} moonPhase={dayMoon} />
-                  <span className="w-9 shrink-0 text-right text-xs text-sky-300">
-                    {(d.precip_prob ?? 0) > 0 ? `${Math.round(d.precip_prob!)}%` : ''}
+                  <span
+                    className="inline-flex w-12 shrink-0 items-center justify-end gap-0.5 text-xs text-sky-300"
+                    title="Chance of precipitation"
+                  >
+                    {(d.precip_prob ?? 0) > 0 ? (
+                      <>
+                        <Umbrella size={11} className="shrink-0" aria-hidden="true" />
+                        {Math.round(d.precip_prob!)}%
+                        <span className="sr-only"> chance of precipitation</span>
+                      </>
+                    ) : null}
                   </span>
                   <span className="w-8 shrink-0 text-right text-xs text-slate-400">{round(d.low)}°</span>
                   <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
@@ -450,7 +478,8 @@ export default function Weather() {
                   >
                     <p className="text-xs text-slate-300">
                       {d.label} | High {round(d.high)}{units.temp}, Low {round(d.low)}{units.temp}
-                      {d.moon_phase ? ` | ${d.moon_phase} (${Math.round(d.moon_illumination ?? 0)}%)` : ''}
+                      {d.moon_phase ? ` | ${d.moon_phase} (${Math.round(d.moon_illumination ?? 0)}% lit)` : ''}
+                      {(d.precip_prob ?? 0) > 0 ? ` | ${Math.round(d.precip_prob!)}% precip` : ''}
                     </p>
                     {dayHints.length > 0 && (
                       <ul className="flex flex-wrap gap-1.5">

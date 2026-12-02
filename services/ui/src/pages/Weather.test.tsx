@@ -115,6 +115,8 @@ describe('Weather page', () => {
     expect(hero).toHaveTextContent('Feels like 63°F');
 
     expect(screen.getByTestId('weather-planning-hints')).toHaveTextContent('Rain likely 2 PM-4 PM.');
+    expect(screen.getAllByText('Precip chance').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByTitle('Chance of precipitation').length).toBeGreaterThan(0);
     expect(screen.getByTestId('hourly-sunrise-marker')).toBeInTheDocument();
     expect(screen.getByTestId('hourly-sunset-marker')).toBeInTheDocument();
 
@@ -125,7 +127,10 @@ describe('Weather page', () => {
 
     // Tap a day to expand its details
     fireEvent.click(screen.getByTestId('day-row-2026-11-03'));
-    expect(screen.getByTestId('day-detail-2026-11-03')).toHaveTextContent('Waxing Crescent');
+    const dayDetail = screen.getByTestId('day-detail-2026-11-03');
+    expect(dayDetail).toHaveTextContent('Waxing Crescent');
+    expect(dayDetail).toHaveTextContent('% lit');
+    expect(dayDetail).toHaveTextContent('80% precip');
 
     // Detail tiles including AQI and sun arc
     expect(screen.getByTestId('tile-uv')).toHaveTextContent('5');

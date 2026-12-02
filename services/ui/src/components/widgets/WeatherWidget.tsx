@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, CloudOff, CloudSun, Droplets, Sun, Wind, Zap } from 'lucide-react';
+import { AlertTriangle, CloudOff, CloudSun, Droplets, Sun, Umbrella, Wind, Zap } from 'lucide-react';
 import type { IWidgetProps } from '../../types/widget';
 import { useWeather } from '../../hooks/useWeather';
 import { api } from '../../services/api';
@@ -194,9 +194,9 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
               <Wind size={11} aria-hidden="true" />
               <span><span className="sr-only">Wind </span>{round(current.wind)} {units.wind}</span>
             </p>
-            <p className="flex items-center justify-end gap-1">
+            <p className="flex items-center justify-end gap-1" title="Humidity">
               <Droplets size={11} aria-hidden="true" />
-              <span><span className="sr-only">Humidity </span>{round(current.humidity)}%</span>
+              <span>Humidity {round(current.humidity)}%</span>
             </p>
           </div>
         )}
@@ -213,12 +213,17 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
               {hours.map((h) => {
                 const hDay = h.is_day == null ? true : Boolean(h.is_day);
                 return (
-                  <li key={h.ts} className="flex w-10 shrink-0 flex-col items-center gap-1 text-center">
+                  <li key={h.ts} className="flex w-11 shrink-0 flex-col items-center gap-1 text-center">
                     <span className="text-[10px] text-slate-500">{hourLabel(h.ts, data.utc_offset_seconds)}</span>
                     <WeatherGlyph icon={h.icon} isDay={hDay} label={h.label} moonPhase={moonPhase} />
                     <span className="text-xs font-semibold text-white">{round(h.temp)}°</span>
-                    <span className={`text-[10px] ${(h.precip_prob ?? 0) >= 50 ? 'text-sky-300' : 'text-slate-500'}`}>
+                    <span
+                      className={`inline-flex items-center justify-center gap-0.5 text-[10px] ${(h.precip_prob ?? 0) >= 50 ? 'text-sky-300' : 'text-slate-500'}`}
+                      title="Chance of precipitation"
+                    >
+                      <Umbrella size={9} className="shrink-0" aria-hidden="true" />
                       {round(h.precip_prob)}%
+                      <span className="sr-only"> chance of precipitation</span>
                     </span>
                   </li>
                 );
@@ -233,9 +238,18 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
                   <li key={d.date} className="flex items-center gap-2 text-xs">
                     <span className="w-10 shrink-0 text-slate-400">{dayLabel(d.date, i)}</span>
                     <WeatherGlyph icon={d.icon} size={14} label={d.label} />
-                    <span className="w-9 shrink-0 text-right text-sky-300">
-                      {(d.precip_prob ?? 0) >= 20 ? `${round(d.precip_prob)}%` : ''}
-                    </span>
+                    {(d.precip_prob ?? 0) >= 20 ? (
+                      <span
+                        className="inline-flex w-12 shrink-0 items-center justify-end gap-0.5 text-sky-300"
+                        title="Chance of precipitation"
+                      >
+                        <Umbrella size={11} className="shrink-0" aria-hidden="true" />
+                        {round(d.precip_prob)}%
+                        <span className="sr-only"> chance of precipitation</span>
+                      </span>
+                    ) : (
+                      <span className="w-12 shrink-0" />
+                    )}
                     <span className="ml-auto text-slate-400">{round(d.low)}°</span>
                     <span className="w-8 text-right font-semibold text-white">{round(d.high)}°</span>
                   </li>
