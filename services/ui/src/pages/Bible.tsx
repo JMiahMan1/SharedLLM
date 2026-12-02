@@ -186,6 +186,8 @@ function BibleReaderPane({
   const [input, setInput] = useState(requestedRef ?? chapterRef(position));
   const [searchTerm, setSearchTerm] = useState<string | null>(null);
   const [activeVerse, setActiveVerse] = useState<BibleVerse | null>(null);
+  // A verse landed on from a deep link is highlighted until the reader taps another verse.
+  const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
   const [speakingVerses, setSpeakingVerses] = useState<{ start: number; end: number } | null>(null);
   const [focusing, setFocusing] = useState(false);
   const [listening, setListening] = useState(false);
@@ -341,7 +343,10 @@ function BibleReaderPane({
     // Priority: deep link verse > linked verse from ref > saved position > verse 1
     const verse = requestedVerse ?? linked ?? (sameChapter ? resume!.verse : 1);
     const fraction = (requestedVerse || linked) ? 0 : sameChapter ? (resume!.fraction ?? 0) : 0;
-    if (linked !== null) honoredSeqRef.current = requestedSeq;
+    if (linked !== null || requestedVerse) honoredSeqRef.current = requestedSeq;
+    if (requestedVerse || linked !== null) {
+      setHighlightedKey(`${shown.chapter_start}:${verse}`);
+    }
     setTracked({ key: `${shown.book} ${shown.chapter_start}`, verse });
     resumePositionRef.current = { book: shown.book, chapter: shown.chapter_start, verse, fraction };
     lastSavedVerse.current = verse;
@@ -683,11 +688,11 @@ function BibleReaderPane({
                     theme={preferences.theme}
                     loading={isFetching}
                     error={error instanceof Error ? error.message : null}
-                    onVerseTap={setActiveVerse}
+                    onVerseTap={(v) => { setHighlightedKey(null); setActiveVerse(v); }}
                     onRetry={() => void refetch()}
                     // Two panes line up verse by verse, so each keeps one verse to a line.
                     layout="verses"
-                    selectedKey={activeVerse ? `${activeVerse.chapter}:${activeVerse.verse}` : null}
+                    selectedKey={activeVerse ? `${activeVerse.chapter}:${activeVerse.verse}` : highlightedKey}
                   />
                 )}
               </ParallelReader>
@@ -704,10 +709,10 @@ function BibleReaderPane({
                 theme={preferences.theme}
                 loading={isFetching}
                 error={error instanceof Error ? error.message : null}
-                onVerseTap={setActiveVerse}
+                onVerseTap={(v) => { setHighlightedKey(null); setActiveVerse(v); }}
                 onRetry={() => void refetch()}
                 layout={preferences.layout ?? 'flow'}
-                selectedKey={activeVerse ? `${activeVerse.chapter}:${activeVerse.verse}` : null}
+                selectedKey={activeVerse ? `${activeVerse.chapter}:${activeVerse.verse}` : highlightedKey}
               />
             )}
             {/* Turning the page never covers the words. From a tablet up the
@@ -772,7 +777,7 @@ function BibleReaderPane({
           onPrev={() => step(-1)}
           onNext={() => step(1)}
           onClose={() => setFocusing(false)}
-          onVerseTap={setActiveVerse}
+          onVerseTap={(v) => { setHighlightedKey(null); setActiveVerse(v); }}
           autoScrollPaused={Boolean(activeVerse)}
         />
       )}

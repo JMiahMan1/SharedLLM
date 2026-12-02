@@ -1,0 +1,64 @@
+{
+  "about": "Encouragement verse references and reminder message templates for Bible reminders. Verse text is never stored here; it is resolved from the local Bible database at runtime. References only: {osis, book, chapter, verse, end_verse}.",
+  "welcome_back": [
+    {"osis": "Lam", "book": "Lamentations", "chapter": 3, "verse": 22, "end_verse": 23},
+    {"osis": "Ps", "book": "Psalm", "chapter": 103, "verse": 13, "end_verse": 14},
+    {"osis": "Isa", "book": "Isaiah", "chapter": 40, "verse": 31, "end_verse": 31},
+    {"osis": "Ps", "book": "Psalm", "chapter": 119, "verse": 105, "end_verse": 105},
+    {"osis": "2Cor", "book": "2 Corinthians", "chapter": 12, "verse": 9, "end_verse": 9},
+    {"osis": "Ps", "book": "Psalm", "chapter": 37, "verse": 23, "end_verse": 24},
+    {"osis": "Jer", "book": "Jeremiah", "chapter": 29, "verse": 11, "end_verse": 11},
+    {"osis": "Phil", "book": "Philippians", "chapter": 4, "verse": 13, "end_verse": 13},
+    {"osis": "Ps", "book": "Psalm", "chapter": 27, "verse": 14, "end_verse": 14},
+    {"osis": "Isa", "book": "Isaiah", "chapter": 43, "verse": 18, "end_verse": 19}
+  ],
+  "streak_milestone": {
+    "1": {"osis": "Ps", "book": "Psalm", "chapter": 1, "verse": 2, "end_verse": 3},
+    "3": {"osis": "Eccl", "book": "Ecclesiastes", "chapter": 4, "verse": 12, "end_verse": 12},
+    "7": {"osis": "Ps", "book": "Psalm", "chapter": 119, "verse": 164, "end_verse": 164},
+    "14": {"osis": "Ps", "book": "Psalm", "chapter": 119, "verse": 97, "end_verse": 97},
+    "30": {"osis": "Ps", "book": "Psalm", "chapter": 119, "verse": 11, "end_verse": 11},
+    "100": {"osis": "Ps", "book": "Psalm", "chapter": 119, "verse": 9, "end_verse": 11}
+  },
+  "daily_encouragement": [
+    {"osis": "Ps", "book": "Psalm", "chapter": 119, "verse": 18, "end_verse": 18},
+    {"osis": "Jas", "book": "James", "chapter": 1, "verse": 22, "end_verse": 22},
+    {"osis": "Col", "book": "Colossians", "chapter": 3, "verse": 16, "end_verse": 16},
+    {"osis": "Ps", "book": "Psalm", "chapter": 19, "verse": 7, "end_verse": 7},
+    {"osis": "Matt", "book": "Matthew", "chapter": 4, "verse": 4, "end_verse": 4},
+    {"osis": "Josh", "book": "Joshua", "chapter": 1, "verse": 8, "end_verse": 8},
+    {"osis": "Ps", "book": "Psalm", "chapter": 119, "verse": 11, "end_verse": 11},
+    {"osis": "2Tim", "book": "2 Timothy", "chapter": 3, "verse": 16, "end_verse": 17}
+  ],
+  "templates": {
+    "reengage": {
+      "title": "Bible",
+      "bodies": [
+        "Today's verse is ready whenever you are.",
+        "Try a reading plan: a few minutes a day.",
+        "Listen to a chapter read aloud on the way somewhere.",
+        "Play today's Bible quiz with the family.",
+        "Memorize one verse this week.",
+        "Pick up where you left off."
+      ]
+    },
+    "streak": {
+      "title": "Keep your streak going",
+      "day1": "Day 1 down! Keep going: your streak is just beginning.",
+      "under7": "You're on a {streak}-day streak! Don't break it now.",
+      "under30": "A {streak}-day streak: that's faithfulness. Keep it going.",
+      "over30": "{streak} days straight. You're building a habit that lasts.",
+      "continue_study": " Continue your study where you left off?",
+      "continue_reading": " Continue in {book} {chapter}:{verse}?",
+      "continue_generic": " Want to continue where you left off?"
+    },
+    "votd": {
+      "title": "Verse of the Day",
+      "body": "{reference}: {text}"
+    },
+    "study": {
+      "title": "Continue your study",
+      "body": "Pick up your study where you left off."
+    }
+  }
+}
