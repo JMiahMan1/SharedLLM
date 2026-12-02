@@ -307,3 +307,180 @@ def test_reminder_loop_runs_reengage_after_remind(monkeypatch):
             )
         )
     assert calls == ["remind", "reengage"]
+
+
+# --- Brief: VOTD, study, streak, reengage deep links, JSON encouragements ---
+
+
+def _seed_state(engine, username="sam", **kwargs):
+    with Session(engine) as session:
+        state = session.get(UserBibleState, username)
+        if state is None:
+            state = UserBibleState(username=username, **kwargs)
+            session.add(state)
+        else:
+            for k, v in kwargs.items():
+                setattr(state, k, v)
+        session.commit()
+
+
+def test_votd_morning_reminder_fires_once_and_deep_links(loaded_client: TestClient, monkeypatch):
+    from services.bible import votd as votd_mod
+
+    engine = bible_main.app.state.engine
+    _seed_state(engine, "sam", reminder_time="08:00")
+    today = datetime.now().date().isoformat()
+    now = datetime.now().replace(hour=8, minute=5, second=0, microsecond=0)
+
+    with Session(engine) as session:
+        pick = votd_mod.pick(session, day=now.date(), version="kjv")
+        due = reminders.votd_due_now(session, now)
+
+    assert len(due) == 1
+    username, note = due[0]
+    assert username == "sam"
+    assert note["once"] == f"bible:votd:sam:{today}"
+    link = note["data"]["link"]
+    assert link["route"] == "bible"
+    assert link["query"]["tab"] == "read"
+    assert link["query"]["ref"] == f"{pick['osis']} {pick['chapter']}:{pick['verse']}"
+    assert link["query"]["verse"] == str(pick["verse"])
+    assert link["hash"] == f"v{pick['verse']}"
+    assert note["data"]["url"] == link["href"]
+    assert note["actions"] == [{"label": "Open", "type": "view", "url": link["href"]}]
+
+    # once-per-day: sending with same once key relies on notify; due_now still returns it,
+    # but the once key is stable.
+    with Session(engine) as session:
+        due2 = reminders.votd_due_now(session, now)
+    assert due2[0][1]["once"] == note["once"]
+
+
+def test_votd_reminder_respects_quiet_hours(loaded_client: TestClient):
+    engine = bible_main.app.state.engine
+    _seed_state(engine, "sam", reminder_time="08:00")
+    now = datetime.now().replace(hour=22, minute=5, second=0, microsecond=0)
+    with Session(engine) as session:
+        assert reminders.votd_due_now(session, now) == []
+    now = datetime.now().replace(hour=6, minute=30, second=0, microsecond=0)
+    with Session(engine) as session:
+        assert reminders.votd_due_now(session, now) == []
+
+
+def test_study_reminder_deep_links_to_studies(loaded_client: TestClient):
+    engine = bible_main.app.state.engine
+    _seed_state(engine, "sam", last_study_book_id=7, last_study_section_ordinal=3)
+    today = datetime.now().date().isoformat()
+    with Session(engine) as session:
+        msg = reminders.study_message_for(session, "sam", today)
+    assert msg is not None
+    link = msg["data"]["link"]
+    assert link["route"] == "bible"
+    assert link["query"]["tab"] == "studies"
+    assert link["query"]["book"] == "7"
+    assert link["query"]["ordinal"] == "3"
+    assert msg["actions"][0]["url"] == link["href"]
+
+
+def test_message_for_fallback_uses_votd(loaded_client: TestClient):
+    from services.bible import votd as votd_mod
+
+    engine = bible_main.app.state.engine
+    _seed_state(engine, "sam", reminder_time="07:00", last_book="", last_chapter=0, last_study_book_id=0)
+    today = datetime.now().date().isoformat()
+    with Session(engine) as session:
+        note = reminders.message_for(session, "sam", today)
+        pick = votd_mod.pick(session, day=datetime.now().date(), version="kjv")
+    link = note["data"]["link"]
+    assert link["query"]["tab"] == "read"
+    assert link["query"]["ref"] == f"{pick['osis']} {pick['chapter']}:{pick['verse']}"
+    assert link["hash"] == f"v{pick['verse']}"
+    assert note["actions"][0]["type"] == "view"
+
+
+def test_streak_encouragement_deep_links(loaded_client: TestClient, monkeypatch):
+    from services.bible import metrics as metrics_mod
+    from services.bible import votd as votd_mod
+
+    engine = bible_main.app.state.engine
+    today = datetime.now().date().isoformat()
+    # active study
+    _seed_state(engine, "sam", reminder_time="07:00", last_study_book_id=5, last_study_section_ordinal=2)
+    monkeypatch.setattr(metrics_mod, "compute", lambda *a, **k: {"read_streak_current": 5})
+    with Session(engine) as session:
+        msg = reminders.streak_message_for(session, "sam", today)
+    assert msg["data"]["link"]["query"]["tab"] == "studies"
+    assert msg["data"]["link"]["query"]["book"] == "5"
+    assert msg["actions"][0]["url"] == msg["data"]["link"]["href"]
+
+    # last reading chapter+verse
+    _seed_state(engine, "sam", last_study_book_id=0, last_book="John", last_chapter=3, last_verse=16)
+    with Session(engine) as session:
+        msg = reminders.streak_message_for(session, "sam", today)
+    assert msg["data"]["link"]["query"]["ref"] == "John 3:16"
+    assert msg["data"]["link"]["hash"] == "v16"
+
+    # VOTD fallback
+    _seed_state(engine, "sam", last_study_book_id=0, last_book="", last_chapter=0, last_verse=0)
+    with Session(engine) as session:
+        msg = reminders.streak_message_for(session, "sam", today)
+        pick = votd_mod.pick(session, day=datetime.now().date(), version="kjv")
+    assert msg["data"]["link"]["query"]["ref"] == f"{pick['osis']} {pick['chapter']}:{pick['verse']}"
+
+
+def test_reengage_nudge_deep_links_to_votd(loaded_client: TestClient):
+    from services.bible import votd as votd_mod
+
+    engine = bible_main.app.state.engine
+    today = datetime.now().date().isoformat()
+    with Session(engine) as session:
+        note = reminders.reengage_message(3, session=session, today=today, version="kjv")
+        pick = votd_mod.pick(session, day=datetime.now().date(), version="kjv")
+    link = note["data"]["link"]
+    assert link["query"]["tab"] == "read"
+    assert link["query"]["ref"] == f"{pick['osis']} {pick['chapter']}:{pick['verse']}"
+    assert link["hash"] == f"v{pick['verse']}"
+    assert note["actions"][0]["url"] == link["href"]
+
+
+def test_reengage_falls_back_to_today_when_no_bible(engine):
+    # No bible imported in this engine
+    with Session(engine) as session:
+        note = reminders.reengage_message(3, session=session, today="2026-02-10", version="kjv")
+    assert note["data"]["link"]["query"]["tab"] == "today"
+
+
+def test_encouragements_load_from_json_and_env_override(tmp_path, monkeypatch):
+    import json
+
+    from services.bible import encouragement
+
+    data = {
+        "welcome_back": [{"osis": "John", "book": "John", "chapter": 3, "verse": 16, "end_verse": 16}],
+        "streak_milestone": {"1": {"osis": "John", "book": "John", "chapter": 3, "verse": 16, "end_verse": 16}},
+        "daily_encouragement": [{"osis": "John", "book": "John", "chapter": 3, "verse": 16, "end_verse": 16}],
+        "templates": {"reengage": {"title": "Bible", "bodies": ["Test body."]}},
+    }
+    p = tmp_path / "enc.json"
+    p.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setenv("BIBLE_ENCOURAGEMENTS_PATH", str(p))
+    encouragement._CACHE.update({"path": None, "mtime": None, "data": None})
+    loaded = encouragement.load_encouragements()
+    assert loaded["daily_encouragement"][0]["osis"] == "John"
+    verse = encouragement.pick_daily_encouragement()
+    assert verse.reference == "John 3:16"
+    assert verse.book == "John"
+    # no hardcoded text in python; with no session, text resolves to empty
+    assert verse.text == ""
+
+
+def test_no_hardcoded_verse_texts_in_python():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    for name in ["encouragement.py", "reminders.py"]:
+        text = (root / name).read_text(encoding="utf-8")
+        # No known verse text fragments from the old hardcoded lists.
+        assert "steadfast love of the LORD never ceases" not in text
+        assert "lamp to my feet and a light to my path" not in text
+        assert "All Scripture is breathed out by God" not in text
+        assert "I can do all things through him" not in text

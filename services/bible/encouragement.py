@@ -1,12 +1,25 @@
 """Encouraging verses for Bible reading milestones and returns.
 
-These verses are chosen to be warm, non-preachy, and broadly encouraging.
-Each is attributed with book, chapter, and verse.
+Verse references and message templates live in ``data/encouragements.json``
+(configurable via ``BIBLE_ENCOURAGEMENTS_PATH``). Only references are stored;
+verse text is resolved dynamically from the local Bible database when a
+Session is available.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+import os
 import random
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from sqlmodel import Session, select
+
+from . import books as book_table
+from .models import BibleVerse
+
+_DEFAULT_PATH = Path(__file__).resolve().parent / "data" / "encouragements.json"
 
 
 @dataclass(frozen=True)
@@ -16,199 +29,148 @@ class EncouragingVerse:
     book: str
     chapter: int
     verse: int
+    osis: str = ""
+    end_verse: int = 0
 
 
-# Verses for when someone returns after a break
-WELCOME_BACK_VERSES: list[EncouragingVerse] = [
-    EncouragingVerse(
-        reference="Lamentations 3:22-23",
-        text="The steadfast love of the LORD never ceases; his mercies never come to an end; they are new every morning; great is your faithfulness.",
-        book="Lamentations",
-        chapter=3,
-        verse=22,
-    ),
-    EncouragingVerse(
-        reference="Psalm 103:13-14",
-        text="As a father shows compassion to his children, so the LORD shows compassion to those who fear him. For he knows our frame; he remembers that we are dust.",
-        book="Psalm",
-        chapter=103,
-        verse=13,
-    ),
-    EncouragingVerse(
-        reference="Isaiah 40:31",
-        text="But they who wait for the LORD shall renew their strength; they shall mount up with wings like eagles; they shall run and not be weary; they shall walk and not faint.",
-        book="Isaiah",
-        chapter=40,
-        verse=31,
-    ),
-    EncouragingVerse(
-        reference="Psalm 119:105",
-        text="Your word is a lamp to my feet and a light to my path.",
-        book="Psalm",
-        chapter=119,
-        verse=105,
-    ),
-    EncouragingVerse(
-        reference="2 Corinthians 12:9",
-        text="But he said to me, 'My grace is sufficient for you, for my power is made perfect in weakness.'",
-        book="2 Corinthians",
-        chapter=12,
-        verse=9,
-    ),
-    EncouragingVerse(
-        reference="Psalm 37:23-24",
-        text="The steps of a man are established by the LORD, when he delights in his way; though he fall, he shall not be cast headlong, for the LORD upholds his hand.",
-        book="Psalm",
-        chapter=37,
-        verse=23,
-    ),
-    EncouragingVerse(
-        reference="Jeremiah 29:11",
-        text="For I know the plans I have for you, declares the LORD, plans for welfare and not for evil, to give you a future and a hope.",
-        book="Jeremiah",
-        chapter=29,
-        verse=11,
-    ),
-    EncouragingVerse(
-        reference="Philippians 4:13",
-        text="I can do all things through him who strengthens me.",
-        book="Philippians",
-        chapter=4,
-        verse=13,
-    ),
-    EncouragingVerse(
-        reference="Psalm 27:14",
-        text="Wait for the LORD; be strong, and let your heart take courage; wait for the LORD!",
-        book="Psalm",
-        chapter=27,
-        verse=14,
-    ),
-    EncouragingVerse(
-        reference="Isaiah 43:18-19",
-        text="Remember not the former things, nor consider the things of old. Behold, I am doing a new thing; now it springs forth, do you not perceive it?",
-        book="Isaiah",
-        chapter=43,
-        verse=18,
-    ),
-]
-
-# Verses for streak milestones
-STREAK_MILESTONE_VERSES: dict[int, EncouragingVerse] = {
-    1: EncouragingVerse(
-        reference="Psalm 1:2-3",
-        text="But his delight is in the law of the LORD, and on his law he meditates day and night. He is like a tree planted by streams of water.",
-        book="Psalm",
-        chapter=1,
-        verse=2,
-    ),
-    3: EncouragingVerse(
-        reference="Ecclesiastes 4:12",
-        text="And though a man might prevail against one who is alone, two will withstand him: a threefold cord is not quickly broken.",
-        book="Ecclesiastes",
-        chapter=4,
-        verse=12,
-    ),
-    7: EncouragingVerse(
-        reference="Psalm 119:164",
-        text="Seven times a day I praise you for your righteous rules.",
-        book="Psalm",
-        chapter=119,
-        verse=164,
-    ),
-    14: EncouragingVerse(
-        reference="Psalm 119:97",
-        text="Oh how I love your law! It is my meditation all the day.",
-        book="Psalm",
-        chapter=119,
-        verse=97,
-    ),
-    30: EncouragingVerse(
-        reference="Psalm 119:11",
-        text="I have stored up your word in my heart, that I might not sin against you.",
-        book="Psalm",
-        chapter=119,
-        verse=11,
-    ),
-    100: EncouragingVerse(
-        reference="Psalm 119:9-11",
-        text="How can a young man keep his way pure? By guarding it according to your word. With my whole heart I seek you; let me not wander from your commandments! I have stored up your word in my heart, that I might not sin against you.",
-        book="Psalm",
-        chapter=119,
-        verse=9,
-    ),
-}
-
-# General encouraging verses for daily reminders
-DAILY_ENCOURAGEMENT_VERSES: list[EncouragingVerse] = [
-    EncouragingVerse(
-        reference="Psalm 119:18",
-        text="Open my eyes, that I may behold wondrous things out of your law.",
-        book="Psalm",
-        chapter=119,
-        verse=18,
-    ),
-    EncouragingVerse(
-        reference="James 1:22",
-        text="But be doers of the word, and not hearers only, deceiving yourselves.",
-        book="James",
-        chapter=1,
-        verse=22,
-    ),
-    EncouragingVerse(
-        reference="Colossians 3:16",
-        text="Let the word of Christ dwell in you richly, teaching and admonishing one another in all wisdom.",
-        book="Colossians",
-        chapter=3,
-        verse=16,
-    ),
-    EncouragingVerse(
-        reference="Psalm 19:7",
-        text="The law of the LORD is perfect, reviving the soul; the testimony of the LORD is sure, making wise the simple.",
-        book="Psalm",
-        chapter=19,
-        verse=7,
-    ),
-    EncouragingVerse(
-        reference="Matthew 4:4",
-        text="Man shall not live by bread alone, but by every word that comes from the mouth of God.",
-        book="Matthew",
-        chapter=4,
-        verse=4,
-    ),
-    EncouragingVerse(
-        reference="Joshua 1:8",
-        text="This Book of the Law shall not depart from your mouth, but you shall meditate on it day and night.",
-        book="Joshua",
-        chapter=1,
-        verse=8,
-    ),
-    EncouragingVerse(
-        reference="Psalm 119:11",
-        text="I have stored up your word in my heart, that I might not sin against you.",
-        book="Psalm",
-        chapter=119,
-        verse=11,
-    ),
-    EncouragingVerse(
-        reference="2 Timothy 3:16-17",
-        text="All Scripture is breathed out by God and profitable for teaching, for reproof, for correction, and for training in righteousness.",
-        book="2 Timothy",
-        chapter=3,
-        verse=16,
-    ),
-]
+def _data_path() -> Path:
+    override = os.environ.get("BIBLE_ENCOURAGEMENTS_PATH", "").strip()
+    return Path(override) if override else _DEFAULT_PATH
 
 
-def pick_welcome_back() -> EncouragingVerse:
+_CACHE: dict[str, Any] = {"path": None, "mtime": None, "data": None}
+
+
+def load_encouragements(path: Path | None = None) -> dict[str, Any]:
+    """Load encouragement data from JSON, cached by path+mtime."""
+    p = path or _data_path()
+    try:
+        mtime = p.stat().st_mtime
+    except OSError:
+        mtime = None
+    if _CACHE["path"] == p and _CACHE["mtime"] == mtime and _CACHE["data"] is not None:
+        return _CACHE["data"]
+    data = json.loads(p.read_text(encoding="utf-8"))
+    _CACHE.update({"path": p, "mtime": mtime, "data": data})
+    return data
+
+
+def templates() -> dict[str, Any]:
+    """Message templates for reminders."""
+    return load_encouragements().get("templates", {})
+
+
+def _ref_label(ref: dict[str, Any]) -> str:
+    book = str(ref.get("book") or ref.get("osis") or "")
+    chapter = int(ref.get("chapter") or 0)
+    verse = int(ref.get("verse") or 0)
+    end = int(ref.get("end_verse") or verse)
+    if end and end != verse:
+        return f"{book} {chapter}:{verse}-{end}"
+    return f"{book} {chapter}:{verse}"
+
+
+def _resolve_text(session: Session | None, ref: dict[str, Any], version: str | None = None) -> str:
+    if session is None:
+        return ""
+    osis = str(ref.get("osis") or "")
+    if not osis:
+        osis = book_table.resolve_book(str(ref.get("book") or "")) or ""
+    if not osis:
+        return ""
+    chapter = int(ref.get("chapter") or 0)
+    verse = int(ref.get("verse") or 0)
+    end = int(ref.get("end_verse") or verse)
+    if not chapter or not verse:
+        return ""
+    # Pick version: explicit > any installed version with the verse.
+    ver = version
+    if not ver:
+        row = session.exec(
+            select(BibleVerse.version_code).where(
+                BibleVerse.osis == osis, BibleVerse.chapter == chapter, BibleVerse.verse == verse
+            ).limit(1)
+        ).first()
+        ver = str(row) if row else ""
+    if not ver:
+        return ""
+    parts: list[str] = []
+    for v in range(verse, max(verse, end) + 1):
+        row = session.get(BibleVerse, {"version_code": ver, "osis": osis, "chapter": chapter, "verse": v})
+        if row is not None and row.text:
+            parts.append(str(row.text).strip())
+    return " ".join(parts).strip()
+
+
+def _to_verse(ref: dict[str, Any], session: Session | None = None, version: str | None = None) -> EncouragingVerse:
+    book = str(ref.get("book") or "")
+    chapter = int(ref.get("chapter") or 0)
+    verse = int(ref.get("verse") or 0)
+    end = int(ref.get("end_verse") or verse)
+    osis = str(ref.get("osis") or "") or (book_table.resolve_book(book) or "")
+    return EncouragingVerse(
+        reference=_ref_label(ref),
+        text=_resolve_text(session, ref, version),
+        book=book,
+        chapter=chapter,
+        verse=verse,
+        osis=osis,
+        end_verse=end,
+    )
+
+
+def _refs(key: str) -> list[dict[str, Any]]:
+    data = load_encouragements()
+    val = data.get(key, [])
+    return list(val) if isinstance(val, list) else []
+
+
+def _milestone_refs() -> dict[int, dict[str, Any]]:
+    data = load_encouragements()
+    raw = data.get("streak_milestone", {})
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[int, dict[str, Any]] = {}
+    for k, v in raw.items():
+        try:
+            out[int(k)] = v
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def __getattr__(name: str):
+    # Backwards-compatible module-level constants (reference-only, no hardcoded text).
+    if name == "WELCOME_BACK_VERSES":
+        return [_to_verse(r) for r in _refs("welcome_back")]
+    if name == "STREAK_MILESTONE_VERSES":
+        return {k: _to_verse(v) for k, v in _milestone_refs().items()}
+    if name == "DAILY_ENCOURAGEMENT_VERSES":
+        return [_to_verse(r) for r in _refs("daily_encouragement")]
+    raise AttributeError(name)
+
+
+def pick_welcome_back(session: Session | None = None, version: str | None = None) -> EncouragingVerse:
     """Pick a random welcome-back verse."""
-    return random.choice(WELCOME_BACK_VERSES)
+    refs = _refs("welcome_back")
+    if not refs:
+        return EncouragingVerse(reference="", text="", book="", chapter=0, verse=0)
+    return _to_verse(random.choice(refs), session=session, version=version)
 
 
-def pick_streak_milestone(days: int) -> EncouragingVerse | None:
+def pick_streak_milestone(
+    days: int, session: Session | None = None, version: str | None = None
+) -> EncouragingVerse | None:
     """Get the verse for a specific streak milestone, if defined."""
-    return STREAK_MILESTONE_VERSES.get(days)
+    ref = _milestone_refs().get(days)
+    if ref is None:
+        return None
+    return _to_verse(ref, session=session, version=version)
 
 
-def pick_daily_encouragement() -> EncouragingVerse:
+def pick_daily_encouragement(session: Session | None = None, version: str | None = None) -> EncouragingVerse:
     """Pick a random daily encouragement verse."""
-    return random.choice(DAILY_ENCOURAGEMENT_VERSES)
+    refs = _refs("daily_encouragement")
+    if not refs:
+        return EncouragingVerse(reference="", text="", book="", chapter=0, verse=0)
+    return _to_verse(random.choice(refs), session=session, version=version)
