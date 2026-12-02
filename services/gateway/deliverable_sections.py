@@ -131,6 +131,183 @@ def derive_sections(query: str) -> list[str]:
     return [section_title(item, idx) for idx, item in enumerate(items, 1)]
 
 
+_ITEM_LINE_RE = re.compile(r"^\s*(?:\(\d+\)|\d+[.)]|[-*+\u2022])\s+")
+_PATH_TOKEN_BOUNDARY = r"(?<![\w./-]){}(?![\w.-])"
+
+
+def _indent_width(line: str) -> int:
+    return len(line) - len(line.lstrip(" \t"))
+
+
+def _path_tokens(path: str) -> list[str]:
+    """Full normalized path and its basename, longest first (for removal)."""
+    normalized = _norm_path(path)
+    if not normalized:
+        return []
+    tokens = [normalized]
+    basename = normalized.rsplit("/", 1)[-1]
+    if basename and basename != normalized:
+        tokens.append(basename)
+    return tokens
+
+
+def _line_mentions_path(line: str, path: str) -> bool:
+    lowered = str(line or "").lower().replace("\\", "/")
+    return any(
+        re.search(_PATH_TOKEN_BOUNDARY.format(re.escape(token)), lowered)
+        for token in _path_tokens(path)
+    )
+
+
+def _path_line_index(lines: list[str], path: str, all_paths: list[str]) -> int | None:
+    """Line that introduces *path*: prefer a list item, else its first mention."""
+    first_mention: int | None = None
+    for index, line in enumerate(lines):
+        if not _line_mentions_path(line, path):
+            continue
+        if first_mention is None:
+            first_mention = index
+        if _ITEM_LINE_RE.match(line):
+            return index
+    return first_mention
+
+
+def _deliverable_block(
+    lines: list[str], index: int, path: str, all_paths: list[str]
+) -> list[str]:
+    """The list item (with indented continuation lines) that introduces *path*."""
+    base_indent = _indent_width(lines[index])
+    start = index
+    if not _ITEM_LINE_RE.match(lines[index]):
+        # The path may sit on a continuation line of its item; walk back to the
+        # item line that owns it.
+        walk = index - 1
+        while walk >= 0 and lines[walk].strip():
+            if _ITEM_LINE_RE.match(lines[walk]) and _indent_width(lines[walk]) < base_indent:
+                start = walk
+                base_indent = _indent_width(lines[walk])
+                break
+            walk -= 1
+    end = start + 1
+    while end < len(lines):
+        line = lines[end]
+        if not line.strip():
+            following = next((rest for rest in lines[end + 1:] if rest.strip()), "")
+            deeper = following and _indent_width(following) > base_indent
+            other_name = any(
+                _line_mentions_path(following, other)
+                for other in all_paths
+                if _norm_path(other) != _norm_path(path)
+            )
+            if deeper and not other_name:
+                end += 1
+                continue
+            break
+        if any(
+            _line_mentions_path(line, other)
+            for other in all_paths
+            if _norm_path(other) != _norm_path(path)
+        ):
+            break
+        if _ITEM_LINE_RE.match(line) and _indent_width(line) <= base_indent:
+            break
+        end += 1
+    return lines[start:end]
+
+
+def _clean_description(block: list[str], all_paths: list[str]) -> str:
+    """Strip the item marker and every deliverable name from the item text."""
+    text = "\n".join(block)
+    text = _ITEM_LINE_RE.sub("", text, count=1)
+    for other in sorted(all_paths, key=lambda item: len(str(item)), reverse=True):
+        for token in _path_tokens(other):
+            text = re.sub(
+                _PATH_TOKEN_BOUNDARY.format(re.escape(token)),
+                " ",
+                text,
+                flags=re.IGNORECASE,
+            )
+    lines = text.splitlines()
+    if lines:
+        lines[0] = re.sub(r"^[\s,:;&\-\u2013\u2014]+", "", lines[0])
+        lines[0] = re.sub(r"^(?:and|or)\s+", "", lines[0], flags=re.IGNORECASE)
+    return "\n".join(lines).strip()
+
+
+def deliverable_descriptions(query: str, paths: list[str]) -> dict[str, str]:
+    """The query text that describes each required deliverable.
+
+    Every deliverable owns the list item (or sentence) that introduces it, with
+    the file names removed.  A deliverable that shares an item with others
+    ("notes.md and script.md: a matched set") keeps the shared description.
+    """
+    clean = [str(path).strip() for path in paths if str(path).strip()]
+    lines = str(query or "").splitlines()
+    descriptions: dict[str, str] = {}
+    for path in clean:
+        index = _path_line_index(lines, path, clean)
+        if index is None:
+            descriptions[path] = ""
+            continue
+        descriptions[path] = _clean_description(
+            _deliverable_block(lines, index, path, clean), clean
+        )
+    return descriptions
+
+
+def section_titles_for_deliverable(query: str, paths: list[str], path: str) -> list[str]:
+    """Sections for one required deliverable.
+
+    A single-deliverable mission keeps the whole-query derivation unchanged.
+    With several deliverables, each one derives sections only from its own
+    description, so one file's question list never lands on another file.
+    """
+    clean = [str(item).strip() for item in paths if str(item).strip()]
+    if len(clean) <= 1:
+        return derive_sections(query)
+    description = deliverable_descriptions(query, clean).get(str(path).strip(), "")
+    return derive_sections(description)
+
+
+def first_pending_section(
+    paths: list[str], progress: dict[str, tuple[int, int, list[str]]]
+) -> tuple[str, list[str]]:
+    """The earliest deliverable (in required order) that still has pending sections."""
+    for raw_path in paths:
+        key = str(raw_path).strip()
+        entry = progress.get(key)
+        if entry and entry[2]:
+            return key, list(entry[2])
+    return "", []
+
+
+def salvage_deliverables(
+    paths: list[str],
+    *,
+    missing: list[str] | tuple[str, ...] = (),
+    progress: dict[str, tuple[int, int, list[str]]] | None = None,
+) -> list[str]:
+    """Every deliverable end-of-run salvage must fill, in required order.
+
+    Missing files come first only when they are also in the required order;
+    files that exist but still hold pending sections are included too, so one
+    salvage pass cannot leave another deliverable untouched.
+    """
+    ordered = [str(path).strip() for path in paths if str(path).strip()]
+    for path in missing:
+        key = str(path).strip()
+        if key and key not in ordered:
+            ordered.append(key)
+    wanted = {str(path).strip() for path in missing if str(path).strip()}
+    found_progress = progress or {}
+    targets: list[str] = []
+    for key in ordered:
+        entry = found_progress.get(key)
+        if key in wanted or (entry and entry[2]):
+            targets.append(key)
+    return targets
+
+
 def render_skeleton(title: str, sections: list[str]) -> str:
     """Render the skeleton deliverable the harness writes before any model call."""
     parts = [f"# {' '.join((title or '').split()) or 'Deliverable'}", ""]
@@ -323,12 +500,20 @@ _HOW_TO_FILL = (
 )
 
 
-def progress_notice(path: str, total: int, answered: int, pending: list[str]) -> str:
-    """Per-step "N of M sections answered" progress line for the deliverable."""
+def progress_notice(
+    path: str,
+    total: int,
+    answered: int,
+    pending: list[str],
+    *,
+    file_count: int = 1,
+) -> str:
+    """Per-step "N of M sections answered" progress line for the deliverables."""
     names = ", ".join(pending) if pending else "none"
+    across = f" across {file_count} files" if file_count > 1 else ""
     return (
-        f"DELIVERABLE PROGRESS {path}: {answered} of {total} sections answered; "
-        f"pending: {names}. {_HOW_TO_FILL}"
+        f"DELIVERABLE PROGRESS {path}: {answered} of {total} sections"
+        f" answered{across}; pending: {names}. {_HOW_TO_FILL}"
     )
 
 
