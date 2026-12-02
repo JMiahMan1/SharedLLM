@@ -3,13 +3,13 @@ import { useEffect, useState } from 'react';
 import { SelectControl } from '../dashboards/EntityControls';
 import { apiClient } from '../../services/api';
 import type { HardwareEntity } from '../../lib/hardware';
+import { errorText } from '../../lib/errorText';
+import type { WakeModelOption } from '../../lib/wakeWord';
 import { detectionTime, probabilityText, wakeWordInfo } from '../../lib/wakeWord';
 
 const CARD = 'rounded-2xl border border-white/10 bg-white/[0.03]';
 /** The newest wake-ups shown; HomeHub keeps 20. */
 const SHOWN = 10;
-
-type WakeModelOption = { id: string; wake_word: string; source: string; label: string };
 
 /**
  * A hassmic Echo's wake word sensitivity (HomeHub's per-Echo setting, applied to the Echo's microWakeWord models
@@ -51,8 +51,8 @@ export default function WakeWordSection({
     try {
       await apiClient.post(`/api/homehub/wake-models/${encodeURIComponent(entryId)}/select`, { echo_wake_models: next });
       onChanged?.();
-    } catch (e: any) {
-      setSaveError(e?.response?.data?.message || e?.message || 'Could not change the wake word models');
+    } catch (e: unknown) {
+      setSaveError(errorText(e, 'Could not change the wake word models'));
     } finally {
       setSaving(false);
     }

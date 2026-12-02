@@ -19,6 +19,16 @@ export interface WakeDetection {
   second: boolean;
 }
 
+/** One model HomeHub can install for an Echo, as `available_models()` in services/homehub/hassmic.py lists it. */
+export interface WakeModelOption {
+  id: string;
+  wake_word: string;
+  /** "official" for the models HomeHub ships, "household" for the family's own wake_models folder. */
+  source: 'official' | 'household';
+  /** The badge the section shows for it: Official or Household. */
+  label: string;
+}
+
 export interface WakeWordInfo {
   sensitivity: HubEntity | null;
   detectionsEntityId: string | null;
