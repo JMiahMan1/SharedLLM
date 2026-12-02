@@ -3207,32 +3207,70 @@ _STRUCTURED_TOOL_ACTIONS = (
 )
 
 
-def _valid_structured_tool(obj: dict) -> bool:
-    """Return True only if a file-write/read/patch call has a usable payload.
+def _structured_tool_problem(obj: object) -> str | None:
+    """Name the exact field that makes a structured call unusable, or None.
 
     Rejects the live-observed failure mode where a truncated generation emits a
     flat bag-of-words dict like {"file_path":":", "envdiff":"/core.py",
     "content":":"}: file_path is a stub (":"/"."/"/") and content is a 1-char
-    stub or a dict of words. Such calls must never be executed; the caller should
-    steer the model to re-emit a well-formed call instead.
+    stub or a dict of words. A patch call is validated by its ``chunks`` (each
+    chunk needs ``old_text``/``new_text``), never by a ``content`` field: the
+    live mission's WorkspaceFilePatchRequest was discarded as malformed because
+    the old gate demanded ``content`` from patches too.
     """
     if not isinstance(obj, dict):
-        return False
+        return "the tool call is not a JSON object"
     action = obj.get("action") or obj.get("@type")
     if action not in _STRUCTURED_TOOL_ACTIONS:
-        return True
-    fp = obj.get("file_path")
+        return None
+    fp = obj.get("file_path") or obj.get("path") or obj.get("relative_path")
     if not isinstance(fp, str) or not fp.strip() or fp.strip() in (":", ".", "/"):
-        return False
-    if action in ("WorkspaceFileWriteRequest", "WorkspaceFilePatchRequest"):
+        return (
+            f"field 'file_path' is missing or not a real path "
+            f"(got {fp!r})"
+        )
+    if action == "WorkspaceFileReadRequest":
+        return None
+    if action == "WorkspaceFileWriteRequest":
         content = obj.get("content")
         if content is None:
-            return False
-        if isinstance(content, dict) or not isinstance(content, str):
-            return False
+            return "field 'content' is missing"
+        if not isinstance(content, str):
+            return f"field 'content' must be a string (got {type(content).__name__})"
         if len(content.strip()) < 5:
-            return False
-    return True
+            return "field 'content' is too short to be a real file body"
+        return None
+    # WorkspaceFilePatchRequest
+    chunks = obj.get("chunks")
+    if chunks is None:
+        chunks = obj.get("patch")
+    if chunks is None:
+        chunks = obj.get("patches")
+    if not isinstance(chunks, list) or not chunks:
+        return "field 'chunks' is missing or empty (expected a non-empty list)"
+    for index, chunk in enumerate(chunks):
+        if not isinstance(chunk, dict):
+            return f"field 'chunks[{index}]' is not an object"
+        old_text = chunk.get("old_text")
+        if old_text is None:
+            old_text = chunk.get("target_content")
+        new_text = chunk.get("new_text")
+        if new_text is None:
+            new_text = chunk.get("replacement_content")
+        if old_text is None:
+            return f"field 'chunks[{index}].old_text' is missing"
+        if not isinstance(old_text, str):
+            return f"field 'chunks[{index}].old_text' must be a string"
+        if new_text is None:
+            return f"field 'chunks[{index}].new_text' is missing"
+        if not isinstance(new_text, str):
+            return f"field 'chunks[{index}].new_text' must be a string"
+    return None
+
+
+def _valid_structured_tool(obj: dict) -> bool:
+    """True only if a file-write/read/patch call has a usable payload."""
+    return _structured_tool_problem(obj) is None
 
 
 def _normalize_tool(obj: dict) -> dict | None:
@@ -3608,13 +3646,103 @@ def _close_truncated_json(text: str) -> str:
     return out
 
 
+_TEXT_VALUE_KEYS = frozenset({
+    "content",
+    "old_text",
+    "new_text",
+    "target_content",
+    "replacement_content",
+    "command",
+    "commands",
+    "query",
+    "url",
+    "text",
+    "code",
+    "message",
+    "description",
+    "prompt",
+    "body",
+    "markdown",
+})
+
+_KEY_VALUE_START_RE = re.compile(r'"(?P<key>[A-Za-z_@][A-Za-z0-9_@]*)"\s*:\s*"')
+_STRUCTURAL_TAIL_RE = re.compile(r"\s*(?:,\s*(?:\"[A-Za-z_@][A-Za-z0-9_@]*\"\s*:|[}\]])\s*|[}\]]|$)")
+
+
+def _escape_quotes_in_text_values(text: str) -> str:
+    """Escape unescaped ASCII quotes inside known free-text JSON string values.
+
+    A model writing prose such as ``He said "rejoice" today`` inside
+    ``new_text`` produces JSON that no strict parser accepts, yet the intended
+    call is unmistakable. Only values of known free-text keys are touched, and
+    a quote is treated as the closing quote only when the text after it is a
+    real JSON structural tail (``, "another_key":`` or ``}``/``]``/end). If a
+    value has no unambiguous closing quote the whole text is returned unchanged
+    so the caller reports the exact parse error instead of guessing.
+    """
+    if not text:
+        return text
+    out: list[str] = []
+    cursor = 0
+    search_from = 0
+    while True:
+        match = _KEY_VALUE_START_RE.search(text, search_from)
+        if not match:
+            break
+        if match.group("key") not in _TEXT_VALUE_KEYS:
+            # Skip this key's (well-formed or not) simple value.
+            search_from = match.end()
+            continue
+        start = match.end()
+        closing = -1
+        index = start
+        escaped = False
+        while index < len(text):
+            ch = text[index]
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"' and _STRUCTURAL_TAIL_RE.match(text, index + 1):
+                closing = index
+                break
+            index += 1
+        if closing == -1:
+            # No unambiguous end: never rewrite a value by guesswork.
+            return text
+        raw = text[start:closing]
+        escaped_raw: list[str] = []
+        inner_escaped = False
+        for ch in raw:
+            if inner_escaped:
+                escaped_raw.append(ch)
+                inner_escaped = False
+            elif ch == "\\":
+                escaped_raw.append(ch)
+                inner_escaped = True
+            elif ch == '"':
+                escaped_raw.append('\\"')
+            else:
+                escaped_raw.append(ch)
+        out.append(text[cursor:start])
+        out.append("".join(escaped_raw))
+        cursor = closing
+        search_from = closing + 1
+    if not out:
+        return text
+    out.append(text[cursor:])
+    return "".join(out)
+
+
 def _tolerant_json_loads(text: str, *, meta: dict | None = None):
     """Parse JSON with the repairs Raven needs in practice.
 
     Tries strict JSON, trailing-comma stripping, escaping raw control characters
-    inside strings, and closing a truncated object/array. Returns
-    ``_JSON_PARSE_FAILED`` (not ``None``) when nothing parses, so a valid JSON
-    ``null`` cannot be confused with failure.
+    inside strings, escaping unescaped quotes in known free-text values, and
+    closing a truncated object/array. ``strict=False`` lets raw control
+    characters (newlines, tabs) through where the escape repair could not see
+    them. Returns ``_JSON_PARSE_FAILED`` (not ``None``) when nothing parses, so
+    a valid JSON ``null`` cannot be confused with failure.
 
     When ``meta`` is supplied it records whether the successful attempt needed a
     *truncation* repair (closing an open string or appending a missing bracket).
@@ -3635,9 +3763,15 @@ def _tolerant_json_loads(text: str, *, meta: dict | None = None):
     add(text, False)
     stripped = _strip_trailing_commas(text)
     add(stripped, False)
+    quote_repaired_bases = []
     for base in (text, stripped):
         repaired = _repair_json_control_chars(base)
         add(repaired, False)
+        quote_repaired = _escape_quotes_in_text_values(base)
+        if quote_repaired != base:
+            quote_repaired_bases.append(quote_repaired)
+            add(quote_repaired, False)
+            add(_repair_json_control_chars(quote_repaired), False)
         closed = _close_truncated_json(base)
         add(closed, closed != base)
         closed_repaired = _close_truncated_json(repaired)
@@ -3645,10 +3779,18 @@ def _tolerant_json_loads(text: str, *, meta: dict | None = None):
         fully_repaired = _repair_json_control_chars(stripped)
         closed_fully_repaired = _close_truncated_json(fully_repaired)
         add(closed_fully_repaired, closed_fully_repaired != fully_repaired)
+    for quote_repaired in quote_repaired_bases:
+        closed_quote_repaired = _close_truncated_json(
+            _repair_json_control_chars(quote_repaired)
+        )
+        add(closed_quote_repaired, closed_quote_repaired != quote_repaired)
 
     for attempt, truncated in attempts:
         try:
-            value = json.loads(attempt)
+            # strict=False tolerates literal newlines/tabs inside string values;
+            # a JSON object that only fails strict mode is still the call the
+            # model meant.
+            value = json.loads(attempt, strict=False)
         except Exception:
             continue
         if meta is not None:
@@ -3710,6 +3852,20 @@ _WORKSPACE_WRITE_RE = re.compile(
 def _contains_workspace_write(text: str) -> bool:
     """True when a reply is visibly trying to write a workspace file."""
     return bool(_WORKSPACE_WRITE_RE.search(text or ""))
+
+
+def _reply_looks_complete(text: str) -> bool:
+    """True when the reply itself ends at a closing JSON bracket.
+
+    A parser can "succeed" on a malformed complete reply by inventing a closing
+    quote or bracket. That is not the same as a reply the provider cut off: the
+    model did finish, so the honest answer is the exact JSON error, not a request
+    to write smaller parts. Only a reply that stops away from a closing bracket
+    counts as truncated.
+    """
+    tail = (text or "").rstrip()
+    tail = re.sub(r"```\s*$", "", tail).rstrip()
+    return tail.endswith(("}", "]"))
 
 
 def _workspace_write_looks_cut_off(text: str) -> bool:
@@ -3871,6 +4027,162 @@ def _truncated_action_correction(char_count: int) -> str:
     )
 
 
+#: How much of the failing reply is retained for diagnosis (never the whole
+#: multi-hundred-KB report) and around which a JSON error is excerpted.
+LAST_LLM_REPLY_MAX_CHARS = 20_000
+_JSON_ERROR_EXCERPT_CHARS = 80
+
+
+def _looks_like_tool_call(text: str) -> bool:
+    """True when a reply is visibly *trying* to be a tool call.
+
+    Used only to choose between the exact-error correction and the generic
+    "keep working" nudge: prose that mentions no tool must not be scolded for
+    malformed JSON.
+    """
+    stripped = (text or "").strip()
+    if not stripped:
+        return False
+    lowered = stripped.lower()
+    # A reply only counts as an intended tool call when it names a tool. Prose
+    # or plain JSON data must keep the generic nudge, not be scolded for a
+    # malformed call it never tried to make.
+    return any(name in lowered for name in ALLOWED_TOOLS if name.endswith("request"))
+
+
+def _primary_json_candidate(text: str) -> str | None:
+    """The substring a JSON error should be reported against, if any."""
+    fenced = re.search(r"```(?:json|JSON)?\s*(.*?)```", text, re.DOTALL)
+    body = fenced.group(1) if fenced else text
+    stripped = body.strip()
+    if stripped.startswith("["):
+        start, end = body.find("["), body.rfind("]")
+        return body[start : end + 1] if end > start else body[start:]
+    if stripped.startswith("{"):
+        start, end = body.find("{"), body.rfind("}")
+        return body[start : end + 1] if end > start else body[start:]
+    first, last = body.find("["), body.rfind("]")
+    if first != -1 and last > first:
+        return body[first : last + 1]
+    first, last = body.find("{"), body.rfind("}")
+    if first != -1 and last > first:
+        return body[first : last + 1]
+    return None
+
+
+def _json_error_excerpt(text: str, pos: int, width: int = _JSON_ERROR_EXCERPT_CHARS) -> str:
+    """~80 characters of the reply around a parse error, newlines made visible."""
+    start = max(0, int(pos) - width // 2)
+    end = min(len(text), start + width)
+    start = max(0, end - width)
+    return (
+        text[start:end]
+        .replace("\r", "\\r")
+        .replace("\n", "\\n")
+        .replace("\t", "\\t")
+    )
+
+
+def _record_malformed_tool(
+    meta: dict | None,
+    problem: str,
+    text: str,
+    *,
+    pos: int | None = None,
+) -> None:
+    """Attach the exact reason a clearly-intended tool call was not usable."""
+    if meta is None:
+        return
+    meta["malformed_tool_call"] = True
+    meta["malformed_error"] = problem
+    if pos is not None:
+        meta["malformed_excerpt"] = _json_error_excerpt(text, pos)
+
+
+def _diagnose_malformed_tool(text: str, meta: dict | None) -> None:
+    """Record a JSON/field error for a reply that clearly wanted a tool call.
+
+    Runs only after every extraction/repair path failed, so the model can be told
+    exactly what is wrong (JSON error with line/column and an excerpt, or the
+    invalid field by name) instead of a generic "no tool call found" nudge.
+    """
+    if meta is None or not _looks_like_tool_call(text):
+        return
+    candidate = _primary_json_candidate(text)
+    if not candidate:
+        return
+    try:
+        parsed = json.loads(_strip_trailing_commas(candidate), strict=False)
+    except json.JSONDecodeError as exc:
+        _record_malformed_tool(
+            meta,
+            f"JSON error at line {exc.lineno} column {exc.colno}: {exc.msg}",
+            candidate,
+            pos=exc.pos,
+        )
+        return
+    items = parsed if isinstance(parsed, list) else [parsed]
+    for item in items:
+        problem = _structured_tool_problem(item)
+        if problem:
+            _record_malformed_tool(meta, f"invalid tool call: {problem}", text)
+            return
+    # Parsed as JSON and either valid or not a structured call; if it were valid
+    # an extractor above would have returned it, so leave the generic path alone.
+
+
+def _malformed_tool_correction(meta: dict | None) -> str:
+    """The exact, actionable correction for an unparseable intended call."""
+    error = str((meta or {}).get("malformed_error") or "invalid tool call")
+    excerpt = (meta or {}).get("malformed_excerpt")
+    detail = f"{error}"
+    if excerpt:
+        detail += f' Near: "{excerpt}"'
+    return (
+        f"Your reply clearly contains a tool call, but it could not be used: "
+        f"{detail}. Re-send the SAME call with valid JSON: escape every double "
+        f'quote inside a string as \\" and every newline as \\n, and keep one '
+        f"complete tool-call object. Do not describe it in prose."
+    )
+
+
+def last_llm_reply_text(
+    reply: str | None,
+    audit_log: list[dict] | None,
+    *,
+    limit: int = LAST_LLM_REPLY_MAX_CHARS,
+) -> str | None:
+    """The last full model reply, bounded for storage in the mission record.
+
+    The audit log stores streamed reasoning in flushed batches, so taking only
+    its last ``reasoning`` event kept the final few characters of a failed reply
+    (live mission: ``'vent-v6"}\\n]'``, 11 chars) and made the failure
+    undiagnosable. Prefer the complete reply text; otherwise stitch the trailing
+    contiguous reasoning events back together up to ``limit``.
+    """
+    if reply and reply.strip():
+        return reply[:limit]
+    if not audit_log:
+        return None
+    parts: list[str] = []
+    total = 0
+    for event in reversed(audit_log):
+        if event.get("type") != "reasoning":
+            if parts:
+                break
+            continue
+        chunk = str(event.get("data") or "")
+        if not chunk:
+            continue
+        parts.append(chunk)
+        total += len(chunk)
+        if total >= limit:
+            break
+    if not parts:
+        return None
+    return "".join(reversed(parts))[-limit:]
+
+
 def extract_action_json(
     text: str,
     _depth: int = 0,
@@ -3916,29 +4228,32 @@ def extract_action_json(
 
     blocked_write = False
 
-    # Priority 1: Properly fenced JSON block (allow optional closing fence)
-    match = re.search(r"```json\s*(\{.*?\})(?:\s*```|$)", text, re.DOTALL)
-    if match:
+    # Priority 1: a fenced JSON block. Match the whole fence body and take the
+    # outermost braces: a non-greedy ``\{.*?\}`` stops at the first ``}`` inside
+    # report content (code blocks, examples) and hands the parser a fragment.
+    for match in re.finditer(r"```(?:json|JSON)?\s*(.*?)```", text, re.DOTALL):
+        body = match.group(1)
+        open_at, close_at = body.find("{"), body.rfind("}")
+        if open_at == -1:
+            continue
+        raw_object = body[open_at : close_at + 1] if close_at > open_at else body[open_at:]
         parse_meta: dict = {}
-        parsed = _tolerant_json_loads(match.group(1), meta=parse_meta)
-        if parsed is not _JSON_PARSE_FAILED:
-            norm = _accept(_normalize_tool(parsed), truncated=bool(parse_meta.get("truncated")))
-            if norm is _EXTRACT_BLOCKED:
-                return None
-            if norm:
-                return norm
-
-    # Priority 1b: Unquoted fenced block (``` without json tag)
-    match = re.search(r"```\s*\n\s*(\{.*?\})", text, re.DOTALL)
-    if match:
-        parse_meta = {}
-        parsed = _tolerant_json_loads(match.group(1), meta=parse_meta)
-        if parsed is not _JSON_PARSE_FAILED:
-            norm = _accept(_normalize_tool(parsed), truncated=bool(parse_meta.get("truncated")))
-            if norm is _EXTRACT_BLOCKED:
-                return None
-            if norm:
-                return norm
+        parsed = _tolerant_json_loads(raw_object, meta=parse_meta)
+        if parsed is _JSON_PARSE_FAILED:
+            continue
+        if (
+            parse_meta.get("truncated")
+            and _reply_looks_complete(text)
+            and not _is_truncation_stop_reason(stop_reason)
+        ):
+            # The parse only succeeded by inventing a closing quote/bracket in a
+            # reply that visibly ended. Do not treat that as a cut-off write.
+            continue
+        norm = _accept(_normalize_tool(parsed), truncated=bool(parse_meta.get("truncated")))
+        if norm is _EXTRACT_BLOCKED:
+            return None
+        if norm:
+            return norm
 
     # Priority 2: Collect all candidates (OpenAI tool_calls, XML, discriminator dicts, brace-depth)
     for cand in _extract_tool_candidates(text):
@@ -3963,11 +4278,20 @@ def extract_action_json(
         parse_meta = {}
         parsed = _tolerant_json_loads(raw_object, meta=parse_meta)
         if parsed is not _JSON_PARSE_FAILED:
-            norm = _accept(_normalize_tool(parsed), truncated=bool(parse_meta.get("truncated")))
-            if norm is _EXTRACT_BLOCKED:
-                blocked_write = True
-            elif norm:
-                return norm
+            if (
+                parse_meta.get("truncated")
+                and _reply_looks_complete(text)
+                and not _is_truncation_stop_reason(stop_reason)
+            ):
+                # Complete reply, malformed payload: report the exact error
+                # instead of pretending the provider cut it off.
+                parsed = _JSON_PARSE_FAILED
+            else:
+                norm = _accept(_normalize_tool(parsed), truncated=bool(parse_meta.get("truncated")))
+                if norm is _EXTRACT_BLOCKED:
+                    blocked_write = True
+                elif norm:
+                    return norm
 
     # Priority 3c: a large WorkspaceFileWriteRequest whose JSON is malformed
     # (raw newlines/unescaped quotes in ``content``). Recover it field-by-field
@@ -3997,6 +4321,8 @@ def extract_action_json(
         # generic "unparseable" path mislabel a cut-off report as a quote/newline
         # bug; the caller needs the output-limit correction.
         _mark_truncated_write(meta, len(text))
+    if not (meta is not None and (meta.get("truncated_write") or meta.get("truncated_action"))):
+        _diagnose_malformed_tool(text, meta)
     return None
 
 
@@ -4030,9 +4356,15 @@ def extract_action_batch(
 
     candidates: list[str] = []
 
-    # Priority 1: fenced JSON array (```json [ ... ] ``` or ``` [ ... ] ```)
-    for m in re.finditer(r"```(?:json)?\s*(\[.*?\])\s*```", text, re.DOTALL):
-        candidates.append(m.group(1))
+    # Priority 1: fenced JSON block (```json [ ... ] ``` or ``` [ ... ] ```).
+    # Match the whole fence body, not ``\[.*?\]``: a non-greedy class stops at
+    # the first ``]`` inside markdown content (``[text](url)``) and hands the
+    # parser a truncated array.
+    for m in re.finditer(r"```(?:json|JSON)?\s*(.*?)```", text, re.DOTALL):
+        body = m.group(1)
+        start, end = body.find("["), body.rfind("]")
+        if start != -1:
+            candidates.append(body[start : end + 1] if end > start else body[start:])
 
     # Priority 2: a bare top-level JSON array (first '[' .. last ']')
     first = text.find("[")
@@ -4046,10 +4378,20 @@ def extract_action_batch(
         candidates.append(text[first:])
 
     blocked_write = False
+    validation_problem: str | None = None
     for raw in candidates:
         parse_meta: dict = {}
         parsed = _tolerant_json_loads(raw, meta=parse_meta)
         if parsed is _JSON_PARSE_FAILED or not isinstance(parsed, list) or not parsed:
+            continue
+        if (
+            parse_meta.get("truncated")
+            and _reply_looks_complete(text)
+            and not _is_truncation_stop_reason(stop_reason)
+        ):
+            # A visible closing bracket means the model finished; the loader only
+            # succeeded by inventing structure. Fall through to the exact-error
+            # diagnostics instead of calling this a cut-off write.
             continue
         truncated_repair = bool(parse_meta.get("truncated"))
         if truncated_repair and meta is not None:
@@ -4057,8 +4399,13 @@ def extract_action_batch(
         truncated_reply = truncated_repair or bool(meta is not None and meta.get("truncated"))
         batch = []
         for item in parsed:
+            if not isinstance(item, dict):
+                continue
             norm = _normalize_tool(item)
             if not norm or not (norm.get("action") or norm.get("@type")):
+                problem = _structured_tool_problem(item)
+                if problem:
+                    validation_problem = validation_problem or problem
                 continue
             if truncated_reply and not _is_read_only_call(norm):
                 # Any mutating call assembled with an invented closing quote or
@@ -4090,6 +4437,13 @@ def extract_action_batch(
             return [salvaged]
     if _workspace_write_looks_cut_off(text):
         _mark_truncated_write(meta, len(text))
+    if not truncated_now:
+        if validation_problem:
+            _record_malformed_tool(
+                meta, f"invalid tool call: {validation_problem}", text
+            )
+        else:
+            _diagnose_malformed_tool(text, meta)
     return None
 
 
@@ -7679,6 +8033,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     _shell_loop_nudge_sent = False
     _shell_loop_diversify_sent = False
     _consecutive_no_tool = 0
+    # Full text of the most recent model reply, bounded, so the mission record
+    # can store the failing reply instead of only the last streamed fragment.
+    _last_reply_text = ""
     # Read-only calls already run this mission (normalized signature -> iteration),
     # URLs known dead, and fetched text for citation verification.
     _read_only_signatures: dict[str, int] = {}
@@ -8519,13 +8876,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             return
         try:
             summarized_log = normalize_audit_log(full_audit_log)
-            last_llm_reply = None
-            for ev in reversed(full_audit_log):
-                if ev.get("type") == "reasoning":
-                    txt = (ev.get("data") or "").strip()
-                    if txt:
-                        last_llm_reply = txt[:4000]
-                        break
+            last_llm_reply = last_llm_reply_text(_last_reply_text, full_audit_log)
             patch_body = {"output_log": json.dumps(summarized_log)}
             if last_llm_reply is not None:
                 patch_body["last_llm_reply"] = last_llm_reply
@@ -9201,6 +9552,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 f"[AgentLoop] Reply shape: first_char={_shape!r} "
                 f"len={len(ans)} has_json_array={'[' in ans[:50]}"
             )
+            # Keep the whole reply (bounded) for last_llm_reply: the streamed
+            # reasoning events are flushed in batches, so their last event is
+            # only the tail of this reply.
+            if ans:
+                _last_reply_text = ans[:LAST_LLM_REPLY_MAX_CHARS]
             # Record this turn so the model retains context in subsequent iterations.
             if ans and ans.strip() and not skip_inference:
                 conversation.append({"role": "assistant", "content": ans})
@@ -9625,12 +9981,15 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 # The reply clearly wants to write a file, but the JSON could not
                 # be recovered. Never fall through to prose recovery, which used
                 # to invent `file_path=':'`; ask for the write in smaller parts.
+                _write_problem = str(_extraction_meta.get("malformed_error") or "")
                 log.warning(
-                    "[AgentLoop] WorkspaceFileWriteRequest present but unparseable; "
+                    "[AgentLoop] WorkspaceFileWriteRequest present but unparseable"
+                    f"{(': ' + _write_problem) if _write_problem else ''}; "
                     "asking the model to split the write."
                 )
                 action_log.append(
-                    f"ITERATION {iter_num}: Your WorkspaceFileWriteRequest could not be parsed. "
+                    f"ITERATION {iter_num}: Your WorkspaceFileWriteRequest could not be parsed"
+                    f"{(': ' + _write_problem) if _write_problem else ''}. "
                     "This usually means the 'content' string contains unescaped quotes or raw "
                     "newlines, or the reply was truncated. Do NOT describe the write in prose. "
                     "Re-send the file in smaller parts: first write the beginning with "
@@ -9638,6 +9997,22 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     "(old_text = the current tail of the file, new_text = that tail plus the "
                     "next part)."
                 )
+                continue
+
+            if not tool_data and _extraction_meta.get("malformed_tool_call"):
+                # The reply clearly contained a tool call the runtime could not
+                # parse or validate. Never fall through to the generic nudge or
+                # prose recovery: tell the model the exact problem (JSON error
+                # with line/column and excerpt, or the invalid field by name) and
+                # count it as a malformed call in the idle accounting.
+                _correction = _malformed_tool_correction(_extraction_meta)
+                log.warning(
+                    "[AgentLoop] Malformed tool call: "
+                    f"{_extraction_meta.get('malformed_error')!r}; returning the "
+                    "exact error to the model."
+                )
+                action_log.append(f"ITERATION {iter_num}: {_correction}")
+                _consecutive_no_tool += 1
                 continue
 
             # FALLBACK: the local 35B model frequently emits a numbered prose
@@ -9688,20 +10063,25 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             # REJECTED here so it is never dispatched to the execution service.
             # We steer the model to re-emit a well-formed call instead.
             if not _valid_structured_tool(tool_data):
+                _tool_problem = _structured_tool_problem(tool_data) or (
+                    "missing/invalid file_path or content"
+                )
                 log.warning(
                     f"[AgentLoop] Rejected malformed tool call (action="
                     f"{tool_data.get('action') or tool_data.get('@type')}, "
-                    f"file_path={tool_data.get('file_path')!r}): re-prompting for "
-                    f"a well-formed call."
+                    f"file_path={tool_data.get('file_path')!r}): {_tool_problem}; "
+                    f"re-prompting for a well-formed call."
                 )
                 action_log.append(
-                    f"ITERATION {iter_num}: Your tool call was malformed "
-                    f"(missing/invalid file_path or content). Emit a single valid "
-                    f"JSON object with a real file_path and complete content, e.g. "
+                    f"ITERATION {iter_num}: Your tool call was malformed: "
+                    f"{_tool_problem}. Emit a single valid JSON object with a real "
+                    f"file_path and complete content, e.g. "
                     f'{{"@type":"WorkspaceFileWriteRequest","file_path":"envdiff/core.py",'
                     f'"content":"..."}}.'
                 )
                 tool_data = None
+                _consecutive_no_tool += 1
+                continue
 
             if tool_data:
                 log.info(f"[AgentLoop] Normalized Tool Data: {tool_data}")
