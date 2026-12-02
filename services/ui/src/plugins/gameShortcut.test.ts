@@ -29,7 +29,19 @@ describe('game and music shortcut requests', () => {
       path: '/family?tab=games&play=family-cloud-hop',
       color: '#123456',
       monogram: 'CH',
+      emoji: '',
     });
+  });
+
+  it('sends the game emoji when it has one', () => {
+    expect(
+      gameShortcutRequest({
+        slug: 'family-cloud-hop',
+        title: 'Cloud Hop',
+        emoji: '☁️',
+        art: { from: '#123456', to: '#654321' },
+      }),
+    ).toMatchObject({ emoji: '☁️' });
   });
 
   it('still gives an arcade game a stable colour and initials', () => {

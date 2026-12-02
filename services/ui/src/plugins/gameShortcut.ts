@@ -79,6 +79,9 @@ export function gameShortcutRequest(game: GameShortcutTarget): ChatShortcutReque
     path: gameShortcutPath(game.slug),
     color,
     monogram: gameShortcutMonogram(title, game.slug),
+    // The game's own artwork, drawn on the colour: the launcher has no picture
+    // of its own for a shortcut, so the emoji is the art.
+    emoji: game.emoji ?? '',
   };
 }
 

@@ -1,17 +1,17 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
-/**
- * Home-screen shortcuts for chat conversations (Android).
- *
- * The native side (JarvisChatShortcut, ChatShortcutPlugin.java) asks the
- * launcher to pin a shortcut with the other person's name and picture, and
- * also publishes it as a long-lived conversation shortcut (long-press on the
- * Jarvis icon). Tapping it opens the app on `path`, the same way a chat
- * notification does; a private chat's path lands on its lock screen.
- *
- * Only on an APK with the plugin. The web build (and an older APK) never
- * offers it.
- */
+/** One game a home-screen shortcut can open: the art to draw, not a message. */
+export interface ChatShortcutGame {
+  /** Stable per game (`game:<slug>`), so adding again updates it. */
+  slug: string;
+  /** The game's name, for the label. */
+  name: string;
+  /** The game's own emoji, drawn on the colour when the launcher has no picture. */
+  emoji?: string;
+  /** Background for the icon (#rrggbb). */
+  color?: string;
+}
+
 export interface ChatShortcutRequest {
   /** Stable per conversation (`chat:<token>`), so adding again updates it. */
   id: string;
@@ -23,10 +23,25 @@ export interface ChatShortcutRequest {
   color: string;
   /** Drawn on `color` when there is no picture. */
   monogram: string;
-  /** The picture as base64 PNG (no `data:` prefix); absent means the monogram. */
+  /** The game's own emoji, drawn on the colour when there is no picture. Absent for chats. */
+  emoji?: string;
+  /** The picture as base64 PNG (no `data:` prefix); absent means the monogram or emoji. */
   icon?: string;
 }
 
+/**
+ * Home-screen shortcuts for chat conversations and for games (Android).
+ *
+ * The native side (JarvisChatShortcut, ChatShortcutPlugin.java) asks the
+ * launcher to pin a shortcut with the other person's name and picture, and
+ * also publishes it as a long-lived conversation shortcut (long-press on the
+ * Jarvis icon). Tapping it opens the app on `path`, the same way a chat
+ * notification does; a private chat's path lands on its lock screen. A game
+ * shortcut carries the game's own emoji on its colour instead of a picture.
+ *
+ * Only on an APK with the plugin. The web build (and an older APK) never
+ * offers it.
+ */
 export interface ChatShortcutPluginInterface {
   /** Whether this phone's launcher can pin shortcuts. */
   supported(): Promise<{ supported: boolean }>;
@@ -42,6 +57,12 @@ export interface ChatShortcutPluginInterface {
    * and the long-press list, without pinning. Not on APKs before build 689.
    */
   offer?(options: ChatShortcutRequest): Promise<void>;
+  /**
+   * Publish recent games as launcher shortcuts (the "Jarvis game" dynamic
+   * shortcuts), for the home-screen icon flow the web side calls once the games
+   * shelf loads. Not on APKs before this build; the web side checks.
+   */
+  publishGames?(options: { games: ChatShortcutGame[] }): Promise<void>;
   /** The conversation is gone: the shortcut stays on the home screen greyed out with `message`. */
   disable(options: { id: string; message: string }): Promise<void>;
 }

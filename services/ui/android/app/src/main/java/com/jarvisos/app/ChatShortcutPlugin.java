@@ -8,7 +8,6 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
-import android.graphics.Typeface;
 import android.net.Uri;
 import android.util.Base64;
 import androidx.core.app.Person;
@@ -73,6 +72,7 @@ public class ChatShortcutPlugin extends Plugin {
             ShortcutInfoCompat info = build(ctx, id, label.trim(), path,
                     parseColour(call.getString("color", "")),
                     call.getString("monogram", ""),
+                    call.getString("emoji", ""),
                     decode(call.getString("icon", "")), true);
             keepRoomFor(ctx, id);
             ShortcutManagerCompat.pushDynamicShortcut(ctx, info);
@@ -116,6 +116,7 @@ public class ChatShortcutPlugin extends Plugin {
             ShortcutInfoCompat info = build(ctx, id, label.trim(), path,
                     parseColour(call.getString("color", "")),
                     call.getString("monogram", ""),
+                    call.getString("emoji", ""),
                     decode(call.getString("icon", "")), false);
             JSObject ret = new JSObject();
             if (isPinned(ctx, id)) {
@@ -157,7 +158,7 @@ public class ChatShortcutPlugin extends Plugin {
             String monogram = call.getString("monogram", "");
             Bitmap picture = decode(call.getString("icon", ""));
             ChatShortcutStore.put(ctx, id, label.trim(), path, colour, monogram, picture);
-            ShortcutInfoCompat info = build(ctx, id, label.trim(), path, colour, monogram, picture);
+            ShortcutInfoCompat info = build(ctx, id, label.trim(), path, colour, monogram, "", picture);
             keepRoomFor(ctx, id);
             ShortcutManagerCompat.pushDynamicShortcut(ctx, info);
             if (isPinned(ctx, id)) ShortcutManagerCompat.updateShortcuts(ctx, Collections.singletonList(info));
@@ -196,13 +197,13 @@ public class ChatShortcutPlugin extends Plugin {
     }
 
     static ShortcutInfoCompat build(Context ctx, String id, String label, String path, int colour,
-                                            String monogram, Bitmap picture) {
-        return build(ctx, id, label, path, colour, monogram, picture, true);
+                                            String monogram, String emoji, Bitmap picture) {
+        return build(ctx, id, label, path, colour, monogram, emoji, picture, true);
     }
 
     static ShortcutInfoCompat build(Context ctx, String id, String label, String path, int colour,
-                                            String monogram, Bitmap picture, boolean conversation) {
-        IconCompat icon = IconCompat.createWithAdaptiveBitmap(iconBitmap(picture, colour, monogram, label));
+                                            String monogram, String emoji, Bitmap picture, boolean conversation) {
+        IconCompat icon = IconCompat.createWithAdaptiveBitmap(iconBitmap(picture, colour, monogram, emoji, label));
         Intent intent = new Intent(ctx, MainActivity.class)
                 .setAction(Intent.ACTION_VIEW)
                 // One data URI per shortcut, like a notification's, so two are never merged.
@@ -225,7 +226,7 @@ public class ChatShortcutPlugin extends Plugin {
 
     /** The same icon drawn round at `size` px, for the picker's list. */
     static Bitmap roundIcon(Bitmap picture, int colour, String monogram, String label, int size) {
-        Bitmap full = iconBitmap(picture, colour, monogram, label);
+        Bitmap full = iconBitmap(picture, colour, monogram, "", label);
         int inset = (ICON_PX - VISIBLE_PX) / 2;
         Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(out);
@@ -284,26 +285,14 @@ public class ChatShortcutPlugin extends Plugin {
         return 0xFF6D28D9;
     }
 
-    /** One or two letters for the monogram: the web app's, else the name's first letters. */
-    static String monogramFor(String monogram, String label) {
-        String m = monogram == null ? "" : monogram.trim();
-        if (m.isEmpty()) {
-            String[] parts = label.trim().split("\\s+");
-            if (parts.length == 0 || parts[0].isEmpty()) return "?";
-            m = parts.length == 1
-                    ? parts[0].substring(0, Math.min(2, parts[0].length()))
-                    : parts[0].substring(0, 1) + parts[parts.length - 1].substring(0, 1);
-        }
-        return m.substring(0, Math.min(2, m.length())).toUpperCase();
-    }
-
     /**
      * The adaptive icon: the picture across the whole canvas, so whatever part
      * a launcher shows is the picture with no coloured ring around it (One UI
      * shows more than the 72dp minimum); with no picture, the colour with the
-     * initials in white, sized to the part every launcher shows.
+     * game's emoji (or the initials) in white, sized to the part every
+     * launcher shows.
      */
-    private static Bitmap iconBitmap(Bitmap picture, int colour, String monogram, String label) {
+    private static Bitmap iconBitmap(Bitmap picture, int colour, String monogram, String emoji, String label) {
         Bitmap out = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(out);
         canvas.drawColor(colour);
@@ -315,14 +304,7 @@ public class ChatShortcutPlugin extends Plugin {
             canvas.drawBitmap(picture, src, dst, new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG));
             return out;
         }
-        Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
-        text.setColor(Color.WHITE);
-        text.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        text.setTextAlign(Paint.Align.CENTER);
-        text.setTextSize(VISIBLE_PX * 0.42f);
-        Paint.FontMetrics fm = text.getFontMetrics();
-        float y = ICON_PX / 2f - (fm.ascent + fm.descent) / 2f;
-        canvas.drawText(monogramFor(monogram, label), ICON_PX / 2f, y, text);
+        GameIconArt.drawText(canvas, emoji, monogram, label, ICON_PX, VISIBLE_PX);
         return out;
     }
 }
