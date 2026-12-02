@@ -52,6 +52,7 @@ _prefs_cache: dict[str, tuple[float, dict[str, bool] | None]] = {}
 _topic_cache: dict[str, tuple[float, str]] = {}
 _admins_cache: tuple[float, list[str]] | None = None
 _minors_cache: tuple[float, set[str]] | None = None
+_family_role_cache: dict[str, tuple[float, str]] = {}
 
 
 class NoticeError(ValueError):
@@ -252,6 +253,26 @@ async def minors(session: aiohttp.ClientSession) -> set[str]:
     return names
 
 
+async def family_role(session: aiohttp.ClientSession, user: str) -> str:
+    """The person's family role (father, mother, child, teen, adult_child,
+    other), from identity, cached. ``other`` when identity cannot say: an
+    unknown viewer is never treated as a parent."""
+    name = str(user or "").strip().lower()
+    if not name:
+        return "other"
+    cached = _family_role_cache.get(name)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+    try:
+        data = await _identity_get(session, f"/api/internal/family-role/{name}")
+    except Exception as e:
+        log.warning("Could not read %s's family role: %s", name, e)
+        return "other"
+    role = str((data or {}).get("family_role") or "other").strip().lower() or "other"
+    _family_role_cache[name] = (time.monotonic() + CACHE_SECONDS, role)
+    return role
+
+
 async def deliver(rc, session: aiohttp.ClientSession, user: str, fields: dict[str, Any]) -> dict[str, Any]:
     """Send one parsed notice to one person. Returns what happened."""
     if not wanted(await preferences(session, user), fields["category"], fields["priority"]):
@@ -277,6 +298,7 @@ async def deliver(rc, session: aiohttp.ClientSession, user: str, fields: dict[st
                     link=fields.get("data", {}).get("link"),
                     sender=fields.get("sender"), at=signal["created_at"],
                 ),
+                dedupe=fields.get("once") or fields.get("tag"),
             )
         return {"signal": True, "ntfy": published}
     once = fields["once"]
@@ -316,6 +338,7 @@ async def deliver(rc, session: aiohttp.ClientSession, user: str, fields: dict[st
                 link=fields.get("data", {}).get("link"),
                 sender=fields.get("sender"), at=notice["created_at"],
             ),
+            dedupe=fields.get("once") or fields.get("tag"),
         )
     delivered: dict[str, Any] = {}
     try:

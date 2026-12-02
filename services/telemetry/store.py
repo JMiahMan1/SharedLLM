@@ -36,12 +36,75 @@ QUEUE = "tel:queue"
 LOCK_PREFIX = "tel:lock:"
 
 #: Jarvis event journal: one persisted row per notice or Jarvis event sent.
-#: ``tel:journal:<user>`` holds that person's rows (score = epoch seconds),
-#: ``tel:journal:household`` holds household-wide rows, and
-#: ``tel:journal:keys`` tracks every journal key so retention can purge them.
+#: ``tel:journal:<user>`` holds that person's personal rows (score = epoch
+#: seconds), while family, parents and admin rows live once in their shared
+#: sets. ``tel:journal:keys`` tracks every journal key so retention can purge
+#: them.
 JOURNAL_PREFIX = "tel:journal:"
-JOURNAL_HOUSEHOLD = "tel:journal:household"
+JOURNAL_FAMILY = "tel:journal:family"
+JOURNAL_PARENTS = "tel:journal:parents"
+JOURNAL_ADMIN = "tel:journal:admin"
 JOURNAL_KEYS = "tel:journal:keys"
+#: Who a journaled event is for. ``family`` reaches every family member,
+#: ``personal`` only its recipients, ``parents`` only parents, ``admin`` only
+#: administrators.
+JOURNAL_AUDIENCE_FAMILY = "family"
+JOURNAL_AUDIENCE_PERSONAL = "personal"
+JOURNAL_AUDIENCE_PARENTS = "parents"
+JOURNAL_AUDIENCE_ADMIN = "admin"
+JOURNAL_AUDIENCES = (
+    JOURNAL_AUDIENCE_FAMILY,
+    JOURNAL_AUDIENCE_PERSONAL,
+    JOURNAL_AUDIENCE_PARENTS,
+    JOURNAL_AUDIENCE_ADMIN,
+)
+#: The audience for a notice category, then its kind, then its sender module.
+#: The first match wins; anything unlisted is personal. This is the one mapping
+#: docs/PUSH.md prints.
+JOURNAL_AUDIENCE_CATEGORIES = {
+    "games": JOURNAL_AUDIENCE_FAMILY,
+    "bible": JOURNAL_AUDIENCE_FAMILY,
+    "calendar": JOURNAL_AUDIENCE_FAMILY,
+    "weather": JOURNAL_AUDIENCE_FAMILY,
+    "home": JOURNAL_AUDIENCE_FAMILY,
+    "admin": JOURNAL_AUDIENCE_ADMIN,
+    "app_updates": JOURNAL_AUDIENCE_ADMIN,
+    "raven": JOURNAL_AUDIENCE_ADMIN,
+}
+JOURNAL_AUDIENCE_KINDS = {
+    # Family: scores and being beaten, game nights and invites, Bible reading
+    # reminders and plans, chores, and household notices.
+    "game_score": JOURNAL_AUDIENCE_FAMILY,
+    "game_rematch": JOURNAL_AUDIENCE_FAMILY,
+    "game_invite": JOURNAL_AUDIENCE_FAMILY,
+    "game_suggest": JOURNAL_AUDIENCE_FAMILY,
+    "bible_reminder": JOURNAL_AUDIENCE_FAMILY,
+    "bible_study": JOURNAL_AUDIENCE_FAMILY,
+    "bible_group_invite": JOURNAL_AUDIENCE_FAMILY,
+    "chore_done": JOURNAL_AUDIENCE_FAMILY,
+    "chore_answer": JOURNAL_AUDIENCE_FAMILY,
+    "calendar": JOURNAL_AUDIENCE_FAMILY,
+    "weather": JOURNAL_AUDIENCE_FAMILY,
+    "home": JOURNAL_AUDIENCE_FAMILY,
+    # Parents: Family Guardian events only (monitoring alerts, recap, requests,
+    # approvals, phone protection, check-ins).
+    "concern": JOURNAL_AUDIENCE_PARENTS,
+    "blocked_site": JOURNAL_AUDIENCE_PARENTS,
+    "app_flag": JOURNAL_AUDIENCE_PARENTS,
+    "recap": JOURNAL_AUDIENCE_PARENTS,
+    "talk": JOURNAL_AUDIENCE_PARENTS,
+    "tamper": JOURNAL_AUDIENCE_PARENTS,
+    "guardian_request": JOURNAL_AUDIENCE_PARENTS,
+    "guardian_alert": JOURNAL_AUDIENCE_PARENTS,
+    "unlock_request": JOURNAL_AUDIENCE_PARENTS,
+    "screen_time_request": JOURNAL_AUDIENCE_PARENTS,
+    "chore_check": JOURNAL_AUDIENCE_PARENTS,
+    "chore_voice": JOURNAL_AUDIENCE_PARENTS,
+    # Admin: app updates, Raven missions, system errors and health, approvals.
+    "admin": JOURNAL_AUDIENCE_ADMIN,
+    "app_update": JOURNAL_AUDIENCE_ADMIN,
+}
+JOURNAL_AUDIENCE_SENDERS = {"telemetry.guardian": JOURNAL_AUDIENCE_PARENTS}
 #: Most journal rows kept per person (newest win), so a chatty household cannot
 #: grow the journal without bound.
 JOURNAL_MAX = 5000
@@ -275,9 +338,10 @@ async def list_notifications(rc, user: str, limit: int = 20) -> list[dict[str, A
 #
 # Jarvis's own recent events: every notice sent (and the other Jarvis events
 # that flow through it) is journaled here: time, recipients, category, title,
-# bounded body, deep link and sender module. Private Chat and Beloved are never
-# stored. Rows are kept per person plus a household-wide set, with bounded
-# retention (JOURNAL_RETENTION_DAYS) and a per-person cap (JOURNAL_MAX).
+# bounded body, deep link, sender module and audience. Private Chat and Beloved
+# are never stored. Personal rows are kept per person; family, parents and
+# admin rows are kept once in their shared set. Retention is bounded
+# (JOURNAL_RETENTION_DAYS) and each set has a cap (JOURNAL_MAX).
 
 
 def _journal_kind(fields: dict[str, Any]) -> str:
@@ -293,6 +357,22 @@ def _journal_kind(fields: dict[str, Any]) -> str:
     if category == "raven":
         return JOURNAL_KIND_MISSIONS
     return JOURNAL_KIND_NOTICES
+
+
+def journal_audience(category: str | None, kind: str | None, sender: str | None = None) -> str:
+    """Who sees a journaled event: ``family``, ``personal``, ``parents`` or
+    ``admin``. The notice kind wins over its category, the sender over both,
+    and an unknown notice is personal."""
+    kind_q = str(kind or "").strip().lower()
+    if kind_q in JOURNAL_AUDIENCE_KINDS:
+        return JOURNAL_AUDIENCE_KINDS[kind_q]
+    sender_q = str(sender or "").strip().lower()
+    if sender_q in JOURNAL_AUDIENCE_SENDERS:
+        return JOURNAL_AUDIENCE_SENDERS[sender_q]
+    category_q = str(category or "").strip().lower()
+    if category_q in JOURNAL_AUDIENCE_CATEGORIES:
+        return JOURNAL_AUDIENCE_CATEGORIES[category_q]
+    return JOURNAL_AUDIENCE_PERSONAL
 
 
 def is_excluded(fields: dict[str, Any], sender: str | None) -> bool:
@@ -323,10 +403,9 @@ def journal_event(
     at: str | None = None,
     ts: float | None = None,
     recipients: list[str] | None = None,
-    household: bool = False,
 ) -> dict[str, Any]:
     """One journal row: time, recipients, category, title, bounded body, deep
-    link, sender module, journal kind."""
+    link, sender module, journal kind and audience."""
     import time as _time
 
     when = ts if ts is not None else _time.time()
@@ -342,27 +421,57 @@ def journal_event(
         "body": str(body or "")[:200],
         "link": (link or {}).get("href") if isinstance(link, dict) else (str(link) if link else ""),
         "sender": str(sender).strip() if sender else "",
-        "household": bool(household),
+        "audience": journal_audience(category, kind, sender),
     }
 
 
+def _journal_key(user: str, audience: str) -> str:
+    """The Redis key holding rows of this audience."""
+    if audience == JOURNAL_AUDIENCE_FAMILY:
+        return JOURNAL_FAMILY
+    if audience == JOURNAL_AUDIENCE_PARENTS:
+        return JOURNAL_PARENTS
+    if audience == JOURNAL_AUDIENCE_ADMIN:
+        return JOURNAL_ADMIN
+    return f"{JOURNAL_PREFIX}{user}"
+
+
+def _journal_signature(event: dict[str, Any], dedupe: str | None) -> str:
+    """A stable signature for a shared row, so a notice fanned out to several
+    recipients is stored once instead of once per person."""
+    fields = {
+        "audience": event.get("audience") or JOURNAL_AUDIENCE_PERSONAL,
+        "category": event.get("category") or "",
+        "kind": event.get("kind") or "",
+        "title": event.get("title") or "",
+        "body": event.get("body") or "",
+        "link": event.get("link") or "",
+        "at": event.get("at") or "",
+        "dedupe": dedupe or "",
+    }
+    return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
+
+
 async def append_event(
-    rc, user: str, event: dict[str, Any], *, household: bool = False
+    rc, user: str, event: dict[str, Any], *, dedupe: str | None = None
 ) -> None:
-    """Append one journal row, newest first, capped at JOURNAL_MAX per person.
-    Household-wide rows are kept once under the household key (adults read it
-    alongside their own), never duplicated under every person's key."""
+    """Append one journal row, newest first, capped at JOURNAL_MAX per key.
+    Personal rows go under the person's key; family, parents and admin rows go
+    once under their shared key, so a notice fanned out to the household is not
+    duplicated for every recipient."""
     ts = float(event.get("ts") or 0.0)
+    audience = str(event.get("audience") or JOURNAL_AUDIENCE_PERSONAL).strip().lower()
+    key = _journal_key(str(user), audience)
+    if audience != JOURNAL_AUDIENCE_PERSONAL:
+        seen = f"{key}:seen"
+        signature = _journal_signature({**event, "audience": audience}, dedupe)
+        if await rc.sadd(seen, signature) == 0:
+            return
+        await rc.expire(seen, JOURNAL_RETENTION_DAYS * 86400)
     member = json.dumps(event, sort_keys=True)
-    if household:
-        await rc.zadd(JOURNAL_HOUSEHOLD, {member: ts})
-        await rc.sadd(JOURNAL_KEYS, JOURNAL_HOUSEHOLD)
-        await _trim(rc, JOURNAL_HOUSEHOLD)
-    else:
-        key = f"{JOURNAL_PREFIX}{user}"
-        await rc.zadd(key, {member: ts})
-        await rc.sadd(JOURNAL_KEYS, key)
-        await _trim(rc, key)
+    await rc.zadd(key, {member: ts})
+    await rc.sadd(JOURNAL_KEYS, key)
+    await _trim(rc, key)
 
 
 async def _trim(rc, key: str) -> None:
@@ -395,7 +504,7 @@ async def list_events(
     viewer: str,
     *,
     is_admin: bool = False,
-    is_child: bool = False,
+    is_parent: bool = False,
     kind: str | None = None,
     since: str | None = None,
     until: str | None = None,
@@ -405,11 +514,14 @@ async def list_events(
 ) -> list[dict[str, Any]]:
     """Journal rows visible to ``viewer``.
 
-    A person sees their own notices plus household-wide ones; children see only
-    their own. Admins see household-wide notices too. ``person`` restricts to
-    one person's rows when the viewer may see them (themselves or an admin).
-    ``kind`` filters the journal kind; ``since``/``until`` are ISO-8601 bounds on
-    ``at``; ``game`` matches a game name in title/body/link.
+    Everyone sees family events plus their own personal ones; a parent also
+    sees parents events, and an admin also sees admin events. Children are
+    family members too: they see family events (a sibling's score, a Bible
+    reading reminder), never another person's personal events, never parents
+    events and never admin events. ``person`` restricts to one person's rows
+    when the viewer may see them (themselves or an admin). ``kind`` filters the
+    journal kind; ``since``/``until`` are ISO-8601 bounds on ``at``; ``game``
+    matches a game name in title/body/link.
     """
     viewer = str(viewer or "").strip().lower()
     target = person if person else viewer
@@ -420,10 +532,11 @@ async def list_events(
     if person and target != viewer and not is_admin:
         return []
 
-    keys: list[str] = [f"{JOURNAL_PREFIX}{target}"]
-    # Household-wide notices are visible to adults and admins, never to children.
-    if not is_child:
-        keys.append(JOURNAL_HOUSEHOLD)
+    keys: list[str] = [f"{JOURNAL_PREFIX}{target}", JOURNAL_FAMILY]
+    if is_parent:
+        keys.append(JOURNAL_PARENTS)
+    if is_admin:
+        keys.append(JOURNAL_ADMIN)
 
     game_q = str(game or "").strip().lower()
     since_ts = _parse_ts(since)

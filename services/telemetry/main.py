@@ -997,9 +997,10 @@ def create_app():
     async def list_events(body: dict = Body(...), _: bool = Depends(require_internal)):
         """Query the Jarvis event journal for the caller (docs/PUSH.md, Event journal).
 
-        Body: ``{user, is_admin, is_child, kind, since, until, person, game,
-        limit}``. A person sees their own notices plus household-wide ones;
-        children see only their own; admins see household-wide notices too.
+        Body: ``{user, kind, since, until, person, game, limit}``. The viewer
+        always sees family events plus their own personal ones; a parent also
+        sees parents events, and an admin also sees admin events. Roles come
+        from identity (the server-side user context), never from the body.
         Private Chat and Beloved are never stored, so they are never returned.
         """
         viewer = str(body.get("user") or "").strip()
@@ -1010,13 +1011,22 @@ def create_app():
         except (TypeError, ValueError):
             limit = 50
         limit = max(1, min(limit, 100))
+        client = _client()
+        try:
+            admins = {str(n).strip().lower() for n in await notices.admins(client)}
+        except Exception:
+            admins = set()
+        try:
+            role = await notices.family_role(client, viewer)
+        except Exception:
+            role = "other"
         rc = _redis()
         return {
             "status": "SUCCESS",
             "events": await store.list_events(
                 rc, viewer,
-                is_admin=bool(body.get("is_admin")),
-                is_child=bool(body.get("is_child")),
+                is_admin=viewer.lower() in admins,
+                is_parent=role in {"father", "mother"},
                 kind=body.get("kind"),
                 since=body.get("since"),
                 until=body.get("until"),

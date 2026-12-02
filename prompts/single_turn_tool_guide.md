@@ -337,10 +337,14 @@ what Jarvis told them about, who won a game, or what happened today.
   - `{"tool": "JarvisEventsQuery", "kind": "game_scores", "game": "space-invaders"}`
   - `{"tool": "JarvisEventsQuery", "kind": "weather", "since": "2026-10-20T00:00:00Z"}`
 - Game score questions ("who has the high score in <game>", "what did I score
-  yesterday") also read the current leaderboards so the answer is accurate.
-- A person sees only notices sent to them plus household-wide ones; children see
-  only their own. Private Chat and Beloved are never journaled, so never
-  returned.
+  yesterday") also read the current family leaderboards so the answer is
+  accurate. When `kind` is `game_scores` or a `game` is named, the answer
+  includes those standings, read now, alongside the journal events.
+- Everyone sees family events plus their own personal ones; a parent also sees
+  parents events, and an admin also sees admin events. A child sees family
+  events and their own personal events, never another person's personal events,
+  never parents events and never admin events. Private Chat and Beloved are
+  never journaled, so never returned.
 
 ## Output Format
 

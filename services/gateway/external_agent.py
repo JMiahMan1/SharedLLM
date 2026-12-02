@@ -39,6 +39,7 @@ from services.gateway.config import (
     TELEMETRY_SVC,
     WORKSPACE_RUNTIME_SVC,
 )
+from services.gateway.leaderboards import family_standings
 from services.gateway.tool_registry import (
     SVC_ALPACA_SD,
     SVC_CONTROL_PLANE,
@@ -48,6 +49,7 @@ from services.gateway.tool_registry import (
     SVC_STORAGE,
     SVC_TELEMETRY,
     SVC_WORKSPACE,
+    TOOL_JARVIS_EVENTS_QUERY,
     resolve_tool_call,
 )
 
@@ -365,6 +367,29 @@ async def run_external_agent(
                     )
                     status = result.get("status", 0)
                     ok = 200 <= status < 300
+                    # Score events exist only when a score notice was sent, and
+                    # people can turn those off. For game questions, read the
+                    # current family leaderboards too and keep them ahead of the
+                    # events so the 2000 character tool summary retains them.
+                    if ok and name == TOOL_JARVIS_EVENTS_QUERY:
+                        asked = resolved.json or {}
+                        if str(asked.get("kind") or "") == "game_scores" or asked.get("game"):
+                            body = result.get("body")
+                            if isinstance(body, dict):
+                                try:
+                                    standings = await family_standings(asked.get("game"))
+                                except Exception as exc:  # standings never fail the answer
+                                    log.warning("[ExternalAgent] family standings failed: %s", exc)
+                                    standings = None
+                                if standings is not None:
+                                    result = {
+                                        **result,
+                                        "body": {
+                                            "status": body.get("status"),
+                                            "standings": standings,
+                                            "events": body.get("events"),
+                                        },
+                                    }
                 except ValueError as e:
                     result = {"status": 0, "body": {"error": str(e)}}
                     ok = False

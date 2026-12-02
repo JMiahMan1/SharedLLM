@@ -1,6 +1,6 @@
 """Jarvis event journal: rows for sent notices, Private Chat / Beloved never
 stored, retention purge, event kinds, the query filters and per-person
-visibility."""
+visibility under the family / personal / parents / admin audience model."""
 import asyncio
 from datetime import UTC, datetime, timedelta
 
@@ -21,10 +21,10 @@ def _iso(when: datetime) -> str:
     return when.isoformat()
 
 
-def _event(user, kind, category, title, ts, sender="gateway.notices", household=False):
+def _event(user, kind, category, title, ts, sender="gateway.notices"):
     return store.journal_event(
         user=user, category=category, kind=kind, title=title, body="the body",
-        link={"href": "/x"}, sender=sender, ts=ts, household=household,
+        link={"href": "/x"}, sender=sender, ts=ts,
     )
 
 
@@ -93,7 +93,7 @@ def test_a_sent_notice_is_journaled_for_its_recipient(client, rc, sent):
     assert ev["sender"] == "gateway.notices"
     assert ev["link"] == "/family?tab=games&play=space-invaders"
     assert ev["recipients"] == ["sam"]
-    assert ev["household"] is False
+    assert ev["audience"] == "family"
 
 
 def test_private_chat_and_beloved_are_never_stored(client, rc, sent):
@@ -140,7 +140,10 @@ def test_game_score_mission_and_weather_events_are_recorded(client, rc, sent):
     _post_notice(client, "sam", "app_updates", "app_update", "Jarvis app 2.4.1 is available",
                  sender="telemetry.app_updates")
 
-    events = _post_events(client, "sam").json()["events"]
+    # An admin viewer sees every recorded kind: family (game_scores, weather)
+    # plus admin (missions, updates). Identity is unreachable in tests, so
+    # call store.list_events directly with is_admin=True.
+    events = asyncio_run(store.list_events(rc, "sam", is_admin=True, is_parent=True))
     kinds = {e["kind"] for e in events}
     assert kinds == {"game_scores", "missions", "weather", "updates"}
     titles = {e["title"] for e in events}
@@ -151,16 +154,16 @@ def test_journal_row_has_all_required_fields(client, rc, sent):
     _post_notice(client, "sam", "games", "game_score", "Scored", sender="gateway.notices")
     ev = _post_events(client, "sam").json()["events"][0]
     for field in ("id", "at", "ts", "user", "recipients", "category", "kind",
-                  "title", "body", "link", "sender", "household"):
+                  "title", "body", "link", "sender", "audience"):
         assert field in ev, field
     assert ev["recipients"] == ["sam"]
     assert isinstance(ev["ts"], float)
-    assert ev["household"] is False
+    assert ev["audience"] == "family"
 
 
 def _seed(rc, events):
     for ev in events:
-        asyncio_run(store.append_event(rc, ev["user"], ev, household=ev.get("household", False)))
+        asyncio_run(store.append_event(rc, ev["user"], ev))
 
 
 def test_list_events_filters_by_kind(rc):
@@ -208,7 +211,7 @@ def test_purge_journal_removes_old_rows(rc):
     _seed(rc, [
         _event("sam", "chat", "chat", "old", old),
         _event("sam", "chat", "chat", "fresh", fresh),
-        dict(_event("sam", "chat", "chat", "household old", old), household=True),
+        _event("sam", "chat", "chat", "old two", old),
     ])
     removed = asyncio_run(store.purge_journal(rc, cutoff_ts=BASE.timestamp()))
     assert removed == 2
@@ -216,39 +219,121 @@ def test_purge_journal_removes_old_rows(rc):
     assert [e["title"] for e in remaining] == ["fresh"]
 
 
-def test_visibility_own_plus_household_for_adult(rc):
+def test_adult_sees_family_and_own_personal(rc):
     now = BASE.timestamp()
     _seed(rc, [
         _event("sam", "chat", "chat", "sam's own", now),
-        dict(_event("sam", "games", "games", "household-wide", now), household=True),
+        _event("sam", "game_score", "games", "family game night", now),
     ])
-    out = asyncio_run(store.list_events(rc, "sam", is_admin=False, is_child=False))
+    out = asyncio_run(store.list_events(rc, "sam", is_admin=False, is_parent=False))
     titles = {e["title"] for e in out}
-    assert titles == {"sam's own", "household-wide"}
+    assert titles == {"sam's own", "family game night"}
 
 
-def test_visibility_child_sees_only_own(rc):
+def test_child_sees_family_and_own_personal_not_admin(rc):
     now = BASE.timestamp()
     _seed(rc, [
         _event("leo", "chat", "chat", "leo's own", now),
-        dict(_event("sam", "games", "games", "household-wide", now), household=True),
+        _event("sam", "game_score", "games", "sibling beat your score", now),
+        _event("sam", "bible_reminder", "bible", "read today", now),
+        _event("sam", "app_update", "app_updates", "Jarvis 2.4.1 is out", now),
+        _event("sam", "concern", "admin", "screen time request", now),
     ])
-    out = asyncio_run(store.list_events(rc, "leo", is_child=True))
-    assert [e["title"] for e in out] == ["leo's own"]
+    # leo is a child: sees own personal + family events, not admin or parents.
+    out = asyncio_run(store.list_events(rc, "leo", is_admin=False, is_parent=False))
+    titles = {e["title"] for e in out}
+    assert titles == {"leo's own", "sibling beat your score", "read today"}
 
 
-def test_visibility_person_filter_self_or_admin(rc):
+def test_admin_sees_family_personal_and_admin(rc):
     now = BASE.timestamp()
     _seed(rc, [
         _event("sam", "chat", "chat", "sam's own", now),
+        _event("sam", "game_score", "games", "family game night", now),
+        _event("sam", "app_update", "app_updates", "Jarvis 2.4.1 is out", now),
+        _event("sam", "concern", "admin", "guardian check-in", now),
+    ])
+    # sam is an admin: sees own personal + family + parents + admin.
+    out = asyncio_run(store.list_events(rc, "sam", is_admin=True, is_parent=True))
+    titles = {e["title"] for e in out}
+    assert titles == {
+        "sam's own", "family game night",
+        "Jarvis 2.4.1 is out", "guardian check-in",
+    }
+
+
+def test_admin_can_read_another_persons_personal(rc):
+    now = BASE.timestamp()
+    _seed(rc, [
         _event("leo", "chat", "chat", "leo's own", now),
     ])
-    out = asyncio_run(store.list_events(rc, "sam", person="sam"))
-    assert [e["title"] for e in out] == ["sam's own"]
+    # An admin may read another person's rows via person=.
     out = asyncio_run(store.list_events(rc, "sam", is_admin=True, person="leo"))
     assert [e["title"] for e in out] == ["leo's own"]
-    out = asyncio_run(store.list_events(rc, "sam", person="leo"))
+    # A non-admin cannot read another person's rows.
+    out = asyncio_run(store.list_events(rc, "sam", is_admin=False, person="leo"))
     assert out == []
+
+
+def test_parent_sees_parents_but_not_admin(rc):
+    now = BASE.timestamp()
+    _seed(rc, [
+        _event("sam", "chat", "chat", "sam's own", now),
+        _event("sam", "game_score", "games", "family game night", now),
+        _event("sam", "concern", "admin", "weekly recap", now),
+        _event("sam", "app_update", "app_updates", "Jarvis 2.4.1 is out", now),
+    ])
+    # sam is a parent (not admin): sees personal + family + parents, not admin.
+    out = asyncio_run(store.list_events(rc, "sam", is_admin=False, is_parent=True))
+    titles = {e["title"] for e in out}
+    assert titles == {"sam's own", "family game night", "weekly recap"}
+
+
+def test_child_never_sees_parents_events(rc):
+    now = BASE.timestamp()
+    _seed(rc, [
+        _event("leo", "chat", "chat", "leo's own", now),
+        _event("sam", "concern", "admin", "weekly recap", now),
+    ])
+    # leo is a child: never sees parents events.
+    out = asyncio_run(store.list_events(rc, "leo", is_admin=False, is_parent=False))
+    assert [e["title"] for e in out] == ["leo's own"]
+
+
+def test_journal_audience_mapping_is_exhaustive(rc):
+    # Every existing category/kind/sender maps to one of the four audiences,
+    # defaulting to personal when unknown.
+    assert store.journal_audience("games", "game_score", "gateway.notices") == "family"
+    assert store.journal_audience("games", "game_rematch", "gateway.notices") == "family"
+    assert store.journal_audience("games", "game_invite", "gateway.notices") == "family"
+    assert store.journal_audience("games", "game_suggest", "gateway.notices") == "family"
+    assert store.journal_audience("bible", "bible_reminder", "gateway.notices") == "family"
+    assert store.journal_audience("bible", "bible_study", "gateway.notices") == "family"
+    assert store.journal_audience("bible", "bible_group_invite", "gateway.notices") == "family"
+    assert store.journal_audience("general", "chore_done", "gateway.notices") == "family"
+    assert store.journal_audience("general", "chore_answer", "gateway.notices") == "family"
+    assert store.journal_audience("calendar", "calendar", "gateway.notices") == "family"
+    assert store.journal_audience("weather", "weather", "gateway.notices") == "family"
+    assert store.journal_audience("home", "home", "gateway.notices") == "family"
+    assert store.journal_audience("admin", "concern", "gateway.notices") == "parents"
+    assert store.journal_audience("admin", "blocked_site", "gateway.notices") == "parents"
+    assert store.journal_audience("admin", "app_flag", "gateway.notices") == "parents"
+    assert store.journal_audience("admin", "recap", "gateway.notices") == "parents"
+    assert store.journal_audience("admin", "talk", "gateway.notices") == "parents"
+    assert store.journal_audience("admin", "tamper", "gateway.notices") == "parents"
+    assert store.journal_audience("admin", "guardian_request", "gateway.notices") == "parents"
+    assert store.journal_audience("admin", "guardian_alert", "gateway.notices") == "parents"
+    assert store.journal_audience("admin", "unlock_request", "gateway.notices") == "parents"
+    assert store.journal_audience("admin", "screen_time_request", "gateway.notices") == "parents"
+    assert store.journal_audience("admin", "chore_check", "gateway.notices") == "parents"
+    assert store.journal_audience("admin", "chore_voice", "gateway.notices") == "parents"
+    assert store.journal_audience("admin", "admin", "gateway.notices") == "admin"
+    assert store.journal_audience("app_updates", "app_update", "telemetry.app_updates") == "admin"
+    # Sender overrides: guardian sender is parents even for an unknown kind.
+    assert store.journal_audience("general", "odd_thing", "telemetry.guardian") == "parents"
+    # Unknown defaults to personal.
+    assert store.journal_audience("mystery", "unknown_thing", "gateway.notices") == "personal"
+    assert store.journal_audience(None, None, None) == "personal"
 
 
 def test_events_route_integration(client, rc, sent):

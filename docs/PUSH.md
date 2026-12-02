@@ -575,23 +575,73 @@ Admin notices replace by tag: `admin:service:<name>`, `admin:desktop`,
 
 Telemetry keeps a small persisted journal of Jarvis's own recent events: every
 notice sent (time, recipients, category, title, bounded body, deep link, sender
-module) plus the other Jarvis events that flow through it -- family game scores
-and high scores, Raven missions started, finished or failed, app updates
-published, weather notices, reminders, chores and calendar notices, and
+module and audience) plus the other Jarvis events that flow through it: family
+game scores and high scores, Raven missions started, finished or failed, app
+updates published, weather notices, reminders, chores and calendar notices, and
 device-control notices.
 
 - Every notice passes through `POST /api/telemetry/notify`, so each notice that
-  reaches a person's outbox is journaled once per recipient. `JarvisEventsQuery`
-  (the assistant's `JarvisEventsQuery` tool) reads the journal with filters for
-  kind, time range, person and game name.
+  reaches a person's outbox is journaled. `JarvisEventsQuery` (the assistant's
+  `JarvisEventsQuery` tool) reads the journal with filters for kind, time range,
+  person and game name.
 - Private Chat and Beloved are never stored and never queryable: they are
   filtered out by category, sender module and the private/beloved flags on the
   notice, and there is a test that proves it.
-- Retention is bounded: rows older than 30 days are purged, and each person's
-  journal is capped at the most recent rows.
-- Privacy: a person sees only notices sent to them plus household-wide ones;
-  children see only their own. Admins see household-wide notices but never
-  Private Chat or Beloved (they are not stored at all).
+- Retention is bounded: rows older than 30 days are purged, and each journal set
+  is capped at the most recent rows.
+
+### Audiences
+
+Every journaled row has one audience. The notice kind is checked first, then the
+sender module, then the category. Anything unlisted is `personal`, so a new
+notice is private to its recipients until someone classifies it.
+
+| Audience | Who sees it |
+| --- | --- |
+| `family` | Every family member, children included. |
+| `personal` | Only the notice's recipients. |
+| `parents` | Only parents (the identity family role `father` or `mother`). |
+| `admin` | Only administrators. |
+
+| Category | Audience |
+| --- | --- |
+| `games`, `bible`, `calendar`, `weather`, `home` | `family` |
+| `admin`, `app_updates`, `raven` | `admin` |
+| `chat`, `call`, `family_presence`, `family_safety`, `garden`, `health`, `jobs`, `leave_by`, `reports`, `timers`, `general` | `personal` |
+
+| Kind | Audience |
+| --- | --- |
+| `game_score`, `game_rematch`, `game_invite`, `game_suggest` | `family` |
+| `bible_reminder`, `bible_study`, `bible_group_invite`, `bible_quiz_nudge`, `bible_reengage` | `family` |
+| `chore_done`, `chore_answer` | `family` |
+| `calendar`, `weather`, `home` | `family` |
+| `concern`, `blocked_site`, `app_flag`, `recap`, `talk`, `tamper` | `parents` |
+| `guardian_request`, `guardian_alert`, `unlock_request`, `screen_time_request` | `parents` |
+| `chore_check`, `chore_voice` | `parents` |
+| `admin`, `app_update` | `admin` |
+| Every other kind, including `find_phone`, `device`, `unlock_decision`, `guardian_decision`, `screen_time_bonus`, `screen_time_decision`, `screen_time_refresh`, `fast_shared`, `fast_complete`, `fast_prayer`, `garden_*` and `timer` | `personal` |
+
+The sender `telemetry.guardian` is also `parents`. This is the one mapping the
+code uses (`services/telemetry/store.py`, `JOURNAL_AUDIENCE_KINDS`,
+`JOURNAL_AUDIENCE_SENDERS` and `JOURNAL_AUDIENCE_CATEGORIES`).
+
+Visibility when a person queries the journal:
+
+- Everyone sees `family` events plus their own `personal` ones.
+- A parent also sees `parents` events.
+- An administrator also sees `admin` events.
+- A child sees family events (a sibling's score, the Bible reading reminder)
+  and their own personal events, never another person's personal events, never
+  parents events and never admin events.
+- `person` narrows the query to one person, and only the viewer themselves or an
+  administrator may name someone else.
+
+Game questions read the live board too. Score events exist only when a score
+notice was sent, and people can turn those notices off, so a question about who
+has the high score in a game (or a query with `kind: game_scores` or a `game`)
+also reads the current family game leaderboards and returns them as current
+standings alongside the journal events.
+
 
 Scripts and cron jobs on the server notify admins with
 `scripts/notify_admins.sh "<title>" "<body>" [priority] [tag]`. It posts
