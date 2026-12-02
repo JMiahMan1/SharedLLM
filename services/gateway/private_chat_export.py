@@ -367,6 +367,7 @@ async def _announce(chat: dict[str, Any], user: str, people: dict[str, dict[str,
             others,
             lambda person: notify.notice(
                 person, "chat", "Private chat", f"{private_chat._display(me)} restored the private chat from a backup",
+                sender="gateway.private_chat_export",
                 link=target, priority=3, tag=f"private-restore:{chat['token']}",
                 actions=[notify.view_action(target)], data={"token": chat["token"], "private": True, "restored": True},
             ),

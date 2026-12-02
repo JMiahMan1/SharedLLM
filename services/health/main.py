@@ -80,6 +80,10 @@ from services.shared.info_endpoint import info_router
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [%(name)s] %(message)s")
 log = logging.getLogger("health")
 
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("health")
+
 _START_TIME = time.time()
 DEFAULT_DATABASE_URL = "sqlite:////data/health.db"
 METRICS = tuple(scoring.METRIC_UNITS)

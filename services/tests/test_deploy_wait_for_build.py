@@ -78,9 +78,11 @@ wait_for_build "{branch}" "{sha}"
     )
 
 
-def _run_record(*, status: str, conclusion: str | None, sha: str = SHA) -> list[dict]:
+def _run_record(
+    *, status: str, conclusion: str | None, sha: str = SHA, branch: str = "microservices",
+) -> list[dict]:
     """Build a one-poll payload list for a single run."""
-    record: dict = {"headSha": sha, "status": status}
+    record: dict = {"headSha": sha, "headBranch": branch, "status": status, "event": "push"}
     if conclusion is not None:
         record["conclusion"] = conclusion
     return [[record]]
@@ -113,6 +115,13 @@ def test_a_genuinely_failed_build_still_fails():
 def test_a_build_for_a_different_commit_is_not_accepted():
     """Two pushes in quick succession must not cross-contaminate."""
     result = _run(_run_record(sha=OTHER_SHA, status="completed", conclusion="success"))
+    assert result.returncode == 1
+    assert "[OK]" not in result.stdout
+    assert "Timeout" in result.stdout
+
+
+def test_a_build_for_a_different_branch_is_not_accepted():
+    result = _run(_run_record(branch="other", status="completed", conclusion="success"))
     assert result.returncode == 1
     assert "[OK]" not in result.stdout
     assert "Timeout" in result.stdout
