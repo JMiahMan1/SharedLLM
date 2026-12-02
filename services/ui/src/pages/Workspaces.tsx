@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -23,20 +23,15 @@ import {
   Calendar,
   KeyRound,
   Package,
-  RefreshCcw,
-  Download,
-  Eye,
-  Archive,
   Cloud,
   Search,
   ChevronDown
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { ARTIFACT_RE, artifactKind, downloadBlobUrl } from '../lib/artifactKinds';
 import { api, type Workspace } from '../services/api';
 import type { WorkspaceSyncMode } from '../types/api';
 import { cn, formatDateTime } from '../lib/utils';
-import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
+
 import Modal from '../components/ui/Modal';
 import Toggle from '../components/ui/Toggle';
 import { errorText } from '../lib/errorText';
@@ -57,243 +52,6 @@ const generateWebhookToken = () =>
 
 /** Icon buttons reach a 44px touch target on phones without growing on desktop. */
 const ICON_BUTTON = 'p-2 rounded-xl transition-colors pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center';
-
-function AllArtifacts({ workspaces, onOpenInIDE }: { workspaces: Workspace[]; onOpenInIDE?: (ws: Workspace, path: string) => void }) {
-  const [entriesByWs, setEntriesByWs] = useState<Record<string, { path: string; size: number }[]>>({});
-  const [blobs, setBlobs] = useState<Record<string, { url: string; text?: string }>>({});
-  const [loading, setLoading] = useState(false);
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [selected, setSelected] = useState<Record<string, boolean>>({});
-  const [zipping, setZipping] = useState(false);
-  // Collapse by default on narrow screens so artifacts don't bury the workspaces.
-  const isMobile = useMediaQuery(PHONE_QUERY);
-  const [collapsed, setCollapsed] = useState(isMobile);
-
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    const out: Record<string, { path: string; size: number }[]> = {};
-    for (const ws of workspaces) {
-      try {
-        const resp = await api.listWorkspaceFiles(ws.id, '.', true, 8);
-        const entries = (resp.entries ?? [])
-          .filter((e) => !e.is_dir && ARTIFACT_RE.test(e.path))
-          .map((e) => ({ path: e.path, size: e.size ?? 0 }));
-        if (entries.length > 0) out[ws.id] = entries;
-      } catch {
-        /* workspace may be unreachable; skip */
-      }
-    }
-    setEntriesByWs(out);
-    setLoading(false);
-  }, [workspaces]);
-
-  // Load artifacts when workspace list changes (tracked by ID comparison)
-  const workspaceIds = useRef<string[]>([]);
-  useEffect(() => {
-    const currentIds = workspaces.map((w) => w.id).sort();
-    const lastIds = workspaceIds.current;
-    if (currentIds.length !== lastIds.length || currentIds.some((id, i) => id !== lastIds[i])) {
-      workspaceIds.current = currentIds;
-      void loadAll();
-    }
-  }, [workspaces, loadAll]);
-
-  const toggle = (wsId: string, path: string) => {
-    setExpanded((prev) => ({ ...prev, [`${wsId}:${path}`]: !prev[`${wsId}:${path}`] }));
-  };
-
-  const getBlob = async (wsId: string, path: string) => {
-    const key = `${wsId}:${path}`;
-    if (blobs[key]) return blobs[key];
-    const blob = await api.fetchWorkspaceFileRaw(wsId, path);
-    const url = URL.createObjectURL(blob);
-    let text: string | undefined;
-    if (artifactKind(path) === 'text') {
-      text = (await blob.text()).slice(0, 2000);
-    }
-    const entry = { url, text };
-    setBlobs((prev) => ({ ...prev, [key]: entry }));
-    return entry;
-  };
-
-  const loadBlob = async (wsId: string, path: string) => {
-    const key = `${wsId}:${path}`;
-    if (blobs[key]) {
-      toggle(wsId, path);
-      return;
-    }
-    try {
-      await getBlob(wsId, path);
-      setExpanded((prev) => ({ ...prev, [key]: true }));
-    } catch (err) {
-      console.error('Failed to load preview:', err);
-      toast.error('Failed to load preview');
-    }
-  };
-
-  const handleDownload = async (wsId: string, path: string) => {
-    try {
-      const entry = await getBlob(wsId, path);
-      downloadBlobUrl(entry.url, path);
-    } catch (err) {
-      console.error('Failed to download file:', err);
-      toast.error('Failed to download file');
-    }
-  };
-
-  const downloadSelectedZip = async () => {
-    const picks: { wsId: string; path: string }[] = [];
-    for (const [key, isSel] of Object.entries(selected)) {
-      if (isSel) {
-        const sep = key.indexOf(':');
-        picks.push({ wsId: key.slice(0, sep), path: key.slice(sep + 1) });
-      }
-    }
-    if (picks.length === 0) {
-      toast.error('Select at least one artifact to download');
-      return;
-    }
-    setZipping(true);
-    try {
-      const blob = await api.zipWorkspaceFiles(
-        picks.map((p) => ({ workspace_id: p.wsId, relative_path: p.path }))
-      );
-      downloadBlobUrl(URL.createObjectURL(blob), 'mission-artifacts.zip');
-    } catch (err) {
-      console.error('Failed to create zip:', err);
-      toast.error('Failed to create zip archive');
-    } finally {
-      setZipping(false);
-    }
-  };
-
-  const artifactCount = Object.values(entriesByWs).reduce((n, arr) => n + arr.length, 0);
-  const selectedCount = Object.values(selected).filter(Boolean).length;
-
-  return (
-    <div className="glass-panel rounded-2xl border border-slate-700/50 p-4 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={() => setCollapsed((c) => !c)}
-          aria-expanded={!collapsed}
-          className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-left pointer-coarse:min-h-11"
-        >
-          <Package size={18} className="text-indigo-400 shrink-0" />
-          <h3 className="text-lg font-bold text-white">All Mission Artifacts</h3>
-          <span className="text-xs text-slate-400">({artifactCount} files across {Object.keys(entriesByWs).length} workspaces)</span>
-          <ChevronDown size={16} className={`text-slate-400 shrink-0 transition-transform ${collapsed ? '' : 'rotate-180'}`} />
-        </button>
-        <div className="flex flex-wrap items-center gap-2">
-        <button
-          onClick={() => void loadAll()}
-          disabled={loading}
-          className="glass-button px-4 py-1.5 pointer-coarse:min-h-11 bg-slate-800/40 border-slate-700/50 text-slate-300 font-bold text-sm flex items-center gap-2 disabled:opacity-40"
-        >
-          <RefreshCcw size={14} />
-          {loading ? 'Scanning...' : 'Refresh'}
-        </button>
-        <button
-          onClick={() => void downloadSelectedZip()}
-          disabled={zipping || selectedCount === 0}
-          className="glass-button px-4 py-1.5 pointer-coarse:min-h-11 bg-indigo-600/30 border-indigo-500/40 text-indigo-200 font-bold text-sm flex items-center gap-2 disabled:opacity-40 hover:bg-indigo-600/40"
-          title="Download selected artifacts as a zip archive"
-        >
-          <Archive size={14} />
-          {zipping ? 'Zipping...' : `Download ${selectedCount > 0 ? `${selectedCount} ` : ''}(zip)`}
-        </button>
-        </div>
-      </div>
-
-      {!collapsed && (loading ? (
-        <p className="mt-4 text-sm text-slate-400">Scanning workspaces for audio, video, image, PDF and document artifacts...</p>
-      ) : artifactCount === 0 ? (
-        <p className="mt-4 text-sm text-slate-400">No artifacts found yet. Run a Raven mission that produces files.</p>
-      ) : (
-        <div className="mt-4 space-y-3">
-          {Object.entries(entriesByWs).map(([wsId, files]) => (
-            <div key={wsId} className="rounded-xl border border-slate-700/40 bg-slate-900/40">
-              <div className="px-3 py-2 border-b border-slate-700/40 font-mono text-xs text-indigo-300 truncate">{wsId}</div>
-              <div className="divide-y divide-slate-800/60">
-                {files.map((f) => {
-                  const key = `${wsId}:${f.path}`;
-                  const kind = artifactKind(f.path);
-                  const b = blobs[key];
-                  const isOpen = !!expanded[key];
-                  const ws = workspaces.find((w) => w.id === wsId);
-                  return (
-                    <div key={key} className="px-3 py-2">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <label className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11">
-                          <input
-                            type="checkbox"
-                            checked={!!selected[key]}
-                            onChange={(e) => setSelected((prev) => ({ ...prev, [key]: e.target.checked }))}
-                            className="accent-indigo-500 w-3.5 h-3.5 pointer-coarse:w-5 pointer-coarse:h-5"
-                            aria-label={`Select ${f.path} for zip download`}
-                          />
-                        </label>
-                        <span className="text-slate-400 text-xs">{kind}</span>
-                        <button
-                          onClick={() => {
-                            if (onOpenInIDE && ws) {
-                              onOpenInIDE(ws, f.path);
-                            } else {
-                              void loadBlob(wsId, f.path);
-                            }
-                          }}
-                          className="truncate text-sm text-slate-200 hover:text-white text-left flex-1 min-w-[8rem] pointer-coarse:min-h-11"
-                          title={onOpenInIDE ? 'Open in IDE' : 'Preview'}
-                        >
-                          {f.path.split('/').pop()}
-                        </button>
-                        <span className="text-xs text-slate-500">{(f.size / 1024).toFixed(1)} KB</span>
-                        {onOpenInIDE && ws && (
-                          <button
-                            onClick={() => onOpenInIDE(ws, f.path)}
-                            className="px-2 py-1 pointer-coarse:min-h-11 text-[10px] text-indigo-300 border border-indigo-500/30 hover:bg-indigo-500/10 rounded font-semibold"
-                            title={`Open ${f.path.split('/').pop()} in ${ws.display_name || ws.id}`}
-                          >
-                            Open in IDE
-                          </button>
-                        )}
-                        <button
-                          onClick={() => void loadBlob(wsId, f.path)}
-                          className={`${ICON_BUTTON} p-1 text-slate-400 hover:text-white hover:bg-white/10`}
-                          title="Preview"
-                          aria-label={`Preview ${f.path}`}
-                        >
-                          <Eye size={14} />
-                        </button>
-                        <button
-                          onClick={() => void handleDownload(wsId, f.path)}
-                          className={`${ICON_BUTTON} p-1 text-slate-400 hover:text-white hover:bg-white/10`}
-                          title="Download"
-                          aria-label={`Download ${f.path}`}
-                        >
-                          <Download size={14} />
-                        </button>
-                      </div>
-                      {isOpen && b?.url && (
-                        <div className="mt-2">
-                          {kind === 'audio' && <audio controls src={b.url} className="w-full max-w-md" />}
-                          {kind === 'video' && <video controls src={b.url} className="max-h-56 max-w-full" />}
-                          {kind === 'image' && <img src={b.url} alt={f.path} className="max-h-56 max-w-full object-contain rounded-lg" />}
-                          {kind === 'pdf' && <iframe src={b.url} title={f.path} className="h-48 w-full rounded-lg" />}
-                          {kind === 'text' && <pre className="max-h-40 overflow-auto text-xs text-slate-300 whitespace-pre-wrap">{b.text ?? ''}</pre>}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      ))}
-    </div>
-  );
-}
 
 const STORAGE_OPTIONS: { value: WorkspaceSyncMode; label: string; hint: string }[] = [
   { value: 'local_git_authoritative', label: 'Git', hint: 'A git checkout whose own history is the source of truth. Push webhooks are ignored; pull by hand. A Nextcloud folder, if set, can receive backups.' },
@@ -316,7 +74,7 @@ const storageValue = (mode?: string | null): WorkspaceSyncMode =>
  */
 const EDITABLE_FIELDS = [
   'display_name', 'local_path', 'nextcloud_path', 'repo_url', 'git_remote', 'default_branch',
-  'sync_mode', 'auto_pull_enabled', 'auto_backup_enabled', 'excludes',
+  'sync_mode', 'auto_pull_enabled', 'auto_backup_enabled', 'excludes', 'quota_mb',
 ] as const;
 
 function workspacePayload(form: Partial<Workspace>, creating: boolean): Partial<Workspace> {
@@ -372,11 +130,166 @@ function NextcloudSyncStatus({ ws }: { ws: Workspace }) {
   );
 }
 
+function fmtBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function StorageQuotasModal({ isOpen, onClose, onChanged }: { isOpen: boolean; onClose: () => void; onChanged: () => void }) {
+  const [loading, setLoading] = useState(true);
+  const [summary, setSummary] = useState<import('../types/api').WorkspaceStorageSummaryResponse | null>(null);
+  const [userQuotaDrafts, setUserQuotaDrafts] = useState<Record<string, string>>({});
+  const [wsQuotaDrafts, setWsQuotaDrafts] = useState<Record<string, string>>({});
+
+  const load = useCallback(async () => {
+    try {
+      const data = await api.getWorkspaceStorageSummary();
+      setSummary(data);
+      const uq: Record<string, string> = {};
+      for (const u of data.users ?? []) uq[u.username] = u.quota_mb == null ? '' : String(u.quota_mb);
+      setUserQuotaDrafts(uq);
+      const wq: Record<string, string> = {};
+      for (const w of data.workspaces ?? []) wq[w.workspace_id] = w.quota_mb == null ? '' : String(w.quota_mb);
+      setWsQuotaDrafts(wq);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to load storage summary');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    void (async () => {
+      try {
+        const data = await api.getWorkspaceStorageSummary();
+        if (!active) return;
+        setSummary(data);
+        const uq: Record<string, string> = {};
+        for (const u of data.users ?? []) uq[u.username] = u.quota_mb == null ? '' : String(u.quota_mb);
+        setUserQuotaDrafts(uq);
+        const wq: Record<string, string> = {};
+        for (const w of data.workspaces ?? []) wq[w.workspace_id] = w.quota_mb == null ? '' : String(w.quota_mb);
+        setWsQuotaDrafts(wq);
+      } catch (e) {
+        if (active) toast.error(e instanceof Error ? e.message : 'Failed to load storage summary');
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [isOpen]);
+
+  const saveUserQuota = async (username: string, quota_mb: number | null) => {
+    try {
+      await api.setUserWorkspaceQuota(username, quota_mb);
+      toast.success(`Quota updated for ${username}`);
+      await load();
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to update user quota');
+    }
+  };
+
+  const saveWsQuota = async (workspaceId: string, quota_mb: number | null) => {
+    try {
+      await api.updateWorkspace(workspaceId, { quota_mb } as Partial<Workspace>);
+      toast.success('Workspace quota updated');
+      await load();
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to update workspace quota');
+    }
+  };
+
+  const purgeWs = async (workspaceId: string, name: string, usedBytes: number, fileCount: number) => {
+    const ok = await confirmDialog({
+      title: 'Purge workspace files',
+      body: `Remove ALL files from "${name}"? This will remove about ${fileCount} file(s) and free ${fmtBytes(usedBytes)}.`,
+      confirmLabel: 'Purge files',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const resp = await api.purgeWorkspaceFiles(workspaceId, workspaceId, false);
+      toast.success(`Purged ${resp.deleted_files} file(s), freed ${fmtBytes(resp.freed_bytes)}`);
+      await load();
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to purge files');
+    }
+  };
+
+  return (
+    <Modal isOpen={isOpen} onClose={onClose} title="Storage & Quotas" size="xl">
+      <div className="space-y-6">
+        {loading && <div className="text-sm text-slate-400">Loading storage summary...</div>}
+        {!loading && summary && (
+          <>
+            <section className="space-y-3">
+              <h3 className="text-sm font-bold text-slate-200">Per-user storage</h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead><tr className="text-left text-slate-500 border-b border-white/10"><th className="py-2 pr-2">User</th><th className="py-2 pr-2">Workspaces</th><th className="py-2 pr-2">Used</th><th className="py-2 pr-2">Quota (MB)</th><th className="py-2">Actions</th></tr></thead>
+                  <tbody>
+                    {(summary.users ?? []).map((u) => {
+                      const draft = userQuotaDrafts[u.username] ?? '';
+                      const parsed = draft === '' ? null : Math.max(1, parseInt(draft, 10) || 1);
+                      return (
+                        <tr key={u.username} className="border-b border-white/5">
+                          <td className="py-2 pr-2 text-slate-200">{u.username}</td>
+                          <td className="py-2 pr-2 text-slate-400">{u.workspace_count}</td>
+                          <td className="py-2 pr-2 text-slate-400">{fmtBytes(u.used_bytes)}</td>
+                          <td className="py-2 pr-2"><input type="number" min={1} value={draft} onChange={(e) => setUserQuotaDrafts((p) => ({ ...p, [u.username]: e.target.value }))} placeholder="Unlimited" className="glass-input w-28 py-1 px-2 text-sm" /></td>
+                          <td className="py-2"><div className="flex gap-2"><button type="button" className="glass-button px-2 py-1 text-xs" onClick={() => void saveUserQuota(u.username, parsed)}>Save</button><button type="button" className="glass-button px-2 py-1 text-xs" onClick={() => { setUserQuotaDrafts((p) => ({ ...p, [u.username]: '' })); void saveUserQuota(u.username, null); }}>Clear Unlimited</button></div></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section className="space-y-3">
+              <h3 className="text-sm font-bold text-slate-200">Per-workspace storage</h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead><tr className="text-left text-slate-500 border-b border-white/10"><th className="py-2 pr-2">Workspace</th><th className="py-2 pr-2">Owner</th><th className="py-2 pr-2">Artifacts</th><th className="py-2 pr-2">Used</th><th className="py-2 pr-2">Quota (MB)</th><th className="py-2">Actions</th></tr></thead>
+                  <tbody>
+                    {(summary.workspaces ?? []).map((w) => {
+                      const draft = wsQuotaDrafts[w.workspace_id] ?? '';
+                      const parsed = draft === '' ? null : Math.max(1, parseInt(draft, 10) || 1);
+                      return (
+                        <tr key={w.workspace_id} className="border-b border-white/5">
+                          <td className="py-2 pr-2 text-slate-200">{w.display_name || w.workspace_id}</td>
+                          <td className="py-2 pr-2 text-slate-400">{w.owner_user || '-'}</td>
+                          <td className="py-2 pr-2 text-slate-400">{w.artifact_count}</td>
+                          <td className="py-2 pr-2 text-slate-400">{fmtBytes(w.used_bytes)}</td>
+                          <td className="py-2 pr-2"><input type="number" min={1} value={draft} onChange={(e) => setWsQuotaDrafts((p) => ({ ...p, [w.workspace_id]: e.target.value }))} placeholder="Unlimited" className="glass-input w-28 py-1 px-2 text-sm" /></td>
+                          <td className="py-2"><div className="flex gap-2"><button type="button" className="glass-button px-2 py-1 text-xs" onClick={() => void saveWsQuota(w.workspace_id, parsed)}>Save</button><button type="button" className="glass-button px-2 py-1 text-xs border-red-500/30 text-red-300" onClick={() => void purgeWs(w.workspace_id, w.display_name || w.workspace_id, w.used_bytes, w.artifact_count)}>Purge files</button></div></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 const Workspaces = () => {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const isAdmin = user?.is_admin ?? false;
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isQuotasOpen, setIsQuotasOpen] = useState(false);
   const [editingWs, setEditingWs] = useState<Workspace | null>(null);
   const [deleteArtifactPrompt, setDeleteArtifactPrompt] = useState<{
     id: string;
@@ -385,6 +298,7 @@ const Workspaces = () => {
   } | null>(null);
   const [ideWs, setIdeWs] = useState<Workspace | null>(null);
   const [ideInitialPath, setIdeInitialPath] = useState<string | null>(null);
+  const [ideInitialView, setIdeInitialView] = useState<'explorer' | 'artifacts' | 'git' | 'tools' | 'chat' | 'terminal' | undefined>(undefined);
   const [ideSession, setIdeSession] = useState<WorkspaceSession | null>(null);
 
   /**
@@ -396,7 +310,7 @@ const Workspaces = () => {
    * offline is not silently reverted. A failure to reach the server is logged
    * and opening carries on -- a workspace must never be blocked by the sync.
    */
-  const openIde = useCallback(async (ws: Workspace) => {
+  const openIde = useCallback(async (ws: Workspace, view?: 'explorer' | 'artifacts' | 'git' | 'tools' | 'chat' | 'terminal') => {
     let merged = readWorkspaceSession(ws.id);
     try {
       const remote = await api.getWorkspaceSessions();
@@ -405,6 +319,7 @@ const Workspaces = () => {
     } catch (error) {
       console.warn('[workspace] could not read the saved sessions from the server:', error);
     }
+    setIdeInitialView(view);
     setIdeSession(merged);
     setIdeWs(ws);
   }, []);
@@ -433,6 +348,13 @@ const Workspaces = () => {
     queryKey: ['workspaces'],
     queryFn: () => api.getWorkspaces(),
   });
+
+  const { data: storageSummary } = useQuery({
+    queryKey: ['workspace-storage-summary'],
+    queryFn: () => api.getWorkspaceStorageSummary(),
+    staleTime: 30000,
+  });
+  const storageByWs = new Map((storageSummary?.workspaces ?? []).map((r) => [r.workspace_id, r]));
 
   // Bulk actions used to be tappable twice, which fired every update twice.
   const [syncingAll, setSyncingAll] = useState(false);
@@ -644,6 +566,13 @@ const Workspaces = () => {
               Sync All
             </button>
             <button
+              onClick={() => setIsQuotasOpen(true)}
+              className="glass-button px-5 py-2.5 pointer-coarse:min-h-11 bg-slate-800/40 border-slate-700/50 text-slate-300 font-bold flex items-center gap-2"
+            >
+              <Database size={18} />
+              Storage &amp; Quotas
+            </button>
+            <button
               onClick={openCreate}
               className="glass-button px-5 py-2.5 pointer-coarse:min-h-11 bg-indigo-600/20 border-indigo-500/30 text-indigo-300 font-bold flex items-center gap-2"
             >
@@ -667,14 +596,6 @@ const Workspaces = () => {
           />
         </div>
       )}
-
-      <AllArtifacts
-        workspaces={workspaces}
-        onOpenInIDE={(ws, path) => {
-          setIdeInitialPath(path);
-          void openIde(ws);
-        }}
-      />
 
       {isAdmin && (
         <div className="glass-card p-3 sm:p-4 border-l-4 border-l-purple-500 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -814,6 +735,15 @@ const Workspaces = () => {
                         <FolderOpen size={16} />
                         Open Workspace
                       </button>
+                      <button
+                        onClick={() => void openIde(ws, 'artifacts')}
+                        aria-label={`Open artifacts for ${ws.display_name}`}
+                        title="Open workspace artifacts"
+                        className="px-4 py-2.5 pointer-coarse:min-h-11 bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 font-bold text-sm flex items-center gap-2 shrink-0 rounded-xl transition-colors"
+                      >
+                        <Package size={16} />
+                        Artifacts
+                      </button>
                       {isAdmin && (
                         <>
                           <button
@@ -876,6 +806,27 @@ const Workspaces = () => {
                       )}
                     </div>
                   </div>
+
+                  {(() => {
+                    const s = storageByWs.get(ws.id);
+                    const used = s?.used_bytes ?? 0;
+                    const quotaMb = s?.quota_mb ?? ws.quota_mb ?? null;
+                    const quotaBytes = quotaMb ? quotaMb * 1024 * 1024 : null;
+                    const pct = quotaBytes ? Math.min(100, (used / quotaBytes) * 100) : null;
+                    const fmt = (n: number) => n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : n < 1024 * 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} MB` : `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+                    return (
+                      <div className="mt-3 rounded-xl bg-white/5 border border-white/10 p-3 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                          <span className="px-2 py-1 rounded-full bg-black/20 border border-white/10">{s?.artifact_count ?? 0} artifacts</span>
+                          <span className="px-2 py-1 rounded-full bg-black/20 border border-white/10">{fmt(used)} used</span>
+                          <span className="px-2 py-1 rounded-full bg-black/20 border border-white/10">{quotaMb ? `${quotaMb} MB quota` : 'Unlimited quota'}</span>
+                        </div>
+                        <div className="h-2 bg-black/30 rounded-full overflow-hidden">
+                          <div className={`${pct && pct > 90 ? 'bg-red-500' : pct && pct > 75 ? 'bg-amber-500' : 'bg-indigo-500'} h-full`} style={{ width: `${pct ?? (used > 0 ? 100 : 0)}%`, opacity: quotaBytes ? 1 : 0.35 }} />
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Storage summary: always visible so Pull/Sync stays one tap away on mobile. */}
                   <div className="flex items-center justify-between gap-2 mt-1">
@@ -1096,10 +1047,12 @@ const Workspaces = () => {
           key={ideWs.id}
           workspace={ideWs}
           initialPath={ideInitialPath}
+          initialView={ideInitialView}
           initialSession={ideSession}
           onClose={() => {
             setIdeWs(null);
             setIdeInitialPath(null);
+            setIdeInitialView(undefined);
             setIdeSession(null);
           }}
         />
@@ -1428,6 +1381,24 @@ const Workspaces = () => {
              )}
           </div>
 
+          {isAdmin && (
+            <label className="space-y-2 block">
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">Storage Quota (MB)</span>
+              <input
+                type="number"
+                min={1}
+                value={form.quota_mb ?? ''}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setForm({ ...form, quota_mb: v === '' ? null : Math.max(1, parseInt(v, 10) || 1) });
+                }}
+                placeholder="Unlimited"
+                className="glass-input w-full"
+              />
+              <p className="text-xs text-slate-500">Leave blank for unlimited. Admins only.</p>
+            </label>
+          )}
+
           <div className="flex gap-3 pt-2">
             <button
               onClick={() => setIsModalOpen(false)}
@@ -1463,6 +1434,15 @@ const Workspaces = () => {
           </div>
         </div>
       </Modal>
+
+      <StorageQuotasModal
+        isOpen={isQuotasOpen}
+        onClose={() => setIsQuotasOpen(false)}
+        onChanged={() => {
+          void queryClient.invalidateQueries({ queryKey: ['workspace-storage-summary'] });
+          void queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+        }}
+      />
 
       <Modal
         isOpen={Boolean(deleteArtifactPrompt)}

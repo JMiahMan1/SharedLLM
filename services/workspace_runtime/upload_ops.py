@@ -29,11 +29,14 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException, Request
+from sqlmodel import Session
 from starlette.datastructures import UploadFile
 
 import services.config as config
+from services.workspace_runtime.database import engine
 from services.workspace_runtime.main import (
     WorkspaceRef,
+    _enforce_storage_quota,
     _require_internal_secret,
     _require_workspace_capability,
     _resolve_workspace,
@@ -74,13 +77,20 @@ def _clean_upload_path(base: str, rel: str) -> str:
     return joined.as_posix().removeprefix("./")
 
 
-def _store(workspace_path: Path, rel: str, upload: UploadFile, overwrite: bool) -> dict[str, Any]:
+def _store(
+    workspace_path: Path,
+    rel: str,
+    upload: UploadFile,
+    overwrite: bool,
+    workspace: dict[str, Any],
+) -> dict[str, Any]:
     target = resolve_safe_path(workspace_path, rel, must_exist=False)
     if target.exists() and target.is_dir():
         raise ValueError("a folder with that name already exists")
     if target.exists() and not overwrite:
         return {"relative_path": rel, "skipped": True, "reason": "exists"}
     created = not target.exists()
+    existing_file_bytes = target.stat().st_size if target.exists() and target.is_file() else 0
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".upload")
     digest = hashlib.sha256()
@@ -92,6 +102,8 @@ def _store(workspace_path: Path, rel: str, upload: UploadFile, overwrite: bool) 
                 out.write(chunk)
                 digest.update(chunk)
                 size += len(chunk)
+        with Session(engine) as quota_session:
+            _enforce_storage_quota(quota_session, workspace, workspace_path, size, existing_file_bytes)
         os.replace(tmp_name, target)
     finally:
         Path(tmp_name).unlink(missing_ok=True)
@@ -150,8 +162,10 @@ async def upload_files(
                 for upload, raw_path in zip(files, paths, strict=True):
                     try:
                         rel = _clean_upload_path(base, raw_path)
-                        result = _store(workspace_path, rel, upload, overwrite)
+                        result = _store(workspace_path, rel, upload, overwrite, workspace)
                     except HTTPException as exc:
+                        if exc.status_code == 413:
+                            raise
                         errors.append({"relative_path": raw_path, "error": str(exc.detail)})
                         continue
                     except (ValueError, OSError) as exc:

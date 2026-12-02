@@ -286,6 +286,8 @@ import type {
   WorkspaceSyncDirection,
   WorkspaceSyncResponse,
   WorkspaceUploadResponse,
+  WorkspaceStorageSummaryResponse,
+  UserWorkspaceQuotaRow,
   BibleVersionInfo,
   BibleBookInfo,
   BibleSearchResult,
@@ -4076,6 +4078,24 @@ export const api = {
   async deleteWorkspace(id: string, deleteArtifacts?: boolean): Promise<{ status: string; message: string }> {
     const resp = await apiClient.delete(`/api/workspaces/${id}`, {
       data: deleteArtifacts === undefined ? undefined : { delete_artifacts: deleteArtifacts },
+    });
+    return resp.data;
+  },
+
+  async getWorkspaceStorageSummary(): Promise<WorkspaceStorageSummaryResponse> {
+    const resp = await apiClient.get('/api/workspaces/storage/summary');
+    return resp.data;
+  },
+
+  async setUserWorkspaceQuota(username: string, quota_mb: number | null): Promise<{ status: string; quota: UserWorkspaceQuotaRow }> {
+    const resp = await apiClient.put(`/api/workspaces/quotas/users/${encodeURIComponent(username)}`, { quota_mb });
+    return resp.data;
+  },
+
+  async purgeWorkspaceFiles(workspaceId: string, confirm_workspace_id: string, include_hidden = false): Promise<{ workspace_id: string; deleted_files: number; deleted_dirs: number; freed_bytes: number; used_bytes: number }> {
+    const resp = await apiClient.post(`/api/workspaces/${encodeURIComponent(workspaceId)}/purge-files`, {
+      confirm_workspace_id,
+      include_hidden,
     });
     return resp.data;
   },

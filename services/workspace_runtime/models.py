@@ -39,10 +39,21 @@ class Workspace(SQLModel, table=True):
     last_sync_at: datetime | None = Field(default=None)
     last_sync_status: str | None = Field(default=None)  # "ok", "conflicts", "error"
     last_sync_error: str | None = Field(default=None)
+    # Per-workspace storage cap in MB. None = unlimited (inherit user quota).
+    quota_mb: int | None = Field(default=None)
     # Must be timezone-aware: SQLModel rejects naive datetimes on write
     # ("Datetime values must have timezone information"), and datetime.utcnow()
     # is deprecated from Python 3.12.
     created_at: datetime | None = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class UserWorkspaceQuota(SQLModel, table=True):
+    """Per-user aggregate storage quota across all workspaces they own."""
+
+    username: str = Field(primary_key=True)
+    quota_mb: int | None = Field(default=None)
+    updated_at: datetime | None = Field(default_factory=lambda: datetime.now(UTC))
+    updated_by: str | None = Field(default=None)
 
 
 class WorkspaceSyncEntry(SQLModel, table=True):

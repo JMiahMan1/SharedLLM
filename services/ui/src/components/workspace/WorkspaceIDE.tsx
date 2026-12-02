@@ -46,6 +46,7 @@ import {
   Home,
   MoreHorizontal,
   Plus,
+  Package,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
@@ -76,6 +77,7 @@ import { DocxEditor } from './viewers/DocxEditor';
 import { OdfViewer } from './viewers/OdfViewer';
 import { ExcelViewer } from './viewers/ExcelViewer';
 import { TerminalPane } from './viewers/TerminalPane';
+import WorkspaceArtifactsPanel from './WorkspaceArtifactsPanel';
 import { WorkspaceSecrets } from './WorkspaceSecrets';
 import {
   readWorkspaceSession,
@@ -109,6 +111,7 @@ interface WorkspaceIDEProps {
   workspace: Workspace;
   onClose: () => void;
   initialPath?: string | null;
+  initialView?: View;
   /**
    * The session to restore, already merged from this browser and the server.
    * Optional: without it the browser's own copy is used, so the IDE still
@@ -117,7 +120,7 @@ interface WorkspaceIDEProps {
   initialSession?: WorkspaceSession | null;
 }
 
-type View = 'explorer' | 'git' | 'tools' | 'chat' | 'terminal';
+type View = 'explorer' | 'artifacts' | 'git' | 'tools' | 'chat' | 'terminal';
 
 // A single open editor tab. Text tabs cache their buffer so switching tabs
 // preserves edits; image tabs cache an object URL for preview.
@@ -198,6 +201,7 @@ function canUseRichMarkdown(markdown: string): boolean {
 
 const ACTIVITY: { id: View; icon: typeof FolderOpen; label: string }[] = [
   { id: 'explorer', icon: FolderOpen, label: 'Explorer' },
+  { id: 'artifacts', icon: Package, label: 'Artifacts' },
   { id: 'git', icon: GitBranch, label: 'Source Control' },
   { id: 'tools', icon: Wrench, label: 'Tools' },
   { id: 'terminal', icon: Terminal, label: 'Terminal' },
@@ -238,6 +242,7 @@ export default function WorkspaceIDE({
   workspace,
   onClose,
   initialPath,
+  initialView,
   initialSession,
 }: WorkspaceIDEProps) {
   // Where the reader left off last time. Read once so the lazy initialisers
@@ -250,7 +255,7 @@ export default function WorkspaceIDE({
     [initialSession, workspace.id],
   );
 
-  const [activeView, setActiveView] = useState<View>(savedSession?.view ?? 'explorer');
+  const [activeView, setActiveView] = useState<View>(initialView ?? savedSession?.view ?? 'explorer');
   const [terminalOpen, setTerminalOpen] = useState(savedSession?.terminalOpen ?? false);
   const [terminalPosition, setTerminalPosition] = useState<'sidebar' | 'bottom'>(
     savedSession?.terminalPosition ?? 'bottom',
@@ -2393,8 +2398,10 @@ export default function WorkspaceIDE({
             pane of its own rather than an overlay under the title bar. */}
         <div
           className={cn(
-            'border-r border-white/10 bg-[#0c1120] flex-col min-h-0 w-full md:w-80 md:max-w-[78vw] shrink-0',
+            'border-r border-white/10 bg-[#0c1120] flex-col min-h-0 w-full shrink-0',
+            activeView === 'artifacts' ? 'md:flex-1 md:w-auto md:max-w-none md:border-r-0' : 'md:w-80 md:max-w-[78vw]',
             mobilePane === 'panel' ? 'flex flex-1 md:flex-none' : 'hidden md:flex',
+            activeView === 'artifacts' && mobilePane === 'panel' ? 'md:flex' : '',
           )}
         >
           <div className="md:hidden flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2 min-h-11">
@@ -2680,6 +2687,20 @@ export default function WorkspaceIDE({
                 )}
               </div>
             </>
+          )}
+
+          {activeView === 'artifacts' && (
+            <WorkspaceArtifactsPanel
+              workspace={workspace}
+              isAdmin={isAdmin}
+              onOpenFile={(path) => {
+                void openFile({
+                  path,
+                  name: path.split('/').pop() || path,
+                  is_dir: false,
+                } as WorkspaceFileEntry);
+              }}
+            />
           )}
 
           {activeView === 'git' && (
@@ -2992,7 +3013,7 @@ export default function WorkspaceIDE({
         <div
           className={cn(
             'flex-1 min-w-0 flex-col bg-[#0a0e1a]',
-            mobilePane === 'editor' ? 'flex' : 'hidden md:flex',
+            mobilePane === 'editor' ? 'flex' : activeView === 'artifacts' ? 'hidden' : 'hidden md:flex',
           )}
         >
           <div className="flex-1 min-h-0 flex flex-col">
@@ -3673,6 +3694,22 @@ export default function WorkspaceIDE({
         >
           <FolderOpen size={18} />
           <span>Files</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobilePane === 'panel' && activeView === 'artifacts'}
+          onClick={() => {
+            setActiveView('artifacts');
+            setMobilePane('panel');
+          }}
+          className={cn(
+            'relative flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
+            mobilePane === 'panel' && activeView === 'artifacts' ? 'text-white bg-white/10' : 'text-slate-400',
+          )}
+        >
+          <Package size={18} />
+          <span>Artifacts</span>
         </button>
         <button
           type="button"
