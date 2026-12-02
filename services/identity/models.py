@@ -341,6 +341,9 @@ class UserWeatherSetting(SQLModel, table=True):  # type: ignore
       - location: {name, latitude, longitude}; absent = the household default
       - units: "imperial" or "metric"; absent = the household's
       - follow: true = where their phone is (falls back to location, then home)
+      - notifications: {storms, warnings, outlook, reminders} booleans; absent
+        keys use the age-appropriate defaults
+      - outlook_time: "HH:MM" local for the morning outlook; absent = 06:30
     """
     __table_args__ = {"extend_existing": True}
     username: str = Field(primary_key=True, foreign_key="user.username")

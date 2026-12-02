@@ -6259,16 +6259,41 @@ def delete_workspace_session(
 # Per-user website/widget theme (same pack schema as the web client)
 #: A phone fix older than this is not "where they are" for the weather.
 WEATHER_LIVE_MAX_AGE_S = 6 * 3600
+#: What each person may switch off for weather notices (docs/WEATHER.md).
+WEATHER_NOTIFICATION_KEYS = ("storms", "warnings", "outlook", "reminders")
+WEATHER_OUTLOOK_TIME = "06:30"
 
 
 def _weather_prefs(session: Session, username: str) -> dict:
-    """What the person chose: ``follow`` their phone, their own ``location``, ``units``."""
+    """What the person chose: ``follow`` their phone, their own ``location``, ``units``,
+    and their weather notice settings with the defaults for their age."""
     row = session.exec(select(UserWeatherSetting).where(UserWeatherSetting.username == username)).first()
     try:
         data = json.loads(row.data) if row and row.data else {}
     except (ValueError, TypeError):
         data = {}
-    return {"location": data.get("location"), "units": data.get("units"), "follow": data.get("follow") is True}
+    user = session.exec(select(User).where(User.username == username)).first()
+    minor = bool(user and (user.family_role or "other") in roles.MINOR_FAMILY_ROLES)
+    notifications = {"storms": True, "warnings": True, "outlook": not minor, "reminders": True}
+    saved = data.get("notifications")
+    if isinstance(saved, dict):
+        for key in WEATHER_NOTIFICATION_KEYS:
+            if isinstance(saved.get(key), bool):
+                notifications[key] = saved[key]
+    outlook_time = data.get("outlook_time")
+    if not isinstance(outlook_time, str) or not _valid_outlook_time(outlook_time):
+        outlook_time = WEATHER_OUTLOOK_TIME
+    return {"location": data.get("location"), "units": data.get("units"), "follow": data.get("follow") is True,
+            "notifications": notifications, "outlook_time": outlook_time}
+
+
+def _valid_outlook_time(value: str) -> bool:
+    """``HH:MM`` on a 24 hour clock."""
+    try:
+        hour, minute = (int(part) for part in value.split(":", 1))
+    except (TypeError, ValueError):
+        return False
+    return 0 <= hour <= 23 and 0 <= minute <= 59 and len(value) == 5
 
 
 def _weather_live_location(session: Session, username: str, now: float | None = None) -> dict | None:
@@ -6313,7 +6338,10 @@ def update_user_weather(body: dict, session: Session = Depends(get_session), use
     ``location``: ``{name, latitude, longitude}`` or null (back to the
     household default the admin set). ``follow``: true to use where their
     phone is (falling back to ``location``, then the household's). ``units``:
-    "imperial", "metric" or null. Missing keys are preserved.
+    "imperial", "metric" or null. ``notifications``: an object with any of
+    ``storms``, ``warnings``, ``outlook`` and ``reminders`` set true or false.
+    ``outlook_time``: "HH:MM" local, or null for 06:30. Missing keys are
+    preserved.
     """
     row = session.exec(select(UserWeatherSetting).where(UserWeatherSetting.username == user.username)).first()
     if row is None:
@@ -6351,6 +6379,30 @@ def update_user_weather(body: dict, session: Session = Depends(get_session), use
             data["units"] = body["units"]
         else:
             raise HTTPException(status_code=422, detail="units must be imperial or metric")
+    if "notifications" in body:
+        raw = body["notifications"]
+        if raw is None:
+            data.pop("notifications", None)
+        elif not isinstance(raw, dict):
+            raise HTTPException(status_code=422, detail="notifications must be an object")
+        else:
+            saved = data.get("notifications")
+            saved = dict(saved) if isinstance(saved, dict) else {}
+            for key, value in raw.items():
+                if key not in WEATHER_NOTIFICATION_KEYS:
+                    raise HTTPException(status_code=422, detail=f"unknown weather notification {key!r}")
+                if not isinstance(value, bool):
+                    raise HTTPException(status_code=422, detail=f"{key} must be true or false")
+                saved[key] = value
+            data["notifications"] = saved
+    if "outlook_time" in body:
+        value = body["outlook_time"]
+        if value is None:
+            data.pop("outlook_time", None)
+        elif isinstance(value, str) and _valid_outlook_time(value):
+            data["outlook_time"] = value
+        else:
+            raise HTTPException(status_code=422, detail="outlook_time must be HH:MM")
     row.data = json.dumps(data)
     session.add(row)
     session.commit()
