@@ -18,6 +18,7 @@ import { MAX_ATTACHMENT_BYTES } from '../chatModel';
 import { errorText } from '../privateChatModel';
 import { noSave, usePrivatePicture } from '../usePrivatePicture';
 import { Lily, Pomegranate, Vine } from './BelovedArt';
+import { BelovedStudyBooks } from './BelovedStudyBooks';
 import { DatesSection, DaysSection, NotesSection, TodaySection } from './BelovedSections';
 import { JustUsSection } from './JustUsSection';
 import { Card, Field } from './BelovedUi';
@@ -761,6 +762,7 @@ function ProfileSheet({
               {testSent && <p className="mt-2 text-xs text-emerald-200" data-testid="beloved-test-notice-sent">Test notification sent - check your phone.</p>}
             </div>
           </fieldset>
+          <BelovedStudyBooks token={token} />
           <label className="flex min-h-11 items-start gap-3 rounded-xl border border-white/10 p-3 text-sm text-slate-200">
             <input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0" data-testid="beloved-reminder-details" />
             <span>

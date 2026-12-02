@@ -35,6 +35,11 @@ vi.mock('../../../services/api', () => ({
   api: {
     belovedTestNotice: (token: string) => (belovedTestNotice as unknown as (t: string) => Promise<{ delivered: boolean }>)(token),
     uploadPrivateBlob: vi.fn(async () => ({ id: 'blob' })),
+    getBelovedStudySources: vi.fn(async () => ({ enabled: false, books: [], section_index: 0, updated_at: 0 })),
+    getBelovedCalibreBooks: vi.fn(async () => ({ available: false, books: [] })),
+    updateBelovedStudySources: vi.fn(async () => ({ enabled: false, books: [], section_index: 0, updated_at: 0 })),
+    getBelovedTodayStudy: vi.fn(async () => ({ study: null, enabled: false, books_count: 0 })),
+    generateBelovedTodayStudy: vi.fn(async () => ({ study: null })),
   },
 }));
 

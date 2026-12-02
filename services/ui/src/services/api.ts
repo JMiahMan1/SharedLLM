@@ -35,6 +35,14 @@ import type { RestoreBatch, RestoreClient, RestoreCounts } from '../lib/privateC
 import type { FirmwareReport } from '../lib/firmware';
 import type { BelovedKind, BelovedOverview, SealedRecord } from '../lib/beloved/records';
 import type {
+  BelovedStudy,
+  BelovedStudyGenerateBody,
+  BelovedStudySources,
+  BelovedStudySourcesUpdate,
+  BelovedTodayStudy,
+  CalibreBooksResponse,
+} from '../lib/beloved/studies';
+import type {
   BelovedActivityEntry,
   BelovedMediaAction,
   BelovedMediaEvent,
@@ -5183,6 +5191,38 @@ export const api = {
 
   async setBelovedPrefs(token: string, prefs: Partial<BelovedPrefs>): Promise<BelovedPrefs> {
     const resp = await apiClient.put(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/prefs`, prefs);
+    return resp.data;
+  },
+
+  /** Search the household's Calibre library for books to study together. */
+  async getBelovedCalibreBooks(token: string, q?: string): Promise<CalibreBooksResponse> {
+    const resp = await apiClient.get(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/calibre-books`, {
+      params: q ? { q } : undefined,
+    });
+    return resp.data;
+  },
+
+  async getBelovedStudySources(token: string): Promise<BelovedStudySources> {
+    const resp = await apiClient.get(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/study-sources`);
+    return resp.data;
+  },
+
+  async updateBelovedStudySources(token: string, body: BelovedStudySourcesUpdate): Promise<BelovedStudySources> {
+    const resp = await apiClient.put(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/study-sources`, body);
+    return resp.data;
+  },
+
+  /** Today's shared study if one is cached; never waits for the model. */
+  async getBelovedTodayStudy(token: string, day: string): Promise<BelovedTodayStudy> {
+    const resp = await apiClient.get(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/study/today`, {
+      params: { day },
+    });
+    return resp.data;
+  },
+
+  /** Write today's study from the selected book and the Bible, or move to the next section. */
+  async generateBelovedTodayStudy(token: string, body: BelovedStudyGenerateBody = {}): Promise<{ study: BelovedStudy }> {
+    const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/study/generate`, body);
     return resp.data;
   },
 

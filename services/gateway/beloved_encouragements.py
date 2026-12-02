@@ -39,7 +39,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from services.common import notify
-from services.gateway import beloved_catalog
+from services.gateway import beloved_catalog, beloved_studies
 
 log = logging.getLogger("gateway.beloved_encouragements")
 
@@ -195,8 +195,13 @@ def decide(*, facts: CoupleFacts, spouse: str, other: str, other_name: str, now:
 
 
 def choose_devotion_message(*, prefs: dict[str, Any], other_name: str, now: float, tz: ZoneInfo,
-                            sent_today: bool) -> str | None:
-    """Pure decision for the daily morning Beloved verse & Bible study reminder."""
+                            sent_today: bool, study: dict[str, Any] | None = None) -> str | None:
+    """Pure decision for the daily morning Beloved verse & Bible study reminder.
+
+    ``study`` is today's cached Calibre book study when the couple has one;
+    its reference and title replace the catalog devotion, so the reminder
+    names the same study both spouses will find in Beloved.
+    """
     if not prefs.get("devotion_reminders", True):
         return None
     if sent_today:
@@ -207,6 +212,11 @@ def choose_devotion_message(*, prefs: dict[str, Any], other_name: str, now: floa
     hour = int(prefs.get("devotion_hour", 8))
     if local.hour != hour:
         return None
+    if isinstance(study, dict):
+        ref = str(study.get("scripture_ref") or "").strip()
+        title = str(study.get("title") or "").strip()
+        if ref and title:
+            return _encouragement("devotion_morning").format(ref=ref, title=title, other_name=other_name)
     try:
         devotion = beloved_catalog.devotion_for_day(local.date())
         ref = str(devotion.get("ref") or "").strip()
@@ -319,10 +329,14 @@ async def check_once(client, *, identity: str, secret: str, now: float | None = 
         # Same couple rule as beloved itself: one father and one mother, both still parents.
         if not private_chat.is_couple(chat, people):
             continue
+        today = datetime.fromtimestamp(at, tz).strftime("%Y-%m-%d")
         try:
             records = await asyncio.to_thread(beloved.get_store().all, token)
             activity = await asyncio.to_thread(beloved.load_activity, token)
             prefs_state = await asyncio.to_thread(beloved.load_prefs, token)
+            sources = await asyncio.to_thread(beloved_studies.load_sources, token)
+            study = (await asyncio.to_thread(beloved_studies.load_for_day, token, today)
+                     if sources.get("enabled") and sources.get("books") else None)
         except Exception as exc:
             log.warning("[beloved] encouragements: %s unreadable (%s); skipping", token, type(exc).__name__)
             continue
@@ -332,7 +346,6 @@ async def check_once(client, *, identity: str, secret: str, now: float | None = 
             continue
         facts_records = [(str(rec.get("kind") or ""), str(rec.get("by") or ""), rec.get("at", 0)) for rec in records]
         prefs = {m: beloved.prefs_for(prefs_state, m) for m in members}
-        today = datetime.fromtimestamp(at, tz).strftime("%Y-%m-%d")
         sent_today = {m for m in members if _sent_today(r, token, m, today, kind="encourage")}
         for spouse in members:
             other = next((m for m in members if m != spouse), "")
@@ -343,7 +356,8 @@ async def check_once(client, *, identity: str, secret: str, now: float | None = 
 
             devotion_sent = await asyncio.to_thread(_sent_today, r, token, spouse, today, kind="devotion")
             devotion_body = await asyncio.to_thread(
-                choose_devotion_message, prefs=pref, other_name=other_name, now=at, tz=tz, sent_today=devotion_sent)
+                choose_devotion_message, prefs=pref, other_name=other_name, now=at, tz=tz,
+                sent_today=devotion_sent, study=study)
             if devotion_body and await asyncio.to_thread(_claim_once, r, token, spouse, today, kind="devotion"):
                 if await _send(token, spouse, devotion_body, client=client, secret=secret,
                                tag=f"beloved-devotion:{token}", beloved="today"):

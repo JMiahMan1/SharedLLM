@@ -65,6 +65,31 @@ describe('Beloved metadata API calls', () => {
     expect(apiClient.post).toHaveBeenCalledWith('/api/private-chat/chats/tok/beloved/test-notice');
   });
 
+  it('searches Calibre books, saves study sources, and reads or makes today\'s study', async () => {
+    vi.mocked(apiClient.get).mockResolvedValue(reply({ available: true, books: [] }));
+    await api.getBelovedCalibreBooks('tok', 'marriage');
+    expect(apiClient.get).toHaveBeenLastCalledWith('/api/private-chat/chats/tok/beloved/calibre-books', { params: { q: 'marriage' } });
+    await api.getBelovedCalibreBooks('tok');
+    expect(apiClient.get).toHaveBeenLastCalledWith('/api/private-chat/chats/tok/beloved/calibre-books', { params: undefined });
+
+    const sources = { enabled: true, books: [{ id: 7, title: 'The Meaning of Marriage', authors: 'Timothy Keller' }], section_index: 0, updated_at: 1 };
+    vi.mocked(apiClient.get).mockResolvedValue(reply(sources));
+    vi.mocked(apiClient.put).mockResolvedValue(reply(sources));
+    await expect(api.getBelovedStudySources('tok')).resolves.toEqual(sources);
+    expect(apiClient.get).toHaveBeenLastCalledWith('/api/private-chat/chats/tok/beloved/study-sources');
+    await api.updateBelovedStudySources('tok', { enabled: true, books: sources.books });
+    expect(apiClient.put).toHaveBeenCalledWith('/api/private-chat/chats/tok/beloved/study-sources', { enabled: true, books: sources.books });
+
+    vi.mocked(apiClient.get).mockResolvedValue(reply({ study: null, enabled: true, books_count: 1 }));
+    await api.getBelovedTodayStudy('tok', '2026-01-15');
+    expect(apiClient.get).toHaveBeenLastCalledWith('/api/private-chat/chats/tok/beloved/study/today', { params: { day: '2026-01-15' } });
+
+    const study = { day: '2026-01-15', title: 'A Covenant of Grace' };
+    vi.mocked(apiClient.post).mockResolvedValue(reply({ study }));
+    await expect(api.generateBelovedTodayStudy('tok', { day: '2026-01-15', advance: true })).resolves.toEqual({ study });
+    expect(apiClient.post).toHaveBeenCalledWith('/api/private-chat/chats/tok/beloved/study/generate', { day: '2026-01-15', advance: true });
+  });
+
   it('sends notify on record updates and defaults it to false', async () => {
     vi.mocked(apiClient.put).mockResolvedValue(reply({ id: 'abc', notified: true }));
 
