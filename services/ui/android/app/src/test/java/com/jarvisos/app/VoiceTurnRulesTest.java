@@ -48,6 +48,23 @@ public class VoiceTurnRulesTest {
     }
 
     @Test
+    public void a_reply_cannot_be_interrupted_during_its_first_350ms() {
+        int grace = VoiceTurnRules.BARGE_IN_PLAYBACK_GRACE_MS;
+        assertFalse(VoiceTurnRules.bargeIn(VoiceTurnRules.BARGE_IN_MS, grace - 1, 10000, 0, true));
+        assertTrue(VoiceTurnRules.bargeIn(VoiceTurnRules.BARGE_IN_MS, grace, 10000, 0, true));
+    }
+
+    @Test
+    public void without_echo_cancellation_an_interruption_needs_a_higher_margin() {
+        int margin = VoiceTurnRules.MIN_SPEECH_RMS * 3;
+        assertTrue(VoiceTurnRules.bargeIn(VoiceTurnRules.BARGE_IN_MS, 350, margin, 0, true));
+        assertFalse(VoiceTurnRules.bargeIn(VoiceTurnRules.BARGE_IN_MS, 350, margin, 0, false));
+        assertTrue(VoiceTurnRules.bargeIn(VoiceTurnRules.BARGE_IN_MS, 350, margin + 1, 0, false));
+        assertFalse(VoiceTurnRules.bargeIn(VoiceTurnRules.BARGE_IN_MS, 350, 4000, 1000, false));
+        assertTrue(VoiceTurnRules.bargeIn(VoiceTurnRules.BARGE_IN_MS, 350, 4001, 1000, false));
+    }
+
+    @Test
     public void the_wake_phrase_can_open_a_question_but_not_appear_inside_one() {
         assertTrue(VoiceTurnRules.wake("Hey Jarvis, what's the weather?", "hey jarvis"));
         assertTrue(VoiceTurnRules.wake("hey jarvis", "Hey Jarvis"));
