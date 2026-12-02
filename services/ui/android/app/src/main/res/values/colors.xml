@@ -3,4 +3,21 @@
     <!-- The app's dark background (the bg token in index.css), shown behind the system bars
          before the page sets its own. -->
     <color name="jarvis_background">#030711</color>
+    <!-- One adaptive icon per major app: a distinct deep colour behind a white
+         Material glyph (see drawable/ic_section_*_foreground.xml). -->
+    <color name="ic_section_bible_background">#5B21B6</color>
+    <color name="ic_section_cameras_background">#0E7490</color>
+    <color name="ic_section_music_background">#BE185D</color>
+    <color name="ic_section_weather_background">#1D4ED8</color>
+    <color name="ic_section_notes_background">#B45309</color>
+    <color name="ic_section_calendar_background">#B91C1C</color>
+    <color name="ic_section_family_background">#0F766E</color>
+    <color name="ic_section_games_background">#C2410C</color>
+    <color name="ic_section_lists_background">#047857</color>
+    <color name="ic_section_recipes_background">#A16207</color>
+    <color name="ic_section_health_background">#DB2777</color>
+    <color name="ic_section_wander_background">#4338CA</color>
+    <color name="ic_section_garden_background">#15803D</color>
+    <color name="ic_section_remote_background">#334155</color>
+    <color name="ic_section_workspaces_background">#86198F</color>
 </resources>
