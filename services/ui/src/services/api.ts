@@ -22,7 +22,7 @@ import type {
   GardenCustomSpeciesIn,
 } from '../types/api';
 import type {
-  MyWeatherPrefs, WeatherCorrelations, WeatherEnergyReport, WeatherIntegrations, WeatherReminder, WeatherResponse,
+  MyWeatherPrefs, WeatherAlert, WeatherCorrelations, WeatherEnergyReport, WeatherIntegrations, WeatherReminder, WeatherResponse,
 } from '../lib/weather';
 import { storageGetSync, storageSet } from '../lib/storage';
 import { carriedKey, isKeyRefusal, recordSignOutReason, signOutReasonFor } from '../lib/signOutNotice';
@@ -7351,6 +7351,12 @@ export const api = {
   /** Admins: what a hook, action or sensor metric may name (events, services, modes, metrics). */
   async getWeatherIntegrations(): Promise<WeatherIntegrations> {
     const resp = await apiClient.get('/api/weather/integrations');
+    return resp.data;
+  },
+
+  /** Active official weather alerts for the home location. */
+  async getWeatherAlerts(): Promise<{ items: WeatherAlert[]; unavailable?: boolean }> {
+    const resp = await apiClient.get('/api/weather/alerts');
     return resp.data;
   },
 
