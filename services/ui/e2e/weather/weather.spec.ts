@@ -252,6 +252,55 @@ test.describe('weather across form factors', () => {
         expect(errors).toEqual([]);
       });
 
+      test('weather page: phone-first layout, sheets and tap targets', async ({ page }) => {
+        const errors = await mockAll(page, 'ok');
+        await page.goto('/weather');
+        const pageEl = page.getByTestId('weather-page');
+        await expect(pageEl).toBeVisible();
+        await expect(page.getByTestId('weather-hero')).toContainText('Home');
+        await expect(page.getByTestId('weather-hero')).toContainText('61°F');
+        await expect(page.getByTestId('weather-planning-hints')).toBeVisible();
+        await expect(page.getByTestId('weather-hourly-strip')).toBeVisible();
+        await expect(page.getByTestId('weather-daily-list')).toBeVisible();
+        await expect(page.getByTestId('weather-detail-tiles')).toBeVisible();
+
+        const facts = await page.evaluate(() => {
+          const pageNode = document.querySelector<HTMLElement>('[data-testid="weather-page"]');
+          const targets = Array.from(pageNode?.querySelectorAll<HTMLElement>('button, a') ?? [])
+            .filter((node) => node.offsetParent && node.getBoundingClientRect().width > 0)
+            .map((node) => {
+              const box = node.getBoundingClientRect();
+              return {
+                label: (node.getAttribute('aria-label') || node.textContent || node.tagName).trim().slice(0, 40),
+                w: Math.round(box.width),
+                h: Math.round(box.height),
+              };
+            })
+            .filter((target) => target.h < 44 || target.w < 44);
+          const strip = document.querySelector<HTMLElement>('[data-testid="weather-hourly-strip"]');
+          return {
+            pageOverflow: pageNode ? pageNode.scrollWidth - pageNode.clientWidth : 0,
+            docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            targets,
+            stripScrolls: strip ? strip.scrollWidth > strip.clientWidth : false,
+          };
+        });
+        expect(facts.pageOverflow, 'weather page scrolls sideways').toBeLessThanOrEqual(1);
+        expect(facts.docOverflow, 'document scrolls sideways').toBeLessThanOrEqual(1);
+        expect(facts.targets, 'tap targets under 44px').toEqual([]);
+        // The 24 hours scroll inside their own strip, never the page.
+        expect(facts.stripScrolls).toBe(true);
+        await pageEl.screenshot({ path: shotPath(`weather-page-${vp.name}`) });
+
+        await page.getByTestId('tile-uv').click();
+        await expect(page.getByTestId('weather-detail-sheet')).toContainText('UV index');
+        await page.getByRole('button', { name: 'Close sheet' }).click();
+        await page.getByTestId(/^day-row-/).first().click();
+        await expect(page.getByTestId(/^day-detail-/)).toBeVisible();
+        await page.getByRole('button', { name: 'Close sheet' }).click();
+        expect(errors).toEqual([]);
+      });
+
       test('settings and admin panels fit', async ({ page }) => {
         const errors = await mockAll(page, 'ok');
         await page.goto('/settings');

@@ -176,6 +176,25 @@ body {
     box-shadow: var(--shadow-panel);
   }
 
+  /* Text and controls laid over the animated weather scene. The scene is
+     always dark, whatever the theme, so these stay light instead of following
+     the light scheme's remap of .text-white and .bg-white/5. */
+  .on-scene { color: #f8fafc; }
+  .on-scene-muted { color: rgba(226, 232, 240, 0.84); }
+  .on-scene-subtle { color: rgba(203, 213, 225, 0.7); }
+  .on-scene-accent { color: #7dd3fc; }
+  .on-scene-warm { color: #fcd34d; }
+  .on-scene-button {
+    color: #f1f5f9;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+  }
+  .on-scene-button:hover { background: rgba(255, 255, 255, 0.18); }
+  .on-scene-card {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
   /* Menus/popovers: floating over content, so near-opaque */
   .glass-menu {
     /* The gradient is translucent; the solid base under it keeps a menu
