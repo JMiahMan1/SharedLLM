@@ -30,6 +30,17 @@ public class GameIconArtTest {
     }
 
     @Test
+    public void adaptiveArtUsesTheTwoThirdsSafeZone() {
+        assertEquals(288, GameIconArt.safeSize(432));
+        assertEquals(128, GameIconArt.safeSize(192));
+    }
+
+    @Test
+    public void missingGradientEndUsesADarkerShade() {
+        assertEquals(0xff0c2734, GameIconArt.gradientEnd(0xff123a4c));
+    }
+
+    @Test
     public void monogramFallsBackToLabelInitials() {
         assertEquals("CH", GameIconArt.monogramFor("", "Cloud Hop"));
         assertEquals("CH", GameIconArt.monogramFor(null, "Cloud Hop"));

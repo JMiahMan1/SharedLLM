@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  One game on the home screen: its emoji or initial, its name, and a tap that
-  opens straight into the game. Filled by GameWidget.
+  One game on the home screen: its art on the game's own colour, its name,
+  and a tap that opens straight into the game. Filled by GameWidget, which
+  swaps in the one-cell layout when the widget is shrunk to a single cell.
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/game_root"
@@ -47,24 +48,29 @@
 
         <ImageView
             android:id="@+id/game_configure"
-            android:layout_width="16dp"
-            android:layout_height="16dp"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:layout_marginStart="8dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Choose another game"
+            android:padding="5dp"
             android:scaleType="fitCenter"
             android:src="@drawable/mi_settings"
-            android:tint="#94A3B8"
-            android:layout_marginStart="8dp"
-            android:contentDescription="Choose a game" />
+            android:tint="#94A3B8" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/game_emoji"
-        android:layout_width="match_parent"
+    <ImageView
+        android:id="@+id/game_art"
+        android:layout_width="72dp"
         android:layout_height="0dp"
+        android:layout_marginVertical="4dp"
+        android:layout_gravity="center"
         android:layout_weight="1"
-        android:gravity="center"
-        android:includeFontPadding="false"
-        android:text="🎮"
-        android:textSize="44sp" />
+        android:background="@drawable/wg_icon_tile"
+        android:clipToOutline="true"
+        android:contentDescription="@null"
+        android:scaleType="fitCenter"
+        android:src="@drawable/mi_gamepad" />
 
     <TextView
         android:id="@+id/game_hint"
