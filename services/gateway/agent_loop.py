@@ -64,18 +64,25 @@ from services.gateway.config import (
     WORKSPACE_RUNTIME_SVC,
 )
 from services.gateway.deliverable_sections import (
+    cut_off_section_correction,
     deliverable_progress,
     deliverable_stall_steps,
     deliverable_title_from_path,
     deliverable_write_too_large,
     first_pending_section,
     merge_pending_section_bodies,
+    next_section_step,
     progress_notice,
+    record_workspace_read,
     render_skeleton,
     salvage_deliverables,
+    section_evidence_hint,
     section_titles_for_deliverable,
+    section_write_max_chars,
     stall_notice,
     truncated_write_notice,
+    write_mode_after_progress,
+    write_mode_refusal,
 )
 from services.gateway.http_client import get_http_client, shared_http_client
 from services.gateway.lesson_evidence import injected_lesson_ids, mission_evidence, mission_gap
@@ -7740,6 +7747,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     _stall_count = 0
     _stall_notice_sent: tuple | None = None
     _write_truncated_notice: str | None = None
+    # After a reply is cut off mid-write, stay in write-mode (no re-reads, no
+    # new research) until one deliverable section is answered.
+    _write_mode = False
+    _write_read_history: dict[str, dict] = {}
     _clone_records: list[repo_clone_sources.CloneRecord] = []
 
     # --- PLANNING PHASE ---
@@ -8082,6 +8093,35 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     def _deliverable_wants_sections() -> bool:
         """Deliverable-section scaffolding applies only to report missions."""
         return bool(_guidance_deliverable_kind() == "report")
+
+    def _live_num_predict() -> int:
+        """The output limit in effect for this mission (never hardcoded)."""
+        try:
+            return (
+                int(mission_vram_params.get("num_predict", 3072))
+                if mission_vram_params
+                else 3072
+            )
+        except (TypeError, ValueError, AttributeError):
+            return 3072
+
+    async def _cut_off_section_guidance() -> tuple[str | None, str | None]:
+        """(evidence hint, next-step text) for the next pending section."""
+        if not (_section_pending_path and _section_pending_titles):
+            return None, None
+        hint: str | None = None
+        try:
+            skeleton = await _read_workspace_text(_section_pending_path)
+            hint = section_evidence_hint(skeleton or "", _section_pending_titles)
+        except Exception as _hint_e:
+            log.warning(f"[AgentLoop] Evidence hint read failed: {_hint_e}")
+        step = next_section_step(
+            _section_pending_path,
+            _section_pending_titles,
+            _live_num_predict(),
+            evidence_hint=hint,
+        )
+        return hint, step
 
     async def _write_deliverable_skeleton() -> None:
         """Write each required deliverable's skeleton before research starts.
@@ -8813,6 +8853,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         _escalation_armed = False  # a section got filled
                         _escalation_research_attempts = 0
                         _write_truncated_notice = None  # a fill write landed
+                    _write_mode = write_mode_after_progress(_write_mode, prior, answered)
                     _deliverable_answered[path] = answered
                 _section_pending_path, _section_pending_titles = first_pending_section(
                     _required_deliverable_paths, _progress
@@ -8826,6 +8867,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         _answered_all,
                         _section_pending_titles,
                         file_count=len(_progress),
+                        max_chars=section_write_max_chars(_live_num_predict()),
                     )
                     _stream_key = (_section_pending_path, _total_all, _answered_all)
                     if _deliverable_streams.get(_section_pending_path) != (_total_all, _answered_all):
@@ -9163,12 +9205,29 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 else:
                     _cut_off_correction = _truncated_action_correction(_cut_off_chars)
                 if _extraction_meta.get("truncated_write"):
+                    # Steer to the exact next pending section inside the live
+                    # output budget instead of the old generic "smaller step".
+                    _cut_off_hint, _cut_off_next_step = (
+                        await _cut_off_section_guidance()
+                    )
+                    if _cut_off_next_step:
+                        _write_mode = True
+                        _cut_off_correction = cut_off_section_correction(
+                            _cut_off_chars,
+                            _section_pending_path,
+                            _section_pending_titles,
+                            _live_num_predict(),
+                            evidence_hint=_cut_off_hint,
+                        )
                     # Show the explicit "your write was cut off" line in the
                     # NEXT notice until a successful deliverable write lands.
-                    _write_truncated_notice = truncated_write_notice()
+                    _write_truncated_notice = truncated_write_notice(
+                        _section_pending_path, next_step=_cut_off_next_step
+                    )
                 log.warning(
                     "[AgentLoop] Refusing a mutating call recovered from a cut-off "
-                    f"reply ({_cut_off_chars} chars); asking for a smaller step."
+                    f"reply ({_cut_off_chars} chars); steering to one named section "
+                    "within the output budget."
                 )
                 action_log.append(f"ITERATION {iter_num}: {_cut_off_correction}")
                 _extraction_meta["_correction_logged"] = True
@@ -9250,6 +9309,35 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         )
                         await stream_event("system", f"ITERATION {iter_num}: {_gate_refusal}")
                         continue
+            # Write-mode after a cut-off write: until one section is answered,
+            # re-reading an already-read file and new external research are
+            # refused so the next reply writes the named section instead.
+            if _write_mode and _gate_call is not None:
+                _wm_refusal = write_mode_refusal(
+                    _normalized_action(_gate_call),
+                    _call_payload(_gate_call),
+                    _write_read_history,
+                    deliverable_path=_section_pending_path,
+                    pending_sections=_section_pending_titles,
+                    num_predict=_live_num_predict(),
+                )
+                if _wm_refusal:
+                    log.warning(
+                        f"[AgentLoop] Write-mode after a cut-off write: refusing "
+                        f"{_normalized_action(_gate_call)!r} at iteration "
+                        f"{iter_num}/{max_iterations}: {_wm_refusal}"
+                    )
+                    pending_batch.clear()
+                    action_log.append(f"ITERATION {iter_num}: {_wm_refusal}")
+                    await _record_internal_call(
+                        _normalized_action(_gate_call) or "unknown",
+                        _call_payload(_gate_call),
+                        {"status": "REFUSED", "message": _wm_refusal},
+                        events,
+                        stream_event,
+                    )
+                    await stream_event("system", f"ITERATION {iter_num}: {_wm_refusal}")
+                    continue
             if batch:
                 # Parallel read-only batch: when the model asks for two or more
                 # consecutive read-only calls (reads/searches/git status/logs),
@@ -9337,6 +9425,15 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             _ro_res, _act, _ro_payload, _mission_sources,
                             persisted=_member_records,
                             clone_records=_clone_records,
+                        )
+                        # Remember the exact window for write-mode refusals after
+                        # a cut-off write (a full re-read adds nothing).
+                        record_workspace_read(
+                            _write_read_history,
+                            _act,
+                            _ro_payload,
+                            (_ro_res.get("detail") if isinstance(_ro_res, dict) else None),
+                            iter_num,
                         )
                         if (
                             isinstance(_ro_res, dict)
@@ -9430,9 +9527,28 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         _cut_off_correction = _truncated_write_correction(_cut_off_chars)
                     else:
                         _cut_off_correction = _truncated_action_correction(_cut_off_chars)
+                    if _extraction_meta.get("truncated_write"):
+                        # Steer to the exact next pending section inside the
+                        # live output budget, not a generic smaller step.
+                        _cut_off_hint, _cut_off_next_step = (
+                            await _cut_off_section_guidance()
+                        )
+                        if _cut_off_next_step:
+                            _write_mode = True
+                            _cut_off_correction = cut_off_section_correction(
+                                _cut_off_chars,
+                                _section_pending_path,
+                                _section_pending_titles,
+                                _live_num_predict(),
+                                evidence_hint=_cut_off_hint,
+                            )
+                        _write_truncated_notice = truncated_write_notice(
+                            _section_pending_path, next_step=_cut_off_next_step
+                        )
                     log.warning(
                         "[AgentLoop] Refusing a mutating call recovered from a cut-off "
-                        f"reply ({_cut_off_chars} chars); asking for a smaller step."
+                        f"reply ({_cut_off_chars} chars); steering to one named section "
+                        "within the output budget."
                     )
                     action_log.append(f"ITERATION {iter_num}: {_cut_off_correction}")
                     _extraction_meta["_correction_logged"] = True
@@ -10110,6 +10226,35 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         stream_event,
                     )
                     continue
+
+        # Write-mode after a cut-off write: refuse an already-covered re-read
+        # or new external research until a section is written.
+        if _write_mode:
+            _wm_refusal = write_mode_refusal(
+                _gate_write_actions(action_name),
+                _call_payload(tool_data),
+                _write_read_history,
+                deliverable_path=_section_pending_path,
+                pending_sections=_section_pending_titles,
+                num_predict=_live_num_predict(),
+            )
+            if _wm_refusal:
+                log.warning(
+                    f"[AgentLoop] Write-mode after a cut-off write: refusing "
+                    f"{action_name!r} at iteration {iter_num}/{max_iterations}: "
+                    f"{_wm_refusal}"
+                )
+                pending_batch.clear()
+                action_log.append(f"ITERATION {iter_num}: {_wm_refusal}")
+                await _record_internal_call(
+                    action_name,
+                    _call_payload(tool_data),
+                    {"status": "REFUSED", "message": _wm_refusal},
+                    events,
+                    stream_event,
+                )
+                await stream_event("system", f"ITERATION {iter_num}: {_wm_refusal}")
+                continue
 
         await stream_event("action", f"Executing Tool: {action_name}")
         log.info(f"[AgentLoop] Dispatching action: {action_name}")
@@ -11340,6 +11485,15 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         exec_data, lookup_action, payload, _mission_sources,
                         persisted=_persist_records,
                         clone_records=_clone_records,
+                    )
+                    # Remember the exact window for write-mode refusals after a
+                    # cut-off write (a full re-read adds nothing).
+                    record_workspace_read(
+                        _write_read_history,
+                        lookup_action,
+                        payload,
+                        (exec_data.get("detail") if isinstance(exec_data, dict) else None),
+                        iter_num,
                     )
                     if (
                         lookup_action in _WEB_READ_ACTIONS
