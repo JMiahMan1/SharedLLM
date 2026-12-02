@@ -29,7 +29,7 @@ DEFAULT_CATEGORY = "general"
 KNOWN_CATEGORIES = frozenset({
     "admin", "app_updates", "bible", "calendar", "chat", "call",
     "family_presence", "family_safety", "garden", "games", "health", "home",
-    "jobs", "leave_by", "raven", "reports", "timers", "weather",
+    "jobs", "leave_by", "raven", "reports", "timers", "weather", "weather_warning",
 })
 ACTION_TYPES = ("view", "callback", "reply")
 MAX_ACTIONS = 3
@@ -143,7 +143,7 @@ def parse(body: dict[str, Any]) -> dict[str, Any]:
         "category": category,
         "kind": str(body.get("kind") or "notice"),
         "title": title[:120],
-        "body": str(body.get("body") or "")[:180],
+        "body": str(body.get("body") or "")[:400],
         "priority": priority,
         "tag": str(body.get("tag") or "").strip()[:200] or None,
         "data": _data(body.get("data")),

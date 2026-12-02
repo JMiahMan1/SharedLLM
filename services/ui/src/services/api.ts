@@ -714,6 +714,8 @@ function myWeather(data: Partial<MyWeatherPrefs> | undefined): MyWeatherPrefs {
     units: data?.units ?? null,
     follow: data?.follow === true,
     live: data?.live === true,
+    notifications: data?.notifications,
+    outlook_time: data?.outlook_time,
   };
 }
 
