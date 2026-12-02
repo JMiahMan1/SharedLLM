@@ -23,12 +23,12 @@ class _FakeClient:
         return _FakeResp(self._status, self._payload)
 
 
-def _hit(rule, outcome="success", conf=0.9, content=None):
+def _hit(rule, outcome="success", conf=0.9, content=None, lid="lesson-abc123"):
+    # Real RAG search hits carry rule/outcome/confidence/id inside metadata.
+    metadata = {"id": lid, "rule": rule, "outcome": outcome, "confidence": conf, "status": "active"}
     return {
-        "rule": rule,
-        "outcome": outcome,
-        "confidence": conf,
         "content": content or rule,
+        "metadata": metadata,
         "score": 0.5,
     }
 
@@ -47,8 +47,10 @@ async def test_fetch_relevant_lessons_formats_compact_lines():
     )
     out = await _fetch_relevant_lessons("write a python lib and push to github", client)
     assert "When provisioning a GitHub repo" in out
-    assert "[success, conf 0.90]" in out
-    assert "[partial, conf 0.80]" in out
+    assert "[success]" in out and "(conf 0.90)" in out
+    assert "[partial]" in out and "(conf 0.80)" in out
+    # Lesson ids are rendered so the agent loop can account for injections.
+    assert "[lesson-abc123]" in out
     # relevance query was forwarded to the RAG search endpoint
     assert client.last_json["collection_name"] == "system_learnings"
     assert client.last_json["query"]
@@ -68,7 +70,10 @@ async def test_fetch_relevant_lessons_caps_at_limit():
 async def test_fetch_relevant_lessons_falls_back_to_content():
     from services.gateway.main import _fetch_relevant_lessons
 
-    client = _FakeClient(200, {"results": [{"content": "Always set the default branch to main.", "outcome": "success"}]})
+    client = _FakeClient(
+        200,
+        {"results": [{"content": "Always set the default branch to main.", "metadata": {"id": "lesson-fallback", "outcome": "success", "confidence": 0.9, "status": "active"}, "score": 0.5}]},
+    )
     out = await _fetch_relevant_lessons("git branch", client)
     assert "Always set the default branch to main." in out
 

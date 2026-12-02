@@ -76,6 +76,7 @@ from services.gateway.deliverable_sections import (
     truncated_write_notice,
 )
 from services.gateway.http_client import get_http_client, shared_http_client
+from services.gateway.lesson_evidence import injected_lesson_ids, mission_evidence, mission_gap
 from services.gateway.llm_providers import (
     BaseLLMProvider,
     SlotBusyError,
@@ -7518,6 +7519,23 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         dynamic_parts.append(sim_context)
     pinned_context = "MISSION CONTEXT (dynamic; keep for the whole mission):\n" + "\n\n".join(dynamic_parts)
 
+    injected_ids = injected_lesson_ids(static_system, pinned_context)
+    if mission_id and injected_ids:
+        try:
+            async with shared_http_client() as client:
+                await client.post(
+                    f"{RAG_SVC}/rag/lessons/injections",
+                    json={
+                        "mission_id": str(mission_id),
+                        "user_id": str(rag_user or "default"),
+                        "lesson_ids": injected_ids,
+                    },
+                    headers={"X-Internal-Secret": INTERNAL_SECRET},
+                    timeout=aiohttp.ClientTimeout(total=5.0),
+                )
+        except Exception as e:
+            log.debug(f"[AgentLoop] Lesson injection accounting skipped: {e}")
+
     ollama_payload = {
         "model": selected_model,
         "messages": _no_consecutive_user([
@@ -11922,6 +11940,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     f"[AgentLoop] Salvage write satisfied the required deliverable {_salvage_path}."
                 )
 
+    # Freeze evidence before the model's reflection is appended to action_log.
+    evidence_action_log = list(action_log)
+
     async def _persist_learning(
             summary: str,
             reflection: str = "",
@@ -11985,6 +12006,13 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 "confidence": confidence,
                 "tags": list(dict.fromkeys(tags)),
                 "supersedes": list(dict.fromkeys(supersedes)),
+                "mission_id": str(mission_id or ""),
+                "mission_evidence": mission_evidence(
+                    evidence_action_log,
+                    mission_id,
+                    names=(str(rag_user),) if rag_user and rag_user != "default" else (),
+                ),
+                **mission_gap(evidence_action_log),
             }
 
             async with shared_http_client() as client:

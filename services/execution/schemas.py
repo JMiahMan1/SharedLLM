@@ -1232,6 +1232,12 @@ class SystemLearningRequest(BaseRequest):
     lesson_id: str = Field(default="", description="Validate-only: id of the existing lesson under test (e.g. 'lesson-abc123').")
     passed: bool = Field(default=False, description="Validate-only: whether the self-test passed.")
     evidence: str = Field(default="", description="Validate-only: short evidence string for the validation outcome (<=500 chars).")
+    mission_id: str = Field(default="", description="Mission that supplied this reflection's action-log evidence.")
+    mission_evidence: list[dict] = Field(default_factory=list, description="Scrubbed verbatim action-log quotes grouped by mission.")
+    gap_key: str = Field(default="", description="Normalized gap identity, when structured failure evidence provides one.")
+    gap_kind: str = ""
+    gap_tool: str = ""
+    error_shape: str = ""
     topic: str = Field(default="", description="Ingest-only, required: Subject of the learning (e.g. 'Fixing 502 error in Gateway')")
     content: str = Field(default="", description="Ingest-only, required: Detailed description / evidence of the root cause and the fix applied.")
     rule: str = Field(default="", description="Reusable rule: 'When <situation>, do <action>'. The transferable takeaway.")

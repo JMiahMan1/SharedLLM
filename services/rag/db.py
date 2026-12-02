@@ -266,6 +266,26 @@ def init_schema(conn: sqlite3.Connection, dim: int) -> None:
         "ON vec_store(collection_name, user_id)"
     )
 
+    # Active lesson IDs injected into each mission. Outcomes are scored once,
+    # after the worker knows the mission's authoritative final status.
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS lesson_mission_injections (
+            mission_id TEXT NOT NULL,
+            lesson_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            final_status TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            finalized_at TEXT,
+            PRIMARY KEY (mission_id, lesson_id)
+        )
+        """
+    )
+    cur.execute(
+        "CREATE INDEX IF NOT EXISTS idx_lesson_mission_outcome "
+        "ON lesson_mission_injections(mission_id, user_id, final_status)"
+    )
+
     # Section 6: dedicated relational tables
     # NOTE: Vectors for *all* collections (including the structured ones below)
     # live in the unified `vec_rag_items` table keyed by the same id. We do not
