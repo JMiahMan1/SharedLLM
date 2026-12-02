@@ -88,7 +88,7 @@ const summary: HealthSummary = {
     history: [],
   },
   readiness: { score: 78, label: 'ready', detail: 'A normal day fits.', confidence: 'high', missing: [], components: {} },
-  checkin: { day: '2026-10-22', energy: 4, mood: 4, soreness: 2, stress: 2, note: '', updated_at: '2026-10-22T07:00:00Z' },
+  checkin: { id: 1, user_id: 'alex', day: '2026-10-22', energy: 4, mood: 4, soreness: 2, stress: 2, note: '', updated_at: '2026-10-22T07:00:00Z' },
   nutrition: {
     user_id: 'alex', day: '2026-10-22', entries_count: 2, logged: true,
     totals: { calories: 900, protein_g: 40, carbs_g: 100, fat_g: 30, fiber_g: 8 },
