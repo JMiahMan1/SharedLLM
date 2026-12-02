@@ -32,6 +32,8 @@ SERVICE_CONFIG = {
     "workspace_runtime": "WORKSPACE_RUNTIME_SVC_URL",
     "rag": "RAG_SVC_URL",
     "execution": "EXECUTION_SVC_URL",
+    # The gateway keeps the household's wake-word clips (services/gateway/wake_voice.py).
+    "gateway": "GATEWAY_INTERNAL_URL",
 }
 
 PURGE_TIMEOUT = 3.0

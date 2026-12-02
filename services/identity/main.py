@@ -73,6 +73,7 @@ from services.identity import (
     user_cleanup,
     user_purge,
     voice,
+    wake_voice,
 )
 from services.identity.crypto import decrypt, digest_candidates, digest_secret, encrypt
 from services.identity.models import (
@@ -1197,6 +1198,14 @@ app.include_router(push.build_router(get_session, require_api_key, require_inter
 # Settings > Nearby & offline: the Bluetooth LE parts a person's phones run (a minor's set by their parents)
 app.include_router(nearby_settings.build_router(
     get_session, require_api_key, lambda viewer, subject: _may_manage_screen_time(viewer, subject),
+))
+
+# Settings > Voice: keep my voice turns to help Jarvis hear me (a child's set by their parents)
+app.include_router(wake_voice.build_router(
+    get_session,
+    require_api_key,
+    require_internal,
+    lambda viewer, subject: _may_manage_screen_time(viewer, subject),
 ))
 
 # Profile stats: the areas the family may see, and the admin's usage read (docs/PROFILE_STATS.md)

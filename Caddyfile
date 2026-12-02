@@ -451,6 +451,13 @@ http://{$MUSIC_ASSISTANT_EXTERNAL_HOST:music.invalid} {
             import patient
         }
     }
+    # Settings > Voice: the gateway forwards the opt-in switch to identity (a child's is
+    # parent-gated) and adds the retention the recorder shows.
+    handle /api/users/*/wake-voice {
+        reverse_proxy gateway:11435 {
+            import patient
+        }
+    }
     handle /api/users* {
         reverse_proxy identity:8001 {
             import patient

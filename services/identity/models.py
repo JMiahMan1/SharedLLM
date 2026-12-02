@@ -982,6 +982,21 @@ class UserNearbySetting(SQLModel, table=True):  # type: ignore
     updated_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
+class UserWakeVoiceSetting(SQLModel, table=True):  # type: ignore
+    """Whether a person's voice turns are kept to help Jarvis hear them
+    (docs in services/identity/wake_voice.py).
+
+    ``data`` is ``{"enabled": bool}``. Off by default. A grown member sets their
+    own; a minor's parents set theirs (``updated_by`` says who). The audio the
+    switch allows is kept by the gateway on the household volume, never here.
+    """
+    __table_args__ = {"extend_existing": True}
+    username: str = Field(primary_key=True, foreign_key="user.username")
+    data: str = Field(default="{}")
+    updated_by: str | None = None
+    updated_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+
 class UnifiedPushRegistration(SQLModel, table=True):  # type: ignore
     """One UnifiedPush registration: one app on one of a person's devices.
 
