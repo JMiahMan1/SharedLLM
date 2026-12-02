@@ -51,6 +51,10 @@ logging.basicConfig(
 )
 log = logging.getLogger("telemetry")
 
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("telemetry")
+
 #: When a phone should send a photo again after the check could not run: soon after
 #: a passing failure, later while the local model's machine is known to be off.
 MEDIA_SCAN_RETRY_S = 60

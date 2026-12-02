@@ -40,6 +40,10 @@ from services.storage.models import (
 from services.storage.providers import build_provider
 
 log = logging.getLogger("storage")
+
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("storage")
 # force: an import above already logged through the root logger, which configured it
 # at WARNING, so without it every INFO line here (crawl progress, "Indexed files 1-8")
 # was dropped and a crawl left nothing in the log but uvicorn's access lines.

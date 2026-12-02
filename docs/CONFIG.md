@@ -55,7 +55,7 @@ Names: `IDENTITY`, `EXECUTION`, `RAG`, `STORAGE`, `LOGGING`,
 | `default_tts_voice`, `temp_media_dir` | | TTS |
 | `mass_config_entry_id` | | Music Assistant config entry |
 | `blb_base_url`, `bible_devotional_dir`, `bible_import_dir`, `bible_provider_cache`, `bible_provider_call_budget`, `calibre_library_path` | | Bible and Calibre |
-| `log_retention_days`, `log_max_entries`, `rag_retention_days` | | Retention (30 d, 10000 entries by default) |
+| `log_retention_days`, `log_max_entries`, `log_info_max_bytes`, `log_audit_retention_days`, `rag_retention_days` | | Retention (30 d for warnings/errors, INFO capped at 50000 entries and 32 MiB, audit 90 d) |
 | `raven_max_total_seconds`, `raven_iteration_timeout`, `raven_heartbeat_interval`, `raven_hung_threshold`, `raven_error_threshold`, `raven_check_interval` | | Raven limits (1800 s, 600 s, 30 s, 600 s, 5, 300 s) |
 | `alert_error_spike_threshold`, `alert_error_repeat_threshold`, `alert_disk_free_percent`, `alert_desktop_down_minutes` | `ALERT_*` | Admin alerts (20 errors in 5 min, one error 10 times, 10% free, 10 min); see `docs/BACKGROUND_JOBS.md`. The gateway reads them live each pass, logging at startup, the control plane each hourly check |
 | `alert_tls_hosts`, `alert_tls_days` | `ALERT_TLS_HOSTS`, `ALERT_TLS_DAYS` | Public HTTPS names whose certificates the gateway checks every 6 hours (comma-separated; empty watches nothing) and how many days ahead admins are warned (14). See `docs/BACKGROUND_JOBS.md` |
