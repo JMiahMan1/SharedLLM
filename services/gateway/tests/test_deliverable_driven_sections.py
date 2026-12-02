@@ -651,6 +651,121 @@ def test_single_file_missions_keep_the_whole_query_derivation():
     ]
 
 
+# ------------------------------------------- prose descriptions still name sections
+
+PROSE_QUERY = """Deliverables to create inside workspace demo-ws:
+1. Trail-Study.md: A thorough study document covering (a) term studies (alpha, beta) and (b) exegesis of P, Q and R using verbatim text, (c) the history of Zephyr, explicitly noting the old road, and (d) verified citations (URLs for every claim).
+2. Lantern-Slides.md: A clear slide-by-slide presentation outline (title card, section dividers, verbatim verses, vocabulary callouts, key points, and closing reflection).
+3. Hearth-Talk.md: A complete preachable manuscript (structured for a 25-35 minute talk) and an extended script with delivery cues, transitions, illustrations, verbatim readings, and practical application.
+"""
+
+PROSE_PATHS = ["Trail-Study.md", "Lantern-Slides.md", "Hearth-Talk.md"]
+
+PROSE_SECTIONS = {
+    "Trail-Study.md": [
+        "Term studies",
+        "Exegesis",
+        "History of Zephyr",
+        "Verified citations",
+    ],
+    "Lantern-Slides.md": [
+        "Title card",
+        "Section dividers",
+        "Verbatim verses",
+        "Vocabulary callouts",
+        "Key points",
+        "Closing reflection",
+    ],
+    "Hearth-Talk.md": [
+        "Opening",
+        "Delivery cues",
+        "Transitions",
+        "Illustrations",
+        "Verbatim readings",
+        "Practical application",
+        "Closing",
+    ],
+}
+
+
+def test_lettered_description_yields_one_section_per_item():
+    assert ds.section_titles_for_deliverable(
+        PROSE_QUERY, PROSE_PATHS, "Trail-Study.md"
+    ) == PROSE_SECTIONS["Trail-Study.md"]
+
+
+def test_parenthesized_description_yields_one_section_per_item():
+    assert ds.section_titles_for_deliverable(
+        PROSE_QUERY, PROSE_PATHS, "Lantern-Slides.md"
+    ) == PROSE_SECTIONS["Lantern-Slides.md"]
+
+
+def test_with_list_description_ignores_the_length_note_and_frames_a_talk():
+    sections = ds.section_titles_for_deliverable(
+        PROSE_QUERY, PROSE_PATHS, "Hearth-Talk.md"
+    )
+    assert sections == PROSE_SECTIONS["Hearth-Talk.md"]
+    assert not any("25-35" in title or "minute" in title for title in sections)
+
+
+def test_every_prose_deliverable_gets_more_than_the_fallback_section():
+    for path in PROSE_PATHS:
+        assert ds.section_titles_for_deliverable(PROSE_QUERY, PROSE_PATHS, path) == (
+            PROSE_SECTIONS[path]
+        )
+
+
+SHARED_ITEM_QUERY = """Deliverables to create inside workspace demo-ws:
+1. Lantern-Notes.md, Lantern-Notes.docx, Lantern-Script.md and Lantern-Script.docx: A complete preachable manuscript (structured for a 20-30 minute talk) and an extended script with delivery cues, transitions, illustrations, verbatim readings, and practical application.
+"""
+
+SHARED_ITEM_PATHS = ["Lantern-Notes.md", "Lantern-Script.md"]
+
+
+def test_shared_item_splits_paired_descriptions_in_deliverable_order():
+    descriptions = ds.deliverable_descriptions(SHARED_ITEM_QUERY, SHARED_ITEM_PATHS)
+    assert "manuscript" in descriptions["Lantern-Notes.md"]
+    assert "extended script" not in descriptions["Lantern-Notes.md"]
+    assert "extended script" in descriptions["Lantern-Script.md"]
+    assert "manuscript" not in descriptions["Lantern-Script.md"]
+    assert ds.section_titles_for_deliverable(
+        SHARED_ITEM_QUERY, SHARED_ITEM_PATHS, "Lantern-Notes.md"
+    ) == ["Opening", "Closing"]
+    script = ds.section_titles_for_deliverable(
+        SHARED_ITEM_QUERY, SHARED_ITEM_PATHS, "Lantern-Script.md"
+    )
+    assert script[0] == "Opening"
+    assert script[-1] == "Closing"
+    assert "Delivery cues" in script
+
+
+def test_descriptions_drop_every_file_name_and_stray_separators():
+    query = """Deliverables to create inside workspace demo-ws:
+1. Cedar-Study.md, Cedar-Study.docx, Cedar-Talk.md and Cedar-Talk.docx: A study document covering (a) term studies and (b) citations, , and a manuscript with delivery cues.
+"""
+    paths = ["Cedar-Study.md", "Cedar-Talk.md"]
+    descriptions = ds.deliverable_descriptions(query, paths)
+    for description in descriptions.values():
+        assert "Cedar-Study" not in description
+        assert "Cedar-Talk" not in description
+        assert ".md" not in description
+        assert ".docx" not in description
+        assert ", ," not in description
+        assert not description.startswith((",", "and", "or"))
+
+
+def test_unpaired_shared_description_is_shared_by_every_deliverable():
+    query = """Deliverables to create inside workspace demo-ws:
+1. Fern-Log.md and Fern-Notes.md: A matched set covering these parts:
+   1. What changed?
+   2. What stayed?
+"""
+    paths = ["Fern-Log.md", "Fern-Notes.md"]
+    expected = ["1. What changed?", "2. What stayed?"]
+    for path in paths:
+        assert ds.section_titles_for_deliverable(query, paths, path) == expected
+
+
 def _multi_file_gate(
     action_name: str,
     payload: dict,

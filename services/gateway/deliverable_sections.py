@@ -215,6 +215,32 @@ def _deliverable_block(
     return lines[start:end]
 
 
+#: Any file name in a description, not only the gated ``.md``/``.txt``/``.rst``
+#: names (a shared item often also names its ``.docx`` twin).
+_FILE_TOKEN_RE = re.compile(
+    r"(?<![\w./-])(?:[\w.-]+/)*[\w-]+(?:\.[A-Za-z0-9]{1,8}){1,2}(?![\w.-])"
+)
+#: A bare extension mention (".docx"), left over after names are stripped.
+_BARE_EXTENSION_RE = re.compile(r"(?<![\w-])\.[A-Za-z0-9]{2,8}\b")
+_LEADING_SEPARATOR_RE = re.compile(r"^[\s,;:&+\-\u2013\u2014]+")
+_LEADING_CONJUNCTION_RE = re.compile(r"^(?:and|or)\b[\s,;:&+\-\u2013\u2014]*", re.IGNORECASE)
+
+
+def _tidy_line(line: str) -> str:
+    """Remove stray separators left behind by stripped file names."""
+    text = " ".join(str(line or "").split())
+    text = re.sub(r"\s+([,;:.])", r"\1", text)
+    text = re.sub(r"(?:\s*,\s*)+", ", ", text)
+    text = re.sub(r",\s*(?:and|or)\s*", ", ", text)
+    text = re.sub(r"\b(?:and|or)\b\s*([,;:])", r"\1", text)
+    previous = None
+    while previous != text:
+        previous = text
+        text = _LEADING_SEPARATOR_RE.sub("", text)
+        text = _LEADING_CONJUNCTION_RE.sub("", text)
+    return text.strip()
+
+
 def _clean_description(block: list[str], all_paths: list[str]) -> str:
     """Strip the item marker and every deliverable name from the item text."""
     text = "\n".join(block)
@@ -227,32 +253,224 @@ def _clean_description(block: list[str], all_paths: list[str]) -> str:
                 text,
                 flags=re.IGNORECASE,
             )
-    lines = text.splitlines()
-    if lines:
-        lines[0] = re.sub(r"^[\s,:;&\-\u2013\u2014]+", "", lines[0])
-        lines[0] = re.sub(r"^(?:and|or)\s+", "", lines[0], flags=re.IGNORECASE)
-    return "\n".join(lines).strip()
+    text = _FILE_TOKEN_RE.sub(" ", text)
+    text = _BARE_EXTENSION_RE.sub(" ", text)
+    return "\n".join(_tidy_line(line) for line in text.splitlines()).strip()
+
+
+def _logical_deliverable_stems(paths: list[str]) -> list[str]:
+    """Distinct basenames without extensions, in order (``A.md``/``A.docx``)."""
+    stems: list[str] = []
+    for path in paths:
+        stem = os.path.splitext(os.path.basename(_norm_path(path)))[0]
+        if stem and stem not in stems:
+            stems.append(stem)
+    return stems
+
+
+def _split_shared_description(description: str) -> list[str]:
+    """Split "a manuscript ... and a script ..." into its paired clauses.
+
+    Only top-level " and <article> ..." boundaries split, so the conjunctions
+    inside a parenthesized list (and inside the second clause's own list) keep
+    their clause intact.
+    """
+    text = " ".join(str(description or "").split())
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth = max(0, depth - 1)
+        elif depth == 0 and text.startswith(" and ", index):
+            tail = text[index + 5:]
+            if re.match(r"(?:a|an|the)\s+\w", tail, re.IGNORECASE):
+                parts.append(text[start:index].strip())
+                start = index + 5
+        index += 1
+    parts.append(text[start:].strip())
+    return [part for part in parts if part]
 
 
 def deliverable_descriptions(query: str, paths: list[str]) -> dict[str, str]:
     """The query text that describes each required deliverable.
 
     Every deliverable owns the list item (or sentence) that introduces it, with
-    the file names removed.  A deliverable that shares an item with others
-    ("notes.md and script.md: a matched set") keeps the shared description.
+    the file names removed.  A shared item that names several deliverables in
+    order ("A.md ... and B.md ...: a manuscript ... and a script ...") gives
+    each one its own paired clause; otherwise they keep the shared description.
     """
     clean = [str(path).strip() for path in paths if str(path).strip()]
     lines = str(query or "").splitlines()
+    indexes: dict[str, int | None] = {
+        path: _path_line_index(lines, path, clean) for path in clean
+    }
+    groups: dict[int | None, list[str]] = {}
+    for path, index in indexes.items():
+        groups.setdefault(index, []).append(path)
+
     descriptions: dict[str, str] = {}
-    for path in clean:
-        index = _path_line_index(lines, path, clean)
+    for index, group in groups.items():
         if index is None:
-            descriptions[path] = ""
+            for path in group:
+                descriptions[path] = ""
             continue
-        descriptions[path] = _clean_description(
-            _deliverable_block(lines, index, path, clean), clean
+        description = _clean_description(
+            _deliverable_block(lines, index, group[0], clean), clean
         )
+        stems = _logical_deliverable_stems(group)
+        parts = _split_shared_description(description)
+        if len(parts) >= 2 and len(parts) == len(stems):
+            for stem in stems:
+                for path in group:
+                    if os.path.splitext(os.path.basename(_norm_path(path)))[0] == stem:
+                        descriptions[path] = parts[stems.index(stem)]
+        else:
+            for path in group:
+                descriptions[path] = description
     return descriptions
+
+
+_LETTER_MARKER_RE = re.compile(r"(?<![\w(])\(([A-Ha-h])\)\s*")
+_TALK_FORMAT_RE = re.compile(r"\b(?:manuscript|talk|script)\b", re.IGNORECASE)
+
+
+def _lettered_items(text: str) -> list[str]:
+    """Items of a lettered list, e.g. "(a) ... and (b) ...", in order."""
+    matches = list(_LETTER_MARKER_RE.finditer(text))
+    if not matches:
+        return []
+    sequences: list[list[re.Match[str]]] = []
+    current: list[re.Match[str]] = []
+    expected: str | None = None
+    for match in matches:
+        letter = match.group(1).lower()
+        if current and letter == expected:
+            current.append(match)
+        else:
+            if current:
+                sequences.append(current)
+            current = [match]
+        expected = chr(ord(letter) + 1)
+    sequences.append(current)
+    best = max(sequences, key=len)
+    if len(best) < 2:
+        return []
+    items: list[str] = []
+    for position, match in enumerate(best):
+        end = best[position + 1].start() if position + 1 < len(best) else len(text)
+        items.append(text[match.end():end])
+    return items
+
+
+def _short_item_title(item: str) -> str:
+    """A short section title from a lettered item's leading phrase."""
+    original = " ".join(str(item or "").split())
+    text = re.sub(r"\([^()]*\)", " ", original)
+    text = " ".join(text.split()).strip(" .,;:")
+    first, _, remainder = text.partition(",")
+    segment = first.strip()
+    if ";" in segment:
+        segment = segment.split(";", 1)[0].strip()
+    # "exegesis of A, B and C" heads a list; "history of D, explicitly ..." does not.
+    head_match = re.match(r"^(?P<head>.+?)\s+of\s+(?P<object>\S+)$", segment)
+    if (
+        head_match
+        and re.match(r"^[A-Z0-9]", remainder.strip())
+        and re.search(r"\band\b", remainder, re.IGNORECASE)
+    ):
+        segment = head_match.group("head")
+    segment = re.sub(
+        r"\s+(?:using|including|covering|that|which|where|explicitly|especially|noting)\b.*$",
+        "",
+        segment,
+        flags=re.IGNORECASE,
+    )
+    segment = re.sub(
+        r"\s+(?:and|or|of|with|the|a|an)$", "", segment, flags=re.IGNORECASE
+    )
+    segment = re.sub(r"^(?:the|a|an)\s+", "", segment, flags=re.IGNORECASE)
+    segment = segment.strip(" .,;:") or original
+    return segment[:1].upper() + segment[1:]
+
+
+def _list_item_title(item: str) -> str:
+    """The full text of a parenthesized/"with ..." list item as a title."""
+    text = " ".join(str(item or "").split()).strip(" .,;:")
+    text = re.sub(r"^(?:and|or)\s+", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"^(?:the|a|an)\s+", "", text, flags=re.IGNORECASE)
+    return text[:1].upper() + text[1:] if text else FALLBACK_SECTION_TITLE
+
+
+def _split_list_items(text: str) -> list[str]:
+    parts = re.split(r",|\s+and\s+|\s+&\s+", str(text or ""))
+    return [part.strip(" .;:") for part in parts if part.strip(" .;:")]
+
+
+def _parenthesized_list_items(text: str) -> list[str]:
+    """The longest (a, b, c) parenthesized list in *text*, if any."""
+    groups: list[str] = []
+    stack: list[int] = []
+    for position, char in enumerate(text):
+        if char == "(":
+            stack.append(position)
+        elif char == ")" and stack:
+            start = stack.pop()
+            groups.append(text[start + 1:position])
+    best: list[str] = []
+    for group in groups:
+        if "," not in group:
+            continue
+        items = _split_list_items(group)
+        if len(items) >= 3 and len(items) > len(best):
+            best = items
+    return best
+
+
+def _with_list_items(text: str) -> list[str]:
+    """Items of a "with X, Y, Z" list (a length/format note never qualifies)."""
+    best: list[str] = []
+    for clause in re.split(r"[;\n]", text):
+        for match in re.finditer(r"\bwith\s+(.+)", clause, re.IGNORECASE):
+            tail = re.split(r"(?<!\.)\.\s", match.group(1))[0]
+            items = _split_list_items(tail)
+            if len(items) >= 2 and len(items) > len(best):
+                best = items
+    return best
+
+
+def _talk_frame(sections: list[str]) -> list[str]:
+    return ["Opening", *sections, "Closing"]
+
+
+def derive_description_sections(description: str) -> list[str]:
+    """Section titles from one deliverable's description in the query.
+
+    Numbered/bulleted/question lists keep the existing derivation.  Otherwise
+    the prose shapes a mission author actually writes are read: a lettered
+    ``(a)/(b)/(c)`` list, a parenthesized ``(one, two, three)`` list, or a
+    ``with X, Y and Z`` list (plus an opening/closing frame for a talk).
+    """
+    items = _query_items(description)
+    if items:
+        return [section_title(item, idx) for idx, item in enumerate(items, 1)]
+    lettered = _lettered_items(description)
+    if lettered:
+        return [_short_item_title(item) for item in lettered]
+    parenthesized = _parenthesized_list_items(description)
+    if parenthesized:
+        return [_list_item_title(item) for item in parenthesized]
+    with_items = _with_list_items(description)
+    if with_items:
+        sections = [_list_item_title(item) for item in with_items]
+        return _talk_frame(sections) if _TALK_FORMAT_RE.search(description) else sections
+    if _TALK_FORMAT_RE.search(description):
+        return _talk_frame([])
+    return [FALLBACK_SECTION_TITLE]
 
 
 def section_titles_for_deliverable(query: str, paths: list[str], path: str) -> list[str]:
@@ -266,7 +484,7 @@ def section_titles_for_deliverable(query: str, paths: list[str], path: str) -> l
     if len(clean) <= 1:
         return derive_sections(query)
     description = deliverable_descriptions(query, clean).get(str(path).strip(), "")
-    return derive_sections(description)
+    return derive_description_sections(description)
 
 
 def first_pending_section(
