@@ -564,3 +564,305 @@ def test_dropped_verified_sections_reports_a_genuinely_missing_section():
     assert citations.dropped_verified_sections(
         {"1. How does the keepalive work?"}, "# How the Server Keeps Alive\n\nNothing here yet.\n"
     ) == {"1. How does the keepalive work?"}
+
+
+# ------------------------------------------------- every deliverable has sections
+
+MULTI_FILE_QUERY = """Deliverables to create inside workspace demo-ws:
+1. Orchard-Guide.md: A practical guide with these parts:
+   1. Which soil suits apples?
+   2. How often should a young tree be watered?
+2. Harbor-Log.md: A captain's log covering:
+   1. What did the night watch record?
+   2. Which repairs are still open?
+3. Kite-Plan.md: A short build plan with:
+   1. Which materials are required?
+   2. What is the first assembly step?
+"""
+
+MULTI_FILE_PATHS = ["Orchard-Guide.md", "Harbor-Log.md", "Kite-Plan.md"]
+
+MULTI_FILE_SECTIONS = {
+    "Orchard-Guide.md": [
+        "1. Which soil suits apples?",
+        "2. How often should a young tree be watered?",
+    ],
+    "Harbor-Log.md": [
+        "1. What did the night watch record?",
+        "2. Which repairs are still open?",
+    ],
+    "Kite-Plan.md": [
+        "1. Which materials are required?",
+        "2. What is the first assembly step?",
+    ],
+}
+
+
+def test_every_deliverable_gets_sections_from_its_own_description():
+    assert agent_loop.required_deliverables(MULTI_FILE_QUERY) == MULTI_FILE_PATHS
+    for path in MULTI_FILE_PATHS:
+        assert ds.section_titles_for_deliverable(
+            MULTI_FILE_QUERY, MULTI_FILE_PATHS, path
+        ) == MULTI_FILE_SECTIONS[path]
+    # No file's question list is attached to another file.
+    assert "Which soil suits apples?" not in MULTI_FILE_SECTIONS["Harbor-Log.md"][0]
+
+
+def test_progress_counts_across_files_and_next_pending_follows_file_order():
+    titles = {
+        path: ds.section_titles_for_deliverable(MULTI_FILE_QUERY, MULTI_FILE_PATHS, path)
+        for path in MULTI_FILE_PATHS
+    }
+    drafts = {
+        path: render_skeleton(deliverable_title_from_path(path), titles[path])
+        for path in MULTI_FILE_PATHS
+    }
+    # Answer only the first Orchard section.
+    drafts["Orchard-Guide.md"] = drafts["Orchard-Guide.md"].replace(
+        PENDING_MARKER, "Loam with good drainage.", 1
+    )
+    progress = {
+        path: deliverable_progress(drafts[path], titles[path]) for path in MULTI_FILE_PATHS
+    }
+    assert sum(total for total, _a, _p in progress.values()) == 6
+    assert sum(answered for _t, answered, _p in progress.values()) == 1
+    path, pending = ds.first_pending_section(MULTI_FILE_PATHS, progress)
+    assert path == "Orchard-Guide.md"
+    assert pending == ["2. How often should a young tree be watered?"]
+
+    # Finish Orchard; the next pending section is in the next file, in order.
+    drafts["Orchard-Guide.md"] = drafts["Orchard-Guide.md"].replace(
+        PENDING_MARKER, "Water deeply once a week.", 1
+    )
+    progress = {
+        path: deliverable_progress(drafts[path], titles[path]) for path in MULTI_FILE_PATHS
+    }
+    path, pending = ds.first_pending_section(MULTI_FILE_PATHS, progress)
+    assert path == "Harbor-Log.md"
+    assert pending == MULTI_FILE_SECTIONS["Harbor-Log.md"]
+
+
+def test_single_file_missions_keep_the_whole_query_derivation():
+    assert ds.section_titles_for_deliverable(
+        THREE_QUESTION_QUERY, ["report.md"], "report.md"
+    ) == THREE_SECTIONS
+    assert ds.section_titles_for_deliverable(PLAN_QUERY, ["plan.md"], "plan.md") == [
+        FALLBACK_SECTION_TITLE
+    ]
+
+
+# ------------------------------------------- prose descriptions still name sections
+
+PROSE_QUERY = """Deliverables to create inside workspace demo-ws:
+1. Trail-Study.md: A thorough study document covering (a) term studies (alpha, beta) and (b) exegesis of P, Q and R using verbatim text, (c) the history of Zephyr, explicitly noting the old road, and (d) verified citations (URLs for every claim).
+2. Lantern-Slides.md: A clear slide-by-slide presentation outline (title card, section dividers, verbatim verses, vocabulary callouts, key points, and closing reflection).
+3. Hearth-Talk.md: A complete preachable manuscript (structured for a 25-35 minute talk) and an extended script with delivery cues, transitions, illustrations, verbatim readings, and practical application.
+"""
+
+PROSE_PATHS = ["Trail-Study.md", "Lantern-Slides.md", "Hearth-Talk.md"]
+
+PROSE_SECTIONS = {
+    "Trail-Study.md": [
+        "Term studies",
+        "Exegesis",
+        "History of Zephyr",
+        "Verified citations",
+    ],
+    "Lantern-Slides.md": [
+        "Title card",
+        "Section dividers",
+        "Verbatim verses",
+        "Vocabulary callouts",
+        "Key points",
+        "Closing reflection",
+    ],
+    "Hearth-Talk.md": [
+        "Opening",
+        "Delivery cues",
+        "Transitions",
+        "Illustrations",
+        "Verbatim readings",
+        "Practical application",
+        "Closing",
+    ],
+}
+
+
+def test_lettered_description_yields_one_section_per_item():
+    assert ds.section_titles_for_deliverable(
+        PROSE_QUERY, PROSE_PATHS, "Trail-Study.md"
+    ) == PROSE_SECTIONS["Trail-Study.md"]
+
+
+def test_parenthesized_description_yields_one_section_per_item():
+    assert ds.section_titles_for_deliverable(
+        PROSE_QUERY, PROSE_PATHS, "Lantern-Slides.md"
+    ) == PROSE_SECTIONS["Lantern-Slides.md"]
+
+
+def test_with_list_description_ignores_the_length_note_and_frames_a_talk():
+    sections = ds.section_titles_for_deliverable(
+        PROSE_QUERY, PROSE_PATHS, "Hearth-Talk.md"
+    )
+    assert sections == PROSE_SECTIONS["Hearth-Talk.md"]
+    assert not any("25-35" in title or "minute" in title for title in sections)
+
+
+def test_every_prose_deliverable_gets_more_than_the_fallback_section():
+    for path in PROSE_PATHS:
+        assert ds.section_titles_for_deliverable(PROSE_QUERY, PROSE_PATHS, path) == (
+            PROSE_SECTIONS[path]
+        )
+
+
+SHARED_ITEM_QUERY = """Deliverables to create inside workspace demo-ws:
+1. Lantern-Notes.md, Lantern-Notes.docx, Lantern-Script.md and Lantern-Script.docx: A complete preachable manuscript (structured for a 20-30 minute talk) and an extended script with delivery cues, transitions, illustrations, verbatim readings, and practical application.
+"""
+
+SHARED_ITEM_PATHS = ["Lantern-Notes.md", "Lantern-Script.md"]
+
+
+def test_shared_item_splits_paired_descriptions_in_deliverable_order():
+    descriptions = ds.deliverable_descriptions(SHARED_ITEM_QUERY, SHARED_ITEM_PATHS)
+    assert "manuscript" in descriptions["Lantern-Notes.md"]
+    assert "extended script" not in descriptions["Lantern-Notes.md"]
+    assert "extended script" in descriptions["Lantern-Script.md"]
+    assert "manuscript" not in descriptions["Lantern-Script.md"]
+    assert ds.section_titles_for_deliverable(
+        SHARED_ITEM_QUERY, SHARED_ITEM_PATHS, "Lantern-Notes.md"
+    ) == ["Opening", "Closing"]
+    script = ds.section_titles_for_deliverable(
+        SHARED_ITEM_QUERY, SHARED_ITEM_PATHS, "Lantern-Script.md"
+    )
+    assert script[0] == "Opening"
+    assert script[-1] == "Closing"
+    assert "Delivery cues" in script
+
+
+def test_descriptions_drop_every_file_name_and_stray_separators():
+    query = """Deliverables to create inside workspace demo-ws:
+1. Cedar-Study.md, Cedar-Study.docx, Cedar-Talk.md and Cedar-Talk.docx: A study document covering (a) term studies and (b) citations, , and a manuscript with delivery cues.
+"""
+    paths = ["Cedar-Study.md", "Cedar-Talk.md"]
+    descriptions = ds.deliverable_descriptions(query, paths)
+    for description in descriptions.values():
+        assert "Cedar-Study" not in description
+        assert "Cedar-Talk" not in description
+        assert ".md" not in description
+        assert ".docx" not in description
+        assert ", ," not in description
+        assert not description.startswith((",", "and", "or"))
+
+
+def test_unpaired_shared_description_is_shared_by_every_deliverable():
+    query = """Deliverables to create inside workspace demo-ws:
+1. Fern-Log.md and Fern-Notes.md: A matched set covering these parts:
+   1. What changed?
+   2. What stayed?
+"""
+    paths = ["Fern-Log.md", "Fern-Notes.md"]
+    expected = ["1. What changed?", "2. What stayed?"]
+    for path in paths:
+        assert ds.section_titles_for_deliverable(query, paths, path) == expected
+
+
+def _multi_file_gate(
+    action_name: str,
+    payload: dict,
+    *,
+    deadline_due: bool = False,
+    pending: list[str] | None = None,
+) -> str | None:
+    return agent_loop.deliverable_writing_gate(
+        escalate=True,
+        deadline_due=deadline_due,
+        pending_sections=(
+            pending if pending is not None else MULTI_FILE_SECTIONS["Harbor-Log.md"]
+        ),
+        deliverable_path="Harbor-Log.md",
+        action_name=action_name,
+        payload=payload,
+        research_refusal_due=True,
+        deliverable_paths=MULTI_FILE_PATHS,
+    )
+
+
+def test_gate_allows_sources_and_deliverable_reads_while_sections_are_pending():
+    for payload, deadline in [
+        ({"file_path": ".sources/harbor-notes.txt"}, False),
+        ({"file_path": "Harbor-Log.md"}, False),
+        ({"file_path": "Orchard-Guide.md"}, False),
+        ({"file_path": ".sources/harbor-notes.txt"}, True),
+        ({"file_path": "Kite-Plan.md"}, True),
+    ]:
+        assert (
+            _multi_file_gate(
+                "workspacefilereadrequest", payload, deadline_due=deadline
+            )
+            is None
+        )
+    # A read of an unrelated workspace file is still not evidence for a section.
+    assert (
+        _multi_file_gate(
+            "workspacefilereadrequest", {"file_path": "unrelated-notes.md"}
+        )
+        is not None
+    )
+
+
+def test_gate_still_refuses_new_research_while_sections_are_pending():
+    for action, payload in [
+        ("websearchrequest", {"query": "best orchard soil"}),
+        ("webreadrequest", {"url": "https://example.com/orchards"}),
+        ("workspacefilereadrequest", {"file_path": "some-other-file.md"}),
+    ]:
+        refusal = _multi_file_gate(action, payload)
+        assert refusal is not None
+        assert "pending sections" in refusal.lower() or "fill them" in refusal.lower()
+    # At the hard deadline external research is still refused.
+    assert (
+        _multi_file_gate(
+            "webreadrequest", {"url": "https://example.com"}, deadline_due=True
+        )
+        is not None
+    )
+
+
+def test_deadline_and_salvage_see_pending_sections_in_any_file():
+    progress = {
+        "Orchard-Guide.md": (2, 2, []),
+        "Harbor-Log.md": (2, 1, ["2. Which repairs are still open?"]),
+        "Kite-Plan.md": (2, 0, list(MULTI_FILE_SECTIONS["Kite-Plan.md"])),
+    }
+    # The next pending section is in a later file, not silently skipped.
+    assert ds.first_pending_section(MULTI_FILE_PATHS, progress) == (
+        "Harbor-Log.md",
+        ["2. Which repairs are still open?"],
+    )
+    refusal = _multi_file_gate(
+        "websearchrequest",
+        {"query": "harbor records"},
+        deadline_due=True,
+        pending=["2. Which repairs are still open?"],
+    )
+    assert refusal is not None
+    assert "Harbor-Log.md" in refusal
+    assert "Which repairs are still open?" in refusal
+
+    # Salvage visits every deliverable that needs work, missing or still pending.
+    assert ds.salvage_deliverables(
+        MULTI_FILE_PATHS, missing=[], progress=progress
+    ) == ["Harbor-Log.md", "Kite-Plan.md"]
+    assert ds.salvage_deliverables(
+        MULTI_FILE_PATHS, missing=["Orchard-Guide.md"], progress=progress
+    ) == ["Orchard-Guide.md", "Harbor-Log.md", "Kite-Plan.md"]
+    # A write to a later pending deliverable is still a fill, at any deadline.
+    assert (
+        _multi_file_gate(
+            "workspacefilepatchrequest",
+            {"file_path": "Kite-Plan.md", "patch": [{"new_text": "Bamboo and paper."}]},
+            deadline_due=True,
+            pending=list(MULTI_FILE_SECTIONS["Kite-Plan.md"]),
+        )
+        is None
+    )

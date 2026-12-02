@@ -68,10 +68,12 @@ from services.gateway.deliverable_sections import (
     deliverable_stall_steps,
     deliverable_title_from_path,
     deliverable_write_too_large,
-    derive_sections,
+    first_pending_section,
     merge_pending_section_bodies,
     progress_notice,
     render_skeleton,
+    salvage_deliverables,
+    section_titles_for_deliverable,
     stall_notice,
     truncated_write_notice,
 )
@@ -1882,6 +1884,47 @@ def _is_verification_or_delivery_shell(payload: object) -> bool:
     return any(re.search(pattern, cmd, re.IGNORECASE) for pattern in verify_patterns)
 
 
+_OWN_EVIDENCE_READ_ACTIONS = frozenset(
+    {
+        "workspacefilereadrequest",
+        "workspacebrowserequest",
+        "workspacesearchrequest",
+        "workspacelistrequest",
+    }
+)
+
+
+def _is_sources_path(candidate: object) -> bool:
+    """True for a mission-workspace path under ``.sources/``."""
+    normalized = _norm_deliverable_path(str(candidate or ""))
+    return normalized == ".sources" or normalized.startswith(".sources/")
+
+
+def _is_own_workspace_evidence_read(
+    action_name: str, payload: object, deliverable_paths: Iterable[str]
+) -> bool:
+    """A read of the mission's own evidence: saved sources or a deliverable.
+
+    These reads are how the model writes a pending section from what it has
+    already gathered, so the sections gate never refuses them.
+    """
+    if action_name not in _OWN_EVIDENCE_READ_ACTIONS or not isinstance(payload, dict):
+        return False
+    allowed_deliverables = list(deliverable_paths)
+    for key in ("file_path", "path", "relative_path"):
+        value = payload.get(key)
+        if not isinstance(value, str) or not value.strip():
+            continue
+        if _is_sources_path(value):
+            return True
+        if any(
+            _path_matches_deliverable(value, deliverable)
+            for deliverable in allowed_deliverables
+        ):
+            return True
+    return False
+
+
 def deliverable_writing_gate(
     *,
     escalate: bool,
@@ -1891,6 +1934,7 @@ def deliverable_writing_gate(
     action_name: object = None,
     payload: object = None,
     research_refusal_due: bool = True,
+    deliverable_paths: Iterable[str] = (),
 ) -> str | None:
     """Pure escalation gate driven by deliverable progress, not step counts.
 
@@ -1898,18 +1942,29 @@ def deliverable_writing_gate(
     section written yet, every second research action is refused until a
     section fill happens.  At the hard deadline (85%) with the deliverable
     written but still holding pending sections, everything except a write/patch
-    targeting the deliverable is refused - the same shape as
+    targeting a pending deliverable is refused - the same shape as
     :func:`deliverable_deadline_gate`, but reporting pending section names
     instead of a missing file.  Refusals always name the pending sections;
     ``None`` lets the call proceed.
+
+    ``deliverable_paths`` supplies every required deliverable, so a write to any
+    of them counts as progress.  Reads of the mission's own evidence - saved
+    ``.sources/`` files and the deliverables themselves - are always allowed:
+    they are how a pending section gets written.
     """
     pending = [str(name).strip() for name in pending_sections if str(name).strip()]
     if not escalate or not pending or not deliverable_path:
         return None
+    targets = [str(path).strip() for path in deliverable_paths if str(path).strip()]
+    if str(deliverable_path).strip() not in targets:
+        targets.insert(0, str(deliverable_path).strip())
     normalized = _gate_write_actions(action_name)
+    if _is_own_workspace_evidence_read(normalized, payload, targets):
+        return None
     if normalized in DELIVERABLE_FILL_ACTIONS:
         if any(
-            _path_matches_deliverable(path, deliverable_path)
+            _path_matches_deliverable(path, target)
+            for target in targets
             for path in _fill_write_paths(normalized, payload)
         ):
             return None
@@ -7991,15 +8046,22 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
     # --- DELIVERABLE SECTIONS: progress instead of step counts -------------
     def _section_titles(path: str) -> list[str]:
-        """Derived section list for one required deliverable (cached)."""
-        titles = _deliverable_sections.get(path)
+        """Derived section list for one required deliverable (cached).
+
+        Each file derives sections from its own description in the query; a
+        single-deliverable mission keeps the whole-query derivation.
+        """
+        clean = str(path).strip()
+        titles = _deliverable_sections.get(clean)
         if titles is None:
-            titles = derive_sections(query)
-            _deliverable_sections[path] = titles
+            titles = section_titles_for_deliverable(
+                query, _required_deliverable_paths, clean
+            )
+            _deliverable_sections[clean] = titles
         return titles
 
     async def _deliverable_progress_map() -> dict[str, tuple[int, int, list[str]]]:
-        """(total, answered, pending titles) per required deliverable on disk."""
+        """(total, answered, pending titles) per required deliverable."""
         progress: dict[str, tuple[int, int, list[str]]] = {}
         if not _deliverable_wants_sections():
             return progress
@@ -8008,7 +8070,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             if not path or path in _PSEUDO_DELIVERABLE_PATHS:
                 continue
             text = await _read_workspace_text(path)
-            if not text:
+            if text is None or not text:
+                # A deliverable that is not written yet still owns its sections;
+                # progress must count it so no file silently drops out.
+                titles = _section_titles(path)
+                progress[path] = (len(titles), 0, list(titles))
                 continue
             progress[path] = deliverable_progress(text, _section_titles(path))
         return progress
@@ -8057,12 +8123,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     def _section_escalation_parts(
         progress: dict[str, tuple[int, int, list[str]]],
     ) -> tuple[str, list[str]]:
-        """(deliverable with pending sections, pending titles) for the gate."""
-        for path in _required_deliverable_paths:
-            entry = progress.get(str(path).strip())
-            if entry and entry[2]:
-                return str(path).strip(), list(entry[2])
-        return "", []
+        """(first deliverable with pending sections, pending titles) for the gate."""
+        return first_pending_section(_required_deliverable_paths, progress)
 
     async def _pending_section_hold() -> str | None:
         """Hold message while a written deliverable still has pending sections."""
@@ -8744,7 +8806,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     log.warning(f"[AgentLoop] Deliverable progress read failed: {_prog_e}")
                     _progress = {}
                 _answers_now = 0
-                for path, (_total, answered, pending) in _progress.items():
+                for path, (_total, answered, _pending) in _progress.items():
                     _answers_now += answered
                     prior = _deliverable_answered.get(path)
                     if prior is not None and answered > prior:
@@ -8752,8 +8814,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         _escalation_research_attempts = 0
                         _write_truncated_notice = None  # a fill write landed
                     _deliverable_answered[path] = answered
-                    if pending:
-                        _section_pending_path, _section_pending_titles = path, pending
+                _section_pending_path, _section_pending_titles = first_pending_section(
+                    _required_deliverable_paths, _progress
+                )
                 if _section_pending_path:
                     _total_all = sum(t for t, _a, _p in _progress.values())
                     _answered_all = sum(_a for _t, _a, _p in _progress.values())
@@ -8762,6 +8825,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         _total_all,
                         _answered_all,
                         _section_pending_titles,
+                        file_count=len(_progress),
                     )
                     _stream_key = (_section_pending_path, _total_all, _answered_all)
                     if _deliverable_streams.get(_section_pending_path) != (_total_all, _answered_all):
@@ -8807,7 +8871,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         )
                     log.info(
                         f"[AgentLoop] Deliverable progress: {_answered_all}/{_total_all} "
-                        f"sections answered in {_section_pending_path}"
+                        f"sections answered across {len(_progress)} files "
+                        f"(next: {_section_pending_path})"
                     )
                 if _write_truncated_notice:
                     _progress_notice = (
@@ -9166,6 +9231,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         research_refusal_due=(
                             _escalation_research_attempts % 2 == 0
                         ),
+                        deliverable_paths=_required_deliverable_paths,
                     )
                     if _gate_refusal:
                         log.warning(
@@ -10027,6 +10093,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     action_name=_gate_normalized,
                     payload=_call_payload(tool_data),
                     research_refusal_due=(_escalation_research_attempts % 2 == 0),
+                    deliverable_paths=_required_deliverable_paths,
                 )
                 if _gate_refusal:
                     log.warning(
@@ -11824,26 +11891,34 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 f"({len(_cite_problems)} unverified claim(s))."
             )
 
-    # --- SALVAGE WRITE: one bounded end-of-run attempt to create the deliverable ---
+    # --- SALVAGE WRITE: bounded end-of-run attempt to create each deliverable ---
     # v20: Mission 6 ended 60/60 with the required report still missing because
     # every remaining step went to reads. Before the summarization phase, give
-    # the model ONE dedicated inference to write the missing deliverable from
-    # the findings gathered so far. Only a write to that path is executed;
-    # anything else is ignored and the attempt is logged, never retried.
+    # the model one dedicated inference per deliverable that still needs work
+    # (missing, or present but with pending sections), one at a time in
+    # deliverable order, to write it from the findings gathered so far. Only a
+    # write to that deliverable's path is executed; anything else is ignored
+    # and that attempt is logged, never retried.
     if _budget_exit in ("time", "steps") and not _completed_cleanly and not _salvage_attempted:
         _salvage_attempted = True
         _salvage_missing = [
             p for p in await _missing_deliverable_names() if p not in _PSEUDO_DELIVERABLE_PATHS
         ]
-        if _salvage_missing:
-            _salvage_path = _salvage_missing[0]
-            action_log.append(
-                f"ITERATION {iter_num}: Salvage write attempt: writing {_salvage_path} now."
-            )
-            log.info(
-                f"[AgentLoop] Salvage write attempt for {_salvage_path} "
-                f"(budget exit: {_budget_exit})."
-            )
+        _salvage_progress: dict[str, tuple[int, int, list[str]]] = {}
+        if _deliverable_wants_sections() and workspace_id:
+            try:
+                _salvage_progress = await _deliverable_progress_map()
+            except Exception as _sp_e:
+                log.warning(f"[AgentLoop] Salvage progress read failed: {_sp_e}")
+        # Salvage every deliverable that needs work: missing files first, and
+        # existing files that still hold pending sections. One file never
+        # consumes the whole salvage pass.
+        _salvage_targets = salvage_deliverables(
+            _required_deliverable_paths,
+            missing=_salvage_missing,
+            progress=_salvage_progress,
+        )
+        if _salvage_targets:
             try:
                 _salvage_ctx_s, _salvage_ctx_r = await _compress_context()
                 _salvage_findings = (_salvage_ctx_s + "\n\n" + _salvage_ctx_r).strip() or "\n".join(
@@ -11853,81 +11928,99 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     _salvage_findings = (
                         _salvage_findings[:4000] + "\n...\n" + _salvage_findings[-4000:]
                     )
-                _salvage_messages = [
-                    {
-                        "role": "system",
-                        "content": "You are Raven. Write the REQUIRED deliverable now.",
-                    },
-                    {
-                        "role": "user",
-                        "content": (
-                            f"Mission: {query}\n\nFindings from the steps so far:\n"
-                            f"{_salvage_findings}\n\n"
-                            f"{salvage_write_instruction(_salvage_path, citations_required=_citations_required())}"
-                        ),
-                    },
-                ]
-                async with asyncio.timeout(salvage_write_timeout_s()):
-                    _salvage_data = await execute_inference(
-                        provider,
-                        selected_model,
-                        _salvage_messages,
-                        _mission_phase_options(
-                            temperature=0.0,
-                            num_predict=6144,
-                            slot_wait_timeout=300,
-                        ),
-                    )
-                _salvage_content = str((_salvage_data.get("message") or {}).get("content") or "")
-            except Exception as _sw_e:
-                _salvage_content = ""
-                log.warning(f"[AgentLoop] Salvage inference failed: {_sw_e}")
-
-            # Accept ONLY a single-file write to the deliverable path.
-            _salvage_text = salvage_write_from_reply(_salvage_content, _salvage_path)
-            if _salvage_text is not None:
-                if _deliverable_wants_sections():
-                    # Salvage fills only sections still holding the pending marker;
-                    # an already-answered section is never overwritten.
-                    _salvage_existing = await _read_workspace_text(_salvage_path)
-                    if _salvage_existing and _salvage_existing.strip():
-                        _salvage_text = merge_pending_section_bodies(
-                            _salvage_existing,
-                            _salvage_text,
-                            _section_titles(_salvage_path),
-                        )
-                _salvage_written = await _workspace_write_raw(
-                    workspace_id, _salvage_path, _salvage_text, _citation_user_context
+            except Exception as _sc_e:
+                log.warning(f"[AgentLoop] Salvage context build failed: {_sc_e}")
+                _salvage_findings = "\n".join(action_log)[-8000:]
+            for _salvage_path in _salvage_targets:
+                action_log.append(
+                    f"ITERATION {iter_num}: Salvage write attempt: writing {_salvage_path} now."
                 )
-                if _salvage_written:
-                    _written_files.add(_salvage_path)
-                    action_log.append(
-                        f"ITERATION {iter_num}: Salvage write created {_salvage_path} "
-                        f"({len(_salvage_text)} chars)."
+                log.info(
+                    f"[AgentLoop] Salvage write attempt for {_salvage_path} "
+                    f"(budget exit: {_budget_exit})."
+                )
+                try:
+                    _salvage_messages = [
+                        {
+                            "role": "system",
+                            "content": "You are Raven. Write the REQUIRED deliverable now.",
+                        },
+                        {
+                            "role": "user",
+                            "content": (
+                                f"Mission: {query}\n\nFindings from the steps so far:\n"
+                                f"{_salvage_findings}\n\n"
+                                f"{salvage_write_instruction(_salvage_path, citations_required=_citations_required())}"
+                            ),
+                        },
+                    ]
+                    async with asyncio.timeout(salvage_write_timeout_s()):
+                        _salvage_data = await execute_inference(
+                            provider,
+                            selected_model,
+                            _salvage_messages,
+                            _mission_phase_options(
+                                temperature=0.0,
+                                num_predict=6144,
+                                slot_wait_timeout=300,
+                            ),
+                        )
+                    _salvage_content = str(
+                        (_salvage_data.get("message") or {}).get("content") or ""
                     )
-                    log.info(f"[AgentLoop] Salvage write created {_salvage_path}.")
-                    _salvage_problems = await _verify_written_report(_salvage_path)
-                    if _salvage_problems:
+                except Exception as _sw_e:
+                    _salvage_content = ""
+                    log.warning(f"[AgentLoop] Salvage inference failed: {_sw_e}")
+
+                # Accept ONLY a single-file write to the deliverable path.
+                _salvage_text = salvage_write_from_reply(_salvage_content, _salvage_path)
+                if _salvage_text is not None:
+                    if _deliverable_wants_sections():
+                        # Salvage fills only sections still holding the pending
+                        # marker; an already-answered section is never overwritten.
+                        _salvage_existing = await _read_workspace_text(_salvage_path)
+                        if _salvage_existing and _salvage_existing.strip():
+                            _salvage_text = merge_pending_section_bodies(
+                                _salvage_existing,
+                                _salvage_text,
+                                _section_titles(_salvage_path),
+                            )
+                    _salvage_written = await _workspace_write_raw(
+                        workspace_id, _salvage_path, _salvage_text, _citation_user_context
+                    )
+                    if _salvage_written:
+                        _written_files.add(_salvage_path)
                         action_log.append(
-                            f"ITERATION {iter_num}: Post-write check on {_salvage_path}: "
-                            + " ".join(_salvage_problems)
+                            f"ITERATION {iter_num}: Salvage write created {_salvage_path} "
+                            f"({len(_salvage_text)} chars)."
+                        )
+                        log.info(f"[AgentLoop] Salvage write created {_salvage_path}.")
+                        _salvage_problems = await _verify_written_report(_salvage_path)
+                        if _salvage_problems:
+                            action_log.append(
+                                f"ITERATION {iter_num}: Post-write check on {_salvage_path}: "
+                                + " ".join(_salvage_problems)
+                            )
+                            log.warning(
+                                f"[AgentLoop] Salvage report {_salvage_path}: {len(_salvage_problems)} "
+                                "post-write problem(s)."
+                            )
+                    else:
+                        action_log.append(
+                            f"ITERATION {iter_num}: Salvage write of {_salvage_path} failed."
                         )
                         log.warning(
-                            f"[AgentLoop] Salvage report {_salvage_path}: {len(_salvage_problems)} "
-                            "post-write problem(s)."
+                            f"[AgentLoop] Salvage write of {_salvage_path} was not persisted."
                         )
                 else:
-                    action_log.append(f"ITERATION {iter_num}: Salvage write of {_salvage_path} failed.")
-                    log.warning(f"[AgentLoop] Salvage write of {_salvage_path} was not persisted.")
-            else:
-                action_log.append(
-                    f"ITERATION {iter_num}: Salvage write got no usable write call for {_salvage_path}."
-                )
-                log.warning(
-                    f"[AgentLoop] Salvage reply was not a write to {_salvage_path}; discarding it."
-                )
+                    action_log.append(
+                        f"ITERATION {iter_num}: Salvage write got no usable write call for {_salvage_path}."
+                    )
+                    log.warning(
+                        f"[AgentLoop] Salvage reply was not a write to {_salvage_path}; discarding it."
+                    )
 
-            # Truthful status: the deliverable must exist now, or the mission failed.
+            # Truthful status: every deliverable must exist now, or the mission failed.
             _still_missing = [
                 p for p in await _missing_deliverable_names() if p not in _PSEUDO_DELIVERABLE_PATHS
             ]
@@ -11937,7 +12030,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 log.error(f"[AgentLoop] Mission ends failed: {ans}")
             else:
                 log.info(
-                    f"[AgentLoop] Salvage write satisfied the required deliverable {_salvage_path}."
+                    "[AgentLoop] Salvage writes satisfied the required deliverables: "
+                    + ", ".join(_salvage_targets)
                 )
 
     # Freeze evidence before the model's reflection is appended to action_log.
