@@ -1708,6 +1708,8 @@ export interface ArcadeGameCard {
   title: string;
   category?: string;
   kind?: 'code' | 'playable' | string;
+  emoji?: string;
+  art?: { from?: string; to?: string } | null;
   plays?: number;
   top_score?: number | null;
   score_count?: number;

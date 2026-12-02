@@ -48,6 +48,7 @@ public final class WidgetUpdater {
         request(context, VerseWidget.class);
         request(context, GamesWidget.class);
         request(context, GameWidget.class);
+        request(context, GameIconWidget.class);
         request(context, BibleWidget.class);
         request(context, ScreenTimeWidget.class);
         request(context, WeatherWidget.class);
@@ -259,17 +260,26 @@ public final class WidgetUpdater {
         });
     }
 
-    /** Each single-game widget carries its own game, so push per widget id. */
+    /** Both provider entries share the same per-id game configuration and renderer. */
     public static void pushGameWidgets(Context context) {
         AppWidgetManager mgr = AppWidgetManager.getInstance(context);
-        int[] ids = mgr.getAppWidgetIds(new ComponentName(context, GameWidget.class));
-        if (ids == null || ids.length == 0) return;
-        final int[] widgetIds = ids;
+        int[] cards = mgr.getAppWidgetIds(new ComponentName(context, GameWidget.class));
+        int[] icons = mgr.getAppWidgetIds(new ComponentName(context, GameIconWidget.class));
+        int[] ids = new int[(cards == null ? 0 : cards.length) + (icons == null ? 0 : icons.length)];
+        if (cards != null) System.arraycopy(cards, 0, ids, 0, cards.length);
+        if (icons != null) System.arraycopy(icons, 0, ids, cards == null ? 0 : cards.length, icons.length);
+        pushGameIds(context, mgr, ids);
+    }
+
+    public static void pushGameWidget(Context context, int appWidgetId) {
+        pushGameIds(context, AppWidgetManager.getInstance(context), new int[] {appWidgetId});
+    }
+
+    private static void pushGameIds(Context context, AppWidgetManager mgr, int[] ids) {
+        if (ids.length == 0) return;
         onBackground(() -> {
             final android.util.SparseArray<RemoteViews> out = new android.util.SparseArray<>();
-            for (int id : widgetIds) {
-                out.put(id, GameWidget.build(context, id));
-            }
+            for (int id : ids) out.put(id, GameWidget.build(context, id));
             onMain(() -> {
                 for (int i = 0; i < out.size(); i++) {
                     mgr.updateAppWidget(out.keyAt(i), out.valueAt(i));

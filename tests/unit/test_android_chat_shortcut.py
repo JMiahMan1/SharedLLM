@@ -29,9 +29,24 @@ def test_only_chat_pages_and_chat_ids_are_accepted():
 
 
 def test_it_carries_a_name_and_a_picture_only():
-    # The plugin reads exactly these fields; nothing like message text exists to pass on.
+    # The plugin reads exactly these fields. colorTo and emoji are game icon
+    # art (the gradient's end colour and the game's emoji); nothing like
+    # message text exists to pass on.
     fields = sorted({part.split('"')[1] for part in PLUGIN.split('call.getString(')[1:]})
-    assert fields == ["color", "icon", "id", "label", "message", "monogram", "path"]
+    assert fields == ["color", "colorTo", "emoji", "icon", "id", "label",
+                      "message", "monogram", "path"]
+    # A game row is display data too, read field by field for the shelves.
+    game_fields = sorted(
+        {part.split('"')[1] for part in PLUGIN.split("row.optString(")[1:]}
+        | {part.split('"')[1] for part in PLUGIN.split("row.optLong(")[1:]}
+    )
+    assert game_fields == ["color", "colorTo", "emoji", "lastPlayed", "name", "plays", "slug"]
+    # The games array is read for "add all" in pinAll and by the shelf upsert
+    # in publishGames; no chat method may read it.
+    assert 'call.getArray("games"' in PLUGIN[
+        PLUGIN.index("public void pinAll"):PLUGIN.index("private static List<GameShortcut> gamesFrom")]
+    assert "call.getArray(" not in PLUGIN[:PLUGIN.index("public void publishGames")]
+    assert "call.getArray(" not in PLUGIN[PLUGIN.index("public void disable"):]
     # "message" is the disabled shortcut's notice, read only in disable().
     disable = PLUGIN[PLUGIN.index("public void disable"):]
     assert 'call.getString("message"' in disable and 'call.getString("message"' not in PLUGIN[:PLUGIN.index("public void disable")]
@@ -45,6 +60,19 @@ def test_pinned_and_long_lived_with_one_id_per_conversation():
     assert "ShortcutManagerCompat.updateShortcuts" in PLUGIN  # adding again updates
     assert "getMaxShortcutCountPerActivity" in PLUGIN and "removeDynamicShortcuts" in PLUGIN
     assert "IconCompat.createWithAdaptiveBitmap" in PLUGIN
+
+
+def test_the_launcher_list_is_rebuilt_from_our_own_rows():
+    # ShortcutInfoCompat.Builder(Context, ShortcutInfo) is restricted to
+    # AndroidX itself (lint RestrictedApi), so each dynamic shortcut is built
+    # again from the row we keep (the game, or the chat kept for the picker)
+    # with its place in the list, never copied from the launcher's.
+    assert "toShortcutInfo()" not in PLUGIN
+    publish = PLUGIN[PLUGIN.index("private static void publishDynamicGames"):
+                    PLUGIN.index("private static void updatePinnedGames")]
+    assert "buildGame(ctx, byId.get(id), rank)" in publish
+    assert "buildChat(ctx, chats.get(id), rank)" in publish
+    assert "new ShortcutInfoCompat.Builder(ctx, id)" in PLUGIN
 
 
 def test_a_gone_conversation_greys_out_its_shortcut():

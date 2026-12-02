@@ -7,6 +7,8 @@ import FamilyLeaderboard from './FamilyLeaderboard';
 import GameArtwork from './GameArtwork';
 import GamePlayer from './GamePlayer';
 import GameShortcutButton from './GameShortcutButton';
+import GameShortcutAddAllButton from './GameShortcutAddAllButton';
+import { publishGameShortcuts } from '../../plugins/gameShortcut';
 import { api } from '../../services/api';
 import { useHaptics } from '../../hooks/useHaptics';
 import { useFamilyMembers, type FamilyMember } from '../chat/familyDirectory';
@@ -708,6 +710,9 @@ export default function FamilyGames() {
     staleTime: 60_000,
     refetchInterval: 120_000,
   });
+  useEffect(() => {
+    if (data?.arcade_available) void publishGameShortcuts(data.games);
+  }, [data]);
   const { data: scoreboard } = useQuery({
     queryKey: ['arcade-scoreboard', 'family'],
     queryFn: () => api.getArcadeScoreboard('family'),
@@ -844,6 +849,7 @@ export default function FamilyGames() {
   }, [playBase, warmSlugs]);
 
   const open = (game: FamilyGameCard, room = '') => {
+    void publishGameShortcuts([game], game.slug);
     submitted.current.clear();
     submitScore.reset();
     setLaunchRoom(room);
@@ -924,6 +930,8 @@ export default function FamilyGames() {
           </div>
         </div>
       </div>
+
+      <GameShortcutAddAllButton games={data.games} />
 
       <button
         type="button"
