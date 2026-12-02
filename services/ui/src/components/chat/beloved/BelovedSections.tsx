@@ -131,6 +131,7 @@ export function TodaySection({ data, today }: { data: BelovedData; today: Ymd })
   const studyState = studyView.day === content.day ? studyView.study : null;
   const studyLoading = studyState === null;
   const [studyBusy, setStudyBusy] = useState(false);
+  const [studyProblem, setStudyProblem] = useState<{ day: string; message: string } | null>(null);
   const [catalogChoice, setCatalogChoice] = useState<{ day: string; on: boolean }>({ day: content.day, on: false });
   const preferCatalog = catalogChoice.day === content.day && catalogChoice.on;
   const showCatalog = () => setCatalogChoice({ day: content.day, on: true });
@@ -146,12 +147,21 @@ export function TodaySection({ data, today }: { data: BelovedData; today: Ymd })
     let live = true;
     void api.getBelovedTodayStudy(data.token, content.day)
       .then((next) => {
-        if (live) setStudyView({ day: content.day, study: next });
+        if (live) {
+          setStudyView({ day: content.day, study: next });
+          setStudyProblem(null);
+        }
       })
       .catch(() => {
         // The regular devotion below is complete on its own; a quiet fallback
         // is kinder than a broken Today tab.
-        if (live) setStudyView({ day: content.day, study: { study: null, enabled: false, books_count: 0 } });
+        if (live) {
+          setStudyView({ day: content.day, study: { study: null, enabled: false, books_count: 0 } });
+          setStudyProblem({
+            day: content.day,
+            message: 'The book study could not be loaded. The regular daily devotion is shown below.',
+          });
+        }
       });
     return () => {
       live = false;
@@ -167,8 +177,13 @@ export function TodaySection({ data, today }: { data: BelovedData; today: Ymd })
         ...(force ? { force: true } : {}),
       });
       setStudyView({ day: content.day, study: { study: made.study, enabled: true, books_count: studyState?.books_count ?? 1 } });
+      setStudyProblem(null);
       showStudy();
     } catch (error) {
+      setStudyProblem({
+        day: content.day,
+        message: 'The book study could not be generated just now. The regular daily devotion is still available below.',
+      });
       toast.error(errorText(error, 'Could not make today\'s study'));
     } finally {
       setStudyBusy(false);
@@ -181,9 +196,24 @@ export function TodaySection({ data, today }: { data: BelovedData; today: Ymd })
     }, 'Could not save');
 
   const readyToGenerate = !studyLoading && Boolean(studyState?.enabled) && (studyState?.books_count ?? 0) > 0 && !studyState?.study;
+  let fallbackNotice: string | null = null;
+  if (!study && !preferCatalog) {
+    if (studyProblem?.day === content.day) {
+      fallbackNotice = studyProblem.message;
+    } else if (studyState && !studyState.enabled) {
+      fallbackNotice = 'Calibre book studies are off. The regular daily devotion is shown below; you can turn book studies on in Settings.';
+    } else if (studyState?.enabled && studyState.books_count === 0) {
+      fallbackNotice = 'Choose at least one Calibre book in Settings. Until then, the regular daily devotion is shown below.';
+    }
+  }
 
   return (
     <div className="space-y-4" data-testid="beloved-today">
+      {fallbackNotice && (
+        <p role="status" className="rounded-xl bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-100" data-testid="beloved-study-fallback-notice">
+          {fallbackNotice}
+        </p>
+      )}
       {readyToGenerate && (
         <Card>
           <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-amber-200/80">

@@ -112,7 +112,23 @@ describe('Today with a Calibre book and Bible study', () => {
     expect(screen.queryByTestId('beloved-study-generate')).toBeNull();
     expect(screen.getByTestId('beloved-reflection').textContent).toBe(content.devotion.reflection);
     expect(screen.getByTestId('beloved-question').textContent).toBe(content.question);
+    expect((await screen.findByTestId('beloved-study-fallback-notice')).textContent).toContain('studies are off');
     expect(useVerse).toHaveBeenLastCalledWith(content.devotion.ref);
+  });
+
+  it('explains the catalog fallback when no book is selected or the study cannot load', async () => {
+    getToday.mockResolvedValueOnce({ study: null, enabled: true, books_count: 0 });
+    open();
+    expect((await screen.findByTestId('beloved-study-fallback-notice')).textContent).toContain('Choose at least one Calibre book');
+    expect(screen.getByTestId('beloved-reflection').textContent).toBe(dailyContent(today).devotion.reflection);
+  });
+
+  it('keeps the catalog usable with a quiet notice when the study service is unreachable', async () => {
+    getToday.mockRejectedValue(new Error('offline'));
+    open();
+    expect((await screen.findByTestId('beloved-study-fallback-notice')).textContent).toContain('could not be loaded');
+    expect(screen.getByTestId('beloved-reflection').textContent).toBe(dailyContent(today).devotion.reflection);
+    expect(screen.getByTestId('beloved-answer')).toBeTruthy();
   });
 
   it('still saves the answer end-to-end encrypted under a generated study', async () => {

@@ -32,14 +32,14 @@ export interface StudyBook {
 export interface BelovedStudySources {
   enabled: boolean;
   books: StudyBook[];
-  section_index: number;
+  chapter_index: number;
   updated_at: number;
 }
 
 export interface BelovedStudySourcesUpdate {
   enabled?: boolean;
   books?: StudyBook[];
-  section_index?: number;
+  chapter_index?: number;
 }
 
 /** One day's generated study, identical on both spouses' phones. */

@@ -5222,7 +5222,9 @@ export const api = {
 
   /** Write today's study from the selected book and the Bible, or move to the next section. */
   async generateBelovedTodayStudy(token: string, body: BelovedStudyGenerateBody = {}): Promise<{ study: BelovedStudy }> {
-    const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/study/generate`, body);
+    const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/study/generate`, body, {
+      timeout: 320_000,
+    });
     return resp.data;
   },
 

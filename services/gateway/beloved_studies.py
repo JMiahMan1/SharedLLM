@@ -6,8 +6,8 @@ study generated for one day (``daily_study.json``). Both spouses read the same
 cached study, and neither file contains anything a spouse wrote.
 
 The book text is never stored here. Each study is built from a live excerpt
-from the household Calibre library, a live check of the Scripture reference
-against the household Bible service, and one call to the household model with
+from the household Calibre library, a verbatim passage from the household
+Bible service, and the household's local model with
 ``prompts/beloved_calibre_study.md``. When any of those is unavailable the
 route says so plainly and the Today tab keeps its ordinary devotion.
 """
@@ -32,7 +32,7 @@ from services.gateway.config import BIBLE_SVC, IDENTITY_SVC, INTERNAL_SECRET, ST
 log = logging.getLogger("gateway.beloved_studies")
 
 #: What a couple starts with: no books, no studies, first section.
-DEFAULT_STUDY_SOURCES = {"enabled": False, "books": [], "section_index": 0}
+DEFAULT_STUDY_SOURCES = {"enabled": False, "books": [], "chapter_index": 0, "updated_at": 0}
 #: A runaway client cannot select the whole library.
 MAX_STUDY_BOOKS = 20
 #: Enough of a chapter for a study, never the whole book.
@@ -48,6 +48,10 @@ _file_lock = threading.Lock()
 
 class StudyUnavailable(Exception):
     """A study could not be built now; the reason is safe to show the couple."""
+
+
+class _ScriptureNotFound(Exception):
+    """The Bible service rejected a reference or returned no verse text."""
 
 
 # --- Where the two small files live -------------------------------------------
@@ -122,13 +126,13 @@ def normalize_sources(raw: Any) -> dict[str, Any]:
             books.append(book)
         if len(books) >= MAX_STUDY_BOOKS:
             break
-    index = data.get("section_index", 0)
+    index = data.get("chapter_index", data.get("section_index", 0))
     if isinstance(index, bool) or not isinstance(index, int) or index < 0:
         index = 0
     return {
         "enabled": bool(data.get("enabled", False)),
         "books": books,
-        "section_index": min(index, 100_000),
+        "chapter_index": min(index, 100_000),
         "updated_at": int(data.get("updated_at") or 0),
     }
 
@@ -146,7 +150,7 @@ def save_sources(token: str, sources: dict[str, Any]) -> dict[str, Any]:
 
 def _update_section(token: str, index: int) -> None:
     sources = load_sources(token)
-    sources["section_index"] = max(0, index)
+    sources["chapter_index"] = max(0, index)
     sources["updated_at"] = int(time.time())
     with _file_lock:
         _write_json(_sources_path(token), sources)
@@ -292,25 +296,72 @@ async def _calibre_excerpt(library_path: str, book: dict[str, Any], section: int
     return text[:MAX_EXCERPT_CHARS], label[:200]
 
 
-def _prompt() -> str:
+def _prompt() -> tuple[str, str]:
+    """Load both messages; no prompt text is duplicated in Python."""
     try:
-        return PROMPT_PATH.read_text()
+        raw = PROMPT_PATH.read_text()
     except OSError as exc:
         log.warning("[beloved] study prompt missing: %s", exc)
         raise StudyUnavailable("The daily study prompt is missing on this server.") from exc
+    system, marker, user = raw.partition("\n<!-- USER -->\n")
+    if not marker or not system.strip() or not user.strip():
+        raise StudyUnavailable("The daily study prompt is incomplete on this server.")
+    return system.strip(), user.strip()
+
+
+def _messages(
+    *,
+    book: dict[str, Any],
+    section_label: str,
+    day: str,
+    excerpt: str,
+    scripture_ref: str,
+    scripture_text: str,
+) -> list[dict[str, str]]:
+    """Render the file's system and user templates without recursive substitution."""
+    values = {
+        "book_title": book["title"],
+        "book_author": book["authors"] or "Unknown author",
+        "section_label": section_label,
+        "scripture_ref": scripture_ref,
+        "scripture_text": scripture_text,
+        "day": day,
+        "excerpt": excerpt,
+    }
+
+    def render(template: str) -> str:
+        return re.sub(
+            r"\{\{([a-z_]+)\}\}",
+            lambda match: str(values.get(match.group(1), match.group(0))),
+            template,
+        )
+
+    system, user = _prompt()
+    return [
+        {"role": "system", "content": render(system)},
+        {"role": "user", "content": render(user)},
+    ]
 
 
 async def _llm_json(messages: list[dict[str, str]]) -> dict[str, Any]:
-    """One plain completion from the household model, parsed as a JSON object."""
+    """One plain completion from the local household model, parsed as JSON."""
+    from services.gateway import local_ai
     from services.gateway.llm_providers import get_provider, strip_thinking_blocks
     from services.gateway.main import _parse_llm_json_object, get_assistant_model, get_llm_settings
 
     try:
         settings = await get_llm_settings()
+        if not local_ai.uses_local_llm(settings):
+            raise StudyUnavailable(
+                "Choose the household's local model before generating a study; "
+                "book excerpts are never sent to a cloud model."
+            )
         provider = await get_provider(settings)
         model = await get_assistant_model()
         text = await provider.generate(model, messages,
                                        options={"temperature": 0.35, "num_predict": 1800})
+    except StudyUnavailable:
+        raise
     except Exception as exc:
         log.warning("[beloved] study model call failed: %s: %s", type(exc).__name__, exc)
         raise StudyUnavailable("The household model could not write the study just now.") from exc
@@ -326,21 +377,41 @@ async def _llm_json(messages: list[dict[str, str]]) -> dict[str, Any]:
     return parsed
 
 
-async def _scripture_exists(ref: str) -> bool:
-    """Whether the household Bible service can read this reference."""
+def _bible_ref(ref: str) -> str:
+    """Use the Bible service's canonical alias while preserving the display ref."""
+    return re.sub(r"^Song of Solomon\b", "Song", ref.strip())
+
+
+async def _scripture_passage(ref: str) -> str:
+    """Fetch the actual verse text, never merely a model's memory of it."""
     try:
         async with (
             aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12.0)) as client,
-            client.get(f"{BIBLE_SVC}/passages", params={"ref": ref},
+            client.get(f"{BIBLE_SVC}/passages", params={"ref": _bible_ref(ref)},
                        headers={"X-Internal-Secret": INTERNAL_SECRET}) as resp,
         ):
+            if 400 <= resp.status < 500:
+                raise _ScriptureNotFound(ref)
             if resp.status != 200:
-                return False
+                raise StudyUnavailable("The household Bible service could not be reached just now.")
             body = await resp.json(content_type=None)
-    except (aiohttp.ClientError, TimeoutError, ValueError):
-        return False
+    except _ScriptureNotFound:
+        raise
+    except StudyUnavailable:
+        raise
+    except (aiohttp.ClientError, TimeoutError, ValueError) as exc:
+        raise StudyUnavailable("The household Bible service could not be reached just now.") from exc
     verses = body.get("verses") if isinstance(body, dict) else None
-    return isinstance(verses, list) and bool(verses)
+    if not isinstance(verses, list):
+        raise StudyUnavailable("The household Bible service returned an unreadable passage.")
+    text = " ".join(
+        str(verse.get("text") or "").strip()
+        for verse in verses
+        if isinstance(verse, dict) and str(verse.get("text") or "").strip()
+    )
+    if not text:
+        raise _ScriptureNotFound(ref)
+    return text
 
 
 # --- Generating and caching one day ------------------------------------------
@@ -368,7 +439,7 @@ async def generate(token: str, day: str, *, advance: bool = False, force: bool =
         if cached:
             return cached
 
-    index = sources["section_index"] + (1 if advance else 0)
+    index = sources["chapter_index"] + (1 if advance else 0)
     book, section = _section_book(books, index)
 
     library_path = await _library_path()
@@ -384,29 +455,39 @@ async def generate(token: str, day: str, *, advance: bool = False, force: bool =
         suggested_ref = str(suggestion.get("ref") or "").strip()
     except Exception:
         suggested_ref = ""
+    if not suggested_ref:
+        raise StudyUnavailable("No Scripture reference could be found for today's study.")
+    try:
+        suggested_text = await _scripture_passage(suggested_ref)
+    except _ScriptureNotFound as exc:
+        raise StudyUnavailable("Today's Scripture passage is not available in the household Bible.") from exc
 
-    prompt = _prompt()
-    for key, value in {
-        "book_title": book["title"],
-        "book_author": book["authors"] or "Unknown author",
-        "section_label": section_label,
-        "suggested_ref": suggested_ref or "Choose a fitting passage.",
-        "day": day,
-        "excerpt": excerpt,
-    }.items():
-        prompt = prompt.replace("{{" + key + "}}", value)
-    answer = await _llm_json([
-        {"role": "system", "content": prompt},
-        {"role": "user", "content": "Write today's marriage study now. Return only the JSON object."},
-    ])
+    def messages(ref: str, text: str) -> list[dict[str, str]]:
+        return _messages(
+            book=book,
+            section_label=section_label,
+            day=day,
+            excerpt=excerpt,
+            scripture_ref=ref,
+            scripture_text=text,
+        )
 
+    # The first answer is grounded in the catalog passage. If the model names
+    # another real passage, write again with that actual passage in view rather
+    # than attaching a new reference to an unrelated reflection.
+    answer = await _llm_json(messages(suggested_ref, suggested_text))
     ref = str(answer.get("scripture_ref") or "").strip()[:160]
-    if not ref or not await _scripture_exists(ref):
-        fallback = suggested_ref
-        if not fallback:
-            raise StudyUnavailable("No valid Scripture reference could be found for today's study.")
-        log.info("[beloved] %s: study ref %r not in the Bible service; using %r", token, ref, fallback)
-        ref = fallback
+    if ref and ref.casefold() != suggested_ref.casefold():
+        try:
+            selected_text = await _scripture_passage(ref)
+        except _ScriptureNotFound:
+            log.info("[beloved] %s: study ref %r not in the Bible service; using %r",
+                     token, ref, suggested_ref)
+            ref = suggested_ref
+        else:
+            answer = await _llm_json(messages(ref, selected_text))
+    elif not ref:
+        ref = suggested_ref
 
     study = normalize_study({
         "day": day,

@@ -42,10 +42,13 @@ def _prepare(monkeypatch):
     async def excerpt(_path, book, section):
         return (f"Chapter {section} of {book['title']}: marriage is a covenant of grace.", f"Chapter {section}")
 
-    async def exists(ref):
-        return ref == "Ephesians 5:25"
+    async def passage(ref):
+        calls["bible"].append(ref)
+        if ref != "Ephesians 5:25":
+            raise beloved_studies._ScriptureNotFound(ref)
+        return "LIVE_VERBATIM_BIBLE_PASSAGE"
 
-    calls = {"llm": []}
+    calls = {"llm": [], "bible": []}
 
     async def llm(messages):
         calls["llm"].append(messages)
@@ -59,8 +62,13 @@ def _prepare(monkeypatch):
 
     monkeypatch.setattr(beloved_studies, "_library_path", library)
     monkeypatch.setattr(beloved_studies, "_calibre_excerpt", excerpt)
-    monkeypatch.setattr(beloved_studies, "_scripture_exists", exists)
+    monkeypatch.setattr(beloved_studies, "_scripture_passage", passage)
     monkeypatch.setattr(beloved_studies, "_llm_json", llm)
+    monkeypatch.setattr(
+        beloved_catalog,
+        "devotion_for_day",
+        lambda _day: {"id": "test", "ref": "Ephesians 5:25", "title": "Test devotion"},
+    )
     return calls
 
 
@@ -134,7 +142,7 @@ def test_calibre_search_returns_only_book_identity_and_tags(studies, monkeypatch
 def test_study_sources_validate_books_and_the_toggle(studies):
     c = studies["client"]
     assert c.get(f"{BASE}/study-sources", headers=_as("alex")).json() == {
-        "enabled": False, "books": [], "section_index": 0, "updated_at": 0,
+        "enabled": False, "books": [], "chapter_index": 0, "updated_at": 0,
     }
 
     assert c.put(f"{BASE}/study-sources", json={"enabled": "yes"}, headers=_as("alex")).status_code == 422
@@ -142,6 +150,7 @@ def test_study_sources_validate_books_and_the_toggle(studies):
     assert c.put(f"{BASE}/study-sources", json={"books": [{"title": "No id"}]},
                  headers=_as("alex")).status_code == 422
     assert c.put(f"{BASE}/study-sources", json={"section_index": -1}, headers=_as("alex")).status_code == 422
+    assert c.put(f"{BASE}/study-sources", json={"chapter_index": -1}, headers=_as("alex")).status_code == 422
     too_many = [{"id": i, "title": f"Book {i}", "authors": "A"} for i in range(beloved_studies.MAX_STUDY_BOOKS + 1)]
     assert c.put(f"{BASE}/study-sources", json={"books": too_many}, headers=_as("alex")).status_code == 422
 
@@ -149,9 +158,12 @@ def test_study_sources_validate_books_and_the_toggle(studies):
     assert saved.status_code == 200, saved.text
     assert saved.json()["enabled"] is True
     assert saved.json()["books"] == [{"id": 7, "title": "The Meaning of Marriage", "authors": "Timothy Keller"}]
-    assert saved.json()["section_index"] == 0
+    assert saved.json()["chapter_index"] == 0
     assert saved.json()["updated_at"] > 0
     assert c.get(f"{BASE}/study-sources", headers=_as("sam")).json() == saved.json()
+    moved = c.put(f"{BASE}/study-sources", json={"chapter_index": 4}, headers=_as("sam"))
+    assert moved.status_code == 200
+    assert moved.json()["chapter_index"] == 4
 
 
 # --- Generating and sharing one day ------------------------------------------
@@ -178,10 +190,15 @@ def test_generate_uses_the_prompt_excerpt_and_bible_then_caches_for_both(studies
     assert study["prayer"] == "Lord, teach us to love as you love."
     assert study["generated_at"] > 0
 
-    prompt = calls["llm"][0][0]["content"]
-    assert "marriage is a covenant of grace" in prompt
-    assert "The Meaning of Marriage" in prompt
-    assert "{{excerpt}}" not in prompt
+    system_prompt, user_prompt = calls["llm"][0]
+    assert system_prompt["role"] == "system"
+    assert user_prompt["role"] == "user"
+    assert "marriage is a covenant of grace" in user_prompt["content"]
+    assert "LIVE_VERBATIM_BIBLE_PASSAGE" in user_prompt["content"]
+    assert "The Meaning of Marriage" in user_prompt["content"]
+    assert "{{excerpt}}" not in user_prompt["content"]
+    assert "{{scripture_text}}" not in user_prompt["content"]
+    assert calls["bible"] == ["Ephesians 5:25"]
 
     for user in ("alex", "sam"):
         today = c.get(f"{BASE}/study/today?day={DAY}", headers=_as(user))
@@ -190,6 +207,8 @@ def test_generate_uses_the_prompt_excerpt_and_bible_then_caches_for_both(studies
 
     disk = json.loads((studies["root"] / "beloved" / TOKEN / "daily_study.json").read_text())
     assert disk["day"] == DAY and disk["title"] == study["title"]
+    assert "LIVE_VERBATIM_BIBLE_PASSAGE" not in json.dumps(disk)
+    assert "marriage is a covenant of grace" not in json.dumps(disk)
 
 
 def test_advance_moves_to_the_next_section(studies, monkeypatch):
@@ -213,7 +232,7 @@ def test_advance_moves_to_the_next_section(studies, monkeypatch):
     assert second.status_code == 200, second.text
     assert second.json()["study"]["section_label"] == "Chapter 2"
     assert seen == [1, 2]
-    assert c.get(f"{BASE}/study-sources", headers=_as("sam")).json()["section_index"] == 1
+    assert c.get(f"{BASE}/study-sources", headers=_as("sam")).json()["chapter_index"] == 1
     assert len(calls["llm"]) == 2
 
 
@@ -225,22 +244,91 @@ def test_force_regenerates_without_moving_the_section(studies, monkeypatch):
     again = c.post(f"{BASE}/study/generate", json={"day": DAY, "force": True}, headers=_as("sam"))
     assert again.status_code == 200, again.text
     assert len(calls["llm"]) == 2
-    assert c.get(f"{BASE}/study-sources", headers=_as("sam")).json()["section_index"] == 0
+    assert c.get(f"{BASE}/study-sources", headers=_as("sam")).json()["chapter_index"] == 0
     assert again.json()["study"]["section_label"] == "Chapter 1"
 
 
 def test_an_unknown_scripture_reference_falls_back_to_the_catalog(studies, monkeypatch):
-    _prepare(monkeypatch)
+    calls = _prepare(monkeypatch)
 
-    async def missing(_ref):
-        return False
+    # Keep the prepared model result but give it a reference the Bible rejects.
+    async def unknown_ref(_messages):
+        return {
+            "title": "A Covenant of Grace",
+            "scripture_ref": "Not A Book 99:99",
+            "reflection": "Paul turns marriage toward self-giving love.",
+            "discussion_questions": ["Where did you see grace this week?"],
+            "prayer": "Lord, teach us to love as you love.",
+        }
 
-    monkeypatch.setattr(beloved_studies, "_scripture_exists", missing)
+    monkeypatch.setattr(beloved_studies, "_llm_json", unknown_ref)
     c = studies["client"]
     assert _choose(c).status_code == 200
-    study = c.post(f"{BASE}/study/generate", json={"day": DAY}, headers=_as("alex")).json()["study"]
+    response = c.post(f"{BASE}/study/generate", json={"day": DAY}, headers=_as("alex"))
+    assert response.status_code == 200, response.text
+    study = response.json()["study"]
     expected = beloved_catalog.devotion_for_day(datetime(2026, 1, 15).date())["ref"]
     assert study["scripture_ref"] == expected
+    assert calls["bible"] == [expected, "Not A Book 99:99"]
+
+
+def test_an_alternate_reference_is_fetched_before_the_final_study_is_written(studies, monkeypatch):
+    calls = _prepare(monkeypatch)
+    prepared_llm = beloved_studies._llm_json
+
+    async def passage(ref):
+        calls["bible"].append(ref)
+        return f"LIVE PASSAGE FOR {ref}"
+
+    async def choose_another_ref(messages):
+        answer = await prepared_llm(messages)
+        if len(calls["llm"]) == 1:
+            answer["scripture_ref"] = "1 Peter 4:8"
+        return answer
+
+    monkeypatch.setattr(beloved_studies, "_scripture_passage", passage)
+    monkeypatch.setattr(beloved_studies, "_llm_json", choose_another_ref)
+    c = studies["client"]
+    assert _choose(c).status_code == 200
+    response = c.post(f"{BASE}/study/generate", json={"day": DAY}, headers=_as("alex"))
+    assert response.status_code == 200, response.text
+    assert response.json()["study"]["scripture_ref"] == "1 Peter 4:8"
+    assert len(calls["llm"]) == 2
+    assert "LIVE PASSAGE FOR 1 Peter 4:8" in calls["llm"][1][1]["content"]
+
+
+def test_bible_outage_does_not_cache_an_ungrounded_study(studies, monkeypatch):
+    _prepare(monkeypatch)
+
+    async def unavailable(_ref):
+        raise beloved_studies.StudyUnavailable("Bible unavailable")
+
+    monkeypatch.setattr(beloved_studies, "_scripture_passage", unavailable)
+    c = studies["client"]
+    assert _choose(c).status_code == 200
+    response = c.post(f"{BASE}/study/generate", json={"day": DAY}, headers=_as("alex"))
+    assert response.status_code == 503
+    assert not (studies["root"] / "beloved" / TOKEN / "daily_study.json").exists()
+
+
+def test_song_of_solomon_uses_the_bible_services_alias():
+    assert beloved_studies._bible_ref("Song of Solomon 6:3") == "Song 6:3"
+
+
+@pytest.mark.asyncio
+async def test_book_excerpts_are_never_sent_to_a_cloud_model(monkeypatch):
+    from services.gateway import llm_providers, main
+
+    async def cloud_settings():
+        return {"active_llm_provider": "openrouter"}
+
+    async def forbidden_provider(_settings):
+        raise AssertionError("A cloud provider must not be constructed")
+
+    monkeypatch.setattr(main, "get_llm_settings", cloud_settings)
+    monkeypatch.setattr(llm_providers, "get_provider", forbidden_provider)
+    with pytest.raises(beloved_studies.StudyUnavailable, match="local model"):
+        await beloved_studies._llm_json([{"role": "user", "content": "PRIVATE BOOK EXCERPT"}])
 
 
 def test_generate_refuses_when_turned_off_or_no_books(studies, monkeypatch):

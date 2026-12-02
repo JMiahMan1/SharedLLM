@@ -72,7 +72,7 @@ describe('Beloved metadata API calls', () => {
     await api.getBelovedCalibreBooks('tok');
     expect(apiClient.get).toHaveBeenLastCalledWith('/api/private-chat/chats/tok/beloved/calibre-books', { params: undefined });
 
-    const sources = { enabled: true, books: [{ id: 7, title: 'The Meaning of Marriage', authors: 'Timothy Keller' }], section_index: 0, updated_at: 1 };
+    const sources = { enabled: true, books: [{ id: 7, title: 'The Meaning of Marriage', authors: 'Timothy Keller' }], chapter_index: 0, updated_at: 1 };
     vi.mocked(apiClient.get).mockResolvedValue(reply(sources));
     vi.mocked(apiClient.put).mockResolvedValue(reply(sources));
     await expect(api.getBelovedStudySources('tok')).resolves.toEqual(sources);
@@ -87,7 +87,7 @@ describe('Beloved metadata API calls', () => {
     const study = { day: '2026-01-15', title: 'A Covenant of Grace' };
     vi.mocked(apiClient.post).mockResolvedValue(reply({ study }));
     await expect(api.generateBelovedTodayStudy('tok', { day: '2026-01-15', advance: true })).resolves.toEqual({ study });
-    expect(apiClient.post).toHaveBeenCalledWith('/api/private-chat/chats/tok/beloved/study/generate', { day: '2026-01-15', advance: true });
+    expect(apiClient.post).toHaveBeenCalledWith('/api/private-chat/chats/tok/beloved/study/generate', { day: '2026-01-15', advance: true }, { timeout: 320_000 });
   });
 
   it('sends notify on record updates and defaults it to false', async () => {

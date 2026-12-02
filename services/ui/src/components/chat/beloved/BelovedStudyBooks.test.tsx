@@ -23,7 +23,7 @@ const respect = {
   id: 8, title: 'Love & Respect', authors: 'Emerson Eggerichs', tags: ['Marriage'],
 };
 
-const sources = { enabled: true, books: [], section_index: 0, updated_at: 1 };
+const sources = { enabled: true, books: [], chapter_index: 0, updated_at: 1 };
 
 function open() {
   render(<BelovedStudyBooks token="tok" />);

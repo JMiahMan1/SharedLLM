@@ -76,8 +76,7 @@ export default function BelovedPage({
   useEffect(() => {
     if (!initialTab) return;
     // The section came from the address, which is outside React's state.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setTab(initialTab);
+    queueMicrotask(() => setTab(initialTab));
   }, [initialTab, initialTabSeq]);
   const [editing, setEditing] = useState(false);
   const [reminders, setReminders] = useState<ReminderState | null>(null);
@@ -85,11 +84,10 @@ export default function BelovedPage({
   const [nudge, setNudge] = useState(nudgeAfter);
   const today = localToday();
   const todayKey = `${today.y}-${today.m}-${today.d}`;
-  const days = useMemo(
-    () => specialDays(data.view, data.couple, localToday()),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputed per calendar day, not per render
-    [data.view, data.couple, todayKey],
-  );
+  const days = useMemo(() => {
+    const [y, m, d] = todayKey.split('-').map(Number);
+    return specialDays(data.view, data.couple, { y, m, d });
+  }, [data.view, data.couple, todayKey]);
 
   // Reminders are scheduled on this phone from what it just decrypted (the server cannot read the dates).
   useEffect(() => {

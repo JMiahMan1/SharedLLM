@@ -894,11 +894,13 @@ async def put_study_sources(token: str, request: Request):
             chosen.append(book)
         next_sources["books"] = chosen
 
-    if "section_index" in body:
-        index = body["section_index"]
+    for key in ("chapter_index", "section_index"):
+        if key not in body:
+            continue
+        index = body[key]
         if isinstance(index, bool) or not isinstance(index, int) or index < 0:
-            raise HTTPException(status_code=422, detail="section_index must be a whole number from 0.")
-        next_sources["section_index"] = index
+            raise HTTPException(status_code=422, detail="chapter_index must be a whole number from 0.")
+        next_sources["chapter_index"] = index
 
     return await asyncio.to_thread(beloved_studies.save_sources, token, next_sources)
 
