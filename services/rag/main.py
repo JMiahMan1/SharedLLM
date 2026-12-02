@@ -73,6 +73,10 @@ from services.rag.store import VectorStoreAdapter, build_adapter
 from services.shared.info_endpoint import info_router
 
 log = logging.getLogger("rag")
+
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("rag")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [%(name)s] %(message)s")
 
 DEFAULT_EMBEDDING_DIM = 768

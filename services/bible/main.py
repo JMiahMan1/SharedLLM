@@ -113,6 +113,10 @@ from services.shared.info_endpoint import info_router
 
 log = logging.getLogger(__name__)
 
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("bible")
+
 _START_TIME = time.time()
 
 DEFAULT_DATABASE_URL = "sqlite:////data/bible.db"
