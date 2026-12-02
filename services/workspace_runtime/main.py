@@ -3469,6 +3469,10 @@ def set_user_workspace_quota(
     if not _user_context_is_admin(req.user_context):
         raise HTTPException(status_code=403, detail="Admin access required")
 
+    name = (username or "").strip().lower()
+    if not name:
+        raise HTTPException(status_code=422, detail="username must not be empty")
+
     raw_quota = req.quota_mb
     if raw_quota is not None:
         try:
@@ -3481,9 +3485,9 @@ def set_user_workspace_quota(
 
     actor = _user_context_username(req.user_context)
     with Session(engine) as session:
-        row = session.get(UserWorkspaceQuota, username)
+        row = session.get(UserWorkspaceQuota, name)
         if row is None:
-            row = UserWorkspaceQuota(username=username)
+            row = UserWorkspaceQuota(username=name)
         row.quota_mb = raw_quota
         row.updated_at = datetime.now(UTC)
         row.updated_by = actor
@@ -4030,6 +4034,17 @@ def internal_purge_user(
             if workspace.sync_owner == name:
                 workspace.sync_owner = None
                 counts["workspace.sync_owner_cleared"] = counts.get("workspace.sync_owner_cleared", 0) + 1
+
+        # Drop the user's per-user quota row so a deleted person no longer lingers
+        # in the admin Storage & Quotas table. Match the lower-cased name the
+        # function already computes, and also the exact username as given, since
+        # quota rows are saved under the name as typed (which may not be lower-case).
+        removed_quota = session.execute(
+            delete(UserWorkspaceQuota).where(
+                or_(UserWorkspaceQuota.username == name, UserWorkspaceQuota.username == username)
+            )
+        )
+        counts["userworkspacequota"] = int(removed_quota.rowcount or 0)
         session.commit()
 
     # Remove managed backing folders for the user's private workspaces.

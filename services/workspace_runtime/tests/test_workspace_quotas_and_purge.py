@@ -270,3 +270,39 @@ def test_write_skips_stats_walk_when_no_quota(client: TestClient, monkeypatch):
     resp = _write_file(client, "no-quota-ws", "small.txt", "hello")
     assert resp.status_code == 200, resp.text
     assert calls["n"] == 0
+
+
+def test_put_quota_stores_lowercased_stripped_username(client: TestClient):
+    admin_ctx = {"user": "admin-user", "is_admin": True}
+
+    # Mixed case with surrounding whitespace is stored lower-cased and stripped,
+    # so lookups by owner_user (lower-case) always match the quota row.
+    resp = client.put(
+        "/workspaces/quotas/users/  BoB  ",
+        json={"quota_mb": 50, "user_context": admin_ctx},
+        headers=_HEADERS,
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["quota"]["username"] == "bob"
+
+    # The stored row is findable by the lower-cased name.
+    from sqlmodel import Session, select
+
+    from services.workspace_runtime import database as _database
+    from services.workspace_runtime.models import UserWorkspaceQuota
+
+    with Session(_database.engine) as session:
+        rows = list(session.exec(select(UserWorkspaceQuota)).all())
+    assert any(r.username == "bob" and r.quota_mb == 50 for r in rows), rows
+
+
+def test_put_quota_rejects_empty_username(client: TestClient):
+    admin_ctx = {"user": "admin-user", "is_admin": True}
+
+    # A whitespace-only name is empty after stripping: rejected with 422.
+    resp = client.put(
+        "/workspaces/quotas/users/   ",
+        json={"quota_mb": 50, "user_context": admin_ctx},
+        headers=_HEADERS,
+    )
+    assert resp.status_code == 422, resp.text
