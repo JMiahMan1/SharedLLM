@@ -32,7 +32,12 @@ export const NOTIFICATION_CATEGORIES: NotificationCategory[] = [
   {
     id: 'weather',
     label: 'Weather',
-    description: 'Rain, snow, freezes, heat and wind your household asked to hear about.',
+    description: 'Storms, rain, snow, wind, the morning outlook and your household reminders.',
+  },
+  {
+    id: 'weather_warning',
+    label: 'Weather warnings',
+    description: 'Official severe weather warnings for your home area.',
   },
   { id: 'garden', label: 'Garden', description: 'Morning digest of plants needing watering and care.' },
   { id: 'reports', label: 'Reports', description: 'When a scheduled report is ready.' },
