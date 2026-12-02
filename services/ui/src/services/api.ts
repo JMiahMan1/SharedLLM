@@ -253,6 +253,7 @@ import type {
   FoodEntry,
   FoodSearchItem,
   NutritionDay,
+  NutritionHistory,
   HealthMetricHistory,
   HealthMetricSample,
   HealthShare,
@@ -3067,6 +3068,13 @@ export const api = {
 
   async getNutritionDay(day: string): Promise<NutritionDay> {
     const resp = await apiClient.get(`/api/health/nutrition/day?day=${encodeURIComponent(day)}`);
+    return resp.data;
+  },
+
+  async getNutritionHistory(days = 30, end?: string): Promise<NutritionHistory> {
+    const params = new URLSearchParams({ days: String(days) });
+    if (end) params.set('end', end);
+    const resp = await apiClient.get(`/api/health/nutrition/history?${params.toString()}`);
     return resp.data;
   },
 

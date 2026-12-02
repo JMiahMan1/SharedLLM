@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { HeartPulse } from 'lucide-react';
 import HealthTabs, { type HealthTab } from '../components/health/HealthTabs';
@@ -54,6 +54,7 @@ const Health = () => {
     return (['today', 'fitness', 'sleep', 'nutrition', 'health'] as const).find((t) => t === asked) ?? 'today';
   });
   const day = useMemo(() => localDay(), []);
+  const navigate = useNavigate();
   // The per-metric switches (Health > Health > Cards). A card the person
   // turned off is not rendered at all; while the profile loads, none are.
   const profileQuery = useQuery({ queryKey: ['health-profile'], queryFn: () => api.getHealthProfile() });
@@ -66,16 +67,16 @@ const Health = () => {
   const kid = isKidMode(profileQuery.data);
 
   const cards: Partial<Record<HealthDashboardCardKey, ReactNode>> = {
-    rings: <RingsCard onOpen={() => setTab('fitness')} />,
-    steps: on('steps') ? <StepsCard onOpen={() => setTab('fitness')} /> : undefined,
-    active_minutes: on('active_minutes') ? <ActiveMinutesCard onOpen={() => setTab('fitness')} /> : undefined,
-    sleep: on('sleep') ? <SleepCard onOpen={() => setTab('sleep')} /> : undefined,
-    nutrition: on('nutrition') ? <NutritionCard onOpen={() => setTab('nutrition')} /> : undefined,
-    water: on('water') ? <WaterCard onOpen={() => setTab('nutrition')} /> : undefined,
-    fasting: on('fasting') ? <FastingCard /> : undefined,
-    cycle: <CycleCard onOpen={() => setTab('health')} />,
-    screen_time: <ScreenTimeCard />,
-    family_challenge: on('family_challenge') ? <FamilyChallengeCard /> : undefined,
+    rings: <RingsCard onOpen={() => navigate('/fitness/rings')} />,
+    steps: on('steps') ? <StepsCard onOpen={() => navigate('/fitness/steps')} /> : undefined,
+    active_minutes: on('active_minutes') ? <ActiveMinutesCard onOpen={() => navigate('/fitness/active_minutes')} /> : undefined,
+    sleep: on('sleep') ? <SleepCard onOpen={() => navigate('/fitness/sleep')} /> : undefined,
+    nutrition: on('nutrition') ? <NutritionCard onOpen={() => navigate('/fitness/nutrition')} /> : undefined,
+    water: on('water') ? <WaterCard onOpen={() => navigate('/fitness/water')} /> : undefined,
+    fasting: on('fasting') ? <FastingCard onOpen={() => navigate('/fitness/fasting')} /> : undefined,
+    cycle: <CycleCard onOpen={() => navigate('/fitness/cycle')} />,
+    screen_time: <ScreenTimeCard onOpen={() => navigate('/fitness/screen_time')} />,
+    family_challenge: on('family_challenge') ? <FamilyChallengeCard onOpen={() => navigate('/fitness/family_challenge')} /> : undefined,
     shared_with_you: familyQuery.data?.people.length ? (
       <SharedWithYouCard
         people={familyQuery.data.people}
