@@ -1,6 +1,10 @@
 import { AlertTriangle } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { SelectControl } from '../dashboards/EntityControls';
+import { apiClient } from '../../services/api';
 import type { HardwareEntity } from '../../lib/hardware';
+import { errorText } from '../../lib/errorText';
+import type { WakeModelOption } from '../../lib/wakeWord';
 import { detectionTime, probabilityText, wakeWordInfo } from '../../lib/wakeWord';
 
 const CARD = 'rounded-2xl border border-white/10 bg-white/[0.03]';
@@ -12,12 +16,48 @@ const SHOWN = 10;
  * without a reflash) with its warning, and the recent wake-ups with the probability each passed at, so the setting
  * can be tuned from what the Echo actually heard. Renders nothing for a device without these entities.
  */
-export default function WakeWordSection({ entities, onChanged }: { entities: HardwareEntity[]; onChanged?: () => void }) {
+export default function WakeWordSection({
+  entities, onChanged, entryId,
+}: { entities: HardwareEntity[]; onChanged?: () => void; entryId?: string | null }) {
   const info = wakeWordInfo(entities);
+  const [available, setAvailable] = useState<WakeModelOption[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const wanted = Array.isArray(info?.models?.attributes?.wanted)
+    ? (info!.models!.attributes!.wanted as unknown[]).filter((v): v is string => typeof v === 'string')
+    : [];
+
+  useEffect(() => {
+    if (!entryId || !info) return;
+    let cancelled = false;
+    apiClient.get('/api/homehub/wake-models').then((resp) => {
+      if (cancelled) return;
+      const models = Array.isArray(resp.data?.models) ? resp.data.models : [];
+      setAvailable(models as WakeModelOption[]);
+    }).catch(() => { if (!cancelled) setAvailable([]); });
+    return () => { cancelled = true; };
+  }, [entryId, info]);
+
   if (!info) return null;
   const level = info.sensitivity?.state ?? '';
   const raised = level !== '' && level.toLowerCase() !== 'standard' && level !== 'unavailable' && level !== 'unknown';
   const shown = info.detections.slice(0, SHOWN);
+
+  const toggleModel = async (modelId: string) => {
+    if (!entryId) return;
+    const next = wanted.includes(modelId) ? wanted.filter((m) => m !== modelId) : [...wanted, modelId];
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await apiClient.post(`/api/homehub/wake-models/${encodeURIComponent(entryId)}/select`, { echo_wake_models: next });
+      onChanged?.();
+    } catch (e: unknown) {
+      setSaveError(errorText(e, 'Could not change the wake word models'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <section aria-label="Wake word" data-testid="section-wake-word" className="space-y-2">
       <h3 className="px-1 text-sm font-semibold text-slate-300">Wake word</h3>
@@ -36,6 +76,30 @@ export default function WakeWordSection({ entities, onChanged }: { entities: Har
           <p role="alert" data-testid="wake-sensitivity-reason" className="break-words text-xs text-rose-200">{info.reason}</p>
         )}
         {info.note && <p className="text-xs text-slate-500" data-testid="wake-sensitivity-note">{info.note}</p>}
+
+        {entryId && available && available.length > 0 && (
+          <div className="border-t border-white/5 pt-3" data-testid="wake-models">
+            <p className="text-xs font-medium text-slate-400">Wake word models</p>
+            <ul className="mt-1 space-y-1">
+              {available.map((m) => {
+                const checked = wanted.includes(m.id);
+                return (
+                  <li key={m.id}>
+                    <label className="flex min-h-9 items-center gap-2 text-xs text-slate-200">
+                      <input type="checkbox" checked={checked} disabled={saving}
+                        onChange={() => void toggleModel(m.id)} />
+                      <span className="min-w-0 break-words">{m.wake_word}</span>
+                      {m.source === 'household' && (
+                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">Household</span>
+                      )}
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+            {saveError && <p role="alert" className="mt-1 text-xs text-rose-200">{saveError}</p>}
+          </div>
+        )}
 
         {info.detectionsEntityId && (
           <div className="border-t border-white/5 pt-3" data-testid="wake-detections">

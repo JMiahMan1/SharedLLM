@@ -398,7 +398,7 @@ function Body({ device, kind, areas, onChanged, onRemoved }: {
         </Section>
       )}
       {wakeIds.size > 0 && (
-        <div className={dim}><WakeWordSection entities={device.entity_list} onChanged={onChanged} /></div>
+        <div className={dim}><WakeWordSection entities={device.entity_list} onChanged={onChanged} entryId={device.entry_id || device.entry?.entry_id} /></div>
       )}
 
       <Section title="Settings" testId="section-settings">
