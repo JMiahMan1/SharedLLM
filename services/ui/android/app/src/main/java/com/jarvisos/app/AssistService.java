@@ -789,25 +789,17 @@ public final class AssistService extends Service {
 
             if (STATE_SPEAKING.equals(state)) {
                 loudMs = loud ? loudMs + VoiceTurnRules.FRAME_MS : 0;
-                if (VoiceTurnRules.bargeIn(loudMs)) {
-                    // A line's first 350 ms is the speaker settling, not a person
-                    // talking over the answer, and without an echo canceller the
-                    // frame has to clear Jarvis's own output by a wide margin.
-                    // Both keep him from cutting himself off mid-sentence.
-                    long sinceStart = SystemClock.elapsedRealtime() - playbackStartedAt;
-                    boolean clearOfOwnVoice = echoCancelled
-                            || rms > Math.max(VoiceTurnRules.MIN_SPEECH_RMS * 3, floor * 4);
-                    if (sinceStart >= 350 && clearOfOwnVoice) {
-                        // Talking over the answer wins: stop, and hear the new question.
-                        player.stop();
-                        loudMs = 0;
-                        speechMs = 0;
-                        silenceMs = 0;
-                        totalMs = 0;
-                        turn.reset();
-                        preRoll.clear();
-                        setState(STATE_LISTENING);
-                    }
+                long sinceStart = SystemClock.elapsedRealtime() - playbackStartedAt;
+                if (VoiceTurnRules.bargeIn(loudMs, sinceStart, rms, floor, echoCancelled)) {
+                    // Talking over the answer wins: stop, and hear the new question.
+                    player.stop();
+                    loudMs = 0;
+                    speechMs = 0;
+                    silenceMs = 0;
+                    totalMs = 0;
+                    turn.reset();
+                    preRoll.clear();
+                    setState(STATE_LISTENING);
                 }
                 continue;
             }

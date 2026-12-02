@@ -280,7 +280,12 @@ function enqueueSpeech(text: string, voice?: string | null) {
   // the queue comes: chaining the request inside the tail meant sentence two
   // was not even asked for until sentence one finished playing, which put a
   // dead pause between every sentence of the answer.
-  const synthPromise = api.voiceSpeak(line, voice || undefined);
+  const synthPromise = api.voiceSpeak(line, voice || undefined, turnAbort?.signal);
+  // The playback chain awaits the original promise below, but that link may not
+  // run before Stop aborts the turn. Mark the rejection handled immediately so
+  // an aborted or failed prefetch never becomes an unhandled rejection; the
+  // original promise still rejects for the playback link's normal error path.
+  void synthPromise.catch(() => undefined);
   speechTail = speechTail.then(async () => {
     if (speechAborted) return;
     try {
@@ -632,12 +637,12 @@ async function webStart() {
       const timeData = new Uint8Array(analyser.fftSize);
       const freqData = new Uint8Array(analyser.frequencyBinCount);
       meterRunning = true;
-      // The room's own noise, tracked from the first ambient sample. Speech is
-      // judged against it rather than a fixed number, so a quiet room triggers
-      // at arm's length and a loud one (a TV, a car, a fan) does not hold every
-      // take out for the full cap.
-      let floor = 0;
-      let floorReady = false;
+      // Start low: someone can say "Hey Jarvis" before the first meter tick.
+      // Seeding from that first (possibly spoken) sample made their own voice
+      // raise the threshold high enough that the turn never detected speech.
+      // The opening 300 ms only lower this seed to the quietest ambient sample;
+      // afterwards ordinary room noise can raise it slowly, but speech cannot.
+      let floor = 4;
       meter = window.setInterval(() => {
         let level: number;
         if (typeof analyser.getByteTimeDomainData === 'function') {
@@ -655,18 +660,22 @@ async function webStart() {
           level = Math.min(100, Math.round((freqData.reduce((sum, v) => sum + v, 0) / freqData.length) * 2.2));
         }
         emit({ type: 'level', level });
-        if (!floorReady) {
-          floor = Math.min(Math.max(level, 0), 30);
-          floorReady = true;
-        } else {
-          // Noise climbs slowly but dies away quickly, so a kettle boiling does
-          // not deafen the next question while a fan stopping is heard at once.
-          const next = level > floor
-            ? floor + (level - floor) * 0.12
-            : floor - (floor - level) * 0.25;
+        const threshold = Math.max(6, floor * 2.2 + 3);
+        const inSpeech = level >= threshold;
+        if (!inSpeech) {
+          // During the opening calibration, retain the minimum (including the
+          // low initial seed), never the first sample. Thereafter noise climbs
+          // slowly but dies away quickly. Most importantly, only samples below
+          // the current speech threshold update it: speech cannot raise its own
+          // threshold and lock the turn out of `heardSpeech`.
+          const next = Date.now() - startedAt <= 300
+            ? Math.min(floor, level)
+            : level > floor
+              ? floor + (level - floor) * 0.12
+              : floor - (floor - level) * 0.25;
           floor = Math.min(Math.max(next, 0), 30);
         }
-        if (level >= Math.max(6, floor * 2.2 + 3)) {
+        if (inSpeech) {
           heardSpeech = true;
           lastLoudAt = Date.now();
         }

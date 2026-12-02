@@ -27,8 +27,10 @@ export default function VoiceAssistantHost() {
       openSheet();
       // Consumed: a reload or a back-navigation must not open it again.
       try {
-        const hash = window.location.hash === '#assistant' ? '' : window.location.hash;
-        window.history.replaceState(null, '', window.location.pathname + hash);
+        const url = new URL(window.location.href);
+        url.searchParams.delete('voice');
+        if (url.hash === '#assistant' || url.hash === '#/assistant') url.hash = '';
+        window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
       } catch {
         // A WebView that refuses history edits only reopens the sheet on reload.
       }
