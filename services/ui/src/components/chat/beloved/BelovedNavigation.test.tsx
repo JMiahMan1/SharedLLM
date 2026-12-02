@@ -114,7 +114,7 @@ describe('finding your way around Beloved', () => {
     expect(screen.getByTestId('beloved-tab-notes').getAttribute('aria-current')).toBe('page');
   });
 
-  it('moves an already open page to the section a second notice names', () => {
+  it('moves an already open page to the section a second notice names', async () => {
     const { rerender } = render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <BelovedPage token="abc" vault={vault} initialTab="home" onClose={vi.fn()} />
@@ -126,11 +126,11 @@ describe('finding your way around Beloved', () => {
         <BelovedPage token="abc" vault={vault} initialTab="dates" onClose={vi.fn()} />
       </QueryClientProvider>,
     );
-    expect(screen.queryByTestId('beloved-home')).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId('beloved-home')).toBeNull());
     expect(screen.getByTestId('beloved-tab-dates').getAttribute('aria-current')).toBe('page');
   });
 
-  it('walks back to Notes for a second note even after the person tabbed away', () => {
+  it('walks back to Notes for a second note even after the person tabbed away', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { rerender } = render(
       <QueryClientProvider client={client}>
@@ -147,7 +147,7 @@ describe('finding your way around Beloved', () => {
         <BelovedPage token="abc" vault={vault} initialTab="notes" initialTabSeq={2} onClose={vi.fn()} />
       </QueryClientProvider>,
     );
-    expect(screen.queryByTestId('beloved-home')).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId('beloved-home')).toBeNull());
     expect(screen.getByTestId('beloved-tab-notes').getAttribute('aria-current')).toBe('page');
   });
 
