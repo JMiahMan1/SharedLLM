@@ -1,13 +1,13 @@
 /**
- * Echo / hassmic fleet discovery from Home Hub entity states.
+ * ESPHome device discovery from the Home Hub hardware registry and entity states.
  *
- * The hub publishes one `sensor.<node>_drop_in` and/or `assist_satellite.<node>`
- * per adopted Echo (project `donut` for a Dot, `crown` for a Show, running
- * `echo-dot-assist`/hassmic). Everything else is named `<node>_<purpose>`:
- * notably `sensor.<node>_drop_in_with`, `button.<node>_end_drop_in` and a
- * microphone switch whose `off` state means muted.
- * This module is deliberately pure: it groups states, never fetches them and
- * never invents values. A missing control stays `null` so callers can say so.
+ * The Devices page lists every ESPHome device the hub manages. Voice controls
+ * (wake word, Do Not Disturb, mute) appear only when the device exposes those
+ * entities. Echo/hassmic-only controls (Drop-In, light ring) appear only when
+ * those entities exist, and "Echo" labels are used only for hassmic models.
+ *
+ * Pure module: grouping never fetches and never invents values. A missing
+ * control stays null so callers can say so.
  */
 
 export interface EchoState {
@@ -58,13 +58,71 @@ export interface EchoDeviceSummary {
   btConnectedDevice: string | null;
 }
 
+export interface EspHomeDeviceEntity {
+  entity_id: string;
+  domain: string;
+  state: string;
+  attributes?: Record<string, unknown>;
+  name?: string | null;
+}
+
+export interface EspHomeHardwareDevice {
+  id: string;
+  name: string;
+  name_by_user: string | null;
+  model: string | null;
+  manufacturer: string | null;
+  area: string | null;
+  area_id: string | null;
+  status: string;
+  domain: string | null;
+  views?: Array<{ id: string; domain?: string | null }>;
+}
+
+export interface EspHomeDeviceSummary {
+  deviceId: string;
+  name: string;
+  model: string | null;
+  area: string | null;
+  online: boolean;
+  isEcho: boolean;
+  node: string | null;
+  satelliteEntityId: string | null;
+  dropInEntityId: string | null;
+  endDropInEntityId: string | null;
+  dropInState: DropInState;
+  dropInWith: string | null;
+  dndEntityId: string | null;
+  dndOn: boolean;
+  muteEntityId: string | null;
+  muted: boolean;
+  wakeWordEntityId: string | null;
+  wakeWord: string | null;
+  wakeWordOptions: string[];
+  wakeWord2EntityId: string | null;
+  wakeWord2: string | null;
+  wakeWord2Options: string[];
+  lightRingEntityId: string | null;
+  lightRingOn: boolean;
+  webUiUrl: string | null;
+  /** Bluetooth speaker entity IDs and state. */
+  btPairingEntityId: string | null;
+  btPairingOn: boolean;
+  btDisconnectEntityId: string | null;
+  btConnectedDevice: string | null;
+  updateEntityId: string | null;
+  updateAvailable: boolean;
+  installedVersion: string | null;
+  latestVersion: string | null;
+}
+
 const DROP_IN_STATES: readonly DropInState[] = ['idle', 'calling', 'ringing', 'connected', 'unknown'];
 
 /** Suffixes are longest first: `_do_not_disturb` must win over `_dnd`. */
 const PURPOSE_SUFFIXES: Record<string, readonly string[]> = {
   dnd: ['_do_not_disturb', '_dnd_enabled', '_dnd'],
   mute: ['_microphone_mute', '_muted', '_mute'],
-  wakeWord: ['_wake_word', '_wakeword'],
+  wakeWord: ['_wake_word_2', '_wake_word', '_wakeword'],
   lightRing: ['_light_ring', '_led_ring', '_lights', '_ring'],
   webUi: ['_web_ui_address', '_webui_address'],
   sendspin: ['_sendspin_address', '_sendspin'],
@@ -94,6 +152,7 @@ interface Group {
   mute?: EchoState;
   microphone?: EchoState;
   wakeWord?: EchoState;
+  wakeWord2?: EchoState;
   lightRing?: EchoState;
   webUi?: EchoState;
   sendspin?: EchoState;
@@ -103,7 +162,7 @@ interface Group {
   whisper?: EchoState;
 }
 
-function attrs(state: EchoState | undefined): Record<string, unknown> {
+function attrs(state: EchoState | EspHomeDeviceEntity | undefined): Record<string, unknown> {
   return state?.attributes ?? {};
 }
 
@@ -168,7 +227,7 @@ function normaliseDropInState(value: unknown): DropInState {
   return 'unknown';
 }
 
-function usefulState(state: EchoState | undefined): string | null {
+function usefulState(state: EchoState | EspHomeDeviceEntity | undefined): string | null {
   const value = text(state?.state);
   if (!value || value === 'unknown' || value === 'unavailable' || value === 'none') return null;
   return value;
@@ -186,27 +245,39 @@ function dropInName(raw: string): string {
   return raw.replace(/\s*[-\u2013\u2014]?\s*drop[\s-]?in\s*$/i, '').trim();
 }
 
-/** The one entity that proves a state belongs to an adopted Echo. */
-function anchorNode(state: EchoState): { node: string; kind: 'dropIn' | 'satellite' } | null {
-  const objectId = objectIdOf(state.entity_id);
-  const domain = domainOf(state.entity_id);
-  // Only a sensor is hassmic's Drop-In anchor. An unrelated
-  // `button.kitchen_end_drop_in` must not invent a ghost node `kitchen_end`.
-  if (domain === 'sensor') {
-    const dropIn = /^(.+)_drop_in$/.exec(objectId);
-    if (dropIn) return { node: dropIn[1], kind: 'dropIn' };
-  }
-  if (domain === 'assist_satellite') {
-    return { node: objectId.replace(/_assist_satellite$/, ''), kind: 'satellite' };
-  }
-  return null;
+export function isHassmicEchoModel(model: string | null | undefined): boolean {
+  const raw = (model ?? '').toLowerCase();
+  return raw.includes('hassmic') || raw.includes('echo-dot-assist');
+}
+
+function isEspHomeDomain(device: Pick<EspHomeHardwareDevice, 'domain' | 'views'>): boolean {
+  if (device.domain === 'esphome') return true;
+  return (device.views ?? []).some((view) => view.domain === 'esphome');
+}
+
+function deviceDisplayName(device: EspHomeHardwareDevice): string {
+  return (device.name_by_user ?? '').trim() || device.name || 'ESPHome device';
+}
+
+function optionsFromState(state: EchoState | EspHomeDeviceEntity | undefined, selected: string | null): string[] {
+  const rawOptions = attrs(state).options;
+  const options = Array.isArray(rawOptions)
+    ? rawOptions.filter((option): option is string => typeof option === 'string' && option.trim() !== '')
+    : [];
+  if (selected && !options.includes(selected)) return [selected, ...options];
+  return options;
 }
 
 function assign(group: Group, purpose: string, state: EchoState): void {
   switch (purpose) {
     case 'dnd': group.dnd ??= state; break;
     case 'mute': group.mute ??= state; break;
-    case 'wakeWord': group.wakeWord ??= state; break;
+    case 'wakeWord': {
+      const objectId = objectIdOf(state.entity_id);
+      if (objectId.endsWith('_wake_word_2') || objectId.endsWith('_wakeword_2')) group.wakeWord2 ??= state;
+      else group.wakeWord ??= state;
+      break;
+    }
     case 'lightRing': group.lightRing ??= state; break;
     case 'webUi': group.webUi ??= state; break;
     case 'sendspin': group.sendspin ??= state; break;
@@ -217,10 +288,64 @@ function assign(group: Group, purpose: string, state: EchoState): void {
   }
 }
 
+/** The one entity that proves a state belongs to an adopted Echo/hassmic node. */
+function anchorNode(state: EchoState): { node: string; kind: 'dropIn' | 'satellite' } | null {
+  const objectId = objectIdOf(state.entity_id);
+  const domain = domainOf(state.entity_id);
+  if (domain === 'sensor') {
+    const dropIn = /^(.+)_drop_in$/.exec(objectId);
+    if (dropIn) return { node: dropIn[1], kind: 'dropIn' };
+  }
+  if (domain === 'assist_satellite') {
+    return { node: objectId.replace(/_assist_satellite$/, ''), kind: 'satellite' };
+  }
+  return null;
+}
+
+function entityToState(entity: EspHomeDeviceEntity): EchoState {
+  return {
+    entity_id: entity.entity_id,
+    state: entity.state,
+    friendly_name: entity.name ?? undefined,
+    attributes: entity.attributes,
+  };
+}
+
+function findWakeWordEntities(entities: EchoState[]): { primary?: EchoState; secondary?: EchoState } {
+  const wakeWords = entities.filter((state) => {
+    const domain = domainOf(state.entity_id);
+    if (!PURPOSE_DOMAINS.wakeWord.includes(domain)) return false;
+    const objectId = objectIdOf(state.entity_id);
+    return PURPOSE_SUFFIXES.wakeWord.some((suffix) => objectId.endsWith(suffix));
+  }).sort((a, b) => a.entity_id.localeCompare(b.entity_id));
+  let primary: EchoState | undefined;
+  let secondary: EchoState | undefined;
+  for (const state of wakeWords) {
+    const objectId = objectIdOf(state.entity_id);
+    if (objectId.endsWith('_wake_word_2') || objectId.endsWith('_wakeword_2')) secondary ??= state;
+    else primary ??= state;
+  }
+  return { primary, secondary };
+}
+
+function firstBySuffix(entities: EchoState[], purpose: string): EchoState | undefined {
+  const domains = PURPOSE_DOMAINS[purpose] ?? [];
+  const suffixes = PURPOSE_SUFFIXES[purpose] ?? [];
+  return entities.find((state) => domains.includes(domainOf(state.entity_id))
+    && suffixes.some((suffix) => objectIdOf(state.entity_id).endsWith(suffix)));
+}
+
+function findByExactObjectSuffix(entities: EchoState[], domain: string, suffix: string): EchoState | undefined {
+  return entities.find((state) => domainOf(state.entity_id) === domain && objectIdOf(state.entity_id).endsWith(suffix));
+}
+
 /**
- * Group a Home Hub entity snapshot into one row per adopted Echo.
+ * Group a Home Hub entity snapshot into one row per adopted Echo/hassmic node.
  * States without an anchor (a `sensor.*_drop_in` or `assist_satellite.*`) are
  * ignored; a node with no known service is still returned with null controls.
+ *
+ * Kept for compatibility with callers that discover echo rooms from entity
+ * states alone (Family calls, display kiosk).
  */
 export function extractEchoFleet(states: EchoState[]): EchoDeviceSummary[] {
   const groups = new Map<string, Group>();
@@ -238,8 +363,6 @@ export function extractEchoFleet(states: EchoState[]): EchoDeviceSummary[] {
   for (const state of states) {
     const domain = domainOf(state.entity_id);
     const objectId = objectIdOf(state.entity_id);
-    // Real hassmic publishes these as their own entities, not just attributes
-    // on `sensor.<node>_drop_in`. Only attach them to an anchored node.
     if (domain === 'sensor' && objectId.endsWith('_drop_in_with')) {
       const node = objectId.slice(0, -'_drop_in_with'.length);
       const group = groups.get(node);
@@ -284,10 +407,7 @@ export function extractEchoFleet(states: EchoState[]): EchoDeviceSummary[] {
         ?? dropInName(text(group.dropIn?.friendly_name) ?? text(dropInAttrs.friendly_name) ?? '')
         ?? '') || prettyName(node);
       const wakeWord = usefulState(group.wakeWord);
-      const rawOptions = attrs(group.wakeWord).options;
-      const options = Array.isArray(rawOptions)
-        ? rawOptions.filter((option): option is string => typeof option === 'string' && option.trim() !== '')
-        : [];
+      const wakeWord2 = usefulState(group.wakeWord2);
       const webUiCandidate = usefulState(group.webUi)
         ?? text(attrs(group.webUi).url)
         ?? text(attrs(group.webUi).address);
@@ -295,7 +415,6 @@ export function extractEchoFleet(states: EchoState[]): EchoDeviceSummary[] {
         .filter((state): state is EchoState => Boolean(state))
         .every((state) => state.state !== 'unavailable' && state.state !== 'unknown');
 
-      // Bluetooth speaker entities hassmic publishes for this node, read from the states themselves.
       const bt = (domain: string, suffix: string): EchoState | undefined =>
         byId.get(`${domain}.${node}_${suffix}`);
       const pairing = bt('switch', 'bluetooth_pairing') ?? bt('switch', 'pairing');
@@ -317,11 +436,10 @@ export function extractEchoFleet(states: EchoState[]): EchoDeviceSummary[] {
         dndEntityId: group.dnd?.entity_id ?? null,
         dndOn: on(group.dnd?.state),
         muteEntityId: group.mute?.entity_id ?? group.microphone?.entity_id ?? null,
-        // hassmic uses `*_microphone` (off = muted) as well as `*_mute` (on = muted).
         muted: on(group.mute?.state) || group.microphone?.state === 'off',
         wakeWordEntityId: group.wakeWord?.entity_id ?? null,
         wakeWord,
-        wakeWordOptions: wakeWord && !options.includes(wakeWord) ? [wakeWord, ...options] : options,
+        wakeWordOptions: optionsFromState(group.wakeWord, wakeWord),
         lightRingEntityId: group.lightRing?.entity_id ?? null,
         webUiUrl: isSafeHttpUrl(webUiCandidate) ? webUiCandidate : null,
         sendspinAddress: safeSendspinAddress(
@@ -335,12 +453,93 @@ export function extractEchoFleet(states: EchoState[]): EchoDeviceSummary[] {
         lastReply: usefulState(group.lastReply),
         whisperEnabled: Boolean(group.whisper),
         online,
-        // Bluetooth speaker fields
         btPairingEntityId: pairing?.entity_id ?? null,
         btPairingOn: on(pairing?.state),
         btDisconnectEntityId: disconnect?.entity_id ?? null,
         btConnectedDevice: connected,
+        ...(wakeWord2 ? { wakeWord2, wakeWord2Options: optionsFromState(group.wakeWord2, wakeWord2) } : {}),
+      } as EchoDeviceSummary & { wakeWord2?: string | null; wakeWord2Options?: string[] };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Build device rows for the ESPHome devices section from hardware + entities. */
+export function buildEspHomeDevices(
+  devices: EspHomeHardwareDevice[],
+  entitiesByDevice: Record<string, EspHomeDeviceEntity[] | undefined>,
+): EspHomeDeviceSummary[] {
+  return devices
+    .filter((device) => isEspHomeDomain(device))
+    .map((device) => {
+      const rawEntities = (entitiesByDevice[device.id] ?? []).map(entityToState);
+      const satellite = rawEntities.find((state) => domainOf(state.entity_id) === 'assist_satellite');
+      const dropIn = rawEntities.find((state) => domainOf(state.entity_id) === 'sensor' && objectIdOf(state.entity_id).endsWith('_drop_in'));
+      const node = (satellite ? anchorNode(satellite)?.node : null)
+        ?? (dropIn ? anchorNode(dropIn)?.node : null)
+        ?? null;
+      const dropInWith = findByExactObjectSuffix(rawEntities, 'sensor', '_drop_in_with');
+      const endDropIn = findByExactObjectSuffix(rawEntities, 'button', '_end_drop_in');
+      const microphone = findByExactObjectSuffix(rawEntities, 'switch', '_microphone')
+        ?? findByExactObjectSuffix(rawEntities, 'binary_sensor', '_microphone');
+      const dnd = firstBySuffix(rawEntities, 'dnd');
+      const mute = firstBySuffix(rawEntities, 'mute');
+      const wakeWords = findWakeWordEntities(rawEntities);
+      const lightRing = firstBySuffix(rawEntities, 'lightRing');
+      const webUi = firstBySuffix(rawEntities, 'webUi');
+      const btPairing = findByExactObjectSuffix(rawEntities, 'switch', '_bluetooth_pairing')
+        ?? findByExactObjectSuffix(rawEntities, 'switch', '_pairing');
+      const btDisconnect = findByExactObjectSuffix(rawEntities, 'button', '_bluetooth_disconnect');
+      const btConnected = findByExactObjectSuffix(rawEntities, 'sensor', '_bluetooth_device');
+      const update = rawEntities.find((state) => domainOf(state.entity_id) === 'update');
+      const dropInAttrs = attrs(dropIn);
+      const wakeWord = usefulState(wakeWords.primary);
+      const wakeWord2 = usefulState(wakeWords.secondary);
+      const webUiCandidate = usefulState(webUi) ?? text(attrs(webUi).url) ?? text(attrs(webUi).address);
+      const online = device.status !== 'offline' && device.status !== 'not_loaded';
+
+      return {
+        deviceId: device.id,
+        name: deviceDisplayName(device),
+        model: device.model ?? null,
+        area: device.area ?? null,
+        online,
+        isEcho: isHassmicEchoModel(device.model),
+        node,
+        satelliteEntityId: satellite?.entity_id ?? null,
+        dropInEntityId: dropIn?.entity_id ?? null,
+        endDropInEntityId: endDropIn?.entity_id ?? null,
+        dropInState: normaliseDropInState(dropIn?.state ?? dropInAttrs.state),
+        dropInWith: usefulState(dropInWith)
+          ?? text(dropInAttrs.drop_in_with)
+          ?? text(dropInAttrs.with)
+          ?? text(dropInAttrs.caller)
+          ?? text(dropInAttrs.peer),
+        dndEntityId: dnd?.entity_id ?? null,
+        dndOn: on(dnd?.state),
+        muteEntityId: mute?.entity_id ?? microphone?.entity_id ?? null,
+        muted: on(mute?.state) || microphone?.state === 'off',
+        wakeWordEntityId: wakeWords.primary?.entity_id ?? null,
+        wakeWord,
+        wakeWordOptions: optionsFromState(wakeWords.primary, wakeWord),
+        wakeWord2EntityId: wakeWords.secondary?.entity_id ?? null,
+        wakeWord2,
+        wakeWord2Options: optionsFromState(wakeWords.secondary, wakeWord2),
+        lightRingEntityId: lightRing?.entity_id ?? null,
+        lightRingOn: on(lightRing?.state),
+        webUiUrl: isSafeHttpUrl(webUiCandidate) ? webUiCandidate : null,
+        btPairingEntityId: btPairing?.entity_id ?? null,
+        btPairingOn: on(btPairing?.state),
+        btDisconnectEntityId: btDisconnect?.entity_id ?? null,
+        btConnectedDevice: usefulState(btConnected),
+        updateEntityId: update?.entity_id ?? null,
+        updateAvailable: on(update?.state),
+        installedVersion: text(attrs(update).installed_version),
+        latestVersion: text(attrs(update).latest_version),
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function espHomeUpdateCount(devices: EspHomeDeviceSummary[]): number {
+  return devices.filter((device) => device.updateAvailable && device.updateEntityId).length;
 }
