@@ -10,7 +10,7 @@ import { useHaptics } from '../hooks/useHaptics';
 import { useWeather } from '../hooks/useWeather';
 import { cameraMediaUrl, type CameraInfo } from '../lib/cameras';
 import { useMediaToken } from '../lib/mediaToken';
-import { extractEchoFleet, type EchoDeviceSummary, type EchoState } from '../lib/echoFleet';
+import { extractEchoFleet, type EchoDeviceSummary, type EchoState } from '../lib/esphomeDevices';
 import type { ActiveCall, TimerRecord } from '../types/api';
 
 /** 44px on touch screens without inflating the 1280x800 kiosk layout. */
