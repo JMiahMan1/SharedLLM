@@ -40,9 +40,15 @@ def _merged_metadata(group: list[dict]) -> tuple[dict, str]:
     keeper = group[0]
     metadata = dict(keeper["metadata"])
     metadata["id"] = keeper["id"]
+    # Legacy rows may carry either the scrubbed ``evidence`` list or the raw
+    # per-mission ``mission_evidence`` the gateway sends.
     metadata["evidence"] = clean_evidence([
-        entry for row in group for entry in clean_evidence(row["metadata"].get("evidence"))
+        entry
+        for row in group
+        for field in ("evidence", "mission_evidence")
+        for entry in (row["metadata"].get(field) or [])
     ])
+    metadata.pop("mission_evidence", None)
     metadata["gap_key"] = normalized_gap_key(metadata)
     for counter in ("injected_count", "injected_in_failed", "injected_in_completed"):
         metadata[counter] = sum(int(row["metadata"].get(counter) or 0) for row in group)
@@ -50,6 +56,9 @@ def _merged_metadata(group: list[dict]) -> tuple[dict, str]:
     metadata["evidence_mission_count"] = evidence_mission_count(metadata)
     previous = str(metadata.get("status") or "").lower()
     if previous not in {LESSON_ACTIVE, LESSON_REJECTED, LESSON_REVIEW}:
+        # Legacy reflections carry no status and were all live. This is the
+        # controlled place they flip: one mission's evidence stays a candidate;
+        # two or more distinct missions (after duplicate collapse) are live.
         metadata["status"] = (
             LESSON_ACTIVE if evidence_mission_count(metadata) >= 2 else LESSON_CANDIDATE
         )
@@ -94,8 +103,9 @@ def migrate(conn: sqlite3.Connection, *, apply: bool = False) -> dict[str, int]:
         operations.append((group, metadata, content))
         counts["candidates" if metadata["status"] == LESSON_CANDIDATE else "active"] += 1
     for item in singles:
+        # Protocol, teacher, failure and curriculum lessons are outside the
+        # reflection gate: they read as active and are left untouched.
         metadata = dict(item["metadata"])
-        metadata["status"] = LESSON_ACTIVE
         operations.append(([item], metadata, item["content"]))
         counts["active"] += 1
 

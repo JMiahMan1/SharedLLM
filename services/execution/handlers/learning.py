@@ -7,6 +7,7 @@ import aiohttp
 
 from services.config import INTERNAL_SECRET, RAG_SVC_URL
 from services.execution.schemas import ExecutionResult, SystemLearningRequest
+from services.rag.lesson_evidence import LESSON_CANDIDATE
 
 log = logging.getLogger("execution.learning")
 RAG_SVC = RAG_SVC_URL
@@ -84,6 +85,9 @@ async def handle_system_learning(req: SystemLearningRequest) -> ExecutionResult:
                 "confidence": req.confidence,
                 "tags": req.tags,
                 "type": "learning",
+                # Every new reflection starts behind the evidence gate; only a
+                # second distinct mission's evidence can promote it to active.
+                "status": LESSON_CANDIDATE,
                 "supersedes": req.supersedes,
                 "mission_id": req.mission_id,
                 "mission_evidence": req.mission_evidence,

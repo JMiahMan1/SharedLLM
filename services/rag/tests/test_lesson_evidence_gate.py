@@ -1,15 +1,18 @@
 """Evidence gate for Raven lessons.
 
-A reflection ("learning") lesson is born a ``candidate`` and goes live
-(``active``) only when a second DISTINCT mission shows the same gap. Retrieval
-serves ``active`` lessons only; outcome scoring flags lessons that keep showing
-up in failed missions; the migration backfills the store idempotently.
+A new reflection ("learning") lesson is written with an explicit ``candidate``
+status and goes live (``active``) only when a second DISTINCT mission shows the
+same gap. A legacy reflection with no status stays ``active`` until the
+operator's migration flips it. Retrieval serves ``active`` lessons only;
+outcome scoring flags lessons that keep showing up in failed missions; the
+migration backfills the store idempotently.
 """
 from __future__ import annotations
 
 import importlib.util
 import json
 import sys
+import time
 from pathlib import Path
 from types import ModuleType
 
@@ -26,6 +29,7 @@ from services.rag.lesson_evidence import (
     LESSON_REVIEW,
     clean_evidence,
     evidence_confidence,
+    lesson_status,
     normalized_gap_key,
 )
 from services.rag.schemas import IngestRequest
@@ -92,7 +96,7 @@ async def _items(user_id, **filters):
 # --------------------------------------------------------------------------- #
 @pytest.mark.asyncio
 async def test_candidate_on_one_mission_is_not_retrieved(tmp_path):
-    _install_fakes(tmp_path)
+    conn = _install_fakes(tmp_path)
     lid = await _ingest("default", "reset the router before re-pairing", "mission-1", "gap-router")
 
     items = await _items("default")
@@ -101,11 +105,74 @@ async def test_candidate_on_one_mission_is_not_retrieved(tmp_path):
     assert items[0]["status"] == LESSON_CANDIDATE
     assert items[0]["evidence"][0]["mission_id"] == "mission-1"
 
+    # The status is stored explicitly, so a reader cannot mistake this for a
+    # legacy reflection that predates the gate.
+    stored = json.loads(
+        conn.execute("SELECT metadata FROM rag_items WHERE id = ?", [lid]).fetchone()["metadata"]
+    )
+    assert stored["status"] == LESSON_CANDIDATE
+
     # Retrieval (both paths) serves active lessons only.
     assert lid not in rag_main._active_lesson_ids("default")
     vec = rag_main.embed(["reset the router"])[0]
     hits = rag_main._hybrid_search("system_learnings", "default", "reset the router", vec, 10, 0.5, True)
     assert lid not in {h.id for h in hits}
+
+
+# --------------------------------------------------------------------------- #
+# 1b. A legacy reflection written before the gate has no status: it stays live.
+# --------------------------------------------------------------------------- #
+@pytest.mark.asyncio
+async def test_legacy_reflection_without_status_is_still_retrieved(tmp_path):
+    conn = _install_fakes(tmp_path)
+    lid = "lesson-legacy"
+    content = json.dumps({"id": lid, "rule": "reboot the hub after a firmware update"})
+    now = int(time.time())
+    rag_main._add_item(
+        "system_learnings",
+        lid,
+        "default",
+        content,
+        {
+            "id": lid,
+            "topic": "legacy",
+            "rule": "reboot the hub after a firmware update",
+            "type": "learning",
+            "tags": ["raven"],
+        },
+        now,
+        "2026-01-01T00:00:00Z",
+    )
+    conn.commit()
+
+    item = (await _items("default"))[0]
+    assert item["status"] == LESSON_ACTIVE
+    assert lid in rag_main._active_lesson_ids("default")
+
+    vec = rag_main.embed(["reboot the hub"])[0]
+    hits = rag_main._hybrid_search("system_learnings", "default", "reboot the hub", vec, 10, 0.5, True)
+    assert lid in {h.metadata.get("id") for h in hits}
+
+
+# --------------------------------------------------------------------------- #
+# 1c. The gateway renderer applies the same rule: no status means live.
+# --------------------------------------------------------------------------- #
+def test_gateway_renderer_keeps_legacy_reflection_without_status():
+    from services.gateway.lesson_evidence import render_lesson_hit
+
+    legacy = {
+        "id": "lesson-legacy",
+        "content": json.dumps({"id": "lesson-legacy", "rule": "reboot the hub"}),
+        "metadata": {"type": "learning"},
+    }
+    assert "reboot the hub" in render_lesson_hit(legacy)
+
+    gated = {
+        "id": "lesson-gated",
+        "content": json.dumps({"id": "lesson-gated", "rule": "reboot the hub"}),
+        "metadata": {"type": "learning", "status": LESSON_CANDIDATE},
+    }
+    assert render_lesson_hit(gated) == ""
 
 
 # --------------------------------------------------------------------------- #
@@ -274,10 +341,27 @@ def _seed_rows(conn):
             "mission_evidence": [{"mission_id": "m1", "quotes": ["q"]}], "gap_key": "gap-dup"}
     insert("lesson-1", "rule a", dict(base, rule="rule a"))
     insert("lesson-2", "rule a", dict(base, rule="rule a"))
+    # A legacy reflection already backed by two distinct missions: stays live.
+    insert("lesson-5", "rule two", {
+        "topic": "t", "rule": "rule two", "type": "learning", "gap_key": "gap-two",
+        "mission_evidence": [
+            {"mission_id": "m1", "quotes": ["q1"]},
+            {"mission_id": "m2", "quotes": ["q2"]},
+        ],
+    })
     # A protocol lesson and a failure lesson: untouched by the gate.
     insert("lesson-3", "rule proto", {"topic": "t", "rule": "rule proto", "type": "learning", "tags": ["protocol"]})
     insert("lesson-4", "rule fail", {"topic": "t", "rule": "rule fail", "type": "failure"})
     conn.commit()
+
+
+def _metadata_by_id(conn) -> dict[str, dict]:
+    return {
+        row["id"]: json.loads(row["metadata"])
+        for row in conn.execute(
+            "SELECT id, metadata FROM rag_items WHERE collection_name = 'system_learnings'"
+        )
+    }
 
 
 def test_migration_dry_run_prints_counts_only_and_is_idempotent(tmp_path):
@@ -287,26 +371,37 @@ def test_migration_dry_run_prints_counts_only_and_is_idempotent(tmp_path):
     _seed_rows(conn)
     before = conn.execute("SELECT COUNT(*) FROM rag_items WHERE collection_name='system_learnings'").fetchone()[0]
 
-    # Dry run: reports counts, changes nothing in the database.
+    # Dry run: reports the count it would flip, changes nothing in the database.
     counts = migrate(conn, apply=False)
-    assert counts["examined"] == 4
+    assert counts["examined"] == 5
+    assert counts["candidates"] == 1  # the duplicate pair, one distinct mission
+    assert counts["active"] == 3  # two-mission legacy + protocol + failure
     assert conn.execute("SELECT COUNT(*) FROM rag_items WHERE collection_name='system_learnings'").fetchone()[0] == before
+    # Nothing was written: the legacy rows still have no explicit status.
+    dry = _metadata_by_id(conn)
+    assert "status" not in dry["lesson-1"]
+    assert "status" not in dry["lesson-5"]
 
-    # Apply: duplicate reflections collapse, single-mission reflections become
-    # candidates, protocol/failure lessons stay active.
+    # Apply: duplicate reflections collapse, single-mission legacy reflections
+    # become candidates, two-mission and non-reflection lessons stay active.
     counts = migrate(conn, apply=True)
     assert counts["changed"] > 0
     after = conn.execute("SELECT COUNT(*) FROM rag_items WHERE collection_name='system_learnings'").fetchone()[0]
     assert after < before  # duplicates collapsed
-    statuses = {r["status"] for r in conn.execute(
-        "SELECT json_extract(metadata, '$.status') AS status FROM rag_items WHERE collection_name='system_learnings'")}
-    assert LESSON_ACTIVE in statuses
-    assert LESSON_CANDIDATE in statuses
+    applied = _metadata_by_id(conn)
+    assert applied["lesson-1"]["status"] == LESSON_CANDIDATE
+    assert applied["lesson-5"]["status"] == LESSON_ACTIVE
+    # Protocol and failure lessons keep no explicit status and read as active.
+    assert "status" not in applied["lesson-3"]
+    assert "status" not in applied["lesson-4"]
+    assert lesson_status(applied["lesson-3"]) == LESSON_ACTIVE
+    assert lesson_status(applied["lesson-4"]) == LESSON_ACTIVE
 
     # Idempotent: a second apply changes nothing.
     counts_again = migrate(conn, apply=True)
     assert counts_again["changed"] == 0
     assert conn.execute("SELECT COUNT(*) FROM rag_items WHERE collection_name='system_learnings'").fetchone()[0] == after
+    assert _metadata_by_id(conn) == applied
 
 
 # --------------------------------------------------------------------------- #

@@ -1280,9 +1280,10 @@ def _prepare_reflection_ingest(
 
     if target is None:
         incoming["id"] = doc_id
-        incoming["status"] = (
-            LESSON_ACTIVE if evidence_mission_count(incoming) >= 2 else LESSON_CANDIDATE
-        )
+        # A new reflection is always an explicit candidate: only a second
+        # distinct mission's evidence (merged below) may make it live.
+        status = str(incoming.get("status") or "").lower()
+        incoming["status"] = status if status in LESSON_STATUSES else LESSON_CANDIDATE
         incoming["confidence"] = evidence_confidence(incoming)
         incoming["evidence_mission_count"] = evidence_mission_count(incoming)
         for counter in ("injected_count", "injected_in_failed", "injected_in_completed"):
@@ -1337,9 +1338,12 @@ async def ingest(req: IngestRequest):
                 mission_evidence_entries = meta.get("mission_evidence") or meta.get("evidence", [])
                 if mission_evidence_entries:
                     # Mission-derived reflection: evidence-gate lifecycle. It is
-                    # born a candidate and goes live only when a second distinct
-                    # mission shows the same gap.
-                    meta["status"] = lesson_status(meta)
+                    # born an explicit candidate and goes live only when a second
+                    # distinct mission shows the same gap.
+                    explicit = str(meta.get("status") or "").lower()
+                    meta["status"] = (
+                        explicit if explicit in LESSON_STATUSES else LESSON_CANDIDATE
+                    )
                     meta["evidence"] = clean_evidence(
                         mission_evidence_entries, str(meta.get("mission_id") or "")
                     )
@@ -1350,9 +1354,24 @@ async def ingest(req: IngestRequest):
                         doc_id, req.user_id.lower(), content, meta, vector
                     )
                 else:
-                    # Authored/legacy reflection without mission evidence: stays
-                    # a live lesson; the evidence gate only governs mission data.
-                    meta["status"] = LESSON_ACTIVE
+                    # A reflection with no mission evidence is still a new
+                    # reflection: store it explicitly as a candidate. A re-ingest
+                    # of an existing lesson keeps the status that lesson already
+                    # has (legacy rows read as active until the migration flips
+                    # them deliberately).
+                    explicit = str(meta.get("status") or "").lower()
+                    if explicit in LESSON_STATUSES:
+                        meta["status"] = explicit
+                    else:
+                        row = _conn().execute(
+                            "SELECT metadata FROM rag_items WHERE id = ? "
+                            "AND collection_name = 'system_learnings'",
+                            [doc_id],
+                        ).fetchone()
+                        meta["status"] = (
+                            lesson_status(json.loads(row["metadata"] or "{}"))
+                            if row else LESSON_CANDIDATE
+                        )
                     meta.setdefault("id", doc_id)
             else:
                 meta["status"] = LESSON_ACTIVE

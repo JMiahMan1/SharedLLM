@@ -32,11 +32,17 @@ def is_reflection_lesson(metadata: dict[str, Any]) -> bool:
 
 
 def lesson_status(metadata: dict[str, Any]) -> str:
-    """Missing status is safe: legacy reflections are candidates, not live lessons."""
+    """Only an explicit status gates a reflection; legacy lessons stay live.
+
+    Reflections written before the evidence gate carry no ``status`` and were
+    all live lessons. Flipping them on read would take the whole store out of
+    retrieval at deploy time, ahead of the migration's dry-run/backup review.
+    New reflections are written with an explicit ``candidate`` status instead.
+    """
     if not is_reflection_lesson(metadata):
         return LESSON_ACTIVE
     status = str(metadata.get("status") or "").lower()
-    return status if status in LESSON_STATUSES else LESSON_CANDIDATE
+    return status if status in LESSON_STATUSES else LESSON_ACTIVE
 
 
 def clean_evidence(entries: Any, mission_id: str = "") -> list[dict[str, Any]]:

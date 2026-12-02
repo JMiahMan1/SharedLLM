@@ -93,12 +93,10 @@ def lesson_hit_fields(hit: dict[str, Any]) -> dict[str, Any] | None:
             parsed = {}
     fields = dict(parsed)
     fields.update(metadata)
-    tags = fields.get("tags") or []
-    reflection = fields.get("type") == "learning" and "protocol" not in tags
+    # Only an explicit status gates rendering. Legacy reflections predate the
+    # gate and have no status; they remain live until the migration flips them.
     status = str(fields.get("status") or "").lower()
     if status in {"candidate", "review", "rejected"}:
-        return None
-    if reflection and status != "active":
         return None
     lesson_id = str(fields.get("id") or hit.get("id") or "").strip()
     rule = str(fields.get("rule") or ("" if parsed else content) or "").strip()
