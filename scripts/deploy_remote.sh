@@ -525,6 +525,14 @@ if ssh $SSH_OPTS "$HOST" << EOF | tee "$REMOTE_LOG"
     # Created here, as the deploying user, so the gateway (PUID) can write its
     # trainer reports; a directory Docker creates for a bind mount is root's.
     mkdir -p data/trainer
+    # The wake-word clips (children's voice, kept on this server): same reason.
+    # A folder an earlier deploy let Docker create as root is handed over when
+    # this user may, so a fresh host records on its first try.
+    mkdir -p data/wake_voice
+    if [ ! -w data/wake_voice ]; then
+        chown "\$PUID:\$PGID" data/wake_voice 2>/dev/null \
+            || echo "[WARN] data/wake_voice is not writable by PUID; the gateway will report recordings disabled."
+    fi
     deploy_status() {
         printf '{"updating": %s, "at": %s, "app": %s}\n' "\$1" "\$(date +%s)" "\$2" > data/deploy_status/.status.json.tmp \
             && mv -f data/deploy_status/.status.json.tmp data/deploy_status/status.json \
