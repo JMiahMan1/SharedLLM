@@ -21,6 +21,7 @@ from services.gateway import deliverable_sections as ds
 from services.gateway.deliverable_sections import (
     FALLBACK_SECTION_TITLE,
     PENDING_MARKER,
+    SectionProgressStall,
     cut_off_section_correction,
     deliverable_max_write_chars,
     deliverable_progress,
@@ -38,6 +39,8 @@ from services.gateway.deliverable_sections import (
     section_budget_hint,
     section_evidence_hint,
     section_heading,
+    section_progress_stall_notice,
+    section_progress_stall_steps,
     section_write_max_chars,
     stall_notice,
     truncated_write_notice,
@@ -1073,3 +1076,171 @@ def test_two_unrelated_mission_shapes_keep_their_own_section_lists():
     ) != ds.section_titles_for_deliverable(
         COOKBOOK_QUERY, COOKBOOK_PATHS, "Kite-Card.md"
     )
+
+
+# ------------------------------------- section progress beats "new sources"
+
+def test_section_progress_stall_steps_comes_from_the_budget(monkeypatch):
+    monkeypatch.delenv("SECTION_PROGRESS_STALL_STEPS", raising=False)
+    assert section_progress_stall_steps(60) == 12
+    assert section_progress_stall_steps(40) == 8
+    assert section_progress_stall_steps(100) == 20
+    # A short mission still gets at least eight evidence steps.
+    assert section_progress_stall_steps(10) == 8
+    assert section_progress_stall_steps(None) == 8
+
+
+def test_section_progress_stall_steps_honors_the_env_override(monkeypatch):
+    monkeypatch.setenv("SECTION_PROGRESS_STALL_STEPS", "3")
+    assert section_progress_stall_steps(60) == 3
+
+
+def test_single_file_mission_trips_the_section_progress_stall(monkeypatch):
+    """New sources every step never reset the clock without an answer."""
+    monkeypatch.delenv("SECTION_PROGRESS_STALL_STEPS", raising=False)
+    title = "Beacon-Report.md"
+    titles = ds.section_titles_for_deliverable(BEACON_QUERY, [title], title)
+    stall = SectionProgressStall(section_progress_stall_steps(40))
+    sources: set[str] = set()
+    tripped_at = None
+    for step in range(1, 10):
+        # A brand new source lands every step; it must not count as progress.
+        sources.add(f"https://example.test/tide/{step}")
+        tripped = stall.observe(0, pending=True)
+        assert tripped == (step == 8)
+        if tripped:
+            tripped_at = step
+    assert tripped_at == 8
+    assert stall.armed
+    assert len(sources) == 9
+
+    notice = section_progress_stall_notice(title, titles, 3072)
+    assert titles[0] in notice
+    assert title in notice
+    assert "5529" in notice
+    assert "new research" in notice
+
+
+def test_multi_file_mission_names_the_first_pending_file_and_section(monkeypatch):
+    monkeypatch.delenv("SECTION_PROGRESS_STALL_STEPS", raising=False)
+    titles = {
+        path: ds.section_titles_for_deliverable(COOKBOOK_QUERY, COOKBOOK_PATHS, path)
+        for path in COOKBOOK_PATHS
+    }
+    stall = SectionProgressStall(section_progress_stall_steps(60))
+    for step in range(1, 13):
+        assert stall.observe(0, pending=True) is (step == 12)
+    assert stall.armed
+    path = COOKBOOK_PATHS[0]
+    notice = section_progress_stall_notice(path, titles[path], 2048)
+    assert path in notice
+    assert titles[path][0] in notice
+    assert str(section_write_max_chars(2048)) in notice
+    assert titles[COOKBOOK_PATHS[1]][0] not in notice
+
+
+def test_answering_a_section_resets_the_section_progress_stall():
+    stall = SectionProgressStall(4)
+    for _ in range(3):
+        assert stall.observe(0, pending=True) is False
+    assert stall.observe(0, pending=True) is True
+    assert stall.armed and stall.steps == 4
+    # One answered section clears the clock and the armed state.
+    assert stall.observe(1, pending=True) is False
+    assert not stall.armed and stall.steps == 0
+    # Three more unanswered steps stay under the threshold...
+    for _ in range(3):
+        assert stall.observe(1, pending=True) is False
+    # ...and the fourth arms it again.
+    assert stall.observe(1, pending=True) is True
+    assert stall.armed and stall.steps == 4
+
+
+def test_a_mission_that_answers_sections_steadily_never_trips(monkeypatch):
+    monkeypatch.delenv("SECTION_PROGRESS_STALL_STEPS", raising=False)
+    stall = SectionProgressStall(section_progress_stall_steps(60))
+    for answered in range(1, 31):
+        assert stall.observe(answered, pending=True) is False
+        assert not stall.armed
+        assert stall.steps == 0
+
+
+def test_answering_every_section_idles_the_section_progress_stall():
+    stall = SectionProgressStall(4)
+    for _ in range(4):
+        stall.observe(0, pending=True)
+    assert stall.armed
+    assert stall.observe(3, pending=False) is False
+    assert not stall.armed and stall.steps == 0
+
+
+def test_armed_section_progress_stall_refuses_research_and_full_rereads():
+    title = "Beacon-Report.md"
+    titles = ds.section_titles_for_deliverable(BEACON_QUERY, [title], title)
+    stall = SectionProgressStall(3)
+    for _ in range(3):
+        stall.observe(0, pending=True)
+    assert stall.armed
+
+    reads: dict[str, dict] = {}
+    record_workspace_read(
+        reads,
+        "workspacefilereadrequest",
+        {"path": "tide-notes.md", "offset_lines": 1},
+        {
+            "path": "tide-notes.md",
+            "start_line": 1,
+            "total_lines": 5,
+            "next_offset": None,
+            "content": "\n".join(f"{i}| line" for i in range(1, 6)),
+        },
+        2,
+    )
+    research = write_mode_refusal(
+        "websearchrequest",
+        {"query": "another tide gauge"},
+        reads,
+        deliverable_path=title,
+        pending_sections=titles,
+        num_predict=3072,
+    )
+    assert research is not None
+    assert titles[0] in research and title in research and "5529" in research
+    reread = write_mode_refusal(
+        "workspacefilereadrequest",
+        {"path": "tide-notes.md"},
+        reads,
+        deliverable_path=title,
+        pending_sections=titles,
+    )
+    assert reread is not None and "already read" in reread
+
+    # The same state refuses new research through the section escalation.
+    assert (
+        agent_loop.deliverable_writing_gate(
+            escalate=stall.armed,
+            deadline_due=False,
+            pending_sections=titles,
+            deliverable_path=title,
+            action_name="websearchrequest",
+            payload={"query": "another tide gauge"},
+            research_refusal_due=True,
+            deliverable_paths=[title],
+        )
+        is not None
+    )
+    # Writing the named section is the one allowed move.
+    assert (
+        agent_loop.deliverable_writing_gate(
+            escalate=stall.armed,
+            deadline_due=False,
+            pending_sections=titles,
+            deliverable_path=title,
+            action_name="workspacefilepatchrequest",
+            payload={"file_path": title, "content": "The gauges are calibrated monthly."},
+            deliverable_paths=[title],
+        )
+        is None
+    )
+
+
