@@ -507,7 +507,9 @@ _JARVIS_EVENTS_QUERY_TOOL = {
             "scores, Raven missions, weather notices, app updates and more. Use "
             "it when the person asks what notifications they received, what "
             "Jarvis told them about, who won a game, or what happened today. "
-            "Filters by kind, time range, person and game name."
+            "Filters by kind, time range, person and game name. When kind is "
+            "game_scores or a game is named, the answer also includes the "
+            "current family game leaderboards, read now, as current standings."
         ),
         "parameters": {
             "type": "object",
