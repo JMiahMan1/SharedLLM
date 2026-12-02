@@ -1,0 +1,375 @@
+{
+  "devotions": [
+    {
+      "id": "d01",
+      "ref": "Song of Solomon 6:3",
+      "title": "I am my beloved's"
+    },
+    {
+      "id": "d02",
+      "ref": "Genesis 2:24",
+      "title": "Two become one"
+    },
+    {
+      "id": "d03",
+      "ref": "Ephesians 5:25-28",
+      "title": "Love that gives itself"
+    },
+    {
+      "id": "d04",
+      "ref": "1 Corinthians 13:4-7",
+      "title": "Love is patient"
+    },
+    {
+      "id": "d05",
+      "ref": "Ecclesiastes 4:9-12",
+      "title": "A cord of three strands"
+    },
+    {
+      "id": "d06",
+      "ref": "Song of Solomon 2:10-13",
+      "title": "Arise, my love"
+    },
+    {
+      "id": "d07",
+      "ref": "Ruth 1:16-17",
+      "title": "Where you go, I will go"
+    },
+    {
+      "id": "d08",
+      "ref": "Colossians 3:12-14",
+      "title": "Clothed in love"
+    },
+    {
+      "id": "d09",
+      "ref": "1 Peter 3:7",
+      "title": "Heirs together"
+    },
+    {
+      "id": "d10",
+      "ref": "Proverbs 31:10-12",
+      "title": "Worth far more than rubies"
+    },
+    {
+      "id": "d11",
+      "ref": "Song of Solomon 8:6-7",
+      "title": "Love strong as death"
+    },
+    {
+      "id": "d12",
+      "ref": "Ephesians 4:2-3",
+      "title": "Bearing with one another"
+    },
+    {
+      "id": "d13",
+      "ref": "Proverbs 18:22",
+      "title": "He who finds a wife"
+    },
+    {
+      "id": "d14",
+      "ref": "Song of Solomon 2:15",
+      "title": "The little foxes"
+    },
+    {
+      "id": "d15",
+      "ref": "Philippians 2:3-4",
+      "title": "Interests of the other"
+    },
+    {
+      "id": "d16",
+      "ref": "Psalm 127:1",
+      "title": "Unless the Lord builds the house"
+    },
+    {
+      "id": "d17",
+      "ref": "Song of Solomon 4:7",
+      "title": "Altogether beautiful"
+    },
+    {
+      "id": "d18",
+      "ref": "James 1:19-20",
+      "title": "Quick to listen"
+    },
+    {
+      "id": "d19",
+      "ref": "Romans 12:10",
+      "title": "Outdo one another"
+    },
+    {
+      "id": "d20",
+      "ref": "Hebrews 13:4",
+      "title": "Marriage held in honor"
+    },
+    {
+      "id": "d21",
+      "ref": "Song of Solomon 1:15-16",
+      "title": "How beautiful you are"
+    },
+    {
+      "id": "d22",
+      "ref": "Proverbs 15:1",
+      "title": "A gentle answer"
+    },
+    {
+      "id": "d23",
+      "ref": "Ephesians 4:31-32",
+      "title": "Forgiving one another"
+    },
+    {
+      "id": "d24",
+      "ref": "Genesis 2:18",
+      "title": "Not good to be alone"
+    },
+    {
+      "id": "d25",
+      "ref": "Song of Solomon 2:4",
+      "title": "His banner over me is love"
+    },
+    {
+      "id": "d26",
+      "ref": "Micah 6:8",
+      "title": "Walk humbly together"
+    },
+    {
+      "id": "d27",
+      "ref": "Matthew 19:4-6",
+      "title": "What God has joined"
+    },
+    {
+      "id": "d28",
+      "ref": "Proverbs 3:5-6",
+      "title": "Trust in the Lord together"
+    },
+    {
+      "id": "d29",
+      "ref": "Song of Solomon 7:10",
+      "title": "His desire is for me"
+    },
+    {
+      "id": "d30",
+      "ref": "Galatians 6:2",
+      "title": "Bear one another's burdens"
+    },
+    {
+      "id": "d31",
+      "ref": "Psalm 34:3",
+      "title": "Magnify the Lord together"
+    },
+    {
+      "id": "d32",
+      "ref": "1 John 4:18-19",
+      "title": "We love because He first loved us"
+    },
+    {
+      "id": "d33",
+      "ref": "Song of Solomon 4:9",
+      "title": "You have captured my heart"
+    },
+    {
+      "id": "d34",
+      "ref": "Proverbs 17:17",
+      "title": "A friend loves at all times"
+    },
+    {
+      "id": "d35",
+      "ref": "Joshua 24:15",
+      "title": "As for me and my house"
+    },
+    {
+      "id": "d36",
+      "ref": "Proverbs 12:4",
+      "title": "A crown to her husband"
+    },
+    {
+      "id": "d37",
+      "ref": "Song of Solomon 3:4",
+      "title": "I held him and would not let go"
+    },
+    {
+      "id": "d38",
+      "ref": "Romans 15:7",
+      "title": "Welcome one another"
+    },
+    {
+      "id": "d39",
+      "ref": "Isaiah 41:10",
+      "title": "Do not fear"
+    },
+    {
+      "id": "d40",
+      "ref": "Philippians 4:6-7",
+      "title": "Peace that guards"
+    },
+    {
+      "id": "d41",
+      "ref": "Song of Solomon 5:16",
+      "title": "This is my friend"
+    },
+    {
+      "id": "d42",
+      "ref": "Proverbs 27:17",
+      "title": "Iron sharpens iron"
+    },
+    {
+      "id": "d43",
+      "ref": "1 Thessalonians 5:11",
+      "title": "Build each other up"
+    },
+    {
+      "id": "d44",
+      "ref": "Lamentations 3:22-23",
+      "title": "New every morning"
+    },
+    {
+      "id": "d45",
+      "ref": "Song of Solomon 2:16",
+      "title": "My beloved is mine"
+    },
+    {
+      "id": "d46",
+      "ref": "Psalm 128:1-4",
+      "title": "The blessing of a godly home"
+    },
+    {
+      "id": "d47",
+      "ref": "Ephesians 5:21",
+      "title": "Submitting to one another"
+    },
+    {
+      "id": "d48",
+      "ref": "Proverbs 5:18-19",
+      "title": "Rejoice in the wife of your youth"
+    },
+    {
+      "id": "d49",
+      "ref": "Song of Solomon 8:7",
+      "title": "Love cannot be bought"
+    },
+    {
+      "id": "d50",
+      "ref": "John 15:12-13",
+      "title": "Lay down your life"
+    },
+    {
+      "id": "d51",
+      "ref": "Psalm 37:4-5",
+      "title": "Commit your way"
+    },
+    {
+      "id": "d52",
+      "ref": "Proverbs 24:3-4",
+      "title": "By wisdom a house is built"
+    },
+    {
+      "id": "d53",
+      "ref": "Song of Solomon 1:2-4",
+      "title": "Your love is better than wine"
+    },
+    {
+      "id": "d54",
+      "ref": "Colossians 3:18-19",
+      "title": "Do not be harsh"
+    },
+    {
+      "id": "d55",
+      "ref": "2 Corinthians 4:16-18",
+      "title": "Renewed day by day"
+    },
+    {
+      "id": "d56",
+      "ref": "Psalm 46:1-3",
+      "title": "Our refuge and strength"
+    },
+    {
+      "id": "d57",
+      "ref": "Song of Solomon 2:14",
+      "title": "Let me hear your voice"
+    },
+    {
+      "id": "d58",
+      "ref": "Proverbs 16:24",
+      "title": "Gracious words are honey"
+    },
+    {
+      "id": "d59",
+      "ref": "Romans 12:12",
+      "title": "Patient in affliction"
+    },
+    {
+      "id": "d60",
+      "ref": "Numbers 6:24-26",
+      "title": "The Lord bless you"
+    },
+    {
+      "id": "d61",
+      "ref": "Song of Solomon 4:12",
+      "title": "A garden locked"
+    },
+    {
+      "id": "d62",
+      "ref": "Zephaniah 3:17",
+      "title": "He rejoices over you with singing"
+    },
+    {
+      "id": "d63",
+      "ref": "Proverbs 31:28-31",
+      "title": "Her children rise up"
+    },
+    {
+      "id": "d64",
+      "ref": "Psalm 90:12, 17",
+      "title": "Establish the work of our hands"
+    }
+  ],
+  "feature_tips": [
+    "Plan an evening together in Just us",
+    "Add a prayer request for each other",
+    "Pick a date night idea for this week",
+    "Leave a love note for the morning",
+    "Answer today's question together",
+    "Mark a day you want to remember",
+    "Add your children's birthdays",
+    "Change your cover photo",
+    "Read today's devotion together",
+    "Send a heart before bed"
+  ],
+  "feature_tip_sections": {
+    "Plan an evening together in Just us": "justus",
+    "Add a prayer request for each other": "notes",
+    "Pick a date night idea for this week": "dates",
+    "Leave a love note for the morning": "notes",
+    "Answer today's question together": "today",
+    "Mark a day you want to remember": "days",
+    "Add your children's birthdays": "days",
+    "Change your cover photo": "home",
+    "Read today's devotion together": "today",
+    "Send a heart before bed": "home"
+  },
+  "encouragements": {
+    "no_love_recent": "Send {other_name} a little love today: a heart takes one tap.",
+    "unanswered_reachout": "{other_name} reached out today. Send something back?",
+    "no_visit_recent": "Today's verse and question are waiting in Beloved. Talk it over tonight?",
+    "devotion_morning": "Today's Beloved verse & Bible study: {ref} ({title}). Read and talk it over with {other_name}?",
+    "devotion_morning_fallback": "Today's Beloved verse & Bible study are ready. Read and talk it over with {other_name}?",
+    "test_notice": "Beloved phone reminders are working on your phone."
+  },
+  "notices": {
+    "heart": "{name} is thinking of you",
+    "note": "{name} left you a love note",
+    "prayer": "{name} shared a prayer request with you",
+    "idea": "{name} has a date night idea for you",
+    "day": "{name} added a special day",
+    "together": "Something from {name} is waiting",
+    "profile": "{name} updated your Beloved page",
+    "plan": "Something from {name} is waiting",
+    "devotion": "{name} completed today's Beloved Bible study"
+  },
+  "updated_notices": {
+    "day": "{name} updated a special day",
+    "plan": "{name} updated your plans",
+    "together": "Something from {name} is waiting",
+    "prayer": "{name} answered a prayer request",
+    "idea": "{name} updated a date night idea",
+    "devotion": "{name} answered today's Beloved Bible study"
+  }
+}

@@ -5166,6 +5166,11 @@ export const api = {
     return resp.data;
   },
 
+  async belovedTestNotice(token: string): Promise<{ delivered: boolean }> {
+    const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/test-notice`);
+    return resp.data;
+  },
+
   async getBelovedMediaEvents(token: string): Promise<{ me: string; events: Record<string, BelovedMediaEvent> }> {
     const resp = await apiClient.get(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/media-events`);
     return resp.data;

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import BelovedPage from './BelovedPage';
@@ -28,6 +28,15 @@ const view = {
   together: [],
   plans: [],
 };
+
+const belovedTestNotice = vi.fn(async () => ({ delivered: true }));
+
+vi.mock('../../../services/api', () => ({
+  api: {
+    belovedTestNotice: (token: string) => (belovedTestNotice as unknown as (t: string) => Promise<{ delivered: boolean }>)(token),
+    uploadPrivateBlob: vi.fn(async () => ({ id: 'blob' })),
+  },
+}));
 
 vi.mock('./useBeloved', () => ({
   useBeloved: () => ({
@@ -143,5 +152,17 @@ describe('finding your way around Beloved', () => {
     expect(back.getAttribute('aria-label')).toBe('Back to Private Chat');
     fireEvent.click(back);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('shows devotion and feature reminder controls and a test notification button in settings', async () => {
+    open();
+    fireEvent.click(screen.getByTestId('beloved-settings-open'));
+    expect(screen.getByTestId('beloved-devotion-reminders')).toBeTruthy();
+    expect(screen.getByTestId('beloved-devotion-hour')).toBeTruthy();
+    expect(screen.getByTestId('beloved-feature-reminders')).toBeTruthy();
+    expect(screen.getByTestId('beloved-encouragements')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('beloved-test-notice'));
+    await waitFor(() => expect(belovedTestNotice).toHaveBeenCalledWith('abc'));
+    await waitFor(() => expect(screen.getByTestId('beloved-test-notice-sent')).toBeTruthy());
   });
 });

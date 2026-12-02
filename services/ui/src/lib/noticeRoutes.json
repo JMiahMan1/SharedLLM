@@ -43,7 +43,8 @@
       "query": [
         "beloved",
         "chat",
-        "private"
+        "private",
+        "section"
       ],
       "hashes": [],
       "hash_pattern": "",
@@ -57,6 +58,15 @@
       },
       "choices": {
         "beloved": [
+          "1",
+          "dates",
+          "days",
+          "home",
+          "justus",
+          "notes",
+          "today"
+        ],
+        "section": [
           "1",
           "dates",
           "days",

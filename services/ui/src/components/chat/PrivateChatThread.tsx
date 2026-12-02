@@ -449,7 +449,8 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
   const addressKey = routerLocation?.key ?? search;
   const belovedAsk = useMemo(() => {
     const params = new URLSearchParams(search);
-    return { tab: belovedTab(params.get('beloved')), private: params.get('private') === '1' };
+    const tab = belovedTab(params.get('section')) ?? belovedTab(params.get('beloved'));
+    return { tab, private: params.get('private') === '1' };
   }, [search]);
   // `?private=1` wins over `?beloved=...`: a shortcut that asks for the chat
   // itself must not be handed a page on top of it, even if the address still
