@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Gamepad2, Play, Star, Trophy } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
+import toast from 'react-hot-toast';
 import Modal from '../ui/Modal';
 import ArcadeHighscores from './ArcadeHighscores';
 import ArcadeScoreboard from './ArcadeScoreboard';
 import GameArtwork from './GameArtwork';
 import { api } from '../../services/api';
-import type { ArcadeGameCard, ArcadeGamesResponse, ArcadeSort } from '../../types/api';
+import type { ArcadeGameCard, ArcadeGamesResponse, ArcadeSort, FamilyGamesResponse } from '../../types/api';
 
 const SOURCE_LABEL: Record<ArcadeGamesResponse['featured_source'], string> = {
   admin: 'Picks from the family admins',
@@ -15,6 +16,8 @@ const SOURCE_LABEL: Record<ArcadeGamesResponse['featured_source'], string> = {
   benchmark: 'Newest benchmark winners',
   none: '',
 };
+
+const FAMILY_GAMES_KEY = ['family-games'];
 
 const SORTS: Array<{ id: ArcadeSort; label: string }> = [
   { id: 'benchmark', label: 'Alpaca score' },
@@ -157,6 +160,12 @@ export default function ArcadeGames() {
     staleTime: 60_000,
     refetchInterval: 120_000,
   });
+  // Watch the family cache entry without fetching it. If its response arrives
+  // after the arcade response, the unknown-slug check below runs again.
+  const { dataUpdatedAt: familyGamesUpdatedAt } = useQuery<FamilyGamesResponse>({
+    queryKey: FAMILY_GAMES_KEY,
+    enabled: false,
+  });
   const { data: scoreboard } = useQuery({
     queryKey: ['arcade-scoreboard', 'arcade'],
     queryFn: () => api.getArcadeScoreboard(),
@@ -216,20 +225,39 @@ export default function ArcadeGames() {
   const wanted = searchParams.get('play') ?? '';
   useEffect(() => {
     if (!wanted || !data?.arcade_available) return;
+    const clearDeepLink = () => {
+      const next = new URLSearchParams(searchParams);
+      next.delete('play');
+      next.delete('room');
+      setSearchParams(next, { replace: true });
+    };
     const match = [...(data.featured ?? []), ...(data.games ?? [])].find((g) => g.slug === wanted);
-    if (!match) return;
-    const next = new URLSearchParams(searchParams);
-    next.delete('play');
-    next.delete('room');
-    setSearchParams(next, { replace: true });
-    // A deep link is input from outside React, so the modal opens on the next
-    // tick rather than as a setState inside the effect.
-    setTimeout(() => {
-      submittedCaptures.current.clear();
-      submitScore.reset();
-      setPlaying(match);
-    }, 0);
-  }, [wanted, data, searchParams, setSearchParams, submitScore]);
+    if (match) {
+      // A deep link is input from outside React, so the modal opens on the next
+      // tick rather than as a setState inside the effect. Clear the address in
+      // the same callback so a query update cannot cancel the pending launch.
+      const timer = setTimeout(() => {
+        clearDeepLink();
+        submittedCaptures.current.clear();
+        submitScore.reset();
+        setPlaying(match);
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+
+    // FamilyGames renders first and owns the family shelf query. Read its cache
+    // without fetching again, and wait while either shelf is unavailable.
+    const familyData = queryClient.getQueryData<FamilyGamesResponse>(FAMILY_GAMES_KEY);
+    if (!familyData?.arcade_available) return;
+    const familyMatch = [
+      ...(familyData.games ?? []),
+      ...(familyData.review ?? []),
+      ...(familyData.unpublished ?? []),
+    ].some((game) => game.slug === wanted);
+    if (familyMatch) return;
+    clearDeepLink();
+    toast('That game is not available right now.');
+  }, [wanted, data, searchParams, setSearchParams, submitScore, queryClient, familyGamesUpdatedAt]);
 
   if (isLoading) {
     return (

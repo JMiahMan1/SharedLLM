@@ -1,16 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
+import toast from 'react-hot-toast';
 import ArcadeGames from './ArcadeGames';
 import { api } from '../../services/api';
-import type { ArcadeGamesResponse, ArcadeHighscoresResponse, ArcadeScoreboardResponse } from '../../types/api';
+import type { ArcadeGamesResponse, ArcadeHighscoresResponse, ArcadeScoreboardResponse, FamilyGamesResponse } from '../../types/api';
 import type { ChatShortcutPluginInterface } from '../../plugins/chatShortcut';
 
 function Where() {
   const location = useLocation();
   return <p data-testid="where">{`${location.pathname}${location.search}`}</p>;
 }
+
+vi.mock('react-hot-toast', () => ({ default: vi.fn() }));
 
 vi.mock('../../services/api', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
@@ -33,9 +36,10 @@ const mockedGetArcadeScoreboard = vi.mocked(api.getArcadeScoreboard);
 const mockedGetArcadeHighscores = vi.mocked(api.getArcadeHighscores);
 const mockedSubmitArcadeScore = vi.mocked(api.submitArcadeScore);
 
-function renderShelf(url = '/') {
+function renderShelf(url = '/', familyGames?: FamilyGamesResponse) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  if (familyGames) queryClient.setQueryData(['family-games'], familyGames);
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[url]}>
         <ArcadeGames />
@@ -43,6 +47,7 @@ function renderShelf(url = '/') {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return { ...view, queryClient };
 }
 
 /** A stub Android plugin, so a shortcut button would render if there were one. */
@@ -91,6 +96,16 @@ const shelf: ArcadeGamesResponse = {
     { slug: 'breakout', title: 'Breakout', category: 'classic', kind: 'code', plays: 0, rating: { count: 0, average: 0 } },
   ],
   count: 2,
+};
+
+const emptyFamilyShelf: FamilyGamesResponse = {
+  success: true,
+  arcade_available: true,
+  play_base: 'https://games.example.com',
+  is_admin: false,
+  games: [],
+  review: [],
+  unpublished: [],
 };
 
 const scoreboard: ArcadeScoreboardResponse = {
@@ -177,6 +192,37 @@ describe('ArcadeGames', () => {
 
     await screen.findByTestId('arcade-player-frame');
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/family?tab=games'));
+  });
+
+  it('clears an unavailable game deep link after both shelves have loaded', async () => {
+    mockedGetArcadeGames.mockResolvedValue(shelf);
+    renderShelf('/family?tab=games&play=missing-game&room=DOVE', emptyFamilyShelf);
+
+    await screen.findByTestId('arcade-shelf');
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/family?tab=games'));
+    expect(toast).toHaveBeenCalledWith('That game is not available right now.');
+    expect(screen.queryByTestId('arcade-player-frame')).not.toBeInTheDocument();
+  });
+
+  it('keeps an unmatched deep link while the family shelf has not loaded', async () => {
+    mockedGetArcadeGames.mockResolvedValue(shelf);
+    renderShelf('/family?tab=games&play=missing-game&room=DOVE');
+
+    await screen.findByTestId('arcade-shelf');
+    expect(screen.getByTestId('where').textContent).toBe('/family?tab=games&play=missing-game&room=DOVE');
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('clears an unmatched deep link once a late family shelf response arrives', async () => {
+    mockedGetArcadeGames.mockResolvedValue(shelf);
+    const { queryClient } = renderShelf('/family?tab=games&play=missing-game&room=DOVE');
+
+    await screen.findByTestId('arcade-shelf');
+    expect(screen.getByTestId('where').textContent).toBe('/family?tab=games&play=missing-game&room=DOVE');
+
+    act(() => queryClient.setQueryData(['family-games'], emptyFamilyShelf));
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/family?tab=games'));
+    expect(toast).toHaveBeenCalledWith('That game is not available right now.');
   });
 
   it('offers no home-screen shortcut button (that is the Family shelf)', async () => {

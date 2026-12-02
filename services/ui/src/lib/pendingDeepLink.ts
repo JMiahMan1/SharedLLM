@@ -55,17 +55,9 @@ export function stashPendingDeepLink(path: string): void {
  * when the address is no longer an in-app page, or when the hold expired.
  */
 export function takeStashedDeepLink(now: number = Date.now()): string | null {
-  let entry: StashedDeepLink | null = null;
+  const entry = readStashedDeepLink();
   try {
-    const raw = localStorage.getItem(STASH_KEY);
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      const candidate = parsed && typeof parsed === 'object' ? (parsed as Partial<StashedDeepLink>) : null;
-      if (candidate && typeof candidate.path === 'string') {
-        entry = { path: candidate.path, at: typeof candidate.at === 'number' ? candidate.at : Date.now() };
-      }
-      localStorage.removeItem(STASH_KEY);
-    }
+    localStorage.removeItem(STASH_KEY);
   } catch {
     return null;
   }

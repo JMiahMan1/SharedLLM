@@ -3,11 +3,26 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import Family from '../pages/Family';
+import { lockedFamilyTabs, useLockedMode } from '../lib/lockedMode';
 import { renderWithProviders } from './render';
 import { server } from './setup';
 
+vi.mock('../lib/lockedMode', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/lockedMode')>();
+  return { ...actual, lockedFamilyTabs: vi.fn(), useLockedMode: vi.fn() };
+});
+
+function lockFamilyTo(tabs: string[]) {
+  vi.mocked(useLockedMode).mockReturnValue({ active: true, sections: [] });
+  vi.mocked(lockedFamilyTabs).mockReturnValue(new Set(tabs));
+}
+
 describe('Family hub', () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    vi.mocked(useLockedMode).mockReset().mockReturnValue({ active: false, sections: [] });
+    vi.mocked(lockedFamilyTabs).mockReset();
+  });
 
   it('opens on chat with Nextcloud Talk conversations', async () => {
     renderWithProviders(<Family />);
@@ -32,6 +47,35 @@ describe('Family hub', () => {
     // the hub has to land on its games tab rather than the chat default.
     renderWithProviders(<Family />, { route: '/family?play=family-orbit-guard' });
     expect(await screen.findByTestId('family-games-tab')).toBeInTheDocument();
+  });
+
+  it('uses the first open tab when locked mode hides the requested tab', async () => {
+    lockFamilyTo(['games']);
+    renderWithProviders(<Family />, { route: '/family?tab=calls' });
+
+    expect(await screen.findByTestId('family-games-tab')).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-panel')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('family-calls-tab')).not.toBeInTheDocument();
+  });
+
+  it('keeps a game deep link on games when locked mode leaves only games open', async () => {
+    lockFamilyTo(['games']);
+    renderWithProviders(<Family />, { route: '/family?play=family-orbit-guard' });
+
+    expect(await screen.findByTestId('family-games-tab')).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-panel')).not.toBeInTheDocument();
+  });
+
+  it('renders no family tab panel when locked mode leaves none open', async () => {
+    lockFamilyTo([]);
+    renderWithProviders(<Family />, { route: '/family?tab=calls' });
+
+    expect(screen.getByTestId('family-page')).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-panel')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('family-calls-tab')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('family-games-tab')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('family-create')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('family-announce')).not.toBeInTheDocument();
   });
 
   it('switches to Games and Create tabs', async () => {

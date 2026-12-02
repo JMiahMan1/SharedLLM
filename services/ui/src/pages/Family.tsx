@@ -47,8 +47,11 @@ export default function Family() {
   const locked = useLockedMode();
   const openTabs = locked.active ? lockedFamilyTabs(locked.sections) : null;
   const tabs = openTabs ? TABS.filter((t) => openTabs.has(t.id)) : TABS;
-  // A locked mode that hides the tab a deep link landed on keeps the plain default.
-  const effectiveTab: Tab = openTabs && !openTabs.has(tab) ? 'chat' : tab;
+  // A locked mode that hides the requested tab uses the first tab it leaves
+  // open. If it leaves none open, no family panel may render.
+  const effectiveTab: Tab | null = openTabs
+    ? tabs.find((t) => t.id === tab)?.id ?? tabs[0]?.id ?? null
+    : tab;
 
   const changeTab = (next: Tab) => {
     const params = new URLSearchParams(searchParams);
