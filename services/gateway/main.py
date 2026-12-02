@@ -9102,6 +9102,7 @@ async def guardian_talk(request: Request):
                 parent, "family_safety", f"{name} would like to talk",
                 note or "No note, just a request to talk. A quiet moment together would mean a lot.",
                 link=_child_page(me), tag=f"talk:{me}", priority=4,
+                kind="talk", audience="parents",
             ))
         except Exception as exc:
             log.warning("[guardian] talk request to %s failed: %s", parent, exc)
@@ -9514,7 +9515,8 @@ def _my_screen_time() -> dict:
 
 
 async def _screen_time_notice(users: list[str], title: str, body: str, target: dict,
-                              actions: list[dict] | None = None, tag: str | None = None) -> None:
+                              actions: list[dict] | None = None, tag: str | None = None,
+                              *, kind: str = "screen_time", audience: str = "all") -> None:
     """Tell people about a screen-time or family-safety event.
 
     ``actions`` adds buttons (a parent's Approve / Disapprove); a tap on the
@@ -9525,7 +9527,8 @@ async def _screen_time_notice(users: list[str], title: str, body: str, target: d
     for user in users or []:
         try:
             payload = _notify.notice(user, "family_safety", title, body, link=target, actions=actions,
-                                     tag=tag or f"screen-time:{user}", replace=bool(tag))
+                                     tag=tag or f"screen-time:{user}", replace=bool(tag),
+                                     kind=kind, audience=audience)
             await _notify.send(payload)
         except Exception as exc:  # a missed notice never fails the request
             log.warning("[screen-time] notice to %s failed: %s", user, exc)
@@ -9624,6 +9627,7 @@ async def _earning_week(username: str, now: datetime) -> dict[str, Any]:
                 _notify.callback_action("Done right", "chore_check_decide", {"id": check.get("id"), "approve": True}),
                 _notify.callback_action("Redo it", "chore_check_decide", {"id": check.get("id"), "approve": False}),
             ],
+            kind="chore_check", audience="parents",
         )
     checks = [c for c in synced.get("checks") or [] if isinstance(c, dict)]
     approved: dict[str, int] = {}
@@ -9915,6 +9919,7 @@ async def guard_unlock_ask(request: Request):
             _child_page(child, focus=f"unlock-{asked['id']}" if asked.get("id") is not None else None),
             actions=_unlock_actions(asked.get("id"), minutes) if asked.get("id") is not None else None,
             tag=_unlock_tag(child),
+            kind="unlock_request", audience="parents",
         )
     return JSONResponse(status_code=status, content={k: v for k, v in (body or {}).items() if k != "notify"})
 
@@ -9953,7 +9958,8 @@ async def decide_unlock_request(request: Request, request_id: int, payload: dict
         else:
             title = f"{name}'s {device} stays locked"
             line = f"{by} said no to unlocking {name}'s {device}."
-        await _screen_time_notice(body.get("notify") or [], title, line, _child_page(child), tag=_unlock_tag(child))
+        await _screen_time_notice(body.get("notify") or [], title, line, _child_page(child),
+                                  tag=_unlock_tag(child), kind="unlock_decision")
     return status, {k: v for k, v in (body or {}).items() if k != "notify"}
 
 
@@ -10055,6 +10061,7 @@ async def guard_tamper(request: Request):
         f"{device[:1].upper() + device[1:]} protection changed",
         f"{name}'s {device} {_tamper_sentence(event, detail)}",
         _child_page(child, "devices"),
+        kind="tamper", audience="parents",
     )
     answer: dict = {"status": "SUCCESS"}
     dropped = (info or {}).get("dropped")
@@ -10158,6 +10165,7 @@ async def ask_a_parent(request: Request, payload: dict) -> tuple[int, dict]:
             _child_page(child, focus=f"guard-{request_id}" if request_id is not None else None),
             actions=_decide_actions("guard_decide", request_id, "approve") if request_id is not None else None,
             tag=tag,
+            kind="guardian_request", audience="parents",
         )
     return status, {k: v for k, v in (body or {}).items() if k != "notify"}
 
@@ -10195,7 +10203,8 @@ async def decide_guard_request(request: Request, request_id: int, payload: dict)
             title, line = "App unlocked", f"You can use {what} for a while."
         else:
             title, line = "Approved", f"A parent said yes to {what}."
-        await _screen_time_notice(body.get("notify") or [], title, line, _my_screen_time())
+        await _screen_time_notice(body.get("notify") or [], title, line, _my_screen_time(),
+                                  kind="guardian_decision")
     return status, {k: v for k, v in (body or {}).items() if k != "notify"}
 
 
@@ -10383,7 +10392,7 @@ async def screen_time_pause(request: Request, username: str):
             text = f"You paused your {device} for now." if mine else f"A parent paused your {device} for now."
         else:
             title, text = f"{device[:1].upper() + device[1:]} unpaused", f"Your {device} is back on."
-        await _screen_time_notice([username], title, text, _my_screen_time())
+        await _screen_time_notice([username], title, text, _my_screen_time(), kind="device")
         # The Devices page's lock/unlock is this pause; keep it in the MDM audit
         # log (Phase 12) so "who locked a device, and when" has one answer. A
         # lock is only logged when the phone can really lock itself: a device
@@ -10405,7 +10414,7 @@ async def screen_time_bonus(request: Request, username: str):
     status, body = await _identity_as_caller(request, "POST", f"/api/screen-time/{username}/bonus", json=payload)
     if status == 200:
         minutes = (body.get("request") or {}).get("granted_minutes")
-        await _screen_time_notice(body.get("notify") or [], "Bonus time", f"A parent added {minutes} minutes for today.", _my_screen_time())
+        await _screen_time_notice(body.get("notify") or [], "Bonus time", f"A parent added {minutes} minutes for today.", _my_screen_time(), kind="screen_time_bonus")
     return JSONResponse(status_code=status, content=body)
 
 
@@ -10431,6 +10440,7 @@ async def screen_time_ask(request: Request):
             _child_page(str(asked.get("username") or ""), focus=f"time-{request_id}" if request_id is not None else None),
             actions=_more_time_actions(str(asked.get("username") or ""), request_id, asked.get("minutes"))
             if request_id is not None else None,
+            kind="screen_time_request", audience="parents",
         )
     return JSONResponse(status_code=status, content=body)
 
@@ -10460,6 +10470,7 @@ async def decide_more_time(request: Request, request_id: int, payload: dict) -> 
             "More time granted" if granted else "Not this time",
             f"You have {decided.get('granted_minutes')} more minutes today." if granted else "A parent said not today.",
             _my_screen_time(),
+            kind="screen_time_decision",
         )
     return status, body
 

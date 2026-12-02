@@ -796,6 +796,7 @@ async def _tell_partner(token: str, chat: dict[str, Any], record: dict[str, Any]
             others,
             lambda person: notify.notice(
                 person, "chat", "Private chat", f"New private message from {private_chat._display(me)}",
+                sender="gateway.private_chat_messages",
                 link=target, priority=4, tag=f"chat:{token}", actions=[notify.view_action(target)],
                 data={"token": token, "message_id": record["id"], "private": True},
                 once=f"chat:{token}:{record['id']}",
