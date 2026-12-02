@@ -2908,6 +2908,10 @@ export interface HealthProfile {
   metrics: Record<HealthMetricSwitch, boolean>;
   /** The switches this person may change, in settings order. */
   metric_catalog: Array<{ key: HealthMetricSwitch; label: string; default: boolean }>;
+  /** The dashboard card order, sizes and hidden flags (services/health/preferences.py). */
+  dashboard: HealthDashboardItem[];
+  /** Every card the dashboard knows, in the order a fresh one uses. */
+  dashboard_catalog: Array<{ key: HealthDashboardCardKey; label: string; default: boolean }>;
   updated_at?: string;
 }
 
@@ -2927,6 +2931,35 @@ export type HealthMetricSwitch =
   | 'coach'
   | 'jarvis_use'
   | 'fasting';
+
+/** Card width in the dashboard grid: small one cell, medium two, large the row. */
+export type HealthCardSize = 'small' | 'medium' | 'large';
+
+export type HealthDashboardCardKey =
+  | 'rings'
+  | 'steps'
+  | 'active_minutes'
+  | 'sleep'
+  | 'nutrition'
+  | 'water'
+  | 'fasting'
+  | 'cycle'
+  | 'screen_time'
+  | 'family_challenge'
+  | 'cheers'
+  | 'coach'
+  | 'lessons'
+  | 'weekly_digest'
+  | 'jarvis_use'
+  | 'streaks';
+
+export interface HealthDashboardItem {
+  key: HealthDashboardCardKey;
+  /** Optional on the wire for older servers; the client fills it from its catalog. */
+  label?: string;
+  hidden: boolean;
+  size: HealthCardSize;
+}
 
 export interface SleepSession {
   id: number;
