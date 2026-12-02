@@ -48,6 +48,13 @@ PREEMPTION_FLAG_TTL_SECONDS = 3600
 _DELETE_IF_EQUALS = (
     "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end"
 )
+#: Take a mission's ownership key over from a dead job: write ARGV[2] with TTL
+#: ARGV[3] only while the key still holds ARGV[1], so two jobs that both found
+#: the old holder dead cannot both believe they own the mission.
+_TAKE_OWNERSHIP = (
+    "if redis.call('get', KEYS[1]) == ARGV[1] then "
+    "redis.call('set', KEYS[1], ARGV[2], 'EX', tonumber(ARGV[3])) return 1 else return 0 end"
+)
 
 
 #: claim_job's script results.
@@ -93,6 +100,8 @@ class JobStatus:
     PROCESSING = "processing"
     COMPLETED = "completed"
     FAILED = "failed"
+    #: Ended without running (a duplicate job, or a mission already finished).
+    CANCELLED = "cancelled"
 
 
 class InferenceJobQueue:
@@ -108,6 +117,8 @@ class InferenceJobQueue:
         self.DEAD_LETTER_KEY = "raven:inference_dead_letter"
         self.JOB_PREFIX = "raven:job:"
         self.LEASE_PREFIX = "raven:lease:"
+        #: One job may own a mission: see claim_mission(). TTL follows the lease.
+        self.MISSION_OWNER_PREFIX = "raven:mission:owner:"
         self.DEFAULT_TTL_SECONDS = 3600
         self.LEASE_TTL_SECONDS = 120
         self.MAX_ATTEMPTS = 3
@@ -291,6 +302,79 @@ class InferenceJobQueue:
         # two hours, and a record that expired after one made the orphan
         # reaper fail the mission while it was still running.
         await self._redis.expire(f"{self.JOB_PREFIX}{job_id}", self.DEFAULT_TTL_SECONDS)  # type: ignore[misc]
+        # The mission's ownership claim expires with the lease, so it is
+        # refreshed on the same heartbeat: while this job's lease is alive no
+        # other job may run the same mission.
+        await self._refresh_mission_claim(job_id)
+
+    async def _refresh_mission_claim(self, job_id: str) -> None:
+        """Re-assert ``raven:mission:owner:<id>`` for the job's own mission."""
+        raw = await self._redis.get(f"{self.JOB_PREFIX}{job_id}")  # type: ignore[misc]
+        if not raw:
+            return
+        try:
+            mission_id = (json.loads(raw).get("payload") or {}).get("_mission_id")
+        except (json.JSONDecodeError, ValueError, AttributeError):
+            return
+        if not mission_id:
+            return
+        key = f"{self.MISSION_OWNER_PREFIX}{mission_id}"
+        if await self._redis.set(key, job_id, nx=True, ex=self.LEASE_TTL_SECONDS):  # type: ignore[misc]
+            return  # the claim had lapsed; take it again
+        if await self._redis.get(key) == job_id:  # type: ignore[misc]
+            await self._redis.expire(key, self.LEASE_TTL_SECONDS)  # type: ignore[misc]
+
+    async def claim_mission(self, mission_id: str | int, job_id: str) -> str | None:
+        """Take the mission's one-job claim for ``job_id``.
+
+        Returns None when this job owns the mission, or the id of the job that
+        still owns it (this one is a duplicate). The key carries the job lease's
+        TTL and is refreshed by ``heartbeat_job``, so it lapses exactly when the
+        holder's lease does; a holder whose lease is already gone is dead and
+        its stale claim is taken over instead of blocking the new job.
+        """
+        if not self._redis:
+            await self.connect()
+        assert self._redis is not None
+        key = f"{self.MISSION_OWNER_PREFIX}{mission_id}"
+        for _ in range(3):
+            if await self._redis.set(key, job_id, nx=True, ex=self.LEASE_TTL_SECONDS):  # type: ignore[misc]
+                return None
+            holder = await self._redis.get(key)  # type: ignore[misc]
+            if holder is None:
+                continue  # expired between the two calls; take it on the next round
+            if holder == job_id:
+                await self._redis.expire(key, self.LEASE_TTL_SECONDS)  # type: ignore[misc]
+                return None
+            if not await self._redis.exists(f"{self.LEASE_PREFIX}{holder}"):  # type: ignore[misc]
+                # Dead holder: swap its claim for ours, but only while the key
+                # still holds its id, so a competing claimer cannot be clobbered.
+                if await self._redis.eval(  # type: ignore[misc]
+                    _TAKE_OWNERSHIP, 1, key, holder, job_id, self.LEASE_TTL_SECONDS
+                ):
+                    return None
+                continue
+            return holder
+        # The key keeps disappearing between the calls: take it if it is free.
+        if await self._redis.set(key, job_id, nx=True, ex=self.LEASE_TTL_SECONDS):  # type: ignore[misc]
+            return None
+        return await self._redis.get(key) or "unknown"  # type: ignore[misc]
+
+    async def release_mission(self, mission_id: str | int, job_id: str) -> None:
+        """Drop the mission claim, but only while it is still this job's.
+
+        A job must not fail because its claim could not be released, so an error
+        here is logged and swallowed: the key lapses with the lease anyway.
+        """
+        if not self._redis:
+            await self.connect()
+        assert self._redis is not None
+        try:
+            await self._redis.eval(  # type: ignore[misc]
+                _DELETE_IF_EQUALS, 1, f"{self.MISSION_OWNER_PREFIX}{mission_id}", job_id
+            )
+        except Exception as e:
+            log.warning("Could not release mission %s's claim for job %s: %s", mission_id, job_id, e)
 
     async def complete_job(self, job_id: str, result: Any):
         if not self._redis:
@@ -344,6 +428,32 @@ class InferenceJobQueue:
         await self._finalize_job(job_id)
         _count_outcome(job, failed=True, error=error, detail=detail)
         log.error(f"Job {job_id} failed: {error}")
+
+    async def cancel_job(self, job_id: str, error: str):
+        """End a job that must not run: it is a duplicate for a mission another
+        job owns, or the mission has already reached a terminal status."""
+        if not self._redis:
+            await self.connect()
+        assert self._redis is not None
+        job_raw = await self._redis.get(f"{self.JOB_PREFIX}{job_id}")  # type: ignore[misc]
+        if not job_raw:
+            return
+
+        job = json.loads(job_raw)
+        job["status"] = JobStatus.CANCELLED
+        job["error"] = error
+        job["completed_at"] = time.time()
+
+        await self._redis.set(
+            f"{self.JOB_PREFIX}{job_id}",
+            json.dumps(job),
+            ex=self.DEFAULT_TTL_SECONDS,
+        )  # type: ignore[misc]
+        await self._redis.lrem(self.PROCESSING_KEY, 1, job_id)  # type: ignore[misc]
+        await self._publish_status(job_id, JobStatus.CANCELLED)
+        await self._finalize_job(job_id)
+        _count_outcome(job, failed=True, error=error)
+        log.warning(f"Job {job_id} cancelled: {error}")
 
     async def peek_job(self) -> dict[str, Any] | None:
         """The job ``claim_job`` would take next, without taking it (None when empty)."""
