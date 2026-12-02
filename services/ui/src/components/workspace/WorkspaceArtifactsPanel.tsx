@@ -96,7 +96,7 @@ function previewKind(ext: string): 'image' | 'audio' | 'video' | 'pdf' | 'text' 
 
 async function blobToText(blob: Blob): Promise<string> {
   const text = await blob.text();
-  return text.length > 20000 ? `${text.slice(0, 20000)}\n\n… truncated preview …` : text;
+  return text.length > 20000 ? `${text.slice(0, 20000)}\n\n... truncated preview ...` : text;
 }
 
 export default function WorkspaceArtifactsPanel({
@@ -275,8 +275,7 @@ export default function WorkspaceArtifactsPanel({
       toast.success('File deleted');
       setSelected((prev) => { const n = { ...prev }; delete n[path]; return n; });
       setLoading(true);
-      setLoading(true);
-    await load();
+      await load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Delete failed');
     }
@@ -333,8 +332,7 @@ export default function WorkspaceArtifactsPanel({
       toast.success(`Removed ${resp.deleted_files} file(s), freed ${formatBytes(resp.freed_bytes)}`);
       setSelected({});
       setLoading(true);
-      setLoading(true);
-    await load();
+      await load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Purge failed');
     }
@@ -430,7 +428,7 @@ export default function WorkspaceArtifactsPanel({
         <button type="button" disabled={selectedPaths.length === 0} onClick={() => void deleteSelected()} className="px-3 py-1.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 hover:bg-red-500/20 disabled:opacity-40">Delete selected</button>
       </div>
 
-      {loading ? <div className="text-sm text-slate-500">Loading artifacts…</div> : null}
+      {loading ? <div className="text-sm text-slate-500">Loading artifacts...</div> : null}
       {!loading && filtered.length === 0 ? <div className="text-sm text-slate-500">No artifacts found.</div> : null}
 
       <div className="space-y-4">

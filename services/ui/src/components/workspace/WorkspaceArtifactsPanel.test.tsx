@@ -1,7 +1,8 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import WorkspaceArtifactsPanel from './WorkspaceArtifactsPanel';
+import type { Workspace } from '../../services/api';
 import { renderWithProviders } from '../../test/render';
 import { server } from '../../test/setup';
 
@@ -17,7 +18,7 @@ const workspace = {
   auto_pull_enabled: false,
   owner_user: 'alice',
   quota_mb: 100,
-} as any;
+} as Workspace;
 
 describe('WorkspaceArtifactsPanel', () => {
   it('renders summary, filters, and actions', async () => {
@@ -53,5 +54,78 @@ describe('WorkspaceArtifactsPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Images' }));
     await waitFor(() => expect(screen.queryByText('report.pdf')).not.toBeInTheDocument());
+  });
+
+  it('previews and bulk-deletes selected files', async () => {
+    const deleted: string[] = [];
+    server.use(
+      http.post('/api/workspaces/files/list', () =>
+        HttpResponse.json({
+          status: 'SUCCESS',
+          entries: [
+            { name: 'report.pdf', path: 'docs/report.pdf', is_dir: false, size: 2048, mtime: 1700000000 },
+            { name: 'photo.png', path: 'images/photo.png', is_dir: false, size: 4096, mtime: 1700000100 },
+          ],
+        }),
+      ),
+      http.get('/api/workspaces/storage/summary', () =>
+        HttpResponse.json({ status: 'SUCCESS', workspaces: [], users: [] }),
+      ),
+      http.post('/api/workspaces/files/raw', () =>
+        HttpResponse.text('pdf-bytes', { headers: { 'Content-Type': 'application/pdf' } }),
+      ),
+      http.post('/api/workspaces/files/delete', async ({ request }) => {
+        const body = (await request.json()) as { relative_path: string };
+        deleted.push(body.relative_path);
+        return HttpResponse.json({ status: 'SUCCESS' });
+      }),
+    );
+
+    renderWithProviders(<WorkspaceArtifactsPanel workspace={workspace} isAdmin={false} onOpenFile={() => {}} />);
+
+    const row = (await screen.findByText('report.pdf')).closest('.rounded-xl') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Preview' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(document.querySelector('iframe[title="docs/report.pdf"]')).not.toBeNull();
+
+    fireEvent.click(screen.getByLabelText('Select docs/report.pdf'));
+    fireEvent.click(screen.getByLabelText('Select images/photo.png'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
+
+    await waitFor(() => expect(deleted.sort()).toEqual(['docs/report.pdf', 'images/photo.png']));
+  });
+
+  it('only admins can remove all files', async () => {
+    const purged: string[] = [];
+    server.use(
+      http.post('/api/workspaces/files/list', () =>
+        HttpResponse.json({ status: 'SUCCESS', entries: [] }),
+      ),
+      http.get('/api/workspaces/storage/summary', () =>
+        HttpResponse.json({ status: 'SUCCESS', workspaces: [], users: [] }),
+      ),
+      http.post('/api/workspaces/ws1/purge-files', ({ request }) => {
+        purged.push(request.url);
+        return HttpResponse.json({
+          workspace_id: 'ws1',
+          deleted_files: 0,
+          deleted_dirs: 0,
+          freed_bytes: 0,
+          used_bytes: 0,
+        });
+      }),
+    );
+
+    const { unmount } = renderWithProviders(
+      <WorkspaceArtifactsPanel workspace={workspace} isAdmin={false} onOpenFile={() => {}} />,
+    );
+    await screen.findByText('No artifacts found.');
+    expect(screen.queryByRole('button', { name: 'Remove all files' })).not.toBeInTheDocument();
+    unmount();
+
+    renderWithProviders(<WorkspaceArtifactsPanel workspace={workspace} isAdmin onOpenFile={() => {}} />);
+    await screen.findByText('No artifacts found.');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove all files' }));
+    await waitFor(() => expect(purged).toHaveLength(1));
   });
 });

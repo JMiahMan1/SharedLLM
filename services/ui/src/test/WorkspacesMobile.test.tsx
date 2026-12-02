@@ -1,11 +1,15 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import Workspaces from '../pages/Workspaces';
 import WorkspaceIDE from '../components/workspace/WorkspaceIDE';
 import type { Workspace } from '../types/api';
 import { renderWithProviders } from './render';
 import { server } from './setup';
+
+// The IDE's file tree renders PdfViewer for PDFs; its pdfjs worker URL is
+// irrelevant to these navigation tests and happy-dom refuses the `?url` asset.
+vi.mock('../components/workspace/viewers/PdfViewer', () => ({ PdfViewer: () => null }));
 
 const listOf = (...workspaces: Record<string, unknown>[]) =>
   http.get('/api/workspaces', () => HttpResponse.json({ status: 'SUCCESS', workspaces }));
