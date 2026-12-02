@@ -191,9 +191,9 @@
 #                                  state's rotating ?token=, or a bearer token and
 #                                  an entity the user may see)
 #   /api/tts_proxy/*               spoken audio (the clip's unguessable name is the credential)
-#   /api/wake_models/*             household wake word models (the unguessable token is the credential)
-# Everything else (the REST API, /hub/* administration) answers 404 from
-# outside; the LAN still reaches the hub on :8123 directly.
+# Everything else (the REST API, /hub/* administration, household wake word
+# models) answers 404 from outside; the LAN still reaches the hub on :8123
+# directly.
 http://{$HOMEHUB_EXTERNAL_HOST:homehub.invalid} {
     log {
         output stdout
@@ -214,7 +214,7 @@ http://{$HOMEHUB_EXTERNAL_HOST:homehub.invalid} {
             }
         }
     }
-    @companion path /api/webhook/* /api/mobile_app/registrations /auth/* /api/websocket /api/camera_proxy/* /api/camera_proxy_stream/* /api/image_proxy/* /api/tts_proxy/* /api/wake_models/*
+    @companion path /api/webhook/* /api/mobile_app/registrations /auth/* /api/websocket /api/camera_proxy/* /api/camera_proxy_stream/* /api/image_proxy/* /api/tts_proxy/*
     handle @companion {
         request_body {
             max_size 1MB

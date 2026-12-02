@@ -126,6 +126,9 @@ Total: about 4 to 5 days of work and 8 to 10 GPU hours, spread over 3 or 4 quiet
 
 ## Household wake models
 
+Household wake word models are trained on family voices and are **LAN-only**: HomeHub serves them only to
+private/loopback callers, and they are not reachable from outside the home network.
+
 A household-trained microWakeWord v2 model (for example `hey_jarvis_family`) is a pair of files dropped into
 HomeHub's data dir: `<data>/wake_models/<id>.json` and the `.tflite` the manifest names (usually `<id>.tflite`).
 The folder is overridable with the `HUB_WAKE_MODELS_DIR` environment variable. Each file goes through the same
@@ -142,9 +145,9 @@ fields `manifest` and `model`, optional `model_id`; the gateway proxies this at
 models). Local models show with a "Household" label. HomeHub installs and tunes them like the official models, and
 the same per-Echo sensitivity presets apply.
 
-**ESPHome satellites:** HomeHub serves local models at `/api/wake_models/{token}/{id}.json` (and the sibling
-`.tflite`), where the unguessable token is the credential (like `/api/tts_proxy/`). Get the satellite-ready
-manifest URL with `GET /hub/wake_models/{id}/satellite_url` (gateway:
+**ESPHome satellites (LAN-only):** HomeHub serves local models at `/api/wake_models/{token}/{id}.json` (and the sibling
+`.tflite`) to LAN callers only; the unguessable token is the credential (like `/api/tts_proxy/`). Get the satellite-ready
+LAN manifest URL with `GET /hub/wake_models/{id}/satellite_url` (gateway:
 `GET /api/homehub/wake-models/{id}/satellite-url`), then paste it into ESPHome:
 
 ```yaml

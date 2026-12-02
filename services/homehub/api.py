@@ -10,6 +10,7 @@ import asyncio
 import contextlib
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -115,6 +116,19 @@ def parse_time(raw: str | None) -> datetime | None:
 
 def _error(status: int, message: str) -> JSONResponse:
     return JSONResponse({"message": message}, status_code=status)
+
+
+def _is_lan_client(request: Request) -> bool:
+    """True when the direct peer is a private or loopback address."""
+    client = request.client
+    host = client.host if client else ""
+    if not host:
+        return False
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return addr.is_private or addr.is_loopback
 
 
 #: What a user whose login provider limits their entities may call (everything else is the admins').
@@ -546,6 +560,8 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
 
         from services.homehub import hassmic
 
+        if not _is_lan_client(request):
+            return _error(404, "Not found")
         m = re.fullmatch(r"([a-z0-9][a-z0-9_-]{0,39})\.(json|tflite)", filename)
         if not m or not secrets.compare_digest(token, hassmic.wake_models_token(hub)):
             return _error(404, "Not found")
@@ -934,9 +950,14 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
         cache = hassmic.wake_model_cache(hub)
         if not cache.is_local(model_id):
             raise HTTPException(404, detail="Local wake word model not found")
+        from services.homehub import tts
+
         token = hassmic.wake_models_token(hub)
         path = f"/api/wake_models/{token}/{model_id}.json"
-        base = str(request.base_url).rstrip("/")
+        try:
+            base = tts._base_url()
+        except Exception as exc:
+            raise HTTPException(503, detail=f"HomeHub LAN address is not configured: {exc}") from None
         return {"model_id": model_id, "path": path, "url": base + path}
 
     @app.post("/hub/wake_models/upload")

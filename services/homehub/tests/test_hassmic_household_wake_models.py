@@ -63,7 +63,7 @@ def app_client(hub):
     runtime = Runtime(hub, hub.store)
     auth = Auth(hub.store, SECRET)
     app = build_app(runtime, auth)
-    with TestClient(app) as client:
+    with TestClient(app, client=("192.168.1.5", 12345)) as client:
         yield client, hub
 
 
@@ -147,7 +147,23 @@ def test_serving_route_requires_valid_token_and_filename(app_client):
     assert client.get(f"/api/wake_models/{token}/bad%2Fname.json").status_code == 404
 
 
-def test_upload_and_delete_admin_only(app_client):
+def test_serving_route_rejects_non_lan_client(app_client):
+    _client, hub = app_client
+    local_dir = os.path.join(hub.data_dir, "wake_models")
+    _write_local(local_dir, "hey_jarvis_family")
+    token = hassmic.wake_models_token(hub)
+
+    runtime = Runtime(hub, hub.store)
+    auth = Auth(hub.store, SECRET)
+    app = build_app(runtime, auth)
+    with TestClient(app, client=("8.8.8.8", 54321)) as external:
+        r = external.get(f"/api/wake_models/{token}/hey_jarvis_family.json")
+        assert r.status_code == 404
+        r_t = external.get(f"/api/wake_models/{token}/hey_jarvis_family.tflite")
+        assert r_t.status_code == 404
+
+
+def test_upload_and_delete_admin_only(app_client, monkeypatch):
     client, hub = app_client
     model_id = "hey_jarvis_family"
     manifest = _manifest(model_id)
@@ -180,11 +196,15 @@ def test_upload_and_delete_admin_only(app_client):
     local = [m for m in models if m["id"] == model_id]
     assert local and local[0]["label"] == "Household"
 
-    # satellite URL
+    # satellite URL uses the LAN base, never the external host
+    monkeypatch.setenv("EXECUTION_EXTERNAL_HOST", "192.168.1.10")
+    monkeypatch.delenv("HOMEHUB_EXTERNAL_URL", raising=False)
     url = client.get(f"/hub/wake_models/{model_id}/satellite_url", headers=_admin(client))
     assert url.status_code == 200
-    assert "/api/wake_models/" in url.json()["path"]
-    assert url.json()["path"].endswith("/hey_jarvis_family.json")
+    body = url.json()
+    assert body["path"].endswith("/hey_jarvis_family.json")
+    assert body["url"] == f"http://192.168.1.10:8123{body['path']}"
+    assert "external" not in body["url"]
 
     # delete requires admin
     r = client.delete(f"/hub/wake_models/{model_id}")
