@@ -1,7 +1,8 @@
 # Weather
 
-The household forecast, weather reminders sent to phones (and actions they
-run), the weather on the dashboard and calendar, and the weather measured
+The household forecast, weather notices sent to phones (the admin's reminder
+rules, built-in storms and upcoming events, official warnings and a morning
+outlook), the weather on the dashboard and calendar, and the weather measured
 against energy use and anything else a sensor or service tracks. One source,
 one cache, one event stream, many readers.
 
@@ -89,6 +90,26 @@ temperature) always use the household forecast (`GET /api/weather?household=true
 Household weather reminders keep the places the admin set them for. Deleting
 a user deletes their weather choice.
 
+### Each person's weather notices
+
+Under the place and units on **Settings > Weather** are four switches and a
+time. They are stored in the same `UserWeatherSetting` row (`notifications`
+and `outlook_time`) and returned by `GET/PUT /api/users/me/weather`:
+
+| Setting | Default | What it controls |
+|---|---|---|
+| `notifications.storms` | on | Built-in storm and upcoming event notices (thunderstorms, heavy rain, snow, freezing rain, high gusts, extreme heat or cold, a big temperature drop) |
+| `notifications.warnings` | on | Official US National Weather Service warnings at home |
+| `notifications.outlook` | on for adults, off for children and teens | The morning outlook |
+| `notifications.reminders` | on | The admin's `weather_reminders` rules that name the person, or name everyone |
+| `outlook_time` | `06:30` | Local household time for the morning outlook |
+
+A missing key uses its default, so a person can switch one thing off without
+resetting the others. The switches are per person; the category switches in
+Settings > Notifications remain the household-wide mute for all weather
+notices. The outlook time uses the household time zone, not each person's
+phone zone.
+
 ## Forecast and cache
 
 Execution caches each location's forecast in Redis
@@ -152,6 +173,91 @@ the forecast meets it within the next `hours`:
   `ha_service` runs a Home Assistant service with the system account; `call`
   posts the `alert.started` event to a known service (see Events). The admin
   form has "Send a notice" and "Also run a Home Assistant action".
+
+## Storms and upcoming events
+
+No extra source and no admin setup: the same Open-Meteo forecast is scanned for
+eight built-in events, first spell first, in the next 24 hours
+(`detect_events`). The thresholds are in the household's units.
+
+| `kind` | Triggers on |
+|---|---|
+| `thunderstorm` | WMO code 95, 96 or 99, or the storm icon |
+| `heavy_rain` | 0.2 in / 5 mm in an hour, or 1 in / 25 mm in the day |
+| `snow` | 0.5 in / 1 cm across a spell |
+| `freezing_rain` | WMO code 56, 57, 66 or 67, or sleet with precipitation |
+| `wind` | gusts 40 mph / 65 km/h |
+| `heat` | 95 °F / 35 °C |
+| `cold` | 10 °F / -12 °C |
+| `temperature_drop` | 20 °F / 11 °C colder within six hours |
+
+A notice goes out ahead of the event with the window in its title and the
+useful number in its body: "Thunderstorms likely 3 PM to 6 PM. Gusts to 35 mph
+possible.", "Heavy rain 2 PM to 5 PM, about 0.4 in.", "Turning much colder",
+"Down 25°F by 4 PM." The title is short enough for the phone; the full wording
+is the body. Each kind is a `weather` notice with tag `weather:event:<kind>` and
+category `weather`, and opens `/weather?day=today`.
+
+- **One notice per spell.** State is in Redis `weather:event_state`. A spell
+  whose start moves by two hours or less stays quiet; a bigger move sends one
+  "Update:" notice. A spell that disappears before it ends sends one quiet
+  "All clear:" notice (priority 2). The next pass catches a later spell once
+  the first has ended, so two rounds of storms in a day are two notices.
+- **Quiet hours.** Event notices are not sent between 10 PM and 7 AM household
+  local time. The state is left untouched, so an event still ahead at 7 AM is
+  announced then; one that came and went overnight is not.
+- **Per person.** `notifications.storms` switches them off for that person;
+  telemetry's `weather` category switch still mutes all weather notices.
+
+## Official warnings
+
+For the home location, execution asks the US National Weather Service
+(`https://api.weather.gov/alerts/active?point=<lat>,<lon>`, free and keyless)
+once every pass. The `User-Agent` names Jarvis and a generic contact
+(`weather@localhost`), never a person's email. Alerts are parsed from the
+GeoJSON answer by `parse_nws_alerts`.
+
+| NWS severity | What happens |
+|---|---|
+| Extreme | Notice at priority 5, through the high-importance warning channel, even during quiet hours (a tornado warning) |
+| Severe | Notice at priority 4, held during quiet hours |
+| Moderate | Notice at priority 3, held during quiet hours |
+| Minor, Unknown | No immediate notice; listed in the morning outlook only |
+
+- **One notice per alert id**, tag `weather:alert:<id>`, opening
+  `/weather?alert=<id>`. An alert whose severity rises sends one "Update:"
+  notice; one that expires, is cancelled or drops out of the active list sends
+  one quiet ended note. State is in Redis `weather:alert_state`.
+- **Outside the US or an NWS failure**: a 404 or any other failure is logged at
+  info and skipped; nothing is sent and nothing retries tightly. No other
+  country's alerts are invented.
+- **Another provider later**: `fetch_alerts(loc, provider=...)` looks the name
+  up in `ALERT_PROVIDERS`. MeteoAlarm, say, only adds a fetch and parse
+  function behind the same interface. The category is `weather_warning`, which
+  has its own high-importance Android channel (`jarvis_weather_warning`).
+- **Per person.** `notifications.warnings` switches official warnings off for
+  that person.
+
+## Morning outlook
+
+Once a day at each person's `outlook_time` (default 06:30 household local;
+off by default for children and teens), execution sends one `weather` notice:
+
+- Title: "Today: 72°F and sunny, rain after 5".
+- Body: today's high and low, the sky by morning, afternoon and evening, rain
+  chance and when it starts, the strongest gust, peak UV, sunrise and sunset,
+  any active official warnings, and the first planning hint from the forecast
+  ("Bring a jacket tonight.", "Best outdoor window 10 AM to 3 PM.").
+
+The last-sent local date is in Redis `weather:outlook_sent`, field per person,
+so a restart, or a second pass, never sends it twice. A pass between the chosen
+time and noon sends it (or within four hours for a chosen time after noon); a
+service that was down all morning does not send a stale outlook at dinner.
+The outlook is the one scheduled digest that is allowed inside quiet hours,
+because the person chose its time; the automatic event and warning notices
+still observe 10 PM to 7 AM. The admin's own reminder rules run when their
+forecast condition is met, including overnight, because an admin wrote them
+for that weather. `notifications.outlook` switches it off.
 
 ## Calendar
 
@@ -304,7 +410,7 @@ Gateway (`services/gateway/weather_routes.py`):
 | `POST /api/weather/reminders/test` | admins | `{"rule": {...}}`; sends it to the caller now |
 | `GET /api/weather/correlations?days=&metric=` | admins | every metric (or one) against the weather |
 | `GET /api/weather/integrations` | admins | events, known services, metric modes, every metric (for the admin screen) |
-| `GET/PUT /api/users/me/weather` | anyone signed in (identity) | the caller's `location`, `follow` (their phone) and `units`; null = household default; `live` says the phone's fix is in use |
+| `GET/PUT /api/users/me/weather` | anyone signed in (identity) | the caller's `location`, `follow` (their phone), `units`, `notifications` (`storms`, `warnings`, `outlook`, `reminders`) and `outlook_time`; null or a missing key = the house or age default; `live` says the phone's fix is in use |
 
 Execution (internal, `X-Internal-Secret`): `GET /weather/forecast`
 (optionally `?latitude=&longitude=&name=&units=`, or `?user=` for that person's own), `GET /weather/heads-up?user=`,
@@ -318,13 +424,17 @@ Execution (internal, `X-Internal-Secret`): `GET /weather/forecast`
 
 ```bash
 docker logs --since 1h sharedllm_execution 2>&1 | grep '\[weather\]'
-docker exec -i sharedllm_redis redis-cli --scan --pattern 'weather:*'  # read-only look at the cache and day store
+docker exec -i sharedllm_redis redis-cli --scan --pattern 'weather:*'  # read-only look at the cache, state and day store
+docker exec -i sharedllm_redis redis-cli HGETALL weather:event_state  # announced storm and event spells
+docker exec -i sharedllm_redis redis-cli HGETALL weather:alert_state  # official warnings already announced
+docker exec -i sharedllm_redis redis-cli HGETALL weather:outlook_sent  # each person's last outlook date
 docker exec -i sharedllm_redis redis-cli XREVRANGE weather:events + - COUNT 5  # the latest events
 ```
 
 Tests: `services/common/tests/test_weather_forecast.py`,
 `services/common/tests/test_weather_client.py`,
 `services/execution/tests/test_weather_reminders.py`,
+`services/execution/tests/test_weather_notifications.py`,
 `services/execution/tests/test_weather_metrics_bus.py`,
 `services/gateway/tests/test_weather_routes.py`,
 `services/identity/tests/test_telemetry_weather.py`,
