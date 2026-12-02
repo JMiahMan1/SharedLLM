@@ -10,6 +10,7 @@ import { useFamilyDirectory } from '../chat/familyDirectory';
 import ShareToChatSheet from '../bible/ShareToChatSheet';
 import type { HealthChallenge, HealthChallengeKind } from '../../types/api';
 import { confirmDialog } from '../ui/confirmDialog';
+import MetricCard from './MetricCard';
 
 const TARGETS = [1, 2, 3, 4, 5, 6, 7];
 
@@ -68,26 +69,12 @@ export default function FamilyChallengeCard() {
   const chosenKind = kind || open[0]?.kind || '';
 
   return (
-    <section
-      className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5"
-      aria-labelledby="family-challenge-heading"
-      data-testid="family-challenge"
+    <MetricCard
+      testId="family-challenge"
+      title="Family challenge"
+      icon={Trophy}
+      caption={data ? `${formatDayLabel(data.week_start)} - ${formatDayLabel(data.week_end)}` : undefined}
     >
-      <div className="flex items-center justify-between gap-3">
-        <h3
-          id="family-challenge-heading"
-          className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
-        >
-          <Trophy size={13} className="text-amber-300" />
-          Family challenge
-        </h3>
-        {data && (
-          <span className="text-[10px] text-slate-500">
-            {formatDayLabel(data.week_start)} - {formatDayLabel(data.week_end)}
-          </span>
-        )}
-      </div>
-
       {isError || !data ? (
         <div className="mt-2 flex items-center gap-3" data-testid="family-challenge-error">
           <p className="text-xs text-amber-300">The family challenge could not be loaded.</p>
@@ -118,7 +105,7 @@ export default function FamilyChallengeCard() {
                   {challenge.leaderboard.map((row) => (
                     <li key={row.user_id} className="text-xs" data-testid={`standing-${challenge.kind}-${row.user_id}`}>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="flex min-w-0 items-center gap-1 truncate text-slate-300">
+                        <span className="flex min-w-0 flex-wrap items-center gap-1 break-words text-slate-300">
                           {nameOf(row.user_id)}
                           {row.reached && <Check size={12} className="shrink-0 text-emerald-300" aria-label="reached" />}
                         </span>
@@ -231,6 +218,6 @@ export default function FamilyChallengeCard() {
           onClose={() => setSharing(null)}
         />
       )}
-    </section>
+    </MetricCard>
   );
 }

@@ -8,6 +8,7 @@ import { formatMinutes } from '../../lib/healthHub';
 import { errorText } from '../../lib/errorText';
 import { fastClock, formatCountdown, localWhen, startedAtFromClock } from '../../lib/fastingClock';
 import FastingGuide from './FastingGuide';
+import MetricCard from './MetricCard';
 import NumberField from '../ui/NumberField';
 
 /** An instant as a `datetime-local` value in this device's time. */
@@ -127,11 +128,20 @@ export default function FastingCard() {
   if (data && !data.allowed) return null;
 
   return (
-    <section className="glass-panel rounded-2xl border border-white/5 p-4" aria-labelledby="fasting-heading" data-testid="fasting-card">
-      <h3 id="fasting-heading" className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-        <Hourglass size={13} className="text-amber-300" />
-        Fasting
-      </h3>
+    <MetricCard
+      testId="fasting-card"
+      title="Fasting"
+      icon={Hourglass}
+      value={
+        active && clock
+          ? clock.remainingSeconds !== null
+            ? formatCountdown(clock.remainingSeconds)
+            : formatCountdown(clock.elapsedSeconds)
+          : 'Not fasting'
+      }
+      unit={active && clock ? (clock.remainingSeconds !== null ? 'left' : 'so far') : undefined}
+      caption={active ? 'A fast is running' : 'Start one below when you are ready.'}
+    >
       {isError || !data ? (
         <div className="mt-2 flex items-center gap-3">
           <p className="text-xs text-amber-300">Fasting could not be loaded.</p>
@@ -336,6 +346,6 @@ export default function FastingCard() {
           ))}
         </ul>
       )}
-    </section>
+    </MetricCard>
   );
 }
