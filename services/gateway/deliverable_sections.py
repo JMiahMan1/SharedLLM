@@ -11,6 +11,7 @@ pure so it stays trivially testable and mission-agnostic.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from collections.abc import Iterable
@@ -41,6 +42,10 @@ _STALL_STEPS_ENV_ALIASES = (
     "DELIVERABLE_STALL_STEPS",
     "DELLIVERABLE_STALL_STEPS",
 )  # first spelling is authoritative
+#: Steps with a pending section and no answered section before the escalation
+#: is armed. Distinct from ``DELIVERABLE_STALL_STEPS``: new sources do not
+#: reset this clock, so a model that keeps researching is still stopped.
+SECTION_PROGRESS_STALL_STEPS_ENV = "SECTION_PROGRESS_STALL_STEPS"
 
 
 @dataclass(frozen=True)
@@ -862,6 +867,64 @@ def stall_notice(path: str, pending: list[str]) -> str:
     )
 
 
+@dataclass
+class SectionProgressStall:
+    """Steps taken with a pending section and no section answered.
+
+    Sources are deliberately not part of this state.  A step that only adds a
+    new web result, or re-reads a source already in the mission cache, is not
+    progress: only an answered section resets the clock.  ``observe`` returns
+    True exactly on the step that arms the stall (once per trigger); the
+    ``armed`` flag stays up until a section is answered.
+    """
+
+    threshold: int
+    steps: int = 0
+    answered_seen: int = 0
+    armed: bool = False
+
+    def observe(self, answered_total: int, *, pending: bool = True) -> bool:
+        """Record one step and return True when it trips the stall."""
+        answered = max(0, int(answered_total or 0))
+        if not pending:
+            self.steps = 0
+            self.answered_seen = answered
+            self.armed = False
+            return False
+        if answered > self.answered_seen:
+            # A section was answered: the next research run starts fresh.
+            self.steps = 0
+            self.answered_seen = answered
+            self.armed = False
+            return False
+        self.answered_seen = answered
+        self.steps += 1
+        if self.steps >= max(1, int(self.threshold)):
+            crossed = not self.armed
+            self.armed = True
+            return crossed
+        return False
+
+
+def section_progress_stall_notice(
+    path: str, pending: Iterable[str], num_predict: object = 3072
+) -> str:
+    """Steer to the named section once research has stopped producing answers.
+
+    New evidence is explicitly not progress: the named section and its write
+    budget are repeated until one section body is replaced.
+    """
+    section = _first_pending(pending)
+    limit = section_write_max_chars(num_predict)
+    return (
+        f"SECTION-PROGRESS STALL: no section has been answered for several steps, "
+        f"so more research is not progress. Write ONLY section '{section}' in "
+        f"{path} now, as one WorkspaceFilePatchRequest call that replaces its "
+        f"pending body (at most {limit} chars). Do not re-read sources and do not "
+        f"start new research until that section is answered."
+    )
+
+
 def oversized_write_notice(path: str, length: int, limit: int) -> str:
     return (
         f"DELIVERABLE WRITE TOO LARGE: your write to {path} was {length} characters "
@@ -1235,3 +1298,25 @@ def deliverable_stall_steps() -> int:
             return value
         break
     return 8
+
+
+def section_progress_stall_steps(max_iterations: object) -> int:
+    """Steps with no answered section before the section escalation is armed.
+
+    Derived from the step budget: 20% of it, never fewer than 8, so a short
+    mission still gets a handful of evidence steps and a long one cannot spend
+    most of its budget researching without writing.  Environment-overridable
+    like ``DELIVERABLE_STALL_STEPS``.
+    """
+    raw = os.environ.get(SECTION_PROGRESS_STALL_STEPS_ENV, "")
+    try:
+        override = int(raw)
+    except (TypeError, ValueError):
+        override = 0
+    if override > 0:
+        return override
+    try:
+        total = int(max_iterations)
+    except (TypeError, ValueError):
+        total = 0
+    return max(8, math.ceil(0.2 * max(0, total)))
