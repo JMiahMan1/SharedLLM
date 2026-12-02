@@ -337,9 +337,14 @@ public class ChatShortcutPlugin extends Plugin {
         int cap = dynamicCap(ctx);
         List<String> ids = GameShortcutPlanner.ids(games, chatIds, cap, System.currentTimeMillis());
         if (ids.isEmpty()) {
-            List<String> oldIds = new ArrayList<>();
-            for (ShortcutInfoCompat shortcut : existing) oldIds.add(shortcut.getId());
-            if (!oldIds.isEmpty()) ShortcutManagerCompat.removeDynamicShortcuts(ctx, oldIds);
+            // Notifications keep section shortcuts, so a game list rebuild must not drop them.
+            List<ShortcutInfoCompat> keep = new ArrayList<>();
+            for (ShortcutInfoCompat shortcut : existing) {
+                if (shortcut.getId().startsWith(AppSections.SHORTCUT_PREFIX) && keep.size() < cap) {
+                    keep.add(shortcut);
+                }
+            }
+            ShortcutManagerCompat.setDynamicShortcuts(ctx, keep);
             return;
         }
         List<ShortcutInfoCompat> shortcuts = new ArrayList<>();
@@ -355,6 +360,19 @@ public class ChatShortcutPlugin extends Plugin {
                 shortcut = published.get(id);
             }
             if (shortcut != null) shortcuts.add(shortcut);
+        }
+        // A section shortcut published for a notification stays, when a slot is left.
+        for (ShortcutInfoCompat shortcut : existing) {
+            if (shortcuts.size() >= cap) break;
+            if (!shortcut.getId().startsWith(AppSections.SHORTCUT_PREFIX)) continue;
+            boolean present = false;
+            for (ShortcutInfoCompat added : shortcuts) {
+                if (added.getId().equals(shortcut.getId())) {
+                    present = true;
+                    break;
+                }
+            }
+            if (!present) shortcuts.add(shortcut);
         }
         ShortcutManagerCompat.setDynamicShortcuts(ctx, shortcuts);
     }

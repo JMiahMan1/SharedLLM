@@ -488,6 +488,18 @@
         </receiver>
 
         <receiver
+            android:name=".widgets.SectionIconWidget"
+            android:exported="true"
+            android:label="App icon">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/section_icon_widget_info" />
+        </receiver>
+
+        <receiver
             android:name=".widgets.BibleWidget"
             android:exported="true"
             android:label="Bible">
@@ -675,6 +687,16 @@
         </activity>
 
         <activity
+            android:name=".widgets.ConfigureSectionWidgetActivity"
+            android:exported="true"
+            android:label="Choose an app icon"
+            android:theme="@style/AppTheme.NoActionBar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".widgets.ConfigureMetricActivity"
             android:exported="true"
             android:label="Choose a sensor"
@@ -774,6 +796,11 @@
         <!-- Callback and inline-reply buttons on Jarvis notifications. -->
         <receiver
             android:name=".PushActionReceiver"
+            android:exported="false" />
+
+        <!-- A Jarvis notice was dismissed: give its section icon one unread back. -->
+        <receiver
+            android:name=".SectionBadgeReceiver"
             android:exported="false" />
 
         <!-- UnifiedPush distributor (AND_3). Both start disabled and are
