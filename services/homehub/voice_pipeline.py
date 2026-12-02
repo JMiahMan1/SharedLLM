@@ -94,6 +94,7 @@ from __future__ import annotations
 
 import array
 import asyncio
+import base64
 import contextlib
 import io
 import json
@@ -670,6 +671,58 @@ def chat_reply_text(body: Any) -> str | None:
 
 def _chat_headers(settings: VoiceSettings) -> dict[str, str]:
     return {"X-Internal-Secret": settings.internal_secret} if settings.internal_secret else {}
+
+
+#: Kept for the same reason as main.py's set: asyncio only holds a weak reference.
+_TRAINING_TASKS: set[asyncio.Task] = set()
+
+
+def _wav_bytes(pcm: bytes) -> bytes:
+    """The command audio (16 kHz mono 16-bit PCM) as the WAV the gateway stores."""
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(pcm)
+    return out.getvalue()
+
+
+def _schedule_training_turn(settings: VoiceSettings, text: str, context: dict[str, Any],
+                            audio: bytes | bytearray) -> None:
+    """Forward this turn to the gateway, which keeps it only if its speaker opted in.
+
+    Fire-and-forget: the reply must never wait on storage, identity, or a gateway
+    restart. The gateway finds the speaker from the Voice ID record the speech to
+    text proxy left under the transcript. Only metadata is logged, never the words.
+    """
+    if not settings.internal_secret or not settings.jarvis_url or not text or not audio:
+        return
+    try:
+        wav = _wav_bytes(bytes(audio))
+    except (wave.Error, ValueError):
+        return
+    task = asyncio.create_task(_send_training_turn(settings, text, context, wav))
+    _TRAINING_TASKS.add(task)
+    task.add_done_callback(_TRAINING_TASKS.discard)
+
+
+async def _send_training_turn(settings: VoiceSettings, text: str, context: dict[str, Any], wav: bytes) -> None:
+    body = {
+        "source": context.get("satellite_name") or context.get("device_name") or "satellite",
+        "room": context.get("area") or "",
+        "transcript": text,
+        "audio_b64": base64.b64encode(wav).decode("ascii"),
+    }
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session, session.post(
+            f"{settings.jarvis_url}/internal/wake-voice/turn", json=body, headers=_chat_headers(settings)
+        ) as resp:
+            if resp.status != 200:
+                # A turn that was not kept is normal (the speaker did not opt in).
+                return
+    except (aiohttp.ClientError, OSError, ValueError):
+        return
 
 
 def _reply_from_answer(status: int, data: Any) -> Reply:
@@ -1946,6 +1999,9 @@ class SatelliteVoice:
                                     + (f": {run.heard}" if run.heard else ""))
             self.log.debug("voice satellite %s run %s heard: %s", self.name, run.id, text)
             self._event(run, VoiceAssistantEventType.VOICE_ASSISTANT_STT_END, {"text": text})
+            # The gateway keeps this turn only when Voice ID recognised an opted-in person. The capture
+            # reads the context without consuming it: the turn's own request still needs its pending extra.
+            _schedule_training_turn(settings, text, self._context(run, consume_pending=False), heard or b"")
 
             features = None
             if features_task is not None:
@@ -2427,7 +2483,7 @@ class SatelliteVoice:
         pick = (same or players or [None])[0]
         return pick.entity_id if pick is not None else None
 
-    def _context(self, run: Run) -> dict[str, Any]:
+    def _context(self, run: Run, *, consume_pending: bool = True) -> dict[str, Any]:
         ent = self.satellite_entity()
         area_id, area = self.area()
         ctx: dict[str, Any] = {
@@ -2445,7 +2501,8 @@ class SatelliteVoice:
             ctx["media_player"] = player
         if self._pending is not None:
             at, extra = self._pending
-            self._pending = None
+            if consume_pending:
+                self._pending = None
             if time.monotonic() - at <= PENDING_CONTEXT_S:
                 ctx.update(extra)
         if getattr(run, "whispered", False):

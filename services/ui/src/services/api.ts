@@ -82,6 +82,14 @@ import type {
 import { Capacitor } from '@capacitor/core';
 import { nativeBinaryAdapter, wantsNativeBinary } from '../lib/nativeBinary';
 import { nearbyState, type NearbyParts, type NearbySettingsState } from '../lib/nearbySettings';
+import {
+  wakeVoiceSettingState,
+  wakeVoiceSummary,
+  type WakeVoiceClip,
+  type WakeVoiceSettingState,
+  type WakeVoiceStyle,
+  type WakeVoiceSummary,
+} from '../lib/wakeVoice';
 import type { DeviceSortMode, WidgetVisibility, WidgetSize, DeviceEntry, CalendarPerson } from '../types/widget';
 import type { ActiveCall, DropInSettings, ArcadeCastResult, ArcadeScreen, PartyRoomSummary, SavedPlace, SavedPlaceInput, VisitSuggestion } from '../types/api';
 import type {
@@ -2629,6 +2637,65 @@ export const api = {
   async setNearbySettings(settings: Partial<NearbyParts>, username = 'me'): Promise<NearbySettingsState> {
     const resp = await apiClient.put(`/api/users/${encodeURIComponent(username)}/nearby-settings`, { settings });
     return nearbyState(resp.data);
+  },
+
+  /** Settings > Voice: whether a person keeps voice turns (a child's is set by a parent). */
+  async getWakeVoiceSetting(username = 'me'): Promise<WakeVoiceSettingState> {
+    const resp = await apiClient.get(`/api/users/${encodeURIComponent(username)}/wake-voice`);
+    return wakeVoiceSettingState(resp.data);
+  },
+
+  async setWakeVoiceSetting(enabled: boolean, username = 'me'): Promise<WakeVoiceSettingState> {
+    const resp = await apiClient.put(`/api/users/${encodeURIComponent(username)}/wake-voice`, { settings: { enabled } });
+    return wakeVoiceSettingState(resp.data);
+  },
+
+  /** Parents/admins: how many training clips each person and style has. */
+  async getWakeVoiceSummary(): Promise<WakeVoiceSummary> {
+    const resp = await apiClient.get('/api/wake-voice/summary');
+    return wakeVoiceSummary(resp.data);
+  },
+
+  async listWakeVoiceClips(person?: string, style?: string): Promise<WakeVoiceClip[]> {
+    const resp = await apiClient.get('/api/wake-voice/clips', { params: { ...(person ? { person } : {}), ...(style ? { style } : {}) } });
+    return Array.isArray(resp.data?.clips) ? (resp.data.clips as WakeVoiceClip[]) : [];
+  },
+
+  /** Store one browser take, already 16 kHz mono 16-bit WAV (base64). */
+  async addWakeVoiceRecording(body: {
+    person: string;
+    style: WakeVoiceStyle;
+    audio_b64: string;
+    room?: string;
+    device?: string;
+  }): Promise<{ clips: WakeVoiceClip[] }> {
+    const resp = await apiClient.post('/api/wake-voice/recordings', body, { timeout: 120_000 });
+    const clips = resp.data?.clips ?? (resp.data?.clip ? [resp.data.clip] : []);
+    return { clips: Array.isArray(clips) ? clips : [] };
+  },
+
+  async deleteWakeVoiceClip(clip: Pick<WakeVoiceClip, 'person' | 'label' | 'style' | 'filename'>): Promise<void> {
+    await apiClient.delete(
+      `/api/wake-voice/clips/${encodeURIComponent(clip.person)}/${encodeURIComponent(clip.label)}/`
+      + `${encodeURIComponent(clip.style)}/${encodeURIComponent(clip.filename)}`,
+    );
+  },
+
+  /** Parents/admins: remove every clip for one person (or the household negatives). */
+  async deleteWakeVoicePerson(person: string): Promise<number> {
+    const resp = await apiClient.delete(`/api/wake-voice/people/${encodeURIComponent(person)}`);
+    return typeof resp.data?.removed === 'number' ? resp.data.removed : 0;
+  },
+
+  /** One clip's bytes (the audio element cannot send the API key, so fetch it first). */
+  async wakeVoiceClipBlob(url: string): Promise<Blob> {
+    const resp = await apiClient.get(url, { responseType: 'blob' });
+    return resp.data as Blob;
+  },
+
+  /** Admin: the training tar for selected people (and household negatives), over the LAN. */
+  wakeVoiceExportUrl(people: string[]): string {
+    return `/api/wake-voice/export?people=${encodeURIComponent(people.join(','))}`;
   },
 
   // Family arrival / departure notices for the signed-in user (on by default).
