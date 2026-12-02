@@ -105,7 +105,13 @@ def _profile_spec() -> Table:
 
 
 def specs() -> list[Table]:
-    """The identity tables in the export, in restore order (parents before children)."""
+    """The identity tables in the export, in restore order (parents before children).
+
+    Wake-voice clips are deliberately not exported, and neither is the switch
+    that keeps them: the clips are children's voices and must stay on the
+    household server (services/gateway/wake_voice.py), never in a file that
+    leaves it.
+    """
     return [
         _profile_spec(),
         Table("avatar_image", UserAvatarImage, owner="username", updated="updated_at"),

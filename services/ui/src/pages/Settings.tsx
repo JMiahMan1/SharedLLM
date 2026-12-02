@@ -16,6 +16,8 @@ import AppCleanupPanel from '../components/settings/AppCleanupPanel';
 import AppIconsPanel from '../components/settings/AppIconsPanel';
 import MapStylePanel from '../components/settings/MapStylePanel';
 import MyVoicePanel from '../components/settings/MyVoicePanel';
+import WakeVoiceClipsPanel from '../components/settings/WakeVoiceClipsPanel';
+import WakeVoiceRecorderPanel from '../components/settings/WakeVoiceRecorderPanel';
 import MobileMenuPanel from '../components/settings/MobileMenuPanel';
 import NearbyOfflinePanel from '../components/settings/NearbyOfflinePanel';
 import NotificationPreferencesPanel from '../components/settings/NotificationPreferencesPanel';
@@ -56,6 +58,9 @@ const Settings = () => {
   const { theme, setThemeMode } = useDarkModeSync();
   const navigate = useNavigate();
   const native = Capacitor.isNativePlatform();
+  const mayManageWakeVoice = Boolean(
+    user?.is_admin || user?.family_role === 'father' || user?.family_role === 'mother',
+  );
 
   const cycleTheme = () => {
     trigger('light');
@@ -130,6 +135,8 @@ const Settings = () => {
       <section className="space-y-4" aria-labelledby="settings-voice" data-focus-id="section-voice">
         <h2 id="settings-voice" className="px-1 text-sm font-semibold text-slate-400 uppercase tracking-wider">Voice</h2>
         <MyVoicePanel />
+        <WakeVoiceClipsPanel />
+        {mayManageWakeVoice && <WakeVoiceRecorderPanel />}
       </section>
 
       <section className="space-y-4" aria-labelledby="settings-weather" data-focus-id="section-weather">

@@ -136,6 +136,9 @@ from services.gateway import (
     weather_routes,
 )
 from services.gateway import beloved as beloved_routes
+from services.gateway import (
+    wake_voice as wake_voice_routes,
+)
 from services.gateway.agent_loop import (
     execute_inference as provider_execute_inference,
 )
@@ -1003,6 +1006,12 @@ async def lifespan(app: FastAPI):
     except Exception as e:  # non-fatal
         log.warning(f"[Raven] RAG warmup scheduling failed (non-fatal): {e}")
 
+    # Wake-word clips kept for training: 30 days and 500 per person, swept hourly.
+    try:
+        _run_in_background(wake_voice_routes.run_retention_loop())
+    except Exception as e:  # non-fatal
+        log.warning(f"[wake-voice] retention could not start: {e}")
+
     yield
 
     log.info("Gateway shutting down...")
@@ -1087,6 +1096,7 @@ app.include_router(private_chat_preview.router)  # Link previews the sender's de
 app.include_router(private_chat_reminders.router)  # Gentle reply reminders in the private chat (metadata only)
 app.include_router(beloved_routes.router)  # Beloved: the couple's page inside the private chat (one father, one mother)
 app.include_router(account_export.router)  # Export my data and restore it (docs/ACCOUNT_EXPORT.md)
+app.include_router(wake_voice_routes.router)  # Wake-word clips, the opt-in ingest, purge and training export
 app.include_router(private_chat.router)  # Private chat: the parents' end-to-end encrypted conversation  # Lists: the hub's to-do lists for every member
 app.include_router(automation_routes.router)  # Automations and schedules
 app.include_router(helper_routes.router)  # Helpers (toggles, numbers, timers...) kept by the hub
@@ -10311,6 +10321,29 @@ async def nearby_settings_put(request: Request, username: str):
     )
     if status == 200 and isinstance(body, dict) and body.get("managed_by_parent"):
         await _screen_time_refresh(str(body.get("username") or username).strip().lower())
+    return JSONResponse(status_code=status, content=body)
+
+
+@app.get("/api/users/{username}/wake-voice")
+async def wake_voice_get(request: Request, username: str):
+    """Settings > Voice: whether this person keeps voice turns (identity decides
+    who may read it: the person, or a minor's parents)."""
+    status, body = await _identity_as_caller(request, "GET", f"/api/users/{username}/wake-voice")
+    if status == 200 and isinstance(body, dict):
+        body = {**body, "retention_days": wake_voice_routes.RETENTION_DAYS,
+                "max_clips_per_person": wake_voice_routes.MAX_CLIPS_PER_PERSON}
+    return JSONResponse(status_code=status, content=body)
+
+
+@app.put("/api/users/{username}/wake-voice")
+async def wake_voice_put(request: Request, username: str):
+    """A grown member changes their own opt-in; a minor's parents change the minor's."""
+    status, body = await _identity_as_caller(
+        request, "PUT", f"/api/users/{username}/wake-voice", json=await request.json()
+    )
+    if status == 200 and isinstance(body, dict):
+        body = {**body, "retention_days": wake_voice_routes.RETENTION_DAYS,
+                "max_clips_per_person": wake_voice_routes.MAX_CLIPS_PER_PERSON}
     return JSONResponse(status_code=status, content=body)
 
 
@@ -20936,6 +20969,13 @@ async def post_voice_listen(request: Request):
         payload = await resp.json(content_type=None)
     text = _transcript_from(payload)
     log.info(f"[voice] {len(audio)} bytes transcribed to {len(text)} characters for {user}")
+    if text:
+        # Opt-in only (identity owns the switch): keep this turn's audio for training.
+        # Best effort and in the background, so a slow identity or ffmpeg never delays the reply.
+        _run_in_background(wake_voice_routes.capture_phone_turn(
+            user, audio, str(body.get("mime") or "audio/wav"), text,
+            str(body.get("device") or "phone"),
+        ))
     return {"text": text}
 
 

@@ -372,6 +372,8 @@ services:
       - TZ=${TZ:?TZ must name the household time zone in .env, e.g. America/Denver}
       - HOME=/home/sharedllm
       - TRAINER_DATA_DIR=/app/data/trainer
+      # Children's voice clips stay on this server: never sent to an online model.
+      - WAKE_VOICE_DIR=/app/data/wake_voice
     volumes:
       - ./data/phrasebook.json:/app/data/phrasebook.json:ro
       - ./data/app_updates:/app/data/app_updates
@@ -383,6 +385,9 @@ services:
       # Jarvis Trainer: evaluation reports, datasets and the backlog (docs/JARVIS_TRAINER.md).
       # The trainer refuses to run when this is not writable, instead of losing the report.
       - ./data/trainer:/app/data/trainer
+      # Wake-word recordings (parents' guided clips and opted-in voice turns).
+      # This is children's voice: keep it on the household server only.
+      - ./data/wake_voice:/app/data/wake_voice
       - huggingface_cache:/home/sharedllm/.cache/huggingface
       - qdrant_cache:/home/sharedllm/.cache/qdrant
       - /etc/localtime:/etc/localtime:ro

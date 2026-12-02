@@ -22,11 +22,13 @@ EXPOSE 11435
 ENV PYTHONUNBUFFERED=1
 ENV TOKENIZERS_PARALLELISM=false
 
-# Gateway-specific: network debugging for LLM/media routing
+# Gateway-specific: network debugging for LLM/media routing, and ffmpeg to turn a
+# phone's WebM/Opus voice turn into the 16 kHz mono WAV the training store keeps.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     wget \
     jq \
+    ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 # A deploy stops this container with requests in flight. The push stream and
