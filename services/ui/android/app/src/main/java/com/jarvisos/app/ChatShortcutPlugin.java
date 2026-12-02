@@ -76,7 +76,7 @@ public class ChatShortcutPlugin extends Plugin {
                 ShortcutPaths.validGameId(id));
             ShortcutInfoCompat info = build(ctx, id, label.trim(), path, colour, colourTo,
                 call.getString("monogram", ""), call.getString("emoji", ""),
-                decode(call.getString("icon", "")), publish && ShortcutPaths.validChatId(id));
+                decode(call.getString("icon", "")), publish && ShortcutPaths.validChatId(id), 0);
             if (publish && dynamicCap(ctx) > 0) {
                 keepRoomFor(ctx, id);
                 ShortcutManagerCompat.pushDynamicShortcut(ctx, info);
@@ -247,27 +247,27 @@ public class ChatShortcutPlugin extends Plugin {
 
     static ShortcutInfoCompat build(Context ctx, String id, String label, String path, int colour,
                                     String monogram, Bitmap picture) {
-        return build(ctx, id, label, path, colour, colour, monogram, "", picture, true);
+        return build(ctx, id, label, path, colour, colour, monogram, "", picture, true, 0);
     }
 
     static ShortcutInfoCompat build(Context ctx, String id, String label, String path, int colour,
                                     String monogram, String emoji, Bitmap picture) {
-        return build(ctx, id, label, path, colour, colour, monogram, emoji, picture, true);
+        return build(ctx, id, label, path, colour, colour, monogram, emoji, picture, true, 0);
     }
 
     static ShortcutInfoCompat build(Context ctx, String id, String label, String path, int colour,
                                     String monogram, Bitmap picture, boolean conversation) {
-        return build(ctx, id, label, path, colour, colour, monogram, "", picture, conversation);
+        return build(ctx, id, label, path, colour, colour, monogram, "", picture, conversation, 0);
     }
 
     static ShortcutInfoCompat build(Context ctx, String id, String label, String path, int colour,
                                     String monogram, String emoji, Bitmap picture, boolean conversation) {
-        return build(ctx, id, label, path, colour, colour, monogram, emoji, picture, conversation);
+        return build(ctx, id, label, path, colour, colour, monogram, emoji, picture, conversation, 0);
     }
 
     private static ShortcutInfoCompat build(Context ctx, String id, String label, String path,
                                             int colour, int colourTo, String monogram, String emoji,
-                                            Bitmap picture, boolean conversation) {
+                                            Bitmap picture, boolean conversation, int rank) {
         IconCompat icon = IconCompat.createWithAdaptiveBitmap(
             iconBitmap(picture, colour, colourTo, monogram, emoji, label));
         Intent intent = new Intent(ctx, MainActivity.class)
@@ -280,7 +280,7 @@ public class ChatShortcutPlugin extends Plugin {
             .setLongLabel(label)
             .setIcon(icon)
             .setIntent(intent)
-            .setRank(0);
+            .setRank(rank);
         if (conversation) {
             Person person = new Person.Builder().setName(label).setKey(id).setIcon(icon).build();
             builder.setPerson(person).setIsConversation().setLongLived(true);
@@ -289,8 +289,19 @@ public class ChatShortcutPlugin extends Plugin {
     }
 
     static ShortcutInfoCompat buildGame(Context ctx, GameShortcut game) {
+        return buildGame(ctx, game, 0);
+    }
+
+    /** The game's own shelf row, rebuilt with its place in the launcher list. */
+    static ShortcutInfoCompat buildGame(Context ctx, GameShortcut game, int rank) {
         return build(ctx, game.id(), game.name, game.path(), game.colour, game.colourTo,
-            "", game.emoji, null, false);
+            "", game.emoji, null, false, rank);
+    }
+
+    /** The chat the phone kept for the launcher list, rebuilt with its place in it. */
+    static ShortcutInfoCompat buildChat(Context ctx, ChatShortcutStore.Entry chat, int rank) {
+        return build(ctx, chat.id, chat.label, chat.path, chat.colour, chat.colour,
+            chat.monogram, "", ChatShortcutStore.picture(ctx, chat.id), true, rank);
     }
 
     /** The same chat icon drawn round at `size` px, for the chat picker. */
@@ -310,12 +321,16 @@ public class ChatShortcutPlugin extends Plugin {
     private static void publishDynamicGames(Context ctx) {
         List<ShortcutInfoCompat> existing = ShortcutManagerCompat.getDynamicShortcuts(ctx);
         List<String> chatIds = new ArrayList<>();
-        Map<String, ShortcutInfoCompat> chats = new HashMap<>();
+        Map<String, ShortcutInfoCompat> published = new HashMap<>();
         for (ShortcutInfoCompat shortcut : existing) {
-            if (!ShortcutPaths.validChatId(shortcut.getId())) continue;
-            chatIds.add(shortcut.getId());
-            chats.put(shortcut.getId(), shortcut);
+            published.put(shortcut.getId(), shortcut);
+            if (ShortcutPaths.validChatId(shortcut.getId())) chatIds.add(shortcut.getId());
         }
+        // Chats are rebuilt from what the phone kept for the picker, not from
+        // the shortcut the launcher holds: copying that one is restricted to
+        // AndroidX itself, and this keeps the name, page, icon and rank ours.
+        Map<String, ChatShortcutStore.Entry> chats = new HashMap<>();
+        for (ChatShortcutStore.Entry chat : ChatShortcutStore.list(ctx)) chats.put(chat.id, chat);
         List<GameShortcut> games = GameShortcutStore.list(ctx);
         Map<String, GameShortcut> byId = new HashMap<>();
         for (GameShortcut game : games) byId.put(game.id(), game);
@@ -330,12 +345,16 @@ public class ChatShortcutPlugin extends Plugin {
         List<ShortcutInfoCompat> shortcuts = new ArrayList<>();
         for (int rank = 0; rank < ids.size(); rank++) {
             String id = ids.get(rank);
-            ShortcutInfoCompat shortcut = byId.containsKey(id)
-                ? buildGame(ctx, byId.get(id)) : chats.get(id);
-            if (shortcut != null) {
-                shortcuts.add(new ShortcutInfoCompat.Builder(ctx, shortcut.toShortcutInfo())
-                    .setRank(rank).build());
+            ShortcutInfoCompat shortcut;
+            if (byId.containsKey(id)) {
+                shortcut = buildGame(ctx, byId.get(id), rank);
+            } else if (chats.containsKey(id)) {
+                shortcut = buildChat(ctx, chats.get(id), rank);
+            } else {
+                // Pinned before it was ever offered: keep what is published.
+                shortcut = published.get(id);
             }
+            if (shortcut != null) shortcuts.add(shortcut);
         }
         ShortcutManagerCompat.setDynamicShortcuts(ctx, shortcuts);
     }

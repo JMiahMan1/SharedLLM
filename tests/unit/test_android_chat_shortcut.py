@@ -62,6 +62,19 @@ def test_pinned_and_long_lived_with_one_id_per_conversation():
     assert "IconCompat.createWithAdaptiveBitmap" in PLUGIN
 
 
+def test_the_launcher_list_is_rebuilt_from_our_own_rows():
+    # ShortcutInfoCompat.Builder(Context, ShortcutInfo) is restricted to
+    # AndroidX itself (lint RestrictedApi), so each dynamic shortcut is built
+    # again from the row we keep (the game, or the chat kept for the picker)
+    # with its place in the list, never copied from the launcher's.
+    assert "toShortcutInfo()" not in PLUGIN
+    publish = PLUGIN[PLUGIN.index("private static void publishDynamicGames"):
+                    PLUGIN.index("private static void updatePinnedGames")]
+    assert "buildGame(ctx, byId.get(id), rank)" in publish
+    assert "buildChat(ctx, chats.get(id), rank)" in publish
+    assert "new ShortcutInfoCompat.Builder(ctx, id)" in PLUGIN
+
+
 def test_a_gone_conversation_greys_out_its_shortcut():
     assert "ShortcutManagerCompat.disableShortcuts(getContext(), ids, message)" in PLUGIN
     assert "ShortcutManagerCompat.removeLongLivedShortcuts(getContext(), ids)" in PLUGIN
