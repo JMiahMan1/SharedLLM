@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import ChatNotify from '../plugins/chatNotify';
 import { isVoicePath, openVoiceAssistant } from '../lib/voiceLaunch';
 import { inAppPath } from '../lib/noticeLink';
+import { stashPendingDeepLink, takeStashedDeepLink } from '../lib/pendingDeepLink';
 import NudgeOverlay, { type Nudge } from './chat/NudgeOverlay';
 
 /**
@@ -128,6 +129,9 @@ export default function NativeBridge() {
       // already on screen: a tap that names a tab, a section or an item has to close
       // whatever is open on that page and open what it names.
       navigate(path, { state: { noticeAt: Date.now() } });
+      // The address just navigated to is the one a reload must keep; drop any
+      // older hold so a later reload cannot replay a stale destination.
+      takeStashedDeepLink();
     },
     [navigate],
   );
@@ -143,12 +147,18 @@ export default function NativeBridge() {
   }, [wanted, isLoading, token, go]);
 
   // A tap that started the app cold opened the page before this bundle attached
-  // its listener, so ask the plugin what it is holding.
+  // its listener, so ask the plugin what it is holding. A reload that happened
+  // after the tap stashed the destination should still find it here.
   useEffect(() => {
     if (!native || typeof ChatNotify.takePendingOpen !== 'function') return;
     void ChatNotify.takePendingOpen()
       .then((held) => {
-        if (typeof held?.path === 'string' && held.path) setWanted(held.path);
+        const heldPath = typeof held?.path === 'string' && held.path ? held.path : null;
+        const path = heldPath ?? takeStashedDeepLink();
+        if (!path) return;
+        // Hold the tap (and anything a reload stashed) until the session is known.
+        stashPendingDeepLink(path);
+        setWanted(path);
       })
       .catch(() => {});
   }, [native]);
@@ -171,6 +181,7 @@ export default function NativeBridge() {
       if (typeof path !== 'string' || !path.startsWith('/')) return;
       // Not signed in yet (a cold start from the lock screen): hold it.
       if (isLoading || !token) {
+        stashPendingDeepLink(path);
         setWanted(path);
         return;
       }

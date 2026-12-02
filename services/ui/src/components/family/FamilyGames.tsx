@@ -13,7 +13,7 @@ import { useFamilyMembers, type FamilyMember } from '../chat/familyDirectory';
 import toast from 'react-hot-toast';
 import type { FamilyGameCard, FamilyGameNight, FamilyGameNightsResponse, FamilyGameState, FamilyGamesResponse, PartyRoomSummary } from '../../types/api';
 
-const FAMILY_KEY = ['family-games'];
+import { FAMILY_GAMES_QUERY_KEY } from './familyGamesKeys';
 
 const STATE_BADGE: Record<FamilyGameState, { label: string; className: string }> = {
   testing: { label: 'Testing', className: 'border-sky-400/40 bg-sky-400/10 text-sky-200' },
@@ -41,7 +41,7 @@ function VoteStars({ game }: { game: FamilyGameCard }) {
     onSuccess: (_data, stars) => {
       setChosen(stars);
       void trigger('success');
-      void queryClient.invalidateQueries({ queryKey: FAMILY_KEY });
+      void queryClient.invalidateQueries({ queryKey: FAMILY_GAMES_QUERY_KEY });
     },
   });
   return (
@@ -154,7 +154,7 @@ function AdminRow({
   const queryClient = useQueryClient();
   const setState = useMutation({
     mutationFn: (state: FamilyGameState) => api.setFamilyGameState(game.slug, state),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: FAMILY_KEY }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: FAMILY_GAMES_QUERY_KEY }),
   });
   const badge = STATE_BADGE[game.family_state] ?? STATE_BADGE.testing;
   const playable = game.family_state !== 'unpublished';
@@ -703,7 +703,7 @@ export default function FamilyGames() {
   const queryClient = useQueryClient();
   const { trigger } = useHaptics();
   const { data, isLoading } = useQuery<FamilyGamesResponse>({
-    queryKey: FAMILY_KEY,
+    queryKey: FAMILY_GAMES_QUERY_KEY,
     queryFn: () => api.getFamilyGames(),
     staleTime: 60_000,
     refetchInterval: 120_000,
@@ -806,7 +806,7 @@ export default function FamilyGames() {
             void trigger('success');
             void queryClient.invalidateQueries({ queryKey: ['arcade-scoreboard'] });
             void queryClient.invalidateQueries({ queryKey: ['arcade-highscores'] });
-            void queryClient.invalidateQueries({ queryKey: FAMILY_KEY });
+            void queryClient.invalidateQueries({ queryKey: FAMILY_GAMES_QUERY_KEY });
           },
           onError: () => reply({ type: 'error' }),
         },
@@ -852,22 +852,28 @@ export default function FamilyGames() {
 
   // "?play=<slug>[&room=<code>]" opens that game once the shelf has loaded
   // (a widget tap or a shared link), then leaves the URL clean so Back and a
-  // reload do not reopen it.
+  // reload do not reopen it. While the shelf is offline the hold stays in the
+  // address, so a retry that comes back opens the game.
   const wanted = searchParams.get('play') ?? '';
   const wantedRoom = (searchParams.get('room') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
   useEffect(() => {
     if (!wanted || !data) return;
-    const shelf = [...(data.games ?? []), ...(data.review ?? []), ...(data.unpublished ?? [])];
-    const game = shelf.find((g) => g.slug === wanted);
-    // A deep link is input from outside React: open() also clears a ref and
-    // resets a mutation, which cannot run during render, so this stays an effect.
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot launch from the URL
-    if (game) open(game, wantedRoom);
+    // Offline: keep ?play= (and ?room=) so a retry that succeeds opens the game.
+    if (!data.arcade_available) return;
     const next = new URLSearchParams(searchParams);
     next.delete('play');
     next.delete('room');
-    setSearchParams(next, { replace: true });
-    // open is stable enough for a one-shot launch; re-running on its identity would reopen.
+    const shelf = [...(data.games ?? []), ...(data.review ?? []), ...(data.unpublished ?? [])];
+    const game = shelf.find((g) => g.slug === wanted);
+    if (game) {
+      // A deep link is input from outside React: open() also clears a ref and
+      // resets a mutation, which cannot run during render, so this stays an effect.
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot launch from the URL
+      open(game, wantedRoom);
+      setSearchParams(next, { replace: true });
+      return;
+    }
+    // Not on this shelf (an arcade pick): leave ?play= for ArcadeGames to try.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted, wantedRoom, data]);
 

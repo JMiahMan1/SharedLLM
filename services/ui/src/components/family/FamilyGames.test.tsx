@@ -164,6 +164,22 @@ describe('FamilyGames', () => {
     expect(frame.getAttribute('src')).toContain('room=DOVE');
   });
 
+  it('keeps a deep link to a game the family shelf does not have for the arcade to open', async () => {
+    // An arcade pick lives on the arcade shelf, not the family shelf: the deep
+    // link stays in the address until ArcadeGames has its say.
+    m.getFamilyGames.mockResolvedValue(base);
+    renderIt('/family?tab=games&play=space-invaders');
+    await screen.findByTestId('family-game-family-cloud-hop');
+    expect(screen.queryByTestId('family-player-frame')).not.toBeInTheDocument();
+  });
+
+  it('keeps a deep link while the shelf is offline so a retry opens it', async () => {
+    m.getFamilyGames.mockResolvedValue({ ...base, arcade_available: false });
+    renderIt('/family?tab=games&play=family-cloud-hop');
+    expect(await screen.findByTestId('family-games-offline')).toBeInTheDocument();
+    expect(screen.queryByTestId('family-player-frame')).not.toBeInTheDocument();
+  });
+
   it('shows players the shelf with no admin controls', async () => {
     m.getFamilyGames.mockResolvedValue(base);
     renderIt();
