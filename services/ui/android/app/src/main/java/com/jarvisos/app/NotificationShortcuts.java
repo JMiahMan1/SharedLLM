@@ -95,15 +95,8 @@ final class NotificationShortcuts {
                     break;
                 }
             }
-            return new ShortcutInfoCompat.Builder(context, shortcutId)
-                    .setShortLabel(label)
-                    .setLongLabel(label)
-                    .setIcon(IconCompat.createWithBitmap(GameIconArt.roundIcon(192, colour, colourTo,
-                            emoji, "", label)))
-                    .setIntent(AppIconsPlugin.openIntent(context,
-                            new AppSections.Section(slug, label, ShortcutPaths.gamePath(slug), false)))
-                    .setRank(0)
-                    .build();
+            // The same builder the pinned shortcut uses, so both show one icon.
+            return GameShortcutIntent.shortcut(context, slug, label, emoji, colour, colourTo);
         }
         return null;
     }

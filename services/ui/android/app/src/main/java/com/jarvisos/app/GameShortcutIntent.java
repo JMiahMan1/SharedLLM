@@ -51,10 +51,20 @@ public final class GameShortcutIntent {
 
     /** The pinned shortcut: the game's art, its name, and its page. */
     static ShortcutInfoCompat shortcut(Context context, GameWidgetConfig game) {
-        String label = label(game.title, game.slug);
-        String path = path(game.slug);
+        return shortcut(context, game.slug, game.title, game.emoji,
+            colour(game), colourTo(game));
+    }
+
+    /**
+     * One code path for every game shortcut, so the pinned icon, the
+     * long-press list and the picker all show the same art.
+     */
+    static ShortcutInfoCompat shortcut(Context context, String slug, String title, String emoji,
+                                       int colour, int colourTo) {
+        String label = label(title, slug);
+        String path = path(slug);
         Bitmap art = GameIconArt.bitmap(ChatShortcutPlugin.ICON_PX, ChatShortcutPlugin.VISIBLE_PX,
-            colour(game), colourTo(game), game.emoji, "", label);
+            colour, colourTo, emoji, "", label);
         Intent open = new Intent(context, MainActivity.class)
             .setAction(Intent.ACTION_VIEW)
             // One data URI per game, like a notification's, so two are never merged.
@@ -62,9 +72,11 @@ public final class GameShortcutIntent {
             .putExtra(PushNotifier.EXTRA_OPEN_PATH, path)
             // MainActivity is singleTask: a running Jarvis gets onNewIntent and opens the game.
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        return new ShortcutInfoCompat.Builder(context, id(game.slug))
+        return new ShortcutInfoCompat.Builder(context, id(slug))
             .setShortLabel(label)
             .setLongLabel(label)
+            // The launcher draws the small Jarvis badge at the bottom right of
+            // a pinned shortcut itself, so the art carries no badge of its own.
             .setIcon(IconCompat.createWithAdaptiveBitmap(art))
             .setIntent(open)
             .setRank(0)

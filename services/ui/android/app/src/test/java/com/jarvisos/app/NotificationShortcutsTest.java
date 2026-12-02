@@ -10,6 +10,7 @@ import android.content.Context;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.pm.ShortcutInfoCompat;
 import androidx.core.content.pm.ShortcutManagerCompat;
+import androidx.core.graphics.drawable.IconCompat;
 import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.Collections;
@@ -63,6 +64,24 @@ public class NotificationShortcutsTest {
         assertNotNull("the notification still publishes its icon", section);
         assertTrue(chat.getRank() < section.getRank());
         assertTrue(game.getRank() < section.getRank());
+    }
+
+    @Test
+    public void aGameShortcutCarriesThePinnedShortcutIcon() {
+        GameShortcut game = new GameShortcut("chess", "Chess", "\u265F",
+                0xFF6D28D9, 0xFF312E81, 1, 0, 0);
+        GameShortcutStore.put(context, game);
+
+        ShortcutInfoCompat dynamic = NotificationShortcuts.build(context, game.id());
+        ShortcutInfoCompat pinned = GameShortcutIntent.shortcut(context, game.slug,
+                game.name, game.emoji, game.colour, game.colourTo);
+
+        assertNotNull(dynamic);
+        // One code path: both are adaptive bitmaps, so the launcher masks and
+        // badges them the same way.
+        assertEquals(IconCompat.TYPE_ADAPTIVE_BITMAP, dynamic.getIcon().getType());
+        assertEquals(pinned.getIcon().getType(), dynamic.getIcon().getType());
+        assertEquals(pinned.getShortLabel(), dynamic.getShortLabel());
     }
 
     @Test
