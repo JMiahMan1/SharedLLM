@@ -130,6 +130,7 @@ from services.gateway import (
     push_routes,
     recipe_images,
     room_presence,
+    route_volume,
     todo_routes,
     voice_hold_music_routes,
     voice_outcomes,
@@ -243,6 +244,12 @@ START_TIME = time.time()
 # Tool Data) actually reach the logs.
 log = logging.getLogger("gateway")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [%(name)s] %(message)s", force=True)
+
+# Warnings and errors from the gateway itself go to the central log from every
+# service now, not just the request lines forwarded by the middleware.
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("gateway")
 
 # Singleton lock for Ollama inference to prevent concurrent VRAM exhaustion
 INFERENCE_LOCK = asyncio.Lock()
@@ -1019,6 +1026,13 @@ async def lifespan(app: FastAPI):
     except Exception as e:  # non-fatal
         log.warning(f"[wake-voice] retention could not start: {e}")
 
+    # Routine polls no longer reach the central log; one hourly line keeps their
+    # volume visible (requests and errors per route, route_volume.py).
+    try:
+        _run_in_background(route_volume.report_loop(emit_log))
+    except Exception as e:  # non-fatal
+        log.warning(f"[route-volume] report could not start: {e}")
+
     yield
 
     log.info("Gateway shutting down...")
@@ -1404,7 +1418,7 @@ async def emit_log(level: str, message: str, context: dict | None = None):
       pass
 
 @app.get("/api/admin/logs")
-async def get_api_admin_logs(request: Request, limit: int = Query(50, ge=1, le=500), service: str | None = None, level: str | None = None):
+async def get_api_admin_logs(request: Request, limit: int = Query(50, ge=1, le=500), service: str | None = None, level: str | None = None, stream: str | None = None):
     # This route had no authentication at all -- it took no request, so it could
     # not even look at a caller -- and forwarded straight to the logging service
     # with the internal secret. Anyone who could reach the gateway could read the
@@ -1416,6 +1430,8 @@ async def get_api_admin_logs(request: Request, limit: int = Query(50, ge=1, le=5
         params["service"] = service
       if level:
         params["level"] = level
+      if stream:
+        params["stream"] = stream
       resp = await client.get(
         f"{LOGGING_SVC}/api/admin/logs",
         params=params,
@@ -3536,14 +3552,24 @@ def _response_log_level(status_code: object, path: str = "", *, probe: bool = Fa
     return "INFO"
 
 
-#: Endpoints phones and pages call every few seconds. Their successes stay in
-#: the container log but are not sent to the logging service, whose 10,000
-#: entries they filled in about seven hours (one request + one response line
-#: each), pushing real warnings out. Failures are always sent.
+#: Endpoints phones and pages call every few seconds. Successful GET/HEAD
+#: requests are all quiet now, so this list mostly documents what the busiest
+#: ones are (and keeps the old helper meaningful for tests).
 _ROUTINE_POLL_PREFIXES = (
     "/health",
     "/api/telemetry/notifications/wait",
+    "/api/telemetry/device_health",
     "/api/communication/talk/messages/wait",
+    "/api/communication/timers",
+    "/api/communication/notes/read",
+    "/api/raven/missions/",
+    "/api/bible/daily",
+    "/api/calendar/events",
+    "/api/geo/trips",
+    "/api/geo/proximity",
+    "/execute/entity/search",
+    "/api/screen-time/status",
+    "/api/arcade/scoreboard",
     "/api/push/stream",
     "/api/users/location",
     "/api/admin/logs",
@@ -3551,12 +3577,87 @@ _ROUTINE_POLL_PREFIXES = (
     "/api/app-updates/version",
 )
 
+#: POST routes that only read. Their successful calls are polling too: the app
+#: sends them on a timer, and shipping each one filled the central log.
+_READ_ONLY_POST_ROUTES = frozenset({
+    "/api/communication/notes/read",
+    "/api/telemetry/device_health",
+    "/execute/entity/search",
+})
+
 
 def _is_routine_poll(path: str) -> bool:
     if path.startswith(_ROUTINE_POLL_PREFIXES):
         return True
     # /api/users/<user>/location: the phones' location uploads.
     return path.startswith("/api/users/") and path.endswith("/location")
+
+
+def _route_template(request: Request) -> str:
+    """The route pattern (``/api/users/{name}``) when one matched, else the path."""
+    route = request.scope.get("route")
+    return str(getattr(route, "path", None) or request.url.path)
+
+
+def _is_read_only_post(request: Request) -> bool:
+    route = _route_template(request)
+    return route in _READ_ONLY_POST_ROUTES or request.url.path in _READ_ONLY_POST_ROUTES
+
+
+def _should_ship_response(method: str, request: Request, status_code: object) -> bool:
+    """Whether one response belongs in the central log.
+
+    Successful GET/HEAD (and read-only polling POSTs) stay in the container
+    log at DEBUG and are counted per route instead. Everything that changes
+    state, and every 4xx/5xx, is still shipped: those are the lines a person
+    is looking for later.
+    """
+    code = status_code if isinstance(status_code, int) else 0
+    if code >= 400:
+        # Failures always travel: they are the lines a person looks for later.
+        return True
+    read_only = method in ("GET", "HEAD", "OPTIONS") or (method == "POST" and _is_read_only_post(request))
+    # Routine polling success: counted per route, kept at DEBUG locally. Everything
+    # that changes state, and every failure above, is shipped.
+    return not (read_only and 200 <= code < 400)
+
+
+def _client_kind(request: Request) -> str | None:
+    """A rough kind of caller, never the User-Agent itself."""
+    hint = (request.headers.get("X-Device-Hint") or "").strip().lower()
+    if hint in ("touch", "no-touch"):
+        return "app"
+    agent = (request.headers.get("User-Agent") or "").lower()
+    if not agent:
+        return "service"
+    if "okhttp" in agent or "jarvis" in agent:
+        return "app"
+    if "mozilla" in agent or "webkit" in agent:
+        return "browser"
+    return "api"
+
+
+def _request_actor(request: Request) -> str | None:
+    """Who the request says it acts for, only when the claim is trustworthy.
+
+    X-User-Id is a gateway-to-service transport header: accept it only with the
+    internal secret, exactly as ``_acting_identity`` does. Resolving a Bearer
+    token here would add an Identity call to every request.
+    """
+    if secret_matches(request.headers.get("X-Internal-Secret"), INTERNAL_SECRET):
+        return (request.headers.get("X-User-Id") or "").strip() or None
+    return None
+
+
+def _response_context(request: Request) -> dict[str, str]:
+    context: dict[str, str] = {}
+    actor = _request_actor(request)
+    if actor:
+        context["user"] = actor
+    kind = _client_kind(request)
+    if kind:
+        context["client"] = kind
+    return context
 
 
 def _json_error_from_request_body(exc: BaseException) -> bool:
@@ -3587,6 +3688,7 @@ async def secure_logging_middleware(request: Request, call_next):
     try:
         response = await call_next(request)
     except HTTPException as e:
+        route_volume.record(request.method, _route_template(request), e.status_code)
         return JSONResponse(
             status_code=e.status_code,
             content={"status": "ERROR", "message": str(e.detail)}
@@ -3603,7 +3705,8 @@ async def secure_logging_middleware(request: Request, call_next):
             request.url.path,
             e,
         )
-        _run_in_background(emit_log("ERROR", f"RESPONSE {request.method} {request.url.path} -> 500 (TimeoutError) [error_id={error_id}]", {}))
+        route_volume.record(request.method, _route_template(request), 500)
+        _run_in_background(emit_log("ERROR", f"RESPONSE {request.method} {request.url.path} -> 500 (TimeoutError) [error_id={error_id}]", _response_context(request)))
         return JSONResponse(
             status_code=500,
             content={
@@ -3620,12 +3723,14 @@ async def secure_logging_middleware(request: Request, call_next):
             # Nobody is waiting for an answer and nothing here failed: it was an
             # ERROR and a 500 on the admin page (2026-11-17).
             log.info("Client went away: %s %s", request.method, request.url.path)
+            route_volume.record(request.method, _route_template(request), 499)
             return Response(status_code=499)
         if isinstance(e, json.JSONDecodeError) and _json_error_from_request_body(e):
             # The caller sent no body, or one that is not JSON, to a route that
             # reads JSON: the request's fault, so 400, not a 500 and a traceback
             # (curl with no body produced exactly that, 2026-10-30).
             log.warning("Request body is not JSON: %s %s", request.method, request.url.path)
+            route_volume.record(request.method, _route_template(request), 400)
             return JSONResponse(
                 status_code=400,
                 content={"status": "ERROR", "message": "The request body must be JSON"},
@@ -3634,7 +3739,8 @@ async def secure_logging_middleware(request: Request, call_next):
             # A service behind the gateway is restarting (every deploy does
             # this): the caller should retry, and it is not a gateway fault.
             log.warning("Upstream unreachable: %s %s: %s", request.method, request.url.path, e)
-            _run_in_background(emit_log("WARNING", f"RESPONSE {request.method} {request.url.path} -> 503 (service restarting)", {}))
+            route_volume.record(request.method, _route_template(request), 503)
+            _run_in_background(emit_log("WARNING", f"RESPONSE {request.method} {request.url.path} -> 503 (service restarting)", _response_context(request)))
             return JSONResponse(
                 status_code=503,
                 content={"status": "ERROR", "message": "A service is restarting; try again shortly"},
@@ -3648,7 +3754,8 @@ async def secure_logging_middleware(request: Request, call_next):
             e,
             exc_info=True,
         )
-        _run_in_background(emit_log("ERROR", f"RESPONSE {request.method} {request.url.path} -> 500 ({type(e).__name__}) [error_id={error_id}]", {}))
+        route_volume.record(request.method, _route_template(request), 500)
+        _run_in_background(emit_log("ERROR", f"RESPONSE {request.method} {request.url.path} -> 500 ({type(e).__name__}) [error_id={error_id}]", _response_context(request)))
         return JSONResponse(
             status_code=500,
             content={
@@ -3660,16 +3767,32 @@ async def secure_logging_middleware(request: Request, call_next):
         )
 
     status_code = getattr(response, 'status_code', None) or getattr(response, 'status', 'N/A')
-    log.info(f"RESPONSE: {request.method} {redact_url(str(request.url))} | Status: {status_code}")
-    # Failures carry their level so the dashboard's "Recent problems" panel
-    # (``/api/admin/logs?level=warning,error``) can find them among the
-    # request lines; everything used to be INFO.
-    probe = "endpoint" not in request.scope and not (
-        request.headers.get("authorization") or request.query_params.get("token") or request.query_params.get("mt")
-    )
-    level = _response_log_level(status_code, request.url.path, probe=probe)
-    if level != "INFO" or not _is_routine_poll(request.url.path):
-        _run_in_background(emit_log(level, f"RESPONSE {request.method} {request.url.path} -> {status_code}", {}))
+    route = _route_template(request)
+    route_volume.record(request.method, route, status_code)
+
+    ship = _should_ship_response(request.method, request, status_code)
+    # Routine polling successes stay in the container log at DEBUG only: the
+    # central log was 9,990 routine poll lines out of 10,000, and warnings were
+    # the first thing evicted. The per-route counter above still shows volume.
+    line = f"RESPONSE: {request.method} {redact_url(str(request.url))} | Status: {status_code}"
+    if ship:
+        log.info(line)
+    else:
+        log.debug(line)
+
+    if ship:
+        # Failures carry their level so the dashboard's "Recent problems" panel
+        # (``/api/admin/logs?level=warning,error``) can find them among the
+        # request lines; everything used to be INFO.
+        probe = "endpoint" not in request.scope and not (
+            request.headers.get("authorization") or request.query_params.get("token") or request.query_params.get("mt")
+        )
+        level = _response_log_level(status_code, request.url.path, probe=probe)
+        _run_in_background(emit_log(
+            level,
+            f"RESPONSE {request.method} {request.url.path} -> {status_code}",
+            _response_context(request),
+        ))
     return response
 
 # --- Core Handlers ---
@@ -9102,6 +9225,7 @@ async def guardian_talk(request: Request):
                 parent, "family_safety", f"{name} would like to talk",
                 note or "No note, just a request to talk. A quiet moment together would mean a lot.",
                 link=_child_page(me), tag=f"talk:{me}", priority=4,
+                kind="talk", audience="parents",
             ))
         except Exception as exc:
             log.warning("[guardian] talk request to %s failed: %s", parent, exc)
@@ -9514,7 +9638,8 @@ def _my_screen_time() -> dict:
 
 
 async def _screen_time_notice(users: list[str], title: str, body: str, target: dict,
-                              actions: list[dict] | None = None, tag: str | None = None) -> None:
+                              actions: list[dict] | None = None, tag: str | None = None,
+                              *, kind: str = "screen_time", audience: str = "all") -> None:
     """Tell people about a screen-time or family-safety event.
 
     ``actions`` adds buttons (a parent's Approve / Disapprove); a tap on the
@@ -9525,7 +9650,8 @@ async def _screen_time_notice(users: list[str], title: str, body: str, target: d
     for user in users or []:
         try:
             payload = _notify.notice(user, "family_safety", title, body, link=target, actions=actions,
-                                     tag=tag or f"screen-time:{user}", replace=bool(tag))
+                                     tag=tag or f"screen-time:{user}", replace=bool(tag),
+                                     kind=kind, audience=audience)
             await _notify.send(payload)
         except Exception as exc:  # a missed notice never fails the request
             log.warning("[screen-time] notice to %s failed: %s", user, exc)
@@ -9624,6 +9750,7 @@ async def _earning_week(username: str, now: datetime) -> dict[str, Any]:
                 _notify.callback_action("Done right", "chore_check_decide", {"id": check.get("id"), "approve": True}),
                 _notify.callback_action("Redo it", "chore_check_decide", {"id": check.get("id"), "approve": False}),
             ],
+            kind="chore_check", audience="parents",
         )
     checks = [c for c in synced.get("checks") or [] if isinstance(c, dict)]
     approved: dict[str, int] = {}
@@ -9915,6 +10042,7 @@ async def guard_unlock_ask(request: Request):
             _child_page(child, focus=f"unlock-{asked['id']}" if asked.get("id") is not None else None),
             actions=_unlock_actions(asked.get("id"), minutes) if asked.get("id") is not None else None,
             tag=_unlock_tag(child),
+            kind="unlock_request", audience="parents",
         )
     return JSONResponse(status_code=status, content={k: v for k, v in (body or {}).items() if k != "notify"})
 
@@ -9953,7 +10081,8 @@ async def decide_unlock_request(request: Request, request_id: int, payload: dict
         else:
             title = f"{name}'s {device} stays locked"
             line = f"{by} said no to unlocking {name}'s {device}."
-        await _screen_time_notice(body.get("notify") or [], title, line, _child_page(child), tag=_unlock_tag(child))
+        await _screen_time_notice(body.get("notify") or [], title, line, _child_page(child),
+                                  tag=_unlock_tag(child), kind="unlock_decision")
     return status, {k: v for k, v in (body or {}).items() if k != "notify"}
 
 
@@ -10055,6 +10184,7 @@ async def guard_tamper(request: Request):
         f"{device[:1].upper() + device[1:]} protection changed",
         f"{name}'s {device} {_tamper_sentence(event, detail)}",
         _child_page(child, "devices"),
+        kind="tamper", audience="parents",
     )
     answer: dict = {"status": "SUCCESS"}
     dropped = (info or {}).get("dropped")
@@ -10158,6 +10288,7 @@ async def ask_a_parent(request: Request, payload: dict) -> tuple[int, dict]:
             _child_page(child, focus=f"guard-{request_id}" if request_id is not None else None),
             actions=_decide_actions("guard_decide", request_id, "approve") if request_id is not None else None,
             tag=tag,
+            kind="guardian_request", audience="parents",
         )
     return status, {k: v for k, v in (body or {}).items() if k != "notify"}
 
@@ -10195,7 +10326,8 @@ async def decide_guard_request(request: Request, request_id: int, payload: dict)
             title, line = "App unlocked", f"You can use {what} for a while."
         else:
             title, line = "Approved", f"A parent said yes to {what}."
-        await _screen_time_notice(body.get("notify") or [], title, line, _my_screen_time())
+        await _screen_time_notice(body.get("notify") or [], title, line, _my_screen_time(),
+                                  kind="guardian_decision")
     return status, {k: v for k, v in (body or {}).items() if k != "notify"}
 
 
@@ -10383,7 +10515,7 @@ async def screen_time_pause(request: Request, username: str):
             text = f"You paused your {device} for now." if mine else f"A parent paused your {device} for now."
         else:
             title, text = f"{device[:1].upper() + device[1:]} unpaused", f"Your {device} is back on."
-        await _screen_time_notice([username], title, text, _my_screen_time())
+        await _screen_time_notice([username], title, text, _my_screen_time(), kind="device")
         # The Devices page's lock/unlock is this pause; keep it in the MDM audit
         # log (Phase 12) so "who locked a device, and when" has one answer. A
         # lock is only logged when the phone can really lock itself: a device
@@ -10405,7 +10537,7 @@ async def screen_time_bonus(request: Request, username: str):
     status, body = await _identity_as_caller(request, "POST", f"/api/screen-time/{username}/bonus", json=payload)
     if status == 200:
         minutes = (body.get("request") or {}).get("granted_minutes")
-        await _screen_time_notice(body.get("notify") or [], "Bonus time", f"A parent added {minutes} minutes for today.", _my_screen_time())
+        await _screen_time_notice(body.get("notify") or [], "Bonus time", f"A parent added {minutes} minutes for today.", _my_screen_time(), kind="screen_time_bonus")
     return JSONResponse(status_code=status, content=body)
 
 
@@ -10431,6 +10563,7 @@ async def screen_time_ask(request: Request):
             _child_page(str(asked.get("username") or ""), focus=f"time-{request_id}" if request_id is not None else None),
             actions=_more_time_actions(str(asked.get("username") or ""), request_id, asked.get("minutes"))
             if request_id is not None else None,
+            kind="screen_time_request", audience="parents",
         )
     return JSONResponse(status_code=status, content=body)
 
@@ -10460,6 +10593,7 @@ async def decide_more_time(request: Request, request_id: int, payload: dict) -> 
             "More time granted" if granted else "Not this time",
             f"You have {decided.get('granted_minutes')} more minutes today." if granted else "A parent said not today.",
             _my_screen_time(),
+            kind="screen_time_decision",
         )
     return status, body
 
