@@ -77,7 +77,7 @@ _GITHUB_BLOB_RE = re.compile(
     re.IGNORECASE,
 )
 
-_URL_RE = re.compile(r"(?:https?|bible|calibre)://[^\s<>)\]\"'`]+", re.IGNORECASE)
+_URL_RE = re.compile(r"(?:https?|bible|calibre|workspace)://[^\s<>)\]\"'`]+", re.IGNORECASE)
 _FRAGMENT_LINES_RE = re.compile(r"#L(?P<start>\d+)(?:\s*-\s*L?(?P<end>\d+))?", re.IGNORECASE)
 
 _EXT = (
@@ -756,7 +756,7 @@ def _fragment_refs(report_md: str) -> list[tuple[str, int, int, str]]:
     for match in _FRAGMENT_LINES_RE.finditer(report_md or ""):
         line_start = report_md.rfind("\n", 0, match.start()) + 1
         prefix = report_md[line_start:match.start()]
-        url_match = re.search(r"(?:https?|bible|calibre)://[^\s<>)\]\"'`]+$", prefix, re.IGNORECASE)
+        url_match = re.search(r"(?:https?|bible|calibre|workspace)://[^\s<>)\]\"'`]+$", prefix, re.IGNORECASE)
         start = int(match.group("start"))
         end = int(match.group("end") or start)
         refs.append((url_match.group(0) if url_match else "", start, end, match.group(0)))

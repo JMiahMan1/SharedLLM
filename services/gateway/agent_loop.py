@@ -624,6 +624,38 @@ def record_workspace_read_sources(
     return queued
 
 
+def record_workspace_browse_source(
+    sources: dict[str, str],
+    target_workspace_id: str,
+    file_path: str,
+    content: str | None,
+    persisted: list[dict] | None = None,
+) -> str | None:
+    """Record a cross-workspace read as a citable workspace:// source."""
+    clean_path = str(file_path or "").strip().replace("\\", "/")
+    while clean_path.startswith("./"):
+        clean_path = clean_path[2:]
+    clean_path = clean_path.lstrip("/")
+    ws = str(target_workspace_id or "").strip()
+    if not ws or not clean_path:
+        return None
+    uri = f"workspace://{ws}/{clean_path}"
+    stored = record_source(sources, uri, content)
+    if stored is None:
+        return None
+    if persisted is not None:
+        persisted.append({"url": uri, "text": stored})
+    # Alias the plain path only when unambiguous across recorded sources (using alias, not duplicate full text).
+    path_key = clean_path.lower()
+    matching = [
+        k for k in sources
+        if k != uri and (k.lower().endswith("/" + path_key) or k.lower() == path_key)
+    ]
+    if not matching:
+        record_url_alias(sources, clean_path, uri)
+    return uri
+
+
 def merge_verified_citations(
     previous: dict[str, frozenset[str]],
     current: dict[str, frozenset[str]],
@@ -1452,6 +1484,7 @@ _RESEARCH_BLOCK_ACTIONS = frozenset(
         "workspacefilereadrequest",
         "workspacesearchrequest",
         "workspacelistrequest",
+        "workspacebrowserequest",
         "workspaceshellrequest",
     }
 )
@@ -2403,7 +2436,7 @@ ALLOWED_TOOLS = {
     "workspacefilewriterequest", "workspacefilepatchrequest",
     "multifileeditrequest",
     "workspacelintrequest", "workspacesearchrequest",
-    "workspaceshellrequest", "workspacelistrequest",
+    "workspaceshellrequest", "workspacelistrequest", "workspacebrowserequest",
     "storagefilereadrequest",
     "storagefilewriterequest", "storagelistrequest", "workspacebootstraprequest",
     "workspacecreaterequest", "workspacesettingsupdaterequest",
@@ -3579,6 +3612,7 @@ def extract_action_batch(
 READ_ONLY_ACTIONS = frozenset({
     "workspacefilereadrequest",
     "workspacelistrequest",
+    "workspacebrowserequest",
     "workspacesearchrequest",
     "workspacelintrequest",
     "codesearchrequest",
@@ -3619,6 +3653,7 @@ _READ_ONLY_GIT_VERBS = frozenset({
 _READ_ONLY_ENDPOINTS: dict[str, str] = {
     "workspacefilereadrequest": "/execute/workspace_file_read",
     "workspacelistrequest": "/execute/workspace_list",
+    "workspacebrowserequest": "/execute/workspace_browse",
     "workspacesearchrequest": "/execute/workspace_search",
     "workspacelintrequest": "/execute/workspace_lint",
     "codesearchrequest": "/execute/code_search",
@@ -8651,6 +8686,25 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             persisted=_member_records,
                             clone_records=_clone_records,
                         )
+                        if (
+                            _act == "workspacebrowserequest"
+                            and isinstance(_ro_res, dict)
+                            and str(_ro_res.get("status") or "").upper() == "SUCCESS"
+                            and str(
+                                (_ro_payload or {}).get("sub_action")
+                                or (_ro_payload or {}).get("action")
+                                or ""
+                            ).lower() == "read_file"
+                        ):
+                            _wb_detail = _ro_res.get("detail") or {}
+                            if isinstance(_wb_detail, dict):
+                                record_workspace_browse_source(
+                                    _mission_sources,
+                                    str(_wb_detail.get("workspace_id") or (_ro_payload or {}).get("target_workspace_id") or ""),
+                                    str(_wb_detail.get("file_path") or (_ro_payload or {}).get("path") or ""),
+                                    str(_wb_detail.get("content") or ""),
+                                    persisted=_member_records,
+                                )
                         _member_persist.append(_member_records)
                         _persist_records.extend(_member_records)
                         record_dead_suggestions(_ro_res, _ro_payload, _dead_url_suggestions)
@@ -9160,6 +9214,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 "run": "workspaceshellrequest",
                 "shellcommand": "workspaceshellrequest",
                 "browse": "webreadrequest",
+                "browse_workspace": "workspacebrowserequest",
+                "workspace_browse": "workspacebrowserequest",
                 "webread": "webreadrequest",
                 "edit_file": "workspacefilepatchrequest",
                 "file_patch": "workspacefilepatchrequest",
@@ -9208,6 +9264,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     (r'.*workspace.*shell.*', "workspaceshellrequest"),
                     (r'.*workspace.*search.*', "workspacesearchrequest"),
                     (r'.*workspace.*list.*', "workspacelistrequest"),
+                    (r'.*workspace.*browse.*', "workspacebrowserequest"),
                     (r'.*workspace.*lint.*', "workspacelintrequest"),
                     (r'.*workspace.*read.*', "workspacefilereadrequest"),
                     (r'.*workspace.*write.*', "workspacefilewriterequest"),
@@ -9279,7 +9336,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 else:
                     # Build a helpful tool table for the LLM
                     tool_categories = {
-                        "Workspace Tools": ["workspacefilereadrequest", "workspacefilewriterequest", "workspacefilepatchrequest", "workspacelintrequest", "workspacesearchrequest", "workspacelistrequest", "workspacebootstraprequest", "workspacecreaterequest", "workspacesettingsupdaterequest"],
+                        "Workspace Tools": ["workspacefilereadrequest", "workspacefilewriterequest", "workspacefilepatchrequest", "workspacelintrequest", "workspacesearchrequest", "workspacelistrequest", "workspacebrowserequest", "workspacebootstraprequest", "workspacecreaterequest", "workspacesettingsupdaterequest"],
                         "Git Tools": ["gitoperationrequest"],
                         "Storage Tools": ["storagefilereadrequest", "storagefilewriterequest", "storagelistrequest", "storageindexrequest"],
                         "Media Tools": ["mediaplayrequest", "mediatransportrequest", "mediastatusrequest", "videoplayrequest", "ttsrequest", "sttrequest", "audiobookregeneraterequest"],
@@ -9453,6 +9510,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 "workspacelintrequest": (EXECUTION_SVC, "/execute/workspace_lint"),
                 "workspacesearchrequest": (EXECUTION_SVC, "/execute/workspace_search"),
                 "workspacelistrequest": (EXECUTION_SVC, "/execute/workspace_list"),
+                "workspacebrowserequest": (EXECUTION_SVC, "/execute/workspace_browse"),
                 "workspaceshellrequest": (EXECUTION_SVC, "/execute/workspace_shell"),
                 "workspacecreaterequest": (WORKSPACE_RUNTIME_SVC, "/workspaces"),
                 "workspacesettingsupdaterequest": (WORKSPACE_RUNTIME_SVC, "/workspaces/{workspace_id}"),
@@ -10609,6 +10667,25 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         exec_data, lookup_action, payload, _mission_sources,
                         persisted=_persist_records,
                     )
+                    if (
+                        lookup_action == "workspacebrowserequest"
+                        and isinstance(exec_data, dict)
+                        and str(exec_data.get("status") or "").upper() == "SUCCESS"
+                        and str(
+                            (payload or {}).get("sub_action")
+                            or (payload or {}).get("action")
+                            or ""
+                        ).lower() == "read_file"
+                    ):
+                        _wb_detail = exec_data.get("detail") or {}
+                        if isinstance(_wb_detail, dict):
+                            record_workspace_browse_source(
+                                _mission_sources,
+                                str(_wb_detail.get("workspace_id") or (payload or {}).get("target_workspace_id") or ""),
+                                str(_wb_detail.get("file_path") or (payload or {}).get("path") or ""),
+                                str(_wb_detail.get("content") or ""),
+                                persisted=_persist_records,
+                            )
                     if _persist_records:
                         try:
                             _source_files.update(

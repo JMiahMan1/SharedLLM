@@ -916,6 +916,42 @@ class WorkspaceListRequest(BaseRequest):
     glob: str | None = Field(None, description="Glob pattern to filter (e.g. '*.py')")
     max_entries: int = Field(300, ge=1, le=5000, description="Max entries to return (default 300)")
 
+
+class WorkspaceBrowseRequest(BaseRequest):
+    """
+    Read-only cross-workspace browsing for workspaces owned by the same user or shared.
+    Never allows writes, patches, deletes, or shell execution on the target workspace.
+    """
+    action: Literal["list_workspaces", "list_files", "read_file", "search"] = "list_workspaces"
+    target_workspace_id: str | None = None
+    path: str = "."
+    query: str | None = None
+    recursive: bool = False
+    max_depth: int = Field(default=3, ge=1, le=8)
+    offset_lines: int = Field(default=0, ge=0)
+    limit_lines: int = Field(default=200, ge=1, le=1000)
+    user_context: UserContext | dict[str, Any] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def pivot_browse_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            # Accept workspace_id as alias for target_workspace_id, but keep
+            # target_workspace_id primary so agent_loop does not confuse it with
+            # the mission's pinned workspace.
+            if "target_workspace_id" not in data and "workspace_id" in data:
+                data["target_workspace_id"] = data.get("workspace_id")
+            # Accept file_path / relative_path as aliases for path.
+            if "path" not in data:
+                if "file_path" in data:
+                    data["path"] = data.pop("file_path")
+                elif "relative_path" in data:
+                    data["path"] = data.pop("relative_path")
+            # Normalize empty target_workspace_id to None
+            if data.get("target_workspace_id") == "":
+                data["target_workspace_id"] = None
+        return data
+
 class WorkspaceLintRequest(BaseRequest):
     """
     Lints a file in the local Git workspace.
