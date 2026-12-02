@@ -53,7 +53,12 @@ def _install(tmp_path, adapter_cls):
 
 
 async def _ingest(user_id, content, collection):
-    metadata = {"type": "learning"} if collection == "system_learnings" else {}
+    # These are authored fixtures, not mission reflections: state explicitly
+    # that they are live so the evidence gate leaves them searchable.
+    metadata = (
+        {"type": "learning", "status": "active"}
+        if collection == "system_learnings" else {}
+    )
     return await rag_main.ingest(
         IngestRequest(user_id=user_id, content=content, collection_name=collection, metadata=metadata)
     )

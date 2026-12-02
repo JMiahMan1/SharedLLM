@@ -174,6 +174,32 @@ def _spawn(coro) -> asyncio.Task:
     return task
 
 
+async def _report_lesson_outcome(mission_id, payload: dict, status: str) -> None:
+    """Tell RAG the mission's final status so injected lessons are scored.
+
+    The evidence gate counts, per lesson, how often it was injected into
+    missions that failed versus completed; a lesson repeatedly present in
+    failed missions is flagged for review. Best-effort: an outage here only
+    leaves the injection rows un-finalized, it never fails the mission.
+    """
+    try:
+        async with _shared_http_client() as client:
+            resp = await client.post(
+                f"{RAG_SVC}/rag/lessons/outcome",
+                json={
+                    "mission_id": str(mission_id),
+                    "user_id": str(payload.get("user_id") or "default"),
+                    "status": status,
+                },
+                headers={"X-Internal-Secret": INTERNAL_SECRET},
+                timeout=aiohttp.ClientTimeout(total=5.0),
+            )
+            if resp.status != 200:
+                log.warning(f"[Worker] Lesson outcome scoring failed for mission {mission_id}: HTTP {resp.status}")
+    except Exception as e:
+        log.debug(f"[Worker] Lesson outcome scoring skipped for mission {mission_id}: {e}")
+
+
 async def _clear_kill_flag(mission_id) -> None:
     """Drop a kill flag left from an earlier mission with the same id: SQLite
     reuses ids, and a leftover "KILL" would end a fresh mission at once."""
@@ -1436,6 +1462,15 @@ class RavenWorker:
                             headers={"X-Internal-Secret": INTERNAL_SECRET}
                         )
                         await notices.mission_finished(_mission_owner(payload), mission_id, status, result_str, workspace_id)
+                        # Outcome scoring for the evidence gate: the lessons
+                        # injected into this mission now know whether it ended
+                        # completed or failed, so a lesson repeatedly present in
+                        # failed missions can be flagged for review. Only a
+                        # final completed/failed status counts (a retry that
+                        # upgrades the model returns early above and never
+                        # reaches here). Best-effort: never block the mission.
+                        if status in ("completed", "failed"):
+                            _spawn(_report_lesson_outcome(mission_id, payload, status))
                         # Best-effort: persist a mission post-mortem into RAG for
                         # self-repair recall (Section 6: mission_history).
                         task_desc = str(payload.get("query") or payload.get("prompt") or "")
