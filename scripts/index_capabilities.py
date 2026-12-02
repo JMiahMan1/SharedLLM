@@ -68,6 +68,7 @@ def index_capabilities():
         "WorkspaceShellRequest": "Executes a shell command in the workspace root. Use for advanced CLI operations.",
         "WorkspaceSearchRequest": "Performs a codebase-wide search (grep/ripgrep) to find patterns or function definitions.",
         "WorkspaceListRequest": "Lists files under a path in the workspace, honouring .gitignore.",
+        "WorkspaceBrowseRequest": "Read-only cross-workspace browse: list accessible same-owner/shared workspaces, list files, read files, or search in a target workspace. Never writes or executes.",
         "MissionObjectivesRequest": "Sets a Raven mission's objective checklist (replaces it; a dropped item needs a note).",
         "MissionCompleteRequest": "Ends a Raven mission with a debrief, accepted only when objectives are closed and written files verified.",
         "WorkspaceLintRequest": "Runs linters (black, flake8, eslint, etc.) on a specific file to ensure code quality.",

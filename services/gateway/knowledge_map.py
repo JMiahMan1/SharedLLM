@@ -66,6 +66,7 @@ TOOL_AREAS: dict[str, str] = {
     "GhRequest": "workspace", "GitOperationRequest": "workspace", "ImageEditRequest": "workspace",
     "RavenMissionRequest": "workspace", "MultiFileEditRequest": "workspace",
     "MissionObjectivesRequest": "workspace", "MissionCompleteRequest": "workspace",
+    "WorkspaceBrowseRequest": "workspace",
     # system
     "DockerLogsRequest": "system", "DockerComposeRequest": "system", "DeploymentRequest": "system",
     "CapabilityIndexRequest": "system", "VolumeInventoryRequest": "system",
