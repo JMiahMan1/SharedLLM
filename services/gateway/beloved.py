@@ -49,12 +49,13 @@ import secrets
 import shutil
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from services.common import notify
+from services.common import household_tz, notify
 from services.common.sealed import is_sealed
 from services.gateway import beloved_catalog, beloved_studies, private_chat, private_chat_messages
 
@@ -907,7 +908,7 @@ async def put_study_sources(token: str, request: Request):
 
 def _study_day(value: Any) -> str:
     if value is None or value == "":
-        return time.strftime("%Y-%m-%d")
+        return datetime.now(household_tz.zoneinfo()).strftime("%Y-%m-%d")
     if not isinstance(value, str):
         raise HTTPException(status_code=422, detail="day must be YYYY-MM-DD.")
     try:

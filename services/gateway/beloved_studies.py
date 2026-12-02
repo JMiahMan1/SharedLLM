@@ -13,6 +13,7 @@ route says so plainly and the Today tab keeps its ordinary devotion.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -44,10 +45,15 @@ PROMPT_PATH = Path(__file__).resolve().parents[2] / "prompts" / "beloved_calibre
 
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _file_lock = threading.Lock()
+_generation_locks: dict[str, asyncio.Lock] = {}
 
 
 class StudyUnavailable(Exception):
     """A study could not be built now; the reason is safe to show the couple."""
+
+
+class _SectionMissing(StudyUnavailable):
+    """The selected book does not have the requested chapter."""
 
 
 class _ScriptureNotFound(Exception):
@@ -242,7 +248,10 @@ async def _storage_json(path: str, body: dict[str, Any], *, timeout: float = 60.
             data = None
         if resp.status >= 400:
             detail = data.get("detail") if isinstance(data, dict) else None
-            raise StudyUnavailable(str(detail or "The library could not do that.")[:300])
+            message = str(detail or "The library could not do that.")[:300]
+            if resp.status == 404:
+                raise _SectionMissing(message)
+            raise StudyUnavailable(message)
     return data if isinstance(data, dict) else {}
 
 
@@ -283,6 +292,8 @@ async def _calibre_excerpt(library_path: str, book: dict[str, Any], section: int
             "library_path": library_path, "chapter": str(section), "part": 1,
             "max_chars": MAX_EXCERPT_CHARS,
         })
+    except _SectionMissing:
+        raise
     except StudyUnavailable as exc:
         raise StudyUnavailable(f"Could not read a section of {book['title']}: {exc}") from exc
     chapter = data.get("chapter") if isinstance(data.get("chapter"), dict) else {}
@@ -427,7 +438,7 @@ async def generate(token: str, day: str, *, advance: bool = False, force: bool =
     """Build today's study from the selected book, the Bible and the model, then cache it."""
     if not _DAY.match(day):
         raise HTTPException(status_code=422, detail="day must be YYYY-MM-DD.")
-    sources = load_sources(token)
+    sources = await asyncio.to_thread(load_sources, token)
     if not sources["enabled"]:
         raise HTTPException(status_code=409, detail="Calibre book studies are turned off for this couple.")
     books = sources["books"]
@@ -435,84 +446,107 @@ async def generate(token: str, day: str, *, advance: bool = False, force: bool =
         raise HTTPException(status_code=409, detail="Choose at least one Calibre book first.")
 
     if not force and not advance:
-        cached = load_for_day(token, day)
+        cached = await asyncio.to_thread(load_for_day, token, day)
         if cached:
             return cached
 
-    index = sources["chapter_index"] + (1 if advance else 0)
-    book, section = _section_book(books, index)
+    # Both spouses may tap Generate together. The second cache check happens
+    # only after the first caller has finished writing today's study.
+    async with _generation_locks.setdefault(token, asyncio.Lock()):
+        if not force and not advance:
+            cached = await asyncio.to_thread(load_for_day, token, day)
+            if cached:
+                return cached
 
-    library_path = await _library_path()
-    if not library_path:
-        raise StudyUnavailable("No Calibre library is configured for this household yet.")
-    try:
-        excerpt, section_label = await _calibre_excerpt(library_path, book, section)
-    except (aiohttp.ClientError, TimeoutError, ValueError) as exc:
-        raise StudyUnavailable("The Calibre library could not be reached just now.") from exc
+        index = sources["chapter_index"] + (1 if advance else 0)
+        book, section = _section_book(books, index)
 
-    try:
-        suggestion = beloved_catalog.devotion_for_day(date.fromisoformat(day))
-        suggested_ref = str(suggestion.get("ref") or "").strip()
-    except Exception:
-        suggested_ref = ""
-    if not suggested_ref:
-        raise StudyUnavailable("No Scripture reference could be found for today's study.")
-    try:
-        suggested_text = await _scripture_passage(suggested_ref)
-    except _ScriptureNotFound as exc:
-        raise StudyUnavailable("Today's Scripture passage is not available in the household Bible.") from exc
+        library_path = await _library_path()
+        if not library_path:
+            raise StudyUnavailable("No Calibre library is configured for this household yet.")
 
-    def messages(ref: str, text: str) -> list[dict[str, str]]:
-        return _messages(
-            book=book,
-            section_label=section_label,
-            day=day,
-            excerpt=excerpt,
-            scripture_ref=ref,
-            scripture_text=text,
-        )
-
-    # The first answer is grounded in the catalog passage. If the model names
-    # another real passage, write again with that actual passage in view rather
-    # than attaching a new reference to an unrelated reflection.
-    answer = await _llm_json(messages(suggested_ref, suggested_text))
-    ref = str(answer.get("scripture_ref") or "").strip()[:160]
-    if ref and ref.casefold() != suggested_ref.casefold():
-        try:
-            selected_text = await _scripture_passage(ref)
-        except _ScriptureNotFound:
-            log.info("[beloved] %s: study ref %r not in the Bible service; using %r",
-                     token, ref, suggested_ref)
-            ref = suggested_ref
+        # A finished book starts again at chapter 1. If that book cannot be
+        # read, try every other selected book at the same global position.
+        start = index % len(books)
+        for book in books[start:] + books[:start]:
+            try:
+                try:
+                    excerpt, section_label = await _calibre_excerpt(library_path, book, section)
+                except _SectionMissing:
+                    if section == 1:
+                        raise
+                    excerpt, section_label = await _calibre_excerpt(library_path, book, 1)
+            except StudyUnavailable:
+                continue
+            except (aiohttp.ClientError, TimeoutError, ValueError) as exc:
+                raise StudyUnavailable("The Calibre library could not be reached just now.") from exc
+            break
         else:
-            answer = await _llm_json(messages(ref, selected_text))
-    elif not ref:
-        ref = suggested_ref
+            raise StudyUnavailable("No readable section was found in the selected Calibre books.")
 
-    study = normalize_study({
-        "day": day,
-        "title": answer.get("title"),
-        "book_id": book["id"],
-        "book_title": book["title"],
-        "book_author": book["authors"],
-        "section_label": section_label,
-        "scripture_ref": ref,
-        "reflection": answer.get("reflection"),
-        "discussion_questions": answer.get("discussion_questions"),
-        "prayer": answer.get("prayer"),
-        "generated_at": int(time.time()),
-    })
-    if study is None:
-        raise StudyUnavailable("The household model's study was incomplete. Try again.")
+        try:
+            suggestion = beloved_catalog.devotion_for_day(date.fromisoformat(day))
+            suggested_ref = str(suggestion.get("ref") or "").strip()
+        except Exception:
+            suggested_ref = ""
+        if not suggested_ref:
+            raise StudyUnavailable("No Scripture reference could be found for today's study.")
+        try:
+            suggested_text = await _scripture_passage(suggested_ref)
+        except _ScriptureNotFound as exc:
+            raise StudyUnavailable("Today's Scripture passage is not available in the household Bible.") from exc
 
-    if advance:
-        _update_section(token, index)
-    _save_daily(token, study)
-    return study
+        def messages(ref: str, text: str) -> list[dict[str, str]]:
+            return _messages(
+                book=book,
+                section_label=section_label,
+                day=day,
+                excerpt=excerpt,
+                scripture_ref=ref,
+                scripture_text=text,
+            )
+
+        # The first answer is grounded in the catalog passage. If the model names
+        # another real passage, write again with that actual passage in view rather
+        # than attaching a new reference to an unrelated reflection.
+        answer = await _llm_json(messages(suggested_ref, suggested_text))
+        ref = str(answer.get("scripture_ref") or "").strip()[:160]
+        if ref and ref.casefold() != suggested_ref.casefold():
+            try:
+                selected_text = await _scripture_passage(ref)
+            except _ScriptureNotFound:
+                log.info("[beloved] %s: study ref %r not in the Bible service; using %r",
+                         token, ref, suggested_ref)
+                ref = suggested_ref
+            else:
+                answer = await _llm_json(messages(ref, selected_text))
+        elif not ref:
+            ref = suggested_ref
+
+        study = normalize_study({
+            "day": day,
+            "title": answer.get("title"),
+            "book_id": book["id"],
+            "book_title": book["title"],
+            "book_author": book["authors"],
+            "section_label": section_label,
+            "scripture_ref": ref,
+            "reflection": answer.get("reflection"),
+            "discussion_questions": answer.get("discussion_questions"),
+            "prayer": answer.get("prayer"),
+            "generated_at": int(time.time()),
+        })
+        if study is None:
+            raise StudyUnavailable("The household model's study was incomplete. Try again.")
+
+        if advance:
+            await asyncio.to_thread(_update_section, token, index)
+        await asyncio.to_thread(_save_daily, token, study)
+        return study
 
 
 async def today(token: str, day: str) -> dict[str, Any]:
     """Today's cached study and the couple's current settings, never blocking on a model."""
-    sources = load_sources(token)
-    cached = load_for_day(token, day) if sources["enabled"] else None
+    sources = await asyncio.to_thread(load_sources, token)
+    cached = await asyncio.to_thread(load_for_day, token, day) if sources["enabled"] else None
     return {"study": cached, "enabled": sources["enabled"], "books_count": len(sources["books"])}

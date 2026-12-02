@@ -4,6 +4,7 @@ The excerpt and the Scripture are fetched live, the model writes one JSON
 study, and only that study and the couple's non-secret book list are kept.
 Everyone who is not one of the two spouses gets the same 404 as Beloved.
 """
+import asyncio
 import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -234,6 +235,108 @@ def test_advance_moves_to_the_next_section(studies, monkeypatch):
     assert seen == [1, 2]
     assert c.get(f"{BASE}/study-sources", headers=_as("sam")).json()["chapter_index"] == 1
     assert len(calls["llm"]) == 2
+
+
+def test_a_finished_book_wraps_back_to_chapter_one(studies, monkeypatch):
+    _prepare(monkeypatch)
+    seen = []
+
+    async def excerpt(_path, book, section):
+        seen.append((book["id"], section))
+        if section > 3:
+            raise beloved_studies._SectionMissing("chapter not found")
+        return "A live excerpt.", f"Chapter {section}"
+
+    monkeypatch.setattr(beloved_studies, "_calibre_excerpt", excerpt)
+    c = studies["client"]
+    assert _choose(c).status_code == 200
+    assert c.put(f"{BASE}/study-sources", json={"chapter_index": 3}, headers=_as("alex")).status_code == 200
+
+    response = c.post(f"{BASE}/study/generate", json={"day": DAY}, headers=_as("alex"))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["study"]["section_label"] == "Chapter 1"
+    assert seen == [(7, 4), (7, 1)]
+
+
+def test_an_unreadable_wrapped_book_skips_to_the_next_book(studies, monkeypatch):
+    _prepare(monkeypatch)
+    seen = []
+
+    async def excerpt(_path, book, section):
+        seen.append((book["id"], section))
+        if book["id"] == 7:
+            if section == 2:
+                raise beloved_studies._SectionMissing("chapter not found")
+            raise beloved_studies.StudyUnavailable("unreadable")
+        return "A live excerpt.", f"Chapter {section}"
+
+    monkeypatch.setattr(beloved_studies, "_calibre_excerpt", excerpt)
+    c = studies["client"]
+    response = c.put(f"{BASE}/study-sources", json={
+        "enabled": True,
+        "books": [
+            {"id": 7, "title": "Book A", "authors": "Author A"},
+            {"id": 8, "title": "Book B", "authors": "Author B"},
+        ],
+        "chapter_index": 2,
+    }, headers=_as("alex"))
+    assert response.status_code == 200
+
+    response = c.post(f"{BASE}/study/generate", json={"day": DAY}, headers=_as("alex"))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["study"]["book_id"] == 8
+    assert response.json()["study"]["section_label"] == "Chapter 2"
+    assert seen == [(7, 2), (7, 1), (8, 2)]
+
+
+def test_all_selected_books_unreadable_returns_a_clear_503(studies, monkeypatch):
+    _prepare(monkeypatch)
+
+    async def excerpt(_path, book, section):
+        if section > 1:
+            raise beloved_studies._SectionMissing("chapter not found")
+        raise beloved_studies.StudyUnavailable("unreadable")
+
+    monkeypatch.setattr(beloved_studies, "_calibre_excerpt", excerpt)
+    c = studies["client"]
+    response = c.put(f"{BASE}/study-sources", json={
+        "enabled": True,
+        "books": [
+            {"id": 7, "title": "Book A", "authors": "Author A"},
+            {"id": 8, "title": "Book B", "authors": "Author B"},
+        ],
+        "chapter_index": 2,
+    }, headers=_as("alex"))
+    assert response.status_code == 200
+
+    response = c.post(f"{BASE}/study/generate", json={"day": DAY}, headers=_as("alex"))
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "No readable section was found in the selected Calibre books."
+
+
+@pytest.mark.asyncio
+async def test_concurrent_generate_calls_share_one_model_request(studies, monkeypatch):
+    calls = _prepare(monkeypatch)
+    prepared_llm = beloved_studies._llm_json
+
+    async def slow_llm(messages):
+        await asyncio.sleep(0.05)
+        return await prepared_llm(messages)
+
+    monkeypatch.setattr(beloved_studies, "_llm_json", slow_llm)
+    beloved_studies._generation_locks.pop(TOKEN, None)
+    assert _choose(studies["client"]).status_code == 200
+
+    first, second = await asyncio.gather(
+        beloved_studies.generate(TOKEN, DAY),
+        beloved_studies.generate(TOKEN, DAY),
+    )
+
+    assert first == second
+    assert len(calls["llm"]) == 1
 
 
 def test_force_regenerates_without_moving_the_section(studies, monkeypatch):

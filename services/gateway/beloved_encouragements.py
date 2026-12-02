@@ -38,6 +38,8 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from fastapi import HTTPException
+
 from services.common import notify
 from services.gateway import beloved_catalog, beloved_studies
 
@@ -358,6 +360,17 @@ async def check_once(client, *, identity: str, secret: str, now: float | None = 
             devotion_body = await asyncio.to_thread(
                 choose_devotion_message, prefs=pref, other_name=other_name, now=at, tz=tz,
                 sent_today=devotion_sent, study=study)
+            if (devotion_body and study is None and sources.get("enabled") and sources.get("books")
+                    and await asyncio.to_thread(
+                        _claim_once, r, token, "couple", today, kind="study-generation")):
+                try:
+                    study = await asyncio.wait_for(beloved_studies.generate(token, today), timeout=120)
+                except (beloved_studies.StudyUnavailable, HTTPException, TimeoutError):
+                    pass
+                else:
+                    devotion_body = await asyncio.to_thread(
+                        choose_devotion_message, prefs=pref, other_name=other_name, now=at, tz=tz,
+                        sent_today=devotion_sent, study=study)
             if devotion_body and await asyncio.to_thread(_claim_once, r, token, spouse, today, kind="devotion"):
                 if await _send(token, spouse, devotion_body, client=client, secret=secret,
                                tag=f"beloved-devotion:{token}", beloved="today"):
