@@ -859,3 +859,75 @@ def test_source_quote_tool_is_registered_read_only_and_batches_in_process():
     assert result["status"] == "SUCCESS"
     assert "two\nthree" in result["message"]
     assert result["detail"]["citation"].endswith("#L2-L3")
+
+
+def test_workspace_read_raw_quiet_not_found_suppresses_404_warning(monkeypatch, caplog):
+    import asyncio
+    import logging
+
+    from services.gateway import agent_loop
+
+    class _Resp:
+        status = 404
+
+    class _Client:
+        async def post(self, url, **kwargs):
+            return _Resp()
+
+    class _Ctx:
+        async def __aenter__(self):
+            return _Client()
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+    monkeypatch.setattr(agent_loop, "shared_http_client", lambda: _Ctx())
+
+    with caplog.at_level(logging.WARNING, logger="services.gateway.agent_loop"):
+        result = asyncio.run(
+            agent_loop._workspace_read_raw(
+                "ws-1", ".sources/index.json", {}, quiet_not_found=True
+            )
+        )
+
+    assert result is None
+    assert not any(
+        "Could not read persisted source .sources/index.json" in rec.message
+        for rec in caplog.records
+        if rec.levelno >= logging.WARNING
+    )
+
+
+def test_workspace_read_raw_non_quiet_404_still_warns(monkeypatch, caplog):
+    import asyncio
+    import logging
+
+    from services.gateway import agent_loop
+
+    class _Resp:
+        status = 404
+
+    class _Client:
+        async def post(self, url, **kwargs):
+            return _Resp()
+
+    class _Ctx:
+        async def __aenter__(self):
+            return _Client()
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+    monkeypatch.setattr(agent_loop, "shared_http_client", lambda: _Ctx())
+
+    with caplog.at_level(logging.WARNING, logger="services.gateway.agent_loop"):
+        result = asyncio.run(
+            agent_loop._workspace_read_raw("ws-1", ".sources/missing.txt", {})
+        )
+
+    assert result is None
+    assert any(
+        "Could not read persisted source .sources/missing.txt: HTTP 404" in rec.message
+        for rec in caplog.records
+        if rec.levelno >= logging.WARNING
+    )
