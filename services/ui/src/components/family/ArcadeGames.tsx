@@ -8,6 +8,7 @@ import ArcadeHighscores from './ArcadeHighscores';
 import ArcadeScoreboard from './ArcadeScoreboard';
 import GameArtwork from './GameArtwork';
 import { api } from '../../services/api';
+import { FAMILY_GAMES_QUERY_KEY } from './familyGamesKeys';
 import type { ArcadeGameCard, ArcadeGamesResponse, ArcadeSort, FamilyGamesResponse } from '../../types/api';
 
 const SOURCE_LABEL: Record<ArcadeGamesResponse['featured_source'], string> = {
@@ -16,8 +17,6 @@ const SOURCE_LABEL: Record<ArcadeGamesResponse['featured_source'], string> = {
   benchmark: 'Newest benchmark winners',
   none: '',
 };
-
-const FAMILY_GAMES_KEY = ['family-games'];
 
 const SORTS: Array<{ id: ArcadeSort; label: string }> = [
   { id: 'benchmark', label: 'Alpaca score' },
@@ -163,7 +162,7 @@ export default function ArcadeGames() {
   // Watch the family cache entry without fetching it. If its response arrives
   // after the arcade response, the unknown-slug check below runs again.
   const { dataUpdatedAt: familyGamesUpdatedAt } = useQuery<FamilyGamesResponse>({
-    queryKey: FAMILY_GAMES_KEY,
+    queryKey: FAMILY_GAMES_QUERY_KEY,
     enabled: false,
   });
   const { data: scoreboard } = useQuery({
@@ -247,7 +246,7 @@ export default function ArcadeGames() {
 
     // FamilyGames renders first and owns the family shelf query. Read its cache
     // without fetching again, and wait while either shelf is unavailable.
-    const familyData = queryClient.getQueryData<FamilyGamesResponse>(FAMILY_GAMES_KEY);
+    const familyData = queryClient.getQueryData<FamilyGamesResponse>(FAMILY_GAMES_QUERY_KEY);
     if (!familyData?.arcade_available) return;
     const familyMatch = [
       ...(familyData.games ?? []),

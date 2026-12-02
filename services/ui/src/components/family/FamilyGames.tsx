@@ -13,7 +13,7 @@ import { useFamilyMembers, type FamilyMember } from '../chat/familyDirectory';
 import toast from 'react-hot-toast';
 import type { FamilyGameCard, FamilyGameNight, FamilyGameNightsResponse, FamilyGameState, FamilyGamesResponse, PartyRoomSummary } from '../../types/api';
 
-const FAMILY_KEY = ['family-games'];
+import { FAMILY_GAMES_QUERY_KEY } from './familyGamesKeys';
 
 const STATE_BADGE: Record<FamilyGameState, { label: string; className: string }> = {
   testing: { label: 'Testing', className: 'border-sky-400/40 bg-sky-400/10 text-sky-200' },
@@ -41,7 +41,7 @@ function VoteStars({ game }: { game: FamilyGameCard }) {
     onSuccess: (_data, stars) => {
       setChosen(stars);
       void trigger('success');
-      void queryClient.invalidateQueries({ queryKey: FAMILY_KEY });
+      void queryClient.invalidateQueries({ queryKey: FAMILY_GAMES_QUERY_KEY });
     },
   });
   return (
@@ -154,7 +154,7 @@ function AdminRow({
   const queryClient = useQueryClient();
   const setState = useMutation({
     mutationFn: (state: FamilyGameState) => api.setFamilyGameState(game.slug, state),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: FAMILY_KEY }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: FAMILY_GAMES_QUERY_KEY }),
   });
   const badge = STATE_BADGE[game.family_state] ?? STATE_BADGE.testing;
   const playable = game.family_state !== 'unpublished';
@@ -703,7 +703,7 @@ export default function FamilyGames() {
   const queryClient = useQueryClient();
   const { trigger } = useHaptics();
   const { data, isLoading } = useQuery<FamilyGamesResponse>({
-    queryKey: FAMILY_KEY,
+    queryKey: FAMILY_GAMES_QUERY_KEY,
     queryFn: () => api.getFamilyGames(),
     staleTime: 60_000,
     refetchInterval: 120_000,
@@ -806,7 +806,7 @@ export default function FamilyGames() {
             void trigger('success');
             void queryClient.invalidateQueries({ queryKey: ['arcade-scoreboard'] });
             void queryClient.invalidateQueries({ queryKey: ['arcade-highscores'] });
-            void queryClient.invalidateQueries({ queryKey: FAMILY_KEY });
+            void queryClient.invalidateQueries({ queryKey: FAMILY_GAMES_QUERY_KEY });
           },
           onError: () => reply({ type: 'error' }),
         },
