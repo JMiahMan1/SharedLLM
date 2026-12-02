@@ -148,22 +148,39 @@ def test_the_web_app_opens_the_sheet_for_a_voice_trigger():
     assert "export function isVoicePath" in launch
     assert "export function openVoiceAssistant" in launch
     assert "export function onVoiceAssistantRequested" in launch
-    # A button pressed on a page with no sheet has to survive the navigation.
+    # A trigger raised before the sheet mounts has to be claimed later.
     assert "export function takePendingVoiceRequest" in launch
 
     bridge = (UI / "components/NativeBridge.tsx").read_text()
     assert "isVoicePath(path)" in bridge
     assert "openVoiceAssistant()" in bridge
 
+    # One host for the whole shell: it listens for the request and claims the
+    # pending one (a trigger from `/media`, or one that raced a route change).
+    host = (UI / "components/voice/VoiceAssistantHost.tsx").read_text()
+    assert "onVoiceAssistantRequested(openSheet)" in host
+    assert "voiceRequestedHere(" in host
+    assert "takePendingVoiceRequest()" in host
+    assert "<VoiceAssistantOverlay" in host
+
+    # Mounted in the app shell so the sheet survives navigating between pages.
+    app = (UI / "App.tsx").read_text()
+    assert "import VoiceAssistantHost from './components/voice/VoiceAssistantHost'" in app
+    assert "<VoiceAssistantHost />" in app
+
+    # The dashboard raises the request like any other page; it does not mount
+    # its own copy of the sheet (a per-page sheet forced a detour through `/`).
     dashboard = (UI / "pages/Dashboard.tsx").read_text()
-    assert "onVoiceAssistantRequested(open)" in dashboard
-    assert "voiceRequestedHere(" in dashboard
-    assert "takePendingVoiceRequest()" in dashboard
+    assert "openVoiceAssistant()" in dashboard
+    assert "VoiceAssistantOverlay" not in dashboard
+    assert "onVoiceAssistantRequested" not in dashboard
+    assert "takePendingVoiceRequest" not in dashboard
 
 
 def test_ask_jarvis_is_reachable_from_every_page():
     header = (UI / "components/layout/Header.tsx").read_text()
     assert 'aria-label="Ask Jarvis"' in header
-    assert "openVoiceAssistant()" in header
-    # The sheet renders on `/`, so the header sends the person there.
-    assert "navigate('/')" in header
+    assert "onClick={() => openVoiceAssistant()}" in header
+    # The sheet opens over the current page, so the mic must not navigate: it
+    # used to send the person to `/` and only then ask for the assistant.
+    assert "navigate('/')" not in header
