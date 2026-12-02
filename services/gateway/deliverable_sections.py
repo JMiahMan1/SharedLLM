@@ -779,6 +779,73 @@ def section_evidence_hint(
     return " ".join(lines)[: max(0, int(max_chars))].strip() or None
 
 
+SECTION_ANCHOR_MAX_CHARS = 1200
+
+
+def _raw_section_anchor(text: str, title: str) -> tuple[str, str] | None:
+    """Return the actual heading and its exact section text, without trailing gaps."""
+    found: re.Match[str] | None = None
+    end = len(text)
+    for match in re.finditer(r"^## [^\n]*(?:\n|$)", text, re.MULTILINE):
+        if found is not None:
+            end = match.start()
+            break
+        if _match_section_heading(title, match.group(0).rstrip("\r\n")):
+            found = match
+    if found is None:
+        return None
+    heading = found.group(0).rstrip("\r\n")
+    return heading, text[found.start():end].rstrip("\r\n")
+
+
+def section_patch_guidance(
+    text: str,
+    path: str,
+    pending: Iterable[str],
+    workspace_id: object,
+    *,
+    max_chars: int = SECTION_ANCHOR_MAX_CHARS,
+) -> str | None:
+    """Show the exact current section anchor and a ready one-chunk patch."""
+    section = _first_pending(pending)
+    raw = _raw_section_anchor(text or "", section) if section else None
+    if raw is None:
+        return None
+    heading, anchor = raw
+    limit = max(1, int(max_chars))
+    truncated = len(anchor) > limit
+    old_text = anchor[:limit]
+    patch = {
+        "@type": "WorkspaceFilePatchRequest",
+        "file_path": path,
+        "workspace_id": str(workspace_id or ""),
+        "chunks": [
+            {
+                "old_text": old_text,
+                "new_text": f"{heading}\n\n<your section text>",
+            }
+        ],
+    }
+    bounds = (
+        f"Section '{section}' in {path}. The anchor below is verbatim and bounded "
+        f"to {limit} characters."
+    )
+    if truncated:
+        bounds += f" ANCHOR TRUNCATED to the first {limit} characters."
+    return (
+        f"{bounds}\n"
+        f"BEGIN EXACT SECTION ANCHOR\n{old_text}\nEND EXACT SECTION ANCHOR\n"
+        "Replace <your section text> with the section answer and keep the heading.\n"
+        "BEGIN READY PATCH TEMPLATE\n"
+        f"{json.dumps(patch, ensure_ascii=False, indent=2)}\n"
+        "END READY PATCH TEMPLATE"
+    )
+
+
+def _append_patch_anchor(message: str, patch_anchor: str | None) -> str:
+    return f"{message}\n\n{patch_anchor}" if patch_anchor else message
+
+
 def _first_pending(pending: Iterable[str]) -> str:
     for name in pending or ():
         text = " ".join(str(name or "").split())
@@ -793,6 +860,7 @@ def next_section_step(
     num_predict: object = 3072,
     *,
     evidence_hint: str | None = None,
+    patch_anchor: str | None = None,
 ) -> str:
     """The concrete next step: ONE named pending section within the budget.
 
@@ -806,12 +874,15 @@ def next_section_step(
         if evidence_hint
         else ""
     )
-    return (
-        f"Next step: write ONLY section '{section}' in {path} now, as a single "
-        f"WorkspaceFilePatchRequest call that replaces that section's pending "
-        f"body. Keep the new text at or below {limit} characters "
-        f"(num_predict x {CHARS_PER_TOKEN} chars/token x {SECTION_OUTPUT_FRACTION}). "
-        f"Do not re-read sources and do not resend the whole report.{hint}"
+    return _append_patch_anchor(
+        (
+            f"Next step: write ONLY section '{section}' in {path} now, as a single "
+            f"WorkspaceFilePatchRequest call that replaces that section's pending "
+            f"body. Keep the new text at or below {limit} characters "
+            f"(num_predict x {CHARS_PER_TOKEN} chars/token x {SECTION_OUTPUT_FRACTION}). "
+            f"Do not re-read sources and do not resend the whole report.{hint}"
+        ),
+        patch_anchor,
     )
 
 
@@ -822,13 +893,18 @@ def cut_off_section_correction(
     num_predict: object = 3072,
     *,
     evidence_hint: str | None = None,
+    patch_anchor: str | None = None,
 ) -> str:
     """Correction after a cut-off write: one named section within the budget."""
     return (
         f"Your write was cut off after {max(0, int(char_count or 0))} characters "
         f"(the reply hit the output limit). "
         + next_section_step(
-            path, pending, num_predict, evidence_hint=evidence_hint
+            path,
+            pending,
+            num_predict,
+            evidence_hint=evidence_hint,
+            patch_anchor=patch_anchor,
         )
     )
 
@@ -907,7 +983,11 @@ class SectionProgressStall:
 
 
 def section_progress_stall_notice(
-    path: str, pending: Iterable[str], num_predict: object = 3072
+    path: str,
+    pending: Iterable[str],
+    num_predict: object = 3072,
+    *,
+    patch_anchor: str | None = None,
 ) -> str:
     """Steer to the named section once research has stopped producing answers.
 
@@ -916,12 +996,15 @@ def section_progress_stall_notice(
     """
     section = _first_pending(pending)
     limit = section_write_max_chars(num_predict)
-    return (
-        f"SECTION-PROGRESS STALL: no section has been answered for several steps, "
-        f"so more research is not progress. Write ONLY section '{section}' in "
-        f"{path} now, as one WorkspaceFilePatchRequest call that replaces its "
-        f"pending body (at most {limit} chars). Do not re-read sources and do not "
-        f"start new research until that section is answered."
+    return _append_patch_anchor(
+        (
+            f"SECTION-PROGRESS STALL: no section has been answered for several steps, "
+            f"so more research is not progress. Write ONLY section '{section}' in "
+            f"{path} now, as one WorkspaceFilePatchRequest call that replaces its "
+            f"pending body (at most {limit} chars). Do not re-read sources and do not "
+            f"start new research until that section is answered."
+        ),
+        patch_anchor,
     )
 
 
@@ -1069,6 +1152,16 @@ def record_workspace_read(
         entry["full"] = True
 
 
+def is_write_mode_deliverable_read(
+    action_name: object, payload: object, deliverable_path: str
+) -> bool:
+    """True when a workspace read targets the deliverable currently being written."""
+    if _normalized_action(action_name) not in _WORKSPACE_READ_ACTIONS:
+        return False
+    path = _read_path(payload)
+    return bool(path and _norm_path(path) == _norm_path(deliverable_path))
+
+
 def write_mode_refusal(
     action_name: object,
     payload: object,
@@ -1077,8 +1170,10 @@ def write_mode_refusal(
     deliverable_path: str,
     pending_sections: Iterable[str],
     num_predict: object = 3072,
+    patch_anchor: str | None = None,
+    previous_refusal: str | None = None,
 ) -> str | None:
-    """Refusal while write-mode is on: no re-reads, no new external research.
+    """Pause research and repeated source reads, but answer deliverable reads.
 
     Write-mode starts when a reply is cut off mid-write and ends as soon as one
     pending section is answered. Reading a file or range not read before stays
@@ -1088,9 +1183,25 @@ def write_mode_refusal(
     if not deliverable_path or not section:
         return None
     normalized = _normalized_action(action_name)
+    if (
+        patch_anchor
+        and is_write_mode_deliverable_read(normalized, payload, deliverable_path)
+    ):
+        return patch_anchor
+
+    def anchored(message: str) -> str:
+        candidate = _append_patch_anchor(message, patch_anchor)
+        repeated = (
+            "WRITE MODE: this exact request was already refused; the anchor you "
+            "need is below.\n\n"
+        )
+        if patch_anchor and previous_refusal in (candidate, repeated + candidate):
+            return repeated + candidate
+        return candidate
+
     limit = section_write_max_chars(num_predict)
     if normalized in _EXTERNAL_RESEARCH_ACTIONS:
-        return (
+        return anchored(
             f"WRITE MODE: new research is paused until a section is written. "
             f"Write ONLY section '{section}' in {deliverable_path} now, as one "
             f"WorkspaceFilePatchRequest call (at most {limit} chars)."
@@ -1099,7 +1210,7 @@ def write_mode_refusal(
         path = _read_path(payload)
         entry = reads.get(_norm_path(path)) if path else None
         if _window_already_read(entry, payload):
-            return (
+            return anchored(
                 f"WRITE MODE: {path} was already read at step "
                 f"{int(entry.get('step') or 0)}; write section '{section}' in "
                 f"{deliverable_path} now, as one WorkspaceFilePatchRequest call "

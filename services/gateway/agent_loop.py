@@ -71,6 +71,7 @@ from services.gateway.deliverable_sections import (
     deliverable_title_from_path,
     deliverable_write_too_large,
     first_pending_section,
+    is_write_mode_deliverable_read,
     merge_pending_section_bodies,
     next_section_step,
     progress_notice,
@@ -78,6 +79,7 @@ from services.gateway.deliverable_sections import (
     render_skeleton,
     salvage_deliverables,
     section_evidence_hint,
+    section_patch_guidance,
     section_progress_stall_notice,
     section_progress_stall_steps,
     section_titles_for_deliverable,
@@ -8110,6 +8112,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     # After a reply is cut off mid-write, stay in write-mode (no re-reads, no
     # new research) until one deliverable section is answered.
     _write_mode = False
+    _last_write_mode_refusal: str | None = None
     _write_read_history: dict[str, dict] = {}
     _clone_records: list[repo_clone_sources.CloneRecord] = []
 
@@ -8472,14 +8475,37 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         except (TypeError, ValueError, AttributeError):
             return 3072
 
-    async def _cut_off_section_guidance() -> tuple[str | None, str | None]:
-        """(evidence hint, next-step text) for the next pending section."""
+    async def _current_section_patch_anchor() -> str | None:
+        """Read the current deliverable and build an exact one-section patch."""
         if not (_section_pending_path and _section_pending_titles):
-            return None, None
+            return None
+        skeleton = await _read_workspace_text(_section_pending_path)
+        return section_patch_guidance(
+            skeleton or "",
+            _section_pending_path,
+            _section_pending_titles,
+            workspace_id,
+        )
+
+    async def _with_current_section_patch_anchor(message: str) -> str:
+        anchor = await _current_section_patch_anchor()
+        return f"{message}\n\n{anchor}" if anchor else message
+
+    async def _cut_off_section_guidance() -> tuple[str | None, str | None, str | None]:
+        """Evidence hint, next-step text, and patch anchor for the next section."""
+        if not (_section_pending_path and _section_pending_titles):
+            return None, None, None
         hint: str | None = None
+        patch_anchor: str | None = None
         try:
             skeleton = await _read_workspace_text(_section_pending_path)
             hint = section_evidence_hint(skeleton or "", _section_pending_titles)
+            patch_anchor = section_patch_guidance(
+                skeleton or "",
+                _section_pending_path,
+                _section_pending_titles,
+                workspace_id,
+            )
         except Exception as _hint_e:
             log.warning(f"[AgentLoop] Evidence hint read failed: {_hint_e}")
         step = next_section_step(
@@ -8487,8 +8513,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             _section_pending_titles,
             _live_num_predict(),
             evidence_hint=hint,
+            patch_anchor=patch_anchor,
         )
-        return hint, step
+        return hint, step, patch_anchor
 
     async def _write_deliverable_skeleton() -> None:
         """Write each required deliverable's skeleton before research starts.
@@ -9303,6 +9330,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             _section_pending_path,
                             _section_pending_titles,
                             _live_num_predict(),
+                            patch_anchor=await _current_section_patch_anchor(),
                         )
                         _progress_notice = (
                             f"{_progress_notice}\n\n{_section_stall_text}"
@@ -9613,7 +9641,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 if _extraction_meta.get("truncated_write"):
                     # Steer to the exact next pending section inside the live
                     # output budget instead of the old generic "smaller step".
-                    _cut_off_hint, _cut_off_next_step = (
+                    _cut_off_hint, _cut_off_next_step, _cut_off_patch_anchor = (
                         await _cut_off_section_guidance()
                     )
                     if _cut_off_next_step:
@@ -9624,6 +9652,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             _section_pending_titles,
                             _live_num_predict(),
                             evidence_hint=_cut_off_hint,
+                            patch_anchor=_cut_off_patch_anchor,
                         )
                     # Show the explicit "your write was cut off" line in the
                     # NEXT notice until a successful deliverable write lands.
@@ -9699,6 +9728,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         deliverable_paths=_required_deliverable_paths,
                     )
                     if _gate_refusal:
+                        _gate_refusal = await _with_current_section_patch_anchor(
+                            _gate_refusal
+                        )
                         log.warning(
                             f"[AgentLoop] Deliverable sections gate: refusing "
                             f"{_normalized_action(_gate_call)!r} at iteration "
@@ -9719,31 +9751,49 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             # re-reading an already-read file and new external research are
             # refused so the next reply writes the named section instead.
             if _write_mode and _gate_call is not None:
+                _wm_action = _normalized_action(_gate_call)
+                _wm_payload = _call_payload(_gate_call)
+                _wm_patch_anchor = await _current_section_patch_anchor()
+                _wm_deliverable_read = bool(
+                    _wm_patch_anchor
+                ) and is_write_mode_deliverable_read(
+                    _wm_action, _wm_payload, _section_pending_path
+                )
                 _wm_refusal = write_mode_refusal(
-                    _normalized_action(_gate_call),
-                    _call_payload(_gate_call),
+                    _wm_action,
+                    _wm_payload,
                     _write_read_history,
                     deliverable_path=_section_pending_path,
                     pending_sections=_section_pending_titles,
                     num_predict=_live_num_predict(),
+                    patch_anchor=_wm_patch_anchor,
+                    previous_refusal=_last_write_mode_refusal,
                 )
                 if _wm_refusal:
+                    _last_write_mode_refusal = (
+                        None if _wm_deliverable_read else _wm_refusal
+                    )
                     log.warning(
-                        f"[AgentLoop] Write-mode after a cut-off write: refusing "
-                        f"{_normalized_action(_gate_call)!r} at iteration "
+                        f"[AgentLoop] Write-mode after a cut-off write: "
+                        f"{'answering' if _wm_deliverable_read else 'refusing'} "
+                        f"{_wm_action!r} at iteration "
                         f"{iter_num}/{max_iterations}: {_wm_refusal}"
                     )
                     pending_batch.clear()
                     action_log.append(f"ITERATION {iter_num}: {_wm_refusal}")
                     await _record_internal_call(
-                        _normalized_action(_gate_call) or "unknown",
-                        _call_payload(_gate_call),
-                        {"status": "REFUSED", "message": _wm_refusal},
+                        _wm_action or "unknown",
+                        _wm_payload,
+                        {
+                            "status": "OK" if _wm_deliverable_read else "REFUSED",
+                            "message": _wm_refusal,
+                        },
                         events,
                         stream_event,
                     )
                     await stream_event("system", f"ITERATION {iter_num}: {_wm_refusal}")
                     continue
+                _last_write_mode_refusal = None
             if batch:
                 # Parallel read-only batch: when the model asks for two or more
                 # consecutive read-only calls (reads/searches/git status/logs),
@@ -9936,7 +9986,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     if _extraction_meta.get("truncated_write"):
                         # Steer to the exact next pending section inside the
                         # live output budget, not a generic smaller step.
-                        _cut_off_hint, _cut_off_next_step = (
+                        _cut_off_hint, _cut_off_next_step, _cut_off_patch_anchor = (
                             await _cut_off_section_guidance()
                         )
                         if _cut_off_next_step:
@@ -9947,6 +9997,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                 _section_pending_titles,
                                 _live_num_predict(),
                                 evidence_hint=_cut_off_hint,
+                                patch_anchor=_cut_off_patch_anchor,
                             )
                         _write_truncated_notice = truncated_write_notice(
                             _section_pending_path, next_step=_cut_off_next_step
@@ -10642,6 +10693,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     deliverable_paths=_required_deliverable_paths,
                 )
                 if _gate_refusal:
+                    _gate_refusal = await _with_current_section_patch_anchor(
+                        _gate_refusal
+                    )
                     log.warning(
                         f"[AgentLoop] Deliverable sections gate: refusing {action_name!r} "
                         f"at iteration {iter_num}/{max_iterations}: {_gate_refusal}"
@@ -10660,31 +10714,49 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         # Write-mode after a cut-off write: refuse an already-covered re-read
         # or new external research until a section is written.
         if _write_mode:
+            _wm_action = _gate_write_actions(action_name)
+            _wm_payload = _call_payload(tool_data)
+            _wm_patch_anchor = await _current_section_patch_anchor()
+            _wm_deliverable_read = bool(
+                _wm_patch_anchor
+            ) and is_write_mode_deliverable_read(
+                _wm_action, _wm_payload, _section_pending_path
+            )
             _wm_refusal = write_mode_refusal(
-                _gate_write_actions(action_name),
-                _call_payload(tool_data),
+                _wm_action,
+                _wm_payload,
                 _write_read_history,
                 deliverable_path=_section_pending_path,
                 pending_sections=_section_pending_titles,
                 num_predict=_live_num_predict(),
+                patch_anchor=_wm_patch_anchor,
+                previous_refusal=_last_write_mode_refusal,
             )
             if _wm_refusal:
+                _last_write_mode_refusal = (
+                    None if _wm_deliverable_read else _wm_refusal
+                )
                 log.warning(
-                    f"[AgentLoop] Write-mode after a cut-off write: refusing "
-                    f"{action_name!r} at iteration {iter_num}/{max_iterations}: "
+                    f"[AgentLoop] Write-mode after a cut-off write: "
+                    f"{'answering' if _wm_deliverable_read else 'refusing'} "
+                    f"{_wm_action!r} at iteration {iter_num}/{max_iterations}: "
                     f"{_wm_refusal}"
                 )
                 pending_batch.clear()
                 action_log.append(f"ITERATION {iter_num}: {_wm_refusal}")
                 await _record_internal_call(
                     action_name,
-                    _call_payload(tool_data),
-                    {"status": "REFUSED", "message": _wm_refusal},
+                    _wm_payload,
+                    {
+                        "status": "OK" if _wm_deliverable_read else "REFUSED",
+                        "message": _wm_refusal,
+                    },
                     events,
                     stream_event,
                 )
                 await stream_event("system", f"ITERATION {iter_num}: {_wm_refusal}")
                 continue
+            _last_write_mode_refusal = None
 
         await stream_event("action", f"Executing Tool: {action_name}")
         log.info(f"[AgentLoop] Dispatching action: {action_name}")
