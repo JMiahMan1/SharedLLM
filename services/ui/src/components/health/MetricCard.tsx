@@ -1,0 +1,113 @@
+import { useId, type ReactNode } from 'react';
+import { ChevronRight, type LucideIcon } from 'lucide-react';
+
+interface Props {
+  title: string;
+  icon?: LucideIcon;
+  /** The one number the card is about, already formatted. */
+  value?: ReactNode;
+  /** Small unit after the value, e.g. "steps". */
+  unit?: string;
+  /** One line under the number saying what it means or what is missing. */
+  caption?: ReactNode;
+  /** The card's own visual, such as rings or a chart. */
+  children?: ReactNode;
+  /** A small row of facts under the visual. */
+  footer?: ReactNode;
+  /** Enter the matching detail page. Omit in edit mode. */
+  onOpen?: () => void;
+  /** Screen-reader name for the tap target; defaults to "Open <title>". */
+  openLabel?: string;
+  /** Edit-mode buttons, kept outside the tap target. */
+  editControls?: ReactNode;
+  className?: string;
+  testId?: string;
+}
+
+/**
+ * The shared base for every dashboard metric card.
+ *
+ * One glass panel, a quiet title, a big tabular number and an optional visual.
+ * The whole body is the tap target, which is why edit controls live in the
+ * header instead: a button cannot contain another button. The body keeps a
+ * 44px minimum height so a small card is still touchable on a phone.
+ */
+export default function MetricCard({
+  title,
+  icon: Icon,
+  value,
+  unit,
+  caption,
+  children,
+  footer,
+  onOpen,
+  openLabel,
+  editControls,
+  className = '',
+  testId,
+}: Props) {
+  const headingId = useId();
+
+  const body = (
+    <div className="mt-2 flex min-w-0 flex-1 flex-col gap-3">
+      {(value != null || caption != null || onOpen != null) && (
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            {value != null && (
+              <p className="text-3xl font-bold leading-none tabular-nums text-white">
+                {value}
+                {unit && <span className="ml-1 text-sm font-medium text-slate-400">{unit}</span>}
+              </p>
+            )}
+            {caption != null && (
+              <p className={`text-[11px] leading-snug text-slate-500 ${value != null ? 'mt-1' : ''}`}>
+                {caption}
+              </p>
+            )}
+          </div>
+          {onOpen && (
+            <ChevronRight
+              size={18}
+              aria-hidden
+              className="mt-0.5 shrink-0 text-slate-500 transition-colors group-hover:text-slate-300"
+            />
+          )}
+        </div>
+      )}
+      {children}
+      {footer}
+    </div>
+  );
+
+  return (
+    <section
+      className={`glass-panel flex h-full flex-col rounded-2xl border border-white/5 p-4 ${className}`}
+      aria-labelledby={headingId}
+      data-testid={testId}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <h3
+          id={headingId}
+          className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+        >
+          {Icon && <Icon size={13} aria-hidden className="shrink-0 text-slate-300" />}
+          <span className="truncate">{title}</span>
+        </h3>
+        {editControls}
+      </div>
+
+      {onOpen ? (
+        <button
+          type="button"
+          onClick={onOpen}
+          aria-label={openLabel ?? `Open ${title}`}
+          className="group flex min-h-11 flex-1 flex-col rounded-lg text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/50 pointer-coarse:min-h-11"
+        >
+          {body}
+        </button>
+      ) : (
+        <div className="flex min-h-11 flex-1 flex-col">{body}</div>
+      )}
+    </section>
+  );
+}
