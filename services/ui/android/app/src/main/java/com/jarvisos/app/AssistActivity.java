@@ -3,6 +3,7 @@ package com.jarvisos.app;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 
 /**
@@ -21,12 +22,34 @@ public final class AssistActivity extends Activity {
     /** The address that opens the dashboard with the Ask Jarvis sheet up. */
     static final String ASSIST_PATH = "/?voice=1";
 
+    /** A plain-JVM view of the intent values, so the trigger contract is testable off a device. */
+    interface AskJarvisValues {
+        void set(String action, String data, int flags, String extraKey, String extraValue);
+    }
+
     /** The intent that opens the assistant, from anywhere (a tile, a service, a widget). */
     static Intent askJarvis(Context context) {
         Intent intent = new Intent(context, MainActivity.class);
-        intent.putExtra(PushNotifier.EXTRA_OPEN_PATH, ASSIST_PATH);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        askJarvisValues((action, data, flags, extraKey, extraValue) -> {
+            // Both carriers of the address, so MainActivity.onNewIntent / DeepLink
+            // always receives it: the extra is dropped when an intent is delivered
+            // again after the app was killed, and the data URI is what survives.
+            intent.setAction(action);
+            intent.setData(Uri.parse(data));
+            intent.putExtra(extraKey, extraValue);
+            // SINGLE_TOP with CLEAR_TOP: a trigger while the app is open hands the
+            // intent to the running activity instead of stacking a second MainActivity
+            // (and losing the deep link to a task recreate).
+            intent.addFlags(flags);
+        });
         return intent;
+    }
+
+    static void askJarvisValues(AskJarvisValues values) {
+        values.set(Intent.ACTION_VIEW, DeepLink.OPEN_URI_PREFIX + ASSIST_PATH,
+                Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        | Intent.FLAG_ACTIVITY_CLEAR_TOP,
+                PushNotifier.EXTRA_OPEN_PATH, ASSIST_PATH);
     }
 
     @Override

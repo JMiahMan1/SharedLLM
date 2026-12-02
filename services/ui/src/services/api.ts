@@ -2104,8 +2104,8 @@ export const api = {
    * Hear one recorded turn. The clip never leaves the house: the gateway hands
    * it to the household's own Whisper and answers with the words.
    */
-  async voiceListen(audioB64: string, mime = 'audio/wav'): Promise<{ text: string }> {
-    const resp = await apiClient.post('/api/voice/listen', { audio_b64: audioB64, mime }, { timeout: 120_000 });
+  async voiceListen(audioB64: string, mime = 'audio/wav', signal?: AbortSignal): Promise<{ text: string }> {
+    const resp = await apiClient.post('/api/voice/listen', { audio_b64: audioB64, mime }, { timeout: 120_000, signal });
     return { text: String(resp.data?.text || '') };
   },
 
@@ -2114,8 +2114,12 @@ export const api = {
    * chosen one, the house voice otherwise). Returns base64 WAV for the caller
    * to play, so the sheet can speak the first sentence while the rest arrives.
    */
-  async voiceSpeak(text: string, voice?: string): Promise<{ audio_b64: string; mime: string; voice: string | null }> {
-    const resp = await apiClient.post('/api/voice/speak', { text, voice }, { timeout: 120_000 });
+  async voiceSpeak(
+    text: string,
+    voice?: string,
+    signal?: AbortSignal,
+  ): Promise<{ audio_b64: string; mime: string; voice: string | null }> {
+    const resp = await apiClient.post('/api/voice/speak', { text, voice }, { timeout: 120_000, signal });
     return {
       audio_b64: String(resp.data?.audio_b64 || ''),
       mime: String(resp.data?.mime || 'audio/wav'),
@@ -2172,6 +2176,8 @@ export const api = {
       deviceName?: string;
       area?: string;
       userId?: string;
+      /** The session's conversation, so follow-up turns remember the last answer. */
+      conversationId?: string;
       onSentence: (sentence: { text: string; voice: string | null }) => void;
       onReply?: (text: string) => void;
       signal?: AbortSignal;
@@ -2184,6 +2190,7 @@ export const api = {
       speech_stream: true,
       voice_context: {
         source: 'android',
+        ...(options.conversationId ? { conversation_id: options.conversationId } : {}),
         ...(options.deviceName ? { device_name: options.deviceName } : {}),
         ...(options.area ? { area: options.area } : {}),
       },

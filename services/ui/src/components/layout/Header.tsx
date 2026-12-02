@@ -247,13 +247,10 @@ const Header = () => {
           </span>
         </div>
 
-        {/* On every page, not only the dashboard: the sheet lives on `/`, so this
-            raises the request and lets the dashboard claim it on arrival. */}
+        {/* On every page, not only the dashboard: the sheet lives in the shell's
+            voice host, so this just raises it over whatever is showing. */}
         <button
-          onClick={() => {
-            openVoiceAssistant();
-            if (window.location.pathname !== '/') navigate('/');
-          }}
+          onClick={() => openVoiceAssistant()}
           aria-label="Ask Jarvis"
           title="Ask Jarvis"
           className="glass-card p-3 hover:bg-white/5 transition-colors"

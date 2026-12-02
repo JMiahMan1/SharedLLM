@@ -28,6 +28,8 @@ final class AssistPlayer {
     private AudioFocusRequest focus;
     private final AtomicBoolean stopped = new AtomicBoolean(false);
     private int counter;
+    /** The caller waiting for the current line to end (completion, stop or error). */
+    private Done pending;
 
     AssistPlayer(Context context) {
         this.context = context.getApplicationContext();
@@ -37,12 +39,18 @@ final class AssistPlayer {
     /** Play one WAV. Returns false when it could not start. */
     synchronized boolean play(byte[] wav, Done done) {
         stop();
-        if (wav == null || wav.length < VoiceWav.HEADER_BYTES) return false;
+        stopped.set(false);
+        this.pending = done;
+        if (wav == null || wav.length < VoiceWav.HEADER_BYTES) {
+            release();
+            return false;
+        }
         File file = new File(context.getCacheDir(), "assist-" + (counter++ % 4) + ".wav");
         try (FileOutputStream out = new FileOutputStream(file)) {
             out.write(wav);
         } catch (Exception e) {
             VoiceClient.log("could not write the line: " + e.getMessage());
+            release();
             return false;
         }
         takeFocus();
@@ -55,11 +63,11 @@ final class AssistPlayer {
             player.setDataSource(file.getAbsolutePath());
             player.setOnCompletionListener(mp -> {
                 release();
-                if (done != null) done.finished();
+                finishPending();
             });
             player.setOnErrorListener((mp, what, extra) -> {
                 release();
-                if (done != null) done.finished();
+                finishPending();
                 return true;
             });
             player.prepare();
@@ -123,5 +131,13 @@ final class AssistPlayer {
             }
         }
         focus = null;
+        finishPending();
+    }
+
+    /** The line is over, however it ended: whoever awaited it may move on. */
+    private void finishPending() {
+        Done done = pending;
+        pending = null;
+        if (done != null) done.finished();
     }
 }
