@@ -59,7 +59,6 @@ public class AppIconsPlugin extends Plugin {
                             ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
                             : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                     PackageManager.DONT_KILL_APP);
-            if (enabled) NotificationShortcuts.publish(getContext(), section.shortcutId());
             JSObject ret = new JSObject();
             ret.put("enabled", enabled);
             call.resolve(ret);

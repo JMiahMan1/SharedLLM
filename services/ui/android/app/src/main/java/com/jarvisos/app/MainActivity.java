@@ -102,7 +102,6 @@ registerPlugin(CommsPlugin.class);
         maybeOpenPath(getIntent());
         // Signed in already: keep notifications flowing.
         PushService.start(this);
-        NotificationShortcuts.publishEnabled(this);
         // Screen time, calls and texts, and new photos keep collecting while
         // the app is closed (only when someone is signed in; BackgroundWork).
         if (BackgroundWork.ensureScheduled(this)) {

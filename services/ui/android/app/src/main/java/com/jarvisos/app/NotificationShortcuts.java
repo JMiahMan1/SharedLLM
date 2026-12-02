@@ -12,24 +12,23 @@ import java.util.List;
  * shortcut by its id (Pixel, Launcher3) always find it. The ids are exactly
  * the home-screen shortcuts': {@code section:<id>} and {@code game:<slug>}.
  *
- * <p>Each one is long-lived. Only the notification's own shortcut is added on
- * demand, and never by evicting a chat or game the person put in the long-press
- * list. Enabling an app icon in Settings also publishes that section's
- * shortcut, so the id is valid before its first notification arrives.
+ * <p>A section shortcut is published only when a notification for it is
+ * posted, and ranks after every chat and game, so the long-press list still
+ * leads with the people and games the person uses. It is not long-lived: a
+ * MessagingStyle chat notification tied to a long-lived shortcut would become
+ * a conversation of its own, merging every chat into one "Family" thread.
+ * Only the notification's own shortcut is added on demand, and never by
+ * evicting a chat or game the person put in the long-press list.
  */
 final class NotificationShortcuts {
+
+    /** After every chat and game shortcut, which are ranked from zero. */
+    static final int SECTION_RANK = 100;
 
     private NotificationShortcuts() {}
 
     static void publishForPath(Context context, String path) {
         publish(context, NotificationSections.shortcutId(path));
-    }
-
-    /** Publish the enabled sections that still fit; never remove anything. */
-    static void publishEnabled(Context context) {
-        for (AppSections.Section section : AppSections.ALL) {
-            if (AppIconsPlugin.isEnabled(context, section)) publish(context, section.shortcutId());
-        }
     }
 
     static void publish(Context context, String shortcutId) {
@@ -65,7 +64,8 @@ final class NotificationShortcuts {
         }
     }
 
-    private static ShortcutInfoCompat build(Context context, String shortcutId) {
+    /** Visible to the unit test so it can inspect what the launcher receives. */
+    static ShortcutInfoCompat build(Context context, String shortcutId) {
         if (shortcutId.startsWith(AppSections.SHORTCUT_PREFIX)) {
             AppSections.Section section = AppSections.byId(
                     shortcutId.substring(AppSections.SHORTCUT_PREFIX.length()));
@@ -77,8 +77,7 @@ final class NotificationShortcuts {
                     .setLongLabel(section.label)
                     .setIcon(IconCompat.createWithResource(context, icon))
                     .setIntent(AppIconsPlugin.openIntent(context, section))
-                    .setLongLived(true)
-                    .setRank(0)
+                    .setRank(SECTION_RANK)
                     .build();
         }
         if (ShortcutPaths.validGameId(shortcutId)) {
@@ -103,7 +102,6 @@ final class NotificationShortcuts {
                             emoji, "", label)))
                     .setIntent(AppIconsPlugin.openIntent(context,
                             new AppSections.Section(slug, label, ShortcutPaths.gamePath(slug), false)))
-                    .setLongLived(true)
                     .setRank(0)
                     .build();
         }
