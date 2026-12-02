@@ -64,6 +64,15 @@ describe('AppIconsPanel', () => {
     await waitFor(() => expect(mocks.pin).toHaveBeenCalledWith('cameras'));
   });
 
+  it('explains that pinned icons count only their own notifications', async () => {
+    renderWithProviders(<AppIconsPanel />);
+
+    await waitFor(() => expect(mocks.list).toHaveBeenCalled());
+    expect(await screen.findByTestId('app-icons-drawer-note')).toHaveTextContent(
+      "Home screen icons added here show only their own notifications. App drawer entries share Jarvis's badge (an Android limit).",
+    );
+  });
+
   it('renders nothing outside the Android app', () => {
     mocks.supported.mockReturnValue(false);
     const { container } = renderWithProviders(<AppIconsPanel />);

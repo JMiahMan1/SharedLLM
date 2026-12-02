@@ -27,6 +27,7 @@
     <string name="games_widget_description">Family Games: play now, join games in progress, high scores and your stats</string>
     <string name="game_widget_description">One game: tap to play it straight away</string>
     <string name="game_icon_widget_description">A game icon with its own art and name</string>
+    <string name="section_icon_widget_description">An app icon that counts only that app\'s notifications</string>
     <string name="music_shortcut_short">Music</string>
     <string name="music_shortcut_long">Open the media player</string>
     <string name="games_widget_refresh_description">Refresh Family Games</string>
