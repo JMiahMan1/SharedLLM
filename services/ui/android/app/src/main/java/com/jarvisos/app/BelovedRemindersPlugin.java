@@ -36,6 +36,8 @@ public class BelovedRemindersPlugin extends Plugin {
                 one.put("at", r.getLong("at"));
                 one.put("title", r.optString("title", "Jarvis"));
                 one.put("body", r.optString("body", ""));
+                String path = r.optString("path", "");
+                if (path != null && !path.isEmpty()) one.put("path", path);
                 clean.put(one);
             }
         } catch (JSONException e) {

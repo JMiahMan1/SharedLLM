@@ -56,7 +56,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from services.common import notify
 from services.common.sealed import is_sealed
-from services.gateway import private_chat, private_chat_messages
+from services.gateway import beloved_catalog, private_chat, private_chat_messages
 
 log = logging.getLogger("gateway.beloved")
 
@@ -71,29 +71,13 @@ MAX_RECORD_BYTES = 16 * 1024
 #: Records per kind per couple, so a runaway client cannot fill the disk.
 MAX_RECORDS_PER_KIND = 5_000
 #: What the other spouse is told when a record is added, by kind. Never any content.
-NOTICES = {
-    "heart": "{name} is thinking of you",
-    "note": "{name} left you a love note",
-    "prayer": "{name} shared a prayer request with you",
-    "idea": "{name} has a date night idea for you",
-    "day": "{name} added a special day",
-    "together": "Something from {name} is waiting",
-    "profile": "{name} updated your Beloved page",
-    # The "Just us" tab: a notice that could be read over a shoulder or by a child
-    # holding the phone, so it says nothing at all about what is waiting.
-    "plan": "Something from {name} is waiting",
-}
+# Populated from the data catalog so operators can customize copy without touching Python.
+NOTICES = beloved_catalog.notice_templates()
 #: What the other spouse is told when a record is changed, by kind. Never any content.
-UPDATED_NOTICES = {
-    "day": "{name} updated a special day",
-    "plan": "{name} updated your plans",
-    "together": "Something from {name} is waiting",
-    "prayer": "{name} answered a prayer request",
-    "idea": "{name} updated a date night idea",
-}
+UPDATED_NOTICES = beloved_catalog.updated_notice_templates()
 #: One notice per kind per sender in this many seconds; a record sent sooner is kept, just not announced.
 NOTICE_INTERVAL_S = {"heart": 60, "note": 30, "prayer": 30, "idea": 30, "plan": 30,
-                     "day": 30, "together": 30, "profile": 60}
+                     "day": 30, "together": 30, "profile": 60, "devotion": 60}
 
 #: What a spouse may share about their own reading, by ``what``. Never any content.
 SEEN_NOTICES = {
@@ -113,7 +97,14 @@ ACTIVITY_KEEP = 200
 ACTIVITY_SHOW = 50
 
 #: Per-user Beloved preferences and their defaults (never secret, never sealed).
-DEFAULT_PREFS = {"share_activity": True, "encouragements": True, "encourage_hour": 19}
+DEFAULT_PREFS = {
+    "share_activity": True,
+    "encouragements": True,
+    "encourage_hour": 19,
+    "devotion_reminders": True,
+    "devotion_hour": 8,
+    "feature_reminders": True,
+}
 PREF_HOUR_MIN, PREF_HOUR_MAX = 7, 21
 
 _lock = threading.Lock()
@@ -239,6 +230,9 @@ def prefs_for(state: dict[str, Any], user: str) -> dict[str, Any]:
         "share_activity": bool(stored.get("share_activity", DEFAULT_PREFS["share_activity"])),
         "encouragements": bool(stored.get("encouragements", DEFAULT_PREFS["encouragements"])),
         "encourage_hour": int(stored.get("encourage_hour", DEFAULT_PREFS["encourage_hour"])),
+        "devotion_reminders": bool(stored.get("devotion_reminders", DEFAULT_PREFS["devotion_reminders"])),
+        "devotion_hour": int(stored.get("devotion_hour", DEFAULT_PREFS["devotion_hour"])),
+        "feature_reminders": bool(stored.get("feature_reminders", DEFAULT_PREFS["feature_reminders"])),
     }
 
 
@@ -349,11 +343,10 @@ def record_media_event(token: str, message_id: int, action: str, now: int | None
             elif views >= REPEAT_VIEW_SUMMARY_MIN and last_summary_day != today:
                 last_summary_day = today
                 meta["summary_views"] = views
-        elif action == "save":
-            if not saved:
-                saved = True
-                saved_at = ts
-                meta["first_save"] = True
+        elif action == "save" and not saved:
+            saved = True
+            saved_at = ts
+            meta["first_save"] = True
 
         entry: dict[str, Any] = {
             "views": views,
@@ -531,6 +524,7 @@ BELOVED_SECTIONS = {
     "together": "today",
     "plan": "justus",
     "profile": "home",
+    "devotion": "today",
 }
 
 
@@ -746,20 +740,21 @@ async def get_prefs(token: str, request: Request):
 
 @router.put("/prefs")
 async def put_prefs(token: str, request: Request):
-    """Set the caller's own preferences: ``share_activity``, ``encouragements``, ``encourage_hour``."""
+    """Set the caller's own preferences."""
     user, _chat, _people = await _couple(request, token)
     body = await _body(request)
     prefs = {}
-    for field in ("share_activity", "encouragements"):
+    for field in ("share_activity", "encouragements", "devotion_reminders", "feature_reminders"):
         if field in body:
             if not isinstance(body[field], bool):
                 raise HTTPException(status_code=422, detail=f"{field} must be true or false.")
             prefs[field] = body[field]
-    if "encourage_hour" in body:
-        hour = body["encourage_hour"]
-        if not isinstance(hour, int) or isinstance(hour, bool) or not PREF_HOUR_MIN <= hour <= PREF_HOUR_MAX:
-            raise HTTPException(status_code=422, detail=f"encourage_hour must be a whole number from {PREF_HOUR_MIN} to {PREF_HOUR_MAX}.")
-        prefs["encourage_hour"] = hour
+    for field in ("encourage_hour", "devotion_hour"):
+        if field in body:
+            hour = body[field]
+            if not isinstance(hour, int) or isinstance(hour, bool) or not PREF_HOUR_MIN <= hour <= PREF_HOUR_MAX:
+                raise HTTPException(status_code=422, detail=f"{field} must be a whole number from {PREF_HOUR_MIN} to {PREF_HOUR_MAX}.")
+            prefs[field] = hour
     current = prefs_for(await asyncio.to_thread(load_prefs, token), user)
     return await asyncio.to_thread(set_prefs, token, user, {**current, **prefs})
 
@@ -831,6 +826,25 @@ async def post_gallery_favourite(token: str, request: Request):
         fav = body["favourite"]
     entry = await asyncio.to_thread(set_gallery_favourite, token, item_id, user, fav)
     return {"item_id": item_id, **_public_gallery_item(entry)}
+
+
+@router.post("/test-notice")
+async def test_notice(token: str, request: Request):
+    """Send a real Beloved push notification to the calling spouse's phone."""
+    user, _chat, _people = await _couple(request, token)
+    body = beloved_catalog.encouragement_template("test_notice")
+    target = notify.link("chat", chat=token, beloved="home")
+    sent = await notify.send_many(
+        [user],
+        lambda person: notify.notice(
+            person, "nudge", "Beloved", body,
+            link=target, priority=4, tag=f"beloved-test:{token}", kind="nudge",
+            actions=[notify.view_action(target)],
+            data={"beloved": True, "private": True},
+        ),
+        kind="nudge",
+    )
+    return {"delivered": bool(sent)}
 
 
 @router.post("/{kind}")

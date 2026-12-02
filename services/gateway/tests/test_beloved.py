@@ -237,6 +237,7 @@ def test_a_notice_opens_the_section_it_is_about(couple, kind, section):
     ("day", "days"),
     ("together", "today"),
     ("plan", "justus"),
+    ("devotion", "today"),
     ("profile", "home"),
     ("wedding", "home"),
 ])
@@ -249,10 +250,27 @@ def test_an_unknown_kind_opens_the_page_itself():
     assert beloved._beloved_section("something-new") == "home"
 
 
-@pytest.mark.parametrize("kind", ["devotion"])
-def test_private_bookkeeping_is_never_announced(couple, kind):
-    assert _add(couple, kind, notify=True).json()["notified"] is False
-    assert couple["notices"] == []
+def test_devotion_completion_notifies_the_other_spouse(couple):
+    resp = _add(couple, "devotion", notify=True)
+    assert resp.status_code == 200 and resp.json()["notified"] is True
+    assert len(couple["notices"]) == 1
+    notice = couple["notices"][0]
+    assert notice["user"] == "sam"
+    assert notice["body"] == "Alex completed today's Beloved Bible study"
+    assert notice["data"]["link"]["query"]["beloved"] == "today"
+
+
+def test_devotion_update_notifies_the_other_spouse(couple):
+    record = _add(couple, "devotion").json()["id"]
+    resp = couple["client"].put(
+        f"{BASE}/devotion/{record}",
+        json={"sealed": _envelope(), "notify": True},
+        headers=_as("alex"),
+    )
+    assert resp.status_code == 200 and resp.json()["notified"] is True
+    notice = couple["notices"][0]
+    assert notice["body"] == "Alex answered today's Beloved Bible study"
+    assert notice["data"]["link"]["query"]["beloved"] == "today"
 
 
 def test_hearts_are_kept_but_announced_at_most_once_a_minute(couple):
@@ -519,11 +537,31 @@ def test_activity_seen_and_prefs_are_a_404_for_everyone_else(couple, caller):
 def test_prefs_default_and_update_only_the_caller(couple):
     c = couple["client"]
     assert c.get(f"{BASE}/prefs", headers=_as("alex")).json() == {
-        "share_activity": True, "encouragements": True, "encourage_hour": 19}
-    updated = c.put(f"{BASE}/prefs", json={"encouragements": False, "encourage_hour": 8}, headers=_as("alex")).json()
-    assert updated == {"share_activity": True, "encouragements": False, "encourage_hour": 8}
+        "share_activity": True,
+        "encouragements": True,
+        "encourage_hour": 19,
+        "devotion_reminders": True,
+        "devotion_hour": 8,
+        "feature_reminders": True,
+    }
+    updated = c.put(
+        f"{BASE}/prefs",
+        json={"encouragements": False, "encourage_hour": 8, "devotion_reminders": False, "devotion_hour": 9, "feature_reminders": False},
+        headers=_as("alex"),
+    ).json()
+    assert updated == {
+        "share_activity": True,
+        "encouragements": False,
+        "encourage_hour": 8,
+        "devotion_reminders": False,
+        "devotion_hour": 9,
+        "feature_reminders": False,
+    }
     # The other spouse's preferences are untouched.
-    assert c.get(f"{BASE}/prefs", headers=_as("sam")).json()["encouragements"] is True
+    sam = c.get(f"{BASE}/prefs", headers=_as("sam")).json()
+    assert sam["encouragements"] is True
+    assert sam["devotion_reminders"] is True
+    assert sam["feature_reminders"] is True
 
 
 @pytest.mark.parametrize("body", [{"encourage_hour": 6}, {"encourage_hour": 22}, {"encourage_hour": "x"},
@@ -533,10 +571,28 @@ def test_bad_preferences_are_refused(couple, body):
     assert resp.status_code == 422
 
 
+def test_test_notice_sends_to_the_calling_spouse(couple):
+    resp = couple["client"].post(f"{BASE}/test-notice", headers=_as("alex"))
+    assert resp.status_code == 200
+    assert resp.json() == {"delivered": True}
+    assert len(couple["notices"]) == 1
+    notice = couple["notices"][0]
+    assert notice["user"] == "alex"
+    assert notice["body"] == "Beloved phone reminders are working on your phone."
+    assert notice["data"]["link"]["query"]["beloved"] == "home"
+
+
+@pytest.mark.parametrize("caller", NOT_THE_COUPLE)
+def test_test_notice_is_a_404_for_everyone_else(couple, caller):
+    resp = couple["client"].post(f"{BASE}/test-notice", headers=_as(caller))
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Not available."
+
+
 # --- Chat video views and saves -----------------------------------------------
 
 
-def _store_message(env, token: str = TOKEN, by: str = "alex") -> int:
+def _store_message(_env, token: str = TOKEN, by: str = "alex") -> int:
     from services.gateway import private_chat_messages
 
     record = private_chat_messages.get_store().append(token, by, _envelope())
@@ -684,3 +740,30 @@ def test_gallery_stats_are_404_for_everyone_else(couple, caller):
         assert resp.status_code == 404, (caller, resp.status_code, resp.text)
         assert resp.json()["detail"] == "Not available."
     assert couple["notices"] == []
+
+def test_devotion_notice_loaded_from_catalog(couple):
+    assert beloved.NOTICES["devotion"] == "{name} completed today's Beloved Bible study"
+    assert beloved.UPDATED_NOTICES["devotion"] == "{name} answered today's Beloved Bible study"
+    assert beloved.NOTICE_INTERVAL_S["devotion"] == 60
+
+
+def test_test_notice_endpoint(couple, monkeypatch):
+    import services.gateway.beloved as beloved_mod
+    from services.common import notify
+
+    sent = []
+
+    async def fake_send_many(users, make, **kw):
+        for user in users:
+            sent.append(make(user))
+        return len(users)
+
+    monkeypatch.setattr(notify, "send_many", fake_send_many)
+    monkeypatch.setattr(beloved_mod.notify, "send_many", fake_send_many)
+    c = couple["client"]
+    resp = c.post(f"{BASE}/test-notice", headers=_as("alex"))
+    assert resp.status_code == 200
+    assert resp.json() == {"delivered": True}
+    assert len(sent) == 1
+    assert sent[0]["user"] == "alex"
+    assert "Beloved phone reminders are working on your phone." in sent[0]["body"]
