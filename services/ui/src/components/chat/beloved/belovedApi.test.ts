@@ -48,7 +48,7 @@ describe('Beloved metadata API calls', () => {
   });
 
   it('reads and writes preferences without any sealed content', async () => {
-    const prefs = { share_activity: false, encouragements: true, encourage_hour: 8 };
+    const prefs = { share_activity: false, encouragements: true, encourage_hour: 8, devotion_reminders: true, devotion_hour: 8, feature_reminders: true };
     vi.mocked(apiClient.get).mockResolvedValue(reply(prefs));
     vi.mocked(apiClient.put).mockResolvedValue(reply(prefs));
 
@@ -57,6 +57,12 @@ describe('Beloved metadata API calls', () => {
     await expect(api.setBelovedPrefs('tok', { encourage_hour: 8 })).resolves.toEqual(prefs);
     expect(apiClient.put).toHaveBeenCalledWith('/api/private-chat/chats/tok/beloved/prefs', { encourage_hour: 8 });
     expect(JSON.stringify(vi.mocked(apiClient.put).mock.calls[0][1])).not.toContain('sealed');
+  });
+
+  it('sends a test notification without sealed content', async () => {
+    vi.mocked(apiClient.post).mockResolvedValue(reply({ delivered: true }));
+    await expect(api.belovedTestNotice('tok')).resolves.toEqual({ delivered: true });
+    expect(apiClient.post).toHaveBeenCalledWith('/api/private-chat/chats/tok/beloved/test-notice');
   });
 
   it('sends notify on record updates and defaults it to false', async () => {

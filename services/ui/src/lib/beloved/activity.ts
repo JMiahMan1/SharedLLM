@@ -23,6 +23,12 @@ export interface BelovedPrefs {
   encouragements: boolean;
   /** 7 to 21, the local hour an encouragement may arrive. */
   encourage_hour: number;
+  /** Daily phone notification for Beloved Verse of the Day & Bible Study. */
+  devotion_reminders: boolean;
+  /** 7 to 21, the local hour a devotion reminder may arrive. */
+  devotion_hour: number;
+  /** Rotating Beloved feature reminders. */
+  feature_reminders: boolean;
 }
 
 export type BelovedMediaAction = 'view' | 'save';
@@ -47,7 +53,14 @@ export interface GalleryItemStats {
   favourited: boolean;
 }
 
-export const DEFAULT_BELOVED_PREFS: BelovedPrefs = { share_activity: true, encouragements: true, encourage_hour: 19 };
+export const DEFAULT_BELOVED_PREFS: BelovedPrefs = {
+  share_activity: true,
+  encouragements: true,
+  encourage_hour: 19,
+  devotion_reminders: true,
+  devotion_hour: 8,
+  feature_reminders: true,
+};
 
 const PHRASES: Readonly<Record<BelovedSeenWhat, string>> = {
   gallery: 'is looking through your photos',

@@ -80,6 +80,7 @@ export default function BelovedPage({
   }, [initialTab, initialTabSeq]);
   const [editing, setEditing] = useState(false);
   const [reminders, setReminders] = useState<ReminderState | null>(null);
+  const [scheduledCount, setScheduledCount] = useState(0);
   const [nudge, setNudge] = useState(nudgeAfter);
   const today = localToday();
   const todayKey = `${today.y}-${today.m}-${today.d}`;
@@ -95,14 +96,21 @@ export default function BelovedPage({
     let live = true;
     // One list for the phone (each sync replaces the last): "Just us" first, always generic, then the special days.
     const now = Date.now();
-    const list = [...planPrivateReminders(data.view, now, localToday(), nudge), ...planReminders(days, now, reminderDetails())];
+    const special = planReminders(days, now, reminderDetails(), `/family?chat=${encodeURIComponent(token)}&beloved=days`);
+    const list = [
+      ...planPrivateReminders(data.view, now, localToday(), nudge, `/family?chat=${encodeURIComponent(token)}&beloved=justus`),
+      ...special,
+    ];
     void syncReminders(list).then((state) => {
-      if (live) setReminders(state);
+      if (live) {
+        setReminders(state);
+        setScheduledCount(special.length);
+      }
     });
     return () => {
       live = false;
     };
-  }, [days, data.loading, data.view, nudge]);
+  }, [days, data.loading, data.view, nudge, token]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -196,7 +204,7 @@ export default function BelovedPage({
           )}
         </div>
       </div>
-      {editing && <ProfileSheet data={data} token={token} vault={vault} reminders={reminders} onClose={() => setEditing(false)} />}
+      {editing && <ProfileSheet data={data} token={token} vault={vault} reminders={reminders} scheduledCount={scheduledCount} onClose={() => setEditing(false)} />}
 
       {/* The sections live at the bottom, where a thumb reaches them: six 11px
           columns across the top were a strip to squint at, not a way around. */}
@@ -454,12 +462,14 @@ function ProfileSheet({
   token,
   vault,
   reminders,
+  scheduledCount,
   onClose,
 }: {
   data: BelovedData;
   token: string;
   vault: PrivateVault;
   reminders: ReminderState | null;
+  scheduledCount: number;
   onClose: () => void;
 }) {
   const current = data.view.profile;
@@ -479,6 +489,8 @@ function ProfileSheet({
   const [prefsDraft, setPrefsDraft] = useState<Partial<BelovedPrefs>>({});
   const prefs: BelovedPrefs = { ...data.prefs, ...prefsDraft };
   const [busy, setBusy] = useState(false);
+  const [testSending, setTestSending] = useState(false);
+  const [testSent, setTestSent] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const changePrefs = (next: Partial<BelovedPrefs>) => {
@@ -693,6 +705,20 @@ function ProfileSheet({
               </span>
             </label>
             <label className="flex min-h-11 items-start gap-3 text-sm text-slate-200">
+              <input type="checkbox" checked={prefs.devotion_reminders} onChange={(e) => changePrefs({ devotion_reminders: e.target.checked })}
+                className="mt-0.5 h-5 w-5 shrink-0" data-testid="beloved-devotion-reminders" />
+              <span className="min-w-0 break-words">Daily Verse &amp; Bible Study</span>
+            </label>
+            <label className="flex min-h-11 flex-wrap items-center gap-2 text-sm text-slate-200">
+              <span className="min-w-0 flex-1">Verse &amp; Bible Study hour</span>
+              <select value={prefs.devotion_hour} onChange={(e) => changePrefs({ devotion_hour: Number(e.target.value) })}
+                data-testid="beloved-devotion-hour" className="glass-input min-h-11 text-base sm:text-sm">
+                {Array.from({ length: 15 }, (_, i) => 7 + i).map((h) => (
+                  <option key={h} value={h}>{h}:00</option>
+                ))}
+              </select>
+            </label>
+            <label className="flex min-h-11 items-start gap-3 text-sm text-slate-200">
               <input type="checkbox" checked={prefs.encouragements} onChange={(e) => changePrefs({ encouragements: e.target.checked })}
                 className="mt-0.5 h-5 w-5 shrink-0" data-testid="beloved-encouragements" />
               <span className="min-w-0 break-words">Daily encouragement</span>
@@ -706,6 +732,34 @@ function ProfileSheet({
                 ))}
               </select>
             </label>
+            <label className="flex min-h-11 items-start gap-3 text-sm text-slate-200">
+              <input type="checkbox" checked={prefs.feature_reminders} onChange={(e) => changePrefs({ feature_reminders: e.target.checked })}
+                className="mt-0.5 h-5 w-5 shrink-0" data-testid="beloved-feature-reminders" />
+              <span className="min-w-0 break-words">Feature reminders</span>
+            </label>
+            <div className="pt-1">
+              <button
+                type="button"
+                data-testid="beloved-test-notice"
+                disabled={testSending}
+                onClick={() => {
+                  setTestSending(true);
+                  setTestSent(false);
+                  void api.belovedTestNotice(token)
+                    .then((res) => {
+                      if (res.delivered) setTestSent(true);
+                      else toast.error('Could not send a test notification');
+                    })
+                    .catch((error) => toast.error(errorText(error, 'Could not send a test notification')))
+                    .finally(() => setTestSending(false));
+                }}
+                className="flex min-h-11 items-center gap-2 rounded-xl bg-white/[0.07] px-3 text-sm font-semibold text-slate-100 disabled:opacity-50"
+              >
+                {testSending ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Smartphone size={15} aria-hidden />}
+                Send test notification to my phone
+              </button>
+              {testSent && <p className="mt-2 text-xs text-emerald-200" data-testid="beloved-test-notice-sent">Test notification sent - check your phone.</p>}
+            </div>
           </fieldset>
           <label className="flex min-h-11 items-start gap-3 rounded-xl border border-white/10 p-3 text-sm text-slate-200">
             <input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0" data-testid="beloved-reminder-details" />
@@ -718,7 +772,7 @@ function ProfileSheet({
           </label>
           <p className="text-xs text-slate-400" data-testid="beloved-reminder-state">
             {reminders === 'on'
-              ? 'Reminders for your special days are set on this phone.'
+              ? `Reminders for your special days are set on this phone.${scheduledCount > 0 ? ` ${scheduledCount} upcoming special-day reminder${scheduledCount === 1 ? '' : 's'} scheduled.` : ''}`
               : reminders === 'unsupported'
                 ? 'Update the Jarvis app to get reminders for your special days.'
                 : 'Reminders for your special days come on the Jarvis Android app.'}

@@ -39,6 +39,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from services.common import notify
+from services.gateway import beloved_catalog
 
 log = logging.getLogger("gateway.beloved_encouragements")
 
@@ -53,19 +54,19 @@ NO_VISIT_DAYS = 3
 #: The other spouse's something in this many seconds prompts rule b (a day).
 RECENT_S = 86400
 
-#: Rule d's rotating feature tips, at least ten, warm and content-free.
-TIPS = [
-    "Plan an evening together in Just us",
-    "Add a prayer request for each other",
-    "Pick a date night idea for this week",
-    "Leave a love note for the morning",
-    "Answer today's question together",
-    "Mark a day you want to remember",
-    "Add your children's birthdays",
-    "Change your cover photo",
-    "Read today's devotion together",
-    "Send a heart before bed",
-]
+#: Feature reminders run at this local hour on alternating days (never in quiet hours).
+FEATURE_REMINDER_HOUR = 13
+
+#: Rule d's rotating feature tips, warm and content-free. Loaded from the data catalog.
+TIPS = beloved_catalog.feature_tips()
+
+
+def _encouragement(key: str) -> str:
+    return beloved_catalog.encouragement_template(key)
+
+
+def _feature_tips() -> list[str]:
+    return beloved_catalog.feature_tips()
 
 
 def _env_flag(name: str, default: bool) -> bool:
@@ -139,8 +140,9 @@ def _last_at(facts: CoupleFacts, *, kind: str | None = None, user: str | None = 
 
 def _tip(facts: CoupleFacts, token: str, today) -> str:
     """A deterministic feature tip for this couple on this day (rule d)."""
+    tips = _feature_tips()
     day = int(today.strftime("%Y%m%d"))
-    return TIPS[(day + sum(token.encode())) % len(TIPS)]
+    return tips[(day + sum(token.encode())) % len(tips)]
 
 
 def choose_message(*, facts: CoupleFacts, spouse: str, other: str, other_name: str, now: float,
@@ -166,7 +168,7 @@ def choose_message(*, facts: CoupleFacts, spouse: str, other: str, other_name: s
     last_love = max(_last_at(facts, kind="heart", user=spouse),
                     _last_at(facts, kind="note", user=spouse))
     if now - last_love >= LONELY_DAYS * 86400:
-        return f"Send {other_name} a little love today: a heart takes one tap."
+        return _encouragement("no_love_recent").format(other_name=other_name)
 
     # b. the other spouse sent something in the last day this one has not answered
     last_spouse = _last_at(facts, user=spouse)
@@ -174,12 +176,12 @@ def choose_message(*, facts: CoupleFacts, spouse: str, other: str, other_name: s
         if by != other or not isinstance(at, (int, float)) or now - at > RECENT_S:
             continue
         if at > last_spouse:
-            return f"{other_name} reached out today. Send something back?"
+            return _encouragement("unanswered_reachout").format(other_name=other_name)
 
     # c. no visit (activity "page") in three days or more
     last_visit = _last_at(facts, what="page")
     if now - last_visit >= NO_VISIT_DAYS * 86400:
-        return "Today's verse and question are waiting in Beloved. Talk it over tonight?"
+        return _encouragement("no_visit_recent")
 
     # d. otherwise a rotating feature tip
     return _tip(facts, token, today)
@@ -192,17 +194,72 @@ def decide(*, facts: CoupleFacts, spouse: str, other: str, other_name: str, now:
                           token=token)
 
 
+def choose_devotion_message(*, prefs: dict[str, Any], other_name: str, now: float, tz: ZoneInfo,
+                            sent_today: bool) -> str | None:
+    """Pure decision for the daily morning Beloved verse & Bible study reminder."""
+    if not prefs.get("devotion_reminders", True):
+        return None
+    if sent_today:
+        return None
+    local = datetime.fromtimestamp(now, tz)
+    if in_quiet_hours(now, tz):
+        return None
+    hour = int(prefs.get("devotion_hour", 8))
+    if local.hour != hour:
+        return None
+    try:
+        devotion = beloved_catalog.devotion_for_day(local.date())
+        ref = str(devotion.get("ref") or "").strip()
+        title = str(devotion.get("title") or "").strip()
+        if ref and title:
+            return _encouragement("devotion_morning").format(ref=ref, title=title, other_name=other_name)
+    except Exception:
+        pass
+    return _encouragement("devotion_morning_fallback").format(other_name=other_name)
+
+
+def choose_feature_message(*, facts: CoupleFacts, spouse: str, now: float, tz: ZoneInfo, token: str,
+                           sent_today: bool) -> str | None:
+    """Pure decision for rotating feature reminders."""
+    pref = facts.prefs.get(spouse) or {}
+    if not pref.get("feature_reminders", True):
+        return None
+    if sent_today:
+        return None
+    local = datetime.fromtimestamp(now, tz)
+    if in_quiet_hours(now, tz):
+        return None
+    day_no = beloved_catalog.day_number(local.date())
+    encourage_off = not pref.get("encouragements", True)
+    encourage_hour = int(pref.get("encourage_hour", 19))
+    due = (local.hour == FEATURE_REMINDER_HOUR and day_no % 2 == 0) or (encourage_off and local.hour == encourage_hour)
+    if not due:
+        return None
+    return _tip(facts, token, local.date())
+
+
 # --- The once-per-day claim ---------------------------------------------------
 
 
-def _claim_once(r, token: str, user: str, today: str) -> bool:
-    """Record today's encouragement under a ``once`` key so a restart never sends twice."""
-    return bool(r.set(f"beloved:encourage:{token}:{user}:{today}", "1", nx=True, ex=2 * 86400))
+def _claim_key(kind: str, token: str, user: str, today: str) -> str:
+    return f"beloved:{kind}:{token}:{user}:{today}"
 
 
-def _sent_today(r, token: str, user: str, today: str) -> bool:
+def _claim_once(r, token: str, user: str, today: str, *, kind: str = "encourage") -> bool:
+    """Record today's notice under a ``once`` key so a restart never sends twice."""
+    return bool(r.set(_claim_key(kind, token, user, today), "1", nx=True, ex=2 * 86400))
+
+
+def _release_claim(r, token: str, user: str, today: str, *, kind: str = "encourage") -> None:
     try:
-        return bool(r.get(f"beloved:encourage:{token}:{user}:{today}"))
+        r.delete(_claim_key(kind, token, user, today))
+    except Exception:
+        log.warning("[beloved] %s: could not release %s claim for %s", token, kind, user)
+
+
+def _sent_today(r, token: str, user: str, today: str, *, kind: str = "encourage") -> bool:
+    try:
+        return bool(r.get(_claim_key(kind, token, user, today)))
     except Exception:
         return False
 
@@ -237,7 +294,7 @@ def _household_tz() -> ZoneInfo | None:
 
 
 async def check_once(client, *, identity: str, secret: str, now: float | None = None) -> int:
-    """Look at every enrolled couple once and send the encouragements due. Returns how many went."""
+    """Look at every enrolled couple once and send the Beloved reminders due. Returns how many went."""
     from services.gateway import beloved, private_chat
     from services.gateway.cache import get_redis
 
@@ -273,35 +330,68 @@ async def check_once(client, *, identity: str, secret: str, now: float | None = 
         # A father and mother who never used it are never nudged into it.
         if not records and not activity:
             continue
-        facts_records = [(str(r.get("kind") or ""), str(r.get("by") or ""), r.get("at", 0)) for r in records]
+        facts_records = [(str(rec.get("kind") or ""), str(rec.get("by") or ""), rec.get("at", 0)) for rec in records]
         prefs = {m: beloved.prefs_for(prefs_state, m) for m in members}
         today = datetime.fromtimestamp(at, tz).strftime("%Y-%m-%d")
-        sent_today = {m for m in members if _sent_today(r, token, m, today)}
+        sent_today = {m for m in members if _sent_today(r, token, m, today, kind="encourage")}
         for spouse in members:
-            facts = CoupleFacts(records=facts_records, activity=activity, prefs=prefs, sent_today=set(sent_today))
             other = next((m for m in members if m != spouse), "")
             if not other:
                 continue
             other_name = private_chat._display(people.get(other) or {"username": other})
+            pref = prefs.get(spouse) or {}
+
+            devotion_sent = await asyncio.to_thread(_sent_today, r, token, spouse, today, kind="devotion")
+            devotion_body = await asyncio.to_thread(
+                choose_devotion_message, prefs=pref, other_name=other_name, now=at, tz=tz, sent_today=devotion_sent)
+            if devotion_body and await asyncio.to_thread(_claim_once, r, token, spouse, today, kind="devotion"):
+                if await _send(token, spouse, devotion_body, client=client, secret=secret,
+                               tag=f"beloved-devotion:{token}", beloved="today"):
+                    sent += 1
+                    log.info("[beloved] %s: devotion reminder sent to %s", token, spouse)
+                else:
+                    await asyncio.to_thread(_release_claim, r, token, spouse, today, kind="devotion")
+
+            facts = CoupleFacts(records=facts_records, activity=activity, prefs=prefs, sent_today=set(sent_today))
+            feature_sent = await asyncio.to_thread(_sent_today, r, token, spouse, today, kind="feature")
+            feature_body = await asyncio.to_thread(
+                choose_feature_message, facts=facts, spouse=spouse, now=at, tz=tz, token=token, sent_today=feature_sent)
+            if feature_body and await asyncio.to_thread(_claim_once, r, token, spouse, today, kind="feature"):
+                feature_section = beloved_catalog.feature_tip_section(feature_body)
+                if await _send(token, spouse, feature_body, client=client, secret=secret,
+                               tag=f"beloved-feature:{token}", beloved=feature_section):
+                    sent += 1
+                    log.info("[beloved] %s: feature reminder sent to %s", token, spouse)
+                else:
+                    await asyncio.to_thread(_release_claim, r, token, spouse, today, kind="feature")
+
             body = await asyncio.to_thread(decide, facts=facts, spouse=spouse, other=other,
                                            other_name=other_name, now=at, tz=tz, token=token)
             if not body:
                 continue
-            if not await asyncio.to_thread(_claim_once, r, token, spouse, today):
+            if not await asyncio.to_thread(_claim_once, r, token, spouse, today, kind="encourage"):
                 continue
-            if await _send(token, spouse, body, client=client, secret=secret):
+            encourage_section = (
+                "today"
+                if body == _encouragement("no_visit_recent")
+                else beloved_catalog.feature_tip_section(body)
+            )
+            if await _send(token, spouse, body, client=client, secret=secret, beloved=encourage_section):
                 sent += 1
                 sent_today.add(spouse)
                 log.info("[beloved] %s: encouraged %s", token, spouse)
+            else:
+                await asyncio.to_thread(_release_claim, r, token, spouse, today, kind="encourage")
     return sent
 
 
-async def _send(token: str, user: str, body: str, *, client, secret: str) -> bool:
-    """One content-free encouragement to one spouse, exactly like beloved's notices."""
-    target = notify.link("chat", chat=token, beloved=1)
+async def _send(token: str, user: str, body: str, *, client, secret: str,
+                tag: str | None = None, beloved: str | int = 1) -> bool:
+    """One content-free Beloved notification to one spouse."""
+    target = notify.link("chat", chat=token, beloved=beloved)
     payload = notify.notice(
         user, "nudge", "Beloved", body,
-        link=target, priority=4, tag=f"beloved-encourage:{token}", kind="nudge",
+        link=target, priority=4, tag=tag or f"beloved-encourage:{token}", kind="nudge",
         actions=[notify.view_action(target)],
         data={"beloved": True, "private": True, "encouragement": True},
     )

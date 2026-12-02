@@ -103,12 +103,13 @@ ROUTES: dict[str, Route] = {
     "home": _r("/", description="The dashboard"),
     "family": _r("/family", query=("tab", "answer", "video", "drop_in", "play", "room"),
                  choices={"tab": FAMILY_TABS}, description="A tab of the Family page; Announce lists timers"),
-    "chat": _r("/family", query=("chat", "beloved", "private"), focus=("msg",),
+    "chat": _r("/family", query=("chat", "beloved", "private", "section"), focus=("msg",),
                query_guards={"beloved": "beloved", "private": "private_chat"},
                # The section of Beloved a notice opens, so a love note lands on
                # Notes rather than on the couple's home. "1" is what older
-               # notices carry and means "open Beloved".
-               choices={"beloved": BELOVED_SECTIONS},
+               # notices carry and means "open Beloved". "section" is accepted as
+               # an explicit deep-link field for clarity alongside beloved.
+               choices={"beloved": BELOVED_SECTIONS, "section": BELOVED_SECTIONS},
                description="One family conversation; focus is the message"),
     "member": _r("/family/member/{username}", query=("section",), choices={"section": MEMBER_SECTIONS},
                  focus=("unlock", "guard", "time", "app", "concern", "chore"),

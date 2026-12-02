@@ -22,6 +22,8 @@ export interface Reminder {
   at: number;
   title: string;
   body: string;
+  /** Optional in-app path to open when the reminder is tapped. */
+  path?: string;
 }
 
 /** The generic text: says nothing about which day it is. */
@@ -75,7 +77,7 @@ export function localMoment(day: Ymd, hour: number): number {
  * The reminders to schedule now: the evening before and the morning of each
  * special day within the horizon, never in the past, soonest first.
  */
-export function planReminders(days: SpecialDay[], now: number, details: boolean): Reminder[] {
+export function planReminders(days: SpecialDay[], now: number, details: boolean, path?: string): Reminder[] {
   const out: Reminder[] = [];
   for (const day of days) {
     if (day.inDays > HORIZON_DAYS) continue;
@@ -91,6 +93,7 @@ export function planReminders(days: SpecialDay[], now: number, details: boolean)
         at: moment.at,
         title: details ? 'Beloved' : GENERIC_TITLE,
         body: details ? `${moment.when === 'eve' ? 'Tomorrow' : 'Today'}: ${day.name}` : moment.when === 'eve' ? GENERIC_SOON : GENERIC_TODAY,
+        ...(path ? { path } : {}),
       });
     }
   }

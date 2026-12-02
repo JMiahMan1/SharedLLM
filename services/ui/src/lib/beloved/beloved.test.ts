@@ -278,6 +278,14 @@ describe('reminders', () => {
     const many = Array.from({ length: 100 }, (_, i) => ({ ...days[0], key: `k${i}`, date: ymd('2026-07-01'), inDays: 16 }));
     expect(planReminders(many, now, false)).toHaveLength(MAX_REMINDERS);
   });
+
+  it('keeps an optional path on every special-day reminder', () => {
+    const path = '/family?chat=tok&beloved=days';
+    const plan = planReminders(days, now, true, path);
+    expect(plan).toHaveLength(3);
+    expect(plan.every((r) => r.path === path)).toBe(true);
+    expect(planReminders(days, now, true).every((r) => r.path === undefined)).toBe(true);
+  });
 });
 
 describe('who sees Beloved', () => {

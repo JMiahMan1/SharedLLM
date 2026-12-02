@@ -193,7 +193,7 @@ function reminder(key: string, at: number): Reminder {
  * day. Each re-sync replaces the last, so marking a day moves the reminder.
  * A reminder already past is not scheduled again, so it never nags.
  */
-export function planPrivateReminders(view: Pick<BelovedView, 'together' | 'plans'>, now: number, today: Ymd, after: number): Reminder[] {
+export function planPrivateReminders(view: Pick<BelovedView, 'together' | 'plans'>, now: number, today: Ymd, after: number, path?: string): Reminder[] {
   const out: Reminder[] = [];
   const todayN = dayNumber(today);
   for (const plan of openPlans(view)) {
@@ -204,14 +204,14 @@ export function planPrivateReminders(view: Pick<BelovedView, 'together' | 'plans
     const at = minutes(plan.record.time);
     const minute = at === null ? DAY_HOUR * 60 : Math.min(DAY_HOUR * 60, Math.max(0, at - 60));
     const when = new Date(day.y, day.m - 1, day.d, 0, minute, 0, 0).getTime();
-    if (when > now) out.push(reminder(`plan:${plan.id}`, when));
+    if (when > now) out.push(path ? { ...reminder(`plan:${plan.id}`, when), path } : reminder(`plan:${plan.id}`, when));
   }
   const plans = out.sort((a, b) => a.at - b.at).slice(0, MAX_PLAN_REMINDERS);
   if (after > 0) {
     const days = markedDays(view, today);
     if (days.length) {
       const when = localMoment(fromDayNumber(days[days.length - 1] + after), EVE_HOUR);
-      if (when > now) plans.push(reminder('after', when));
+      if (when > now) plans.push(path ? { ...reminder('after', when), path } : reminder('after', when));
     }
   }
   return plans.sort((a, b) => a.at - b.at);

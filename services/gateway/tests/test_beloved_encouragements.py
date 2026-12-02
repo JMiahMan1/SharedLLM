@@ -5,7 +5,9 @@ the chosen hour, the quiet hours, the one-per-day claim and prefs-off are
 checked without a network. The pass that drives it is also checked against a
 fake redis and a fake directory, so a non-couple is never chosen.
 """
+import json
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -181,6 +183,10 @@ class _Redis:
     def get(self, key):
         return self.kv.get(key)
 
+    def delete(self, key):
+        self.kv.pop(key, None)
+        return 1
+
 
 class _Client:
     def get(self, url, headers=None, timeout=None):
@@ -345,3 +351,185 @@ def test_the_quiet_hours_send_nothing(couple, monkeypatch):
     late = datetime(2026, 1, 15, 23, 0, tzinfo=TZ).timestamp()
     sent, _ = _run(monkeypatch, late)
     assert sent == 0
+
+
+# --- Devotion and feature reminders ------------------------------------------
+
+
+def test_devotion_morning_decision():
+    eight = datetime(2026, 1, 15, 8, 0, tzinfo=TZ).timestamp()
+    prefs = {"devotion_reminders": True, "devotion_hour": 8}
+    body = enc.choose_devotion_message(prefs=prefs, other_name="Sam", now=eight, tz=TZ, sent_today=False)
+    assert body is not None
+    assert "Today's Beloved verse & Bible study:" in body
+    assert "Read and talk it over with Sam?" in body
+
+
+def test_devotion_quiet_hours_never_send():
+    late = datetime(2026, 1, 15, 23, 0, tzinfo=TZ).timestamp()
+    prefs = {"devotion_reminders": True, "devotion_hour": 23}
+    assert enc.choose_devotion_message(prefs=prefs, other_name="Sam", now=late, tz=TZ, sent_today=False) is None
+
+
+def test_devotion_once_per_day_claim(couple, monkeypatch):
+    import asyncio
+
+    _enroll()
+    eight = datetime(2026, 1, 15, 8, 0, tzinfo=TZ).timestamp()
+    sent, redis = _run(monkeypatch, eight)
+    devotion_notices = [n for n in _SENT if n.get("tag", "").startswith("beloved-devotion:")]
+    assert len(devotion_notices) == 2
+    assert sent >= 2
+    _SENT.clear()
+    _sent2, _ = asyncio.run(_check_with_fresh_redis(monkeypatch, redis, now=eight + 60))
+    devotion_notices2 = [n for n in _SENT if n.get("tag", "").startswith("beloved-devotion:")]
+    assert devotion_notices2 == []
+
+
+def test_devotion_claim_released_on_send_failure(couple, monkeypatch):
+    import asyncio
+
+    import services.gateway.cache as gateway_cache
+    from services.common import notify
+
+    _enroll()
+    redis = _Redis()
+    calls = {"n": 0}
+
+    async def flaky_send(payload, **kw):
+        calls["n"] += 1
+        if payload.get("tag", "").startswith("beloved-devotion:"):
+            return False
+        _SENT.append(payload)
+        return True
+
+    _SENT.clear()
+    monkeypatch.setattr(gateway_cache, "get_redis", lambda: redis)
+    monkeypatch.setattr(notify, "send", flaky_send)
+    monkeypatch.setattr(enc, "ENABLED", True)
+    monkeypatch.setattr(enc, "_household_tz", lambda: TZ)
+    eight = datetime(2026, 1, 15, 8, 0, tzinfo=TZ).timestamp()
+    asyncio.run(enc.check_once(_Client(), identity="i", secret="s", now=eight))
+    devotion_sent = [n for n in _SENT if n.get("tag", "").startswith("beloved-devotion:")]
+    assert devotion_sent == []
+    # Claim was released, so next pass can retry.
+    _SENT.clear()
+
+    async def ok_send(payload, **kw):
+        _SENT.append(payload)
+        return True
+
+    monkeypatch.setattr(notify, "send", ok_send)
+    asyncio.run(enc.check_once(_Client(), identity="i", secret="s", now=eight + 60))
+    devotion_sent2 = [n for n in _SENT if n.get("tag", "").startswith("beloved-devotion:")]
+    assert len(devotion_sent2) == 2
+
+
+def test_feature_reminder_delivery(couple, monkeypatch):
+    _enroll()
+    from services.gateway import beloved_catalog
+
+    day = datetime(2026, 1, 14, tzinfo=TZ).date()
+    if beloved_catalog.day_number(day) % 2 != 0:
+        day = datetime(2026, 1, 15, tzinfo=TZ).date()
+    at = datetime(day.year, day.month, day.day, 13, 0, tzinfo=TZ).timestamp()
+    _sent, _ = _run(monkeypatch, at)
+    feature_notices = [n for n in _SENT if n.get("tag", "").startswith("beloved-feature:")]
+    assert len(feature_notices) == 2
+    for notice in feature_notices:
+        assert notice["body"] in enc.TIPS
+
+
+def test_devotion_and_feature_sent_to_both_spouses(couple, monkeypatch):
+    _enroll()
+    eight = datetime(2026, 1, 15, 8, 0, tzinfo=TZ).timestamp()
+    _run(monkeypatch, eight)
+    devotion_notices = [n for n in _SENT if n.get("tag", "").startswith("beloved-devotion:")]
+    users = sorted([n["user"] for n in devotion_notices])
+    assert users == ["alex", "sam"]
+
+
+def test_catalog_loads_and_env_override(monkeypatch, tmp_path):
+
+    from services.gateway import beloved_catalog
+
+    catalog = beloved_catalog.load_catalog()
+    assert catalog["devotions"]
+    assert catalog["feature_tips"]
+    override = tmp_path / "beloved.json"
+    override.write_text(json.dumps({
+        "devotions": [{"id": "d01", "ref": "John 3:16", "title": "Love"}],
+        "feature_tips": ["Try a tip"],
+        "encouragements": {"no_love_recent": "Hi {other_name}", "unanswered_reachout": "Hi {other_name}", "no_visit_recent": "Visit", "devotion_morning": "{ref} {title} {other_name}", "devotion_morning_fallback": "Fallback {other_name}", "test_notice": "Test"},
+        "notices": {"heart": "{name}"}, "updated_notices": {"day": "{name}"},
+    }))
+    monkeypatch.setenv("BELOVED_CONTENT_PATH", str(override))
+    assert beloved_catalog.load_catalog()["devotions"][0]["ref"] == "John 3:16"
+    assert beloved_catalog.devotion_for_day(datetime(2026, 1, 1).date())["ref"] == "John 3:16"
+
+
+def test_catalog_devotions_sync_with_ui():
+
+    from services.gateway import beloved_catalog
+
+    ui = Path(__file__).resolve().parents[3] / "services" / "ui" / "src" / "lib" / "beloved" / "content.ts"
+    if not ui.exists():
+        pytest.skip("UI content.ts not present")
+    src = ui.read_text()
+    import re
+    ui_devs = [{"id": m.group(1), "ref": m.group(2), "title": m.group(3).replace("\\'", "'")}
+               for m in re.finditer(r"\{\s*id:\s*'([^']+)',\s*ref:\s*'([^']+)',\s*title:\s*'((?:[^'\\]|\\.)*)'", src)]
+    cat_devs = [{"id": d["id"], "ref": d["ref"], "title": d["title"]} for d in beloved_catalog.load_catalog()["devotions"]]
+    assert cat_devs == ui_devs
+
+
+def test_devotion_message_and_quiet_hours():
+    prefs = {"devotion_reminders": True, "devotion_hour": 8}
+    eight = datetime(2026, 1, 15, 8, 0, tzinfo=TZ).timestamp()
+    body = enc.choose_devotion_message(prefs=prefs, other_name="Sam", now=eight, tz=TZ, sent_today=False)
+    assert body and "Sam" in body
+    assert enc.choose_devotion_message(prefs=prefs, other_name="Sam", now=eight, tz=TZ, sent_today=True) is None
+    late = datetime(2026, 1, 15, 23, 0, tzinfo=TZ).timestamp()
+    assert enc.choose_devotion_message(prefs={**prefs, "devotion_hour": 23}, other_name="Sam", now=late, tz=TZ, sent_today=False) is None
+
+
+def test_feature_reminder_not_starved_by_rule_a():
+    # rule a would fire (no recent love), but feature reminder should also be able to fire on its schedule
+    prefs = {"share_activity": True, "encouragements": True, "encourage_hour": 19, "feature_reminders": True}
+    facts = _facts(records=[("heart", "alex", NOON - 3 * DAY)], activity=[], prefs={"alex": prefs, "sam": prefs})
+    # alternating day at 13:00
+    # 2026-01-14 is day number? compute: days since epoch
+    from services.gateway import beloved_catalog
+    day = datetime(2026, 1, 14, tzinfo=TZ).date()
+    # find an even day number
+    if beloved_catalog.day_number(day) % 2 != 0:
+        day = datetime(2026, 1, 15, tzinfo=TZ).date()
+    at = datetime(day.year, day.month, day.day, 13, 0, tzinfo=TZ).timestamp()
+    body = enc.choose_feature_message(facts=facts, spouse="alex", now=at, tz=TZ, token=TOKEN, sent_today=False)
+    assert body in enc.TIPS
+
+
+def test_claim_released_on_send_failure(couple, monkeypatch):
+    import asyncio
+
+    import services.gateway.cache as gateway_cache
+    from services.common import notify
+
+    _enroll()
+    redis = _Redis()
+    sent_payloads = []
+
+    async def send(payload, **kw):
+        sent_payloads.append(payload)
+        return False
+
+    monkeypatch.setattr(gateway_cache, "get_redis", lambda: redis)
+    monkeypatch.setattr(notify, "send", send)
+    monkeypatch.setattr(enc, "ENABLED", True)
+    monkeypatch.setattr(enc, "_household_tz", lambda: TZ)
+
+    sent = asyncio.run(enc.check_once(_Client(), identity="i", secret="s", now=SEVEN_PM))
+    assert sent == 0
+    # claim should be released so retry is possible
+    today = datetime.fromtimestamp(SEVEN_PM, TZ).strftime("%Y-%m-%d")
+    assert not redis.get(f"beloved:encourage:{TOKEN}:alex:{today}")

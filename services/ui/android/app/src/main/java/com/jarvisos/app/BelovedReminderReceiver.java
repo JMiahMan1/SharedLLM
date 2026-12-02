@@ -64,7 +64,7 @@ public class BelovedReminderReceiver extends BroadcastReceiver {
         Context app = context.getApplicationContext();
         String action = intent.getAction();
         if (ACTION_FIRE.equals(action)) {
-            show(app, intent.getIntExtra("id", 0), intent.getStringExtra("title"), intent.getStringExtra("body"));
+            show(app, intent.getIntExtra("id", 0), intent.getStringExtra("title"), intent.getStringExtra("body"), intent.getStringExtra("path"));
             return;
         }
         if (Intent.ACTION_BOOT_COMPLETED.equals(action) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
@@ -72,7 +72,7 @@ public class BelovedReminderReceiver extends BroadcastReceiver {
         }
     }
 
-    private static void show(Context app, int id, String title, String body) {
+    private static void show(Context app, int id, String title, String body, String path) {
         NotificationManager nm = app.getSystemService(NotificationManager.class);
         if (nm == null) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(CHANNEL) == null) {
@@ -82,6 +82,8 @@ public class BelovedReminderReceiver extends BroadcastReceiver {
             nm.createNotificationChannel(ch);
         }
         String text = body == null || body.isEmpty() ? GENERIC : body;
+        String targetPath = PushNotice.safePath(path);
+        if (targetPath.isEmpty()) targetPath = "/family";
         Notification publicVersion = new NotificationCompat.Builder(app, CHANNEL)
                 .setSmallIcon(R.drawable.mi_favorite)
                 .setContentTitle("Jarvis")
@@ -95,7 +97,7 @@ public class BelovedReminderReceiver extends BroadcastReceiver {
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(publicVersion)
                 .setAutoCancel(true)
-                .setContentIntent(PushNotifier.openIntent(app, "/family", 0x5EC1A1 ^ id));
+                .setContentIntent(PushNotifier.openIntent(app, targetPath, 0x5EC1A1 ^ id));
         try {
             nm.notify(0x5EC1A1 ^ id, b.build());
         } catch (SecurityException e) {
@@ -106,27 +108,37 @@ public class BelovedReminderReceiver extends BroadcastReceiver {
     private static void arm(Context app, JSONObject r) {
         AlarmManager am = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
-        PendingIntent pi = pending(app, r.optInt("id"), r.optString("title"), r.optString("body"));
+        PendingIntent pi = pending(app, r.optInt("id"), r.optString("title"), r.optString("body"), r.optString("path", ""));
         long at = r.optLong("at");
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
-            else am.set(AlarmManager.RTC_WAKEUP, at, pi);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && am.canScheduleExactAlarms()) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            } else {
+                am.set(AlarmManager.RTC_WAKEUP, at, pi);
+            }
         } catch (SecurityException e) {
-            am.set(AlarmManager.RTC, at, pi);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            } else {
+                am.set(AlarmManager.RTC, at, pi);
+            }
         }
     }
 
     private static void cancel(Context app, int id) {
         AlarmManager am = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
-        if (am != null) am.cancel(pending(app, id, "", ""));
+        if (am != null) am.cancel(pending(app, id, "", "", ""));
     }
 
-    private static PendingIntent pending(Context app, int id, String title, String body) {
+    private static PendingIntent pending(Context app, int id, String title, String body, String path) {
         Intent i = new Intent(app, BelovedReminderReceiver.class)
                 .setAction(ACTION_FIRE)
                 .putExtra("id", id)
                 .putExtra("title", title)
-                .putExtra("body", body);
+                .putExtra("body", body)
+                .putExtra("path", path == null ? "" : path);
         return PendingIntent.getBroadcast(app, id, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 

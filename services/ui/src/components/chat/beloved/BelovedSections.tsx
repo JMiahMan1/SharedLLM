@@ -133,7 +133,7 @@ export function TodaySection({ data, today }: { data: BelovedData; today: Ymd })
 
   const store = (next: DevotionRecord) =>
     run(async () => {
-      await data.save('devotion', next, mine ? { id: mine.id } : {});
+      await data.save('devotion', next, mine ? { id: mine.id, notify: true } : { notify: true });
     }, 'Could not save');
 
   return (
