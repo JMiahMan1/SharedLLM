@@ -1,0 +1,338 @@
+"""Storms, official warnings and the morning outlook (docs/WEATHER.md)."""
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from services.execution import weather as w
+
+H = 3600
+NOW = 1_800_000_000 - (1_800_000_000 % H) + 600  # ten past an hour
+OFFSET = -6 * H
+
+
+def hour(i, **kw):
+    """Forecast hour ``i`` hours from the current one."""
+    base = {"ts": NOW - 600 + i * H, "temp": 50.0, "precip_prob": 5.0, "precip": 0.0, "snow": 0.0,
+            "icon": "clear", "label": "Clear", "gust": 10.0, "code": 0}
+    return {**base, **kw}
+
+
+def forecast(hours, units="imperial", daily=None):
+    u = {"imperial": {"temp": "°F", "wind": "mph", "precip": "in", "snow": "in"},
+         "metric": {"temp": "°C", "wind": "km/h", "precip": "mm", "snow": "cm"}}[units]
+    return {"units": {"system": units, **u}, "utc_offset_seconds": OFFSET, "hourly": hours,
+            "daily": daily or [], "current": {"temp": hours[0]["temp"] if hours else None}}
+
+
+def storm_forecast(first=3):
+    hours = [hour(i) for i in range(10)]
+    hours[first] = hour(first, code=95, icon="storm", label="Thunderstorm", gust=35, precip=0.05,
+                        precip_prob=80)
+    hours[first + 1] = hour(first + 1, code=95, icon="storm", label="Thunderstorm", gust=30, precip=0.04,
+                            precip_prob=70)
+    return forecast(hours)
+
+
+# --- built-in events --------------------------------------------------------
+
+
+def test_event_detection_covers_every_built_in_kind():
+    storm = w.detect_events(storm_forecast(), NOW)
+    assert [e["kind"] for e in storm] == ["thunderstorm"]
+    assert storm[0]["title"].startswith("Thunderstorms likely")
+    assert "Gusts to 35 mph" in storm[0]["body"]
+
+    rain = [hour(i) for i in range(6)]
+    rain[2] = hour(2, precip=0.35, precip_prob=90, icon="rain", label="Heavy rain")
+    assert "heavy_rain" in [e["kind"] for e in w.detect_events(forecast(rain), NOW)]
+
+    snow = [hour(i) for i in range(8)]
+    snow[2] = hour(2, snow=0.6, icon="snow", label="Snow")
+    assert "snow" in [e["kind"] for e in w.detect_events(forecast(snow), NOW)]
+
+    freezing = [hour(i) for i in range(5)]
+    freezing[1] = hour(1, code=66, icon="sleet", label="Freezing rain", precip=0.1)
+    assert "freezing_rain" in [e["kind"] for e in w.detect_events(forecast(freezing), NOW)]
+
+    windy = [hour(i) for i in range(5)]
+    windy[1] = hour(1, gust=55)
+    wind = [e for e in w.detect_events(forecast(windy), NOW) if e["kind"] == "wind"]
+    assert wind and "55 mph" in wind[0]["body"]
+
+    hot = [hour(i) for i in range(5)]
+    hot[1] = hour(1, temp=101)
+    assert "heat" in [e["kind"] for e in w.detect_events(forecast(hot), NOW)]
+
+    cold = [hour(i) for i in range(5)]
+    cold[1] = hour(1, temp=-5)
+    assert "cold" in [e["kind"] for e in w.detect_events(forecast(cold), NOW)]
+
+    dropping = [hour(0, temp=80)] + [hour(i, temp=50) for i in range(1, 6)]
+    drop = [e for e in w.detect_events(forecast(dropping), NOW) if e["kind"] == "temperature_drop"]
+    assert drop and drop[0]["title"] == "Turning much colder" and "30°F" in drop[0]["body"]
+
+
+def test_a_daily_rain_total_announces_even_without_an_hour_over_the_rate():
+    hours = [hour(i, precip=0.1, precip_prob=60, icon="rain", label="Rain") for i in range(4)]
+    day = {"ts": NOW - (NOW % 86400), "precip": 1.4}
+    assert "heavy_rain" in [e["kind"] for e in w.detect_events(forecast(hours, daily=[day]), NOW)]
+
+
+def test_events_are_announced_once_shift_once_and_clear_once():
+    event = w.detect_events(storm_forecast(), NOW)[0]
+    notes, state = w.evaluate_events([event], NOW)
+    assert len(notes) == 1
+    assert notes[0]["category"] == "weather" and notes[0]["kind"] == "weather_event"
+    assert notes[0]["data"]["link"]["href"] == "/weather?day=today"
+
+    quiet, state = w.evaluate_events([event], NOW + H, state)
+    assert quiet == []
+
+    moved = {**event, "start": event["start"] + 3 * H, "end": event["end"] + 3 * H,
+             "title": "Thunderstorms likely 7 AM"}
+    changed, state = w.evaluate_events([moved], NOW + 2 * H, state)
+    assert len(changed) == 1 and changed[0]["title"].startswith("Update:")
+    assert changed[0]["tag"] == "weather:event:thunderstorm"
+
+    cleared, state = w.evaluate_events([], NOW + 2 * H, state)
+    assert len(cleared) == 1 and cleared[0]["title"] == "All clear: Thunderstorms"
+    assert cleared[0]["priority"] == 2
+
+    assert w.evaluate_events([], NOW + 2 * H, state)[0] == []  # one all-clear only
+    assert w.evaluate_events([], moved["end"] + 1, state)[1] == {}
+
+
+def test_event_state_survives_a_restart_and_a_gap():
+    event = w.detect_events(storm_forecast(), NOW)[0]
+    _notes, state = w.evaluate_events([event], NOW)
+    restored = {kind: dict(value) for kind, value in state.items()}
+    assert w.evaluate_events([event], NOW + 2 * H, restored)[0] == []
+
+
+# --- official warnings ------------------------------------------------------
+
+
+def nws_fixture():
+    return {"features": [
+        {"properties": {"id": "urn:tornado", "event": "Tornado Warning", "severity": "Extreme",
+                        "urgency": "Immediate", "headline": "Tornado Warning until 5 PM",
+                        "description": "Take shelter now.", "areaDesc": "Davidson",
+                        "onset": "2026-01-01T15:00:00-06:00", "ends": "2026-01-01T17:00:00-06:00"}},
+        {"properties": {"id": "urn:flood", "event": "Flood Watch", "severity": "Moderate",
+                        "headline": "Flood Watch through morning", "areaDesc": "Davidson"}},
+        {"properties": {"id": "urn:frost", "event": "Frost Advisory", "severity": "Minor",
+                        "headline": "Frost Advisory overnight", "areaDesc": "Davidson"}},
+    ]}
+
+
+def test_nws_alerts_map_severity_and_minor_is_digest_only():
+    alerts = w.parse_nws_alerts(nws_fixture())
+    assert [a["event"] for a in alerts] == ["Tornado Warning", "Flood Watch", "Frost Advisory"]
+    assert [a["priority"] for a in alerts] == [5, 3, 2]
+    notes, state = w.alert_updates(alerts, NOW, offset=OFFSET)
+    assert [n["title"] for n in notes] == ["Tornado Warning", "Flood Watch"]
+    assert notes[0]["priority"] == 5 and notes[1]["priority"] == 3
+    assert notes[0]["category"] == "weather_warning"
+    assert notes[0]["data"]["link"]["href"] == "/weather?alert=urn%3Atornado"
+    assert state["urn:frost"]["announced"] is False
+
+
+def test_an_alert_upgrades_and_ends_once():
+    alerts = w.parse_nws_alerts(nws_fixture())
+    notes, state = w.alert_updates(alerts, NOW, offset=OFFSET)
+    assert len(notes) == 2
+
+    again, state = w.alert_updates(alerts, NOW + 60, state, offset=OFFSET)
+    assert again == []
+
+    upgraded = [dict(a) for a in alerts]
+    upgraded[1] = {**upgraded[1], "severity": "Severe", "rank": 3, "priority": 4,
+                   "headline": "Flood Warning now"}
+    notes, state = w.alert_updates(upgraded, NOW + 120, state, offset=OFFSET)
+    assert len(notes) == 1 and notes[0]["title"].startswith("Update: Flood Watch")
+    assert notes[0]["priority"] == 4
+
+    remaining = [upgraded[1]]
+    ended, state = w.alert_updates(remaining, NOW + 180, state, offset=OFFSET)
+    assert [n["title"] for n in ended] == ["Tornado Warning ended"]
+    assert ended[0]["priority"] == 2
+    assert "urn:tornado" not in state
+
+
+def test_a_cancelled_alert_is_an_ended_note():
+    alerts = w.parse_nws_alerts(nws_fixture())
+    _notes, state = w.alert_updates(alerts, NOW, offset=OFFSET)
+    cancelled = {**alerts[0], "cancelled": True}
+    notes, state = w.alert_updates([cancelled], NOW + 60, state, offset=OFFSET, cancel_missing=False)
+    assert [n["title"] for n in notes] == ["Tornado Warning ended"]
+    assert "urn:tornado" not in state
+
+
+async def test_an_extreme_warning_goes_out_in_quiet_hours_and_the_rest_wait(monkeypatch):
+    from services.common import household_tz, notify
+
+    store = FakeRedis()
+    sent = []
+
+    async def fake_r():
+        return store
+
+    async def no_forecast(*_args, **_kwargs):
+        return None
+
+    async def family():
+        return ["alex"]
+
+    async def prefs(_user):
+        return {"notifications": {"warnings": True}}
+
+    async def send_many(users, make):
+        for user in users:
+            sent.append(make(user))
+        return len(users)
+
+    monkeypatch.setattr(w, "_r", fake_r)
+    monkeypatch.setattr(w, "home_forecast", no_forecast)
+    monkeypatch.setattr(w, "person_prefs", prefs)
+    monkeypatch.setattr(notify, "family", family)
+    monkeypatch.setattr(notify, "send_many", send_many)
+    monkeypatch.setattr(household_tz, "zoneinfo", lambda: ZoneInfo("UTC"))
+    alerts = w.parse_nws_alerts(nws_fixture())
+
+    night = datetime(2026, 1, 1, 23, 0, tzinfo=ZoneInfo("UTC")).timestamp()
+    assert await w.check_alerts(night, alerts) == 1
+    assert [n["title"] for n in sent] == ["Tornado Warning"]
+
+    noon = datetime(2026, 1, 2, 12, 0, tzinfo=ZoneInfo("UTC")).timestamp()
+    assert await w.check_alerts(noon, alerts) == 1
+    assert [n["title"] for n in sent] == ["Tornado Warning", "Flood Watch"]
+
+
+def test_quiet_hours_hold_everything_but_an_extreme_warning():
+    zone = ZoneInfo("America/Chicago")
+    night = datetime(2026, 1, 1, 23, 0, tzinfo=zone).timestamp()
+    noon = datetime(2026, 1, 1, 12, 0, tzinfo=zone).timestamp()
+    alerts = w.parse_nws_alerts(nws_fixture())
+    assert w.in_quiet_hours(night, zone) and not w.in_quiet_hours(noon, zone)
+    assert [a["event"] for a in w.visible_alerts(alerts, night, zone)] == ["Tornado Warning"]
+    assert len(w.visible_alerts(alerts, noon, zone)) == 3
+
+
+# --- the morning outlook ----------------------------------------------------
+
+
+def outlook_forecast():
+    zone = ZoneInfo("Etc/GMT+6")
+    local_now = datetime.fromtimestamp(NOW, tz=zone)
+    day_ts = datetime(local_now.year, local_now.month, local_now.day, tzinfo=zone).timestamp()
+    hours = []
+    for i in range(24):
+        ts = NOW - 600 + i * H
+        clock_hour = (datetime.fromtimestamp(ts, tz=zone).hour)
+        label = "Clear"
+        if clock_hour >= 18:
+            label = "Rain"
+        elif clock_hour >= 12:
+            label = "Partly cloudy"
+        hours.append(hour(i, label=label, precip_prob=70 if label == "Rain" else 5,
+                          precip=0.05 if label == "Rain" else 0.0, gust=12))
+    day = {"ts": day_ts, "date": "2026-01-01", "high": 72.0, "low": 55.0,
+           "label": "Sunny", "gust": 12.0, "uv_max": 6.0, "sunrise": "2026-01-01T06:42",
+           "sunset": "2026-01-01T17:12", "hints": ["Bring a jacket tonight."]}
+    return forecast(hours, daily=[day])
+
+
+def test_the_outlook_has_a_short_title_and_the_full_day_in_the_body():
+    alerts = w.parse_nws_alerts(nws_fixture())[:1]
+    title, body = w.outlook_text(outlook_forecast(), NOW, alerts)
+    assert title.startswith("Today: 72°F and sunny")
+    assert "rain after" in title
+    for text in ("High 72°F, low 55°F.", "Morning", "afternoon", "evening", "Rain after",
+                 "Wind 12 mph", "UV 6", "Sunrise 6:42 AM", "sunset 5:12 PM",
+                 "Warnings: Tornado Warning", "Bring a jacket tonight."):
+        assert text in body
+
+
+def test_the_outlook_is_once_a_day_at_the_chosen_time_even_after_a_restart():
+    local = datetime(2026, 1, 1, 6, 45)
+    prefs = {"notifications": {"outlook": True}, "outlook_time": "06:30"}
+    assert w.outlook_due(prefs, local) is True
+    assert w.outlook_due(prefs, local, "2026-01-01") is False
+    assert w.outlook_due(prefs, datetime(2026, 1, 1, 6, 0)) is False
+    assert w.outlook_due(prefs, datetime(2026, 1, 1, 13, 0)) is False
+    assert w.outlook_due({"notifications": {"outlook": False}}, local) is False
+    assert w.outlook_due({"outlook_time": "11:30"}, datetime(2026, 1, 1, 11, 45)) is True
+
+
+class FakeRedis:
+    def __init__(self):
+        self.hashes: dict[str, dict[str, str]] = {}
+
+    async def hgetall(self, key):
+        return dict(self.hashes.get(key, {}))
+
+    async def hset(self, key, field, value):
+        self.hashes.setdefault(key, {})[field] = value
+
+    async def hdel(self, key, field):
+        self.hashes.get(key, {}).pop(field, None)
+
+
+async def test_the_outlook_goes_out_once_a_day_even_after_a_restart(monkeypatch):
+    from services.common import household_tz, notify
+
+    store = FakeRedis()
+
+    async def fake_r():
+        return store
+
+    async def family():
+        return ["alex"]
+
+    async def prefs(_user):
+        return {"notifications": {"outlook": True}, "outlook_time": "06:30"}
+
+    sent = []
+
+    async def send(payload):
+        sent.append(payload)
+        return True
+
+    monkeypatch.setattr(w, "_r", fake_r)
+    monkeypatch.setattr(w, "person_prefs", prefs)
+    monkeypatch.setattr(notify, "family", family)
+    monkeypatch.setattr(notify, "send", send)
+    monkeypatch.setattr(household_tz, "zoneinfo", lambda: ZoneInfo("UTC"))
+    now = datetime(2026, 1, 1, 6, 45, tzinfo=ZoneInfo("UTC")).timestamp()
+    forecast = outlook_forecast()
+    assert await w.check_outlook(now, forecast) == 1
+    assert sent[0]["category"] == "weather" and sent[0]["data"]["link"]["href"] == "/weather?day=today"
+    # A restart reads the same store and still sends nothing that day.
+    assert await w.check_outlook(now + 60, forecast) == 0
+    assert len(sent) == 1
+    # The next morning is a new date.
+    assert await w.check_outlook(now + 86400, forecast) == 1
+
+
+async def test_person_opt_outs_are_honoured(monkeypatch):
+    saved = {
+        "alex": {"notifications": {"storms": False, "warnings": True}},
+        "sam": {"notifications": {"storms": True, "warnings": False}},
+    }
+
+    async def prefs(user):
+        return saved[user]
+
+    monkeypatch.setattr(w, "person_prefs", prefs)
+    assert await w._opted_in(["alex", "sam"], "storms") == ["sam"]
+    assert await w._opted_in(["alex", "sam"], "warnings") == ["alex"]
+    assert await w._opted_in([], "storms") == []
+
+
+def test_every_weather_notice_opens_the_weather_page():
+    event = w.detect_events(storm_forecast(), NOW)[0]
+    event_note = w.evaluate_events([event], NOW)[0][0]
+    alert_note = w.alert_updates(w.parse_nws_alerts(nws_fixture()), NOW, offset=OFFSET)[0][0]
+    title, body = w.outlook_text(outlook_forecast(), NOW)
+    assert event_note["data"]["link"]["route"] == "weather"
+    assert alert_note["data"]["link"]["route"] == "weather"
+    assert "rain after" in title or body

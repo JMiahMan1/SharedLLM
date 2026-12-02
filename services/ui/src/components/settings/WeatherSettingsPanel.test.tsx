@@ -71,6 +71,30 @@ describe('WeatherSettingsPanel', () => {
     expect(screen.getByRole('radio', { name: 'Follow my phone' })).toHaveAttribute('aria-checked', 'true');
   });
 
+  it('turns weather notices on and off and sets the outlook time', async () => {
+    renderWithProviders(<WeatherSettingsPanel />);
+    const storms = await screen.findByRole('switch', { name: 'Storms and events' });
+    await waitFor(() => expect(storms).not.toBeDisabled());
+    expect(screen.getByRole('switch', { name: 'Official warnings' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Morning outlook' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Weather reminders' })).toBeChecked();
+    expect(storms).toBeChecked();
+
+    fireEvent.click(storms);
+    await waitFor(() => expect(puts[0]).toEqual({
+      notifications: { storms: false, warnings: true, outlook: true, reminders: true },
+    }));
+
+    fireEvent.change(screen.getByLabelText('Morning outlook time'), { target: { value: '07:15' } });
+    await waitFor(() => expect(puts[1]).toEqual({ outlook_time: '07:15' }));
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Morning outlook' }));
+    await waitFor(() => expect(puts[2]).toEqual({
+      notifications: { storms: false, warnings: true, outlook: false, reminders: true },
+    }));
+    expect(screen.queryByLabelText('Morning outlook time')).not.toBeInTheDocument();
+  });
+
   it('stays calm when weather settings are unavailable', async () => {
     server.use(http.get('/api/users/me/weather', () => HttpResponse.json({}, { status: 502 })));
     renderWithProviders(<WeatherSettingsPanel />);

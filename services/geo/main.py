@@ -99,6 +99,10 @@ def _verify_internal_secret(header_secret: str | None) -> bool:
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [%(name)s] %(message)s")
 log = logging.getLogger(__name__)
 
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("geo")
+
 _START_TIME = time.time()
 _redis = None
 
