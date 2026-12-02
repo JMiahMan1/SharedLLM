@@ -59,6 +59,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [%(n
 # of the runtime (startup, "[toolchain] synced", sandbox creation) was dropped.
 logging.getLogger().setLevel(logging.INFO)
 
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("workspace_runtime")
+
 WORKSPACE_SYNC_LOCKS: dict[str, threading.RLock] = {}
 WORKSPACE_LOCKS_MUTEX = threading.Lock()
 

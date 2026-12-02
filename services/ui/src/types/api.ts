@@ -28,6 +28,7 @@ export interface LogEntry {
   service: string;
   level: string;
   message: string;
+  audit?: boolean;
   context?: Record<string, unknown> | null;
 }
 
