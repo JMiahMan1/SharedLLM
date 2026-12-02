@@ -605,7 +605,7 @@ notice is private to its recipients until someone classifies it.
 
 | Category | Audience |
 | --- | --- |
-| `games`, `bible`, `calendar`, `weather`, `home` | `family` |
+| `games`, `bible`, `calendar`, `weather`, `weather_warning`, `home` | `family` |
 | `admin`, `app_updates`, `raven` | `admin` |
 | `chat`, `call`, `family_presence`, `family_safety`, `garden`, `health`, `jobs`, `leave_by`, `reports`, `timers`, `general` | `personal` |
 
@@ -614,7 +614,8 @@ notice is private to its recipients until someone classifies it.
 | `game_score`, `game_rematch`, `game_invite`, `game_suggest` | `family` |
 | `bible_reminder`, `bible_study`, `bible_group_invite`, `bible_quiz_nudge`, `bible_reengage` | `family` |
 | `chore_done`, `chore_answer` | `family` |
-| `calendar`, `weather`, `home` | `family` |
+| `calendar`, `weather`, `weather_alert`, `weather_event`, `rain`, `home` | `family` |
+| `weather_outlook` | `personal` |
 | `concern`, `blocked_site`, `app_flag`, `recap`, `talk`, `tamper` | `parents` |
 | `guardian_request`, `guardian_alert`, `unlock_request`, `screen_time_request` | `parents` |
 | `chore_check`, `chore_voice` | `parents` |

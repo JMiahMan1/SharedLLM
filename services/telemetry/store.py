@@ -66,12 +66,15 @@ JOURNAL_AUDIENCE_CATEGORIES = {
     "bible": JOURNAL_AUDIENCE_FAMILY,
     "calendar": JOURNAL_AUDIENCE_FAMILY,
     "weather": JOURNAL_AUDIENCE_FAMILY,
+    "weather_warning": JOURNAL_AUDIENCE_FAMILY,
     "home": JOURNAL_AUDIENCE_FAMILY,
     "admin": JOURNAL_AUDIENCE_ADMIN,
     "app_updates": JOURNAL_AUDIENCE_ADMIN,
     "raven": JOURNAL_AUDIENCE_ADMIN,
 }
 JOURNAL_AUDIENCE_KINDS = {
+    # Personal: each person's own morning weather outlook.
+    "weather_outlook": JOURNAL_AUDIENCE_PERSONAL,
     # Family: scores and being beaten, game nights and invites, Bible reading
     # reminders and plans, chores, and household notices.
     "game_score": JOURNAL_AUDIENCE_FAMILY,
@@ -85,6 +88,9 @@ JOURNAL_AUDIENCE_KINDS = {
     "chore_answer": JOURNAL_AUDIENCE_FAMILY,
     "calendar": JOURNAL_AUDIENCE_FAMILY,
     "weather": JOURNAL_AUDIENCE_FAMILY,
+    "weather_alert": JOURNAL_AUDIENCE_FAMILY,
+    "weather_event": JOURNAL_AUDIENCE_FAMILY,
+    "rain": JOURNAL_AUDIENCE_FAMILY,
     "home": JOURNAL_AUDIENCE_FAMILY,
     # Parents: Family Guardian events only (monitoring alerts, recap, requests,
     # approvals, phone protection, check-ins).
