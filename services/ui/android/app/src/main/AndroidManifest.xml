@@ -137,6 +137,238 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- One launcher entry per major app. Each alias appears in the app drawer
+             as its own app and can be dragged to the home screen; MainActivity
+             reads the component and opens that section's page (AppSections).
+             Bible, Cameras, Music, Weather, Notes, Calendar, Family and Games are
+             on by default so the drawer is not flooded; the rest are switched on
+             or off in Settings > App icons, which writes Android's component
+             state (AppIconsPlugin), so there is nothing else to keep in sync. -->
+        <!-- Bible: its own app-drawer entry and home-screen icon (Settings > App icons). -->
+        <activity-alias
+            android:name=".AppIconBible"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_section_bible"
+            android:label="Bible"
+            android:roundIcon="@mipmap/ic_section_bible"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Cameras: its own app-drawer entry and home-screen icon (Settings > App icons). -->
+        <activity-alias
+            android:name=".AppIconCameras"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_section_cameras"
+            android:label="Cameras"
+            android:roundIcon="@mipmap/ic_section_cameras"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Music: its own app-drawer entry and home-screen icon (Settings > App icons). -->
+        <activity-alias
+            android:name=".AppIconMusic"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_section_music"
+            android:label="Music"
+            android:roundIcon="@mipmap/ic_section_music"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Weather: its own app-drawer entry and home-screen icon (Settings > App icons). -->
+        <activity-alias
+            android:name=".AppIconWeather"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_section_weather"
+            android:label="Weather"
+            android:roundIcon="@mipmap/ic_section_weather"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Notes: its own app-drawer entry and home-screen icon (Settings > App icons). -->
+        <activity-alias
+            android:name=".AppIconNotes"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_section_notes"
+            android:label="Notes"
+            android:roundIcon="@mipmap/ic_section_notes"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Calendar: its own app-drawer entry and home-screen icon (Settings > App icons). -->
+        <activity-alias
+            android:name=".AppIconCalendar"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_section_calendar"
+            android:label="Calendar"
+            android:roundIcon="@mipmap/ic_section_calendar"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Family: its own app-drawer entry and home-screen icon (Settings > App icons). -->
+        <activity-alias
+            android:name=".AppIconFamily"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_section_family"
+            android:label="Family"
+            android:roundIcon="@mipmap/ic_section_family"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Games: its own app-drawer entry and home-screen icon (Settings > App icons). -->
+        <activity-alias
+            android:name=".AppIconGames"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_section_games"
+            android:label="Games"
+            android:roundIcon="@mipmap/ic_section_games"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Lists: its own app-drawer entry and home-screen icon (Settings > App icons). -->
+        <activity-alias
+            android:name=".AppIconLists"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_section_lists"
+            android:label="Lists"
+            android:roundIcon="@mipmap/ic_section_lists"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Recipes: its own app-drawer entry and home-screen icon (Settings > App icons). -->
+        <activity-alias
+            android:name=".AppIconRecipes"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_section_recipes"
+            android:label="Recipes"
+            android:roundIcon="@mipmap/ic_section_recipes"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Health: its own app-drawer entry and home-screen icon (Settings > App icons). -->
+        <activity-alias
+            android:name=".AppIconHealth"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_section_health"
+            android:label="Health"
+            android:roundIcon="@mipmap/ic_section_health"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Wander: its own app-drawer entry and home-screen icon (Settings > App icons). -->
+        <activity-alias
+            android:name=".AppIconWander"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_section_wander"
+            android:label="Wander"
+            android:roundIcon="@mipmap/ic_section_wander"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Garden: its own app-drawer entry and home-screen icon (Settings > App icons). -->
+        <activity-alias
+            android:name=".AppIconGarden"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_section_garden"
+            android:label="Garden"
+            android:roundIcon="@mipmap/ic_section_garden"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Remote: its own app-drawer entry and home-screen icon (Settings > App icons). -->
+        <activity-alias
+            android:name=".AppIconRemote"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_section_remote"
+            android:label="Remote"
+            android:roundIcon="@mipmap/ic_section_remote"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Workspaces: its own app-drawer entry and home-screen icon (Settings > App icons). -->
+        <activity-alias
+            android:name=".AppIconWorkspaces"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_section_workspaces"
+            android:label="Workspaces"
+            android:roundIcon="@mipmap/ic_section_workspaces"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

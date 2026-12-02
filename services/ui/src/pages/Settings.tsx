@@ -13,6 +13,7 @@ import LocationPausePanel from '../components/settings/LocationPausePanel';
 import ActivitySharingPanel from '../components/settings/ActivitySharingPanel';
 import FamilyPanel from '../components/settings/FamilyPanel';
 import AppCleanupPanel from '../components/settings/AppCleanupPanel';
+import AppIconsPanel from '../components/settings/AppIconsPanel';
 import MapStylePanel from '../components/settings/MapStylePanel';
 import MyVoicePanel from '../components/settings/MyVoicePanel';
 import MobileMenuPanel from '../components/settings/MobileMenuPanel';
@@ -122,6 +123,9 @@ const Settings = () => {
         <MapStylePanel />
         <MobileMenuPanel />
       </section>
+
+      {/* Android only: one launcher icon per major app (AppIconsPanel says so itself). */}
+      {Capacitor.getPlatform() === 'android' && <AppIconsPanel />}
 
       <section className="space-y-4" aria-labelledby="settings-voice" data-focus-id="section-voice">
         <h2 id="settings-voice" className="px-1 text-sm font-semibold text-slate-400 uppercase tracking-wider">Voice</h2>

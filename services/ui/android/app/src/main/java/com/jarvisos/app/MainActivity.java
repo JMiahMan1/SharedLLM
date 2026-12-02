@@ -18,6 +18,8 @@ import com.jarvisos.app.widgets.WidgetApi;
 import com.jarvisos.app.widgets.WidgetUpdater;
 
 public class MainActivity extends BridgeActivity {
+    /** A launcher alias stays on its intent across recreations; open its section only once. */
+    static final String EXTRA_SECTION_OPENED = "com.jarvisos.app.EXTRA_SECTION_OPENED";
     /** A Drop In call that arrived on a locked phone is showing over the lock screen. */
     private boolean dropInOverLock = false;
     /**
@@ -66,6 +68,7 @@ registerPlugin(CommsPlugin.class);
         registerPlugin(PrivatePreviewPlugin.class);
         registerPlugin(ChatShortcutPlugin.class);
         registerPlugin(KeyboardMediaPlugin.class);
+        registerPlugin(AppIconsPlugin.class);
         super.onCreate(savedInstanceState);
         // The chat's inline video players keep their own iframe navigations
         // (PlayerFrameRules); everything else is Capacitor's as before.
@@ -189,10 +192,22 @@ registerPlugin(CommsPlugin.class);
         android.net.Uri data = intent.getData();
         String dataUri = data == null ? null : data.toString();
         String path = DeepLink.fromIntent(intent.getStringExtra(PushNotifier.EXTRA_OPEN_PATH), dataUri);
+        boolean fromDeepLink = !path.isEmpty();
+        if (!fromDeepLink && !intent.getBooleanExtra(EXTRA_SECTION_OPENED, false)) {
+            // A launcher icon is an activity-alias of this activity: its component
+            // says which app was tapped (AppSections). Open it like a notification.
+            String className = intent.getComponent() == null
+                    ? null
+                    : intent.getComponent().getClassName();
+            path = AppSections.routeForComponent(className);
+            if (!path.isEmpty()) intent.putExtra(EXTRA_SECTION_OPENED, true);
+        }
         if (path.isEmpty() || getBridge() == null) return;
         // Consumed, so a recreate (rotation, theme change) does not open it again.
-        intent.removeExtra(PushNotifier.EXTRA_OPEN_PATH);
-        if (dataUri != null && dataUri.startsWith(DeepLink.OPEN_URI_PREFIX + "/")) intent.setData(null);
+        if (fromDeepLink) {
+            intent.removeExtra(PushNotifier.EXTRA_OPEN_PATH);
+            if (dataUri != null && dataUri.startsWith(DeepLink.OPEN_URI_PREFIX + "/")) intent.setData(null);
+        }
         com.getcapacitor.PluginHandle handle = getBridge().getPlugin("ChatNotify");
         if (handle != null && handle.getInstance() instanceof PushPlugin) {
             ((PushPlugin) handle.getInstance()).open(path);
