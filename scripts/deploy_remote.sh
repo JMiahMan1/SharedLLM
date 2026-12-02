@@ -74,10 +74,25 @@ wait_for_build() {
         # pushed with docs commits on top is built under the newest SHA of that
         # push. Any commit from expect_sha up to HEAD therefore counts: the ones
         # after expect_sha touch nothing the images are built from.
+        # GitHub's --branch filter can omit the finished run for the newest
+        # merge commit for a long time, so query without --branch and select, in
+        # jq, runs whose headSha is in the accepted range AND whose headBranch
+        # is the branch being deployed (event push).
         local run
-        run=$(gh run list --workflow=build-images.yml --branch="$branch" --limit 5 \
-            --json headSha,status,conclusion 2>/dev/null \
-            | jq -c --argjson shas "$accept_shas" '[.[] | select(.headSha as $h | $shas | index($h))][0] // {}')
+        local gh_err_file
+        gh_err_file=$(mktemp "${TMPDIR:-/tmp}/deploy_remote.gh.XXXXXX")
+        run=$(gh run list --workflow=build-images.yml --limit 30 \
+            --json headSha,headBranch,status,conclusion,event 2>"$gh_err_file" \
+            | jq -c --arg branch "$branch" --argjson shas "$accept_shas" \
+                '[.[] | select(.headSha as $h | $shas | index($h))
+                  | select(.headBranch == $branch and .event == "push")][0] // {}') || true
+        if [ -z "$run" ]; then
+            run="{}"
+        fi
+        if [ -s "$gh_err_file" ]; then
+            echo "[WARN] gh run list: $(cat "$gh_err_file")" >&2
+        fi
+        rm -f "$gh_err_file"
 
         local run_status run_conclusion
         run_status=$(printf '%s' "$run" | jq -r '.status // ""')
