@@ -35,6 +35,7 @@ from services.gateway.config import (
     WORKSPACE_RUNTIME_SVC,
 )
 from services.gateway.intent_engine import is_raven_intent
+from services.gateway.mission_live_state import clear_mission_live_state
 from services.gateway.source_store import is_source_entry
 from services.shared.rag_client import push_mission
 
@@ -65,6 +66,11 @@ log = logging.getLogger("gateway.background_worker")
 TERMINAL_MISSION_STATUSES = frozenset(
     {"completed", "failed", "killed", "cancelled", "rejected", "dismissed"}
 )
+
+#: Statuses that can only belong to a mission dispatched for the first time.
+#: A resumed or retried mission shows executing/running instead, so its
+#: checkpoint and event history must survive.
+FRESH_MISSION_STATUSES = frozenset({"pending", "scheduled", "queued"})
 
 
 async def _capture_mission_artifacts(
@@ -210,6 +216,21 @@ async def _clear_kill_flag(mission_id) -> None:
             await r.delete(f"raven:mission:kill:{mission_id}")
     except Exception as e:
         log.warning(f"[Worker] Could not clear the kill flag of mission {mission_id}: {e}")
+
+
+async def reset_stale_mission_state(mission_id, status) -> None:
+    """Defence in depth for a reused mission id.
+
+    The delete and create paths already clear live state, but a delete can race
+    a worker restart. Only a genuinely fresh mission is reset here: its owner
+    claim was just taken, and pause/steer controls may have been issued while
+    it was queued, so those keys stay.
+    """
+    if not mission_id or status not in FRESH_MISSION_STATUSES:
+        return
+    await clear_mission_live_state(
+        mission_id, preserve=("owner", "pause", "steer")
+    )
 
 
 #: Time a mission may run past its own limit before the worker stops it.
@@ -1252,6 +1273,7 @@ class RavenWorker:
                         # watcher polls this key, so a lingering "KILL" would otherwise
                         # terminate a brand-new mission the instant it starts.
                         await _clear_kill_flag(mission_id)
+                        await reset_stale_mission_state(mission_id, status)
 
                     async def chunk_callback(chunk: Any):
                         if isinstance(chunk, dict):
@@ -1345,6 +1367,7 @@ class RavenWorker:
                     started_iso = datetime.now(UTC).isoformat()
                     mission_id = payload.get("_mission_id")
                     if mission_id:
+                        status = await self._mission_status(mission_id)
                         try:
                             async with _shared_http_client() as client:
                                 await client.patch(
@@ -1359,6 +1382,7 @@ class RavenWorker:
                         # path): SQLite reuses ids, so a leftover "KILL" from a
                         # prior run must not abort this fresh one.
                         await _clear_kill_flag(mission_id)
+                        await reset_stale_mission_state(mission_id, status)
 
                     async def chunk_callback(chunk: Any):
                         if isinstance(chunk, dict):

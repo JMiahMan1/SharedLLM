@@ -113,6 +113,7 @@ from services.gateway import (
     light_group_routes,
     local_ai,
     mdm,
+    mission_live_state,
     network_routes,
     notices,
     offline_cache,
@@ -15175,6 +15176,11 @@ async def _enqueue_user_mission(
         mission_data = await resp.json()
         mission_id = mission_data["id"]
 
+        # Mission ids are reused after a delete. Drop any live state (event
+        # history, section progress, control flags, checkpoint) the previous
+        # owner of this id left behind before the first iteration runs.
+        await mission_live_state.clear_mission_live_state(mission_id)
+
         if depends_on_mission_id:
             # Chained mission: wait until the dependency completes. The worker
             # will enqueue + mark queued in its completion hook.
@@ -15636,6 +15642,13 @@ async def refine_mission(request: Request, id_or_slug: str, body: MissionRefineR
 
         return {"status": "SUCCESS", "message": f"Mission {real_id} refinement enqueued successfully.", "mission_id": real_id}
 
+#: Statuses in which a mission may still have a runner. Deleting one of these
+#: signals a kill instead of clearing live state, so the runner can stop.
+ACTIVE_MISSION_STATUSES = frozenset(
+    {"pending", "scheduled", "queued", "executing", "running", "paused"}
+)
+
+
 @app.delete("/api/raven/missions/{id_or_slug}")
 async def delete_mission(request: Request, id_or_slug: str):
     creds = await _mission_creds_from_request(request)
@@ -15646,12 +15659,13 @@ async def delete_mission(request: Request, id_or_slug: str):
         m_resp = await client.get(f"{IDENTITY_SVC}/api/raven/missions/{id_or_slug}", headers={"X-Internal-Secret": INTERNAL_SECRET})
         mission_data = await m_resp.json() if m_resp.status == 200 else None
         real_id = mission_data.get("id") if mission_data else None
+        status = (mission_data.get("status") or "") if mission_data else ""
         if mission_data is not None:
             _ensure_mission_owner(creds, mission_data)
         # A queued mission leaves its queue job behind unless we clean up first;
         # the same cleanup /cancel performs (drop the job, signal the kill) runs
         # here too, so nothing can be claimed after the mission is gone.
-        if mission_data is not None and (mission_data.get("status") or "") in {"pending", "scheduled", "queued", "executing", "running", "paused"}:
+        if mission_data is not None and status in ACTIVE_MISSION_STATUSES:
             await _purge_mission_attempt(real_id)
         resp = await client.delete(
             f"{IDENTITY_SVC}/api/raven/missions/{id_or_slug}",
@@ -15659,6 +15673,11 @@ async def delete_mission(request: Request, id_or_slug: str):
         )
         if resp.status != 200:
             raise HTTPException(status_code=resp.status, detail=await resp.text())
+        # Finished missions have no runner left to read the kill signal, so
+        # every live key for this id can go. A running mission keeps its kill
+        # and history until its runner notices the kill.
+        if real_id is not None and status not in ACTIVE_MISSION_STATUSES:
+            await mission_live_state.clear_mission_live_state(real_id)
         return {"status": "SUCCESS", "message": f"Mission {id_or_slug} deleted."}
 
 @app.get("/api/raven/missions")
