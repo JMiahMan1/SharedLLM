@@ -1484,6 +1484,7 @@ _RESEARCH_BLOCK_ACTIONS = frozenset(
         "workspacefilereadrequest",
         "workspacesearchrequest",
         "workspacelistrequest",
+        "workspacebrowserequest",
         "workspaceshellrequest",
     }
 )
@@ -2435,7 +2436,7 @@ ALLOWED_TOOLS = {
     "workspacefilewriterequest", "workspacefilepatchrequest",
     "multifileeditrequest",
     "workspacelintrequest", "workspacesearchrequest",
-    "workspaceshellrequest", "workspacelistrequest",
+    "workspaceshellrequest", "workspacelistrequest", "workspacebrowserequest",
     "storagefilereadrequest",
     "storagefilewriterequest", "storagelistrequest", "workspacebootstraprequest",
     "workspacecreaterequest", "workspacesettingsupdaterequest",
@@ -3611,6 +3612,7 @@ def extract_action_batch(
 READ_ONLY_ACTIONS = frozenset({
     "workspacefilereadrequest",
     "workspacelistrequest",
+    "workspacebrowserequest",
     "workspacesearchrequest",
     "workspacelintrequest",
     "codesearchrequest",
@@ -3651,6 +3653,7 @@ _READ_ONLY_GIT_VERBS = frozenset({
 _READ_ONLY_ENDPOINTS: dict[str, str] = {
     "workspacefilereadrequest": "/execute/workspace_file_read",
     "workspacelistrequest": "/execute/workspace_list",
+    "workspacebrowserequest": "/execute/workspace_browse",
     "workspacesearchrequest": "/execute/workspace_search",
     "workspacelintrequest": "/execute/workspace_lint",
     "codesearchrequest": "/execute/code_search",
@@ -9507,6 +9510,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 "workspacelintrequest": (EXECUTION_SVC, "/execute/workspace_lint"),
                 "workspacesearchrequest": (EXECUTION_SVC, "/execute/workspace_search"),
                 "workspacelistrequest": (EXECUTION_SVC, "/execute/workspace_list"),
+                "workspacebrowserequest": (EXECUTION_SVC, "/execute/workspace_browse"),
                 "workspaceshellrequest": (EXECUTION_SVC, "/execute/workspace_shell"),
                 "workspacecreaterequest": (WORKSPACE_RUNTIME_SVC, "/workspaces"),
                 "workspacesettingsupdaterequest": (WORKSPACE_RUNTIME_SVC, "/workspaces/{workspace_id}"),
