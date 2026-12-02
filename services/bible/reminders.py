@@ -27,10 +27,10 @@ from services.common import notify
 from services.common.notice_links import link
 
 from . import books as book_table
-from . import plans
-from .encouragement import pick_daily_encouragement
+from . import plans, votd
+from .encouragement import pick_daily_encouragement, templates
 from .metrics import OPEN_KINDS, READING_KINDS
-from .models import MemoryVerse, PlanEnrollment, PlanGroup, PlanGroupMember, ReadingEvent, UserBibleState
+from .models import MemoryVerse, PlanEnrollment, PlanGroup, PlanGroupMember, ReadingEvent, StudySession, UserBibleState
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +44,10 @@ QUIET_START = 22
 QUIET_END = 7
 # Streak reminder: fires at 19:00 if streak > 0 and no reading today
 STREAK_REMINDER_HOUR = 19
+# Verse of the Day morning notification.
+VOTD_REMINDER_HOUR = 8
+# Active Bible study reminder for readers who have not studied/read yet today.
+STUDY_REMINDER_HOUR = 18
 # Reengagement: fires at 10:00 for readers who have not read recently.
 REENGAGE_HOUR = 10
 # Steps at which a nudge is sent: 3 days, 7, 14, 30, then every 30 after that.
@@ -84,13 +88,57 @@ def _chapter_link(book: str, chapter: int, verse: int | None, translation: str |
                 translation=translation or None, hash=f"v{verse}")
 
 
-def _build_deep_link(state: UserBibleState) -> dict:
-    """Where the reader left off: a study section, else the chapter and verse."""
-    if state.last_study_book_id:
+def _votd_pick(session: Session, today: str, version: str | None = None) -> dict | None:
+    try:
+        day = date.fromisoformat(today)
+    except ValueError:
+        day = date.today()
+    try:
+        return votd.pick(session, day=day, version=version or None)
+    except Exception as exc:
+        log.debug("[Bible] VOTD unavailable: %s", exc)
+        return None
+
+
+def _votd_link(session: Session, today: str, version: str | None = None) -> dict | None:
+    pick = _votd_pick(session, today, version)
+    if not pick:
+        return None
+    return _chapter_link(pick["osis"], int(pick["chapter"]), int(pick["verse"]), pick.get("version") or version)
+
+
+def _has_active_study(session: Session, state: UserBibleState | None) -> bool:
+    if state and state.last_study_book_id:
+        return True
+    if state is None:
+        return False
+    return (
+        session.exec(select(StudySession.id).where(StudySession.username == state.username).limit(1)).first() is not None
+    )
+
+
+def _build_deep_link(session_or_state: Session | UserBibleState | None, state: UserBibleState | None = None, today: str | None = None) -> dict:
+    """Where the reader left off: a study section, else the chapter and verse, else VOTD.
+
+    Backwards-compatible: accepts ``_build_deep_link(state)`` as well as
+    ``_build_deep_link(session, state, today)``.
+    """
+    if isinstance(session_or_state, Session):
+        session = session_or_state
+    else:
+        # Old signature: _build_deep_link(state)
+        session = None
+        state = session_or_state  # type: ignore[assignment]
+        today = today or date.today().isoformat()
+    if state and state.last_study_book_id:
         return _build_study_link(state)
-    if not state.last_book or not state.last_chapter:
-        return link("bible", tab="read")
-    return _chapter_link(state.last_book, state.last_chapter, state.last_verse, state.default_version)
+    if state and state.last_book and state.last_chapter:
+        return _chapter_link(state.last_book, state.last_chapter, state.last_verse, state.default_version)
+    if session is not None and today is not None:
+        votd_target = _votd_link(session, today, (state.default_version if state else None))
+        if votd_target:
+            return votd_target
+    return link("bible", tab="read")
 
 
 def _build_study_link(state: UserBibleState) -> dict:
@@ -115,13 +163,23 @@ def _build_memorize_link() -> dict:
     return link("bible", tab="memorize")
 
 
+def _with_actions(note: dict, target: dict | None = None) -> dict:
+    link_target = target or (note.get("data") or {}).get("link")
+    if not isinstance(link_target, dict):
+        return note
+    note.setdefault("data", {})
+    note["data"]["link"] = link_target
+    note["data"]["url"] = link_target.get("href")
+    note["actions"] = [notify.view_action(link_target)]
+    return note
+
+
 def message_for(session: Session, username: str, today: str) -> dict:
     """What to say: the plan reading first, then memory verses, then a nudge.
 
     Includes a deep link to the exact chapter and verse the reader left off at.
     """
     state = session.get(UserBibleState, username)
-    deep_link = _build_deep_link(state) if state else link("bible", tab="read")
     enrolled = session.exec(
         select(PlanEnrollment).where(PlanEnrollment.username == username, PlanEnrollment.active == True)  # noqa: E712
     ).all()
@@ -148,11 +206,11 @@ def message_for(session: Session, username: str, today: str) -> dict:
                         body += f" | {read} of {len(member_of)} in {label} have read today"
                 except Exception as exc:
                     log.warning("[Bible] group line for %s failed: %s", username, exc)
-            return {
+            return _with_actions({
                 "title": f"Today in {plans.find(row.plan_id)['name']}",
                 "body": body,
                 "data": {"link": plan_link, "url": plan_link["href"]},
-            }
+            }, plan_link)
     due = sum(
         1
         for r in session.exec(select(MemoryVerse).where(MemoryVerse.username == username)).all()
@@ -160,32 +218,49 @@ def message_for(session: Session, username: str, today: str) -> dict:
     )
     if due:
         memorize_link = _build_memorize_link()
-        return {
+        return _with_actions({
             "title": "Memory verses to practise",
             "body": f"{due} verse{'s' if due != 1 else ''} ready for review.",
             "data": {"link": memorize_link, "url": memorize_link["href"]},
-        }
+        }, memorize_link)
     # Use the reader's last position for a personal nudge
     if state and state.last_study_book_id:
-        # They were last reading a study
-        try:
-            # We don't have the book title here easily, but we can use the link
-            body = "Continue your study where you left off?"
-        except Exception:
-            body = "Continue your study?"
-    elif state and state.last_book:
+        deep_link = _build_study_link(state)
+        tmpl = templates().get("study", {})
+        body = str(tmpl.get("body") or "Continue your study where you left off?")
+        return _with_actions({
+            "title": str(tmpl.get("title") or "Continue your study"),
+            "body": body,
+            "data": {"link": deep_link, "url": deep_link["href"]},
+        }, deep_link)
+    if state and state.last_book and state.last_chapter:
+        deep_link = _chapter_link(state.last_book, state.last_chapter, state.last_verse, state.default_version)
         try:
             book_name = book_table.book(state.last_book)["name"]
-            body = f"Pick up {book_name} {state.last_chapter} where you left off (verse {state.last_verse})?"
+            body = f"Pick up {book_name} {state.last_chapter} where you left off (verse {state.last_verse or 1})?"
         except Exception:
             body = "Pick up where you left off."
-    else:
-        body = "A few minutes in the Word?"
-    return {
+        return _with_actions({
+            "title": "Time to read?",
+            "body": body,
+            "data": {"link": deep_link, "url": deep_link["href"]},
+        }, deep_link)
+    # Fallback: VOTD chapter+verse, so tapping lands on today's verse.
+    votd_target = _votd_link(session, today, (state.default_version if state else None))
+    if votd_target:
+        pick = _votd_pick(session, today, (state.default_version if state else None))
+        ref = pick["reference"] if pick else "today's verse"
+        return _with_actions({
+            "title": "Time to read?",
+            "body": f"Start with today's verse: {ref}.",
+            "data": {"link": votd_target, "url": votd_target["href"]},
+        }, votd_target)
+    deep_link = link("bible", tab="read")
+    return _with_actions({
         "title": "Time to read?",
-        "body": body,
+        "body": "A few minutes in the Word?",
         "data": {"link": deep_link, "url": deep_link["href"]},
-    }
+    }, deep_link)
 
 
 def streak_message_for(session: Session, username: str, today: str) -> dict | None:
@@ -203,32 +278,38 @@ def streak_message_for(session: Session, username: str, today: str) -> dict | No
     if read_today(session, username, today):
         return None
     state = session.get(UserBibleState, username)
-    deep_link = _build_deep_link(state) if state else link("bible", tab="read")
-    verse = pick_daily_encouragement()
+    tmpl = templates().get("streak", {})
+    deep_link = _build_deep_link(session, state, today)
+    verse = pick_daily_encouragement(session=session, version=(state.default_version if state else None))
     # Vary the wording based on streak length
     if streak == 1:
-        body = "Day 1 down! Keep going: your streak is just beginning."
+        body = str(tmpl.get("day1") or "Day 1 down! Keep going: your streak is just beginning.")
     elif streak < 7:
-        body = f"You're on a {streak}-day streak! Don't break it now."
+        body = str(tmpl.get("under7") or "You're on a {streak}-day streak! Don't break it now.").format(streak=streak)
     elif streak < 30:
-        body = f"A {streak}-day streak: that's faithfulness. Keep it going."
+        body = str(tmpl.get("under30") or "A {streak}-day streak: that's faithfulness. Keep it going.").format(streak=streak)
     else:
-        body = f"{streak} days straight. You're building a habit that lasts."
+        body = str(tmpl.get("over30") or "{streak} days straight. You're building a habit that lasts.").format(streak=streak)
     # Add the last reading position if available
     if state and state.last_study_book_id:
-        body += " Continue your study where you left off?"
+        body += str(tmpl.get("continue_study") or " Continue your study where you left off?")
     elif state and state.last_book:
         try:
             book_name = book_table.book(state.last_book)["name"]
-            body += f" Continue in {book_name} {state.last_chapter}:{state.last_verse}?"
+            body += str(tmpl.get("continue_reading") or " Continue in {book} {chapter}:{verse}?").format(
+                book=book_name, chapter=state.last_chapter, verse=state.last_verse or 1
+            )
         except Exception:
-            body += " Want to continue where you left off?"
-    body += f" {verse.text}: {verse.reference}"
-    return {
-        "title": "Keep your streak going",
+            body += str(tmpl.get("continue_generic") or " Want to continue where you left off?")
+    if verse.text:
+        body += f" {verse.text}: {verse.reference}"
+    elif verse.reference:
+        body += f" ({verse.reference})"
+    return _with_actions({
+        "title": str(tmpl.get("title") or "Keep your streak going"),
         "body": body,
         "data": {"link": deep_link, "url": deep_link["href"]},
-    }
+    }, deep_link)
 
 
 def reengage_steps() -> list[int]:
@@ -288,27 +369,75 @@ def reengage_due(last_read_day: str | None, last_sent_day: str, today: str) -> b
     return True
 
 
-def reengage_message(days: int | None) -> dict:
+def reengage_message(
+    days: int | None = None,
+    *,
+    session: Session | None = None,
+    today: str | None = None,
+    version: str | None = None,
+) -> dict:
     """A warm reengagement message with a link back to the reader."""
-    bodies = [
-        "Today's verse is ready whenever you are.",
-        "Try a reading plan: a few minutes a day.",
-        "Listen to a chapter read aloud on the way somewhere.",
-        "Play today's Bible quiz with the family.",
-        "Memorize one verse this week.",
-        "Pick up where you left off.",
-    ]
+    tmpl = templates().get("reengage", {})
+    bodies = tmpl.get("bodies") or ["Today's verse is ready whenever you are."]
     body = bodies[days % len(bodies)] if days is not None else bodies[0]
-    verse = pick_daily_encouragement()
-    body += f" {verse.text}: {verse.reference}"
-    deep_link = link("bible", tab="read")
-    # Same shape as message_for: telemetry's notify takes the link inside data (a top-level
-    # "link" key is refused with HTTP 422).
-    return {
-        "title": "Bible",
+    body = str(body)
+    verse = (
+        pick_daily_encouragement(session=session, version=version)
+        if session is not None
+        else pick_daily_encouragement()
+    )
+    if verse.text:
+        body += f" {verse.text}: {verse.reference}"
+    elif verse.reference:
+        body += f" ({verse.reference})"
+    deep_link = None
+    if session is not None and today:
+        deep_link = _votd_link(session, today, version)
+    if deep_link is None:
+        # Only fall back to today tab when no Bible is imported / VOTD unavailable.
+        deep_link = link("bible", tab="today") if session is not None else link("bible", tab="read")
+    return _with_actions({
+        "title": str(tmpl.get("title") or "Bible"),
         "body": body,
         "data": {"link": deep_link, "url": deep_link["href"]},
-    }
+    }, deep_link)
+
+
+def votd_message_for(session: Session, username: str, today: str) -> dict | None:
+    """Verse of the Day morning notification message."""
+    state = session.get(UserBibleState, username)
+    version = state.default_version if state else None
+    pick = _votd_pick(session, today, version)
+    if not pick:
+        return None
+    target = _chapter_link(pick["osis"], int(pick["chapter"]), int(pick["verse"]), pick.get("version") or version)
+    tmpl = templates().get("votd", {})
+    title = str(tmpl.get("title") or "Verse of the Day")
+    body_tmpl = str(tmpl.get("body") or "{reference}: {text}")
+    text = str(pick.get("text") or "").strip()
+    reference = str(pick.get("reference") or "")
+    body = body_tmpl.format(reference=reference, text=text, book=pick.get("book_name") or pick.get("osis") or "")
+    if not text:
+        body = reference or "Today's verse is ready."
+    return _with_actions({
+        "title": title,
+        "body": body,
+        "data": {"link": target, "url": target["href"]},
+    }, target)
+
+
+def study_message_for(session: Session, username: str, today: str) -> dict | None:
+    """Study reminder deep-linking to the exact study and section."""
+    state = session.get(UserBibleState, username)
+    if not state or not state.last_study_book_id:
+        return None
+    target = _build_study_link(state)
+    tmpl = templates().get("study", {})
+    return _with_actions({
+        "title": str(tmpl.get("title") or "Continue your study"),
+        "body": str(tmpl.get("body") or "Pick up your study where you left off."),
+        "data": {"link": target, "url": target["href"]},
+    }, target)
 
 
 async def _send_reengage(username: str, today: str, telemetry_url: str, secret: str, note: dict) -> bool:
@@ -380,7 +509,9 @@ async def reengage_once(engine, telemetry_url: str, secret: str, identity_url: s
                 continue
             try:
                 days = (date.fromisoformat(today) - date.fromisoformat(last_read_day)).days if last_read_day else None
-                ok = await _send_reengage(username, today, telemetry_url, secret, reengage_message(days))
+                version = state.default_version if state is not None else None
+                note = reengage_message(days, session=session, today=today, version=version)
+                ok = await _send_reengage(username, today, telemetry_url, secret, note)
                 if ok:
                     sent += 1
                     if state is None:
@@ -433,6 +564,44 @@ def streak_due_now(session: Session, now: datetime) -> list[tuple[str, dict]]:
     return out
 
 
+def votd_due_now(session: Session, now: datetime) -> list[tuple[str, dict]]:
+    """Morning Verse of the Day notification, once per day per user."""
+    if now.hour != VOTD_REMINDER_HOUR:
+        return []
+    if _in_quiet_hours(now.hour):
+        return []
+    today = now.date().isoformat()
+    out = []
+    for state in session.exec(select(UserBibleState)).all():
+        msg = votd_message_for(session, state.username, today)
+        if not msg:
+            continue
+        msg["kind"] = "bible_votd"
+        msg["tag"] = "bible:votd"
+        msg["once"] = f"bible:votd:{state.username}:{today}"
+        out.append((state.username, msg))
+    return out
+
+
+def study_due_now(session: Session, now: datetime) -> list[tuple[str, dict]]:
+    """Study reminder for readers with an active study who have not read today."""
+    if now.hour != STUDY_REMINDER_HOUR or _in_quiet_hours(now.hour):
+        return []
+    today = now.date().isoformat()
+    out = []
+    for state in session.exec(select(UserBibleState)).all():
+        if not state.last_study_book_id or read_today(session, state.username, today):
+            continue
+        msg = study_message_for(session, state.username, today)
+        if not msg:
+            continue
+        msg["kind"] = "bible_study"
+        msg["tag"] = "bible:study"
+        msg["once"] = f"bible:study:{state.username}:{today}"
+        out.append((state.username, msg))
+    return out
+
+
 async def send(username: str, note: dict, today: str, telemetry_url: str, secret: str) -> bool:
     body = {"user": username, "category": "bible", "kind": "bible_reminder", "tag": "bible:reminder",
             "once": f"bible-nudge:{today}", **note}
@@ -444,6 +613,8 @@ async def remind_once(engine, telemetry_url: str, secret: str, now: datetime | N
     with Session(engine) as session:
         pending = due_now(session, now)
         streak_pending = streak_due_now(session, now)
+        votd_pending = votd_due_now(session, now)
+        study_pending = study_due_now(session, now)
     sent = 0
     for username, note in pending:
         try:
@@ -455,6 +626,16 @@ async def remind_once(engine, telemetry_url: str, secret: str, now: datetime | N
             sent += await send(username, note, now.date().isoformat(), telemetry_url, secret)
         except Exception as exc:
             log.warning("[Bible] streak reminder for %s failed: %s", username, exc)
+    for username, note in votd_pending:
+        try:
+            sent += await send(username, note, now.date().isoformat(), telemetry_url, secret)
+        except Exception as exc:
+            log.warning("[Bible] VOTD reminder for %s failed: %s", username, exc)
+    for username, note in study_pending:
+        try:
+            sent += await send(username, note, now.date().isoformat(), telemetry_url, secret)
+        except Exception as exc:
+            log.warning("[Bible] study reminder for %s failed: %s", username, exc)
     return sent
 
 

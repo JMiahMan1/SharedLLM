@@ -2749,7 +2749,9 @@ def get_streak_milestone_verse(days: int, username: str = Query(...), session: S
     """
     from .encouragement import pick_streak_milestone
 
-    verse = pick_streak_milestone(days)
+    state = session.get(UserBibleState, username)
+    version = state.default_version if state else None
+    verse = pick_streak_milestone(days, session=session, version=version)
     if verse is None:
         raise HTTPException(404, f"No milestone verse defined for {days} days.")
     return {
@@ -2769,7 +2771,9 @@ def get_daily_encouragement(username: str = Query(...), session: Session = Depen
     """
     from .encouragement import pick_daily_encouragement
 
-    verse = pick_daily_encouragement()
+    state = session.get(UserBibleState, username)
+    version = state.default_version if state else None
+    verse = pick_daily_encouragement(session=session, version=version)
     return {
         "reference": verse.reference,
         "text": verse.text,
