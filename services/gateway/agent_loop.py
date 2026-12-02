@@ -59,6 +59,7 @@ from services.gateway.config import (
     RAVEN_HEARTBEAT_INTERVAL,
     RAVEN_HUNG_THRESHOLD,
     RAVEN_MAX_TOTAL_SECONDS,
+    RAVEN_PREEMPTION_WAIT_CAP_SECONDS,
     REDIS_URL,
     STORAGE_SVC,
     WORKSPACE_RUNTIME_SVC,
@@ -6347,6 +6348,66 @@ async def _await_mission_resume(
             with contextlib.suppress(Exception):
                 await r_ps.close()
 
+
+async def _wait_for_preemption_clear(
+    mission_id: int,
+    stream_event: Callable[[str, str], Awaitable[Any]],
+    cap_seconds: float,
+) -> tuple[bool, float]:
+    """Wait for a preemption to lift, backing off from 5 s up to 60 s.
+
+    Returns ``(cleared, waited_seconds)``. ``cleared`` is True once the
+    preemption ended; False when the mission stayed preempted for longer than
+    ``cap_seconds`` (continuous preemption) and the caller should pause it
+    cleanly instead of failing it. Kill signals are honoured while waiting.
+    """
+    from services.gateway.messaging import PREEMPTED, mission_pause_event
+
+    pause_key = f"raven:mission:pause:{mission_id}"
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    delay = 5.0
+    announced = False
+
+    while True:
+        waited = loop.time() - started
+        if waited >= cap_seconds:
+            return False, waited
+
+        try:
+            if await _is_kill_flag_set(mission_id):
+                return False, waited
+        except Exception as e:
+            log.warning(f"[AgentLoop] Kill-flag check failed while waiting for preemption on mission {mission_id}: {e}")
+
+        event = mission_pause_event(mission_id)
+        event_set = event is not None and event.is_set()
+        redis_preempted = False
+        try:
+            r_cmd = await _get_redis_cmd()
+            val = await r_cmd.get(pause_key)
+            redis_preempted = str(val or "").strip().upper() == PREEMPTED
+        except Exception as e:
+            log.warning(f"[AgentLoop] Pause-flag read failed while waiting for preemption on mission {mission_id}: {e}")
+
+        if not event_set and not redis_preempted:
+            if announced:
+                log.info(f"[AgentLoop] Mission {mission_id} resumed after household preemption ({waited:.1f}s).")
+                await stream_event("system", "Mission resumed.")
+            return True, waited
+
+        if not announced:
+            log.info(f"[AgentLoop] Mission {mission_id} paused for a household request.")
+            await stream_event("system", "Mission paused for a household request.")
+            announced = True
+
+        sleep_for = min(delay, 60.0, max(0.0, cap_seconds - waited))
+        if sleep_for <= 0:
+            return False, waited
+        await asyncio.sleep(sleep_for)
+        delay = min(delay * 2, 60.0)
+
+
 # Phrases that indicate the model believes the mission is genuinely done. When a
 # no-tool text reply contains one of these AND the mission has already produced
 # successful tool calls, the runtime terminates cleanly instead of nudging the
@@ -6381,6 +6442,11 @@ MISSION_STOPPED_PREFIXES = (
     # v20: the loop ended on a step/time cap and even the dedicated salvage
     # write could not create the required deliverable.
     "required deliverable",
+)
+
+#: A clean pause is resumable and must not be recorded as a failed mission.
+MISSION_PAUSED_PREFIXES = (
+    "mission paused:",
 )
 
 #: How a salvage-on-stop result starts when the report could not be fully cited.
@@ -6471,6 +6537,11 @@ def mission_stopped_early(result: str | None) -> bool:
     return str(result or "").strip().lower().startswith(MISSION_STOPPED_PREFIXES)
 
 
+def mission_paused(result: str | None) -> bool:
+    """True when ``result`` says the mission paused cleanly and can resume."""
+    return str(result or "").strip().lower().startswith(MISSION_PAUSED_PREFIXES)
+
+
 def is_batch_placeholder(result: str | None) -> bool:
     """The loop's internal "[batch] <tool>" marker, which is not an answer."""
     text = str(result or "").strip()
@@ -6487,7 +6558,7 @@ def should_persist_learning(result: str) -> bool:
     # "SYSTEM ERROR: Inference failed..." and "MISSION TERMINATED: ..." used to
     # pass every check below, so missions whose model was down were stored as
     # completed (and their lesson as a success).
-    if mission_stopped_early(result) or is_batch_placeholder(result):
+    if mission_stopped_early(result) or mission_paused(result) or is_batch_placeholder(result):
         return False
     result_lower = result.lower().strip()
 
@@ -7527,6 +7598,21 @@ def _is_context_overflow_error(error_msg: str) -> bool:
     return any(p in lower for p in _FUEL_CONTEXT_OVERFLOW_PATTERNS)
 
 
+def _is_preempted_provider_error(error: Exception) -> bool:
+    """True when the provider rejected inference because a higher-priority job preempted it.
+
+    The local inference server signals preemption with a structured error like
+    ``{'type': 'preempted', 'message': 'Interrupted for a voice request; retry later.'}``.
+    Match the structured type when present and fall back to the message text so the
+    retry loop never burns attempts on a preemption.
+    """
+    for arg in getattr(error, "args", ()):
+        if isinstance(arg, dict) and str(arg.get("type", "")).strip().lower() == "preempted":
+            return True
+    text = str(error).lower()
+    return "preempted" in text and ("voice request" in text or "retry later" in text or "'type': 'preempted'" in text or '"type": "preempted"' in text)
+
+
 def _compact_conversation(conv: list[dict], mission_vram_params: dict | None = None) -> list[dict]:
     """Token-based conversation compaction with bounded mission log note.
 
@@ -7993,6 +8079,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     # normal completion tail (worker-side gates finalize missions early).
     RAVEN_AUDIT_CHECKPOINT_EVERY = 5
     loop_start = asyncio.get_event_loop().time()
+    preempted_total_seconds = 0.0
     exec_data = None
     ans = ""
     successful_tool_calls = 0
@@ -9025,7 +9112,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         iter_start = asyncio.get_event_loop().time()
 
         # --- HARD TIMEOUT CHECK ---
-        elapsed_total = iter_start - loop_start
+        elapsed_total = max(0.0, iter_start - loop_start - preempted_total_seconds)
         if elapsed_total > raven_max_total:
             log.error(f"[AgentLoop] HARD TIMEOUT after {elapsed_total:.0f}s at iteration {iter_num}")
             # Surface what actually got done. The raw `ans` may hold an internal
@@ -9057,7 +9144,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         # --- PAUSE FOR LLM ACCESS (Redis pub/sub; replaces 5s poll loop) ---
         if mission_id:
             try:
+                _pause_started = asyncio.get_event_loop().time()
                 killed_while_paused = await _await_mission_resume(mission_id, stream_event)
+                preempted_total_seconds += max(0.0, asyncio.get_event_loop().time() - _pause_started)
                 if killed_while_paused:
                     await _clear_checkpoint()
                     return "MISSION TERMINATED: User requested cancellation via control plane."
@@ -9438,7 +9527,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     return "MISSION FAILED: local GPU stayed busy for 30 minutes"
 
                 try:
-                    for retry_count in range(MAX_INFERENCE_RETRIES):
+                    retry_count = 0
+                    while retry_count < MAX_INFERENCE_RETRIES:
                         try:
                             # Stick to the requested model for all attempts
                             model_to_use = selected_model
@@ -9519,6 +9609,40 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         except SlotBusyError:
                             raise  # propagate to outer while-loop; does NOT consume a retry
                         except Exception as e:
+                            if _is_preempted_provider_error(e) and mission_id:
+                                log.info(
+                                    f"[AgentLoop] Inference preempted for mission {mission_id} on attempt {retry_count + 1}; waiting for resume."
+                                )
+                                cleared, waited = await _wait_for_preemption_clear(
+                                    mission_id,
+                                    stream_event,
+                                    RAVEN_PREEMPTION_WAIT_CAP_SECONDS,
+                                )
+                                preempted_total_seconds += waited
+                                if not cleared:
+                                    try:
+                                        if await _is_kill_flag_set(mission_id):
+                                            heartbeat_stop.set()
+                                            await hb_task
+                                            await _clear_checkpoint()
+                                            return "MISSION TERMINATED: User requested cancellation via control plane."
+                                    except Exception:
+                                        pass
+                                    log.warning(
+                                        f"[AgentLoop] Mission {mission_id} preempted for {waited:.0f}s (cap {RAVEN_PREEMPTION_WAIT_CAP_SECONDS}s); pausing cleanly."
+                                    )
+                                    await stream_event(
+                                        "system",
+                                        f"Mission paused: household preemption exceeded {int(RAVEN_PREEMPTION_WAIT_CAP_SECONDS)}s wait cap.",
+                                    )
+                                    heartbeat_stop.set()
+                                    await hb_task
+                                    await _clear_checkpoint()
+                                    return (
+                                        "MISSION PAUSED: Preempted by higher-priority household requests for "
+                                        f"longer than {int(RAVEN_PREEMPTION_WAIT_CAP_SECONDS)}s; paused cleanly."
+                                    )
+                                continue
                             error_str = str(e)
                             # Overflow recovery: if context exceeded, do NOT retry identical
                             # messages. Compact hard (to 50% of budget) and retry once.
@@ -9539,6 +9663,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                 wait_time = 5
                                 log.info(f"[AgentLoop] Retrying after hard-compact in {wait_time}s...")
                                 await asyncio.sleep(wait_time)
+                                retry_count += 1
                                 continue
                             log.warning(f"[AgentLoop] Inference attempt {retry_count + 1} failed: {e}")
                             if retry_count < MAX_INFERENCE_RETRIES - 1:
@@ -9556,6 +9681,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                 wait_time = 5 * (retry_count + 1)
                                 log.info(f"[AgentLoop] Retrying in {wait_time}s...")
                                 await asyncio.sleep(wait_time)
+                                retry_count += 1
+                                continue
                             else:
                                 raise e  # Re-raise on final failure
                     break  # inference succeeded - exit the outer while-loop
