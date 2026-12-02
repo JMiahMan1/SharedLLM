@@ -21,6 +21,7 @@ from services.gateway import deliverable_sections as ds
 from services.gateway.deliverable_sections import (
     FALLBACK_SECTION_TITLE,
     PENDING_MARKER,
+    cut_off_section_correction,
     deliverable_max_write_chars,
     deliverable_progress,
     deliverable_stall_steps,
@@ -28,13 +29,20 @@ from services.gateway.deliverable_sections import (
     deliverable_write_too_large,
     derive_sections,
     merge_pending_section_bodies,
+    next_section_step,
     parse_section_state,
     pending_titles,
     progress_notice,
+    record_workspace_read,
     render_skeleton,
+    section_budget_hint,
+    section_evidence_hint,
     section_heading,
+    section_write_max_chars,
     stall_notice,
     truncated_write_notice,
+    write_mode_after_progress,
+    write_mode_refusal,
 )
 
 THREE_QUESTION_QUERY = (
@@ -865,4 +873,203 @@ def test_deadline_and_salvage_see_pending_sections_in_any_file():
             pending=list(MULTI_FILE_SECTIONS["Kite-Plan.md"]),
         )
         is None
+    )
+
+
+# ------------------------------------- one named section per write after a cut-off
+
+# Two unrelated fictional mission shapes: a three-section research report and a
+# docs-writing task with two files. Nothing here is tuned to a real mission.
+BEACON_QUERY = (
+    "Research the tide gauges. 1. How do the gauges stay calibrated? "
+    "2. What happened during the storm surge? 3. Which readings are missing? "
+    "Write findings as Beacon-Report.md."
+)
+COOKBOOK_QUERY = """Deliverables to create inside workspace demo-ws:
+1. Orchard-Card.md: A short card covering:
+   1. Which pears ripen first?
+   2. How should the crates be stacked?
+2. Kite-Card.md: A short card covering:
+   1. Which knots hold best?
+   2. When is the wind too strong?
+"""
+COOKBOOK_PATHS = ["Orchard-Card.md", "Kite-Card.md"]
+
+
+def test_cut_off_refusal_names_the_next_section_and_a_budget_from_num_predict():
+    sections = ds.section_titles_for_deliverable(
+        BEACON_QUERY, ["Beacon-Report.md"], "Beacon-Report.md"
+    )
+    correction = cut_off_section_correction(
+        11461, "Beacon-Report.md", sections[1:], 3072
+    )
+    # Derived from num_predict (3072 x 3 x 0.6), never a hardcoded character cap.
+    assert str(section_write_max_chars(3072)) == "5529"
+    assert "5529" in correction
+    assert "cut off after 11461 characters" in correction
+    assert sections[1] in correction
+    assert "Beacon-Report.md" in correction
+    assert "WorkspaceFilePatchRequest" in correction
+    # Another output limit moves the budget with it.
+    assert section_write_max_chars(2048) == 3686
+    assert "3686" in next_section_step(
+        "Beacon-Report.md", sections[1:], 2048
+    )
+
+
+def test_cut_off_refusal_shows_an_evidence_hint_when_the_skeleton_has_one():
+    skeleton = (
+        "# Beacon report\n\n"
+        "## 1. How do the gauges stay calibrated?\n\n"
+        "_Pending: no cited answer yet._\n\n"
+        "## 2. What happened during the storm surge?\n\n"
+        "_Pending: no cited answer yet._\n"
+        "Source to use: .sources/tide-gauge-log.txt lines 40-80.\n"
+    )
+    hint = section_evidence_hint(
+        skeleton, ["2. What happened during the storm surge?"]
+    )
+    assert hint == "Source to use: .sources/tide-gauge-log.txt lines 40-80."
+    correction = cut_off_section_correction(
+        9000,
+        "Beacon-Report.md",
+        ["2. What happened during the storm surge?"],
+        3072,
+        evidence_hint=hint,
+    )
+    assert ".sources/tide-gauge-log.txt lines 40-80" in correction
+    # A section holding only the pending marker has no hint to show.
+    assert (
+        section_evidence_hint(skeleton, ["1. How do the gauges stay calibrated?"])
+        is None
+    )
+
+
+def test_write_mode_refuses_a_full_reread_of_an_already_read_file():
+    reads: dict[str, dict] = {}
+    record_workspace_read(
+        reads,
+        "workspacefilereadrequest",
+        {"path": "Beacon-Report.md", "offset_lines": 1},
+        {
+            "path": "Beacon-Report.md",
+            "start_line": 1,
+            "total_lines": 12,
+            "next_offset": None,
+            "content": "\n".join(f"{i}| line" for i in range(1, 13)),
+        },
+        4,
+    )
+    refusal = write_mode_refusal(
+        "workspacefilereadrequest",
+        {"path": "Beacon-Report.md"},
+        reads,
+        deliverable_path="Beacon-Report.md",
+        pending_sections=["2. What happened during the storm surge?"],
+        num_predict=3072,
+    )
+    assert refusal is not None
+    assert "already read at step 4" in refusal
+    assert "write section '2. What happened during the storm surge?'" in refusal
+    assert "5529" in refusal
+
+
+def test_write_mode_allows_reading_a_range_never_read_before():
+    reads: dict[str, dict] = {}
+    record_workspace_read(
+        reads,
+        "workspacefilereadrequest",
+        {"path": "Kite-Card.md", "offset_lines": 1, "limit_lines": 50},
+        {
+            "path": "Kite-Card.md",
+            "start_line": 1,
+            "total_lines": 300,
+            "next_offset": 51,
+            "content": "\n".join(f"{i}| line" for i in range(1, 51)),
+        },
+        6,
+    )
+    # A later window that was never seen is legitimate evidence gathering.
+    assert (
+        write_mode_refusal(
+            "workspacefilereadrequest",
+            {"path": "Kite-Card.md", "offset_lines": 201, "limit_lines": 40},
+            reads,
+            deliverable_path="Kite-Card.md",
+            pending_sections=["1. Which knots hold best?"],
+        )
+        is None
+    )
+    # A re-read wholly inside the seen window adds nothing.
+    assert (
+        write_mode_refusal(
+            "workspacefilereadrequest",
+            {"path": "Kite-Card.md", "offset_lines": 10, "limit_lines": 20},
+            reads,
+            deliverable_path="Kite-Card.md",
+            pending_sections=["1. Which knots hold best?"],
+        )
+        is not None
+    )
+
+
+def test_write_mode_refuses_new_external_research_until_a_section_lands():
+    refusal = write_mode_refusal(
+        "websearchrequest",
+        {"query": "more tide gauge records"},
+        {},
+        deliverable_path="Beacon-Report.md",
+        pending_sections=["2. What happened during the storm surge?"],
+    )
+    assert refusal is not None
+    assert "new research is paused" in refusal
+    assert "2. What happened during the storm surge?" in refusal
+
+
+def test_write_mode_ends_as_soon_as_a_section_is_answered():
+    assert write_mode_after_progress(True, 0, 0) is True  # nothing landed yet
+    assert write_mode_after_progress(True, 0, 1) is False  # one section answered
+    assert write_mode_after_progress(True, None, 3) is True  # first observation
+    assert write_mode_after_progress(False, 0, 1) is False  # already normal
+
+
+def test_section_budget_hint_is_stated_from_the_start():
+    multi = section_budget_hint(3072, file_count=2)
+    single = section_budget_hint(3072, file_count=1)
+    for hint in (multi, single):
+        assert "Write one section per write call" in hint
+        assert "at most 5529 chars" in hint
+    assert "across 2 files" in multi
+    assert "across" not in single
+
+
+def test_progress_notice_states_the_per_write_budget_for_multi_and_single_files():
+    multi = progress_notice(
+        "Kite-Card.md", 4, 1, ["2. When is the wind too strong?"],
+        file_count=2, max_chars=5529,
+    )
+    single = progress_notice(
+        "Beacon-Report.md", 3, 0, ["1. How do the gauges stay calibrated?"],
+        file_count=1, max_chars=5529,
+    )
+    for notice in (multi, single):
+        assert "one section per write call, at most 5529 chars per section" in notice
+    assert "across 2 files" in multi
+
+
+def test_two_unrelated_mission_shapes_keep_their_own_section_lists():
+    # Research report with three sections.
+    report = ds.section_titles_for_deliverable(
+        BEACON_QUERY, ["Beacon-Report.md"], "Beacon-Report.md"
+    )
+    assert len(report) == 3
+    # Docs-writing task with two files, each with its own two sections.
+    for path in COOKBOOK_PATHS:
+        assert len(
+            ds.section_titles_for_deliverable(COOKBOOK_QUERY, COOKBOOK_PATHS, path)
+        ) == 2
+    assert ds.section_titles_for_deliverable(
+        COOKBOOK_QUERY, COOKBOOK_PATHS, "Orchard-Card.md"
+    ) != ds.section_titles_for_deliverable(
+        COOKBOOK_QUERY, COOKBOOK_PATHS, "Kite-Card.md"
     )

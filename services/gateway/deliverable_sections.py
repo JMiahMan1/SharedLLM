@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from .citations import _norm_heading, _strip_trailing_paren
@@ -717,6 +718,115 @@ _HOW_TO_FILL = (
     "(never rewrite the whole report in one write)."
 )
 
+#: Rough characters per model token, and the share of the live output limit a
+#: single section write may use. A cut-off reply showed the model sizes its
+#: writes against the whole output budget, so the harness states the per-section
+#: budget explicitly instead of hardcoding a character count.
+CHARS_PER_TOKEN = 3
+SECTION_OUTPUT_FRACTION = 0.6
+
+
+def section_write_max_chars(num_predict: object) -> int:
+    """Characters one section write may add, derived from the live output limit."""
+    try:
+        tokens = int(num_predict)
+    except (TypeError, ValueError):
+        tokens = 0
+    return max(0, int(tokens * CHARS_PER_TOKEN * SECTION_OUTPUT_FRACTION))
+
+
+def section_budget_hint(num_predict: object, *, file_count: int = 1) -> str:
+    """The "one section per write call, at most N chars" budget line."""
+    limit = section_write_max_chars(num_predict)
+    across = f" across {file_count} files" if file_count > 1 else ""
+    return (
+        f"Write one section per write call{across}, at most {limit} chars per "
+        f"section (the live output limit allows about {limit})."
+    )
+
+
+def section_evidence_hint(
+    skeleton: str, pending: Iterable[str], *, max_chars: int = 400
+) -> str | None:
+    """Any guidance already written inside the pending section of a skeleton.
+
+    Skeletons normally hold only the pending marker, but a skeleton (or a file
+    the mission already started) may carry a note about which source answers
+    the section. Repeating that note after a cut-off saves a re-read.
+    """
+    title = _first_pending(pending)
+    if not title or not skeleton:
+        return None
+    lines: list[str] = []
+    collecting = False
+    for line in skeleton.splitlines():
+        if re.match(r"^## ", line):
+            collecting = _match_section_heading(title, line)
+            continue
+        if not collecting:
+            continue
+        text = line.strip()
+        if not text or is_pending_body(text):
+            continue
+        lines.append(text)
+    if not lines:
+        return None
+    return " ".join(lines)[: max(0, int(max_chars))].strip() or None
+
+
+def _first_pending(pending: Iterable[str]) -> str:
+    for name in pending or ():
+        text = " ".join(str(name or "").split())
+        if text:
+            return text
+    return ""
+
+
+def next_section_step(
+    path: str,
+    pending: Iterable[str],
+    num_predict: object = 3072,
+    *,
+    evidence_hint: str | None = None,
+) -> str:
+    """The concrete next step: ONE named pending section within the budget.
+
+    Used both for the per-iteration budget hint and, after a cut-off reply,
+    instead of the old generic "ask for a smaller step" guidance.
+    """
+    section = _first_pending(pending)
+    limit = section_write_max_chars(num_predict)
+    hint = (
+        f" Evidence hint from the skeleton: {evidence_hint}."
+        if evidence_hint
+        else ""
+    )
+    return (
+        f"Next step: write ONLY section '{section}' in {path} now, as a single "
+        f"WorkspaceFilePatchRequest call that replaces that section's pending "
+        f"body. Keep the new text at or below {limit} characters "
+        f"(num_predict x {CHARS_PER_TOKEN} chars/token x {SECTION_OUTPUT_FRACTION}). "
+        f"Do not re-read sources and do not resend the whole report.{hint}"
+    )
+
+
+def cut_off_section_correction(
+    char_count: int,
+    path: str,
+    pending: Iterable[str],
+    num_predict: object = 3072,
+    *,
+    evidence_hint: str | None = None,
+) -> str:
+    """Correction after a cut-off write: one named section within the budget."""
+    return (
+        f"Your write was cut off after {max(0, int(char_count or 0))} characters "
+        f"(the reply hit the output limit). "
+        + next_section_step(
+            path, pending, num_predict, evidence_hint=evidence_hint
+        )
+    )
+
 
 def progress_notice(
     path: str,
@@ -725,13 +835,20 @@ def progress_notice(
     pending: list[str],
     *,
     file_count: int = 1,
+    max_chars: int | None = None,
 ) -> str:
     """Per-step "N of M sections answered" progress line for the deliverables."""
     names = ", ".join(pending) if pending else "none"
     across = f" across {file_count} files" if file_count > 1 else ""
+    budget = (
+        f" Write one section per write call, at most {int(max_chars)} chars per "
+        f"section."
+        if max_chars is not None
+        else ""
+    )
     return (
         f"DELIVERABLE PROGRESS {path}: {answered} of {total} sections"
-        f" answered{across}; pending: {names}. {_HOW_TO_FILL}"
+        f" answered{across}; pending: {names}. {_HOW_TO_FILL}{budget}"
     )
 
 
@@ -753,13 +870,188 @@ def oversized_write_notice(path: str, length: int, limit: int) -> str:
     )
 
 
-def truncated_write_notice(path: str = "") -> str:
+def truncated_write_notice(path: str = "", *, next_step: str | None = None) -> str:
     tail = f" destined for {path}" if path else ""
-    return (
+    notice = (
         f"Your last write{tail} was cut off before it could be saved. "
         f"Write one section at a time: replace a single pending section per "
         f"WorkspaceFilePatchRequest instead of writing the whole report."
     )
+    return f"{notice} {next_step}" if next_step else notice
+
+
+# ---------------------------------------------------------------------------
+# Write-mode after a cut-off reply (until a section is written)
+# ---------------------------------------------------------------------------
+#
+# A reply cut off mid-write proves the model is still trying to write the whole
+# deliverable at once. Until one section lands, reading a file it already read
+# (or fetching new research) just burns the mission again, so those calls are
+# refused with a note naming the section to write instead.
+
+_WORKSPACE_READ_ACTIONS = frozenset({"workspacefilereadrequest"})
+_EXTERNAL_RESEARCH_ACTIONS = frozenset(
+    {"websearchrequest", "webreadrequest", "webscraperequest", "webscraperrequest"}
+)
+
+
+def _normalized_action(action_name: object) -> str:
+    return re.sub(r"[\s_]+", "", str(action_name or "")).lower()
+
+
+def _read_path(payload: object) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    for key in ("path", "file_path", "relative_path"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def _read_window(payload: object) -> tuple[int, int | None]:
+    """(first line, last line or None when unbounded) a read asks for."""
+    start = 1
+    limit: int | None = None
+    if isinstance(payload, dict):
+        try:
+            offset = int(payload.get("offset_lines") or payload.get("offset") or 0)
+        except (TypeError, ValueError):
+            offset = 0
+        start = max(1, offset)
+        raw_limit = payload.get("limit_lines", payload.get("limit"))
+        if raw_limit is not None:
+            try:
+                limit = int(raw_limit)
+            except (TypeError, ValueError):
+                limit = None
+        if limit is not None and limit <= 0:
+            limit = None
+    return start, (start + limit - 1 if limit is not None else None)
+
+
+def _ranges_cover(ranges: list[tuple[int, int | None]], first: int, last: int) -> bool:
+    """True when the recorded read windows cover ``first..last`` with no gap."""
+    covered_to = first - 1
+    for start, end in sorted(ranges, key=lambda pair: pair[0]):
+        if end is not None and end < covered_to + 1:
+            continue
+        if start > covered_to + 1:
+            break
+        covered_to = last if end is None else max(covered_to, end)
+        if covered_to >= last:
+            return True
+    return covered_to >= last
+
+
+def _window_already_read(entry: object, payload: object) -> bool:
+    """True when a read asks for no lines beyond what the mission already saw."""
+    if not isinstance(entry, dict):
+        return False
+    if entry.get("full"):
+        return True
+    start, end = _read_window(payload)
+    if end is None:
+        return False  # an unbounded re-read always asks for more
+    ranges = [
+        (int(pair[0]), None if pair[1] is None else int(pair[1]))
+        for pair in entry.get("ranges") or ()
+        if isinstance(pair, (list, tuple)) and len(pair) == 2
+    ]
+    return bool(ranges) and _ranges_cover(ranges, start, end)
+
+
+def record_workspace_read(
+    reads: dict[str, dict],
+    action_name: object,
+    payload: object,
+    detail: object,
+    step: int,
+) -> None:
+    """Record the line window a workspace read showed, for write-mode refusals."""
+    if _normalized_action(action_name) not in _WORKSPACE_READ_ACTIONS:
+        return
+    path = _read_path(payload)
+    if not path and isinstance(detail, dict):
+        path = _read_path(detail)
+    if not path:
+        return
+    key = _norm_path(path)
+    entry = reads.get(key)
+    if entry is None:
+        entry = {"path": path, "step": max(0, int(step or 0)), "ranges": [], "full": False}
+        reads[key] = entry
+    else:
+        entry["step"] = min(int(entry.get("step") or step), max(0, int(step or 0)))
+    if not isinstance(detail, dict):
+        return
+    try:
+        total = int(detail.get("total_lines") or 0)
+    except (TypeError, ValueError):
+        total = 0
+    try:
+        start = int(detail.get("start_line") or 0)
+    except (TypeError, ValueError):
+        start = 0
+    if start <= 0:
+        start = _read_window(payload)[0]
+    content = detail.get("content")
+    line_count = content.count("\n") + 1 if isinstance(content, str) and content else 0
+    if line_count:
+        entry["ranges"].append((start, start + line_count - 1))
+    if total and _ranges_cover(entry["ranges"], 1, total):
+        entry["full"] = True
+    # A windowed read with no next page reached the end of the file.
+    if total and start <= 1 and detail.get("next_offset") in (None, 0, ""):
+        entry["full"] = True
+
+
+def write_mode_refusal(
+    action_name: object,
+    payload: object,
+    reads: dict[str, dict],
+    *,
+    deliverable_path: str,
+    pending_sections: Iterable[str],
+    num_predict: object = 3072,
+) -> str | None:
+    """Refusal while write-mode is on: no re-reads, no new external research.
+
+    Write-mode starts when a reply is cut off mid-write and ends as soon as one
+    pending section is answered. Reading a file or range not read before stays
+    allowed, since that is legitimate evidence gathering for the named section.
+    """
+    section = _first_pending(pending_sections)
+    if not deliverable_path or not section:
+        return None
+    normalized = _normalized_action(action_name)
+    limit = section_write_max_chars(num_predict)
+    if normalized in _EXTERNAL_RESEARCH_ACTIONS:
+        return (
+            f"WRITE MODE: new research is paused until a section is written. "
+            f"Write ONLY section '{section}' in {deliverable_path} now, as one "
+            f"WorkspaceFilePatchRequest call (at most {limit} chars)."
+        )
+    if normalized in _WORKSPACE_READ_ACTIONS:
+        path = _read_path(payload)
+        entry = reads.get(_norm_path(path)) if path else None
+        if _window_already_read(entry, payload):
+            return (
+                f"WRITE MODE: {path} was already read at step "
+                f"{int(entry.get('step') or 0)}; write section '{section}' in "
+                f"{deliverable_path} now, as one WorkspaceFilePatchRequest call "
+                f"(at most {limit} chars) from what you already have."
+            )
+    return None
+
+
+def write_mode_after_progress(
+    write_mode: bool, prior_answered: int | None, answered: int
+) -> bool:
+    """Write-mode ends as soon as one section is answered."""
+    if write_mode and prior_answered is not None and answered > prior_answered:
+        return False
+    return write_mode
 
 
 def gate_refusal(action: str, path: str, pending: list[str], *, hard: bool) -> str:
