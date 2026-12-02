@@ -132,6 +132,7 @@ def runtime_upstream(monkeypatch):
             if not url.startswith(gateway_main.WORKSPACE_RUNTIME_SVC):
                 return types.SimpleNamespace(status=200, _json={})
             captured["url"] = url
+            captured["method"] = "POST"
             captured["headers"] = kwargs.get("headers") or {}
             captured["json"] = kwargs.get("json")
             data = kwargs.get("data")
@@ -148,8 +149,19 @@ def runtime_upstream(monkeypatch):
             )
 
         async def request(self, method, url, **kwargs):
+            resp = await self.post(url, **kwargs)
             captured["method"] = method
-            return await self.post(url, **kwargs)
+            return resp
+
+        async def get(self, url, **kwargs):
+            resp = await self.post(url, **kwargs)
+            captured["method"] = "GET"
+            return resp
+
+        async def put(self, url, **kwargs):
+            resp = await self.post(url, **kwargs)
+            captured["method"] = "PUT"
+            return resp
 
     async def _resolve(request, body):
         body.pop("user_context", None)

@@ -50,7 +50,7 @@ from services.shared.info_endpoint import info_router
 
 from .crypto import decrypt, encrypt
 from .database import engine, init_db
-from .models import Workspace
+from .models import UserWorkspaceQuota, Workspace
 
 log = logging.getLogger("workspace_runtime")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [%(name)s] %(message)s")
@@ -650,6 +650,141 @@ def _workspace_to_dict(item: Workspace) -> dict[str, Any]:
         data["capabilities"] = []
 
     return data
+
+
+def _workspace_storage_stats(root: Path, exclude: set[Path] | None = None) -> dict[str, int]:
+    """Compute storage usage for a workspace root.
+
+    Counts regular files under ``root``. ``.git`` internals are ignored so the
+    numbers reflect workspace content rather than repository metadata. Symlinks
+    are never followed; a symlink whose target resolves outside ``root`` is
+    skipped entirely. Paths in ``exclude`` (resolved) are not counted, so an
+    in-progress upload temp file does not double-count against the quota.
+    """
+
+    used_bytes = 0
+    file_count = 0
+    artifact_count = 0
+    root_resolved = root.resolve()
+    exclude_resolved = {p.resolve() for p in (exclude or set())}
+    if not root_resolved.exists():
+        return {"used_bytes": 0, "file_count": 0, "artifact_count": 0}
+
+    for dirpath, dirnames, filenames in os.walk(root_resolved, followlinks=False):
+        dirnames[:] = [d for d in dirnames if d != ".git"]
+        current = Path(dirpath)
+        for name in filenames:
+            path = current / name
+            if path.resolve() in exclude_resolved:
+                continue
+            try:
+                if path.is_symlink():
+                    target = path.resolve()
+                    try:
+                        target.relative_to(root_resolved)
+                    except ValueError:
+                        continue
+                    if not target.is_file():
+                        continue
+                    st = target.stat()
+                else:
+                    if not path.is_file():
+                        continue
+                    st = path.stat()
+            except OSError:
+                continue
+            size = max(0, int(st.st_size))
+            used_bytes += size
+            file_count += 1
+            artifact_count += 1
+    return {"used_bytes": used_bytes, "file_count": file_count, "artifact_count": artifact_count}
+
+
+def _mb(nbytes: int) -> float:
+    return nbytes / (1024 * 1024)
+
+
+def _user_workspace_quota(session: Session, username: str | None) -> int | None:
+    if not username:
+        return None
+    row = session.get(UserWorkspaceQuota, username)
+    return row.quota_mb if row else None
+
+
+def _user_workspaces_used_bytes(session: Session, username: str, exclude: set[Path] | None = None) -> int:
+    items = session.exec(select(Workspace).where(Workspace.owner_user == username)).all()
+    total = 0
+    for item in items:
+        root = resolve_safe_path(get_workspace_root(), item.local_path or ".", must_exist=False)
+        total += _workspace_storage_stats(root, exclude=exclude)["used_bytes"]
+    return total
+
+
+def _enforce_storage_quota(
+    session: Session,
+    workspace: Workspace | dict[str, Any],
+    workspace_root: Path,
+    incoming_bytes: int,
+    existing_file_bytes: int = 0,
+    exclude: set[Path] | None = None,
+) -> None:
+    """Raise 413 when a write/upload would exceed workspace or user quotas.
+
+    Deletions/purges never call this helper, so freeing space is always allowed.
+
+    Returns early (no filesystem walk) when neither the workspace nor its owner
+    has a quota configured.
+    """
+
+    incoming_bytes = max(0, int(incoming_bytes))
+    existing_file_bytes = max(0, int(existing_file_bytes))
+
+    ws_quota_mb = workspace.get("quota_mb") if isinstance(workspace, dict) else workspace.quota_mb
+    owner_user = workspace.get("owner_user") if isinstance(workspace, dict) else workspace.owner_user
+    ws_id = workspace.get("id") if isinstance(workspace, dict) else workspace.id
+    ws_name = workspace.get("display_name") if isinstance(workspace, dict) else workspace.display_name
+    ws_label = ws_name or ws_id or "workspace"
+
+    # Only walk the workspace when a quota actually applies. Look the user quota
+    # up first (a single primary-key get) before deciding to stat the disk.
+    if ws_quota_mb is None:
+        user_quota_mb = _user_workspace_quota(session, owner_user)
+        if user_quota_mb is None:
+            return
+    else:
+        user_quota_mb = _user_workspace_quota(session, owner_user)
+
+    stats = _workspace_storage_stats(workspace_root, exclude=exclude)
+    ws_used = stats["used_bytes"]
+
+    if ws_quota_mb is not None:
+        limit = int(ws_quota_mb) * 1024 * 1024
+        projected = ws_used - existing_file_bytes + incoming_bytes
+        if projected > limit:
+            raise HTTPException(
+                status_code=413,
+                detail=(
+                    f"Workspace '{ws_label}' storage quota exceeded: "
+                    f"{_mb(projected):.2f} MB would be used after this write, "
+                    f"but the workspace quota is {int(ws_quota_mb)} MB "
+                    f"(currently {_mb(ws_used):.2f} MB used)."
+                ),
+            )
+
+    if user_quota_mb is not None and owner_user:
+        user_used = _user_workspaces_used_bytes(session, owner_user, exclude=exclude)
+        # _user_workspaces_used_bytes already includes this workspace's current files.
+        projected_user = user_used - existing_file_bytes + incoming_bytes
+        if projected_user > int(user_quota_mb) * 1024 * 1024:
+            raise HTTPException(
+                status_code=413,
+                detail=(
+                    f"User '{owner_user}' storage quota exceeded: "
+                    f"{_mb(projected_user):.2f} MB would be used across owned workspaces, "
+                    f"but the user quota is {int(user_quota_mb)} MB "
+                    f"(currently {_mb(user_used):.2f} MB used)."
+                ),
+            )
 
 
 def _store_workspace_secret_fields(workspace: Workspace, updates: dict[str, Any] | None = None) -> None:
@@ -2096,6 +2231,8 @@ def create_workspace(ws: Workspace, x_internal_secret: str | None = Header(defau
         raise HTTPException(status_code=400, detail=f"Workspace ID '{ws.id}' is reserved. Cannot use: {', '.join(sorted(RESERVED_WORKSPACE_NAMES))}")
 
     validate_sync_settings(ws.sync_mode, ws.nextcloud_path)
+    if ws.quota_mb is not None and int(ws.quota_mb) < 1:
+        raise HTTPException(status_code=400, detail="quota_mb must be an integer >= 1 or null")
 
     # Derive local_path if not provided (required by the NOT NULL column)
     if not ws.local_path:
@@ -2185,8 +2322,24 @@ def update_workspace(workspace_id: str, updates: dict, x_internal_secret: str | 
             raise HTTPException(status_code=404, detail="Workspace not found")
 
         previous_nextcloud_path = ws.nextcloud_path
+        user_context = updates.get("user_context") if isinstance(updates.get("user_context"), dict) else {}
+        is_admin = bool(user_context.get("is_admin"))
+        if "quota_mb" in updates:
+            if not is_admin:
+                raise HTTPException(status_code=403, detail="Only admins can set workspace storage quotas")
+            raw_quota = updates.get("quota_mb")
+            if raw_quota in ("", None):
+                updates["quota_mb"] = None
+            else:
+                try:
+                    quota_val = int(raw_quota)
+                except (TypeError, ValueError):
+                    raise HTTPException(status_code=400, detail="quota_mb must be an integer >= 1 or null") from None
+                if quota_val < 1:
+                    raise HTTPException(status_code=400, detail="quota_mb must be an integer >= 1 or null")
+                updates["quota_mb"] = quota_val
         for key, value in updates.items():
-            if key in {"id", "created_at", "sync_owner", "last_sync_at", "last_sync_status", "last_sync_error"}:
+            if key in {"id", "created_at", "sync_owner", "last_sync_at", "last_sync_status", "last_sync_error", "user_context"}:
                 continue
             if hasattr(ws, key):
                 setattr(ws, key, value)
@@ -2488,26 +2641,55 @@ def write_file(req: FileWriteRequest, x_internal_secret: str | None = Header(def
         target.parent.mkdir(parents=True, exist_ok=True) if req.create_parents else None
 
         expected_bytes = None
+        incoming_bytes = 0
+        existing_file_bytes = target.stat().st_size if target.exists() and target.is_file() else 0
         try:
             if req.patch:
-                # Apply patch
-                with tempfile.NamedTemporaryFile("w", suffix=".patch") as patch_file:
-                    patch_file.write(req.patch)
-                    patch_file.flush()
-                    args = ["patch", "-u", str(target), "-i", patch_file.name]
-                    result = _run_command(workspace_path, args)
-                    if result["returncode"] != 0:
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Failed to apply patch to {req.relative_path}: {result['stderr'] or result['stdout']}",
-                        )
+                # Simulate patch on a temp copy to compute resulting size and enforce quota.
+                patched_bytes: bytes | None = None
+                with tempfile.TemporaryDirectory(dir=workspace_path) as tmpdir:
+                    tmp_target = Path(tmpdir) / target.name
+                    if target.exists():
+                        shutil.copy2(target, tmp_target)
+                    else:
+                        tmp_target.write_bytes(b"")
+                    with tempfile.NamedTemporaryFile("w", suffix=".patch", dir=tmpdir, delete=False) as patch_file:
+                        patch_file.write(req.patch)
+                        patch_path = patch_file.name
+                    try:
+                        args = ["patch", "-u", str(tmp_target), "-i", patch_path]
+                        sim = _run_command(workspace_path, args)
+                        if sim["returncode"] != 0:
+                            raise HTTPException(
+                                status_code=400,
+                                detail=f"Failed to apply patch to {req.relative_path}: {sim['stderr'] or sim['stdout']}",
+                            )
+                        patched_bytes = tmp_target.read_bytes()
+                    finally:
+                        with suppress(OSError):
+                            os.unlink(patch_path)
+                # The temp dir is removed before the quota check so its bytes are
+                # not counted against the quota. Move the simulated result into
+                # place instead of running `patch` a second time against the real
+                # target (the temp dir never outlives the `with` block).
+                incoming_bytes = len(patched_bytes)
+                expected_bytes = patched_bytes
+                with Session(engine) as quota_session:
+                    _enforce_storage_quota(quota_session, workspace, workspace_path, incoming_bytes, existing_file_bytes)
+                target.write_bytes(patched_bytes)
             elif req.content is not None:
-                target.write_text(req.content)
                 expected_bytes = req.content.encode("utf-8")
+                incoming_bytes = len(expected_bytes)
+                with Session(engine) as quota_session:
+                    _enforce_storage_quota(quota_session, workspace, workspace_path, incoming_bytes, existing_file_bytes)
+                target.write_text(req.content)
             elif req.content_base64 is not None:
                 import base64
 
                 expected_bytes = base64.b64decode(req.content_base64)
+                incoming_bytes = len(expected_bytes)
+                with Session(engine) as quota_session:
+                    _enforce_storage_quota(quota_session, workspace, workspace_path, incoming_bytes, existing_file_bytes)
                 target.write_bytes(expected_bytes)
             else:
                 raise HTTPException(status_code=400, detail="Either 'content', 'content_base64', or 'patch' must be provided")
@@ -3071,6 +3253,258 @@ def _clear_workspace_dir(workspace_path: Path, workspace_id: str, dir_contents: 
             break
 
 
+class PurgeWorkspaceFilesRequest(BaseModel):
+    confirm_workspace_id: str
+    include_hidden: bool = False
+    user_context: dict[str, Any] | None = None
+
+
+class WorkspaceQuotaUpdateRequest(BaseModel):
+    quota_mb: int | None = None
+    user_context: dict[str, Any] | None = None
+
+
+def _decode_user_context_header(raw: str | None) -> dict[str, Any] | None:
+    if not raw:
+        return None
+    import base64
+    import binascii
+
+    try:
+        value = json.loads(base64.b64decode(raw, validate=True).decode("utf-8"))
+    except (binascii.Error, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _user_context_is_admin(user_context: dict[str, Any] | None) -> bool:
+    return bool(isinstance(user_context, dict) and user_context.get("is_admin"))
+
+
+def _user_context_username(user_context: dict[str, Any] | None) -> str | None:
+    if not isinstance(user_context, dict):
+        return None
+    user = user_context.get("user")
+    return str(user) if user else None
+
+
+def _purge_workspace_root(root: Path, *, include_hidden: bool = False) -> dict[str, int]:
+    deleted_files = 0
+    deleted_dirs = 0
+    freed_bytes = 0
+    root_resolved = root.resolve()
+    root_resolved.mkdir(parents=True, exist_ok=True)
+
+    def _remove_path(path: Path) -> None:
+        nonlocal deleted_files, deleted_dirs, freed_bytes
+        try:
+            if path.is_symlink() or path.is_file():
+                with suppress(OSError):
+                    freed_bytes += max(0, path.stat(follow_symlinks=False).st_size)
+                path.unlink(missing_ok=True)
+                deleted_files += 1
+                return
+            if path.is_dir():
+                for child in path.rglob("*"):
+                    try:
+                        if child.is_symlink() or child.is_file():
+                            freed_bytes += max(0, child.stat(follow_symlinks=False).st_size)
+                            deleted_files += 1
+                        elif child.is_dir():
+                            deleted_dirs += 1
+                    except OSError:
+                        continue
+                shutil.rmtree(path)
+                deleted_dirs += 1
+        except FileNotFoundError:
+            return
+
+    for child in sorted(root_resolved.iterdir(), key=lambda p: p.name):
+        name = child.name
+        if name == ".git" and not include_hidden:
+            continue
+        _remove_path(child)
+
+    return {
+        "deleted_files": deleted_files,
+        "deleted_dirs": deleted_dirs,
+        "freed_bytes": freed_bytes,
+    }
+
+
+@app.post("/workspaces/{workspace_id}/purge-files")
+def purge_workspace_files(
+    workspace_id: str,
+    req: PurgeWorkspaceFilesRequest,
+    x_internal_secret: str | None = Header(default=None),
+):
+    _require_internal_secret(x_internal_secret)
+    if not _user_context_is_admin(req.user_context):
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    with Session(engine) as session:
+        ws = session.get(Workspace, workspace_id)
+        if not ws:
+            ws = session.get(Workspace, _normalize_workspace_slug(workspace_id))
+        if not ws:
+            raise HTTPException(status_code=404, detail="Workspace not found")
+        real_id = ws.id
+        if req.confirm_workspace_id != real_id:
+            raise HTTPException(
+                status_code=400,
+                detail=f"confirm_workspace_id must match workspace_id ({real_id})",
+            )
+        root = resolve_safe_path(get_workspace_root(), ws.local_path or ".", must_exist=False)
+        lock = get_workspace_lock(real_id)
+        lock.acquire()
+        try:
+            stats = _purge_workspace_root(root, include_hidden=req.include_hidden)
+            used = _workspace_storage_stats(root)
+        finally:
+            lock.release()
+
+    clear_sync_records(real_id)
+    return {
+        "workspace_id": real_id,
+        "deleted_files": stats["deleted_files"],
+        "deleted_dirs": stats["deleted_dirs"],
+        "freed_bytes": stats["freed_bytes"],
+        "used_bytes": used["used_bytes"],
+    }
+
+
+def _workspace_storage_row(session: Session, ws: Workspace) -> dict[str, Any]:
+    root = resolve_safe_path(get_workspace_root(), ws.local_path or ".", must_exist=False)
+    stats = _workspace_storage_stats(root)
+    return {
+        "workspace_id": ws.id,
+        "display_name": ws.display_name,
+        "owner_user": ws.owner_user,
+        "quota_mb": ws.quota_mb,
+        "used_bytes": stats["used_bytes"],
+        "file_count": stats["file_count"],
+        "artifact_count": stats["artifact_count"],
+    }
+
+
+@app.get("/workspaces/storage/summary")
+def get_workspace_storage_summary(
+    x_internal_secret: str | None = Header(default=None),
+    x_workspace_user_context: str | None = Header(default=None),
+):
+    _require_internal_secret(x_internal_secret)
+    user_context = _decode_user_context_header(x_workspace_user_context)
+    is_admin = _user_context_is_admin(user_context)
+    username = _user_context_username(user_context)
+
+    with Session(engine) as session:
+        workspaces = session.exec(select(Workspace)).all()
+        rows = []
+        for ws in workspaces:
+            if not is_admin and (not username or ws.owner_user != username):
+                continue
+            rows.append(_workspace_storage_row(session, ws))
+
+        user_rows: list[dict[str, Any]] = []
+        owners = sorted({r.get("owner_user") for r in rows if r.get("owner_user")})
+        if is_admin:
+            # Include quota rows even if owner has no workspaces? no, but include all users with quotas.
+            quota_users = [q.username for q in session.exec(select(UserWorkspaceQuota)).all()]
+            owners = sorted(set(owners) | set(quota_users))
+        elif username:
+            owners = [username]
+
+        for owner in owners:
+            owner_rows = [r for r in rows if r.get("owner_user") == owner]
+            used_bytes = sum(int(r.get("used_bytes", 0)) for r in owner_rows)
+            quota_row = session.get(UserWorkspaceQuota, owner)
+            user_rows.append(
+                {
+                    "username": owner,
+                    "workspace_count": len(owner_rows),
+                    "used_bytes": used_bytes,
+                    "quota_mb": quota_row.quota_mb if quota_row else None,
+                }
+            )
+
+        return {
+            "status": "SUCCESS",
+            "workspaces": rows,
+            "users": user_rows,
+        }
+
+
+@app.get("/workspaces/quotas/users")
+def list_user_workspace_quotas(
+    x_internal_secret: str | None = Header(default=None),
+    x_workspace_user_context: str | None = Header(default=None),
+):
+    _require_internal_secret(x_internal_secret)
+    user_context = _decode_user_context_header(x_workspace_user_context)
+    if not _user_context_is_admin(user_context):
+        raise HTTPException(status_code=403, detail="Admin access required")
+    with Session(engine) as session:
+        rows = session.exec(select(UserWorkspaceQuota)).all()
+        return {
+            "status": "SUCCESS",
+            "quotas": [
+                {
+                    "username": r.username,
+                    "quota_mb": r.quota_mb,
+                    "updated_at": _created_at_in_config_tz(r.updated_at),
+                    "updated_by": r.updated_by,
+                }
+                for r in rows
+            ],
+        }
+
+
+@app.put("/workspaces/quotas/users/{username}")
+def set_user_workspace_quota(
+    username: str,
+    req: WorkspaceQuotaUpdateRequest,
+    x_internal_secret: str | None = Header(default=None),
+):
+    _require_internal_secret(x_internal_secret)
+    if not _user_context_is_admin(req.user_context):
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    name = (username or "").strip().lower()
+    if not name:
+        raise HTTPException(status_code=422, detail="username must not be empty")
+
+    raw_quota = req.quota_mb
+    if raw_quota is not None:
+        try:
+            quota_val = int(raw_quota)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="quota_mb must be an integer >= 1 or null") from None
+        if quota_val < 1:
+            raise HTTPException(status_code=400, detail="quota_mb must be an integer >= 1 or null")
+        raw_quota = quota_val
+
+    actor = _user_context_username(req.user_context)
+    with Session(engine) as session:
+        row = session.get(UserWorkspaceQuota, name)
+        if row is None:
+            row = UserWorkspaceQuota(username=name)
+        row.quota_mb = raw_quota
+        row.updated_at = datetime.now(UTC)
+        row.updated_by = actor
+        session.add(row)
+        session.commit()
+        session.refresh(row)
+        return {
+            "status": "SUCCESS",
+            "quota": {
+                "username": row.username,
+                "quota_mb": row.quota_mb,
+                "updated_at": _created_at_in_config_tz(row.updated_at),
+                "updated_by": row.updated_by,
+            },
+        }
+
+
 @app.post("/webhook/git-pull/{workspace_id}")
 @app.post("/api/webhook/git-pull/{workspace_id}")
 async def git_pull_webhook(
@@ -3600,6 +4034,17 @@ def internal_purge_user(
             if workspace.sync_owner == name:
                 workspace.sync_owner = None
                 counts["workspace.sync_owner_cleared"] = counts.get("workspace.sync_owner_cleared", 0) + 1
+
+        # Drop the user's per-user quota row so a deleted person no longer lingers
+        # in the admin Storage & Quotas table. Match the lower-cased name the
+        # function already computes, and also the exact username as given, since
+        # quota rows are saved under the name as typed (which may not be lower-case).
+        removed_quota = session.execute(
+            delete(UserWorkspaceQuota).where(
+                or_(UserWorkspaceQuota.username == name, UserWorkspaceQuota.username == username)
+            )
+        )
+        counts["userworkspacequota"] = int(removed_quota.rowcount or 0)
         session.commit()
 
     # Remove managed backing folders for the user's private workspaces.

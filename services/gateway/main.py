@@ -12094,6 +12094,69 @@ async def move_workspace_file_proxy(request: Request):
     return await _proxy_workspace_runtime_json("POST", "/files/move", request)
 
 
+@app.post("/api/workspaces/{workspace_id}/purge-files")
+async def purge_workspace_files_proxy(workspace_id: str, request: Request):
+    await _require_workspace_admin(request)
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Expected a JSON object")
+    body["user_context"] = await _resolve_user_context(request, body)
+    resp = await get_http_client().post(
+        f"{WORKSPACE_RUNTIME_SVC}/workspaces/{workspace_id}/purge-files",
+        json=body,
+        headers={"X-Internal-Secret": INTERNAL_SECRET},
+        timeout=aiohttp.ClientTimeout(total=300),
+    )
+    return await _proxy_json_response(resp)
+
+
+@app.get("/api/workspaces/storage/summary")
+async def get_workspace_storage_summary_proxy(request: Request):
+    user_context = await _resolve_user_context(request, {})
+    encoded_context = base64.b64encode(json.dumps(user_context).encode("utf-8")).decode("ascii")
+    resp = await get_http_client().get(
+        f"{WORKSPACE_RUNTIME_SVC}/workspaces/storage/summary",
+        headers={
+            "X-Internal-Secret": INTERNAL_SECRET,
+            "X-Workspace-User-Context": encoded_context,
+        },
+        timeout=aiohttp.ClientTimeout(total=120),
+    )
+    return await _proxy_json_response(resp)
+
+
+@app.get("/api/workspaces/quotas/users")
+async def list_user_workspace_quotas_proxy(request: Request):
+    await _require_workspace_admin(request)
+    user_context = await _resolve_user_context(request, {})
+    encoded_context = base64.b64encode(json.dumps(user_context).encode("utf-8")).decode("ascii")
+    resp = await get_http_client().get(
+        f"{WORKSPACE_RUNTIME_SVC}/workspaces/quotas/users",
+        headers={
+            "X-Internal-Secret": INTERNAL_SECRET,
+            "X-Workspace-User-Context": encoded_context,
+        },
+        timeout=aiohttp.ClientTimeout(total=60),
+    )
+    return await _proxy_json_response(resp)
+
+
+@app.put("/api/workspaces/quotas/users/{username}")
+async def set_user_workspace_quota_proxy(username: str, request: Request):
+    await _require_workspace_admin(request)
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Expected a JSON object")
+    body["user_context"] = await _resolve_user_context(request, body)
+    resp = await get_http_client().put(
+        f"{WORKSPACE_RUNTIME_SVC}/workspaces/quotas/users/{username}",
+        json=body,
+        headers={"X-Internal-Secret": INTERNAL_SECRET},
+        timeout=aiohttp.ClientTimeout(total=60),
+    )
+    return await _proxy_json_response(resp)
+
+
 async def _proxy_workspace_runtime_authed(path: str, request: Request, timeout: aiohttp.ClientTimeout):
     """JSON proxy that ALWAYS resolves the caller (never trusts a client user_context)."""
     body = await request.json()

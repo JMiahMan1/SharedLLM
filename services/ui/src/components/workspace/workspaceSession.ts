@@ -14,7 +14,7 @@
  * cannot be read starts a clean session rather than blocking the workspace,
  * but the reason is logged so a corrupt entry is not invisible.
  */
-export const WORKSPACE_VIEWS = ['explorer', 'git', 'tools', 'chat', 'terminal'] as const;
+export const WORKSPACE_VIEWS = ['explorer', 'artifacts', 'git', 'tools', 'chat', 'terminal'] as const;
 export type WorkspaceView = (typeof WORKSPACE_VIEWS)[number];
 
 export interface WorkspaceSessionTab {
