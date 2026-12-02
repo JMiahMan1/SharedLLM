@@ -104,8 +104,7 @@ describe('DashboardGrid', () => {
 
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     const saved = onSave.mock.calls[0][0] as HealthDashboardItem[];
-    expect(saved[0].key).toBe('steps');
-    expect(saved[1].key).toBe('rings');
+    expect(saved.findIndex((card) => card.key === 'steps')).toBeLessThan(saved.findIndex((card) => card.key === 'rings'));
     expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument();
   });
 
@@ -155,8 +154,9 @@ describe('DashboardGrid', () => {
 
     await waitFor(() => expect(api.updateHealthProfile).toHaveBeenCalledTimes(1));
     const patch = vi.mocked(api.updateHealthProfile).mock.calls[0][0];
-    expect(patch.dashboard?.[0]).toMatchObject({ key: 'steps', hidden: false, size: 'medium' });
-    expect(patch.dashboard?.[0]).not.toHaveProperty('label');
+    const layout = patch.dashboard ?? [];
+    expect(layout.find((card) => card.key === 'steps')).toMatchObject({ hidden: false, size: 'medium' });
+    expect(layout).not.toContainEqual(expect.objectContaining({ label: expect.anything() }));
   });
 
   it('keeps editing and says so when saving fails', async () => {

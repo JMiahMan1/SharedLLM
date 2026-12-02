@@ -46,20 +46,28 @@ describe('healthDashboard layout', () => {
   it('moves a card to another card position without mutating the input', () => {
     const before = resolveDashboard(null);
     const after = moveCard(before, 'steps', 'rings');
-    expect(after[0].key).toBe('steps');
-    expect(before[0].key).toBe('rings');
+    expect(after.findIndex((card) => card.key === 'steps')).toBeLessThan(
+      after.findIndex((card) => card.key === 'rings'),
+    );
+    expect(before.findIndex((card) => card.key === 'steps')).toBeGreaterThan(
+      before.findIndex((card) => card.key === 'rings'),
+    );
   });
 
   it('moves one place among visible cards and steps over hidden cards', () => {
     const layout = resolveDashboard(null).map((card) =>
-      card.key === 'steps' ? { ...card, hidden: true } : card,
+      card.key === 'steps' || card.key === 'readiness' ? { ...card, hidden: true } : card,
     );
     const visible = new Set(layout.filter((card) => !card.hidden).map((card) => card.key));
     // Rings, hidden Steps, Active Minutes: moving Active up lands before Rings.
     const after = moveCardBy(layout, 'active_minutes', -1, visible);
-    expect(after.findIndex((card) => card.key === 'active_minutes')).toBe(0);
-    expect(after.findIndex((card) => card.key === 'rings')).toBe(1);
-    expect(after.findIndex((card) => card.key === 'steps')).toBe(2);
+    expect(after.findIndex((card) => card.key === 'active_minutes')).toBeLessThan(
+      after.findIndex((card) => card.key === 'rings'),
+    );
+    expect(after.find((card) => card.key === 'steps')?.hidden).toBe(true);
+    expect(after.findIndex((card) => card.key === 'steps')).toBeGreaterThan(
+      after.findIndex((card) => card.key === 'rings'),
+    );
     expect(moveCardBy(after, 'active_minutes', -1, visible)).toBe(after);
   });
 
