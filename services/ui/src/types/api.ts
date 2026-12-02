@@ -2936,6 +2936,7 @@ export type HealthMetricSwitch =
 export type HealthCardSize = 'small' | 'medium' | 'large';
 
 export type HealthDashboardCardKey =
+  | 'readiness'
   | 'rings'
   | 'steps'
   | 'active_minutes'
@@ -2946,6 +2947,8 @@ export type HealthDashboardCardKey =
   | 'cycle'
   | 'screen_time'
   | 'family_challenge'
+  | 'shared_with_you'
+  | 'digital_wellbeing'
   | 'cheers'
   | 'coach'
   | 'lessons'

@@ -42,6 +42,7 @@ DASHBOARD_SIZES = ("small", "medium", "large")
 #: Cards the doc puts behind a first tap or a later phase start hidden, so a
 #: new dashboard is a calm set of the numbers a person checks daily.
 DASHBOARD_CARDS: dict[str, tuple[str, bool]] = {
+    "readiness": ("Readiness", True),
     "rings": ("Rings", True),
     "steps": ("Steps", True),
     "active_minutes": ("Active Minutes", True),
@@ -52,6 +53,8 @@ DASHBOARD_CARDS: dict[str, tuple[str, bool]] = {
     "cycle": ("Cycle", False),
     "screen_time": ("Screen Time", False),
     "family_challenge": ("Family Challenge", True),
+    "shared_with_you": ("Shared with you", True),
+    "digital_wellbeing": ("Screen use", True),
     "cheers": ("Cheers", False),
     "coach": ("Coach", False),
     "lessons": ("Micro Lesson", False),

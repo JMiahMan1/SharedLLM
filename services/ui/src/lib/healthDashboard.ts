@@ -17,6 +17,7 @@ interface DashboardCard {
 }
 
 export const DASHBOARD_CARDS: DashboardCard[] = [
+  { key: 'readiness', label: 'Readiness', hidden: false },
   { key: 'rings', label: 'Rings', hidden: false },
   { key: 'steps', label: 'Steps', hidden: false },
   { key: 'active_minutes', label: 'Active Minutes', hidden: false },
@@ -27,6 +28,8 @@ export const DASHBOARD_CARDS: DashboardCard[] = [
   { key: 'cycle', label: 'Cycle', hidden: true },
   { key: 'screen_time', label: 'Screen Time', hidden: true },
   { key: 'family_challenge', label: 'Family Challenge', hidden: false },
+  { key: 'shared_with_you', label: 'Shared with you', hidden: false },
+  { key: 'digital_wellbeing', label: 'Screen use', hidden: false },
   { key: 'cheers', label: 'Cheers', hidden: true },
   { key: 'coach', label: 'Coach', hidden: true },
   { key: 'lessons', label: 'Micro Lesson', hidden: true },

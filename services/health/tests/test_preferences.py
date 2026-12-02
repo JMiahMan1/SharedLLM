@@ -61,9 +61,9 @@ def test_turning_kid_mode_on_switches_fasting_off(client):
 def test_a_new_profile_gets_the_default_dashboard_in_catalog_order(client):
     body = client.get("/profile").json()
     keys = [card["key"] for card in body["dashboard"]]
-    assert keys[:2] == ["rings", "steps"]
+    assert keys[:2] == ["readiness", "rings"]
     assert keys == list(preferences.DASHBOARD_CARDS)
-    assert body["dashboard_catalog"][0] == {"key": "rings", "label": "Rings", "default": True}
+    assert body["dashboard_catalog"][0] == {"key": "readiness", "label": "Readiness", "default": True}
     assert all(card["size"] == "medium" for card in body["dashboard"])
     hidden = {card["key"] for card in body["dashboard"] if card["hidden"]}
     assert "coach" in hidden
