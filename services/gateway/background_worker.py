@@ -22,7 +22,7 @@ import aiohttp
 from services.common.backend_health import BackendUnavailable
 from services.config import JARVIS_TALK_CLAIM_KEY
 from services.gateway import local_ai, notices, voice_outcomes
-from services.gateway.agent_loop import mission_stopped_early, should_persist_learning
+from services.gateway.agent_loop import mission_paused, mission_stopped_early, should_persist_learning
 from services.gateway.config import (
     EXECUTION_SVC,
     IDENTITY_SVC,
@@ -1443,7 +1443,10 @@ class RavenWorker:
             if mission_id:
                 try:
                     result_str = str(ans)
-                    if mission_stopped_early(result_str):
+                    if mission_paused(result_str):
+                        status = "paused"
+                        log.info(f"[Worker] Mission {mission_id} paused cleanly: {result_str[:200]}")
+                    elif mission_stopped_early(result_str):
                         # Killed, cancelled, out of time or the model never
                         # answered: a failure, with the reason kept as written.
                         status = "failed"

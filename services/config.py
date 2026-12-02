@@ -151,6 +151,9 @@ LOG_MAX_ENTRIES = 10000
 # Identity seed (services/identity/models.py) and orchestrator._DEFAULTS;
 # agent_loop.py prefers the DB setting and falls back to this.
 RAVEN_MAX_TOTAL_SECONDS = 1800
+# Continuous preemption longer than this pauses the mission cleanly instead of
+# failing it. Preemption never consumes an inference retry.
+RAVEN_PREEMPTION_WAIT_CAP_SECONDS = 1800
 RAVEN_ITERATION_TIMEOUT = 600
 RAVEN_HEARTBEAT_INTERVAL = 30
 RAVEN_HUNG_THRESHOLD = 600
