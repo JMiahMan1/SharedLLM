@@ -50,6 +50,23 @@ from services.common.secrets import secret_matches
 from services.config import INTERNAL_SECRET
 from services.rag import db, topics
 from services.rag import sim as sim_store
+from services.rag.lesson_evidence import (
+    LESSON_ACTIVE,
+    LESSON_CANDIDATE,
+    LESSON_GAP_SIMILARITY_THRESHOLD,
+    LESSON_REJECTED,
+    LESSON_REVIEW,
+    LESSON_STATUSES,
+    REVIEW_FAILURE_RATE_THRESHOLD,
+    REVIEW_MIN_FAILED_MISSIONS,
+    clean_evidence,
+    evidence_confidence,
+    evidence_mission_count,
+    is_reflection_lesson,
+    lesson_status,
+    normalized_gap_key,
+    sync_compact_content,
+)
 from services.rag.lesson_kinds import LESSON_TYPES, is_lesson, lesson_type
 from services.rag.schemas import IngestRequest, SearchRequest, SearchResponse, SearchResultItem
 from services.rag.store import VectorStoreAdapter, build_adapter
@@ -817,6 +834,18 @@ def _bm25_phrase_hits(collection: str, user_id: str, query: str, k: int) -> set[
         return set()
 
 
+def _active_lesson_ids(user_id: str) -> set[str]:
+    rows = _conn().execute(
+        "SELECT id, metadata FROM rag_items WHERE collection_name = 'system_learnings' "
+        "AND (user_id = ? OR user_id = 'default')",
+        [user_id],
+    ).fetchall()
+    return {
+        row["id"] for row in rows
+        if lesson_status(json.loads(row["metadata"] or "{}")) == LESSON_ACTIVE
+    }
+
+
 def _hybrid_search(
     collection: str,
     user_id: str,
@@ -834,8 +863,24 @@ def _hybrid_search(
     # The indexes narrow only by collection and user, so a topic filter takes
     # a wider pool of candidates and keeps the ones about that topic.
     pool = k * (8 if tags else 2)
+    active_lessons: set[str] | None = None
+    if collection == "system_learnings":
+        active_lessons = _active_lesson_ids(user_id)
+        if not active_lessons:
+            return []
+        # Candidates must not crowd active lessons out of the index's top-k.
+        # Filter both index results before fusion, ranking, and final truncation.
+        row = _conn().execute(
+            "SELECT COUNT(*) AS n FROM rag_items WHERE collection_name = ? "
+            "AND (user_id = ? OR user_id = 'default')",
+            [collection, user_id],
+        ).fetchone()
+        pool = max(pool, int(row["n"] if row else 0))
     vec_res = _adapter().search(collection, user_id, query_vector, pool)
     bm25_res = _bm25_search(collection, user_id, query, pool)
+    if active_lessons is not None:
+        vec_res = [(doc_id, score) for doc_id, score in vec_res if doc_id in active_lessons]
+        bm25_res = [(doc_id, score) for doc_id, score in bm25_res if doc_id in active_lessons]
 
     K_RRF = 60
     vec_scores: dict[str, float] = {}
@@ -885,6 +930,11 @@ def _hybrid_search(
         ).fetchone()
         if row:
             meta = json.loads(row["metadata"])
+            if collection == "system_learnings":
+                if lesson_status(meta) != LESSON_ACTIVE:
+                    continue
+                meta.setdefault("id", doc_id)
+                meta["status"] = lesson_status(meta)
             if not topics.matches(meta, tags):
                 continue
             kept.append((doc_id, score))
@@ -1178,6 +1228,97 @@ def _refuse_non_lesson(collection: str, metadata: Any) -> None:
     )
 
 
+def _reflection_rows(user_id: str) -> list[dict[str, Any]]:
+    rows = _conn().execute(
+        "SELECT id, content, metadata FROM rag_items "
+        "WHERE collection_name = 'system_learnings' AND user_id = ?",
+        [user_id],
+    ).fetchall()
+    out = []
+    for row in rows:
+        metadata = json.loads(row["metadata"] or "{}")
+        if is_reflection_lesson(metadata):
+            out.append({"id": row["id"], "content": row["content"], "metadata": metadata})
+    return out
+
+
+def _prepare_reflection_ingest(
+    doc_id: str,
+    user_id: str,
+    content: str,
+    metadata: dict[str, Any],
+    vector: list[float],
+) -> tuple[str, str, dict[str, Any], list[float] | None]:
+    """Merge repeat evidence and return the existing lesson when the gap repeats."""
+    incoming = dict(metadata)
+    mission_id = str(incoming.get("mission_id") or "").strip()
+    raw_evidence = incoming.get("mission_evidence", incoming.get("evidence", []))
+    incoming["evidence"] = clean_evidence(raw_evidence, mission_id)
+    if mission_id and not incoming["evidence"]:
+        incoming["evidence"] = [{"mission_id": mission_id, "quotes": []}]
+    incoming["gap_key"] = normalized_gap_key(incoming)
+    rows = _reflection_rows(user_id)
+    target = next((row for row in rows if row["id"] == doc_id), None)
+
+    if target is None:
+        eligible = [
+            row for row in rows
+            if lesson_status(row["metadata"]) in {LESSON_CANDIDATE, LESSON_ACTIVE}
+        ]
+        if incoming["gap_key"]:
+            target = next(
+                (row for row in eligible if normalized_gap_key(row["metadata"]) == incoming["gap_key"]),
+                None,
+            )
+        else:
+            unkeyed = [row for row in eligible if not normalized_gap_key(row["metadata"])]
+            similarities = _adapter().cosine_similarities(vector, [row["id"] for row in unkeyed])
+            if similarities:
+                match_id = max(similarities, key=similarities.get)
+                if similarities[match_id] > LESSON_GAP_SIMILARITY_THRESHOLD:
+                    target = next(row for row in unkeyed if row["id"] == match_id)
+
+    if target is None:
+        incoming["id"] = doc_id
+        incoming["status"] = (
+            LESSON_ACTIVE if evidence_mission_count(incoming) >= 2 else LESSON_CANDIDATE
+        )
+        incoming["confidence"] = evidence_confidence(incoming)
+        incoming["evidence_mission_count"] = evidence_mission_count(incoming)
+        for counter in ("injected_count", "injected_in_failed", "injected_in_completed"):
+            incoming[counter] = int(incoming.get(counter) or 0)
+        return doc_id, sync_compact_content(content, incoming), incoming, vector
+
+    merged = dict(target["metadata"])
+    for key in ("rule", "root_cause", "topic", "outcome"):
+        if not merged.get(key) and incoming.get(key):
+            merged[key] = incoming[key]
+    merged["tags"] = list(dict.fromkeys((merged.get("tags") or []) + (incoming.get("tags") or [])))
+    merged["supersedes"] = list(
+        dict.fromkeys((merged.get("supersedes") or []) + (incoming.get("supersedes") or []))
+    )
+    merged["evidence"] = clean_evidence(
+        (merged.get("evidence") or []) + incoming["evidence"]
+    )
+    merged["gap_key"] = normalized_gap_key(merged) or incoming["gap_key"]
+    merged["id"] = target["id"]
+    merged["user_id"] = user_id
+    previous_status = lesson_status(merged)
+    if previous_status == LESSON_CANDIDATE and evidence_mission_count(merged) >= 2:
+        merged["status"] = LESSON_ACTIVE
+    else:
+        merged["status"] = previous_status
+    merged["confidence"] = evidence_confidence(merged)
+    merged["evidence_mission_count"] = evidence_mission_count(merged)
+    merged["indexed_at"] = incoming["indexed_at"]
+    return (
+        target["id"],
+        sync_compact_content(target["content"], merged),
+        merged,
+        None,
+    )
+
+
 @app.post("/rag/ingest", dependencies=[Depends(require_internal)])
 async def ingest(req: IngestRequest):
     import uuid
@@ -1188,8 +1329,35 @@ async def ingest(req: IngestRequest):
     doc_id = meta.get("id") or str(uuid.uuid4())
     meta["indexed_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     now = int(time.time())
+    vector = None
+    content = req.content
     try:
-        _add_item(req.collection_name, doc_id, req.user_id, req.content, meta, now, meta["indexed_at"])
+        if req.collection_name == "system_learnings":
+            if is_reflection_lesson(meta):
+                mission_evidence_entries = meta.get("mission_evidence") or meta.get("evidence", [])
+                if mission_evidence_entries:
+                    # Mission-derived reflection: evidence-gate lifecycle. It is
+                    # born a candidate and goes live only when a second distinct
+                    # mission shows the same gap.
+                    meta["status"] = lesson_status(meta)
+                    meta["evidence"] = clean_evidence(
+                        mission_evidence_entries, str(meta.get("mission_id") or "")
+                    )
+                    meta["confidence"] = evidence_confidence(meta)
+                    content = sync_compact_content(content, meta)
+                    vector = _embed_document(content)
+                    doc_id, content, meta, vector = _prepare_reflection_ingest(
+                        doc_id, req.user_id.lower(), content, meta, vector
+                    )
+                else:
+                    # Authored/legacy reflection without mission evidence: stays
+                    # a live lesson; the evidence gate only governs mission data.
+                    meta["status"] = LESSON_ACTIVE
+                    meta.setdefault("id", doc_id)
+            else:
+                meta["status"] = LESSON_ACTIVE
+                meta.setdefault("id", doc_id)
+        _add_item(req.collection_name, doc_id, req.user_id, content, meta, now, meta["indexed_at"], vector=vector)
         return {"status": "SUCCESS", "id": doc_id}
     except Exception as e:
         log.error(f"Ingest failed: {e}")
@@ -1323,7 +1491,13 @@ async def list_protocol_lessons():
 
 
 @app.get("/rag/learning", dependencies=[Depends(require_internal)])
-async def list_learnings(user_id: str = "default", limit: int = 200, sort: str = "recent", tag: str | None = None):
+async def list_learnings(
+    user_id: str = "default",
+    limit: int = 200,
+    sort: str = "recent",
+    tag: str | None = None,
+    status: str | None = None,
+):
     """List Raven lessons (system_learnings) with reuse stats.
 
     ``sort`` may be ``recent`` (newest first) or ``reuse`` (most-reused first).
@@ -1341,27 +1515,38 @@ async def list_learnings(user_id: str = "default", limit: int = 200, sort: str =
         rows = _conn().execute(
             f"SELECT id, content, metadata, created_at, usage_count, last_used_at, "
             f"rule, root_cause, outcome, confidence, applied_count, supersedes "
-            f"FROM rag_items WHERE {where} "
-            f"ORDER BY {order} LIMIT ?",
-            [*params, limit],
+            f"FROM rag_items WHERE {where} ORDER BY {order}",
+            params,
         ).fetchall()
-        items = [
-            {
+        items = []
+        for r in rows:
+            metadata = json.loads(r["metadata"])
+            current_status = lesson_status(metadata)
+            if status and current_status != status:
+                continue
+            metadata["status"] = current_status
+            items.append({
                 "id": r["id"],
                 "content": r["content"],
-                "metadata": json.loads(r["metadata"]),
+                "metadata": metadata,
+                "status": current_status,
+                "evidence": clean_evidence(metadata.get("evidence")),
+                "gap_key": normalized_gap_key(metadata),
+                "injected_count": int(metadata.get("injected_count") or 0),
+                "injected_in_failed": int(metadata.get("injected_in_failed") or 0),
+                "injected_in_completed": int(metadata.get("injected_in_completed") or 0),
                 "created_at": r["created_at"],
                 "usage_count": r["usage_count"] or 0,
                 "last_used_at": r["last_used_at"],
                 "rule": r["rule"] or "",
                 "root_cause": r["root_cause"] or "",
                 "outcome": r["outcome"] or "success",
-                "confidence": float(r["confidence"]) if r["confidence"] is not None else 0.5,
+                "confidence": float(r["confidence"]) if r["confidence"] is not None else 0.0,
                 "applied_count": r["applied_count"] or 0,
                 "supersedes": json.loads(r["supersedes"]) if r["supersedes"] else [],
-            }
-            for r in rows
-        ]
+            })
+            if len(items) >= limit:
+                break
         return {
             "status": "SUCCESS",
             "collection": "system_learnings",
@@ -1414,6 +1599,30 @@ async def edit_learning(doc_id: str, payload: dict):
         return JSONResponse(status_code=500, content={"status": "ERROR", "message": str(e)})
 
 
+@app.patch("/rag/learning/{doc_id}/status", dependencies=[Depends(require_internal)])
+async def set_learning_status(doc_id: str, payload: dict):
+    """Manually promote, reject, or return a lesson to candidate/review."""
+    new_status = str(payload.get("status") or "").lower()
+    if new_status not in LESSON_STATUSES:
+        raise HTTPException(status_code=422, detail="Unknown lesson status")
+    row = _conn().execute(
+        "SELECT metadata FROM rag_items WHERE id = ? AND collection_name = 'system_learnings'",
+        [doc_id],
+    ).fetchone()
+    if not row:
+        return JSONResponse(status_code=404, content={"status": "ERROR", "message": "Learning not found"})
+    metadata = json.loads(row["metadata"] or "{}")
+    metadata["status"] = new_status
+    if is_reflection_lesson(metadata):
+        metadata["confidence"] = evidence_confidence(metadata)
+    _conn().execute(
+        "UPDATE rag_items SET metadata = ?, confidence = ? WHERE id = ?",
+        [json.dumps(metadata), float(metadata.get("confidence", 0.5)), doc_id],
+    )
+    _conn().commit()
+    return {"status": "SUCCESS", "id": doc_id, "lesson_status": new_status}
+
+
 @app.delete("/rag/learning/{doc_id}", dependencies=[Depends(require_internal)])
 async def delete_learning(doc_id: str):
     """Delete a single Raven lesson (never a row of another collection)."""
@@ -1449,6 +1658,107 @@ async def mark_learning_applied(doc_id: str):
     except Exception as e:
         log.error(f"Failed to mark learning applied {doc_id}: {e}")
         return JSONResponse(status_code=500, content={"status": "ERROR", "message": str(e)})
+
+
+def _update_lesson_metadata(doc_id: str, metadata: dict[str, Any]) -> None:
+    _conn().execute(
+        "UPDATE rag_items SET metadata = ?, confidence = ? WHERE id = ?",
+        [json.dumps(metadata), float(metadata.get("confidence", 0.0)), doc_id],
+    )
+
+
+@app.post("/rag/lessons/injections", dependencies=[Depends(require_internal)])
+async def record_lesson_injections(payload: dict):
+    mission_id = str(payload.get("mission_id") or "").strip()
+    user_id = str(payload.get("user_id") or "default").lower()
+    lesson_ids = list(dict.fromkeys(
+        value for value in (payload.get("lesson_ids") or []) if isinstance(value, str) and value
+    ))
+    if not mission_id:
+        raise HTTPException(status_code=422, detail="mission_id is required")
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    recorded = 0
+    try:
+        for doc_id in lesson_ids[:100]:
+            row = _conn().execute(
+                "SELECT metadata FROM rag_items WHERE id = ? AND collection_name = 'system_learnings' "
+                "AND (user_id = ? OR user_id = 'default')",
+                [doc_id, user_id],
+            ).fetchone()
+            if not row:
+                continue
+            metadata = json.loads(row["metadata"] or "{}")
+            if lesson_status(metadata) != LESSON_ACTIVE:
+                continue
+            cursor = _conn().execute(
+                "INSERT OR IGNORE INTO lesson_mission_injections"
+                "(mission_id, lesson_id, user_id, final_status, created_at) VALUES(?, ?, ?, '', ?)",
+                [mission_id, doc_id, user_id, now],
+            )
+            if cursor.rowcount:
+                metadata["injected_count"] = int(metadata.get("injected_count") or 0) + 1
+                metadata.setdefault("injected_in_failed", 0)
+                metadata.setdefault("injected_in_completed", 0)
+                _update_lesson_metadata(doc_id, metadata)
+                recorded += 1
+        _conn().commit()
+        return {"status": "SUCCESS", "recorded": recorded}
+    except Exception as e:
+        _conn().rollback()
+        log.error(f"Failed to record lesson injections for mission {mission_id}: {e}")
+        raise HTTPException(status_code=500, detail="Failed to record lesson injections") from e
+
+
+@app.post("/rag/lessons/outcome", dependencies=[Depends(require_internal)])
+async def record_lesson_outcome(payload: dict):
+    mission_id = str(payload.get("mission_id") or "").strip()
+    user_id = str(payload.get("user_id") or "default").lower()
+    final_status = str(payload.get("status") or "").lower()
+    if not mission_id or final_status not in {"completed", "failed"}:
+        raise HTTPException(status_code=422, detail="mission_id and completed/failed status are required")
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    rows = _conn().execute(
+        "SELECT lesson_id FROM lesson_mission_injections "
+        "WHERE mission_id = ? AND user_id = ? AND final_status = ''",
+        [mission_id, user_id],
+    ).fetchall()
+    reviewed = 0
+    try:
+        for row in rows:
+            doc_id = row["lesson_id"]
+            _conn().execute(
+                "UPDATE lesson_mission_injections SET final_status = ?, finalized_at = ? "
+                "WHERE mission_id = ? AND lesson_id = ? AND final_status = ''",
+                [final_status, now, mission_id, doc_id],
+            )
+            item = _conn().execute(
+                "SELECT metadata FROM rag_items WHERE id = ? AND collection_name = 'system_learnings'",
+                [doc_id],
+            ).fetchone()
+            if not item:
+                continue
+            metadata = json.loads(item["metadata"] or "{}")
+            counter = "injected_in_completed" if final_status == "completed" else "injected_in_failed"
+            metadata[counter] = int(metadata.get(counter) or 0) + 1
+            failed = int(metadata.get("injected_in_failed") or 0)
+            injected = int(metadata.get("injected_count") or 0)
+            failure_rate = failed / injected if injected else 0.0
+            if (
+                failed >= REVIEW_MIN_FAILED_MISSIONS
+                and failure_rate > REVIEW_FAILURE_RATE_THRESHOLD
+                and lesson_status(metadata) != LESSON_REJECTED
+            ):
+                if lesson_status(metadata) != LESSON_REVIEW:
+                    reviewed += 1
+                metadata["status"] = LESSON_REVIEW
+                metadata["review_reason"] = "failed_mission_outcomes"
+            _update_lesson_metadata(doc_id, metadata)
+        _conn().commit()
+        return {"status": "SUCCESS", "finalized": len(rows), "reviewed": reviewed}
+    except Exception as e:
+        _conn().rollback()
+        log.error(f"Failed to record lesson outcome for mission {mission_id}: {e}")
+        raise HTTPException(status_code=500, detail="Failed to record lesson outcome") from e
 
 
 def _reembed_doc(doc_id: str, new_content: str, meta: dict, vector: list[float] | None = None) -> None:

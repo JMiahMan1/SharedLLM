@@ -85,6 +85,12 @@ async def handle_system_learning(req: SystemLearningRequest) -> ExecutionResult:
                 "tags": req.tags,
                 "type": "learning",
                 "supersedes": req.supersedes,
+                "mission_id": req.mission_id,
+                "mission_evidence": req.mission_evidence,
+                "gap_key": req.gap_key,
+                "gap_kind": req.gap_kind,
+                "gap_tool": req.gap_tool,
+                "error_shape": req.error_shape,
             },
         }
 

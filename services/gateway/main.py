@@ -174,6 +174,7 @@ from services.gateway.deliverable_sections import parse_section_state
 from services.gateway.external_agent import run_external_agent
 from services.gateway.history import get_history, get_long_term_memory, ping_redis, update_history
 from services.gateway.intent_engine import engine, is_raven_intent
+from services.gateway.lesson_evidence import render_lesson_hit
 from services.gateway.llm_providers import (
     OllamaProvider,
     extract_thinking_and_content,
@@ -14785,19 +14786,9 @@ async def _fetch_relevant_lessons(query: str, client=None, limit: int = 5) -> st
             return ""
         lines: list[str] = []
         for h in hits[:limit]:
-            rule = (h.get("rule") or h.get("content") or "").strip()
-            if not rule:
-                continue
-            outcome = h.get("outcome") or ""
-            conf = h.get("confidence")
-            tag = ""
-            if outcome:
-                tag = f" [{outcome}{', conf ' + format(conf, '.2f') if isinstance(conf, (int, float)) else ''}]"
-            # one compact line: the transferable takeaway only, not the narrative
-            rule_one = rule.split("\n")[0].strip()
-            if len(rule_one) > 260:
-                rule_one = rule_one[:257] + "..."
-            lines.append(f"- {rule_one}{tag}")
+            rendered = render_lesson_hit(h, max_rule_chars=260)
+            if rendered:
+                lines.append(rendered)
         if not lines:
             return ""
         log.info(f"[Raven] injected {len(lines)} relevant lesson(s) into mission prompt")
