@@ -124,4 +124,50 @@ describe('Weather page', () => {
     const page = await screen.findByTestId('weather-page');
     expect(page.className).toContain('overflow-x-hidden');
   });
+
+  describe('responsive layouts', () => {
+    const realMatchMedia = window.matchMedia;
+
+    function matchMediaFor(width: number) {
+      return ((query: string) => {
+        const min = Number(query.match(/min-width:\s*(\d+)px/)?.[1]);
+        if (min != null) {
+          return {
+            matches: width >= min,
+            media: query,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+            dispatchEvent: vi.fn(),
+            onchange: null,
+          };
+        }
+        return { matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(), onchange: null };
+      }) as unknown as typeof window.matchMedia;
+    }
+
+    afterEach(() => {
+      Object.defineProperty(window, 'matchMedia', { value: realMatchMedia, configurable: true, writable: true });
+    });
+
+    it('opens the detail sheet as a side panel on desktop (>=1200px)', async () => {
+      Object.defineProperty(window, 'matchMedia', { value: matchMediaFor(1440), configurable: true, writable: true });
+      server.use(
+        http.get('/api/weather', () => HttpResponse.json(makeWeatherForecast({ aqi: { us_aqi: 42, pm2_5: 8.4 } })))
+      );
+      renderWeatherPage();
+      await screen.findByTestId('weather-hero');
+      fireEvent.click(screen.getByTestId('tile-uv'));
+      const sheet = await screen.findByTestId('weather-detail-sheet');
+      expect(sheet).toHaveAttribute('role', 'dialog');
+      expect(screen.getByRole('button', { name: 'Close sheet' })).toBeInTheDocument();
+    });
+
+    it('constrains the hero to a readable width on desktop', async () => {
+      Object.defineProperty(window, 'matchMedia', { value: matchMediaFor(1440), configurable: true, writable: true });
+      server.use(http.get('/api/weather', () => HttpResponse.json(makeWeatherForecast())));
+      renderWeatherPage();
+      const hero = await screen.findByTestId('weather-hero');
+      expect(hero).toHaveClass('max-w-[720px]');
+    });
+  });
 });

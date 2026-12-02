@@ -24,6 +24,7 @@ const VIEWPORTS = [
   { name: 'phone-375', width: 375, height: 667, mobile: true },
   { name: 'pixel-412', width: 412, height: 915, mobile: true },
   { name: 'ipad-768', width: 768, height: 1024, mobile: true },
+  { name: 'desktop-1024', width: 1024, height: 768, mobile: false },
   { name: 'ipad-1180', width: 1180, height: 820, mobile: true },
   { name: 'desktop-1440', width: 1440, height: 900, mobile: false },
 ];
@@ -278,18 +279,32 @@ test.describe('weather across form factors', () => {
             })
             .filter((target) => target.h < 44 || target.w < 44);
           const strip = document.querySelector<HTMLElement>('[data-testid="weather-hourly-strip"]');
+          const hero = document.querySelector<HTMLElement>('[data-testid="weather-hero"]');
+          const tiles = document.querySelector<HTMLElement>('[data-testid="weather-detail-tiles"]');
+          let columns = 'single';
+          if (hero && tiles) {
+            const hb = hero.getBoundingClientRect();
+            const tb = tiles.getBoundingClientRect();
+            const verticalOverlap = Math.min(hb.bottom, tb.bottom) - Math.max(hb.top, tb.top);
+            // Side-by-side: vertical overlap with horizontally separated columns.
+            if (verticalOverlap > 40 && Math.abs(hb.left - tb.left) > 60) columns = 'multi';
+          }
           return {
             pageOverflow: pageNode ? pageNode.scrollWidth - pageNode.clientWidth : 0,
             docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
             targets,
             stripScrolls: strip ? strip.scrollWidth > strip.clientWidth : false,
+            columns,
           };
         });
         expect(facts.pageOverflow, 'weather page scrolls sideways').toBeLessThanOrEqual(1);
         expect(facts.docOverflow, 'document scrolls sideways').toBeLessThanOrEqual(1);
         expect(facts.targets, 'tap targets under 44px').toEqual([]);
-        // The 24 hours scroll inside their own strip, never the page.
-        expect(facts.stripScrolls).toBe(true);
+        expect(facts.columns, `${vp.name}: expected ${vp.width >= 600 ? 'multi' : 'single'}-column layout`).toBe(
+          vp.width >= 600 ? 'multi' : 'single'
+        );
+        // Phone: the 24 hours scroll inside their own strip. Desktop: they wrap, no scroll.
+        expect(facts.stripScrolls, `${vp.name}: hourly strip scroll`).toBe(vp.width < 1200);
         await pageEl.screenshot({ path: shotPath(`weather-page-${vp.name}`) });
 
         await page.getByTestId('tile-uv').click();
