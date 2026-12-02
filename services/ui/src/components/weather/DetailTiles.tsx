@@ -39,11 +39,14 @@ export default function DetailTiles({
   nowTs,
   use24h,
   onOpen,
+  desktop = false,
 }: {
   data: WeatherResponse;
   nowTs: number;
   use24h: boolean;
   onOpen: (metric: MetricKey) => void;
+  /** On desktop the tile grid spans more columns. */
+  desktop?: boolean;
 }) {
   const hasAqi = data.aqi?.us_aqi != null;
   const metrics: MetricKey[] = ['uv', 'wind', 'humidity', 'pressure', 'visibility', 'precip'];
@@ -57,7 +60,7 @@ export default function DetailTiles({
   return (
     <section className="space-y-2" aria-label="Weather details" data-testid="weather-detail-tiles">
       <h2 className="px-1 text-xs font-black uppercase tracking-widest text-slate-400">Weather details</h2>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+      <div className={`grid gap-3 ${desktop ? 'grid-cols-6' : 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-4'}`}>
         {metrics.map((key) => {
           const info = metricInfo(key, data, use24h);
           const Icon = TILE_ICON[key];

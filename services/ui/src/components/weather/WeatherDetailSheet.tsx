@@ -1,4 +1,4 @@
-import { Droplets, Snowflake, Umbrella } from 'lucide-react';
+import { Droplets, Snowflake, Umbrella, X } from 'lucide-react';
 import BottomSheet from '../ui/BottomSheet';
 import {
   formatClock,
@@ -366,34 +366,72 @@ function sheetTitle(target: DetailTarget | null, data: WeatherResponse, use24h: 
   return formatClock(target.hour.ts, data.utc_offset_seconds || 0, use24h);
 }
 
-/**
- * One sheet for the three tap-throughs on the page: an hour in the strip, a
- * day in the list, or a metric tile. Simple readings now; the full charts
- * arrive in the detail-chart phase.
- */
 export default function WeatherDetailSheet({
   target,
   onClose,
   data,
   use24h,
+  sidePanel = false,
 }: {
   target: DetailTarget | null;
   onClose: () => void;
   data: WeatherResponse;
   use24h: boolean;
+  /** On tablet landscape and desktop the sheet opens as a side panel instead of a bottom sheet. */
+  sidePanel?: boolean;
 }) {
+  if (!target) return null;
+
+  const content = (
+    <div className="space-y-4 px-2">
+      {target.kind === 'metric' && <MetricSheet metric={target.metric} data={data} use24h={use24h} />}
+      {target.kind === 'day' && (
+        <DaySheet day={target.day} index={target.index} data={data} use24h={use24h} />
+      )}
+      {target.kind === 'hour' && <HourSheet hour={target.hour} data={data} use24h={use24h} />}
+    </div>
+  );
+
+  if (sidePanel) {
+    return (
+      <>
+        <div
+          className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm"
+          onClick={onClose}
+          aria-hidden="true"
+        />
+        <div
+          className="fixed inset-y-0 right-0 z-[70] flex h-full w-full max-w-[440px] flex-col border-l border-white/10 bg-[#0d1222] text-slate-200 shadow-2xl outline-none"
+          role="dialog"
+          aria-modal="true"
+          aria-label={sheetTitle(target, data, use24h)}
+          data-testid="weather-detail-sheet"
+        >
+          <div className="flex shrink-0 items-center justify-between gap-3 px-4 pb-1 pt-3">
+            <h2 className="truncate text-sm font-semibold text-white">{sheetTitle(target, data, use24h)}</h2>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close sheet"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"
+            >
+              <X size={18} />
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar px-4 pb-6">{content}</div>
+        </div>
+      </>
+    );
+  }
+
   return (
     <BottomSheet
-      open={target != null}
+      open={true}
       onClose={onClose}
       title={sheetTitle(target, data, use24h)}
       testId="weather-detail-sheet"
     >
-      {target?.kind === 'metric' && <MetricSheet metric={target.metric} data={data} use24h={use24h} />}
-      {target?.kind === 'day' && (
-        <DaySheet day={target.day} index={target.index} data={data} use24h={use24h} />
-      )}
-      {target?.kind === 'hour' && <HourSheet hour={target.hour} data={data} use24h={use24h} />}
+      {content}
     </BottomSheet>
   );
 }

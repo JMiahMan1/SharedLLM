@@ -22,6 +22,7 @@ export default function TodayPlanner({
   isAdmin,
   hasAlerts,
   onSelectHour,
+  desktop = false,
 }: {
   data: WeatherResponse;
   nowTs: number;
@@ -29,6 +30,8 @@ export default function TodayPlanner({
   isAdmin: boolean;
   hasAlerts: boolean;
   onSelectHour: (hour: WeatherHour) => void;
+  /** On desktop the hourly strip shows more hours without horizontal scrolling. */
+  desktop?: boolean;
 }) {
   const offset = data.utc_offset_seconds || 0;
   const hints = planningHints(data, 0);
@@ -74,7 +77,7 @@ export default function TodayPlanner({
       </ul>
 
       <div
-        className="flex touch-pan-x gap-2 overflow-x-auto pb-1"
+        className={desktop ? 'flex flex-wrap gap-2 pb-1' : 'flex touch-pan-x gap-2 overflow-x-auto pb-1'}
         data-testid="weather-hourly-strip"
         role="group"
         aria-label="Next 24 hours"
@@ -86,7 +89,7 @@ export default function TodayPlanner({
               <div
                 key={`sun-${item.event}-${item.ts}`}
                 data-testid={isRise ? 'hourly-sunrise-marker' : 'hourly-sunset-marker'}
-                className="flex min-h-[76px] min-w-[64px] shrink-0 flex-col items-center justify-between rounded-xl border border-amber-400/20 bg-amber-500/10 px-2 py-2.5 text-center"
+                className={desktop ? 'flex flex-col items-center justify-between rounded-xl border border-amber-400/20 bg-amber-500/10 p-2 text-center' : 'flex min-h-[76px] min-w-[64px] shrink-0 flex-col items-center justify-between rounded-xl border border-amber-400/20 bg-amber-500/10 px-2 py-2.5 text-center'}
               >
                 <span className="text-[11px] font-medium text-amber-200">
                   {formatClock(item.ts, offset, use24h)}
@@ -112,7 +115,7 @@ export default function TodayPlanner({
               onClick={() => onSelectHour(hour)}
               aria-label={`${hour.label} at ${time}, ${round(hour.temp)} degrees`}
               data-testid={`hour-${hour.ts}`}
-              className="relative flex min-h-[76px] min-w-[62px] shrink-0 flex-col items-center justify-between gap-1.5 rounded-xl border border-white/5 bg-white/[0.03] px-2 py-2.5 text-center hover:bg-white/10"
+              className={`relative flex flex-col items-center justify-between gap-1.5 rounded-xl border border-white/5 bg-white/[0.03] px-2 py-2.5 text-center hover:bg-white/10 ${desktop ? 'min-w-[72px]' : 'min-h-[76px] min-w-[62px] shrink-0'}`}
             >
               <span className="text-[11px] text-slate-400">{time}</span>
               <WeatherGlyph icon={hour.icon} isDay={hourIsDay} size={18} moonPhase={moonPhase} />

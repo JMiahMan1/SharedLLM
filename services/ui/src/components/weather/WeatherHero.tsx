@@ -14,11 +14,14 @@ export default function WeatherHero({
   nowTs,
   isFetching,
   onRefresh,
+  desktop = false,
 }: {
   data: WeatherResponse;
   nowTs: number;
   isFetching: boolean;
   onRefresh: () => void;
+  /** On desktop the hero does not stretch edge to edge; keep it readable. */
+  desktop?: boolean;
 }) {
   const { current, units, daily } = data;
   const today = daily[0];
@@ -28,7 +31,7 @@ export default function WeatherHero({
 
   return (
     <section
-      className="glass-panel relative min-h-[268px] overflow-hidden rounded-[28px]"
+      className={`glass-panel relative overflow-hidden rounded-[28px] ${desktop ? 'min-h-[320px] max-w-[720px]' : 'min-h-[268px]'}`}
       data-testid="weather-hero"
       aria-label="Current conditions"
     >
