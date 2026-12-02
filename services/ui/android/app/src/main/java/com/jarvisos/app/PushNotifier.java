@@ -1,5 +1,6 @@
 package com.jarvisos.app;
 
+import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationChannelGroup;
 import android.app.NotificationManager;
@@ -12,6 +13,7 @@ import android.service.notification.StatusBarNotification;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.Person;
 import androidx.core.app.RemoteInput;
+import androidx.core.content.LocusIdCompat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -45,7 +47,7 @@ public final class PushNotifier {
     static volatile boolean appVisible = false;
 
     /** One line of a conversation; a null sender is the person themselves. */
-    private static final class Line {
+    static final class Line {
         final String sender;
         final CharSequence text;
         final long when;
@@ -86,6 +88,7 @@ public final class PushNotifier {
             return;
         }
         int id = n.notificationId();
+        String section = NotificationSections.shortcutId(n.path);
         NotificationCompat.Builder b = new NotificationCompat.Builder(
                 context, PushCategories.channelId(n.category, n.priority))
                 .setSmallIcon(PushCategories.icon(n.category, n.priority))
@@ -105,7 +108,7 @@ public final class PushNotifier {
             PushPlugin.nudged(n.title, n.body, n.path, n.kind);
         }
         addActions(context, b, n.actions, n, id, null);
-        nm.notify(id, b.build());
+        post(context, nm, id, b, section);
     }
 
     private static void showChat(Context context, NotificationManager nm, PushNotice n, String token) {
@@ -115,16 +118,17 @@ public final class PushNotifier {
             recent = remember(token, new Line(n.title, n.body, System.currentTimeMillis()));
             latest.put(token, n);
         }
-        nm.notify(PushNotice.chatNotificationId(token), chat(context, n, token, recent, false).build());
-        nm.notify(SUMMARY_NOTIFICATION_ID, new NotificationCompat.Builder(
+        post(context, nm, PushNotice.chatNotificationId(token),
+                chat(context, n, token, recent, false), NotificationSections.familyShortcutId());
+        post(context, nm, SUMMARY_NOTIFICATION_ID, new NotificationCompat.Builder(
                 context, PushCategories.channelId(PushCategories.CHAT, n.priority))
                 .setSmallIcon(PushCategories.icon(PushCategories.CHAT, n.priority))
                 .setContentTitle("Family chat")
                 .setGroup(GROUP_CHAT)
                 .setGroupSummary(true)
                 .setAutoCancel(true)
-                .setContentIntent(openIntent(context, "/family", SUMMARY_NOTIFICATION_ID))
-                .build());
+                .setContentIntent(openIntent(context, "/family", SUMMARY_NOTIFICATION_ID)),
+                NotificationSections.familyShortcutId());
     }
 
     private static List<Line> remember(String token, Line line) {
@@ -138,7 +142,8 @@ public final class PushNotifier {
         return new ArrayList<>(lines);
     }
 
-    private static NotificationCompat.Builder chat(
+    /** Visible to the unit test: a chat stays a MessagingStyle conversation, never a section one. */
+    static NotificationCompat.Builder chat(
             Context context, PushNotice n, String token, List<Line> recent, boolean quiet) {
         int id = PushNotice.chatNotificationId(token);
         NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(
@@ -248,7 +253,8 @@ public final class PushNotifier {
             if (n == null) {
                 n = PushNotice.plain("", intent.getStringExtra(PushActionReceiver.EXTRA_TITLE), "");
             }
-            nm.notify(id, chat(context, n, token, recent, true).build());
+            post(context, nm, id, chat(context, n, token, recent, true),
+                    NotificationSections.familyShortcutId());
             return;
         }
         if (ok && !isReply) {
@@ -261,15 +267,31 @@ public final class PushNotifier {
         String text = ok
                 ? "You replied: " + reply
                 : "Could not reach Jarvis. Tap to open the app.";
-        nm.notify(id, new NotificationCompat.Builder(context, PushCategories.channelId(category, 3))
+        String section = NotificationSections.shortcutId(path);
+        post(context, nm, id, new NotificationCompat.Builder(context, PushCategories.channelId(category, 3))
                 .setSmallIcon(PushCategories.icon(category, 3))
                 .setContentTitle(title == null || title.isEmpty() ? "Jarvis" : title)
                 .setContentText(text)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
                 .setSilent(true)
                 .setAutoCancel(true)
-                .setContentIntent(openIntent(context, path == null || path.isEmpty() ? "/" : path, id))
-                .build());
+                .setContentIntent(openIntent(context, path == null || path.isEmpty() ? "/" : path, id)),
+                section);
+    }
+
+    /**
+     * Post a notice with its section's shortcut id, so a launcher that badges
+     * a shortcut badges only that app icon.
+     */
+    static void post(Context context, NotificationManager nm, int id, NotificationCompat.Builder b,
+                     String section) {
+        if (section != null) {
+            b.setShortcutId(section);
+            b.setLocusId(new LocusIdCompat(section));
+        }
+        Notification notification = b.build();
+        if (section != null) NotificationShortcuts.publish(context, section);
+        nm.notify(id, notification);
     }
 
     /** Opens a page of the app, as a notification tap or a view button. */
