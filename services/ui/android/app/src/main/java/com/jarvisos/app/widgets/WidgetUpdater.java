@@ -49,7 +49,6 @@ public final class WidgetUpdater {
         request(context, GamesWidget.class);
         request(context, GameWidget.class);
         request(context, GameIconWidget.class);
-        request(context, SectionIconWidget.class);
         request(context, BibleWidget.class);
         request(context, ScreenTimeWidget.class);
         request(context, WeatherWidget.class);
@@ -289,23 +288,6 @@ public final class WidgetUpdater {
         });
     }
 
-    /** Every 1x1 app icon widget, each with its own section's unread count. */
-    public static void pushSectionWidgets(Context context) {
-        AppWidgetManager mgr = AppWidgetManager.getInstance(context);
-        int[] ids = mgr.getAppWidgetIds(new ComponentName(context, SectionIconWidget.class));
-        if (ids == null || ids.length == 0) return;
-        final int[] widgetIds = ids;
-        onBackground(() -> {
-            final android.util.SparseArray<RemoteViews> out = new android.util.SparseArray<>();
-            for (int id : widgetIds) out.put(id, SectionIconWidget.build(context, id));
-            onMain(() -> {
-                for (int i = 0; i < out.size(); i++) {
-                    mgr.updateAppWidget(out.keyAt(i), out.valueAt(i));
-                }
-            });
-        });
-    }
-
     /** Bible home-screen widget (own streak, today's quiz, memory verses due). */
     public static void pushBible(Context context) {
         AppWidgetManager mgr = AppWidgetManager.getInstance(context);
@@ -513,16 +495,6 @@ public final class WidgetUpdater {
         i.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
         i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         return PendingIntent.getActivity(context, 4500 + appWidgetId, i,
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-    }
-
-    /** Re-pick the app a 1x1 section icon widget shows. */
-    public static PendingIntent configureSectionWidgetPendingIntent(Context context, int appWidgetId) {
-        Intent i = new Intent(context, ConfigureSectionWidgetActivity.class);
-        i.setAction(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE);
-        i.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
-        i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        return PendingIntent.getActivity(context, 4900 + appWidgetId, i,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 }

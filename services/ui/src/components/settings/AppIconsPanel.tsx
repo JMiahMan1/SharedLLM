@@ -133,8 +133,8 @@ export default function AppIconsPanel() {
 
       {!loading && !error && (
         <p className="px-3 pt-2 text-xs text-slate-400" data-testid="app-icons-drawer-note">
-          Home screen icons added here show only their own notifications. App drawer entries share
-          Jarvis&apos;s badge (an Android limit).
+          Home screen icons added here get their own notification dot on launchers that support
+          it. App drawer entries share Jarvis&apos;s badge (an Android limit).
         </p>
       )}
     </section>

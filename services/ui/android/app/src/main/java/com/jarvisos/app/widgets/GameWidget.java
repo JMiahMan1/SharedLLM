@@ -7,13 +7,10 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.os.Bundle;
-import android.view.View;
 import android.widget.RemoteViews;
 
 import com.jarvisos.app.GameIconArt;
 import com.jarvisos.app.R;
-import com.jarvisos.app.ShortcutPaths;
-import com.jarvisos.app.UnreadStore;
 
 import java.util.Locale;
 
@@ -76,14 +73,6 @@ public class GameWidget extends AppWidgetProvider {
                 ? WidgetUpdater.configureGameWidgetPendingIntent(context, appWidgetId)
                 : WidgetUpdater.openPathPendingIntent(context, GameWidgetPaths.path(config.slug), 8000 + appWidgetId));
             views.setContentDescription(R.id.game_root, config == null ? title : "Play " + title);
-            int count = config == null ? 0 : UnreadStore.count(context, ShortcutPaths.gameId(config.slug));
-            String badge = UnreadStore.label(count);
-            if (badge.isEmpty()) {
-                views.setViewVisibility(R.id.game_badge, View.GONE);
-            } else {
-                views.setViewVisibility(R.id.game_badge, View.VISIBLE);
-                views.setTextViewText(R.id.game_badge, badge);
-            }
             return views;
         }
 

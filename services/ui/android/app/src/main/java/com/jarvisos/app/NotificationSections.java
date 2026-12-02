@@ -10,8 +10,7 @@ import java.net.URLDecoder;
  * <p>Android launchers badge a whole package, so every Jarvis notification
  * used to light the same dot. A notification that carries the shortcut id of
  * its section lets launchers that attribute a notification to a shortcut
- * (Pixel and Launcher3) badge only that icon; the section widget draws its own
- * count everywhere else.
+ * (Pixel and Launcher3) badge only that icon.
  *
  * <p>Pure, so the mapping from every route to its shortcut is tested on the
  * JVM without an Android runtime.
