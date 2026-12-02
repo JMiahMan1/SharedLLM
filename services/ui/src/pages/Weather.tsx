@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CloudOff, RefreshCw, Sun } from 'lucide-react';
+import { CloudOff, RefreshCw } from 'lucide-react';
 import { useWeather } from '../hooks/useWeather';
 import { useAuth } from '../context/AuthContext';
 import { useMediaQuery } from '../hooks/useMediaQuery';
@@ -13,10 +13,14 @@ import WeatherEnergyLine from '../components/weather/WeatherEnergyLine';
 import { prefers24Hour } from '../components/weather/format';
 import type { DetailTarget } from '../components/weather/types';
 
-/** Breakpoints that match the phase-2 form-factor sweep. */
-const TABLET_QUERY = '(min-width: 600px)';
-const TABLET_LANDSCAPE_QUERY = '(min-width: 800px)';
-const DESKTOP_QUERY = '(min-width: 1200px)';
+/**
+ * Breakpoints are viewport widths, but the app shell's sidebar already takes
+ * 272px of it, so they are set where the *content* is wide enough: two columns
+ * from 1024px (about 712px of content), three from 1400px (about 1128px).
+ */
+const TABLET_QUERY = '(min-width: 1024px)';
+const DESKTOP_QUERY = '(min-width: 1400px)';
+const SIDE_PANEL_QUERY = '(min-width: 900px)';
 
 /**
  * /weather: one scrollable page, phone first.
@@ -35,20 +39,31 @@ export default function Weather() {
   const [fallbackNowTs] = useState(() => Math.floor(Date.now() / 1000));
 
   const isTablet = useMediaQuery(TABLET_QUERY);
-  const isTabletLandscape = useMediaQuery(TABLET_LANDSCAPE_QUERY);
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
-  const sidePanel = isTabletLandscape || isDesktop;
-  const multiCol = isTablet || isDesktop;
+  const sidePanel = useMediaQuery(SIDE_PANEL_QUERY);
 
   if (isLoading) {
     return (
-      <div className="mx-auto max-w-4xl space-y-4 p-3 sm:p-5" aria-busy="true">
-        <div className="glass-panel flex min-h-[220px] flex-col items-center justify-center gap-2 rounded-3xl p-6 text-center">
-          <Sun size={32} className="animate-pulse text-sky-300" aria-hidden="true" />
-          <p className="text-sm text-slate-400">Loading forecast...</p>
+      <div className="mx-auto w-full max-w-4xl space-y-4 p-3 sm:p-5" aria-busy="true">
+        <p className="sr-only" role="status">Loading forecast...</p>
+        <div className="glass-panel relative min-h-[272px] overflow-hidden rounded-[28px]">
+          <div className="absolute inset-0 bg-gradient-to-b from-sky-700/70 via-sky-900/80 to-slate-950" aria-hidden="true" />
+          <div className="relative flex min-h-[272px] flex-col justify-between p-5">
+            <span className="block h-4 w-28 rounded bg-white/15" />
+            <div className="space-y-3">
+              <span className="block h-16 w-40 rounded-2xl bg-white/15" />
+              <span className="block h-4 w-36 rounded bg-white/10" />
+              <span className="block h-3 w-28 rounded bg-white/10" />
+            </div>
+            <span className="block h-3 w-20 rounded bg-white/10" />
+          </div>
         </div>
-        <div className="glass-panel h-36 animate-pulse rounded-2xl" aria-hidden="true" />
-        <div className="glass-panel h-48 animate-pulse rounded-2xl" aria-hidden="true" />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-hidden="true">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="glass-panel h-[112px] animate-pulse rounded-2xl" />
+          ))}
+        </div>
+        <div className="glass-panel h-40 animate-pulse rounded-3xl" aria-hidden="true" />
       </div>
     );
   }
@@ -78,7 +93,7 @@ export default function Weather() {
 
   return (
     <div
-      className={`mx-auto w-full overflow-x-hidden p-3 sm:p-5 ${isDesktop ? 'max-w-[1200px]' : 'max-w-4xl'}`}
+      className={`mx-auto w-full space-y-4 overflow-x-hidden p-3 sm:p-5 ${isDesktop ? 'max-w-[1240px]' : 'max-w-4xl'}`}
       data-testid="weather-page"
     >
       {data.stale && (
@@ -87,98 +102,86 @@ export default function Weather() {
 
       <WeatherAlerts items={heads} isAdmin={isAdmin} />
 
-      {multiCol ? (
-        <section className="grid gap-4">
-          {/* Tablet portrait: two columns - hero+planner left, detail tiles right. */}
-          {!isTabletLandscape && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="col-span-1 space-y-4">
-                <WeatherHero
-                  data={data}
-                  nowTs={nowTs}
-                  isFetching={isFetching}
-                  onRefresh={() => refetch()}
-                  desktop={isDesktop}
-                />
-                <TodayPlanner
-                  data={data}
-                  nowTs={nowTs}
-                  use24h={use24h}
-                  isAdmin={isAdmin}
-                  hasAlerts={heads.length > 0}
-                  onSelectHour={(hour) => setTarget({ kind: 'hour', hour })}
-                  desktop={isDesktop}
-                />
-              </div>
-              <div className="col-span-1 space-y-4">
-                <DetailTiles
-                  data={data}
-                  nowTs={nowTs}
-                  use24h={use24h}
-                  onOpen={(metric) => setTarget({ kind: 'metric', metric })}
-                  desktop={isDesktop}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Tablet landscape and desktop: three columns - hero+planner, 10-day, detail tiles. */}
-          {isTabletLandscape || isDesktop ? (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              <div className="col-span-1 xl:col-span-1 space-y-4">
-                <WeatherHero
-                  data={data}
-                  nowTs={nowTs}
-                  isFetching={isFetching}
-                  onRefresh={() => refetch()}
-                  desktop={isDesktop}
-                />
-                <TodayPlanner
-                  data={data}
-                  nowTs={nowTs}
-                  use24h={use24h}
-                  isAdmin={isAdmin}
-                  hasAlerts={heads.length > 0}
-                  onSelectHour={(hour) => setTarget({ kind: 'hour', hour })}
-                  desktop={isDesktop}
-                />
-              </div>
-              <div className="col-span-1 xl:col-span-1 space-y-4">
-                <ForecastList
-                  data={data}
-                  onSelectDay={(day, index) => setTarget({ kind: 'day', day, index })}
-                />
-              </div>
-              <div className="col-span-1 xl:col-span-1 space-y-4">
-                <DetailTiles
-                  data={data}
-                  nowTs={nowTs}
-                  use24h={use24h}
-                  onOpen={(metric) => setTarget({ kind: 'metric', metric })}
-                  desktop={isDesktop}
-                />
-              </div>
-            </div>
-          ) : null}
-
-          {/* On tablet portrait the 10-day list spans full width below the columns. */}
-          {!isTabletLandscape && (
+      {isDesktop ? (
+        // Desktop: three columns. Hero and today's plan on the left, the
+        // 10-day list in the middle, detail tiles down the right.
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="space-y-4">
+            <WeatherHero
+              data={data}
+              nowTs={nowTs}
+              isFetching={isFetching}
+              onRefresh={() => refetch()}
+              desktop
+            />
+            <TodayPlanner
+              data={data}
+              nowTs={nowTs}
+              use24h={use24h}
+              isAdmin={isAdmin}
+              hasAlerts={heads.length > 0}
+              onSelectHour={(hour) => setTarget({ kind: 'hour', hour })}
+            />
+          </div>
+          <div className="space-y-4">
             <ForecastList
               data={data}
               onSelectDay={(day, index) => setTarget({ kind: 'day', day, index })}
             />
-          )}
-        </section>
+          </div>
+          <div className="space-y-4">
+            <DetailTiles
+              data={data}
+              nowTs={nowTs}
+              use24h={use24h}
+              onOpen={(metric) => setTarget({ kind: 'metric', metric })}
+            />
+          </div>
+        </div>
+      ) : isTablet ? (
+        // Tablet and narrow desktop: two columns. Hero and today's plan on the
+        // left, detail tiles on the right, the 10-day list full width below.
+        <>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div className="space-y-4">
+              <WeatherHero
+                data={data}
+                nowTs={nowTs}
+                isFetching={isFetching}
+                onRefresh={() => refetch()}
+              />
+              <TodayPlanner
+                data={data}
+                nowTs={nowTs}
+                use24h={use24h}
+                isAdmin={isAdmin}
+                hasAlerts={heads.length > 0}
+                onSelectHour={(hour) => setTarget({ kind: 'hour', hour })}
+              />
+            </div>
+            <div className="space-y-4">
+              <DetailTiles
+                data={data}
+                nowTs={nowTs}
+                use24h={use24h}
+                onOpen={(metric) => setTarget({ kind: 'metric', metric })}
+              />
+            </div>
+          </div>
+          <ForecastList
+            data={data}
+            onSelectDay={(day, index) => setTarget({ kind: 'day', day, index })}
+          />
+        </>
       ) : (
+        // Phone: one column, thumb first.
         <>
           <WeatherHero
             data={data}
             nowTs={nowTs}
             isFetching={isFetching}
             onRefresh={() => refetch()}
-            desktop={false}
           />
-
           <TodayPlanner
             data={data}
             nowTs={nowTs}
@@ -186,20 +189,16 @@ export default function Weather() {
             isAdmin={isAdmin}
             hasAlerts={heads.length > 0}
             onSelectHour={(hour) => setTarget({ kind: 'hour', hour })}
-            desktop={false}
           />
-
           <ForecastList
             data={data}
             onSelectDay={(day, index) => setTarget({ kind: 'day', day, index })}
           />
-
           <DetailTiles
             data={data}
             nowTs={nowTs}
             use24h={use24h}
             onOpen={(metric) => setTarget({ kind: 'metric', metric })}
-            desktop={false}
           />
         </>
       )}

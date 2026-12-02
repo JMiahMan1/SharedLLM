@@ -68,14 +68,18 @@ export default function ForecastList({
                     (day.precip_prob ?? 0) > 0 ? `, ${Math.round(day.precip_prob!)} percent chance of precipitation` : ''
                   }`}
                   data-testid={`day-row-${day.date}`}
-                  className="flex min-h-[52px] w-full items-center gap-2 rounded-xl px-1.5 py-1.5 text-left hover:bg-white/5"
+                  className={`flex min-h-[56px] w-full items-center gap-2 rounded-xl px-1.5 py-1.5 text-left transition-colors hover:bg-white/5 ${
+                    index === 0 ? 'bg-white/[0.04]' : ''
+                  }`}
                 >
-                  <span className="w-11 shrink-0 text-sm font-semibold text-white">
+                  <span
+                    className={`w-11 shrink-0 text-sm font-semibold ${index === 0 ? 'text-sky-300' : 'text-white'}`}
+                  >
                     {dayLabel(day.date, index)}
                   </span>
-                  <WeatherGlyph icon={day.icon} size={18} moonPhase={moonForDay(day)} />
+                  <WeatherGlyph icon={day.icon} size={20} moonPhase={moonForDay(day)} />
                   <span
-                    className="inline-flex w-10 shrink-0 items-center justify-end gap-0.5 text-xs text-sky-300"
+                    className="inline-flex w-10 shrink-0 items-center justify-end gap-0.5 text-xs text-sky-300 tabular-nums"
                     title="Chance of precipitation"
                   >
                     {(day.precip_prob ?? 0) > 0 ? (
@@ -86,22 +90,22 @@ export default function ForecastList({
                       </>
                     ) : null}
                   </span>
-                  <span className="w-7 shrink-0 text-right text-xs text-slate-400">{round(day.low)}°</span>
-                  <div className="relative h-2 min-w-[40px] flex-1 overflow-hidden rounded-full bg-white/10">
+                  <span className="w-7 shrink-0 text-right text-xs text-slate-400 tabular-nums">{round(day.low)}°</span>
+                  <div className="relative h-1.5 min-w-[40px] flex-1 overflow-hidden rounded-full bg-white/10 ring-1 ring-inset ring-white/5">
                     <div
-                      className="absolute inset-y-0 rounded-full bg-gradient-to-r from-sky-400 via-amber-300 to-rose-400"
+                      className="absolute inset-y-0 rounded-full bg-gradient-to-r from-sky-400 via-amber-300 to-rose-400 shadow-[0_0_8px_rgba(56,189,248,0.35)]"
                       data-testid={`day-range-${day.date}`}
                       style={{ left: `${leftPct}%`, width: `${Math.min(100 - leftPct, widthPct)}%` }}
                     />
                     {showDot && (
                       <span
-                        className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-slate-900 bg-white"
+                        className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-slate-900 bg-white shadow"
                         style={{ left: `${dotPct}%` }}
                         aria-hidden="true"
                       />
                     )}
                   </div>
-                  <span className="w-7 shrink-0 text-right text-sm font-semibold text-white">
+                  <span className="w-7 shrink-0 text-right text-sm font-semibold text-white tabular-nums">
                     {round(day.high)}°
                   </span>
                   <ChevronRight size={14} className="shrink-0 text-slate-500" aria-hidden="true" />

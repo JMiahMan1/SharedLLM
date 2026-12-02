@@ -151,7 +151,7 @@ export function metricInfo(key: MetricKey, data: WeatherResponse, use24h: boolea
           sunrise != null && sunset != null
             ? `${formatClock(sunrise, offset, use24h)} to ${formatClock(sunset, offset, use24h)}`
             : 'No sunrise or sunset for this day',
-        hint: 'Daylight',
+        hint: seconds != null ? `${formatDaylight(seconds)} of daylight` : 'Daylight',
       };
     }
     case 'moon': {
