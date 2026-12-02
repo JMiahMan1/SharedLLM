@@ -49,7 +49,7 @@ public final class PushNotifier {
     static volatile boolean appVisible = false;
 
     /** One line of a conversation; a null sender is the person themselves. */
-    private static final class Line {
+    static final class Line {
         final String sender;
         final CharSequence text;
         final long when;
@@ -145,7 +145,8 @@ public final class PushNotifier {
         return new ArrayList<>(lines);
     }
 
-    private static NotificationCompat.Builder chat(
+    /** Visible to the unit test: a chat stays a MessagingStyle conversation, never a section one. */
+    static NotificationCompat.Builder chat(
             Context context, PushNotice n, String token, List<Line> recent, boolean quiet) {
         int id = PushNotice.chatNotificationId(token);
         NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(
