@@ -18,7 +18,9 @@ from services.gateway.agent_loop import (
     is_report_inspection,
     is_verification_action,
     mission_stopped_early,
+    normalize_audit_log,
     outcome_digest,
+    post_nudge_loop_reason,
     read_only_signature,
     report_nudge_finished,
     research_call_refusal,
@@ -931,3 +933,79 @@ def test_workspace_read_raw_non_quiet_404_still_warns(monkeypatch, caplog):
         for rec in caplog.records
         if rec.levelno >= logging.WARNING
     )
+
+
+def test_action_signature_plain_file_read_backwards_compatible():
+    assert action_signature("WorkspaceFileReadRequest", {"file_path": "a.py"}) == "workspacefilereadrequest::'a.py'"
+
+
+def test_action_signature_paginated_reads_distinct_and_no_false_loop():
+    sig0 = action_signature("WorkspaceFileReadRequest", {"file_path": "Sermons/Dec 6/Sermon-WIP.md", "offset_lines": 0, "limit_lines": 15})
+    sig1 = action_signature("WorkspaceFileReadRequest", {"file_path": "Sermons/Dec 6/Sermon-WIP.md", "offset_lines": 15, "limit_lines": 40})
+    sig2 = action_signature("WorkspaceFileReadRequest", {"file_path": "Sermons/Dec 6/Sermon-WIP.md", "offset_lines": 55, "limit_lines": 40})
+    assert len({sig0, sig1, sig2}) == 3
+    history = [(sig0, True, ""), (sig1, True, ""), (sig2, True, ""), (sig0, True, ""), (sig1, True, ""), (sig2, True, "")]
+    assert detect_mission_loop(history) is None
+
+
+def test_action_signature_same_paginated_slice_still_loops():
+    sig = action_signature("WorkspaceFileReadRequest", {"file_path": "Sermons/Dec 6/Sermon-WIP.md", "offset_lines": 0, "limit_lines": 15})
+    history = [(sig, True, "")] * 5
+    assert detect_mission_loop(history) is not None
+
+
+def test_action_signature_workspace_browse_distinguishes_scope_and_pagination():
+    base = {"path": "Sermons"}
+    a = action_signature("WorkspaceBrowseRequest", {**base, "target_workspace_id": "ws-a", "sub_action": "list_files", "offset_lines": 0, "limit_lines": 20})
+    b = action_signature("WorkspaceBrowseRequest", {**base, "target_workspace_id": "ws-b", "sub_action": "list_files", "offset_lines": 0, "limit_lines": 20})
+    c = action_signature("WorkspaceBrowseRequest", {**base, "target_workspace_id": "ws-a", "sub_action": "read_file", "offset_lines": 0, "limit_lines": 20})
+    d = action_signature("WorkspaceBrowseRequest", {**base, "target_workspace_id": "ws-a", "sub_action": "list_files", "offset_lines": 20, "limit_lines": 20})
+    assert len({a, b, c, d}) == 4
+
+
+def test_post_nudge_loop_reason_resets_when_model_breaks_out():
+    nudged_sig = "workspacefilereadrequest::'Sermons/Dec 6/Sermon-WIP.md'@offset_lines=0,limit_lines=15"
+    nudged_reason = f"looping: {nudged_sig} repeated 5 times"
+    history = [(nudged_sig, True, "")] * 5
+    nudged_at = len(history)
+    # After nudge, model switches to a different file and makes progress.
+    for i in range(12):
+        history.append((f"workspacefilereadrequest::'_full_info.txt'@offset_lines={i * 60},limit_lines=60", True, ""))
+    assert post_nudge_loop_reason(history, nudged_at, nudged_reason) is None
+    # Simulate the agent loop state reset: when no loop reason, nudged state clears.
+    nudged_at_state = nudged_at
+    nudged_key_state = nudged_reason
+    loop_reason = detect_mission_loop(history)
+    if not loop_reason:
+        nudged_at_state = None
+        nudged_key_state = None
+    assert nudged_at_state is None
+    assert nudged_key_state is None
+
+
+def test_post_nudge_loop_reason_stops_on_repeated_nudged_call():
+    nudged_reason = "looping: workspacefilereadrequest::'a.md'@offset_lines=0,limit_lines=15 repeated 5 times"
+    sig = "workspacefilereadrequest::'a.md'@offset_lines=0,limit_lines=15"
+    history = [(sig, True, "")] * 5
+    nudged_at = len(history)
+    history.extend([(sig, True, ""), (sig, True, "")])
+    reason = post_nudge_loop_reason(history, nudged_at, nudged_reason)
+    assert reason is not None
+    assert "a.md" in reason
+    assert reason != nudged_reason or "repeated" in reason
+
+
+def test_normalize_audit_log_parallel_batch_never_records_executed_none():
+    audit_log = [
+        {"type": "action", "data": "Executing Tool: biblerequest", "timestamp": 1},
+        {"type": "action_payload", "data": "{\"ref\": \"John 1:1\"}", "timestamp": 2},
+        {"type": "action", "data": "Executing Tool: webreadrequest", "timestamp": 3},
+        {"type": "action_payload", "data": "{\"url\": \"https://example.com\"}", "timestamp": 4},
+        {"type": "result_success", "data": "ok1", "timestamp": 5},
+        {"type": "result_success", "data": "ok2", "timestamp": 6},
+    ]
+    normalized = normalize_audit_log(audit_log)
+    assert normalized
+    assert all("Executed None" not in str(entry.get("data", "")) for entry in normalized)
+    assert any("biblerequest" in str(entry.get("data", "")) for entry in normalized)
+    assert any("webreadrequest" in str(entry.get("data", "")) for entry in normalized)
