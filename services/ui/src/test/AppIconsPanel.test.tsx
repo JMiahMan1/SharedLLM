@@ -69,7 +69,7 @@ describe('AppIconsPanel', () => {
 
     await waitFor(() => expect(mocks.list).toHaveBeenCalled());
     expect(await screen.findByTestId('app-icons-drawer-note')).toHaveTextContent(
-      "Home screen icons added here show only their own notifications. App drawer entries share Jarvis's badge (an Android limit).",
+      "Home screen icons added here get their own notification dot on launchers that support it. App drawer entries share Jarvis's badge (an Android limit).",
     );
   });
 

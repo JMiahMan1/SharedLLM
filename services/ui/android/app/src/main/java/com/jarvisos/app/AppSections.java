@@ -14,7 +14,7 @@ import java.util.Locale;
  * start in the drawer. Pure (no Android imports) so the JVM tests can check
  * that every alias maps to a route and that the manifest agrees with this list.
  */
-public final class AppSections {
+final class AppSections {
 
     /** MainActivity's own component; opening it is not a section launch. */
     static final String MAIN_ACTIVITY = "com.jarvisos.app.MainActivity";
@@ -25,11 +25,11 @@ public final class AppSections {
     /** A home-screen pin is a shortcut of its own, never a dynamic (long-press) one. */
     static final String SHORTCUT_PREFIX = "section:";
 
-    public static final class Section {
-        public final String id;
-        public final String label;
-        public final String route;
-        public final boolean defaultEnabled;
+    static final class Section {
+        final String id;
+        final String label;
+        final String route;
+        final boolean defaultEnabled;
 
         Section(String id, String label, String route, boolean defaultEnabled) {
             this.id = id;
@@ -39,22 +39,22 @@ public final class AppSections {
         }
 
         /** The activity-alias class that appears in the launcher for this section. */
-        public String aliasName() {
+        String aliasName() {
             return ALIAS_PREFIX + id.substring(0, 1).toUpperCase(Locale.ROOT) + id.substring(1);
         }
 
         /** The adaptive icon resource name (mipmap). */
-        public String iconName() {
+        String iconName() {
             return ICON_PREFIX + id;
         }
 
         /** Where a launcher tap on this section's icon goes, like a notification's jarvis://open URI. */
-        public String openUri() {
+        String openUri() {
             return DeepLink.OPEN_URI_PREFIX + route;
         }
 
         /** The pinned home-screen shortcut's id. */
-        public String shortcutId() {
+        String shortcutId() {
             return SHORTCUT_PREFIX + id;
         }
     }
@@ -63,7 +63,7 @@ public final class AppSections {
      * Drawer order. The eight defaults keep the drawer useful without flooding
      * it; the rest start disabled and are switched on in Settings > App icons.
      */
-    public static final List<Section> ALL = Collections.unmodifiableList(Arrays.asList(
+    static final List<Section> ALL = Collections.unmodifiableList(Arrays.asList(
             new Section("bible", "Bible", "/bible", true),
             new Section("cameras", "Cameras", "/cameras", true),
             new Section("music", "Music", "/media", true),
@@ -83,7 +83,7 @@ public final class AppSections {
 
     private AppSections() {}
 
-    public static Section byId(String id) {
+    static Section byId(String id) {
         if (id == null || id.isEmpty()) return null;
         for (Section section : ALL) {
             if (section.id.equals(id)) return section;
@@ -92,7 +92,7 @@ public final class AppSections {
     }
 
     /** The ids that are in the drawer when the app is installed. */
-    public static List<String> defaultEnabledIds() {
+    static List<String> defaultEnabledIds() {
         List<String> ids = new ArrayList<>();
         for (Section section : ALL) {
             if (section.defaultEnabled) ids.add(section.id);
@@ -106,7 +106,7 @@ public final class AppSections {
      * alias this build does not know, so an old or new launcher entry still
      * opens the app instead of a blank screen.
      */
-    public static String routeForComponent(String className) {
+    static String routeForComponent(String className) {
         if (className == null || className.isEmpty() || MAIN_ACTIVITY.equals(className)) return "";
         for (Section section : ALL) {
             if (section.aliasName().equals(className)) return section.route;

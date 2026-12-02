@@ -41,8 +41,6 @@ public final class PushNotifier {
     private static final String GROUP_CHAT = "com.jarvisos.app.FAMILY_CHAT";
     private static final int SUMMARY_NOTIFICATION_ID = 0x10C2;
     private static final int MAX_LINES = 6;
-    /** The summary's key in the unread store; conversations use chatKey(token). */
-    private static final String SUMMARY_KEY = "summary";
 
     /** The conversation open on screen, so it does not buzz while being read. */
     static volatile String activeToken = null;
@@ -110,7 +108,7 @@ public final class PushNotifier {
             PushPlugin.nudged(n.title, n.body, n.path, n.kind);
         }
         addActions(context, b, n.actions, n, id, null);
-        post(context, nm, id, b, section, notificationKey(id));
+        post(context, nm, id, b, section);
     }
 
     private static void showChat(Context context, NotificationManager nm, PushNotice n, String token) {
@@ -121,8 +119,7 @@ public final class PushNotifier {
             latest.put(token, n);
         }
         post(context, nm, PushNotice.chatNotificationId(token),
-                chat(context, n, token, recent, false), NotificationSections.familyShortcutId(),
-                chatKey(token));
+                chat(context, n, token, recent, false), NotificationSections.familyShortcutId());
         post(context, nm, SUMMARY_NOTIFICATION_ID, new NotificationCompat.Builder(
                 context, PushCategories.channelId(PushCategories.CHAT, n.priority))
                 .setSmallIcon(PushCategories.icon(PushCategories.CHAT, n.priority))
@@ -131,7 +128,7 @@ public final class PushNotifier {
                 .setGroupSummary(true)
                 .setAutoCancel(true)
                 .setContentIntent(openIntent(context, "/family", SUMMARY_NOTIFICATION_ID)),
-                NotificationSections.familyShortcutId(), SUMMARY_KEY, false);
+                NotificationSections.familyShortcutId());
     }
 
     private static List<Line> remember(String token, Line line) {
@@ -194,7 +191,6 @@ public final class PushNotifier {
         }
         NotificationManager nm = context.getSystemService(NotificationManager.class);
         if (nm != null) nm.cancel(PushNotice.chatNotificationId(token));
-        UnreadStore.dismiss(context, chatKey(token));
     }
 
     private static void addActions(Context context, NotificationCompat.Builder b, List<PushNotice.Action> actions,
@@ -258,12 +254,11 @@ public final class PushNotifier {
                 n = PushNotice.plain("", intent.getStringExtra(PushActionReceiver.EXTRA_TITLE), "");
             }
             post(context, nm, id, chat(context, n, token, recent, true),
-                    NotificationSections.familyShortcutId(), chatKey(token));
+                    NotificationSections.familyShortcutId());
             return;
         }
         if (ok && !isReply) {
             nm.cancel(id);
-            UnreadStore.dismiss(context, notificationKey(id));
             return;
         }
         String title = intent.getStringExtra(PushActionReceiver.EXTRA_TITLE);
@@ -281,46 +276,22 @@ public final class PushNotifier {
                 .setSilent(true)
                 .setAutoCancel(true)
                 .setContentIntent(openIntent(context, path == null || path.isEmpty() ? "/" : path, id)),
-                section, notificationKey(id));
+                section);
     }
 
     /**
      * Post a notice with its section's shortcut id, so a launcher that badges
-     * a shortcut badges only that app icon, and count it toward the 1x1 widget
-     * of the same section. The delete intent gives the count back when the
-     * notice is swiped away.
+     * a shortcut badges only that app icon.
      */
     static void post(Context context, NotificationManager nm, int id, NotificationCompat.Builder b,
-                     String section, String notificationKey) {
-        post(context, nm, id, b, section, notificationKey, true);
-    }
-
-    /**
-     * The same, with the count optional: a chat summary is a group heading,
-     * not one more unread message, so it carries the family id but is not
-     * counted by the icon.
-     */
-    static void post(Context context, NotificationManager nm, int id, NotificationCompat.Builder b,
-                     String section, String notificationKey, boolean count) {
+                     String section) {
         if (section != null) {
             b.setShortcutId(section);
             b.setLocusId(new LocusIdCompat(section));
-            b.setDeleteIntent(SectionBadgeReceiver.intent(context, notificationKey));
         }
         Notification notification = b.build();
-        if (section != null) {
-            if (count) UnreadStore.post(context, section, notificationKey);
-            NotificationShortcuts.publish(context, section);
-        }
+        if (section != null) NotificationShortcuts.publish(context, section);
         nm.notify(id, notification);
-    }
-
-    private static String notificationKey(int id) {
-        return "n:" + id;
-    }
-
-    private static String chatKey(String token) {
-        return "chat:" + token;
     }
 
     /** Opens a page of the app, as a notification tap or a view button. */
@@ -417,7 +388,6 @@ public final class PushNotifier {
      */
     static void clearAll(Context context) {
         clearConversations();
-        UnreadStore.clearAll(context);
         NotificationManager nm = context.getSystemService(NotificationManager.class);
         if (nm == null) return;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {

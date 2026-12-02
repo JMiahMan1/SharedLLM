@@ -203,8 +203,6 @@ registerPlugin(CommsPlugin.class);
             if (!path.isEmpty()) intent.putExtra(EXTRA_SECTION_OPENED, true);
         }
         if (path.isEmpty() || getBridge() == null) return;
-        // Opening the page means its icon has nothing unread any more.
-        UnreadStore.clearPath(this, path);
         // Consumed, so a recreate (rotation, theme change) does not open it again.
         if (fromDeepLink) {
             intent.removeExtra(PushNotifier.EXTRA_OPEN_PATH);
