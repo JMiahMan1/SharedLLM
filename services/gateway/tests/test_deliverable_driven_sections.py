@@ -39,6 +39,7 @@ from services.gateway.deliverable_sections import (
     section_budget_hint,
     section_evidence_hint,
     section_heading,
+    section_patch_guidance,
     section_progress_stall_notice,
     section_progress_stall_steps,
     section_write_max_chars,
@@ -1027,6 +1028,153 @@ def test_write_mode_refuses_new_external_research_until_a_section_lands():
     assert refusal is not None
     assert "new research is paused" in refusal
     assert "2. What happened during the storm surge?" in refusal
+
+
+ANCHOR_PATH = "Harbour-Log.md"
+ANCHOR_TITLES = [
+    "1. How did the crew signal?",
+    "2. What did the lantern log record?",
+    "3. When did the skiff return?",
+]
+ANCHOR_SKELETON = render_skeleton("Harbour log", ANCHOR_TITLES)
+
+
+def _exact_anchor(guidance: str) -> str:
+    return guidance.split("BEGIN EXACT SECTION ANCHOR\n", 1)[1].split(
+        "\nEND EXACT SECTION ANCHOR", 1
+    )[0]
+
+
+def _patch_template(guidance: str) -> dict:
+    raw = guidance.split("BEGIN READY PATCH TEMPLATE\n", 1)[1].split(
+        "\nEND READY PATCH TEMPLATE", 1
+    )[0]
+    return json.loads(raw)
+
+
+def _other_file_reads() -> dict[str, dict]:
+    reads: dict[str, dict] = {}
+    record_workspace_read(
+        reads,
+        "workspacefilereadrequest",
+        {"path": "notes.md"},
+        {
+            "path": "notes.md",
+            "start_line": 1,
+            "total_lines": 1,
+            "next_offset": None,
+            "content": "1| The north lamp was lit.",
+        },
+        3,
+    )
+    return reads
+
+
+def test_write_mode_refusal_supplies_a_patch_anchor_that_answers_the_section():
+    guidance = section_patch_guidance(
+        ANCHOR_SKELETON, ANCHOR_PATH, ANCHOR_TITLES, "workspace-17"
+    )
+    assert guidance is not None
+    refusal = write_mode_refusal(
+        "workspacefilereadrequest",
+        {"path": "notes.md"},
+        _other_file_reads(),
+        deliverable_path=ANCHOR_PATH,
+        pending_sections=ANCHOR_TITLES,
+        patch_anchor=guidance,
+    )
+    assert refusal is not None
+    assert guidance in refusal
+    patch = _patch_template(refusal)
+    assert patch["@type"] == "WorkspaceFilePatchRequest"
+    assert patch["file_path"] == ANCHOR_PATH
+    assert patch["workspace_id"] == "workspace-17"
+    assert len(patch["chunks"]) == 1
+    chunk = patch["chunks"][0]
+    assert chunk["old_text"] == _exact_anchor(guidance)
+    chunk["new_text"] = chunk["new_text"].replace(
+        "<your section text>", "The crew used two amber flashes."
+    )
+    patched = ANCHOR_SKELETON.replace(chunk["old_text"], chunk["new_text"], 1)
+    assert pending_titles(patched, ANCHOR_TITLES) == ANCHOR_TITLES[1:]
+
+
+def test_write_mode_deliverable_read_returns_the_anchor_without_a_refusal():
+    guidance = section_patch_guidance(
+        ANCHOR_SKELETON, ANCHOR_PATH, ANCHOR_TITLES, "workspace-17"
+    )
+    response = write_mode_refusal(
+        "workspacefilereadrequest",
+        {"path": "./Harbour-Log.md", "limit_lines": 60},
+        {},
+        deliverable_path=ANCHOR_PATH,
+        pending_sections=ANCHOR_TITLES,
+        patch_anchor=guidance,
+    )
+    assert response == guidance
+    assert "WRITE MODE" not in response
+    assert "already read" not in response
+
+
+def test_identical_write_mode_refusal_says_it_is_repeating_and_shows_anchor():
+    guidance = section_patch_guidance(
+        ANCHOR_SKELETON, ANCHOR_PATH, ANCHOR_TITLES, "workspace-17"
+    )
+    arguments = {
+        "deliverable_path": ANCHOR_PATH,
+        "pending_sections": ANCHOR_TITLES,
+        "patch_anchor": guidance,
+    }
+    first = write_mode_refusal(
+        "workspacefilereadrequest",
+        {"path": "notes.md"},
+        _other_file_reads(),
+        **arguments,
+    )
+    second = write_mode_refusal(
+        "workspacefilereadrequest",
+        {"path": "notes.md"},
+        _other_file_reads(),
+        previous_refusal=first,
+        **arguments,
+    )
+    assert first is not None and second is not None
+    assert second != first
+    assert "this exact request was already refused; the anchor you need is below" in second
+    assert _exact_anchor(second) == _exact_anchor(first)
+
+
+def test_patch_anchor_is_bounded_verbatim_and_preserves_non_ascii_text():
+    text = ANCHOR_SKELETON.replace(
+        PENDING_MARKER,
+        "_Pending: cafe\u0301 東京 λ._\n" + "x" * 1500,
+        1,
+    )
+    guidance = section_patch_guidance(
+        text, ANCHOR_PATH, ANCHOR_TITLES, "workspace-17"
+    )
+    assert guidance is not None
+    anchor = _exact_anchor(guidance)
+    assert len(anchor) <= 1200
+    assert anchor == text[text.index(anchor):text.index(anchor) + len(anchor)]
+    assert "cafe\u0301 東京 λ" in anchor
+    assert "ANCHOR TRUNCATED" in guidance
+    assert _patch_template(guidance)["chunks"][0]["old_text"] == anchor
+
+
+def test_section_steering_accepts_the_exact_patch_anchor():
+    guidance = section_patch_guidance(
+        ANCHOR_SKELETON, ANCHOR_PATH, ANCHOR_TITLES, "workspace-17"
+    )
+    assert guidance in next_section_step(
+        ANCHOR_PATH, ANCHOR_TITLES, 3072, patch_anchor=guidance
+    )
+    assert guidance in cut_off_section_correction(
+        9000, ANCHOR_PATH, ANCHOR_TITLES, 3072, patch_anchor=guidance
+    )
+    assert guidance in section_progress_stall_notice(
+        ANCHOR_PATH, ANCHOR_TITLES, 3072, patch_anchor=guidance
+    )
 
 
 def test_write_mode_ends_as_soon_as_a_section_is_answered():
