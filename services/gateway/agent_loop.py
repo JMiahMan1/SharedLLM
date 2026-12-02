@@ -2,6 +2,7 @@ import asyncio
 import base64
 import contextlib
 import hashlib
+import ipaddress
 import json
 import logging
 import math
@@ -14,6 +15,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from datetime import datetime
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 import aiohttp
 import redis.asyncio as redis
@@ -33,6 +35,8 @@ from services.gateway.citations import (
     citations_required,
     dropped_verified_sections,
     extract_required_items,
+    is_alias_source,
+    is_dead_source,
     normalize_url,
     quote_source,
     record_dead_source,
@@ -450,6 +454,39 @@ def _source_slug(value: object, default: str = "item") -> str:
     return slug or default
 
 
+def _calibre_source_key(args: Mapping[str, Any], detail: Mapping[str, Any] | None = None) -> str | None:
+    """The deterministic ``calibre://`` key a ``fetch_text`` call reads into."""
+    detail = detail or {}
+    raw_action = str(args.get("action") or "").strip().lower()
+    if raw_action and raw_action != "calibrerequest":
+        verb = raw_action
+    else:
+        verb = str(
+            args.get("sub_action") or args.get("device_action") or raw_action or ""
+        ).strip().lower()
+    if verb != "fetch_text":
+        return None
+    book_id = detail.get("book_id") or args.get("book_id")
+    if book_id is None or str(book_id).strip() == "":
+        label = str(detail.get("title") or args.get("title") or args.get("query") or "").strip()
+        if not label:
+            return None
+        book_id = _source_slug(label, default="book")
+    key = f"calibre://book/{book_id}"
+    chapter = detail.get("chapter") or args.get("chapter")
+    if isinstance(chapter, dict):
+        which = chapter.get("number") or chapter.get("title") or chapter.get("index")
+        if which is not None and str(which).strip():
+            label = _source_slug(which, default="chapter")
+            part = chapter.get("part") or args.get("part") or 1
+            key = f"{key}/chapter/{label}/part/{part}"
+    elif chapter is not None and str(chapter).strip():
+        label = _source_slug(chapter, default="chapter")
+        part = detail.get("part") or args.get("part") or 1
+        key = f"{key}/chapter/{label}/part/{part}"
+    return key
+
+
 def record_calibre_fetch_text(
     exec_data: object,
     action: object,
@@ -467,14 +504,6 @@ def record_calibre_fetch_text(
     queued: list[dict] = persisted if persisted is not None else []
     if str(action or "").strip().lower() != "calibrerequest":
         return queued
-    args = payload if isinstance(payload, dict) else {}
-    raw_action = str(args.get("action") or "").strip().lower()
-    if raw_action and raw_action != "calibrerequest":
-        verb = raw_action
-    else:
-        verb = str(args.get("sub_action") or args.get("device_action") or raw_action or "").strip().lower()
-    if verb != "fetch_text":
-        return queued
     if not isinstance(exec_data, dict):
         return queued
     if str(exec_data.get("status") or "").strip().upper() not in ("SUCCESS", "OK", "PARTIAL"):
@@ -489,25 +518,51 @@ def record_calibre_fetch_text(
     if not text.strip():
         return queued
 
-    book_id = detail.get("book_id")
-    if book_id is None or str(book_id).strip() == "":
-        label = str(detail.get("title") or args.get("query") or "").strip()
-        if not label:
-            return queued
-        book_id = _source_slug(label, default="book")
-    key = f"calibre://book/{book_id}"
-    chapter = detail.get("chapter")
-    if isinstance(chapter, dict):
-        which = chapter.get("number") or chapter.get("title") or chapter.get("index")
-        if which is not None and str(which).strip():
-            label = _source_slug(which, default="chapter")
-            part = chapter.get("part") or args.get("part") or 1
-            key = f"{key}/chapter/{label}/part/{part}"
+    args = payload if isinstance(payload, dict) else {}
+    key = _calibre_source_key(args, detail)
+    if not key:
+        return queued
 
     stored = record_source(sources, key, text)
     if stored is not None:
         _remember_persisted_source(persisted, key, stored)
     return queued
+
+
+def _bible_source_key(args: Mapping[str, Any], detail: Mapping[str, Any] | None = None) -> str | None:
+    """The deterministic ``bible://`` key a BibleRequest reads into, if any."""
+    detail = detail or {}
+    raw_action = str(args.get("action") or "").strip().lower()
+    if raw_action and raw_action != "biblerequest":
+        verb = raw_action
+    else:
+        verb = str(
+            args.get("sub_action") or args.get("device_action") or raw_action or ""
+        ).strip().lower()
+    if verb == "read":
+        version = _source_slug(detail.get("version") or args.get("version") or "nkjv", default="bible")
+        ref = detail.get("ref") or args.get("ref") or args.get("reference") or ""
+        ref_slug = _source_slug(ref, default="")
+        return f"bible://{version}/{ref_slug}" if ref_slug else None
+    if verb == "study_notes":
+        edition = (
+            detail.get("edition") or detail.get("version")
+            or args.get("edition") or args.get("version") or "bible"
+        )
+        edition_slug = _source_slug(edition, default="bible")
+        ref = detail.get("ref") or args.get("ref") or args.get("reference") or ""
+        ref_slug = _source_slug(ref, default="")
+        return f"bible://study-notes/{edition_slug}/{ref_slug}" if ref_slug else None
+    if verb == "votd":
+        version = _source_slug(detail.get("version") or args.get("version") or "nkjv", default="bible")
+        day = detail.get("day") or args.get("day") or "today"
+        return f"bible://votd/{version}/{_source_slug(day, default='today')}"
+    if verb == "search":
+        version = _source_slug(detail.get("version") or args.get("version") or "nkjv", default="bible")
+        query = detail.get("q") or detail.get("query") or args.get("q") or args.get("query") or ""
+        query_slug = _source_slug(query, default="")
+        return f"bible://search/{version}/{query_slug}" if query_slug else None
+    return None
 
 
 def record_bible_source(
@@ -526,14 +581,6 @@ def record_bible_source(
     queued: list[dict] = persisted if persisted is not None else []
     if str(action or "").strip().lower() != "biblerequest":
         return queued
-    args = payload if isinstance(payload, dict) else {}
-    raw_action = str(args.get("action") or "").strip().lower()
-    if raw_action and raw_action != "biblerequest":
-        verb = raw_action
-    else:
-        verb = str(args.get("sub_action") or args.get("device_action") or raw_action or "").strip().lower()
-    if verb not in ("read", "study_notes", "votd", "search"):
-        return queued
     if not isinstance(exec_data, dict):
         return queued
     if str(exec_data.get("status") or "").strip().upper() not in ("SUCCESS", "OK", "PARTIAL"):
@@ -546,39 +593,186 @@ def record_bible_source(
     message = str(exec_data.get("message") or "")
     if not message.strip():
         return queued
-
-    if verb == "read":
-        version = _source_slug(detail.get("version") or args.get("version") or "nkjv", default="bible")
-        ref = detail.get("ref") or args.get("ref") or args.get("reference") or ""
-        ref_slug = _source_slug(ref, default="")
-        if not ref_slug:
-            return queued
-        key = f"bible://{version}/{ref_slug}"
-    elif verb == "study_notes":
-        edition = detail.get("edition") or detail.get("version") or args.get("edition") or args.get("version") or "bible"
-        edition_slug = _source_slug(edition, default="bible")
-        ref = detail.get("ref") or args.get("ref") or args.get("reference") or ""
-        ref_slug = _source_slug(ref, default="")
-        if not ref_slug:
-            return queued
-        key = f"bible://study-notes/{edition_slug}/{ref_slug}"
-    elif verb == "votd":
-        version = _source_slug(detail.get("version") or args.get("version") or "nkjv", default="bible")
-        day = detail.get("day") or args.get("day") or "today"
-        day_slug = _source_slug(day, default="today")
-        key = f"bible://votd/{version}/{day_slug}"
-    else:  # search
-        version = _source_slug(detail.get("version") or args.get("version") or "nkjv", default="bible")
-        query = detail.get("q") or detail.get("query") or args.get("q") or args.get("query") or ""
-        query_slug = _source_slug(query, default="")
-        if not query_slug:
-            return queued
-        key = f"bible://search/{version}/{query_slug}"
+    args = payload if isinstance(payload, dict) else {}
+    key = _bible_source_key(args, detail)
+    if not key:
+        return queued
 
     stored = record_source(sources, key, message)
     if stored is not None:
         _remember_persisted_source(persisted, key, stored)
     return queued
+
+
+#: How much of a saved source to include when a repeat fetch is answered locally.
+SOURCE_REUSE_VIEW_CHARS = 4000
+#: Read-only tools whose fetched text is kept in the mission source store.
+_SOURCE_REUSE_ACTIONS = frozenset(
+    {"webreadrequest", "webscraperequest", "webscraperrequest", "biblerequest", "calibrerequest"}
+)
+
+
+def source_keys_for_call(
+    action: object,
+    payload: object,
+    exec_data: object = None,
+) -> list[str]:
+    """Source-store keys a read-only fetch call reads (or just read) into."""
+    action_name = str(action or "").strip().lower()
+    args = payload if isinstance(payload, dict) else {}
+    detail = {}
+    if isinstance(exec_data, dict) and isinstance(exec_data.get("detail"), dict):
+        detail = exec_data["detail"]
+    keys: list[str] = []
+    if action_name == "biblerequest":
+        key = _bible_source_key(args, detail)
+        if key:
+            keys.append(key)
+    elif action_name == "calibrerequest":
+        key = _calibre_source_key(args, detail)
+        if key:
+            keys.append(key)
+    elif action_name in _WEB_READ_ACTIONS:
+        keys.extend(_payload_urls(args))
+        resolved = detail.get("resolved_url")
+        if isinstance(resolved, str) and resolved.strip():
+            keys.append(resolved)
+    normalized = [normalize_url(key) for key in keys]
+    return list(dict.fromkeys(key for key in normalized if key))
+
+
+def source_reuse_result(
+    action: object,
+    payload: object,
+    sources: Mapping[str, str] | None,
+    *,
+    source_files: Mapping[str, str] | None = None,
+    steps: Mapping[str, int] | None = None,
+    resolved_urls: Mapping[str, str] | None = None,
+    refresh: bool = False,
+) -> dict | None:
+    """Answer an identical repeat fetch from the mission source store, or None.
+
+    The saved copy is returned (truncated, with its ``.sources`` path) instead of
+    calling the service again. ``refresh``/``force_refresh`` in the payload asks
+    for a genuinely fresh fetch when a tool supports it.
+    """
+    args = payload if isinstance(payload, dict) else {}
+    if refresh or args.get("refresh") or args.get("force_refresh"):
+        return None
+    keys = source_keys_for_call(action, args)
+    if resolved_urls:
+        for key in list(keys):
+            target = resolved_urls.get(key)
+            target_key = normalize_url(target) if target else ""
+            if target_key:
+                keys.append(target_key)
+    store = sources if isinstance(sources, Mapping) else {}
+    files = source_files if isinstance(source_files, Mapping) else {}
+    for key in dict.fromkeys(keys):
+        stored = store.get(key)
+        if not isinstance(stored, str) or not stored.strip():
+            continue
+        if is_dead_source(stored) or is_alias_source(stored):
+            continue
+        file_path = str(files.get(key) or source_store.source_path(key))
+        step = (steps or {}).get(key)
+        when = f"step {step}" if step is not None else "earlier this mission"
+        view = stored
+        if len(view) > SOURCE_REUSE_VIEW_CHARS:
+            view = view[:SOURCE_REUSE_VIEW_CHARS].rstrip() + (
+                "\n...[truncated; read the saved file for the rest]"
+            )
+        return {
+            "action": str(action),
+            "status": "SUCCESS",
+            "message": (
+                f"Already fetched at {when}; saved at {file_path}. Use this saved "
+                f"copy instead of fetching it again.\n\n{view}"
+            ),
+            "detail": {
+                "reused_source": True,
+                "source": key,
+                "saved_to": file_path,
+                "first_step": step,
+            },
+        }
+    return None
+
+
+def sources_ledger(
+    sources: Mapping[str, str] | None,
+    source_files: Mapping[str, str] | None = None,
+    *,
+    limit: int = 40,
+) -> str:
+    """A compact "what we already have and where" list for compressed context.
+
+    Compression summarizes older steps away. Without this ledger the model no
+    longer sees that it fetched nine passages and re-fetches them; one line per
+    source keeps the saved material addressable across compressions.
+    """
+    store = sources if isinstance(sources, Mapping) else {}
+    files = source_files if isinstance(source_files, Mapping) else {}
+    lines: list[str] = []
+    for key, value in store.items():
+        if key == MISSION_SOURCE_KEY:
+            continue
+        if not isinstance(value, str) or not value.strip():
+            continue
+        if is_dead_source(value) or is_alias_source(value):
+            continue
+        file_path = str(files.get(key) or source_store.source_path(key))
+        lines.append(f"  - {key} -> {file_path}")
+    if not lines:
+        return ""
+    if len(lines) > limit:
+        remaining = len(lines) - limit
+        lines = [
+            *lines[:limit],
+            f"  - ... and {remaining} more (see {source_store.INDEX_PATH})",
+        ]
+    return "\n".join(
+        ["Sources already fetched (reuse these saved copies; do not fetch them again):", *lines]
+    )
+
+
+CONTEXT_COMPRESS_THRESHOLD = 3000  # chars before action-log compression
+CONTEXT_KEEP_RECENT = 6  # number of recent entries kept in full
+
+
+def compress_action_log(
+    entries: Iterable[str],
+    *,
+    sources: Mapping[str, str] | None = None,
+    source_files: Mapping[str, str] | None = None,
+    threshold: int = CONTEXT_COMPRESS_THRESHOLD,
+    keep_recent: int = CONTEXT_KEEP_RECENT,
+) -> tuple[str, str]:
+    """Compress older action-log entries into a summary plus recent entries.
+
+    Returns ``(summary, recent_joined)``; ``("", full_log)`` when the log is
+    still short. The summary carries a "Sources already fetched" ledger so a
+    compressed conversation never loses track of the material it saved.
+    """
+    log_entries = list(entries)
+    full_log = "\n".join(log_entries)
+    if len(full_log) <= threshold:
+        return "", full_log
+    older = log_entries[:-keep_recent] if keep_recent else log_entries
+    recent = log_entries[-keep_recent:] if keep_recent else []
+    actions_seen: dict[str, int] = {}
+    for entry in older:
+        if ": " in entry:
+            action_part = entry.split(": ", 1)[1].split(" ->")[0].strip()
+            actions_seen[action_part] = actions_seen.get(action_part, 0) + 1
+    summary_parts = [f"Earlier steps ({len(older)} iterations completed):"]
+    for action, count in sorted(actions_seen.items(), key=lambda x: -x[1]):
+        summary_parts.append(f"  - {action}: {count}x")
+    ledger = sources_ledger(sources, source_files)
+    if ledger:
+        summary_parts.extend(["", ledger])
+    return "\n".join(summary_parts), "\n".join(recent)
 
 
 def record_workspace_read_sources(
@@ -1259,6 +1453,133 @@ def research_call_refusal(
     return None
 
 
+#: Failures to one external host before further reads to it fail fast.
+HOST_FAILURE_LIMIT = 2
+
+
+def _url_host(url: object) -> str:
+    """The lowercased hostname of a URL ("" when it has none)."""
+    try:
+        parts = urlsplit(str(url or "").strip())
+    except ValueError:
+        return ""
+    return (parts.hostname or "").strip().lower().rstrip(".")
+
+
+def is_internal_host(host: object) -> bool:
+    """Whether a host belongs to the household's own network/services.
+
+    Loopback, private/link-local IPs, single-label service names (docker
+    compose aliases such as ``gateway`` or ``homeassistant``) and ``.local`` /
+    ``.internal`` names never get the dead-host treatment: a slow local service
+    is the household's problem to fix, not a reason to skip its data.
+    """
+    name = str(host or "").strip().lower().strip("[]").rstrip(".")
+    if not name:
+        return True
+    if name == "localhost" or name.endswith(".localhost"):
+        return True
+    if name.endswith((".local", ".internal", ".home.arpa", ".lan", ".localdomain")):
+        return True
+    try:
+        address = ipaddress.ip_address(name)
+    except ValueError:
+        # A name with no dot is an internal single-label service name.
+        return "." not in name
+    return bool(
+        address.is_private
+        or address.is_loopback
+        or address.is_link_local
+        or address.is_reserved
+    )
+
+
+def web_failure_kind(result: object) -> str | None:
+    """Classify a web read failure that says the host itself is unhealthy.
+
+    Timeouts, connection/DNS/TLS errors and 5xx responses count against the
+    host. A 404/410 is a dead page (handled elsewhere), and a schema/auth error
+    says nothing about the host, so neither counts.
+    """
+    if not isinstance(result, dict):
+        return None
+    status = str(result.get("status") or "").strip().upper()
+    detail = result.get("detail") if isinstance(result.get("detail"), dict) else {}
+    http_status = detail.get("http_status")
+    if isinstance(http_status, int) and 500 <= http_status <= 599:
+        return "server_error"
+    if status in ("SUCCESS", "OK", "PARTIAL"):
+        return None
+    text = " ".join(
+        str(value or "")
+        for value in (result.get("message"), detail.get("error"), detail.get("exception"))
+    ).lower()
+    if any(marker in text for marker in ("timeout", "timed out", "time out")):
+        return "timeout"
+    if any(
+        marker in text
+        for marker in (
+            "connection error", "connection refused", "connection reset",
+            "connect error", "net::err_", "econnrefused", "econnreset",
+            "enotfound", "getaddrinfo", "name or service not known",
+            "could not resolve", "failed to connect", "network is unreachable",
+            "no route to host", "ssl error", "certificate verify failed",
+        )
+    ):
+        return "connection"
+    return None
+
+
+class HostHealth:
+    """Per-mission web-host health: two failures block further reads to a host."""
+
+    def __init__(self, limit: int = HOST_FAILURE_LIMIT):
+        self._limit = max(1, int(limit))
+        self._failures: dict[str, int] = {}
+
+    def failures(self, host: object) -> int:
+        return self._failures.get(str(host or "").strip().lower(), 0)
+
+    def observe(self, urls: Iterable[str], result: object) -> None:
+        """Record one web result; success resets, a host failure counts."""
+        hosts = {
+            _url_host(url)
+            for url in urls
+            if _url_host(url) and not is_internal_host(_url_host(url))
+        }
+        if not hosts:
+            return
+        kind = web_failure_kind(result)
+        status = str((result or {}).get("status") or "").strip().upper() if isinstance(result, dict) else ""
+        for host in hosts:
+            if kind:
+                self._failures[host] = self._failures.get(host, 0) + 1
+            elif status in ("SUCCESS", "OK"):
+                self._failures.pop(host, None)
+
+    def blocked_host(self, urls: Iterable[str]) -> str | None:
+        """The first host in ``urls`` that already failed twice, if any."""
+        for url in urls:
+            host = _url_host(url)
+            if not host or is_internal_host(host):
+                continue
+            if self._failures.get(host, 0) >= self._limit:
+                return host
+        return None
+
+    def refusal(self, action: object, host: str) -> dict:
+        """The synthetic fail-fast result for a blocked host."""
+        return {
+            "action": str(action),
+            "status": "ERROR",
+            "message": (
+                f"host {host} failed twice this mission; use another source. "
+                "Do not retry this host."
+            ),
+            "detail": {"host_unhealthy": True, "host": host},
+        }
+
+
 #: Once this much of either budget is spent, a missing deliverable gets an
 #: explicit "write it now" instruction on every remaining step.
 DELIVERABLE_WRITE_NOW_FRACTION = 0.75
@@ -1935,14 +2256,28 @@ _REQUIRED_DELIVERABLE_RE = re.compile(
     re.IGNORECASE,
 )
 _WRITE_INTENT_WORDS = frozenset({
-    "write", "writes", "written", "save", "saved", "create", "creates",
-    "produce", "output", "generate", "put", "store", "export",
+    "write", "writes", "written", "save", "saves", "saved", "create", "creates",
+    "produce", "produces", "output", "outputs", "generate", "generates", "put",
+    "store", "stores", "export", "exports",
+})
+_LEAD_IN_STRUCTURE_WORDS = frozenset({
+    "deliverable", "deliverables", "artifact", "artifacts",
 })
 _NEGATING_WORDS = frozenset({"not", "never", "dont", "don't", "without", "avoid", "skip"})
 _REFERENCE_WORDS = frozenset({"of", "from", "about", "regarding", "using", "with", "per", "via", "on"})
 _SENTENCE_BREAK_RE = re.compile(r"[.!?;]\s+|\n+")
 _WORD_RE = re.compile(r"[A-Za-z0-9_'-]+")
 _DELIVERY_PREPOSITION_RE = re.compile(r"\b(?:as|to|into)\s*$", re.IGNORECASE)
+_LIST_ITEM_RE = re.compile(r"^\s*(?:\d+[.)]|[-*+])\s+(.+)$")
+_DELIVERABLE_LABEL_LINE_RE = re.compile(
+    rf"^(?:\./)?(?:[\w.-]+/)*[\w.-]+\.(?:{_GATED_DOC_EXT_PATTERN})\s*:\s*.+$",
+    re.IGNORECASE,
+)
+_SOURCE_MENTION_RE = re.compile(
+    r"\b(?:read|reads|reading|see|sees|consult|consulting|from|based\s+on|"
+    r"quote|quoting|cite|citing|use|using|sources?)\s+[`\"']?$",
+    re.IGNORECASE,
+)
 
 
 def _has_write_intent(words: list[str], *, window: int | None = None) -> bool:
@@ -1967,28 +2302,97 @@ def _asks_to_write(prefix: str) -> bool:
     return bool(_DELIVERY_PREPOSITION_RE.search(prefix)) and _has_write_intent(words[:-1])
 
 
+def _line_is_write_lead_in(line: str) -> bool:
+    """Whether a line introduces a list whose items are documents to create.
+
+    A heading or lead-in such as ``Deliverables:``, ``Outputs:`` or
+    ``Files to create inside ...:`` makes every document named in the items
+    below it a required deliverable, even when the item itself omits a verb.
+    """
+    words = [word.lower() for word in _WORD_RE.findall(line)]
+    if not words:
+        return False
+    structural = any(word in _LEAD_IN_STRUCTURE_WORDS for word in words)
+    if not (structural or _has_write_intent(words)):
+        return False
+    stripped = line.strip()
+    if stripped.endswith(":") or stripped.startswith("#"):
+        return True
+    if re.search(r"\b(?:following|below)\b", stripped, re.IGNORECASE):
+        return True
+    # A short standalone lead-in ("Deliverables", "Outputs") is enough.
+    return structural and len(words) <= 12
+
+
+def _deliverable_item_body(line: str) -> str | None:
+    """The text of a numbered/bulleted item or a ``Name.ext: description`` line."""
+    match = _LIST_ITEM_RE.match(line)
+    if match:
+        return match.group(1).strip()
+    if _DELIVERABLE_LABEL_LINE_RE.match(line.strip()):
+        return line.strip()
+    return None
+
+
+def _deliverable_name_counts(prefix: str, *, allow_lead: bool = False) -> bool:
+    """Whether a name at the end of ``prefix`` is a document to write.
+
+    ``allow_lead`` carries write intent from the list's heading/lead-in. Even
+    then, a name introduced only as reading material ("read notes.md", "based
+    on notes.md") is not a deliverable.
+    """
+    words = [word.lower() for word in _WORD_RE.findall(prefix)]
+    if words and words[-1] in _REFERENCE_WORDS:
+        return False
+    if _has_write_intent(words, window=8):
+        return True
+    if _DELIVERY_PREPOSITION_RE.search(prefix) and _has_write_intent(words[:-1]):
+        return True
+    if not allow_lead:
+        return False
+    if _SOURCE_MENTION_RE.search(prefix):
+        return False
+    return not any(word in _NEGATING_WORDS for word in words[-3:])
+
+
 def required_deliverables(query: str) -> list[str]:
     """Document paths a mission explicitly asks to write, not merely mention.
 
     Detects path-like tokens with one of the gated document extensions (the same
-    set the citation gate reads). Within a sentence, a name counts only when a
-    write-intent verb appears in the eight words before it, or when an
-    "as/to/into <name>" phrase follows such a verb. Normalizes
-    quotes/backticks/trailing punctuation, preserves order without duplicates,
-    and keeps no mission-specific filenames.
+    set the citation gate reads). A name counts when a write-intent verb appears
+    in the eight words before it, when an "as/to/into <name>" phrase follows
+    such a verb, or when it is an item (numbered, bulleted, or ``Name.ext:``)
+    under a heading/lead-in with write intent ("Deliverables", "Outputs",
+    "Files to create", "... to create inside ..."). A name introduced only as
+    material to read ("read notes.md", "based on notes.md") never counts.
+    Normalizes quotes/backticks/trailing punctuation, preserves order without
+    duplicates, and keeps no mission-specific filenames.
     """
     found: list[str] = []
-    for sentence in _SENTENCE_BREAK_RE.split(str(query or "")):
-        for match in _REQUIRED_DELIVERABLE_RE.finditer(sentence):
-            if not _asks_to_write(sentence[:match.start()]):
-                continue
-            path = match.group(1).strip("\"'`").rstrip(".,;:!?)]}>")
-            if path.startswith("./"):
-                path = path[2:]
-            extension = path.rsplit(".", 1)[-1].lower()
-            path = f"{path[: -(len(extension) + 1)]}.{extension}" if extension else path
-            if path not in found:
-                found.append(path)
+    lead_intent = False
+    for raw_line in str(query or "").splitlines() or [""]:
+        if not raw_line.strip():
+            continue
+        item_body = _deliverable_item_body(raw_line)
+        if item_body is not None:
+            allow_lead = lead_intent
+        else:
+            lead_intent = _line_is_write_lead_in(raw_line.strip())
+            item_body = raw_line.strip()
+            allow_lead = False
+        for sentence in _SENTENCE_BREAK_RE.split(item_body):
+            for match in _REQUIRED_DELIVERABLE_RE.finditer(sentence):
+                if not _deliverable_name_counts(
+                    sentence[:match.start()], allow_lead=allow_lead
+                ):
+                    continue
+                path = match.group(1).strip("\"'`").rstrip(".,;:!?)]}>")
+                if path.startswith("./"):
+                    path = path[2:]
+                extension = path.rsplit(".", 1)[-1].lower()
+                path = f"{path[: -(len(extension) + 1)]}.{extension}" if extension else path
+                if path not in found:
+                    found.append(path)
     return found
 
 
@@ -3826,6 +4230,8 @@ async def _execute_read_only_group(
     resolved_urls: Mapping[str, str] | None = None,
     sources: Mapping[str, str] | None = None,
     source_files: Mapping[str, str] | None = None,
+    source_steps: Mapping[str, int] | None = None,
+    host_health: HostHealth | None = None,
 ) -> dict[str, Any]:
     """Run a contiguous read-only batch concurrently and combine one observation.
 
@@ -3853,11 +4259,29 @@ async def _execute_read_only_group(
 
     for index, call in enumerate(calls):
         action = _normalized_action(call)
+        payload = _call_payload(call)
+        urls = _payload_urls(payload)
+        if host_health is not None and action in _WEB_READ_ACTIONS:
+            blocked_host = host_health.blocked_host(urls)
+            if blocked_host:
+                planned[index] = host_health.refusal(action, blocked_host)
+                continue
+        if action in _SOURCE_REUSE_ACTIONS:
+            reuse = source_reuse_result(
+                action,
+                payload,
+                sources,
+                source_files=source_files,
+                steps=source_steps,
+                resolved_urls=resolved_urls,
+            )
+            if reuse is not None:
+                planned[index] = reuse
+                continue
         if executed_signatures is None or action not in _REPEATABLE_WEB_ACTIONS:
             continue
         signature = read_only_signature(call)
         signatures_by_index[index] = signature
-        urls = _payload_urls(_call_payload(call))
         is_named_allow = bool(urls) and all(normalize_url(url) in allowed_norm for url in urls)
         grant_new = (
             research_closed
@@ -3985,7 +4409,9 @@ async def _execute_read_only_group(
             if signature is None:
                 continue
             detail = result.get("detail")
-            if isinstance(detail, dict) and detail.get("repeated"):
+            if isinstance(detail, dict) and (
+                detail.get("repeated") or detail.get("reused_source")
+            ):
                 continue  # synthetic repeats do not refresh the first iteration
             status = str(result.get("status") or "").upper()
             http_status = detail.get("http_status") if isinstance(detail, dict) else None
@@ -3993,6 +4419,19 @@ async def _execute_read_only_group(
             # Timeouts, 429s, 5xx and auth errors must remain retryable.
             if status in ("SUCCESS", "OK") or http_status in (404, 410):
                 executed_signatures[signature] = current_iteration
+
+    if host_health is not None:
+        for call, result in zip(calls, clean, strict=False):
+            if _normalized_action(call) not in _WEB_READ_ACTIONS:
+                continue
+            detail = result.get("detail") if isinstance(result, dict) else None
+            if isinstance(detail, dict) and (
+                detail.get("reused_source")
+                or detail.get("repeated")
+                or detail.get("host_unhealthy")
+            ):
+                continue  # synthetic results prove nothing about host health
+            host_health.observe(_payload_urls(_call_payload(call)), result)
 
     repeated_count = sum(
         1
@@ -7135,6 +7574,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     _resolved_urls: dict[str, str] = {}
     _mission_sources: dict[str, str] = {}
     record_mission_source(_mission_sources, query)
+    # canonical source key -> first iteration it was fetched, for reuse notes
+    _source_fetch_steps: dict[str, int] = {}
+    # per-mission external web-host health: stop retrying a host that failed twice
+    _host_health = HostHealth()
     _required_items: list[str] = extract_required_items(query)
     # canonical source URL -> persisted .sources/...txt path, for quote messages
     _source_files: dict[str, str] = {}
@@ -7842,37 +8285,23 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         """Compress action_log into a summary + recent entries to prevent context bloat.
 
         When action_log exceeds COMPRESS_THRESHOLD chars, older entries are summarized
-        into a compact header. Only the most recent entries are kept in full.
+        into a compact header that also carries the fetched-sources ledger. Only the
+        most recent entries are kept in full.
 
         Returns: (compressed_summary, recent_entries_joined)
         """
-        COMPRESS_THRESHOLD = 3000  # chars before triggering compression
-        KEEP_RECENT = 6  # number of recent entries to keep in full
-
-        full_log = "\n".join(action_log)
-        if len(full_log) <= COMPRESS_THRESHOLD:
-            return "", full_log
-
-        # Summarize older entries
-        older = action_log[:-KEEP_RECENT]
-        recent = action_log[-KEEP_RECENT:]
-
-        # Build compact summary of older entries
-        actions_seen: dict[str, int] = {}
-        for entry in older:
-            # Extract action name from "Step N: action_name -> result" or "ITERATION N: ..."
-            if ": " in entry:
-                action_part = entry.split(": ", 1)[1].split(" ->")[0].strip()
-                actions_seen[action_part] = actions_seen.get(action_part, 0) + 1
-
-        summary_parts = [f"Earlier steps ({len(older)} iterations completed):"]
-        for action, count in sorted(actions_seen.items(), key=lambda x: -x[1]):
-            summary_parts.append(f"  - {action}: {count}x")
-
-        summary = "\n".join(summary_parts)
-        recent_joined = "\n".join(recent)
-
-        log.info(f"[AgentLoop] Context compressed: {len(older)} older entries summarized, {len(recent)} recent kept")
+        summary, recent_joined = compress_action_log(
+            action_log,
+            sources=_mission_sources,
+            source_files=_source_files,
+        )
+        if not summary:
+            return "", recent_joined
+        kept = min(CONTEXT_KEEP_RECENT, len(action_log))
+        log.info(
+            f"[AgentLoop] Context compressed: {len(action_log) - kept} older entries summarized, "
+            f"{kept} recent kept"
+        )
         return summary, recent_joined
 
     async def _save_checkpoint(iter_num: int) -> None:
@@ -8748,6 +9177,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         resolved_urls=_resolved_urls,
                         sources=_mission_sources,
                         source_files=_source_files,
+                        source_steps=_source_fetch_steps,
+                        host_health=_host_health,
                     )
                     exec_data = _ro_combined
                     _closed_web_budget -= int(
@@ -8790,6 +9221,17 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             persisted=_member_records,
                             clone_records=_clone_records,
                         )
+                        if (
+                            isinstance(_ro_res, dict)
+                            and str(_ro_res.get("status") or "").upper()
+                            in ("SUCCESS", "OK", "PARTIAL")
+                            and not is_tool_failure(_ro_res)
+                        ):
+                            for _src_key in source_keys_for_call(
+                                _act, _ro_payload, _ro_res
+                            ):
+                                if _src_key in _mission_sources:
+                                    _source_fetch_steps.setdefault(_src_key, iter_num)
                         if (
                             _act == "workspacebrowserequest"
                             and isinstance(_ro_res, dict)
@@ -10499,6 +10941,33 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         }
                         _skip_post = True
 
+                if not _skip_post and lookup_action in _SOURCE_REUSE_ACTIONS:
+                    _reused = source_reuse_result(
+                        lookup_action,
+                        payload,
+                        _mission_sources,
+                        source_files=_source_files,
+                        steps=_source_fetch_steps,
+                        resolved_urls=_resolved_urls,
+                    )
+                    if _reused is not None:
+                        exec_data = _reused
+                        _skip_post = True
+                        log.info(
+                            f"[AgentLoop] Reused saved source for {lookup_action}: "
+                            f"{_reused['detail'].get('source')}"
+                        )
+
+                if not _skip_post and lookup_action in _WEB_READ_ACTIONS:
+                    _blocked_host = _host_health.blocked_host(_payload_urls(payload))
+                    if _blocked_host:
+                        exec_data = _host_health.refusal(lookup_action, _blocked_host)
+                        _skip_post = True
+                        log.info(
+                            f"[AgentLoop] Refused {lookup_action}: host {_blocked_host} "
+                            "failed twice this mission"
+                        )
+
                 if not _skip_post and lookup_action in _REPEATABLE_WEB_ACTIONS:
                     _web_urls = _payload_urls(payload)
                     _web_allowed = {normalize_url(u) for u in _closed_web_allow_urls()}
@@ -10754,6 +11223,29 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         persisted=_persist_records,
                         clone_records=_clone_records,
                     )
+                    if (
+                        lookup_action in _WEB_READ_ACTIONS
+                        and not (
+                            isinstance(exec_data, dict)
+                            and isinstance(exec_data.get("detail"), dict)
+                            and (
+                                exec_data["detail"].get("reused_source")
+                                or exec_data["detail"].get("host_unhealthy")
+                            )
+                        )
+                    ):
+                        _host_health.observe(_payload_urls(payload), exec_data)
+                    if (
+                        isinstance(exec_data, dict)
+                        and str(exec_data.get("status") or "").upper()
+                        in ("SUCCESS", "OK", "PARTIAL")
+                        and not is_tool_failure(exec_data)
+                    ):
+                        for _src_key in source_keys_for_call(
+                            lookup_action, payload, exec_data
+                        ):
+                            if _src_key in _mission_sources:
+                                _source_fetch_steps.setdefault(_src_key, iter_num)
                     # Full record for .raven/events: credentials scrubbed, full source text
                     # replaced by a pointer (it is saved whole under .sources/).
                     events.record_raw("tool_result", {

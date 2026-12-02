@@ -11,6 +11,7 @@ from services.gateway.agent_loop import (
     MissionEventStream,
     extract_action_batch,
     missing_required_deliverable,
+    missing_required_deliverables,
     required_deliverables,
 )
 
@@ -41,6 +42,85 @@ def test_required_deliverables_only_names_documents_asked_to_write():
         "Write the report as raven-x-report.md in the mission workspace"
     ) == ["raven-x-report.md"]
     assert required_deliverables("save it to docs/notes.md") == ["docs/notes.md"]
+
+
+def test_required_deliverables_reads_a_heading_list_with_several_files_per_item():
+    query = """Deliverables to create inside workspace demo-ws:
+1. Field-Guide.md: A thorough guide covering the theme.
+2. Talk-Notes.md, Talk-Notes.docx, Talk-Script.md, and Talk-Script.docx: A complete set; generate clean .docx versions from the markdown files.
+3. Slides-Outline.md: A clear slide-by-slide outline.
+"""
+    assert required_deliverables(query) == [
+        "Field-Guide.md",
+        "Talk-Notes.md",
+        "Talk-Script.md",
+        "Slides-Outline.md",
+    ]
+
+
+def test_required_deliverables_reads_bulleted_and_outputs_lists():
+    bulleted = """## Deliverables
+
+- report.md: the main report
+- appendix.txt - supporting tables
+"""
+    assert required_deliverables(bulleted) == ["report.md", "appendix.txt"]
+
+    outputs = """Outputs:
+1) findings.md
+2) summary.rst
+"""
+    assert required_deliverables(outputs) == ["findings.md", "summary.rst"]
+
+    labels = """Files to create:
+
+findings.md: the findings
+notes.txt: working notes
+"""
+    assert required_deliverables(labels) == ["findings.md", "notes.txt"]
+
+
+def test_required_deliverables_ignores_sources_named_inside_a_list():
+    query = """Deliverables to create:
+1. report.md
+2. read notes.md for context and write summary.md
+3. based on drafts/old.md, produce final.md
+"""
+    assert required_deliverables(query) == ["report.md", "summary.md", "final.md"]
+
+    assert required_deliverables(
+        "Read README.md and summarize it in chat"
+    ) == []
+
+
+def test_multi_file_heading_list_drives_skeletons_and_missing_checks():
+    """The mission-start entry point turns the list into per-file deliverables."""
+    from services.gateway.deliverable_sections import derive_sections, render_skeleton
+
+    query = """Deliverables to create inside workspace demo-ws:
+1. Field-Guide.md: A thorough guide covering the theme.
+2. Talk-Notes.md and Talk-Script.md: A complete set.
+3. Slides-Outline.md: A clear outline.
+"""
+    paths = required_deliverables(query)
+    assert paths == [
+        "Field-Guide.md",
+        "Talk-Notes.md",
+        "Talk-Script.md",
+        "Slides-Outline.md",
+    ]
+    sections = derive_sections(query)
+    assert sections
+    for path in paths:
+        skeleton = render_skeleton(path, sections)
+        assert skeleton.startswith("# ")
+        assert "_Pending" in skeleton
+
+    async def absent(_path: str) -> str | None:
+        return None
+
+    missing = asyncio.run(missing_required_deliverables(query, absent))
+    assert missing == paths
 
 
 def test_missing_required_deliverable_blocks_until_file_is_written():
