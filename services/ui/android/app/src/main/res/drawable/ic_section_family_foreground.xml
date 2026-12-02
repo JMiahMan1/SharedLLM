@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Family's glyph, kept inside the 66% safe zone of the 108dp adaptive icon. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/mi_chat"
+    android:insetLeft="27dp"
+    android:insetTop="27dp"
+    android:insetRight="27dp"
+    android:insetBottom="27dp" />
