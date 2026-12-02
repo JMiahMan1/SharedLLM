@@ -3,7 +3,9 @@ from services.gateway.agent_loop import (
     CITATION_SALVAGE_PREFIX,
     OllamaProvider,
     _has_valid_workspace_id,
+    _malformed_tool_correction,
     _next_batch_step,
+    _structured_tool_problem,
     _truncated_action_correction,
     _truncated_write_correction,
     action_signature,
@@ -17,6 +19,7 @@ from services.gateway.agent_loop import (
     guidance_branch,
     is_report_inspection,
     is_verification_action,
+    last_llm_reply_text,
     mission_stopped_early,
     normalize_audit_log,
     outcome_digest,
@@ -1009,3 +1012,147 @@ def test_normalize_audit_log_parallel_batch_never_records_executed_none():
     assert all("Executed None" not in str(entry.get("data", "")) for entry in normalized)
     assert any("biblerequest" in str(entry.get("data", "")) for entry in normalized)
     assert any("webreadrequest" in str(entry.get("data", "")) for entry in normalized)
+
+
+# --- A tool call the model clearly meant: decode it, or say exactly why not ---
+# Live mission 2026-12-02: a JSON array with ONE WorkspaceFilePatchRequest for
+# one section (quoted prose, literal newlines) was dropped with
+# "model returned 0 tool call(s)" / "No valid tool call found in textual
+# response". These cases go through the batch entry point the loop uses.
+
+
+def _patch_array(new_text: str, old_text: str = "## Harbour") -> str:
+    return (
+        '[{"@type": "WorkspaceFilePatchRequest", "file_path": "harbour.md", '
+        '"chunks": [{"old_text": "' + old_text + '", "new_text": "' + new_text + '"}]}]'
+    )
+
+
+def test_batch_patch_with_literal_newlines_parses():
+    text = _patch_array("## Harbour\n\nMira lit the lantern.\nThe keeper waved.\n")
+    batch = extract_action_batch(text)
+    assert batch is not None, "a patch section with real newlines must parse"
+    assert batch[0]["action"] == "WorkspaceFilePatchRequest"
+    assert batch[0]["file_path"] == "harbour.md"
+    assert batch[0]["chunks"][0]["old_text"] == "## Harbour"
+    assert "\n" in batch[0]["chunks"][0]["new_text"]
+    assert "Mira lit the lantern." in batch[0]["chunks"][0]["new_text"]
+
+
+def test_batch_patch_with_tabs_and_control_chars_parses():
+    text = _patch_array("## Harbour\t\nMira\tlit\tthe\tlantern.\r\n")
+    batch = extract_action_batch(text)
+    assert batch is not None
+    assert "\t" in batch[0]["chunks"][0]["new_text"]
+    assert "\r" in batch[0]["chunks"][0]["new_text"]
+
+
+def test_batch_patch_with_curly_quotes_and_non_ascii_parses():
+    # Built from code points because the repo bans literal curly quotes/em dash.
+    curly_quote = chr(0x201C) + "Mira's lantern" + chr(0x201D)
+    em_dash = chr(0x2014)
+    new_text = f"{curly_quote} {em_dash} אוֹר λύχνος, the keeper wrote.\n"
+    batch = extract_action_batch(_patch_array(new_text))
+    assert batch is not None
+    assert curly_quote in batch[0]["chunks"][0]["new_text"]
+    assert "אוֹר" in batch[0]["chunks"][0]["new_text"]
+    assert "λύχνος" in batch[0]["chunks"][0]["new_text"]
+
+
+def test_batch_patch_with_unescaped_ascii_quotes_parses():
+    text = _patch_array('She said "the lantern is lit" and left.')
+    batch = extract_action_batch(text)
+    assert batch is not None, "an unambiguous quoted phrase must be repaired"
+    assert batch[0]["chunks"][0]["new_text"] == 'She said "the lantern is lit" and left.'
+
+
+def test_ambiguous_quote_in_a_complete_reply_reports_the_error_not_a_cut_off():
+    # No closing quote for new_text makes quote repair ambiguous, but the array
+    # itself ends with ]: the model finished, so the loader must not pretend the
+    # provider cut it off and must not execute an invented patch.
+    text = _patch_array('She said "hello" and left.').replace(
+        'and left."}]}]', "and left}]}]"
+    )
+    assert text.endswith("]")
+    meta: dict = {}
+    assert extract_action_batch(text, meta=meta) is None
+    assert not meta.get("truncated_write")
+    assert meta["malformed_tool_call"] is True
+    assert "JSON error" in meta["malformed_error"]
+    assert "clearly contains a tool call" in _malformed_tool_correction(meta)
+
+
+def test_batch_patch_in_json_fence_with_brackets_in_content_parses():
+    new_text = "See [the harbour map](https://example.test/map) first.\n"
+    text = "```json\n" + _patch_array(new_text) + "\n```"
+    batch = extract_action_batch(text)
+    assert batch is not None, "the fence body must be taken whole, not cut at the first ]"
+    assert "[the harbour map]" in batch[0]["chunks"][0]["new_text"]
+
+
+def test_batch_patch_with_trailing_commas_parses():
+    text = (
+        '[{"@type": "WorkspaceFilePatchRequest", "file_path": "harbour.md", '
+        '"chunks": [{"old_text": "## Harbour", "new_text": "Mira lit it.",},],},]'
+    )
+    batch = extract_action_batch(text)
+    assert batch is not None
+    assert batch[0]["chunks"][0]["new_text"] == "Mira lit it."
+
+
+def test_single_patch_with_literal_newlines_parses():
+    text = (
+        '{"@type": "WorkspaceFilePatchRequest", "file_path": "harbour.md", '
+        '"chunks": [{"old_text": "## Harbour", "new_text": "## Harbour\n\nA new line."}]}'
+    )
+    action = extract_action_json(text)
+    assert action is not None
+    assert action["chunks"][0]["new_text"] == "## Harbour\n\nA new line."
+
+
+def test_unparseable_intended_call_reports_the_exact_json_error():
+    # A clear tool-call array whose JSON has a missing comma: unambiguous failure.
+    text = (
+        '[{"@type": "WorkspaceFilePatchRequest" "file_path": "harbour.md", '
+        '"chunks": [{"old_text": "a", "new_text": "b"}]}]'
+    )
+    meta: dict = {}
+    assert extract_action_batch(text, meta=meta) is None
+    assert meta.get("malformed_tool_call") is True
+    assert "JSON error at line 1 column" in meta["malformed_error"]
+    assert meta.get("malformed_excerpt")
+    correction = _malformed_tool_correction(meta)
+    assert "clearly contains a tool call" in correction
+    assert "escape every double quote" in correction
+    assert "\\n" in correction
+
+
+def test_invalid_patch_guidance_names_the_missing_field():
+    text = '[{"@type": "WorkspaceFilePatchRequest", "file_path": "harbour.md"}]'
+    meta: dict = {}
+    assert extract_action_batch(text, meta=meta) is None
+    assert meta.get("malformed_tool_call") is True
+    assert "chunks" in meta["malformed_error"]
+    assert _structured_tool_problem(
+        {"@type": "WorkspaceFilePatchRequest", "file_path": "harbour.md"}
+    ) and "chunks" in _structured_tool_problem(
+        {"@type": "WorkspaceFilePatchRequest", "file_path": "harbour.md"}
+    )
+
+
+def test_last_llm_reply_keeps_a_long_reply_not_just_the_stream_tail():
+    reply = "plan\n" + ("The keeper rowed across the harbour. " * 500)
+    stored = last_llm_reply_text(reply, [{"type": "reasoning", "data": 'ven-v6"}\n]'}])
+    assert stored == reply[:20_000]
+    assert len(stored) > 4000
+
+
+def test_last_llm_reply_stitches_chunked_stream_events_when_reply_is_missing():
+    chunks = ["The keeper ", "rowed across ", "the harbour at dawn."]
+    audit = [{"type": "reasoning", "data": chunk} for chunk in chunks]
+    audit.append({"type": "action", "data": "Executing Tool: workspaceshellrequest"})
+    audit.append({"type": "reasoning", "data": "Only the tail."})
+    stored = last_llm_reply_text(None, audit)
+    assert stored == "Only the tail."
+    stored_all = last_llm_reply_text(None, audit[:3])
+    assert stored_all == "".join(chunks)
