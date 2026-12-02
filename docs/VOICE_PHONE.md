@@ -102,6 +102,18 @@ cannot have one route still has the others.
 
 ## Still not built
 
+- **A continuous wake word.** `AssistService` accepts a wake flag and trims "hey jarvis" with `VoiceTurnRules.wake()`, but nothing feeds continuous audio to this path. A production wake word needs always-on on-device detection (30-40 dB SNR minimum), minimal battery impact, and honest privacy story (local detection only). See `services/ui/android/app/src/test/java/com/jarvisos/app/VoiceTurnRulesTest.java` for existing wake flag tests.
+
+- **Android assistant role.** `android.app.role.ASSISTANT` + `VoiceInteractionService` integration for system-wide assistant access. Not built yet.
+
+- **Hardware wake button.** Media button receiver and physical button support for wake/trigger. Not built yet.
+
+- **Quick Settings tile.** Android Quick Settings tile for one-tap voice access. Not built yet.
+
+- **Home-screen widget.** "Talk to Jarvis" widget for home screen launch. Not built yet.
+
+- **Real on-device wake word detector.** Full on-device wake word detection replacing server-side recording approach. Not built yet.
+
 - **A continuous wake word.** `AssistService` accepts a wake flag and trims "hey jarvis" with
   `VoiceTurnRules.wake`, but nothing feeds it continuous audio yet: hearing a wake word all day
   needs an on-device detector (or a permanently listening STT loop) and an honest battery story.
