@@ -64,6 +64,7 @@ from services.gateway.config import (
     WORKSPACE_RUNTIME_SVC,
 )
 from services.gateway.deliverable_sections import (
+    SectionProgressStall,
     cut_off_section_correction,
     deliverable_progress,
     deliverable_stall_steps,
@@ -77,6 +78,8 @@ from services.gateway.deliverable_sections import (
     render_skeleton,
     salvage_deliverables,
     section_evidence_hint,
+    section_progress_stall_notice,
+    section_progress_stall_steps,
     section_titles_for_deliverable,
     section_write_max_chars,
     stall_notice,
@@ -7828,6 +7831,13 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     if max_iterations < 1:
         max_iterations = MAX_TOOL_ITERATIONS
 
+    # Section-progress stall: count steps with a pending deliverable section
+    # and no answered section, regardless of how many new sources arrive. New
+    # evidence is not progress; only a section body replaced is.
+    _section_progress_stall = SectionProgressStall(
+        section_progress_stall_steps(max_iterations)
+    )
+
     # Runtime hard wall-clock cap for a single mission. Operational config MUST be
     # read from the Config DB (GlobalSetting `raven_max_total_seconds`), NOT from
     # .env/env; the runtime only reads .env during seeding. Falls back to the
@@ -8911,11 +8921,51 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             if _progress_notice
                             else _stall_text
                         )
+                    # Section-progress stall: a mission that keeps adding new
+                    # sources but never answers a section is still stalled.
+                    # Counted independently of the source fingerprint above, so
+                    # new web/Bible results cannot reset it; cached re-reads
+                    # add nothing and therefore also count as no progress.
+                    _section_stall_tripped = _section_progress_stall.observe(
+                        _answers_now, pending=True
+                    )
+                    if _section_stall_tripped:
+                        _first_section = (
+                            _section_pending_titles[0]
+                            if _section_pending_titles
+                            else "the next section"
+                        )
+                        log.info(
+                            f"[AgentLoop] Section-progress stall: "
+                            f"{_section_progress_stall.steps} steps without an "
+                            f"answered section; steering to "
+                            f"{_section_pending_path}#{_first_section}"
+                        )
+                    if _section_progress_stall.armed:
+                        # Arm the same escalation the write-now point uses, and
+                        # reuse write-mode so new external research and full
+                        # re-reads of already-read files are refused until a
+                        # section body is replaced.
+                        _escalation_armed = True
+                        _write_mode = True
+                        _section_stall_text = section_progress_stall_notice(
+                            _section_pending_path,
+                            _section_pending_titles,
+                            _live_num_predict(),
+                        )
+                        _progress_notice = (
+                            f"{_progress_notice}\n\n{_section_stall_text}"
+                            if _progress_notice
+                            else _section_stall_text
+                        )
                     log.info(
                         f"[AgentLoop] Deliverable progress: {_answered_all}/{_total_all} "
                         f"sections answered across {len(_progress)} files "
                         f"(next: {_section_pending_path})"
                     )
+                else:
+                    # Nothing pending: the section clock is idle.
+                    _section_progress_stall.observe(_answers_now, pending=False)
                 if _write_truncated_notice:
                     _progress_notice = (
                         f"{_write_truncated_notice}\n\n{_progress_notice}"
