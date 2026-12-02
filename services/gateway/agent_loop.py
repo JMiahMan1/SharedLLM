@@ -6179,6 +6179,36 @@ def _mentions_workspace(query: str, workspace_id: str) -> bool:
     )
 
 
+#: Explicit workspace directives, matched case-insensitively. The id may be
+#: backticked and uses the workspace id charset: alphanumerics, hyphens and
+#: underscores. Forms such as "in workspace" and "inside workspace" are covered
+#: by the workspace keyword itself. Whether a match is an *explicit* directive
+#: is decided by :func:`_parse_explicit_workspace_directive`.
+_WORKSPACE_DIRECTIVE_RE = re.compile(
+    r"\bworkspace(?P<sep>\s*:\s*|\s+)`?(?P<id>[A-Za-z0-9][A-Za-z0-9_-]*)`?",
+    re.IGNORECASE,
+)
+
+
+def _parse_explicit_workspace_directive(query: str) -> str | None:
+    """Return the id from the first explicit workspace directive in *query*.
+
+    A colon (``workspace: <id>``) or backticks (``workspace `<id>```)
+    explicitly mark the id. A bare ``workspace <id>`` is only explicit when the
+    id is compound-shaped (contains ``-`` or ``_``): ordinary prose after the
+    word "workspace" ("create a workspace and add tests") must never be
+    mistaken for a directive.
+    """
+    if not query:
+        return None
+    for match in _WORKSPACE_DIRECTIVE_RE.finditer(query):
+        wid = match.group("id")
+        marked = ":" in match.group("sep") or "`" in match.group(0)
+        if marked or "-" in wid or "_" in wid:
+            return wid
+    return None
+
+
 async def resolve_mission_workspace(
     user_id: str,
     assigned_workspace_id: str | None = None,
@@ -6243,8 +6273,28 @@ async def resolve_mission_workspace(
         # Not found; create it as a plain local workspace (no repository).
         return await _create_one(assigned_workspace_id)
 
-    # No assigned_workspace_id explicitly passed. Check if mission query mentions an existing workspace or requests a specific workspace ID.
+    # No assigned_workspace_id explicitly passed.
     if query:
+        # Rule 1: an explicit workspace directive wins before any name matching.
+        # ``workspace <id>``, ``in workspace <id>``, ``workspace: <id>`` or a
+        # backticked id (case-insensitive). Use it if it exists; if it does not
+        # exist, create it (same creation path as a fresh mission's workspace);
+        # never fall back to a different existing workspace.
+        directive_id = _parse_explicit_workspace_directive(query)
+        if directive_id:
+            ws = await _resolve_one(directive_id)
+            if ws:
+                log.info(f"[workspace] explicit directive: using existing workspace '{directive_id}'")
+                return ws
+            ws = await _create_one(directive_id)
+            if ws:
+                log.info(f"[workspace] created from directive: created workspace '{directive_id}'")
+                return ws
+            return None
+
+        # Rule 2: free-text name matching only when there is no explicit
+        # directive. Whole-token matching excludes id components within longer
+        # hyphenated tokens. Prefer the longest matching id.
         try:
             async with shared_http_client() as client:
                 lst = await client.get(
@@ -6255,37 +6305,20 @@ async def resolve_mission_workspace(
                 )
                 if lst.status == 200:
                     all_ws = (await lst.json()).get("workspaces", [])
+                    matches: list[tuple[int, str, dict]] = []
                     for item in all_ws:
                         if isinstance(item, dict):
                             wid = item.get("id")
                             # Whole id only: a substring test sent any query
                             # saying "sermons" into the shared Sermon workspace.
                             if wid and wid != "default" and _mentions_workspace(query, str(wid)):
-                                log.info(f"[workspace] Auto-detected existing workspace '{wid}' referenced in mission query")
-                                return item
+                                matches.append((len(str(wid)), str(wid), item))
+                    if matches:
+                        _, wid, item = max(matches, key=lambda match: match[0])
+                        log.info(f"[workspace] auto-detected existing workspace '{wid}' referenced in mission query")
+                        return item
         except Exception as e:
             log.warning(f"[workspace] Auto-detect mentioned workspace failed: {e}")
-
-        # Extract explicitly specified workspace ID candidate (e.g. raven-curriculum-12345) from prompt text.
-        # Skip file names like ``raven-project-report.md`` and path components: those are
-        # output names, not requests to resume a workspace.
-        for match in re.finditer(r"\b(raven-[a-zA-Z0-9_-]+)\b", query):
-            if _is_file_or_path_token(query, match.start(1), match.end(1)):
-                continue
-            cand = match.group(1)
-            if cand != "default" and len(cand) >= 5:
-                ws = await _resolve_one(cand)
-                if ws:
-                    log.info(f"[workspace] Auto-detected workspace '{cand}' from query regex match")
-                    return ws
-                # Create one only when the query names it as a workspace
-                # ("workspace raven-x"); any other raven-word is not a request.
-                if not re.search(rf"workspace\W+{re.escape(cand)}\b", query, re.IGNORECASE):
-                    continue
-                ws = await _create_one(cand)
-                if ws:
-                    log.info(f"[workspace] Created workspace '{cand}' named in the mission query")
-                    return ws
 
     # No assigned workspace. System-maintenance missions (fixing SharedLLM's own
     # code/logs) run in the user's Default Workspace. Everything else (building or
