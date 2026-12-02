@@ -1006,6 +1006,11 @@ async def lifespan(app: FastAPI):
     except Exception as e:  # non-fatal
         log.warning(f"[Raven] RAG warmup scheduling failed (non-fatal): {e}")
 
+    # Wake-word clips: the folder is a bind mount, so prove it is writable once
+    # here. Docker creates a missing folder as root while the gateway is PUID,
+    # and the log should say that instead of one failure per recording.
+    wake_voice_routes.check_storage()
+
     # Wake-word clips kept for training: 30 days and 500 per person, swept hourly.
     try:
         _run_in_background(wake_voice_routes.run_retention_loop())

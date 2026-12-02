@@ -1,6 +1,8 @@
 """Wake-word recordings: on-disk storage, roles, labelling, retention, export, privacy."""
 import base64
 import json
+import logging
+import os
 import tarfile
 import time
 
@@ -13,6 +15,8 @@ from services.gateway.main import app
 @pytest.fixture(autouse=True)
 def _store(tmp_path, monkeypatch):
     monkeypatch.setenv("WAKE_VOICE_DIR", str(tmp_path / "wake_voice"))
+    # Every test starts from the state the gateway's startup check would leave.
+    wake_voice.check_storage()
     return tmp_path / "wake_voice"
 
 
@@ -236,3 +240,44 @@ def test_export_uses_the_trainers_layout_and_a_manifest():
     # Every WAV carries its sidecar.
     assert sum(name.endswith(".json") for name in names if name != "manifest.json") == 4
     assert manifest["counts"] == {"hey_jarvis/robin": 1, "negative_household": 2, "positive_phone": 1}
+
+
+def test_startup_check_creates_the_clips_folder():
+    folder = wake_voice.root()
+    folder.rmdir()  # the autouse fixture already proved it can be created
+    assert wake_voice.check_storage() == ""
+    assert wake_voice.storage_error() == ""
+    assert folder.is_dir()
+
+
+def test_a_read_only_folder_logs_once_and_the_write_routes_answer_503(client, caplog):
+    if os.geteuid() == 0:
+        pytest.skip("root ignores directory permissions, so the folder stays writable")
+    folder = wake_voice.root()
+    assert wake_voice.check_storage() == ""
+    folder.chmod(0o500)
+    try:
+        with caplog.at_level(logging.ERROR, logger="gateway.wake_voice"):
+            message = wake_voice.check_storage()
+        assert str(folder) in message
+        assert f"uid {os.getuid()}" in message
+        assert message.endswith("recordings are disabled")
+        assert sum(message in record.getMessage() for record in caplog.records) == 1  # one clear error
+
+        body = {"person": "robin", "style": "normal", "audio_b64": _b64(_wav())}
+        refused = client.post("/api/wake-voice/recordings", json=body)
+        assert refused.status_code == 503
+        assert refused.json()["detail"] == message
+
+        turn = client.post(
+            "/internal/wake-voice/turn",
+            json={"source": "Kitchen", "transcript": "turn on the light", "audio_b64": _b64(_wav())},
+            headers={"X-Internal-Secret": wake_voice.INTERNAL_SECRET},
+        )
+        assert turn.status_code == 503
+        assert turn.json()["detail"] == message
+        assert not any(folder.glob("**/*.wav"))  # nothing was half-written
+    finally:
+        folder.chmod(0o700)
+    # The next check (as the next deploy/startup would run) clears the error.
+    assert wake_voice.check_storage() == ""

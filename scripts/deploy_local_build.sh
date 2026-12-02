@@ -129,6 +129,16 @@ ssh $SSH_OPTS "$HOST" << EOF
         echo "[OK] Built sharedllm-\$SVC"
     done
 
+    # Wake-word clips live on a bind mount: create the folder here, as the
+    # deploying user (PUID), because Docker creates a missing one as root and
+    # the gateway (PUID) then cannot record. Hand over a root-owned leftover
+    # from an earlier deploy when this user may.
+    mkdir -p data/wake_voice
+    if [ ! -w data/wake_voice ]; then
+        chown "\$PUID:\$PGID" data/wake_voice 2>/dev/null \
+            || echo "[WARN] data/wake_voice is not writable by PUID; the gateway will report recordings disabled."
+    fi
+
     echo "Starting containers (no GHCR pull)..."
     # Only the services that were rebuilt. With no service names,
     # \`docker compose up --force-recreate\` recreates every container in the
