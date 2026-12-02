@@ -1,8 +1,10 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
-import { BellRing, Check, CheckCircle2, HandHeart, Heart, Loader2, Plus, Send, Trash2 } from 'lucide-react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { ArrowRight, BellRing, BookOpen, Check, CheckCircle2, HandHeart, Heart, Loader2, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { api } from '../../../services/api';
 import { countdownLabel, dayLabel, localToday, type Ymd } from '../../../lib/beloved/dates';
 import { DATE_IDEAS, dailyContent, dateIdea } from '../../../lib/beloved/content';
+import type { BelovedTodayStudy } from '../../../lib/beloved/studies';
 import type { SpecialDay } from '../../../lib/beloved/days';
 import { markPrayed, prayedCount, type DevotionRecord, type IdeaRecord, type Opened, type PrayerRecord } from '../../../lib/beloved/records';
 import type { ReminderState } from '../../../plugins/belovedReminders';
@@ -125,33 +127,177 @@ export function DaysSection({ data, days, reminders }: { data: BelovedData; days
 
 export function TodaySection({ data, today }: { data: BelovedData; today: Ymd }) {
   const content = dailyContent(today);
-  const verse = useVerse(content.devotion.ref);
+  const [studyView, setStudyView] = useState<{ day: string; study: BelovedTodayStudy | null }>({ day: content.day, study: null });
+  const studyState = studyView.day === content.day ? studyView.study : null;
+  const studyLoading = studyState === null;
+  const [studyBusy, setStudyBusy] = useState(false);
+  const [studyProblem, setStudyProblem] = useState<{ day: string; message: string } | null>(null);
+  const [catalogChoice, setCatalogChoice] = useState<{ day: string; on: boolean }>({ day: content.day, on: false });
+  const preferCatalog = catalogChoice.day === content.day && catalogChoice.on;
+  const showCatalog = () => setCatalogChoice({ day: content.day, on: true });
+  const showStudy = () => setCatalogChoice({ day: content.day, on: false });
+  const study = preferCatalog ? null : studyState?.study ?? null;
+  const verse = useVerse(study?.scripture_ref ?? content.devotion.ref);
   const mine = data.view.devotions.find((d) => d.own && d.record.day === content.day) as Opened<DevotionRecord> | undefined;
   const theirs = data.view.devotions.find((d) => !d.own && d.record.day === content.day) as Opened<DevotionRecord> | undefined;
   const [answer, setAnswer] = useState(mine?.record.answer ?? '');
   const [busy, run] = useBusy();
+
+  useEffect(() => {
+    let live = true;
+    void api.getBelovedTodayStudy(data.token, content.day)
+      .then((next) => {
+        if (live) {
+          setStudyView({ day: content.day, study: next });
+          setStudyProblem(null);
+        }
+      })
+      .catch(() => {
+        // The regular devotion below is complete on its own; a quiet fallback
+        // is kinder than a broken Today tab.
+        if (live) {
+          setStudyView({ day: content.day, study: { study: null, enabled: false, books_count: 0 } });
+          setStudyProblem({
+            day: content.day,
+            message: 'The book study could not be loaded. The regular daily devotion is shown below.',
+          });
+        }
+      });
+    return () => {
+      live = false;
+    };
+  }, [data.token, content.day]);
+
+  const generate = async (advance = false, force = false) => {
+    setStudyBusy(true);
+    try {
+      const made = await api.generateBelovedTodayStudy(data.token, {
+        day: content.day,
+        ...(advance ? { advance: true } : {}),
+        ...(force ? { force: true } : {}),
+      });
+      setStudyView({ day: content.day, study: { study: made.study, enabled: true, books_count: studyState?.books_count ?? 1 } });
+      setStudyProblem(null);
+      showStudy();
+    } catch (error) {
+      setStudyProblem({
+        day: content.day,
+        message: 'The book study could not be generated just now. The regular daily devotion is still available below.',
+      });
+      toast.error(errorText(error, 'Could not make today\'s study'));
+    } finally {
+      setStudyBusy(false);
+    }
+  };
 
   const store = (next: DevotionRecord) =>
     run(async () => {
       await data.save('devotion', next, mine ? { id: mine.id, notify: true } : { notify: true });
     }, 'Could not save');
 
+  const readyToGenerate = !studyLoading && Boolean(studyState?.enabled) && (studyState?.books_count ?? 0) > 0 && !studyState?.study;
+  let fallbackNotice: string | null = null;
+  if (!study && !preferCatalog) {
+    if (studyProblem?.day === content.day) {
+      fallbackNotice = studyProblem.message;
+    } else if (studyState && !studyState.enabled) {
+      fallbackNotice = 'Calibre book studies are off. The regular daily devotion is shown below; you can turn book studies on in Settings.';
+    } else if (studyState?.enabled && studyState.books_count === 0) {
+      fallbackNotice = 'Choose at least one Calibre book in Settings. Until then, the regular daily devotion is shown below.';
+    }
+  }
+
   return (
     <div className="space-y-4" data-testid="beloved-today">
-      <Card>
-        <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">{dayLabel(today)}</span>
-        <h3 className="mt-1 font-serif text-xl font-semibold text-white">{content.devotion.title}</h3>
-        <blockquote className="mt-3 border-l-2 border-rose-400/50 pl-3 font-serif text-[15px] leading-relaxed text-rose-50" data-testid="beloved-verse-text">
-          {verse.loading ? 'Loading...' : verse.failed ? 'The verse could not be loaded; open the Bible to read it.' : verse.text}
-          <cite className="mt-1 block text-xs font-semibold not-italic text-rose-200">{content.devotion.ref}</cite>
-        </blockquote>
-        <p className="mt-3 text-sm leading-relaxed text-slate-200" data-testid="beloved-reflection">{content.devotion.reflection}</p>
-        <p className="mt-3 text-sm italic text-rose-100">Pray together: {content.devotion.prayer}</p>
-      </Card>
+      {fallbackNotice && (
+        <p role="status" className="rounded-xl bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-100" data-testid="beloved-study-fallback-notice">
+          {fallbackNotice}
+        </p>
+      )}
+      {readyToGenerate && (
+        <Card>
+          <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-amber-200/80">
+            <BookOpen size={13} aria-hidden /> Book &amp; Bible study
+          </span>
+          <p className="mt-1 text-sm leading-relaxed text-slate-200">
+            Read a little from the book you chose, alongside Scripture, and talk it over together.
+          </p>
+          <button type="button" disabled={studyBusy} onClick={() => void generate()} data-testid="beloved-study-generate"
+            className={`${primary} mt-3 w-full`}>
+            {studyBusy ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <BookOpen size={15} aria-hidden />}
+            Generate today's book &amp; Bible study
+          </button>
+        </Card>
+      )}
+
+      {study ? (
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="rounded-full bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-rose-100" data-testid="beloved-study-section">
+              {study.section_label}
+            </span>
+            <button type="button" onClick={showCatalog} data-testid="beloved-study-show-devotion"
+              className="flex min-h-11 items-center rounded-xl px-2 text-xs font-semibold text-rose-200 hover:bg-white/5">
+              Regular devotion
+            </button>
+          </div>
+          <span className="mt-2 block text-xs font-semibold uppercase tracking-wide text-amber-200/80">{dayLabel(today)}</span>
+          <h3 className="mt-1 font-serif text-xl font-semibold text-white" data-testid="beloved-study-title">{study.title}</h3>
+          <p className="mt-1 text-xs text-slate-400" data-testid="beloved-study-book">
+            From <span className="font-semibold text-rose-100">{study.book_title}</span>
+            {study.book_author ? <> by {study.book_author}</> : null}
+          </p>
+          <blockquote className="mt-3 border-l-2 border-rose-400/50 pl-3 font-serif text-[15px] leading-relaxed text-rose-50" data-testid="beloved-verse-text">
+            {verse.loading ? 'Loading...' : verse.failed ? 'The verse could not be loaded; open the Bible to read it.' : verse.text}
+            <cite className="mt-1 block text-xs font-semibold not-italic text-rose-200" data-testid="beloved-study-ref">{study.scripture_ref}</cite>
+          </blockquote>
+          <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-slate-200" data-testid="beloved-study-reflection">{study.reflection}</p>
+          <p className="mt-3 text-sm italic text-rose-100" data-testid="beloved-study-prayer">Pray together: {study.prayer}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" disabled={studyBusy} onClick={() => void generate(true)} data-testid="beloved-study-next" className={quiet}>
+              {studyBusy ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <ArrowRight size={15} aria-hidden />} Next section
+            </button>
+            <button type="button" disabled={studyBusy} onClick={() => void generate(false, true)} data-testid="beloved-study-regenerate" className={quiet}>
+              {studyBusy ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <RefreshCw size={15} aria-hidden />} Regenerate
+            </button>
+          </div>
+        </Card>
+      ) : (
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">{dayLabel(today)}</span>
+            {studyState?.study && (
+              <button type="button" onClick={showStudy} data-testid="beloved-study-show-book"
+                className="flex min-h-11 items-center rounded-xl px-2 text-xs font-semibold text-rose-200 hover:bg-white/5">
+                Back to the book study
+              </button>
+            )}
+          </div>
+          <h3 className="mt-1 font-serif text-xl font-semibold text-white">{content.devotion.title}</h3>
+          <blockquote className="mt-3 border-l-2 border-rose-400/50 pl-3 font-serif text-[15px] leading-relaxed text-rose-50" data-testid="beloved-verse-text">
+            {verse.loading ? 'Loading...' : verse.failed ? 'The verse could not be loaded; open the Bible to read it.' : verse.text}
+            <cite className="mt-1 block text-xs font-semibold not-italic text-rose-200">{content.devotion.ref}</cite>
+          </blockquote>
+          <p className="mt-3 text-sm leading-relaxed text-slate-200" data-testid="beloved-reflection">{content.devotion.reflection}</p>
+          <p className="mt-3 text-sm italic text-rose-100">Pray together: {content.devotion.prayer}</p>
+        </Card>
+      )}
+
       <Vine className="text-rose-300/30" />
       <Card>
         <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">Talk about it together</span>
-        <p className="mt-1 break-words text-base font-semibold text-white" data-testid="beloved-question">{content.question}</p>
+        {study ? (
+          <ul className="mt-2 space-y-2" data-testid="beloved-study-questions">
+            {study.discussion_questions.map((question, index) => (
+              <li key={index} className="flex gap-2 break-words text-base text-white" data-testid="beloved-study-question">
+                <span className="text-rose-300" aria-hidden>{index + 1}.</span>
+                <span>{question}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-1 break-words text-base font-semibold text-white" data-testid="beloved-question">{content.question}</p>
+        )}
         <Field label="Your answer (only the two of you see it)">
           <textarea value={answer} onChange={(e) => setAnswer(e.target.value)} rows={3} maxLength={4000} data-testid="beloved-answer"
             className="glass-input mt-2 w-full resize-y text-base sm:text-sm" />

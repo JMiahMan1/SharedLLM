@@ -49,14 +49,15 @@ import secrets
 import shutil
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from services.common import notify
+from services.common import household_tz, notify
 from services.common.sealed import is_sealed
-from services.gateway import beloved_catalog, private_chat, private_chat_messages
+from services.gateway import beloved_catalog, beloved_studies, private_chat, private_chat_messages
 
 log = logging.getLogger("gateway.beloved")
 
@@ -845,6 +846,99 @@ async def test_notice(token: str, request: Request):
         kind="nudge",
     )
     return {"delivered": bool(sent)}
+
+
+@router.get("/calibre-books")
+async def calibre_books(token: str, request: Request, q: str = "", limit: int = 25):
+    """Search the household Calibre library for a study book, or say why it is unavailable."""
+    await _couple(request, token)
+    return await beloved_studies.search_books(q=q[:200], limit=max(1, min(limit, 50)))
+
+
+@router.get("/study-sources")
+async def get_study_sources(token: str, request: Request):
+    """The books this couple chose for daily studies (never any content)."""
+    await _couple(request, token)
+    return await asyncio.to_thread(beloved_studies.load_sources, token)
+
+
+@router.put("/study-sources")
+async def put_study_sources(token: str, request: Request):
+    """Choose books and turn Calibre book studies on or off for this couple."""
+    await _couple(request, token)
+    body = await _body(request)
+    current = await asyncio.to_thread(beloved_studies.load_sources, token)
+    next_sources = dict(current)
+
+    if "enabled" in body:
+        if not isinstance(body["enabled"], bool):
+            raise HTTPException(status_code=422, detail="enabled must be true or false.")
+        next_sources["enabled"] = body["enabled"]
+
+    if "books" in body:
+        books = body["books"]
+        if not isinstance(books, list):
+            raise HTTPException(status_code=422, detail="books must be a list.")
+        if len(books) > beloved_studies.MAX_STUDY_BOOKS:
+            raise HTTPException(status_code=422,
+                                detail=f"Choose no more than {beloved_studies.MAX_STUDY_BOOKS} books.")
+        chosen: list[dict[str, Any]] = []
+        seen: set[int] = set()
+        for entry in books:
+            book = beloved_studies.clean_book(entry)
+            if book is None:
+                raise HTTPException(status_code=422,
+                                    detail="Each book needs an id, a title and an author field.")
+            if book["id"] in seen:
+                continue
+            seen.add(book["id"])
+            chosen.append(book)
+        next_sources["books"] = chosen
+
+    for key in ("chapter_index", "section_index"):
+        if key not in body:
+            continue
+        index = body[key]
+        if isinstance(index, bool) or not isinstance(index, int) or index < 0:
+            raise HTTPException(status_code=422, detail="chapter_index must be a whole number from 0.")
+        next_sources["chapter_index"] = index
+
+    return await asyncio.to_thread(beloved_studies.save_sources, token, next_sources)
+
+
+def _study_day(value: Any) -> str:
+    if value is None or value == "":
+        return datetime.now(household_tz.zoneinfo()).strftime("%Y-%m-%d")
+    if not isinstance(value, str):
+        raise HTTPException(status_code=422, detail="day must be YYYY-MM-DD.")
+    try:
+        return time.strftime("%Y-%m-%d", time.strptime(value, "%Y-%m-%d"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="day must be YYYY-MM-DD.") from exc
+
+
+@router.get("/study/today")
+async def get_today_study(token: str, request: Request, day: str = ""):
+    """Today's cached study, shared identically by both spouses. Never waits on a model."""
+    await _couple(request, token)
+    return await beloved_studies.today(token, _study_day(day))
+
+
+@router.post("/study/generate")
+async def generate_today_study(token: str, request: Request):
+    """Generate (or advance) today's study from a Calibre excerpt, the Bible and the model."""
+    await _couple(request, token)
+    body = await _body(request)
+    advance = body.get("advance", False)
+    force = body.get("force", False)
+    if not isinstance(advance, bool) or not isinstance(force, bool):
+        raise HTTPException(status_code=422, detail="advance and force must be true or false.")
+    day = _study_day(body.get("day"))
+    try:
+        study = await beloved_studies.generate(token, day, advance=advance, force=force)
+    except beloved_studies.StudyUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"study": study}
 
 
 @router.post("/{kind}")
