@@ -231,6 +231,7 @@ _REPEATABLE_WEB_ACTIONS = frozenset(
     {"webreadrequest", "webscraperequest", "webscraperrequest", "websearchrequest"}
 )
 _SIGNATURE_KEYS = ("url", "urls", "query", "file_path", "relative_path", "path", "command")
+_PAGINATION_SIGNATURE_KEYS = ("offset_lines", "limit_lines", "start_line", "end_line", "offset", "limit")
 
 
 def _call_payload(call: object) -> dict:
@@ -259,6 +260,17 @@ def read_only_signature(call: object) -> str:
         if isinstance(value, (dict, list, tuple)):
             value = json.dumps(value, sort_keys=True, default=str)
         bits.append(f"{key}={value}")
+    for key in _PAGINATION_SIGNATURE_KEYS:
+        value = payload.get(key)
+        if value is None:
+            continue
+        bits.append(f"{key}={value}")
+    target_workspace_id = payload.get("target_workspace_id")
+    if target_workspace_id:
+        bits.append(f"target_workspace_id={target_workspace_id}")
+    sub_action = payload.get("sub_action") or payload.get("action")
+    if sub_action and str(sub_action).lower() != action:
+        bits.append(f"sub_action={str(sub_action).lower()}")
     if not bits:
         bits.append(json.dumps(payload, sort_keys=True, default=str))
     signature = " | ".join([action, *bits])
@@ -2087,11 +2099,15 @@ async def record_read_only_batch_members(
             if persisted_by_member and index < len(persisted_by_member)
             else batch_persisted
         )
+        name = _normalized_action(call)
+        payload = _call_payload(call)
         events.record_raw("tool_result", {
-            "tool": _normalized_action(call),
-            "request": sanitize_for_llm(_call_payload(call)),
+            "tool": name,
+            "request": sanitize_for_llm(payload),
             "result": _event_log_result(result, persisted),
         })
+        await stream_event("action", f"Executing Tool: {name}")
+        await stream_event("action_payload", json.dumps(_payload_for_action_log(payload), indent=2))
         await stream_event(
             "result_error" if is_tool_failure(result) else "result_success",
             _tool_result_message(result),
@@ -4236,6 +4252,15 @@ def _payload_signature_digest(payload: dict) -> str:
     return hashlib.sha1(canonical.encode("utf-8")).hexdigest()[:12]
 
 
+_PAGINATED_READ_ACTIONS = frozenset({
+    "workspacefilereadrequest",
+    "storagefilereadrequest",
+    "workspacebrowserequest",
+    "sourcequoterequest",
+})
+_PAGINATION_KEYS = ("offset_lines", "limit_lines", "start_line", "end_line", "offset", "limit")
+
+
 def action_signature(action_name: str, payload: dict | None) -> str:
     """Stable signature of a dispatched tool action for repetition detection.
 
@@ -4263,9 +4288,24 @@ def action_signature(action_name: str, payload: dict | None) -> str:
     )
     if isinstance(key, (list, tuple)):
         key = " ".join(str(k) for k in key)
-    if key:
-        return f"{action_name}::{key!r}"
-    return f"{action_name}::{_payload_signature_digest(payload)!r}"
+    base = f"{action_name}::{key!r}" if key else f"{action_name}::{_payload_signature_digest(payload)!r}"
+
+    if action_name in _PAGINATED_READ_ACTIONS:
+        extra: dict[str, object] = {}
+        if action_name == "workspacebrowserequest":
+            target_workspace_id = payload.get("target_workspace_id")
+            if target_workspace_id:
+                extra["target_workspace_id"] = target_workspace_id
+            sub_action = payload.get("sub_action") or payload.get("action")
+            if sub_action and str(sub_action).lower() != action_name:
+                extra["sub_action"] = str(sub_action).lower()
+        for k in _PAGINATION_KEYS:
+            if payload.get(k) is not None:
+                extra[k] = payload[k]
+        if extra:
+            suffix = ",".join(f"{k}={extra[k]}" for k in extra)
+            return f"{base}@{suffix}"
+    return base
 
 
 def detect_repetitive_failure(recent: list[tuple[str, bool]], window: int = 3) -> bool:
@@ -4358,6 +4398,56 @@ def detect_mission_loop(
         # more different calls sharing a generic error are exploration.
         if max(per_sig.values()) >= same_error or len(per_sig) <= 2:
             return f"looping: error '{err[:80]}' repeated {count} times"
+    return None
+
+
+def _loop_reason_family(reason: str | None) -> str | None:
+    if not reason:
+        return None
+    match = re.match(r"looping: (.+) repeated \d+ times$", reason)
+    return match.group(1) if match else reason
+
+
+def post_nudge_loop_reason(
+    loop_history: list[tuple[str, bool, str]],
+    nudged_at: int,
+    nudged_reason: str | None,
+) -> str | None:
+    """Return the post-nudge loop reason that should stop a mission, or None.
+
+    After a nudge, only stop when the post-nudge slice shows a genuine loop:
+    either the same call/error family that was nudged repeats at the strict
+    post-nudge threshold, or a different non-mutating call repeats 3 times /
+    a different error repeats 2 times. Always returns the post-nudge reason,
+    never the stale pre-nudge reason.
+    """
+    post_reason = detect_mission_loop(
+        loop_history[nudged_at:],
+        same_call=2,
+        same_error=2,
+    )
+    if not post_reason:
+        return None
+    post_family = _loop_reason_family(post_reason)
+    nudged_family = _loop_reason_family(nudged_reason)
+    if post_family == nudged_family:
+        return post_reason
+    # Different family: errors still stop at 2; calls require 3 repeats.
+    if post_family and post_family.startswith("error '"):
+        return post_reason
+    count_match = re.search(r" repeated (\d+) times$", post_reason)
+    if count_match and int(count_match.group(1)) >= 3:
+        return post_reason
+    stricter = detect_mission_loop(
+        loop_history[nudged_at:],
+        same_call=3,
+        same_error=2,
+    )
+    if not stricter:
+        return None
+    stricter_family = _loop_reason_family(stricter)
+    if stricter_family == post_family or (stricter_family and stricter_family.startswith("error '")):
+        return stricter
     return None
 
 
@@ -6117,6 +6207,7 @@ async def _autowire_created_repo(
 def normalize_audit_log(audit_log: list[dict]) -> list[dict]:
     normalized = []
 
+    pending_actions: list[dict[str, Any]] = []
     current_action = None
     current_action_payload = None
 
@@ -6128,15 +6219,27 @@ def normalize_audit_log(audit_log: list[dict]) -> list[dict]:
         if ev_type == "action":
             tool_name = str(ev_data).replace("Executing Tool: ", "").strip()
             current_action = tool_name
+            current_action_payload = None
+            pending_actions.append({"tool": tool_name, "payload": None})
 
         elif ev_type == "action_payload":
             try:
-                current_action_payload = json.loads(ev_data) if isinstance(ev_data, str) else ev_data
+                parsed_payload = json.loads(ev_data) if isinstance(ev_data, str) else ev_data
             except Exception:
-                current_action_payload = ev_data
+                parsed_payload = ev_data
+            current_action_payload = parsed_payload
+            for pending in reversed(pending_actions):
+                if pending.get("payload") is None:
+                    pending["payload"] = parsed_payload
+                    break
 
         elif ev_type in ("result_success", "result_error"):
-            summary_msg = f"Executed {current_action}"
+            if pending_actions:
+                pending = pending_actions.pop(0)
+                current_action = pending.get("tool") or current_action
+                current_action_payload = pending.get("payload", current_action_payload)
+
+            summary_msg = f"Executed {current_action}" if current_action else "Executed tool"
 
             if current_action == "workspacefilewriterequest" and isinstance(current_action_payload, dict):
                 path = current_action_payload.get("path") or current_action_payload.get("relative_path") or "file"
@@ -7017,6 +7120,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     # (signature, succeeded, error digest) per tool call, for detect_mission_loop.
     _loop_history: list[tuple[str, bool, str]] = []
     _mission_loop_nudged_at: int | None = None
+    _mission_loop_nudged_key: str | None = None
     _shell_loop_nudge_sent = False
     _shell_loop_diversify_sent = False
     _consecutive_no_tool = 0
@@ -11122,18 +11226,27 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         if _loop_reason:
             if _mission_loop_nudged_at is None:
                 _mission_loop_nudged_at = len(_loop_history)
+                _mission_loop_nudged_key = _loop_reason
                 log.warning(f"[AgentLoop] {_loop_reason}; nudging once.")
                 action_log.append(
                     f"ITERATION {iter_num}: {_loop_reason}. You are going round in circles. "
                     f"Do something different now (another tool, other arguments, read the error), "
                     f"or finish and report what blocks you. The mission stops if this repeats."
                 )
-            elif detect_mission_loop(_loop_history[_mission_loop_nudged_at:], same_call=2, same_error=2):
-                # The nudge did not help: the same call or error came back twice since.
-                log.error(f"[AgentLoop] {_loop_reason} after a nudge. Stopping the mission.")
-                ans = f"ERROR: {_loop_reason}. Stopped early instead of running to the iteration cap."
-                await _clear_checkpoint()
-                break
+            else:
+                _post_reason = post_nudge_loop_reason(
+                    _loop_history,
+                    _mission_loop_nudged_at,
+                    _mission_loop_nudged_key,
+                )
+                if _post_reason:
+                    log.error(f"[AgentLoop] {_post_reason} after a nudge. Stopping the mission.")
+                    ans = f"ERROR: {_post_reason}. Stopped early instead of running to the iteration cap."
+                    await _clear_checkpoint()
+                    break
+        else:
+            _mission_loop_nudged_at = None
+            _mission_loop_nudged_key = None
 
     else:
         # Normal exhaustion: the step cap was reached without a clean completion.
