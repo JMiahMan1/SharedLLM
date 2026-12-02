@@ -36,6 +36,7 @@ from services.gateway.config import (
     LLM_URL,
     RAG_SVC,
     STORAGE_SVC,
+    TELEMETRY_SVC,
     WORKSPACE_RUNTIME_SVC,
 )
 from services.gateway.tool_registry import (
@@ -45,6 +46,7 @@ from services.gateway.tool_registry import (
     SVC_GATEWAY,
     SVC_RAG,
     SVC_STORAGE,
+    SVC_TELEMETRY,
     SVC_WORKSPACE,
     resolve_tool_call,
 )
@@ -70,6 +72,8 @@ async def _service_base(service: str) -> str:
         return STORAGE_SVC
     if service == SVC_CONTROL_PLANE:
         return CONTROL_PLANE_URL
+    if service == SVC_TELEMETRY:
+        return TELEMETRY_SVC
     if service == SVC_GATEWAY:
         return GATEWAY_SELF_URL
     raise ValueError(f"Unknown tool service: {service}")
@@ -87,7 +91,7 @@ async def _execute_resolved(
     """POST/GET a resolved tool call against its backend service."""
     url = f"{await _service_base(service)}{path}"
     headers: dict[str, str] = {}
-    if service in (SVC_EXECUTION, SVC_WORKSPACE, SVC_RAG, SVC_STORAGE, SVC_CONTROL_PLANE):
+    if service in (SVC_EXECUTION, SVC_WORKSPACE, SVC_RAG, SVC_STORAGE, SVC_CONTROL_PLANE, SVC_TELEMETRY):
         headers["X-Internal-Secret"] = INTERNAL_SECRET
     elif service == SVC_GATEWAY and api_key:
         headers["Authorization"] = f"Bearer {api_key}"

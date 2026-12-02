@@ -153,6 +153,8 @@ def parse(body: dict[str, Any]) -> dict[str, Any]:
         "replace": body.get("replace") is True,
         # Data-only: for the person's devices to act on, not to read (see deliver).
         "signal": body.get("signal") is True,
+        #: Which part of Jarvis sent the notice (used by the event journal).
+        "sender": str(body.get("sender") or "").strip()[:200] or None,
     }
 
 
@@ -265,7 +267,18 @@ async def deliver(rc, session: aiohttp.ClientSession, user: str, fields: dict[st
                   "title": fields["title"], "body": fields["body"], "priority": fields["priority"],
                   "tag": fields["tag"], "data": fields["data"], "actions": [], "signal": True,
                   "created_at": utcnow_iso()}
-        return {"signal": True, "ntfy": bool(topic) and await ntfy.publish(session, topic, signal)}
+        published = bool(topic) and await ntfy.publish(session, topic, signal)
+        # Journal the data-only signal too: it is still a notice Jarvis sent.
+        if published and not store.is_excluded(fields, fields.get("sender")):
+            await store.append_event(
+                rc, user, store.journal_event(
+                    user=user, category=fields["category"], kind=fields["kind"],
+                    title=fields["title"], body=fields["body"],
+                    link=fields.get("data", {}).get("link"),
+                    sender=fields.get("sender"), at=signal["created_at"],
+                ),
+            )
+        return {"signal": True, "ntfy": published}
     once = fields["once"]
     once_key = f"telemetry:notify_once:{user}:{once}" if once else None
     if once_key and not await rc.set(once_key, "1", nx=True, ex=ONCE_SECONDS):
@@ -293,6 +306,17 @@ async def deliver(rc, session: aiohttp.ClientSession, user: str, fields: dict[st
         if once_key:
             await rc.delete(once_key)
         raise
+    # Journal the notice that was actually delivered to the outbox. Private
+    # Chat and Beloved are never stored.
+    if not store.is_excluded(fields, fields.get("sender")):
+        await store.append_event(
+            rc, user, store.journal_event(
+                user=user, category=fields["category"], kind=fields["kind"],
+                title=fields["title"], body=fields["body"],
+                link=fields.get("data", {}).get("link"),
+                sender=fields.get("sender"), at=notice["created_at"],
+            ),
+        )
     delivered: dict[str, Any] = {}
     try:
         delivered = await push.send_to_user(user, notice["title"], notice["body"], notice["data"],

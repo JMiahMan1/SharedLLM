@@ -571,6 +571,28 @@ Admin notices replace by tag: `admin:service:<name>`, `admin:desktop`,
 `admin:network:<check>`. Details in
 `docs/BACKGROUND_JOBS.md` (Admin alerts).
 
+## Event journal
+
+Telemetry keeps a small persisted journal of Jarvis's own recent events: every
+notice sent (time, recipients, category, title, bounded body, deep link, sender
+module) plus the other Jarvis events that flow through it -- family game scores
+and high scores, Raven missions started, finished or failed, app updates
+published, weather notices, reminders, chores and calendar notices, and
+device-control notices.
+
+- Every notice passes through `POST /api/telemetry/notify`, so each notice that
+  reaches a person's outbox is journaled once per recipient. `JarvisEventsQuery`
+  (the assistant's `JarvisEventsQuery` tool) reads the journal with filters for
+  kind, time range, person and game name.
+- Private Chat and Beloved are never stored and never queryable: they are
+  filtered out by category, sender module and the private/beloved flags on the
+  notice, and there is a test that proves it.
+- Retention is bounded: rows older than 30 days are purged, and each person's
+  journal is capped at the most recent rows.
+- Privacy: a person sees only notices sent to them plus household-wide ones;
+  children see only their own. Admins see household-wide notices but never
+  Private Chat or Beloved (they are not stored at all).
+
 Scripts and cron jobs on the server notify admins with
 `scripts/notify_admins.sh "<title>" "<body>" [priority] [tag]`. It posts
 `{"user": "@admins", "category": "admin", ...}` from inside the telemetry
