@@ -27,6 +27,13 @@ describe('Family hub', () => {
     expect(within(safety).getByRole('button', { name: /^sos$/i })).toBeInTheDocument();
   });
 
+  it('opens the games tab when a deep link names a game without naming a tab', async () => {
+    // "?play=<slug>" from a notification tap: the destination is the game, so
+    // the hub has to land on its games tab rather than the chat default.
+    renderWithProviders(<Family />, { route: '/family?play=family-orbit-guard' });
+    expect(await screen.findByTestId('family-games-tab')).toBeInTheDocument();
+  });
+
   it('switches to Games and Create tabs', async () => {
     const user = userEvent.setup();
     renderWithProviders(<Family />);

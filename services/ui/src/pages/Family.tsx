@@ -40,11 +40,15 @@ const TABS: Array<{ id: Tab; label: string; icon: typeof MessageCircle }> = [
  */
 export default function Family() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab: Tab = TABS.find((t) => t.id === searchParams.get('tab'))?.id ?? 'chat';
+  // A deep link that names a game (?play=<slug>) without naming a tab still
+  // belongs on the games tab; the default below would have dropped it on chat.
+  const tab: Tab = TABS.find((t) => t.id === searchParams.get('tab'))?.id ?? (searchParams.get('play') ? 'games' : 'chat');
   // Opened from the screen-time lock: only the tabs a parent left open show.
   const locked = useLockedMode();
   const openTabs = locked.active ? lockedFamilyTabs(locked.sections) : null;
   const tabs = openTabs ? TABS.filter((t) => openTabs.has(t.id)) : TABS;
+  // A locked mode that hides the tab a deep link landed on keeps the plain default.
+  const effectiveTab: Tab = openTabs && !openTabs.has(tab) ? 'chat' : tab;
 
   const changeTab = (next: Tab) => {
     const params = new URLSearchParams(searchParams);
@@ -58,7 +62,7 @@ export default function Family() {
       // On a phone the chat tab is exactly the shell's height and only the
       // conversation list scrolls; the other tabs scroll the page as usual.
       className={`mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-3 px-1 sm:gap-4 sm:px-0 ${
-        tab === 'chat' ? 'max-lg:h-full max-lg:min-h-0 lg:pb-28' : 'pb-28'
+        effectiveTab === 'chat' ? 'max-lg:h-full max-lg:min-h-0 lg:pb-28' : 'pb-28'
       }`}
       data-testid="family-page"
     >
@@ -82,12 +86,12 @@ export default function Family() {
             <button
               key={id}
               role="tab"
-              aria-selected={tab === id}
+              aria-selected={effectiveTab === id}
               aria-label={label}
               title={label}
               onClick={() => changeTab(id)}
               className={`flex min-h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-medium transition ${
-                tab === id ? 'bg-gradient-to-br from-purple-500 to-indigo-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'
+                effectiveTab === id ? 'bg-gradient-to-br from-purple-500 to-indigo-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               <Icon size={16} className="shrink-0" />
@@ -98,15 +102,15 @@ export default function Family() {
         </div>
       </div>
 
-      {tab === 'chat' && <ChatPanel onOpenTab={changeTab} />}
+      {effectiveTab === 'chat' && <ChatPanel onOpenTab={changeTab} />}
 
-      {tab === 'calls' && (
+      {effectiveTab === 'calls' && (
         <div data-testid="family-calls-tab" className="w-full min-w-0 max-w-full">
           <FamilyCalls />
         </div>
       )}
 
-      {tab === 'games' && (
+      {effectiveTab === 'games' && (
         <div className="space-y-4" data-testid="family-games-tab">
           <FamilyGames />
           <ArcadeGames />
@@ -131,7 +135,7 @@ export default function Family() {
         </div>
       )}
 
-      {tab === 'create' && (
+      {effectiveTab === 'create' && (
         <div className="space-y-4" data-testid="family-create">
           <p className="px-1 text-xs text-slate-400">
             Draw, make a song or keep a recipe. Drawings and songs can be sent straight into a conversation.
@@ -141,7 +145,7 @@ export default function Family() {
           <Recipes />
         </div>
       )}
-      {tab === 'announce' && (
+      {effectiveTab === 'announce' && (
         <div className="space-y-4" data-testid="family-announce">
           <AnnouncementsPanel />
         </div>

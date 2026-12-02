@@ -852,22 +852,28 @@ export default function FamilyGames() {
 
   // "?play=<slug>[&room=<code>]" opens that game once the shelf has loaded
   // (a widget tap or a shared link), then leaves the URL clean so Back and a
-  // reload do not reopen it.
+  // reload do not reopen it. While the shelf is offline the hold stays in the
+  // address, so a retry that comes back opens the game.
   const wanted = searchParams.get('play') ?? '';
   const wantedRoom = (searchParams.get('room') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
   useEffect(() => {
     if (!wanted || !data) return;
-    const shelf = [...(data.games ?? []), ...(data.review ?? []), ...(data.unpublished ?? [])];
-    const game = shelf.find((g) => g.slug === wanted);
-    // A deep link is input from outside React: open() also clears a ref and
-    // resets a mutation, which cannot run during render, so this stays an effect.
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot launch from the URL
-    if (game) open(game, wantedRoom);
+    // Offline: keep ?play= (and ?room=) so a retry that succeeds opens the game.
+    if (!data.arcade_available) return;
     const next = new URLSearchParams(searchParams);
     next.delete('play');
     next.delete('room');
-    setSearchParams(next, { replace: true });
-    // open is stable enough for a one-shot launch; re-running on its identity would reopen.
+    const shelf = [...(data.games ?? []), ...(data.review ?? []), ...(data.unpublished ?? [])];
+    const game = shelf.find((g) => g.slug === wanted);
+    if (game) {
+      // A deep link is input from outside React: open() also clears a ref and
+      // resets a mutation, which cannot run during render, so this stays an effect.
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot launch from the URL
+      open(game, wantedRoom);
+      setSearchParams(next, { replace: true });
+      return;
+    }
+    // Not on this shelf (an arcade pick): leave ?play= for ArcadeGames to try.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted, wantedRoom, data]);
 

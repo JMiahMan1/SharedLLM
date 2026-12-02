@@ -1,10 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import ArcadeGames from './ArcadeGames';
 import { api } from '../../services/api';
 import type { ArcadeGamesResponse, ArcadeHighscoresResponse, ArcadeScoreboardResponse } from '../../types/api';
 import type { ChatShortcutPluginInterface } from '../../plugins/chatShortcut';
+
+function Where() {
+  const location = useLocation();
+  return <p data-testid="where">{`${location.pathname}${location.search}`}</p>;
+}
 
 vi.mock('../../services/api', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
@@ -27,11 +33,14 @@ const mockedGetArcadeScoreboard = vi.mocked(api.getArcadeScoreboard);
 const mockedGetArcadeHighscores = vi.mocked(api.getArcadeHighscores);
 const mockedSubmitArcadeScore = vi.mocked(api.submitArcadeScore);
 
-function renderShelf() {
+function renderShelf(url = '/') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ArcadeGames />
+      <MemoryRouter initialEntries={[url]}>
+        <ArcadeGames />
+        <Where />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -152,6 +161,22 @@ describe('ArcadeGames', () => {
     mockedGetArcadeScoreboard.mockResolvedValue(scoreboard);
     mockedGetArcadeHighscores.mockResolvedValue(highscores);
     mockedSubmitArcadeScore.mockResolvedValue({ success: true, score: 1234, rank: 1 });
+  });
+
+  it('opens an arcade game named by a ?play deep link', async () => {
+    mockedGetArcadeGames.mockResolvedValue(shelf);
+    renderShelf('/family?tab=games&play=space-invaders');
+
+    const frame = await screen.findByTestId('arcade-player-frame');
+    expect(frame.getAttribute('src')).toBe('https://games.example.com/play/space-invaders?embed=1&player=ALX');
+  });
+
+  it('clears ?play from the address once the deep link has launched', async () => {
+    mockedGetArcadeGames.mockResolvedValue(shelf);
+    renderShelf('/family?tab=games&play=space-invaders');
+
+    await screen.findByTestId('arcade-player-frame');
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/family?tab=games'));
   });
 
   it('offers no home-screen shortcut button (that is the Family shelf)', async () => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Gamepad2, Play, Star, Trophy } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import Modal from '../ui/Modal';
 import ArcadeHighscores from './ArcadeHighscores';
 import ArcadeScoreboard from './ArcadeScoreboard';
@@ -147,6 +148,7 @@ function GameCard({ game, playBase, onPlay }: { game: ArcadeGameCard; playBase: 
 export default function ArcadeGames() {
   const [playing, setPlaying] = useState<ArcadeGameCard | null>(null);
   const [sort, setSort] = useState<ArcadeSort>('benchmark');
+  const [searchParams, setSearchParams] = useSearchParams();
   const submittedCaptures = useRef(new Set<string>());
   const queryClient = useQueryClient();
   const { data, isLoading } = useQuery<ArcadeGamesResponse>({
@@ -208,6 +210,26 @@ export default function ArcadeGames() {
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, [playing, data?.play_base, submitScore]);
+
+  // "?play=<slug>" opens that arcade game from a notification deep link, then
+  // clears the query so closing the modal or pressing Back does not reopen it.
+  const wanted = searchParams.get('play') ?? '';
+  useEffect(() => {
+    if (!wanted || !data?.arcade_available) return;
+    const match = [...(data.featured ?? []), ...(data.games ?? [])].find((g) => g.slug === wanted);
+    if (!match) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('play');
+    next.delete('room');
+    setSearchParams(next, { replace: true });
+    // A deep link is input from outside React, so the modal opens on the next
+    // tick rather than as a setState inside the effect.
+    setTimeout(() => {
+      submittedCaptures.current.clear();
+      submitScore.reset();
+      setPlaying(match);
+    }, 0);
+  }, [wanted, data, searchParams, setSearchParams, submitScore]);
 
   if (isLoading) {
     return (
