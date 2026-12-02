@@ -74,7 +74,7 @@ describe('StepsCard', () => {
   });
 
   it('draws a missing day as a gap, not as a zero-step day', async () => {
-    const sparse = { ...DAILY };
+    const sparse: Record<string, number> = { ...DAILY };
     delete sparse['2026-10-20'];
     vi.mocked(api.getDailySteps).mockResolvedValue(steps(sparse));
     renderCard();

@@ -18,7 +18,7 @@ import MetricCard from './MetricCard';
 
 const ASK_OPTIONS = [15, 30, 60];
 
-export default function ScreenTimeCard() {
+export default function ScreenTimeCard({ onOpen }: { onOpen?: () => void }) {
   const { user } = useAuth();
   const me = user?.username || '';
   const queryClient = useQueryClient();
@@ -82,6 +82,8 @@ export default function ScreenTimeCard() {
       value={status.locked ? 'Locked' : status.remaining_min !== null ? duration(status.remaining_min * 60000) : 'No limit'}
       unit={!status.locked && status.remaining_min !== null ? 'left' : undefined}
       caption={status.locked ? 'The phone is resting for now.' : status.remaining_min !== null ? 'Time left today' : 'No daily limit today.'}
+      onOpen={onOpen}
+      openLabel="Open screen time"
     >
       {status.locked ? (
         <p className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-3 text-sm text-slate-200" data-testid="screen-time-locked">{lockedLine(status)}</p>

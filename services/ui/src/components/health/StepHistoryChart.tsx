@@ -5,6 +5,8 @@ interface Props {
   buckets: StepRangeBucket[];
   /** Highlights today, which is still in progress. */
   partial?: number;
+  /** Target for one bucket, drawn as a dashed line. 0 hides it. */
+  goal?: number;
   className?: string;
 }
 
@@ -24,21 +26,31 @@ const GAP_EDGE = 'rgba(251, 191, 36, 0.3)';
  * a lazy user -- which is the exact failure the self-healing sensor work exists
  * to prevent being invisible.
  */
-export default function StepHistoryChart({ buckets, partial = 0, className = '' }: Props) {
+export default function StepHistoryChart({ buckets, partial = 0, goal = 0, className = '' }: Props) {
   // A single bucket is not a trend -- it would render as one bar stretched
   // across the full width, which reads as a solid block rather than history.
   // The caller shows the number itself, so there is nothing to add here.
   if (buckets.length < 2) return null;
   const peak = Math.max(peakBucket(buckets), partial, 1);
+  const goalPercent = goal > 0 ? Math.min(100, Math.round((goal / Math.max(peak, goal)) * 100)) : null;
   const gapCount = buckets.filter(isGap).length;
 
   return (
     <figure data-testid="step-history-chart" className={className}>
-      <div
-        className="flex items-end gap-[2px] h-24 sm:h-32"
-        role="group"
-        aria-label={`Daily steps for ${buckets.length} ${buckets.length === 1 ? 'day' : 'days'}`}
-      >
+      <div className="relative">
+        {goalPercent !== null && (
+          <div
+            data-testid="step-history-goal-line"
+            className="pointer-events-none absolute inset-x-0 border-t border-dashed border-slate-400/45"
+            style={{ bottom: `${goalPercent}%` }}
+            aria-hidden
+          />
+        )}
+        <div
+          className="flex items-end gap-[2px] h-24 sm:h-32"
+          role="group"
+          aria-label={`Daily steps for ${buckets.length} ${buckets.length === 1 ? 'day' : 'days'}`}
+        >
         {buckets.map((b) => {
           const gap = isGap(b);
           const height = gap ? 100 : bucketHeightPercent(b, peak);
@@ -81,6 +93,7 @@ export default function StepHistoryChart({ buckets, partial = 0, className = '' 
             />
           </div>
         )}
+      </div>
       </div>
 
       <figcaption className="flex items-center justify-between mt-2 text-[10px] text-slate-500">

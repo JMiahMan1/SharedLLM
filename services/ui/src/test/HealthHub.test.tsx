@@ -87,6 +87,8 @@ function summary(overrides: Partial<HealthSummary> = {}): HealthSummary {
       weekly_active_minutes: 150,
       metrics: ALL_ON,
       metric_catalog: [],
+      dashboard: [],
+      dashboard_catalog: [],
     },
     defaults_used: [],
     sleep: {

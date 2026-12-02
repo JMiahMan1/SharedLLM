@@ -44,7 +44,7 @@ function patternLabel(kind: FastKind): string {
  * running fast counts down to its planned end every second, with Scripture,
  * the Fathers and the hours of prayer underneath.
  */
-export default function FastingCard() {
+export default function FastingCard({ onOpen }: { onOpen?: () => void }) {
   const queryClient = useQueryClient();
   const [kindKey, setKindKey] = useState<string>('station');
   const [hours, setHours] = useState<number | null>(null);
@@ -141,6 +141,8 @@ export default function FastingCard() {
       }
       unit={active && clock ? (clock.remainingSeconds !== null ? 'left' : 'so far') : undefined}
       caption={active ? 'A fast is running' : 'Start one below when you are ready.'}
+      onOpen={onOpen}
+      openLabel="Open fasting"
     >
       {isError || !data ? (
         <div className="mt-2 flex items-center gap-3">

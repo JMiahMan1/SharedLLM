@@ -1,0 +1,104 @@
+import type { DetailBucket } from '../../lib/healthDetailRanges';
+
+interface Props {
+  buckets: DetailBucket[];
+  /** Goal for one bucket, drawn as a dashed line. 0 hides the line. */
+  goal?: number;
+  formatValue: (value: number) => string;
+  /** What the chart draws, for its accessible name. */
+  label: string;
+  accent?: 'sky' | 'purple' | 'emerald' | 'amber';
+  className?: string;
+}
+
+const ACCENTS: Record<NonNullable<Props['accent']>, string> = {
+  sky: 'from-sky-500/70 to-sky-400',
+  purple: 'from-purple-500/70 to-purple-400',
+  emerald: 'from-emerald-500/70 to-emerald-400',
+  amber: 'from-amber-500/70 to-amber-400',
+};
+
+const GOAL_LINE = 'rgba(226, 232, 240, 0.45)';
+
+/**
+ * A range chart with a goal line.
+ *
+ * The bars are the history; the dashed line is the target for one bucket, so
+ * "am I meeting this" is answered without arithmetic. A single bucket is not a
+ * trend, so the caller shows the number itself instead.
+ */
+export default function HealthRangeChart({
+  buckets,
+  goal = 0,
+  formatValue,
+  label,
+  accent = 'purple',
+  className = '',
+}: Props) {
+  if (buckets.length < 2) return null;
+  const peak = Math.max(goal, ...buckets.map((b) => b.value), 1);
+  const goalPercent = goal > 0 ? Math.min(100, Math.round((goal / peak) * 100)) : null;
+  const todayKey = buckets[buckets.length - 1]?.key;
+
+  return (
+    <figure data-testid="health-range-chart" className={className}>
+      <div className="relative">
+        {goalPercent !== null && (
+          <>
+            <div
+              data-testid="health-range-goal-line"
+              className="pointer-events-none absolute inset-x-0 border-t border-dashed"
+              style={{ bottom: `${goalPercent}%`, borderColor: GOAL_LINE }}
+              aria-hidden
+            />
+            <span
+              className="pointer-events-none absolute right-0 -translate-y-full pb-0.5 text-[9px] font-semibold uppercase tracking-wider text-slate-500"
+              style={{ bottom: `${goalPercent}%` }}
+            >
+              Goal {formatValue(goal)}
+            </span>
+          </>
+        )}
+        <div
+          className="flex h-24 items-end gap-[2px] sm:h-32"
+          role="group"
+          aria-label={`${label}, ${buckets.length} buckets`}
+        >
+          {buckets.map((bucket) => {
+            const height = Math.max(2, Math.round((bucket.value / peak) * 100));
+            const isLast = bucket.key === todayKey;
+            return (
+              <div
+                key={bucket.key}
+                data-testid={`health-range-bar-${bucket.key}`}
+                className="flex h-full min-w-[3px] flex-1 flex-col justify-end"
+                title={`${bucket.label}: ${formatValue(bucket.value)}`}
+              >
+                <div
+                  className={`w-full rounded-sm bg-gradient-to-t ${ACCENTS[accent]} ${
+                    isLast ? 'border border-dashed border-white/25' : ''
+                  }`}
+                  style={{ height: `${bucket.value > 0 ? height : 2}%`, opacity: bucket.value > 0 ? 1 : 0.35 }}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <figcaption className="mt-2 flex items-center justify-between text-[10px] text-slate-500">
+        <span>{buckets[0]?.label}</span>
+        <span className="text-slate-400">{label}</span>
+        <span>{buckets[buckets.length - 1]?.label}</span>
+      </figcaption>
+
+      <ul className="sr-only">
+        {buckets.map((bucket) => (
+          <li key={`sr-${bucket.key}`}>
+            {bucket.label}: {formatValue(bucket.value)}
+          </li>
+        ))}
+      </ul>
+    </figure>
+  );
+}
