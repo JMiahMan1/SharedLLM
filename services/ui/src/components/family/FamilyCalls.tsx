@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Loader2, Mic, MicOff, Phone, RefreshCw, Users, Video } from 'lucide-react';
 import { api } from '../../services/api';
 import { EchoDropInClient } from '../../lib/echoDropInClient';
-import { extractEchoFleet, type EchoDeviceSummary } from '../../lib/echoFleet';
+import { extractEchoFleet, type EchoDeviceSummary } from '../../lib/esphomeDevices';
 import type { ExecutionResponse, TalkConversation } from '../../types/api';
 import { useCall } from '../../context/CallContext';
 import { detailList } from '../chat/chatModel';

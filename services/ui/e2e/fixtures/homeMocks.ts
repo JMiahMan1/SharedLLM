@@ -545,7 +545,7 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
     if (p === '/api/info') return json({ service: 'jarvis-ui', version: 'e2e', git_sha: 'e2e' });
 
     // The home pages.
-    // The Devices page's Echo fleet card (EchoFleetPanel) reads the hub's entity list; no Echo
+    // The Devices page's ESPHome devices section reads hardware and device details; no ESPHome
     // nodes are adopted in this made-up house, so the card shows its empty state.
     if (p === '/api/entities') return json({ entities: [] });
     if (p === '/api/dashboard/rooms') return json(rooms);

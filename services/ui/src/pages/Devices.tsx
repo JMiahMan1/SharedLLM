@@ -25,7 +25,7 @@ import SharedFilesPanel from '../components/mdm/SharedFilesPanel';
 import { DeviceDetailSheet } from '../components/settings/DeviceDetailSheet';
 import NotificationLockCard from '../components/guardian/NotificationLockCard';
 import NewDevicesPanel from '../components/devices/NewDevicesPanel';
-import EchoFleetPanel from '../components/devices/EchoFleetPanel';
+import EspHomeDevicesPanel from '../components/devices/EspHomeDevicesPanel';
 import { EchoDropInClient } from '../lib/echoDropInClient';
 import { storageGetSync } from '../lib/storage';
 import WindowsGuardPanel from '../components/devices/WindowsGuardPanel';
@@ -1478,7 +1478,7 @@ function AuditLogPanel() {
 
 /** The admin's tabs, and which old "#devices-..." link opens which. */
 const DEVICE_TABS = [
-  { id: 'devices', label: 'Your devices', anchors: ['devices-hardware', 'devices-echo-fleet', 'devices-light-groups', 'devices-duplicates'] },
+  { id: 'devices', label: 'Your devices', anchors: ['devices-hardware', 'devices-esphome', 'devices-light-groups', 'devices-duplicates'] },
   { id: 'add', label: 'Add devices', anchors: ['devices-new', 'add-fix'] },
   { id: 'places', label: 'Rooms & places', anchors: ['devices-areas', 'devices-rooms', 'devices-labels', 'devices-zones'] },
   { id: 'setup', label: 'Setup', anchors: ['devices-integrations', 'devices-phones', 'devices-voice-hold-music', 'devices-persons', 'devices-logins', 'devices-archived'] },
@@ -1538,11 +1538,16 @@ export default function Devices() {
     setDropInError(null);
   };
 
-  const handleDropIn = async (device: { node: string; name: string }): Promise<void> => {
+  const handleDropIn = async (device: { node: string | null; name: string }): Promise<void> => {
+    if (!device.node) {
+      setDropInError(`Home Hub has no Drop-In node for ${device.name}.`);
+      return;
+    }
     if (dropInNode && dropInNode !== device.node) {
       setDropInError(`End the active Drop-In on ${dropInNode} first.`);
       return;
     }
+    const node = device.node;
     setDropInError(null);
     setDropInBusy(true);
     const token = storageGetSync('jarvis_api_key');
@@ -1552,12 +1557,12 @@ export default function Devices() {
       return;
     }
     const client = new EchoDropInClient({
-      node: device.node,
+      node,
       token,
       onStateChange: (state) => {
         if (state === 'connected') {
           setDropInBusy(false);
-          setDropInNode(device.node);
+          setDropInNode(node);
           setDropInMuted(client.isMuted());
           dropInClientRef.current = client;
         } else if (state === 'error' || state === 'idle') {
@@ -1738,8 +1743,8 @@ export default function Devices() {
       {user?.is_admin && tab === 'devices' && (
         <div id="devices-tab-devices" role="tabpanel" className="space-y-4">
           <div id="devices-hardware" className="scroll-mt-4"><HardwarePanel onAdd={() => openTab('add')} /></div>
-          <div id="devices-echo-fleet" className="glass-panel scroll-mt-4 rounded-2xl border border-white/10 p-3 sm:p-4">
-            <EchoFleetPanel onDropIn={handleDropIn} />
+          <div id="devices-esphome" className="glass-panel scroll-mt-4 rounded-2xl border border-white/10 p-3 sm:p-4">
+            <EspHomeDevicesPanel onDropIn={handleDropIn} />
             {dropInNode && (
               <div className="mt-3 rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3" data-testid="devices-drop-in-banner">
                 <div className="flex items-center gap-2 mb-1">
