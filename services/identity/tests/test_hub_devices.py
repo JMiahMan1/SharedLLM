@@ -171,3 +171,13 @@ def test_hub_devices_stay_out_of_the_companion_device_list(client, session):
     hub_devices.sync(session, [_hub()])
     keys = [d["device_key"] for d in client.get("/api/user-panel/devices").json()]
     assert "hub:" + SATELLITE_MAC not in keys
+
+
+def test_internal_hub_devices_route(client, session):
+    hub_devices.sync(session, [_hub()])
+    resp = client.get("/api/internal/hub-devices")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "devices" in body
+    keys = [d["device_key"] for d in body["devices"]]
+    assert "hub:" + SATELLITE_MAC in keys

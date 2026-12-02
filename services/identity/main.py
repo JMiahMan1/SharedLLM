@@ -2620,6 +2620,12 @@ def admin_clear_auto_samples(
 # --- Shared hub devices (hub_devices.py) ------------------------------------------------
 
 
+@app.get("/api/internal/hub-devices")
+def internal_hub_devices(session: Session = Depends(get_session), _: None = Depends(require_internal)):
+    """Internal: HomeHub's voice satellites, speakers and TVs for execution routing."""
+    return {"devices": hub_devices.listing(session)}
+
+
 @app.get("/api/admin/hub-devices")
 def admin_hub_devices(session: Session = Depends(get_session), caller: User = Depends(require_api_key)):
     """Admin: HomeHub's voice satellites, speakers and TVs, with whom each is assigned to."""
@@ -5802,9 +5808,8 @@ def widget_config_error(widget_key: str, config: dict | None) -> str | None:
                 return 'The uploaded picture is too large'
             if not _PICTURE_DATA_URL.match(src):
                 return 'Only PNG, JPEG, WebP or GIF pictures can be uploaded'
-        elif src:
-            if len(src) > PICTURE_URL_MAX_CHARS or not src.lower().startswith('https://') or any(c in src for c in ' "<>'):
-                return 'A picture link must be an https:// address'
+        elif src and (len(src) > PICTURE_URL_MAX_CHARS or not src.lower().startswith('https://') or any(c in src for c in ' "<>')):
+            return 'A picture link must be an https:// address'
     return None
 
 

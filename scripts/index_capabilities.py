@@ -31,6 +31,7 @@ def index_capabilities():
 
     schema_map = {
         "LightControlRequest": "Controls smart lights, brightness, and colors.",
+        "NightLightRequest": "Turns a room's night light on or off at low brightness.",
         "MediaPlayRequest": "Controls media players, plays music, handles TV casting.",
         "MediaTransportRequest": "Handles pause, resume, stop, and volume for media players.",
         "MediaStatusRequest": "Queries what is currently playing across Home Assistant media players (filterable by area or entity_id).",

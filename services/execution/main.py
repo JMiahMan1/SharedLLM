@@ -58,6 +58,7 @@ from services.execution.handlers import (
     light,
     meal_plan,
     media,
+    night_light,
     note,
     recipe_import,
     redis_inspect,
@@ -121,6 +122,7 @@ from services.execution.schemas import (
     MediaTransportRequest,
     MultiFileEditRequest,
     NetworkDeviceScanRequest,
+    NightLightRequest,
     NightModeRequest,
     NoteRequest,
     OcrRequest,
@@ -984,6 +986,53 @@ async def execute_lights(req: LightsControlRequest):
             return "unchecked" if exc.unchecked else "voice_off"
 
     return await light.handle_lights(req, may_control)
+
+
+async def _load_identity_hub_devices() -> list[dict[str, Any]]:
+    try:
+        async with get_client() as client:
+            resp = await client.get(
+                f"{IDENTITY_SVC_URL}/api/internal/hub-devices",
+                headers={"X-Internal-Secret": INTERNAL_SECRET},
+                timeout=aiohttp.ClientTimeout(total=5.0),
+            )
+            if resp.status != 200:
+                return []
+            body = await resp.json(content_type=None)
+            devices = body.get("devices") if isinstance(body, dict) else None
+            return devices if isinstance(devices, list) else []
+    except Exception as e:
+        log.warning(f"[night_light] Could not load identity hub devices: {e}")
+        return []
+
+
+@app.post("/execute/night_light", response_model=ExecutionResult)
+async def execute_night_light(req: NightLightRequest):
+    async def may_control(entity_id: str) -> bool | str:
+        try:
+            return await verify_entity_access(req.user_context, entity_id)
+        except EntityNotExposed as exc:
+            return "unchecked" if exc.unchecked else "voice_off"
+
+    identity_devices = await _load_identity_hub_devices()
+
+    cap_index = None
+    try:
+        from services.execution.capability_index import routing_index
+
+        ha_url, ha_token = hardware_router.hub_pair(req.user_context)
+        if ha_url and ha_token and not ha_health.is_down(ha_url):
+            cap_index = await routing_index(ha_url, ha_token, "night_light target")
+    except Exception as e:
+        log.warning(f"[night_light] Could not load capability index: {e}")
+        cap_index = None
+
+    return await night_light.handle_night_light(
+        req,
+        may_control=may_control,
+        identity_devices=identity_devices,
+        capability_index=cap_index,
+    )
 
 
 @app.post("/execute/esphome", response_model=ExecutionResult)

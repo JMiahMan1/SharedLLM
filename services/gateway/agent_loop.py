@@ -2380,7 +2380,7 @@ def _hub_tool_unavailable(action_name: str) -> dict | None:
 
 
 ALLOWED_TOOLS = {
-    "lightcontrolrequest", "mediaplayrequest", "mediatransportrequest", "mediastatusrequest",
+    "lightcontrolrequest", "nightlightrequest", "mediaplayrequest", "mediatransportrequest", "mediastatusrequest",
     "tvcastrequest", "videoplayrequest", "climaterequest", "securityrequest",
     "announcementrequest", "haservicerequest", "calendarrequest",
     "noterequest", "mealplanrequest", "chorerequest", "timerrequest", "todolistrequest", "talkrequest",
@@ -9175,6 +9175,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     (r'.*git.*commit.*', "gitoperationrequest"),
                     (r'.*git.*push.*', "gitoperationrequest"),
                     (r'.*git.*pull.*', "gitoperationrequest"),
+                    (r'.*night.*light.*', "nightlightrequest"),
                     (r'.*light.*control.*', "lightcontrolrequest"),
                     (r'.*media.*play.*', "mediaplayrequest"),
                     (r'.*media.*status.*', "mediastatusrequest"),
@@ -9234,7 +9235,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         "Media Tools": ["mediaplayrequest", "mediatransportrequest", "mediastatusrequest", "videoplayrequest", "ttsrequest", "sttrequest", "audiobookregeneraterequest"],
                         "Web Tools": ["websearchrequest", "webreadrequest", "webscraperrequest"],
                         "Docker Tools": ["dockerlogsrequest", "dockercomposerequest"],
-                        "HA Tools": ["lightcontrolrequest", "haservicerequest", "climaterequest", "securityrequest", "announcementrequest", "entitysearchrequest", "logbookrequest", "executionlogrequest", "haconfigrequest"],
+                        "HA Tools": ["lightcontrolrequest", "nightlightrequest", "haservicerequest", "climaterequest", "securityrequest", "announcementrequest", "entitysearchrequest", "logbookrequest", "executionlogrequest", "haconfigrequest"],
                         "Image Tools": ["imagegenerationrequest", "imageeditrequest", "ocrrequest"],
                         "Voice Tools": ["podcastrenderrequest", "speakeridentifyrequest", "listvoicesrequest", "ttsrequest", "sttrequest"],
                         "Other": ["calendarrequest", "noterequest", "timerrequest", "talkrequest", "tvcastrequest", "systemlearningrequest", "discoverysyncrequest", "identityrequest", "identitymanagerequest", "audiobookshelfrequest", "biblerequest", "calibrerequest", "llminforequest", "contextsearchrequest", "deploymentrequest", "capabilityindexrequest", "volumeinventoryrequest", "controlplanerequest", "ravenmissionrequest", "ravenrecallrequest", "redisinspectrequest"],
@@ -9367,6 +9368,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
             action_map = {
                 "lightcontrolrequest": (EXECUTION_SVC, "/execute/light"),
+                "nightlightrequest": (EXECUTION_SVC, "/execute/night_light"),
                 "mediaplayrequest": (EXECUTION_SVC, "/execute/media/play"),
                 "mediatransportrequest": (EXECUTION_SVC, "/execute/media/transport"),
                 "mediastatusrequest": (EXECUTION_SVC, "/execute/media/status"),

@@ -319,6 +319,13 @@ class LightsControlRequest(BaseRequest):
     brightness_pct: int | None = Field(None, ge=0, le=100)
 
 
+class NightLightRequest(BaseRequest):
+    user_context: UserContext
+    action: Literal["turn_on", "turn_off"] = "turn_on"
+    room: str | None = None
+    brightness_pct: int | None = Field(None, ge=1, le=25)
+
+
 # ESPHome direct control
 class EsphomeRequest(BaseRequest):
     """Control an ESPHome device directly over its native API.

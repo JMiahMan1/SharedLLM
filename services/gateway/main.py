@@ -4370,6 +4370,55 @@ def _voice_context_from(request: Request, body: dict) -> dict | None:
 _STATE_QUESTION = re.compile(r"^\s*(is|are|was|were|did|do|does|has|have)\b", re.IGNORECASE)
 
 
+def parse_night_light_command(query: str, intent: str | None = None) -> dict | None:
+    """Parse a night light voice command into {action, room}.
+
+    Returns None when the query is not a night light command.
+    """
+    text = " ".join(str(query or "").lower().split())
+    text = re.sub(r"[?.!]+$", "", text).strip()
+    if "night light" not in text and "nightlight" not in text:
+        return None
+    if not re.search(r"\b(turn|switch|set|put)\b", text) and not re.search(r"\b(night\s*light)\b.*\b(on|off)\b", text):
+        return None
+
+    action = "turn_on"
+    if intent == "turn_off" or re.search(r"\b(turn\s+off|switch\s+off|set\s+off|put\s+off|shut\s+off)\b", text) or re.search(r"\b(?:turn|switch|set|put)\b.*\bnight\s*light\b.*\boff\b\s*$", text):
+        action = "turn_off"
+    if intent == "turn_on" or re.search(r"\b(turn\s+on|switch\s+on|set\s+on|put\s+on)\b", text) or re.search(r"\b(?:turn|switch|set|put)\b.*\bnight\s*light\b.*\bon\b\s*$", text):
+        action = "turn_on"
+
+    room = None
+    m = re.search(r"\b(?:in|for)\s+(?:the\s+)?(.+?)\s+night\s*light\b", text)
+    if m:
+        room = m.group(1).strip()
+    if room is None:
+        m = re.search(r"\bnight\s*light\s+(?:in|for)\s+(?:the\s+)?(.+)$", text)
+        if m:
+            room = m.group(1).strip()
+    if room is None:
+        m = re.search(r"\b(?:turn|switch|set|put)\s+(?:on|off)\s+(?:the\s+)?(.+?)\s+night\s*light\b", text)
+        if m:
+            cand = m.group(1).strip()
+            cand = re.sub(r"^(?:the\s+)+", "", cand).strip()
+            if cand and cand not in {"my", "a", "an", "the", "this", "that"}:
+                room = cand
+    if room is None:
+        m = re.search(r"\b(?:turn|switch|set|put)\s+(?:the\s+)?(.+?)\s+night\s*light\b(?:\s+(?:on|off))?\b", text)
+        if m:
+            cand = m.group(1).strip()
+            cand = re.sub(r"^(?:on|off)\s+", "", cand).strip()
+            cand = re.sub(r"^(?:the\s+)+", "", cand).strip()
+            if cand and cand not in {"my", "a", "an", "the", "this", "that", "on", "off"}:
+                room = cand
+    if room:
+        room = re.sub(r"^(?:the\s+)+", "", room).strip()
+        room = re.sub(r"\b(?:please|now|tonight|on|off)$", "", room).strip()
+        if not room:
+            room = None
+    return {"action": action, "room": room}
+
+
 def asks_about_state(query: str) -> bool:
     """A yes/no question about how something is ("Is the hall lamp on?"), not a command.
 
@@ -5159,6 +5208,38 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
                                                        requested_device=named_place)
         elif intent in ["turn_on", "turn_off"]:
             resolved_entity = engine.extract_entity(query, intent)
+            night_light_cmd = parse_night_light_command(query, intent)
+            if night_light_cmd and not asks_about_state(query):
+                # Route night light commands before generic multi-light room fan-out.
+                nl_answer = None
+                nl_status = 500
+                try:
+                    async with shared_http_client() as client:
+                        nl_payload = {
+                            "user_context": creds.model_dump(),
+                            "action": night_light_cmd["action"],
+                            "room": night_light_cmd.get("room"),
+                            "brightness_pct": night_light_cmd.get("brightness_pct"),
+                        }
+                        resp = await client.post(f"{EXECUTION_SVC}/execute/night_light", json=nl_payload,
+                                                 headers={"X-Internal-Secret": INTERNAL_SECRET},
+                                                 timeout=aiohttp.ClientTimeout(total=30.0))
+                        nl_status = resp.status
+                        try:
+                            nl_answer = await resp.json()
+                        except Exception:
+                            nl_answer = None
+                except Exception:
+                    log.warning("[FastPath] night light request failed", exc_info=True)
+                    nl_answer = None
+                if nl_status >= 400 and not isinstance(nl_answer, dict):
+                    nl_answer = {"message": "I couldn't control the night light."}
+                ans = str((nl_answer or {}).get("message") or "").strip() or "I couldn't control the night light."
+                await update_history(user_id, "user", query)
+                await update_history(user_id, "assistant", ans)
+                if is_openai:
+                    return _make_openai_response(ans, selected_model, intent)
+                return _make_ollama_response(ans, selected_model, intent)
             if not asks_about_state(query):
                 light_set = fast_lights.choose(engine, query, intent, resolved_entity, media_entities, voice_context)
             if not resolved_entity and not light_set:

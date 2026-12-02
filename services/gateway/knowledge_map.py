@@ -40,7 +40,7 @@ _AREA_TITLES = dict(AREAS)
 #: (test_knowledge_map.py), never a silent "Other".
 TOOL_AREAS: dict[str, str] = {
     # home
-    "LightControlRequest": "home", "ClimateRequest": "home", "SecurityRequest": "home",
+    "LightControlRequest": "home", "NightLightRequest": "home", "ClimateRequest": "home", "SecurityRequest": "home",
     "HAServiceRequest": "home", "EntitySearchRequest": "home", "LogbookRequest": "home",
     "AnnouncementRequest": "home", "DocumentBroadcastRequest": "home", "NightModeRequest": "home",
     "DropInRequest": "home",
