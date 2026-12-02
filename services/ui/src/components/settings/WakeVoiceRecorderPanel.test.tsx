@@ -72,7 +72,7 @@ describe('WakeVoiceRecorderPanel', () => {
     expect(recorder.state.start).toHaveBeenCalledWith(2.5);
   });
 
-  it('changes style and reads that style’s count', async () => {
+  it('changes style and reads that style\'s count', async () => {
     draw();
     await screen.findByTestId('wake-voice-style');
     await userEvent.selectOptions(screen.getByTestId('wake-voice-style'), 'quiet');

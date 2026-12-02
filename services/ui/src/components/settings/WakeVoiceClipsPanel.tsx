@@ -143,7 +143,7 @@ export default function WakeVoiceClipsPanel() {
         className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-rose-500/30 text-sm text-rose-300 disabled:opacity-50"
         data-testid="wake-voice-delete-all"
       >
-        <Trash2 size={16} /> {deleting ? 'Deleting…' : 'Delete all my voice clips'}
+        <Trash2 size={16} /> {deleting ? 'Deleting...' : 'Delete all my voice clips'}
       </button>
     </section>
   );

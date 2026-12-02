@@ -48,7 +48,7 @@ export async function blobToWav16kMono(blob: Blob): Promise<Blob> {
   return encodePcm16Wav(rendered.getChannelData(0), WAKE_VOICE_SAMPLE_RATE);
 }
 
-/** Base64 for a Blob, without the data: prefix — what the gateway's JSON routes take. */
+/** Base64 for a Blob, without the data: prefix - what the gateway's JSON routes take. */
 export async function blobToBase64(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   let binary = '';

@@ -1999,8 +1999,9 @@ class SatelliteVoice:
                                     + (f": {run.heard}" if run.heard else ""))
             self.log.debug("voice satellite %s run %s heard: %s", self.name, run.id, text)
             self._event(run, VoiceAssistantEventType.VOICE_ASSISTANT_STT_END, {"text": text})
-            # The gateway keeps this turn only when Voice ID recognised an opted-in person.
-            _schedule_training_turn(settings, text, self._context(run), heard or b"")
+            # The gateway keeps this turn only when Voice ID recognised an opted-in person. The capture
+            # reads the context without consuming it: the turn's own request still needs its pending extra.
+            _schedule_training_turn(settings, text, self._context(run, consume_pending=False), heard or b"")
 
             features = None
             if features_task is not None:
@@ -2482,7 +2483,7 @@ class SatelliteVoice:
         pick = (same or players or [None])[0]
         return pick.entity_id if pick is not None else None
 
-    def _context(self, run: Run) -> dict[str, Any]:
+    def _context(self, run: Run, *, consume_pending: bool = True) -> dict[str, Any]:
         ent = self.satellite_entity()
         area_id, area = self.area()
         ctx: dict[str, Any] = {
@@ -2500,7 +2501,8 @@ class SatelliteVoice:
             ctx["media_player"] = player
         if self._pending is not None:
             at, extra = self._pending
-            self._pending = None
+            if consume_pending:
+                self._pending = None
             if time.monotonic() - at <= PENDING_CONTEXT_S:
                 ctx.update(extra)
         if getattr(run, "whispered", False):

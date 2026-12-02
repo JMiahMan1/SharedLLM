@@ -50,7 +50,7 @@ function ClipRow({ clip, onDeleted }: { clip: import('../../lib/wakeVoice').Wake
           <Play size={14} />
         </button>
         <span className="min-w-0 flex-1 truncate">
-          {clip.seconds.toFixed(1)} s · {new Date(clip.created_at).toLocaleString()}
+          {clip.seconds.toFixed(1)} s - {new Date(clip.created_at).toLocaleString()}
         </span>
         {url && (
           <a href={url} download={clip.filename} className="flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-white/10" aria-label="Download clip" data-testid="wake-voice-clip-download">
@@ -276,7 +276,7 @@ export default function WakeVoiceRecorderPanel() {
           >
             {recorder.recording ? <Square size={20} /> : <Mic size={22} />}
             {recorder.recording
-              ? `Recording… ${recorder.secondsLeft}s`
+              ? `Recording... ${recorder.secondsLeft}s`
               : householdMode ? 'Record household sounds' : 'Record'}
           </button>
           {recorder.recording && (
@@ -289,14 +289,14 @@ export default function WakeVoiceRecorderPanel() {
               Stop now
             </button>
           )}
-          {converting && <p className="text-center text-xs text-slate-400">Converting to 16 kHz WAV…</p>}
+          {converting && <p className="text-center text-xs text-slate-400">Converting to 16 kHz WAV...</p>}
         </div>
       )}
 
       {take && (
         <div className="space-y-2" data-testid="wake-voice-take">
           <audio controls src={take.url} className="w-full" data-testid="wake-voice-playback" />
-          <p className="text-center text-xs text-slate-500">{(take.bytes / 1024).toFixed(0)} KB · 16 kHz mono WAV</p>
+          <p className="text-center text-xs text-slate-500">{(take.bytes / 1024).toFixed(0)} KB - 16 kHz mono WAV</p>
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -305,7 +305,7 @@ export default function WakeVoiceRecorderPanel() {
               className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 text-sm font-medium text-white disabled:opacity-50"
               data-testid="wake-voice-keep"
             >
-              <Upload size={16} /> {saving ? 'Saving…' : 'Keep'}
+              <Upload size={16} /> {saving ? 'Saving...' : 'Keep'}
             </button>
             <button
               type="button"
