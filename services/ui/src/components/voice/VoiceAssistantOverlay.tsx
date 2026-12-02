@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Capacitor } from '@capacitor/core';
+import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { Check, Keyboard, Mic, Send, Sparkles, Square, X } from 'lucide-react';
 import { JarvisAssist, askJarvis, type AssistEvent, type AssistState } from '../../plugins/jarvisAssist';
+import { cleanVoiceDisplayText } from './voiceDisplayText';
 import JarvisHead from './JarvisHead';
 import { faceStateFor } from './jarvisFace';
 
@@ -50,6 +52,17 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
     }, ms);
   }, []);
 
+  // A light tap from the phone itself at the two moments a turn changes hands:
+  // the microphone actually opened, and the question is now with the house.
+  const buzz = useCallback(() => {
+    if (!native) return;
+    try {
+      void Haptics.impact({ style: ImpactStyle.Light }).catch(() => undefined);
+    } catch {
+      // Haptics are garnish; a missing engine must not fail the turn.
+    }
+  }, [native]);
+
   useEffect(
     () => () => {
       if (reactionTimer.current !== null) window.clearTimeout(reactionTimer.current);
@@ -76,6 +89,8 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
       if (event.type === 'state' && event.text) {
         const next = event.text as AssistState;
         setState(next);
+        // The take is over and the question is with the house: one tap says so.
+        if (next === 'thinking') buzz();
         // A new turn starts from a clean sheet: the previous answer, its error
         // and the words of the question before it must not sit under this turn.
         if (next === 'listening') {
@@ -100,7 +115,11 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
       }
       if (event.type === 'sentence' && event.text) setSaid((prev) => (prev ? `${prev} ${event.text}` : String(event.text)));
       if (event.type === 'reply' && event.text) setSaid(event.text);
-      if (event.type === 'status' && event.text) setNote(event.text);
+      if (event.type === 'status' && event.text) {
+        // Recording is actually running now (not merely requested): say so in the hand.
+        if (event.text === 'microphone ready') buzz();
+        setNote(event.text);
+      }
       if (event.type === 'error') {
         setError(event.text || 'That did not work.');
         setState('idle');
@@ -139,7 +158,7 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
       cancelled = true;
       void handle?.remove();
     };
-  }, [isOpen, userId, flash]);
+  }, [isOpen, userId, flash, buzz]);
 
   // Ask once whether this phone could hand us the assistant role.
   useEffect(() => {
@@ -157,6 +176,10 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
 
   const close = () => {
     void JarvisAssist.stop();
+    // The conversation ends with the sheet: the next open starts with no memory
+    // of this one's answers (stop() alone must not reset, or cancelling a
+    // question mid-thought would throw the session away).
+    JarvisAssist.resetConversation?.();
     onClose();
   };
 
@@ -263,7 +286,7 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
               {heard && <p className="text-xl font-medium leading-snug text-white/95 sm:text-2xl">{heard}</p>}
               {said && (
                 <p aria-live="polite" className="text-base leading-relaxed text-white/70">
-                  {said}
+                  {cleanVoiceDisplayText(said)}
                 </p>
               )}
             </div>
@@ -313,7 +336,7 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
                     setTyping(false);
                     setError('');
                     setState('listening');
-                    void JarvisAssist.start({ wake: false });
+                    void JarvisAssist.start({ wake: false, userId });
                   }}
                   className="grid h-12 w-12 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
                 >

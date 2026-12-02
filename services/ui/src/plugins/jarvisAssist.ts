@@ -51,9 +51,20 @@ export interface JarvisAssistPlugin {
   finish?(): Promise<void>;
   /** Cut the answer off mid-sentence. */
   stopSpeaking(): Promise<void>;
+  /**
+   * Play a finished answer through the native assistant player, which owns the
+   * assistant audio focus (so music ducks instead of competing). An older APK
+   * that lacks the method - or one that rejects the line - makes the caller fall
+   * back to the WebView player.
+   */
+  playAudio?(options: { audioB64: string }): Promise<void>;
+  /** Stop the native assistant player (the person asked Jarvis to stop). */
+  stopAudio?(): Promise<void>;
   status(): Promise<{ running: boolean; state: AssistState }>;
   /** Speak a line in this person's voice (used by the typed fallback). */
   speak(options: { text: string }): Promise<void>;
+  /** Start a fresh conversation for the next question (a new overlay session). */
+  resetConversation?(): void;
   /** The phrase that starts a turn when always-listening is on. */
   setWakePhrase(options: { phrase: string }): Promise<void>;
   /** Only the microphone permission, for the browser turn. Optional: an older APK has none. */
@@ -111,6 +122,23 @@ let startSeq = 0;
 let state: AssistState = 'idle';
 /** The turn in flight, so closing the sheet stops it instead of letting it talk to an empty room. */
 let turnAbort: AbortController | null = null;
+/** The take that is being recorded: its final listen request carries this, so a stop can cut it. */
+let listenAbort: AbortController | null = null;
+/** The partial listen currently in flight, aborted the instant the take ends. */
+let partialAbort: AbortController | null = null;
+/**
+ * Which turn a finished take belongs to: bumped on every stop and every new
+ * start, so a slow listen that resolved after the person moved on must not be
+ * answered as if it were still their question.
+ */
+let turnSeq = 0;
+/**
+ * Whether the microphone was refused (versus merely quiet): only a refusal gets
+ * the "check the permission" words, a quiet take gets "tap the mic to try again".
+ */
+let micBlocked = false;
+/** The overlay session's conversation, so follow-up turns remember the last answer. */
+let conversationId: string | null = null;
 
 function emit(event: AssistEvent) {
   for (const listener of [...listeners]) listener(event);
@@ -226,15 +254,39 @@ function beginSpeech() {
   speechTail = Promise.resolve();
 }
 
+/**
+ * One sentence of the answer, spoken through the native assistant player when
+ * there is one (it owns the assistant audio focus, so music on the phone ducks
+ * instead of competing) and the WebView element otherwise. An older APK without
+ * `playAudio` - or one that rejects the line - falls back cleanly.
+ */
+async function playAnswer(b64: string, mime: string): Promise<void> {
+  if (Capacitor.isNativePlatform() && typeof native.playAudio === 'function') {
+    try {
+      await native.playAudio({ audioB64: b64 });
+      audioStop = null;
+      return;
+    } catch {
+      // The WebView player below is exactly what the browser turn does.
+    }
+  }
+  await playBase64(b64, mime);
+}
+
 function enqueueSpeech(text: string, voice?: string | null) {
   const line = text.trim();
   if (!line || speechAborted) return;
+  // The synthesis starts the moment the sentence exists, not when its turn in
+  // the queue comes: chaining the request inside the tail meant sentence two
+  // was not even asked for until sentence one finished playing, which put a
+  // dead pause between every sentence of the answer.
+  const synthPromise = api.voiceSpeak(line, voice || undefined);
   speechTail = speechTail.then(async () => {
     if (speechAborted) return;
     try {
-      const spoken = await api.voiceSpeak(line, voice || undefined);
+      const spoken = await synthPromise;
       if (spoken?.audio_b64 && !speechAborted) {
-        await playBase64(spoken.audio_b64, spoken.mime || 'audio/wav');
+        await playAnswer(spoken.audio_b64, spoken.mime || 'audio/wav');
       }
     } catch {
       // One sentence that cannot be spoken must not cut the answer short.
@@ -248,6 +300,11 @@ function stopSpeech() {
   audioStop?.();
   audioStop = null;
   audio = null;
+  // The native player is stopped with the rest, so an answer playing through
+  // the assistant audio focus ends the moment the person says stop.
+  if (Capacitor.isNativePlatform()) {
+    void native.stopAudio?.().catch(() => undefined);
+  }
 }
 
 /** How this device names itself in the house's conversation context. */
@@ -259,6 +316,23 @@ function deviceName(): string {
     // no storage: the platform name is enough
   }
   return Capacitor.isNativePlatform() ? 'Phone' : 'Browser';
+}
+
+/** A fresh conversation id for a new overlay session. */
+function newConversationId(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID().replace(/-/g, '').slice(0, 24);
+    }
+  } catch {
+    // fall through to the manual id
+  }
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/** The next question starts with no memory of this session's answers. */
+function forgetConversation(): void {
+  conversationId = null;
 }
 
 /** Keeps listening after a turn when the sheet is open, so nobody has to tap again. */
@@ -296,10 +370,15 @@ export async function askJarvis(text: string, userId?: string): Promise<void> {
   emit({ type: 'transcript', text: question });
   setState('thinking');
   let answer = '';
+  // Follow-up questions ("what about tomorrow?") only work when every turn of
+  // one overlay session shares a conversation id; a fresh id arrives with the
+  // next session (the sheet calls resetConversation when it closes).
+  const session = (conversationId ??= newConversationId());
   try {
     await api.voiceChatStream(question, {
       deviceName: deviceName(),
       userId,
+      conversationId: session,
       signal: controller.signal,
       onSentence: (sentence) => {
         if (state === 'thinking') setState('speaking');
@@ -337,9 +416,11 @@ async function partialListen() {
   // The chunks this request covers: the finished take compares against it to
   // know whether it already has the words for exactly this audio.
   const covered = chunks.length;
+  const controller = new AbortController();
+  partialAbort = controller;
   try {
     const audioB64 = await blobToBase64(blob);
-    const heard = await api.voiceListen(audioB64, blob.type || 'audio/webm');
+    const heard = await api.voiceListen(audioB64, blob.type || 'audio/webm', controller.signal);
     const text = withoutWake((heard?.text || '').trim());
     if (token === partialToken && text) {
       emit({ type: 'partial', text });
@@ -349,11 +430,16 @@ async function partialListen() {
   } catch {
     // A partial is a convenience; the finished take still does the real work.
   } finally {
+    if (partialAbort === controller) partialAbort = null;
     partialBusy = false;
   }
 }
 
 async function finishTurn(blob: Blob, covered: number) {
+  // This take's turn. A stop(), a close of the sheet or a new start bumps the
+  // counter, and a listen that resolves after that is a question nobody asked
+  // any more: it must not be answered, and it must not throw at a closed sheet.
+  const seq = turnSeq;
   let answered = false;
   try {
     setState('thinking');
@@ -365,9 +451,10 @@ async function finishTurn(blob: Blob, covered: number) {
       text = partialHeard;
     } else {
       const audioB64 = await blobToBase64(blob);
-      const heard = await api.voiceListen(audioB64, blob.type || 'audio/webm');
+      const heard = await api.voiceListen(audioB64, blob.type || 'audio/webm', listenAbort?.signal);
       text = (heard?.text || '').trim();
     }
+    if (seq !== turnSeq) return;
     if (!withoutWake(text)) {
       emit({ type: 'error', text: "I didn't catch that. Try again after the tone." });
       return;
@@ -375,7 +462,9 @@ async function finishTurn(blob: Blob, covered: number) {
     answered = true;
     await askJarvis(text, askingUser);
   } catch (error) {
-    emit({ type: 'error', text: error instanceof Error ? error.message : 'That did not work.' });
+    if (seq === turnSeq) {
+      emit({ type: 'error', text: error instanceof Error ? error.message : 'That did not work.' });
+    }
   } finally {
     releaseMic();
     if (!answered) {
@@ -402,6 +491,11 @@ async function webStart() {
   stopSpeech();
   turnAbort?.abort();
   turnAbort = null;
+  // A new take is a new turn: any listen still in flight belongs to the last
+  // one, and its answer must never arrive for this take.
+  turnSeq += 1;
+  listenAbort?.abort();
+  listenAbort = new AbortController();
   // Bumped by stop(): a start still waiting on a permission prompt must not come
   // back and leave a recording nobody is listening to.
   const seq = ++startSeq;
@@ -424,6 +518,7 @@ async function webStart() {
   } catch (error) {
     if (seq !== startSeq) return;
     const name = error instanceof Error ? error.name : '';
+    micBlocked = name === 'NotAllowedError';
     emit({
       type: 'status',
       text: name === 'NotAllowedError' ? 'microphone blocked' : 'microphone unavailable',
@@ -444,6 +539,7 @@ async function webStart() {
     return;
   }
   stream = opened;
+  micBlocked = false;
   emit({ type: 'status', text: 'microphone ready' });
   const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find(
     (type) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(type),
@@ -468,6 +564,10 @@ async function webStart() {
   active.onstop = () => {
     // Anything still in flight belongs to the take that just ended.
     partialToken += 1;
+    // A partial still crossing the network is duplicate work from here: the
+    // finished take transcribes the whole clip itself, so cut it off at once.
+    partialAbort?.abort();
+    partialAbort = null;
     const covered = chunks.length;
     const blob = new Blob(chunks, { type: active.mimeType || 'audio/webm' });
     if (recorder === active) recorder = null;
@@ -478,12 +578,18 @@ async function webStart() {
       setState('idle');
       return;
     }
-    if (blob.size < 2000) {
+    if (blob.size < 800) {
       // Under about a fifth of a second there is no speech in it. Posting that
       // comes back as an empty transcript, which looks like a dead button.
+      // (A crisp "lights off" is small, but not this small.)
       releaseMic();
       setState('idle');
-      emit({ type: 'error', text: 'I did not hear anything. Check the microphone permission, then try again.' });
+      emit({
+        type: 'error',
+        text: micBlocked
+          ? 'I did not hear anything. Check the microphone permission, then try again.'
+          : "I didn't hear anything. Tap the mic to try again.",
+      });
       // Listening continues: one quiet take used to end hands-free for good.
       rearm();
       return;
@@ -516,16 +622,51 @@ async function webStart() {
     if (Ctx && stream) {
       const context = new Ctx();
       meterCtx = context;
+      // A context opened from a native trigger (`/?voice=1`, the Digital
+      // Assistant, the tile) starts suspended: every sample then reads zero,
+      // the orb sits frozen and the take always ends "I did not hear anything".
+      void Promise.resolve(context.resume?.()).catch(() => undefined);
       const analyser = context.createAnalyser();
       analyser.fftSize = 512;
       context.createMediaStreamSource(stream).connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
+      const timeData = new Uint8Array(analyser.fftSize);
+      const freqData = new Uint8Array(analyser.frequencyBinCount);
       meterRunning = true;
+      // The room's own noise, tracked from the first ambient sample. Speech is
+      // judged against it rather than a fixed number, so a quiet room triggers
+      // at arm's length and a loud one (a TV, a car, a fan) does not hold every
+      // take out for the full cap.
+      let floor = 0;
+      let floorReady = false;
       meter = window.setInterval(() => {
-        analyser.getByteFrequencyData(data);
-        const level = Math.min(100, Math.round((data.reduce((sum, v) => sum + v, 0) / data.length) * 2.2));
+        let level: number;
+        if (typeof analyser.getByteTimeDomainData === 'function') {
+          analyser.getByteTimeDomainData(timeData);
+          let sum = 0;
+          for (let i = 0; i < timeData.length; i += 1) {
+            const v = (timeData[i] - 128) / 128;
+            sum += v * v;
+          }
+          level = Math.min(100, Math.round(Math.sqrt(sum / timeData.length) * 100));
+        } else {
+          // No time-domain data (a jsdom mock, an ancient WebView): the
+          // frequency average still tells loud from quiet.
+          analyser.getByteFrequencyData(freqData);
+          level = Math.min(100, Math.round((freqData.reduce((sum, v) => sum + v, 0) / freqData.length) * 2.2));
+        }
         emit({ type: 'level', level });
-        if (level >= 7) {
+        if (!floorReady) {
+          floor = Math.min(Math.max(level, 0), 30);
+          floorReady = true;
+        } else {
+          // Noise climbs slowly but dies away quickly, so a kettle boiling does
+          // not deafen the next question while a fan stopping is heard at once.
+          const next = level > floor
+            ? floor + (level - floor) * 0.12
+            : floor - (floor - level) * 0.25;
+          floor = Math.min(Math.max(next, 0), 30);
+        }
+        if (level >= Math.max(6, floor * 2.2 + 3)) {
           heardSpeech = true;
           lastLoudAt = Date.now();
         }
@@ -540,8 +681,9 @@ async function webStart() {
       // Spoken, then quiet: that was the question.
       if (heardSpeech && now - lastLoudAt >= 1100) stopTake();
       // Nothing said at all: end early with "I did not hear anything" rather
-      // than recording five seconds of a silent room.
-      else if (!heardSpeech && now - startedAt >= 5000) stopTake();
+      // than recording a silent room. Not at once, though: someone drawing
+      // breath before a first word used to be cut off mid-breath.
+      else if (!heardSpeech && now - startedAt >= 6500) stopTake();
     }, 150);
   }
   // The hard cap: no recording is left running if the person walks away. It is
@@ -575,6 +717,11 @@ const web: JarvisAssistPlugin = {
     // Cancels a start whose permission prompt is still open, so closing the
     // sheet cannot leave a recording running behind it.
     startSeq += 1;
+    // Cancels the turn in flight: a listen that resolves after this belongs to
+    // a question nobody is asking any more.
+    turnSeq += 1;
+    listenAbort?.abort();
+    listenAbort = null;
     turnAbort?.abort();
     turnAbort = null;
     if (recorder && recorder.state === 'recording') {
@@ -597,12 +744,18 @@ const web: JarvisAssistPlugin = {
       const spoken = await api.voiceSpeak(text);
       if (!spoken?.audio_b64) return;
       setState('speaking');
-      await playBase64(spoken.audio_b64, spoken.mime || 'audio/wav');
+      await playAnswer(spoken.audio_b64, spoken.mime || 'audio/wav');
     } catch {
       // A silent line is better than an unhandled rejection in a sheet.
     } finally {
       setState('idle');
     }
+  },
+  // The sheet calls this when it closes, so the next open starts a conversation
+  // with no memory of the last one. stop() deliberately does not: cancelling a
+  // question mid-thought must not throw away the answers already given.
+  resetConversation() {
+    forgetConversation();
   },
   async setWakePhrase(options) {
     try {
@@ -673,6 +826,7 @@ export const JarvisAssist: JarvisAssistPlugin = {
   },
   status: () => web.status(),
   speak: (options) => web.speak(options),
+  resetConversation: () => web.resetConversation?.(),
   setWakePhrase: (options) =>
     Capacitor.isNativePlatform() ? native.setWakePhrase(options).catch(() => undefined) : web.setWakePhrase(options),
   assistantRole: () =>

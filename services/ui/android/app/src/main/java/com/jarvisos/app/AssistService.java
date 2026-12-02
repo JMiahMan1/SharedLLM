@@ -17,6 +17,7 @@ import android.media.AudioManager;
 import android.media.AudioRecord;
 import android.media.AudioRecordingConfiguration;
 import android.media.MediaRecorder;
+import android.media.audiofx.AcousticEchoCanceler;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -162,6 +163,10 @@ public final class AssistService extends Service {
     private VoiceClient client;
     private AssistPlayer player;
     private volatile AudioRecord record;
+    /** The echo canceller on the capture, so Jarvis's own speaker is not heard as a question. */
+    private AcousticEchoCanceler echoCanceler;
+    /** Set while the canceller is attached: barge-in may then trust the room's own loudness. */
+    private volatile boolean echoCancelled;
     private Thread capture;
     private Thread speaker;
     private final Object captureLock = new Object();
@@ -182,6 +187,8 @@ public final class AssistService extends Service {
     private volatile boolean streamDone;
     private volatile String lastReply = "";
     private volatile long firstSentenceAt;
+    /** When the line now playing started (elapsed realtime), so its first moment is never read as barge-in. */
+    private volatile long playbackStartedAt;
 
     @Override
     public void onCreate() {
@@ -202,6 +209,15 @@ public final class AssistService extends Service {
         }
         if (ACTION_STOP_SPEAKING.equals(action)) {
             player.stop();
+            // The rest of the answer dies with the stop: queued sentences that
+            // stayed in the deque used to resume playing the moment the player
+            // was free, which read as "stop" doing nothing.
+            synchronized (sentenceLock) {
+                sentences.clear();
+                streamDone = false;
+                sentenceLock.notifyAll();
+            }
+            cancelAck();
             if (!wakeMode) stopSelf();
             return START_NOT_STICKY;
         }
@@ -412,6 +428,7 @@ public final class AssistService extends Service {
                 setState(STATE_SPEAKING);
                 emit(EV_SENTENCE, line, 0);
                 CountDownLatch finished = new CountDownLatch(1);
+                playbackStartedAt = SystemClock.elapsedRealtime();
                 if (player.play(wav, finished::countDown)) {
                     try {
                         finished.await(60, TimeUnit.SECONDS);
@@ -456,6 +473,28 @@ public final class AssistService extends Service {
                 == PackageManager.PERMISSION_GRANTED;
     }
 
+    /** Attach Android's echo canceller to the capture when this phone has one. */
+    private void attachEchoCanceler(AudioRecord active) {
+        echoCancelled = false;
+        if (echoCanceler != null) {
+            try {
+                echoCanceler.release();
+            } catch (Exception ignored) {
+                // released already
+            }
+            echoCanceler = null;
+        }
+        try {
+            if (!AcousticEchoCanceler.isAvailable()) return;
+            AcousticEchoCanceler aec = AcousticEchoCanceler.create(active.getAudioSessionId());
+            if (aec == null) return;
+            echoCanceler = aec;
+            echoCancelled = true;
+        } catch (Exception e) {
+            Log.w(TAG, "wake word: could not attach the echo canceller: " + e.getMessage());
+        }
+    }
+
     private void startCapture() {
         if (!hasMic()) {
             emit(EV_ERROR, "Jarvis needs the microphone.", 0);
@@ -476,6 +515,9 @@ public final class AssistService extends Service {
                                 .build())
                         .setBufferSizeInBytes(buffer)
                         .build();
+                // Cancel the phone's own speaker out of the capture: without this
+                // Jarvis hears his own answer and cuts himself off mid-sentence.
+                attachEchoCanceler(record);
                 // Reading a Bluetooth microphone can move the link to the call
                 // profile, which takes A2DP (the phone player) away. Listen on
                 // the phone's own mic; only a spoken turn may ever use the headset.
@@ -517,6 +559,15 @@ public final class AssistService extends Service {
     private void releaseRecord() {
         AudioRecord active = record;
         record = null;
+        if (echoCanceler != null) {
+            try {
+                echoCanceler.release();
+            } catch (Exception ignored) {
+                // released already
+            }
+            echoCanceler = null;
+        }
+        echoCancelled = false;
         if (active == null) return;
         try {
             active.stop();
@@ -739,15 +790,24 @@ public final class AssistService extends Service {
             if (STATE_SPEAKING.equals(state)) {
                 loudMs = loud ? loudMs + VoiceTurnRules.FRAME_MS : 0;
                 if (VoiceTurnRules.bargeIn(loudMs)) {
-                    // Talking over the answer wins: stop, and hear the new question.
-                    player.stop();
-                    loudMs = 0;
-                    speechMs = 0;
-                    silenceMs = 0;
-                    totalMs = 0;
-                    turn.reset();
-                    preRoll.clear();
-                    setState(STATE_LISTENING);
+                    // A line's first 350 ms is the speaker settling, not a person
+                    // talking over the answer, and without an echo canceller the
+                    // frame has to clear Jarvis's own output by a wide margin.
+                    // Both keep him from cutting himself off mid-sentence.
+                    long sinceStart = SystemClock.elapsedRealtime() - playbackStartedAt;
+                    boolean clearOfOwnVoice = echoCancelled
+                            || rms > Math.max(VoiceTurnRules.MIN_SPEECH_RMS * 3, floor * 4);
+                    if (sinceStart >= 350 && clearOfOwnVoice) {
+                        // Talking over the answer wins: stop, and hear the new question.
+                        player.stop();
+                        loudMs = 0;
+                        speechMs = 0;
+                        silenceMs = 0;
+                        totalMs = 0;
+                        turn.reset();
+                        preRoll.clear();
+                        setState(STATE_LISTENING);
+                    }
                 }
                 continue;
             }
