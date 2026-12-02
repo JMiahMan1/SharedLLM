@@ -652,19 +652,21 @@ def _workspace_to_dict(item: Workspace) -> dict[str, Any]:
     return data
 
 
-def _workspace_storage_stats(root: Path) -> dict[str, int]:
+def _workspace_storage_stats(root: Path, exclude: set[Path] | None = None) -> dict[str, int]:
     """Compute storage usage for a workspace root.
 
     Counts regular files under ``root``. ``.git`` internals are ignored so the
     numbers reflect workspace content rather than repository metadata. Symlinks
     are never followed; a symlink whose target resolves outside ``root`` is
-    skipped entirely.
+    skipped entirely. Paths in ``exclude`` (resolved) are not counted, so an
+    in-progress upload temp file does not double-count against the quota.
     """
 
     used_bytes = 0
     file_count = 0
     artifact_count = 0
     root_resolved = root.resolve()
+    exclude_resolved = {p.resolve() for p in (exclude or set())}
     if not root_resolved.exists():
         return {"used_bytes": 0, "file_count": 0, "artifact_count": 0}
 
@@ -673,6 +675,8 @@ def _workspace_storage_stats(root: Path) -> dict[str, int]:
         current = Path(dirpath)
         for name in filenames:
             path = current / name
+            if path.resolve() in exclude_resolved:
+                continue
             try:
                 if path.is_symlink():
                     target = path.resolve()
@@ -707,12 +711,12 @@ def _user_workspace_quota(session: Session, username: str | None) -> int | None:
     return row.quota_mb if row else None
 
 
-def _user_workspaces_used_bytes(session: Session, username: str) -> int:
+def _user_workspaces_used_bytes(session: Session, username: str, exclude: set[Path] | None = None) -> int:
     items = session.exec(select(Workspace).where(Workspace.owner_user == username)).all()
     total = 0
     for item in items:
         root = resolve_safe_path(get_workspace_root(), item.local_path or ".", must_exist=False)
-        total += _workspace_storage_stats(root)["used_bytes"]
+        total += _workspace_storage_stats(root, exclude=exclude)["used_bytes"]
     return total
 
 
@@ -722,15 +726,18 @@ def _enforce_storage_quota(
     workspace_root: Path,
     incoming_bytes: int,
     existing_file_bytes: int = 0,
+    exclude: set[Path] | None = None,
 ) -> None:
     """Raise 413 when a write/upload would exceed workspace or user quotas.
 
     Deletions/purges never call this helper, so freeing space is always allowed.
+
+    Returns early (no filesystem walk) when neither the workspace nor its owner
+    has a quota configured.
     """
 
     incoming_bytes = max(0, int(incoming_bytes))
     existing_file_bytes = max(0, int(existing_file_bytes))
-    delta = max(0, incoming_bytes - existing_file_bytes)
 
     ws_quota_mb = workspace.get("quota_mb") if isinstance(workspace, dict) else workspace.quota_mb
     owner_user = workspace.get("owner_user") if isinstance(workspace, dict) else workspace.owner_user
@@ -738,7 +745,16 @@ def _enforce_storage_quota(
     ws_name = workspace.get("display_name") if isinstance(workspace, dict) else workspace.display_name
     ws_label = ws_name or ws_id or "workspace"
 
-    stats = _workspace_storage_stats(workspace_root)
+    # Only walk the workspace when a quota actually applies. Look the user quota
+    # up first (a single primary-key get) before deciding to stat the disk.
+    if ws_quota_mb is None:
+        user_quota_mb = _user_workspace_quota(session, owner_user)
+        if user_quota_mb is None:
+            return
+    else:
+        user_quota_mb = _user_workspace_quota(session, owner_user)
+
+    stats = _workspace_storage_stats(workspace_root, exclude=exclude)
     ws_used = stats["used_bytes"]
 
     if ws_quota_mb is not None:
@@ -755,9 +771,8 @@ def _enforce_storage_quota(
                 ),
             )
 
-    user_quota_mb = _user_workspace_quota(session, owner_user)
     if user_quota_mb is not None and owner_user:
-        user_used = _user_workspaces_used_bytes(session, owner_user)
+        user_used = _user_workspaces_used_bytes(session, owner_user, exclude=exclude)
         # _user_workspaces_used_bytes already includes this workspace's current files.
         projected_user = user_used - existing_file_bytes + incoming_bytes
         if projected_user > int(user_quota_mb) * 1024 * 1024:
@@ -770,9 +785,6 @@ def _enforce_storage_quota(
                     f"(currently {_mb(user_used):.2f} MB used)."
                 ),
             )
-
-    # delta is computed for clarity/future use; the checks above use projected totals.
-    _ = delta
 
 
 def _store_workspace_secret_fields(workspace: Workspace, updates: dict[str, Any] | None = None) -> None:
@@ -2630,12 +2642,11 @@ def write_file(req: FileWriteRequest, x_internal_secret: str | None = Header(def
 
         expected_bytes = None
         incoming_bytes = 0
-        existing_file_bytes = len(target.read_bytes()) if target.exists() and target.is_file() else 0
+        existing_file_bytes = target.stat().st_size if target.exists() and target.is_file() else 0
         try:
             if req.patch:
-                import base64 as _b64  # noqa: F401
-
                 # Simulate patch on a temp copy to compute resulting size and enforce quota.
+                patched_bytes: bytes | None = None
                 with tempfile.TemporaryDirectory(dir=workspace_path) as tmpdir:
                     tmp_target = Path(tmpdir) / target.name
                     if target.exists():
@@ -2653,22 +2664,19 @@ def write_file(req: FileWriteRequest, x_internal_secret: str | None = Header(def
                                 status_code=400,
                                 detail=f"Failed to apply patch to {req.relative_path}: {sim['stderr'] or sim['stdout']}",
                             )
-                        incoming_bytes = len(tmp_target.read_bytes())
+                        patched_bytes = tmp_target.read_bytes()
                     finally:
                         with suppress(OSError):
                             os.unlink(patch_path)
+                # The temp dir is removed before the quota check so its bytes are
+                # not counted against the quota. Move the simulated result into
+                # place instead of running `patch` a second time against the real
+                # target (the temp dir never outlives the `with` block).
+                incoming_bytes = len(patched_bytes)
+                expected_bytes = patched_bytes
                 with Session(engine) as quota_session:
                     _enforce_storage_quota(quota_session, workspace, workspace_path, incoming_bytes, existing_file_bytes)
-                with tempfile.NamedTemporaryFile("w", suffix=".patch") as patch_file:
-                    patch_file.write(req.patch)
-                    patch_file.flush()
-                    args = ["patch", "-u", str(target), "-i", patch_file.name]
-                    result = _run_command(workspace_path, args)
-                    if result["returncode"] != 0:
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Failed to apply patch to {req.relative_path}: {result['stderr'] or result['stdout']}",
-                        )
+                target.write_bytes(patched_bytes)
             elif req.content is not None:
                 expected_bytes = req.content.encode("utf-8")
                 incoming_bytes = len(expected_bytes)

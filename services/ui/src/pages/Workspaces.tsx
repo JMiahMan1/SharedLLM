@@ -244,7 +244,7 @@ function StorageQuotasModal({ isOpen, onClose, onChanged }: { isOpen: boolean; o
                           <td className="py-2 pr-2 text-slate-400">{u.workspace_count}</td>
                           <td className="py-2 pr-2 text-slate-400">{fmtBytes(u.used_bytes)}</td>
                           <td className="py-2 pr-2"><input type="number" min={1} value={draft} onChange={(e) => setUserQuotaDrafts((p) => ({ ...p, [u.username]: e.target.value }))} placeholder="Unlimited" className="glass-input w-28 py-1 px-2 text-sm" /></td>
-                          <td className="py-2"><div className="flex gap-2"><button type="button" className="glass-button px-2 py-1 text-xs" onClick={() => void saveUserQuota(u.username, parsed)}>Save</button><button type="button" className="glass-button px-2 py-1 text-xs" onClick={() => { setUserQuotaDrafts((p) => ({ ...p, [u.username]: '' })); void saveUserQuota(u.username, null); }}>Clear Unlimited</button></div></td>
+                          <td className="py-2"><div className="flex gap-2"><button type="button" className="glass-button px-2 py-1 text-xs min-h-11 sm:min-h-0" onClick={() => void saveUserQuota(u.username, parsed)}>Save</button><button type="button" className="glass-button px-2 py-1 text-xs min-h-11 sm:min-h-0" onClick={() => { setUserQuotaDrafts((p) => ({ ...p, [u.username]: '' })); void saveUserQuota(u.username, null); }}>Clear Unlimited</button></div></td>
                         </tr>
                       );
                     })}
@@ -269,7 +269,7 @@ function StorageQuotasModal({ isOpen, onClose, onChanged }: { isOpen: boolean; o
                           <td className="py-2 pr-2 text-slate-400">{w.artifact_count}</td>
                           <td className="py-2 pr-2 text-slate-400">{fmtBytes(w.used_bytes)}</td>
                           <td className="py-2 pr-2"><input type="number" min={1} value={draft} onChange={(e) => setWsQuotaDrafts((p) => ({ ...p, [w.workspace_id]: e.target.value }))} placeholder="Unlimited" className="glass-input w-28 py-1 px-2 text-sm" /></td>
-                          <td className="py-2"><div className="flex gap-2"><button type="button" className="glass-button px-2 py-1 text-xs" onClick={() => void saveWsQuota(w.workspace_id, parsed)}>Save</button><button type="button" className="glass-button px-2 py-1 text-xs border-red-500/30 text-red-300" onClick={() => void purgeWs(w.workspace_id, w.display_name || w.workspace_id, w.used_bytes, w.artifact_count)}>Purge files</button></div></td>
+                          <td className="py-2"><div className="flex gap-2"><button type="button" className="glass-button px-2 py-1 text-xs min-h-11 sm:min-h-0" onClick={() => void saveWsQuota(w.workspace_id, parsed)}>Save</button><button type="button" className="glass-button px-2 py-1 text-xs border-red-500/30 text-red-300 min-h-11 sm:min-h-0" onClick={() => void purgeWs(w.workspace_id, w.display_name || w.workspace_id, w.used_bytes, w.artifact_count)}>Purge files</button></div></td>
                         </tr>
                       );
                     })}
@@ -406,6 +406,29 @@ const Workspaces = () => {
     },
     onError: (err: Error) => toast.error(err.message || 'Failed to save workspace'),
   });
+
+  /** Admin-only purge of all files in the workspace being edited. */
+  const purgeEditingWs = async () => {
+    if (!editingWs) return;
+    const s = storageByWs.get(editingWs.id);
+    const used = s?.used_bytes ?? 0;
+    const count = s?.artifact_count ?? 0;
+    const ok = await confirmDialog({
+      title: 'Remove all files',
+      body: `Remove ALL files from "${editingWs.display_name || editingWs.id}"? This will remove about ${count} file(s) and free ${fmtBytes(used)}.`,
+      confirmLabel: 'Remove all files',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const resp = await api.purgeWorkspaceFiles(editingWs.id, editingWs.id, false);
+      toast.success(`Removed ${resp.deleted_files} file(s), freed ${fmtBytes(resp.freed_bytes)}`);
+      void queryClient.invalidateQueries({ queryKey: ['workspace-storage-summary'] });
+      void queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to remove files');
+    }
+  };
 
   // Inline toggles (star / share) patch a single field; they must UPDATE, never
   // create, even when the edit modal is closed.
@@ -1382,21 +1405,30 @@ const Workspaces = () => {
           </div>
 
           {isAdmin && (
-            <label className="space-y-2 block">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">Storage Quota (MB)</span>
-              <input
-                type="number"
-                min={1}
-                value={form.quota_mb ?? ''}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setForm({ ...form, quota_mb: v === '' ? null : Math.max(1, parseInt(v, 10) || 1) });
-                }}
-                placeholder="Unlimited"
-                className="glass-input w-full"
-              />
-              <p className="text-xs text-slate-500">Leave blank for unlimited. Admins only.</p>
-            </label>
+            <>
+              <label className="space-y-2 block">
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">Storage Quota (MB)</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={form.quota_mb ?? ''}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setForm({ ...form, quota_mb: v === '' ? null : Math.max(1, parseInt(v, 10) || 1) });
+                  }}
+                  placeholder="Unlimited"
+                  className="glass-input w-full"
+                />
+                <p className="text-xs text-slate-500">Leave blank for unlimited. Admins only.</p>
+              </label>
+              <button
+                onClick={() => void purgeEditingWs()}
+                disabled={saveMutation.isPending}
+                className="glass-button w-full py-2 border-red-500/30 bg-red-500/10 text-red-300 text-xs font-bold min-h-11 sm:min-h-0 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Remove all files
+              </button>
+            </>
           )}
 
           <div className="flex gap-3 pt-2">

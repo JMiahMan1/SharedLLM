@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import os
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -25,12 +27,14 @@ def _ctx_header(user_context: dict) -> dict[str, str]:
 def client(monkeypatch):
     import services.workspace_runtime.database as database
     import services.workspace_runtime.main as main
+    import services.workspace_runtime.upload_ops as upload_ops
 
     os.makedirs(_ROOT, exist_ok=True)
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     SQLModel.metadata.create_all(engine)
     monkeypatch.setattr(main, "engine", engine)
     monkeypatch.setattr(database, "engine", engine)
+    monkeypatch.setattr(upload_ops, "engine", engine)
     monkeypatch.setenv("WORKSPACE_RUNTIME_ROOT", _ROOT)
     monkeypatch.setattr(main, "WORKSPACE_ROOT", main.Path(_ROOT))
 
@@ -67,6 +71,12 @@ def _write_file(client: TestClient, workspace_id: str, relative_path: str, conte
         },
         headers=_HEADERS,
     )
+
+
+def _upload_file(client: TestClient, workspace_id: str, relative_path: str, data: bytes, user=_ADMIN):
+    files = {"files": (relative_path, io.BytesIO(data), "application/octet-stream")}
+    form = {"workspace_id": workspace_id, "paths": [relative_path]}
+    return client.post("/files/upload", data=form, files=files, headers=_ctx_header(user))
 
 
 def test_workspace_quota_enforcement_and_delete_allowed(client: TestClient):
@@ -196,3 +206,67 @@ def test_storage_summary_reports_admin_and_non_admin(client: TestClient):
     ws_ids_user = {w["workspace_id"] for w in user_data.get("workspaces", [])}
     assert "a-ws" in ws_ids_user
     assert "b-ws" not in ws_ids_user
+
+
+def test_upload_within_quota_is_not_double_counted(client: TestClient):
+    _create_workspace(client, "dq-ws", owner="alice", quota_mb=1)
+    # A 700 KB upload fits in a 1 MB workspace when the in-progress temp file
+    # is excluded from storage stats (without the fix it is double-counted: 0 +
+    # 700 KB temp + 700 KB incoming > 1 MB -> 413).
+    resp = _upload_file(client, "dq-ws", "a.txt", b"x" * 700_000)
+    assert resp.status_code == 200, resp.text
+    assert os.path.exists(os.path.join(_ROOT, "dq-ws", "a.txt"))
+
+    # No .upload temp files left behind after a successful upload.
+    leftovers = list(Path(_ROOT, "dq-ws").rglob("*.upload"))
+    assert not leftovers, leftovers
+
+    # A second 400 KB upload pushes 700 + 400 = 1100 KB over 1 MB: rejected,
+    # no file left behind, no temp files left behind.
+    resp2 = _upload_file(client, "dq-ws", "b.txt", b"y" * 400_000)
+    assert resp2.status_code == 413, resp2.text
+    assert not os.path.exists(os.path.join(_ROOT, "dq-ws", "b.txt"))
+    leftovers = list(Path(_ROOT, "dq-ws").rglob("*.upload"))
+    assert not leftovers, leftovers
+
+
+def test_upload_double_counted_per_user_quota(client: TestClient):
+    _create_workspace(client, "uq-1", owner="alice")
+    _create_workspace(client, "uq-2", owner="alice")
+    client.put(
+        "/workspaces/quotas/users/alice",
+        json={"quota_mb": 1, "user_context": _ADMIN},
+        headers=_HEADERS,
+    )
+
+    # 700 KB fits in alice's 1 MB user quota.
+    assert _upload_file(client, "uq-1", "a.txt", b"x" * 700_000).status_code == 200
+
+    # 400 KB more across alice's workspaces exceeds 1 MB: rejected. Without the
+    # exclude fix, the temp file would also be counted and the very first upload
+    # would already be rejected.
+    assert _upload_file(client, "uq-2", "b.txt", b"y" * 400_000).status_code == 413
+    assert not os.path.exists(os.path.join(_ROOT, "uq-2", "b.txt"))
+
+
+def test_write_skips_stats_walk_when_no_quota(client: TestClient, monkeypatch):
+    import services.workspace_runtime.main as main
+
+    _create_workspace(client, "no-quota-ws", owner="alice")
+
+    calls = {"n": 0}
+    real_stats = main._workspace_storage_stats
+
+    def counting_stats(root, exclude=None):
+        calls["n"] += 1
+        return real_stats(root, exclude=exclude)
+
+    monkeypatch.setattr(main, "_workspace_storage_stats", counting_stats)
+
+    # No workspace quota and no user quota: the stats walk must be skipped
+    # entirely, so even a stats function that raises does not block the write.
+    monkeypatch.setattr(main, "_workspace_storage_stats", lambda root, exclude=None: (_ for _ in ()).throw(RuntimeError("should not walk")))
+
+    resp = _write_file(client, "no-quota-ws", "small.txt", "hello")
+    assert resp.status_code == 200, resp.text
+    assert calls["n"] == 0

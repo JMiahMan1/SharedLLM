@@ -118,29 +118,35 @@ export default function WorkspaceArtifactsPanel({
   const [preview, setPreview] = useState<{ path: string; url: string; kind: 'image' | 'audio' | 'video' | 'pdf' | 'text'; text?: string } | null>(null);
   const [storage, setStorage] = useState<WorkspaceStorageSummaryResponse | null>(null);
 
+  /** Fetch the file list + storage summary for a workspace. Pure: no setState. */
+  async function fetchArtifacts(workspaceId: string): Promise<{ entries: ArtifactEntry[]; storage: WorkspaceStorageSummaryResponse | null }> {
+    const [filesResp, storageResp] = await Promise.all([
+      api.listWorkspaceFiles(workspaceId, '.', true, 20),
+      api.getWorkspaceStorageSummary().catch(() => null),
+    ]);
+    const list = (filesResp.entries ?? [])
+      .filter((e) => !e.is_dir)
+      .map((e) => {
+        const ext = extOf(e.path);
+        const slash = e.path.lastIndexOf('/');
+        return {
+          path: e.path,
+          name: e.name || e.path.split('/').pop() || e.path,
+          folder: slash >= 0 ? e.path.slice(0, slash) : '.',
+          ext,
+          size: e.size ?? 0,
+          mtime: e.mtime ?? null,
+          is_dir: false,
+        } as ArtifactEntry;
+      });
+    return { entries: list, storage: storageResp ?? null };
+  }
+
   const load = useCallback(async () => {
     try {
-      const [filesResp, storageResp] = await Promise.all([
-        api.listWorkspaceFiles(workspace.id, '.', true, 20),
-        api.getWorkspaceStorageSummary().catch(() => null),
-      ]);
-      const list = (filesResp.entries ?? [])
-        .filter((e) => !e.is_dir)
-        .map((e) => {
-          const ext = extOf(e.path);
-          const slash = e.path.lastIndexOf('/');
-          return {
-            path: e.path,
-            name: e.name || e.path.split('/').pop() || e.path,
-            folder: slash >= 0 ? e.path.slice(0, slash) : '.',
-            ext,
-            size: e.size ?? 0,
-            mtime: e.mtime ?? null,
-            is_dir: false,
-          } as ArtifactEntry;
-        });
+      const { entries: list, storage: stored } = await fetchArtifacts(workspace.id);
       setEntries(list);
-      if (storageResp) setStorage(storageResp);
+      if (stored) setStorage(stored);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to load artifacts');
     } finally {
@@ -152,28 +158,10 @@ export default function WorkspaceArtifactsPanel({
     let active = true;
     void (async () => {
       try {
-        const [filesResp, storageResp] = await Promise.all([
-          api.listWorkspaceFiles(workspace.id, '.', true, 20),
-          api.getWorkspaceStorageSummary().catch(() => null),
-        ]);
+        const { entries: list, storage: stored } = await fetchArtifacts(workspace.id);
         if (!active) return;
-        const list = (filesResp.entries ?? [])
-          .filter((e) => !e.is_dir)
-          .map((e) => {
-            const ext = extOf(e.path);
-            const slash = e.path.lastIndexOf('/');
-            return {
-              path: e.path,
-              name: e.name || e.path.split('/').pop() || e.path,
-              folder: slash >= 0 ? e.path.slice(0, slash) : '.',
-              ext,
-              size: e.size ?? 0,
-              mtime: e.mtime ?? null,
-              is_dir: false,
-            } as ArtifactEntry;
-          });
         setEntries(list);
-        if (storageResp) setStorage(storageResp);
+        if (stored) setStorage(stored);
       } catch (e) {
         if (active) toast.error(e instanceof Error ? e.message : 'Failed to load artifacts');
       } finally {
@@ -366,9 +354,9 @@ export default function WorkspaceArtifactsPanel({
           <p className="text-xs text-slate-500 mt-1">Workspace files organized for preview, download, and cleanup.</p>
         </div>
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => { setLoading(true); void load(); }} className="px-3 py-2 text-xs rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10">Refresh</button>
+          <button type="button" onClick={() => { setLoading(true); void load(); }} className="px-3 py-2 text-xs rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 min-h-11 sm:min-h-0">Refresh</button>
           {isAdmin && (
-            <button type="button" onClick={() => void purgeAll()} className="px-3 py-2 text-xs rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 hover:bg-red-500/20">Remove all files</button>
+            <button type="button" onClick={() => void purgeAll()} className="px-3 py-2 text-xs rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 hover:bg-red-500/20 min-h-11 sm:min-h-0">Remove all files</button>
           )}
         </div>
       </div>
@@ -412,7 +400,7 @@ export default function WorkspaceArtifactsPanel({
         </div>
         <div className="flex flex-wrap gap-2">
           {CATEGORIES.map((c) => (
-            <button key={c.id} type="button" onClick={() => setCategory(c.id)} className={`px-3 py-1.5 rounded-full text-xs border ${category === c.id ? 'bg-indigo-500/20 border-indigo-400/40 text-indigo-200' : 'bg-white/5 border-white/10 text-slate-400 hover:text-slate-200'}`}>
+            <button key={c.id} type="button" onClick={() => setCategory(c.id)} className={`px-3 py-1.5 rounded-full text-xs border min-h-11 sm:min-h-0 ${category === c.id ? 'bg-indigo-500/20 border-indigo-400/40 text-indigo-200' : 'bg-white/5 border-white/10 text-slate-400 hover:text-slate-200'}`}>
               {c.label}
             </button>
           ))}
@@ -420,12 +408,12 @@ export default function WorkspaceArtifactsPanel({
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <button type="button" onClick={toggleSelectAll} className="px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10">
+        <button type="button" onClick={toggleSelectAll} className="px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 min-h-11 sm:min-h-0">
           {allFilteredSelected ? 'Clear selection' : 'Select all'}
         </button>
         <span className="text-slate-500">{selectedPaths.length} selected</span>
-        <button type="button" disabled={selectedPaths.length === 0} onClick={() => void downloadSelectedZip()} className="px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 disabled:opacity-40">Download ZIP</button>
-        <button type="button" disabled={selectedPaths.length === 0} onClick={() => void deleteSelected()} className="px-3 py-1.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 hover:bg-red-500/20 disabled:opacity-40">Delete selected</button>
+        <button type="button" disabled={selectedPaths.length === 0} onClick={() => void downloadSelectedZip()} className="px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 disabled:opacity-40 min-h-11 sm:min-h-0">Download ZIP</button>
+        <button type="button" disabled={selectedPaths.length === 0} onClick={() => void deleteSelected()} className="px-3 py-1.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 hover:bg-red-500/20 disabled:opacity-40 min-h-11 sm:min-h-0">Delete selected</button>
       </div>
 
       {loading ? <div className="text-sm text-slate-500">Loading artifacts...</div> : null}
@@ -442,7 +430,9 @@ export default function WorkspaceArtifactsPanel({
                 return (
                   <div key={entry.path} className="bg-white/5 border border-white/10 rounded-xl p-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex items-start gap-3 min-w-0">
-                      <input type="checkbox" checked={Boolean(selected[entry.path])} onChange={() => toggleSelect(entry.path)} className="mt-1" aria-label={`Select ${entry.path}`} />
+                      <label className="px-2 py-1 min-h-11 sm:min-h-0 inline-flex items-center shrink-0" aria-label={`Select ${entry.path}`}>
+                        <input type="checkbox" checked={Boolean(selected[entry.path])} onChange={() => toggleSelect(entry.path)} className="mt-0.5 shrink-0" />
+                      </label>
                       <Icon size={18} className="text-slate-400 mt-0.5 shrink-0" />
                       <div className="min-w-0">
                         <div className="text-sm text-slate-200 truncate" title={entry.path}>{entry.name}</div>
@@ -456,10 +446,10 @@ export default function WorkspaceArtifactsPanel({
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                      <button type="button" onClick={() => void openPreview(entry)} className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 hover:bg-white/10 inline-flex items-center gap-1"><Eye size={13} />Preview</button>
-                      <button type="button" onClick={() => onOpenFile(entry.path)} className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 hover:bg-white/10 inline-flex items-center gap-1"><FileCode size={13} />Open in Editor</button>
-                      <button type="button" onClick={() => void downloadOne(entry.path)} className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 hover:bg-white/10 inline-flex items-center gap-1"><Download size={13} />Download</button>
-                      <button type="button" onClick={() => void deleteOne(entry.path)} className="px-2.5 py-1.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300 hover:bg-red-500/20 inline-flex items-center gap-1"><Trash2 size={13} />Delete</button>
+                      <button type="button" onClick={() => void openPreview(entry)} className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 hover:bg-white/10 inline-flex items-center gap-1 min-h-11 sm:min-h-0"><Eye size={13} />Preview</button>
+                      <button type="button" onClick={() => onOpenFile(entry.path)} className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 hover:bg-white/10 inline-flex items-center gap-1 min-h-11 sm:min-h-0"><FileCode size={13} />Open in Editor</button>
+                      <button type="button" onClick={() => void downloadOne(entry.path)} className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 hover:bg-white/10 inline-flex items-center gap-1 min-h-11 sm:min-h-0"><Download size={13} />Download</button>
+                      <button type="button" onClick={() => void deleteOne(entry.path)} className="px-2.5 py-1.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300 hover:bg-red-500/20 inline-flex items-center gap-1 min-h-11 sm:min-h-0"><Trash2 size={13} />Delete</button>
                     </div>
                   </div>
                 );
@@ -470,11 +460,11 @@ export default function WorkspaceArtifactsPanel({
       </div>
 
       {preview && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={preview.path}>
           <div className="w-full max-w-4xl max-h-[85vh] bg-[#0d1222] border border-white/10 rounded-2xl overflow-hidden flex flex-col">
             <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10">
               <div className="min-w-0"><div className="text-sm text-slate-200 truncate">{preview.path}</div></div>
-              <button type="button" onClick={() => { if (preview.url) URL.revokeObjectURL(preview.url); setPreview(null); }} className="p-2 rounded-lg hover:bg-white/10 text-slate-400"><X size={16} /></button>
+              <button type="button" onClick={() => { if (preview.url) URL.revokeObjectURL(preview.url); setPreview(null); }} className="p-2 rounded-lg hover:bg-white/10 text-slate-400" aria-label="Close preview"><X size={16} /></button>
             </div>
             <div className="p-4 overflow-auto min-h-0">
               {preview.kind === 'image' && <img src={preview.url} alt={preview.path} className="max-w-full max-h-[65vh] object-contain mx-auto" />}

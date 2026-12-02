@@ -103,7 +103,12 @@ def _store(
                 digest.update(chunk)
                 size += len(chunk)
         with Session(engine) as quota_session:
-            _enforce_storage_quota(quota_session, workspace, workspace_path, size, existing_file_bytes)
+            # The temp file lives inside the workspace while we stream; exclude it
+            # from storage stats so its bytes are not double-counted against the quota.
+            _enforce_storage_quota(
+                quota_session, workspace, workspace_path, size, existing_file_bytes,
+                exclude={Path(tmp_name)},
+            )
         os.replace(tmp_name, target)
     finally:
         Path(tmp_name).unlink(missing_ok=True)
