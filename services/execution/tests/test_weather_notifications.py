@@ -129,10 +129,13 @@ def test_nws_alerts_map_severity_and_minor_is_digest_only():
     assert [a["event"] for a in alerts] == ["Tornado Warning", "Flood Watch", "Frost Advisory"]
     assert [a["priority"] for a in alerts] == [5, 3, 2]
     notes, state = w.alert_updates(alerts, NOW, offset=OFFSET)
-    assert [n["title"] for n in notes] == ["Tornado Warning", "Flood Watch"]
+    assert [n["data"]["alert"] for n in notes] == ["urn:tornado", "urn:flood"]
+    assert all("Tornado Warning" in n["title"] or "Flood Watch" in n["title"] for n in notes)
     assert notes[0]["priority"] == 5 and notes[1]["priority"] == 3
     assert notes[0]["category"] == "weather_warning"
     assert notes[0]["data"]["link"]["href"] == "/weather?alert=urn%3Atornado"
+    assert len(notes[0]["body"]) <= 300
+    assert "..." not in notes[0]["body"]
     assert state["urn:frost"]["announced"] is False
 
 
@@ -200,11 +203,11 @@ async def test_an_extreme_warning_goes_out_in_quiet_hours_and_the_rest_wait(monk
 
     night = datetime(2026, 1, 1, 23, 0, tzinfo=ZoneInfo("UTC")).timestamp()
     assert await w.check_alerts(night, alerts) == 1
-    assert [n["title"] for n in sent] == ["Tornado Warning"]
+    assert [n["data"]["alert"] for n in sent] == ["urn:tornado"]
 
     noon = datetime(2026, 1, 2, 12, 0, tzinfo=ZoneInfo("UTC")).timestamp()
     assert await w.check_alerts(noon, alerts) == 1
-    assert [n["title"] for n in sent] == ["Tornado Warning", "Flood Watch"]
+    assert [n["data"]["alert"] for n in sent] == ["urn:tornado", "urn:flood"]
 
 
 def test_quiet_hours_hold_everything_but_an_extreme_warning():
@@ -215,6 +218,117 @@ def test_quiet_hours_hold_everything_but_an_extreme_warning():
     assert w.in_quiet_hours(night, zone) and not w.in_quiet_hours(noon, zone)
     assert [a["event"] for a in w.visible_alerts(alerts, night, zone)] == ["Tornado Warning"]
     assert len(w.visible_alerts(alerts, noon, zone)) == 3
+
+
+def test_special_weather_statement_narrative_has_plain_hazard_summary():
+    raw = {"features": [{"properties": {
+        "id": "urn:sws", "event": "Special Weather Statement", "severity": "Minor",
+        "headline": "Special Weather Statement issued December 2 at 1:35PM MST by NWS Phoenix AZ",
+        "description": (
+            "At 133 PM MST, Doppler radar was tracking a strong thunderstorm near "
+            "Glendale... moving northeast at 20 mph. Wind gusts up to 40 mph and pea size hail "
+            "are possible with this storm."
+        ),
+        "instruction": "If outdoors, consider seeking shelter inside a building.",
+        "areaDesc": "Maricopa, AZ; Pinal, AZ",
+        "ends": "2026-12-02T21:00:00Z",
+    }}]}
+    alerts = w.parse_nws_alerts(raw)
+    notes, state = w.alert_updates(alerts, NOW, offset=0)
+    assert notes == []
+    assert state["urn:sws"]["announced"] is False
+
+    # Minor is held for outlook, but the formatting itself must be useful when surfaced.
+    shaped = w._alert_note(alerts[0], "new", 0, NOW)
+    assert "Special Weather Statement" in shaped["title"]
+    assert "40 mph" in shaped["title"] or "40 mph" in shaped["body"]
+    assert "Glendale" in shaped["title"] or "Glendale" in shaped["body"]
+    assert "..." not in shaped["title"]
+    assert "..." not in shaped["body"]
+    assert len(shaped["body"]) <= 300
+    assert "seeking shelter" in shaped["body"].lower()
+    assert shaped["data"]["link"]["href"] == "/weather?alert=urn%3Asws"
+
+
+def test_severe_thunderstorm_warning_uses_what_where_when_impacts():
+    raw = {"features": [{"properties": {
+        "id": "urn:svr", "event": "Severe Thunderstorm Warning", "severity": "Severe",
+        "headline": "Severe Thunderstorm Warning issued by NWS",
+        "description": (
+            "* WHAT...60 mph wind gusts and quarter size hail.\n\n"
+            "* WHERE...Maricopa County in south central Arizona.\n\n"
+            "* WHEN...Until 245 PM MST.\n\n"
+            "* IMPACTS...Hail damage to vehicles is expected. Expect wind damage to roofs and trees."
+        ),
+        "instruction": "For your protection move to an interior room on the lowest floor of a building.",
+        "areaDesc": "Maricopa, AZ",
+        "ends": "2026-12-02T21:45:00Z",
+    }}]}
+    alert = w.parse_nws_alerts(raw)[0]
+    note = w._alert_note(alert, "new", 0, NOW)
+    assert "Severe Thunderstorm Warning" in note["title"]
+    assert "60 mph" in note["title"] or "60 mph" in note["body"]
+    assert "Maricopa" in note["title"] or "Maricopa" in note["body"]
+    assert "What:" in note["body"]
+    assert "Where:" in note["body"]
+    assert "Impacts:" in note["body"]
+    assert "interior room" in note["body"].lower()
+    assert "..." not in note["body"]
+    assert len(note["body"]) <= 300
+    assert note["data"]["link"]["href"] == "/weather?alert=urn%3Asvr"
+
+
+def test_flood_watch_and_no_description_alerts_are_readable():
+    flood = w.parse_nws_alerts({"features": [{"properties": {
+        "id": "urn:flood2", "event": "Flood Watch", "severity": "Moderate",
+        "headline": "Flood Watch from this evening through Thursday morning",
+        "description": (
+            "* WHAT...Flooding caused by excessive rainfall is possible.\n"
+            "* WHERE...Portions of central Arizona.\n"
+            "* WHEN...From this evening through Thursday morning.\n"
+            "* IMPACTS...Low-water crossings may become flooded."
+        ),
+        "instruction": "You should monitor later forecasts and be alert for possible Flood Warnings.",
+        "areaDesc": "Gila, AZ",
+        "ends": "2026-12-04T12:00:00Z",
+    }}]})[0]
+    flood_note = w._alert_note(flood, "new", 0, NOW)
+    assert "Flood Watch" in flood_note["title"]
+    assert "Flooding" in flood_note["body"] or "flooding" in flood_note["body"].lower()
+    assert "..." not in flood_note["body"]
+    assert len(flood_note["body"]) <= 300
+    assert flood_note["data"]["link"]["href"] == "/weather?alert=urn%3Aflood2"
+
+    empty = w.parse_nws_alerts({"features": [{"properties": {
+        "id": "urn:empty", "event": "Dust Advisory", "severity": "Moderate",
+        "headline": "", "description": "", "instruction": "", "areaDesc": "Pinal, AZ",
+    }}]})[0]
+    empty_note = w._alert_note(empty, "new", 0, NOW)
+    assert "Dust Advisory" in empty_note["title"]
+    assert empty_note["body"]
+    assert "..." not in empty_note["body"]
+    assert len(empty_note["body"]) <= 300
+    assert empty_note["data"]["link"]["href"] == "/weather?alert=urn%3Aempty"
+
+
+def test_alert_upgrade_and_end_notes_use_same_treatment():
+    raw = {"features": [{"properties": {
+        "id": "urn:svr2", "event": "Severe Thunderstorm Warning", "severity": "Severe",
+        "description": "* WHAT...60 mph wind gusts.\n* WHERE...Phoenix.\n* WHEN...Until 3 PM.\n* IMPACTS...Tree damage.",
+        "instruction": "Move indoors.",
+        "areaDesc": "Maricopa, AZ",
+        "ends": "2026-12-02T22:00:00Z",
+    }}]}
+    alert = w.parse_nws_alerts(raw)[0]
+    update = w._alert_note(alert, "update", 0, NOW)
+    ended = w._alert_note(alert, "cancel", 0, NOW)
+    assert update["title"].startswith("Update:")
+    assert "60 mph" in update["body"] or "What:" in update["body"]
+    assert "..." not in update["body"]
+    assert len(update["body"]) <= 300
+    assert ended["title"] == "Severe Thunderstorm Warning ended"
+    assert ended["body"] == "Severe Thunderstorm Warning has ended."
+    assert ended["data"]["link"]["href"] == "/weather?alert=urn%3Asvr2"
 
 
 # --- the morning outlook ----------------------------------------------------

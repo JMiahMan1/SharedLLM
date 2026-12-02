@@ -755,6 +755,178 @@ def _iso_ts(value: Any) -> float | None:
         return None
 
 
+_NWS_SECTION = re.compile(r"^\s*\*\s*(WHAT|WHERE|WHEN|IMPACTS?|ADDITIONAL DETAILS?)\s*\.{0,3}\s*", re.I)
+_DOT_RUN = re.compile(r"\.{3,}")
+_WS = re.compile(r"\s+")
+
+
+def _clean_nws_text(text: Any) -> str:
+    """NWS alert text as plain, readable text: no "..." runs, no line breaks."""
+    if not isinstance(text, str):
+        return ""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = _DOT_RUN.sub(" ", text)
+    text = text.replace("\n", " ")
+    text = _WS.sub(" ", text).strip()
+    return text
+
+
+def _de_all_caps(text: str) -> str:
+    """Lower-case ALL-CAPS NWS text, keeping the first letter and obvious names."""
+    letters = [ch for ch in text if ch.isalpha()]
+    if len(letters) < 12:
+        return text
+    upper = sum(1 for ch in letters if ch.isupper())
+    lower = sum(1 for ch in letters if ch.islower())
+    if lower > 0 or upper / len(letters) < 0.85:
+        return text
+
+    def repl(m: re.Match[str]) -> str:
+        word = m.group(0)
+        if len(word) <= 3:
+            return word
+        return word[0] + word[1:].lower()
+
+    return re.sub(r"[A-Za-z][A-Za-z']*", repl, text)
+
+
+def _nws_sections(description: str) -> dict[str, str]:
+    """WHAT/WHERE/WHEN/IMPACTS sections from an NWS description, cleaned."""
+    sections: dict[str, str] = {}
+    current: str | None = None
+    parts: list[str] = []
+    for raw in description.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        m = _NWS_SECTION.match(raw)
+        if m:
+            if current:
+                sections[current] = _clean_nws_text(" ".join(parts))
+            name = m.group(1).upper().rstrip("S")
+            current = "IMPACTS" if name == "IMPACT" else name
+            parts = [_NWS_SECTION.sub("", raw)]
+        elif current:
+            parts.append(raw)
+    if current:
+        sections[current] = _clean_nws_text(" ".join(parts))
+    return {k: _de_all_caps(v) for k, v in sections.items() if v}
+
+
+def _first_sentences(text: str, count: int = 2, limit: int = 260) -> str:
+    """The first ``count`` sentences of ``text``, bounded and never cut mid-word."""
+    text = _clean_nws_text(text)
+    if not text:
+        return ""
+    out, seen = "", 0
+    for m in re.finditer(r"[^.!?]+[.!?]+(?:\s+|$)|[^.!?]+$", text):
+        sent = m.group(0).strip()
+        if not sent:
+            continue
+        cand = f"{out} {sent}".strip() if out else sent
+        if len(cand) > limit and out:
+            break
+        out = cand
+        seen += 1
+        if seen >= count or len(out) >= limit:
+            break
+    return _clip_words(out, limit)
+
+
+def _clip_words(text: str, limit: int) -> str:
+    text = _WS.sub(" ", str(text or "")).strip()
+    if len(text) <= limit:
+        return text
+    cut = text[: max(0, limit - 1)].rstrip()
+    if " " in cut:
+        cut = cut.rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return (cut or text[:limit]).rstrip() + "."
+
+
+def _alert_area(alert: dict) -> str:
+    area = str(alert.get("area") or "").strip()
+    if not area:
+        return ""
+    first = area.split(";")[0].strip()
+    if "," in first:
+        first = first.split(",")[0].strip()
+    return first
+
+
+def _alert_hazard(alert: dict) -> str:
+    """A short hazard phrase from description/WHAT, or empty when unclear."""
+    sections = _nws_sections(str(alert.get("description") or ""))
+    what = sections.get("WHAT") or ""
+    if what:
+        return _first_sentences(what, 1, 90)
+    desc = _de_all_caps(_clean_nws_text(str(alert.get("description") or "")))
+    if not desc:
+        return ""
+    # A narrative lead like "At 133 PM MST, ..." is not a hazard name.
+    if re.match(r"^(At|As of)\b", desc):
+        for pat in (r"[^.]*\b(gusts? (?:up to|of) [^.]+)", r"[^.]*\b(winds? (?:up to|of) [^.]+)",
+                    r"[^.]*\b(hail [^.]+)", r"[^.]*\b(flash flooding[^.]*)",
+                    r"[^.]*\b(heavy (?:rain|snow)[^.]*)"):
+            m = re.search(pat, desc, re.I)
+            if m:
+                return _clip_words(_de_all_caps(_clean_nws_text(m.group(1))), 90)
+        return ""
+    return _first_sentences(desc, 1, 90)
+
+
+def _alert_title(alert: dict) -> str:
+    event = str(alert.get("event") or "Weather alert").strip() or "Weather alert"
+    area = _alert_area(alert)
+    hazard = _alert_hazard(alert)
+    hazard_l = hazard.lower()
+    event_l = event.lower()
+    if hazard and hazard_l != event_l:
+        title = (
+            f"{event} near {area}: {hazard}"
+            if area and area.lower() not in hazard_l and area.lower() not in event_l
+            else f"{event}: {hazard}"
+        )
+        if len(title) <= 120:
+            return title
+        if area and area.lower() not in event_l:
+            short = f"{event} near {area}"
+            if len(short) <= 120:
+                return short
+    if area and area.lower() not in event_l:
+        short = f"{event} for {area}"
+        if len(short) <= 120:
+            return short
+    return event[:120]
+
+
+def _alert_body(alert: dict, *, offset: int, now: float, include_until: bool = True) -> str:
+    desc = str(alert.get("description") or "")
+    sections = _nws_sections(desc)
+    parts: list[str] = []
+    if sections:
+        for key in ("WHAT", "WHERE", "WHEN", "IMPACTS"):
+            value = sections.get(key)
+            if value:
+                parts.append(f"{key.title()}: {_first_sentences(value, 1, 120)}")
+    else:
+        narrative = _de_all_caps(_clean_nws_text(desc))
+        if narrative:
+            parts.append(_first_sentences(narrative, 2, 240))
+    instruction = _de_all_caps(_clean_nws_text(str(alert.get("instruction") or "")))
+    if instruction:
+        parts.append(_first_sentences(instruction, 1, 140))
+    if not parts:
+        headline = _de_all_caps(_clean_nws_text(str(alert.get("headline") or "")))
+        parts.append(headline or str(alert.get("event") or "Weather alert"))
+    if include_until and alert.get("ends"):
+        parts.append(f"Until {_clock(float(alert['ends']), offset, now)}.")
+    body = " ".join(p for p in parts if p).strip()
+    body = _WS.sub(" ", body)
+    sender = _clean_nws_text(str(alert.get("sender") or ""))
+    if sender and sender.lower() not in body.lower():
+        with_sender = f"{body} Source: {sender}." if body else f"Source: {sender}."
+        if len(with_sender) <= 300:
+            body = with_sender
+    return _clip_words(body, 300)
+
+
 def parse_nws_alerts(raw: Any) -> list[dict]:
     """The NWS GeoJSON answer as plain alerts, one per feature.
 
@@ -788,6 +960,7 @@ def parse_nws_alerts(raw: Any) -> list[dict]:
             "description": str(p.get("description") or "").strip(),
             "instruction": str(p.get("instruction") or "").strip(),
             "area": str(p.get("areaDesc") or "").strip(),
+            "sender": str(p.get("senderName") or p.get("sender") or "").strip(),
             "onset": _iso_ts(p.get("onset") or p.get("effective")),
             "ends": _iso_ts(p.get("ends") or p.get("expires")),
             "cancelled": cancelled,
@@ -797,7 +970,8 @@ def parse_nws_alerts(raw: Any) -> list[dict]:
 
 def _alert_note(alert: dict, change: str, offset: int, now: float) -> dict:
     """One notice for a new, upgraded or ended official warning."""
-    label = alert.get("event") or "Weather alert"
+    label = str(alert.get("event") or "Weather alert").strip() or "Weather alert"
+    detail = _alert_title(alert)
     if change == "cancel":
         title = f"{label} ended"
         body = f"{label} has ended."
@@ -805,23 +979,22 @@ def _alert_note(alert: dict, change: str, offset: int, now: float) -> dict:
         once = f"weather:alert:{alert['id']}:cancel"
     elif change == "update":
         title = f"Update: {label}"
-        body = f"Now {alert.get('severity', 'Unknown').lower()}."
-        if alert.get("headline"):
-            body += f" {alert['headline']}"
+        if detail.lower() != label.lower():
+            title = f"Update: {detail}"
+        body = _alert_body(alert, offset=offset, now=now)
+        body = f"Now {str(alert.get('severity') or 'Unknown').lower()}. {body}".strip()
         priority = int(alert.get("priority") or 3)
         once = f"weather:alert:{alert['id']}:upgrade:{int(alert.get('rank') or 0)}"
     else:
-        title = label
-        body = alert.get("headline") or alert.get("description") or label
+        title = detail
+        body = _alert_body(alert, offset=offset, now=now)
         priority = int(alert.get("priority") or 3)
         once = f"weather:alert:{alert['id']}:new"
-    if change != "cancel" and alert.get("ends"):
-        body += f" Until {_clock(float(alert['ends']), offset, now)}."
     return {
         "category": "weather_warning",
         "kind": "weather_alert",
-        "title": title[:120],
-        "body": body[:400],
+        "title": _clip_words(title, 120),
+        "body": _clip_words(body, 300),
         "priority": priority,
         "tag": f"weather:alert:{alert['id']}",
         "once": once,
@@ -847,28 +1020,35 @@ def alert_updates(alerts: list[dict], now: float, state: dict | None = None, *,
         prev = state.get(aid)
         if alert.get("cancelled"):
             if prev and prev.get("announced") and not prev.get("cancel_sent"):
-                notes.append(_alert_note({**prev, **alert}, "cancel", offset, now))
+                notes.append(_alert_note({**prev, **alert, "id": aid}, "cancel", offset, now))
             state.pop(aid, None)
             continue
+        fields = {
+            "severity": alert["severity"], "rank": alert["rank"], "priority": alert["priority"],
+            "event": alert["event"], "headline": alert.get("headline") or "",
+            "description": alert.get("description") or "",
+            "instruction": alert.get("instruction") or "",
+            "area": alert.get("area") or "",
+            "sender": alert.get("sender") or "",
+            "onset": alert.get("onset"),
+            "ends": alert.get("ends"),
+        }
         if prev is None:
-            prev = {"severity": alert["severity"], "rank": alert["rank"], "priority": alert["priority"],
-                    "event": alert["event"], "headline": alert.get("headline") or "",
-                    "ends": alert.get("ends"), "announced": False, "cancel_sent": False}
+            prev = {**fields, "announced": False, "cancel_sent": False}
             if alert["rank"] >= 2:
                 notes.append(_alert_note(alert, "new", offset, now))
                 prev["announced"] = True
             state[aid] = prev
             continue
         old_rank = int(prev.get("rank") or 0)
+        merged = {**prev, **fields, "id": aid}
         if alert["rank"] > old_rank and alert["rank"] >= 2:
-            notes.append(_alert_note(alert, "update", offset, now))
+            notes.append(_alert_note(merged, "update", offset, now))
             prev["announced"] = True
         elif alert["rank"] >= 2 and not prev.get("announced"):
-            notes.append(_alert_note(alert, "new", offset, now))
+            notes.append(_alert_note(merged, "new", offset, now))
             prev["announced"] = True
-        prev.update({"severity": alert["severity"], "rank": alert["rank"], "priority": alert["priority"],
-                     "event": alert["event"], "headline": alert.get("headline") or prev.get("headline") or "",
-                     "ends": alert.get("ends") or prev.get("ends")})
+        prev.update(fields)
         state[aid] = prev
     if cancel_missing:
         for aid in list(state):
@@ -1498,6 +1678,44 @@ async def heads_up_route(user: str | None = None):
         return {"items": []}
     forecasts = await _forecasts_for(rules, cfg)
     return {"items": heads_up(rules, forecasts, user, time.time())}
+
+
+def _alert_api_shape(alert: dict, *, offset: int, now: float) -> dict:
+    label = str(alert.get("event") or "Weather alert").strip() or "Weather alert"
+    return {
+        "id": str(alert.get("id") or ""),
+        "event": label,
+        "severity": str(alert.get("severity") or "Unknown"),
+        "urgency": str(alert.get("urgency") or ""),
+        "headline": str(alert.get("headline") or ""),
+        "description": str(alert.get("description") or ""),
+        "instruction": str(alert.get("instruction") or ""),
+        "area": str(alert.get("area") or ""),
+        "onset": alert.get("onset"),
+        "ends": alert.get("ends"),
+        "title": _alert_title(alert),
+        "body": _alert_body(alert, offset=offset, now=now),
+        "cancelled": bool(alert.get("cancelled")),
+        "link": notice_links.link("weather", alert=str(alert.get("id") or "")).get("href"),
+    }
+
+
+@router.get("/alerts")
+async def alerts_route(user: str | None = None):
+    """Active official weather alerts for the home location, with full detail."""
+    now = time.time()
+    cfg = await settings()
+    loc = await home_location(cfg)
+    if not loc:
+        return {"items": []}
+    alerts = await fetch_alerts(loc)
+    if alerts is None:
+        return {"items": [], "unavailable": True}
+    forecast = await home_forecast(max_age_s=STALE_KEEP_S)
+    offset = _offset(forecast) if forecast else 0
+    items = [_alert_api_shape(a, offset=offset, now=now) for a in alerts if not a.get("cancelled")]
+    items.sort(key=lambda a: (-_SEVERITY_RANK.get(str(a.get("severity")), 0), str(a.get("event") or "")))
+    return {"items": items}
 
 
 @router.get("/context")
