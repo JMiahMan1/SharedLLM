@@ -757,6 +757,13 @@ def _iso_ts(value: Any) -> float | None:
 
 _DOT_RUN = re.compile(r"\.{3,}")
 _WS = re.compile(r"\s+")
+_NWS_TZ = (
+    r"AKST|AKDT|AST|ADT|CHST|CST|CDT|EST|EDT|HST|HDT|MST|MDT|PST|PDT|SST|UTC|GMT"
+)
+# NWS writes clock times without a colon ("At 256 PM MST", "At 1145 AM MST").
+_NWS_COMPACT_TIME = re.compile(
+    rf"\b(\d{{3,4}})\s*(AM|PM)\b(?:\s+(?:{_NWS_TZ}))?\b", re.I
+)
 _BULLET = re.compile(r"^\s*[*-]\s+(.*)$")
 _NWS_LABEL = re.compile(
     r"^\s*(WHAT|WHERE|WHEN|IMPACTS?|HAZARD|SOURCE|ADDITIONAL DETAILS?|"
@@ -784,6 +791,13 @@ _STATES = frozenset({
 })
 
 
+def _plain_clock(m: re.Match[str]) -> str:
+    """Compact NWS time ("256 PM", "1145 AM") as "2:56 PM", "11:45 AM"."""
+    hour = int(m.group(1)[:-2]) % 12 or 12
+    minute = int(m.group(1)[-2:])
+    return f"{hour}:{minute:02d} {m.group(2).upper()}"
+
+
 def _clean_nws_text(text: Any) -> str:
     """NWS alert text as plain, readable text: no "..." runs, no line breaks."""
     if not isinstance(text, str):
@@ -792,7 +806,7 @@ def _clean_nws_text(text: Any) -> str:
     text = _DOT_RUN.sub(" ", text)
     text = text.replace("\n", " ")
     text = _WS.sub(" ", text).strip()
-    return text
+    return _NWS_COMPACT_TIME.sub(_plain_clock, text)
 
 
 def _de_all_caps(text: str) -> str:
@@ -963,18 +977,14 @@ def _alert_detail(alert: dict) -> dict:
                 for name in _counties(text):
                     if name not in areas:
                         areas.append(name)
-        elif lab in ("WHEN", "SOURCE"):
-            continue
-        elif not text:
-            continue
-        elif low.startswith("until "):
+        elif lab in ("WHEN", "SOURCE") or not text or low.startswith("until "):
             continue
         elif low.startswith("some locations") or ("will experience" in low and "include" in low):
             if not places:
                 places = text
-        elif re.match(r"^(At|As of)\b", text) or "doppler radar" in low or "gauge" in low:
-            if not hazard:
-                hazard = text
+        elif (re.match(r"^(At|As of)\b", text) or "doppler radar" in low
+              or "gauge" in low) and not hazard:
+            hazard = text
         if lab in ("WHAT", "WHERE", "WHEN"):
             structured = True
     if not areas:
