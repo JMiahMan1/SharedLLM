@@ -568,6 +568,7 @@ async def _tell_spouse(token: str, chat: dict[str, Any], user: str, people: dict
             # The private chat's own gentle category: a heartbeat on the phone and, with
             # Jarvis open, the heart over the screen. No chat token, so no unread count.
             person, "nudge", "Beloved", body,
+            sender="gateway.beloved",
             link=target, priority=4, tag=f"beloved-{kind}:{token}", kind="nudge",
             actions=[notify.view_action(target)],
             data={"beloved": True, "private": True},
@@ -597,6 +598,7 @@ async def _tell_spouse_seen(token: str, chat: dict[str, Any], user: str,
         spouse,
         lambda person: notify.notice(
             person, "nudge", "Beloved", body,
+            sender="gateway.beloved",
             link=target, priority=4, tag=f"beloved-seen-{what}:{token}", kind="nudge",
             actions=[notify.view_action(target)],
             data={"beloved": True, "private": True},
@@ -634,6 +636,7 @@ async def _tell_spouse_media(
         spouse,
         lambda recipient: notify.notice(
             recipient, "nudge", "Beloved", body,
+            sender="gateway.beloved",
             link=target, priority=4, tag=tag, kind="nudge",
             actions=[notify.view_action(target)],
             data={"beloved": True, "private": True},

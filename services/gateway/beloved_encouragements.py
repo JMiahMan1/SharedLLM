@@ -418,6 +418,7 @@ async def _send(token: str, user: str, body: str, *, client, secret: str,
     target = notify.link("chat", chat=token, beloved=beloved)
     payload = notify.notice(
         user, "nudge", "Beloved", body,
+        sender="gateway.beloved_encouragements",
         link=target, priority=4, tag=tag or f"beloved-encourage:{token}", kind="nudge",
         actions=[notify.view_action(target)],
         data={"beloved": True, "private": True, "encouragement": True},

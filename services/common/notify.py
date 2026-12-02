@@ -56,6 +56,7 @@ def notice(
     audience: str = "all",
     replace: bool = False,
     signal: bool = False,
+    sender: str | None = None,
 ) -> dict[str, Any]:
     """The JSON body telemetry's notify takes.
 
@@ -64,6 +65,11 @@ def notice(
     notice without a target, or with one no page reads, raises ``LinkError``
     here, where the sender's test sees it. ``url`` (an in-app address) is the
     older form, read into a link the same way.
+
+    ``sender`` names the module that sent the notice (for example
+    ``gateway.weather`` or ``gateway.private_chat_messages``). It is stored in
+    the event journal so Jarvis can tell which part of itself produced a
+    notice; Private Chat and Beloved senders are never journaled.
 
     ``audience`` is ``"all"`` (everyone, the default) or ``"parents"``: telemetry
     refuses to deliver a parents-only notice (updates, system and ops notices)
@@ -103,6 +109,8 @@ def notice(
         payload["replace"] = True
     if signal:
         payload["signal"] = True
+    if sender:
+        payload["sender"] = str(sender).strip()
     return payload
 
 

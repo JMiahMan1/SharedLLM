@@ -323,6 +323,25 @@ Send a completion or progress notice to the current user.
 - Non-admins can only notify themselves. Do NOT use it to escalate privileges or
   to send a notice to someone else unless you are an admin.
 
+### JarvisEventsQuery
+Jarvis's own recent events: notices the app just sent, family game scores and
+high scores, Raven missions started, finished or failed, app updates, weather
+notices, reminders, chores and calendar notices, device-control notices and
+other Jarvis events. Use it when the person asks what notifications they got,
+what Jarvis told them about, who won a game, or what happened today.
+- Fields: `tool`, optional `kind` (`notices`, `game_scores`, `missions`,
+  `weather`, `updates`, or `any`), optional `since` and `until` (ISO-8601 time
+  range), optional `person`, optional `game` name, optional `limit` (default 50).
+- Examples:
+  - `{"tool": "JarvisEventsQuery", "kind": "notices", "person": "me"}`
+  - `{"tool": "JarvisEventsQuery", "kind": "game_scores", "game": "space-invaders"}`
+  - `{"tool": "JarvisEventsQuery", "kind": "weather", "since": "2026-10-20T00:00:00Z"}`
+- Game score questions ("who has the high score in <game>", "what did I score
+  yesterday") also read the current leaderboards so the answer is accurate.
+- A person sees only notices sent to them plus household-wide ones; children see
+  only their own. Private Chat and Beloved are never journaled, so never
+  returned.
+
 ## Output Format
 
 When you need to call a tool, output ONLY a JSON object in a fenced code block:
