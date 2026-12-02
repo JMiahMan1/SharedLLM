@@ -101,6 +101,17 @@ android {
         // calls already wrapped in try/catch (see the lint report).
         warning += ['UseAppTint', 'MissingPermission']
     }
+    testOptions {
+        // The notification and shortcut tests read the app's real resources.
+        unitTests {
+            includeAndroidResources = true
+        }
+        // Robolectric's Android 14+ application state reaches into
+        // jdk.internal.access on JDK 21.
+        unitTests.all {
+            jvmArgs '--add-opens=java.base/jdk.internal.access=ALL-UNNAMED'
+        }
+    }
 }
 
 repositories {
@@ -134,6 +145,8 @@ dependencies {
     implementation "androidx.biometric:biometric:1.1.0"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
+    // Notification and shortcut tests build the real Android objects.
+    testImplementation "org.robolectric:robolectric:4.17"
     // android.jar's org.json is stubs only; the push stream parsing tests need the real one.
     testImplementation "org.json:json:20240303"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"

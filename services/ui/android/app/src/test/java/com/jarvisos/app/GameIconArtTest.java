@@ -41,6 +41,36 @@ public class GameIconArtTest {
     }
 
     @Test
+    public void anEmojiFillsTheVisibleZone() {
+        float visible = 288f;
+        // A square emoji: its advance is about one text size.
+        float size = GameIconArt.fillTextSize(visible, s -> s, s -> s);
+        float width = size;
+        assertTrue("the emoji is " + width + " of " + visible, width >= visible * 0.85f);
+        assertTrue("the emoji leaves the visible zone", width <= visible);
+        assertTrue(size <= visible);
+    }
+
+    @Test
+    public void aMonogramFillsTheVisibleZone() {
+        float visible = 288f;
+        // Two bold capitals advance about 0.7 text sizes each.
+        float size = GameIconArt.fillTextSize(visible, s -> s * 1.4f, s -> s * 0.72f);
+        float width = size * 1.4f;
+        assertTrue("the monogram is " + width + " of " + visible, width >= visible * 0.85f);
+        assertTrue("the monogram leaves the visible zone", width <= visible);
+        assertTrue(size * 0.72f <= visible);
+    }
+
+    @Test
+    public void aTallGlyphStaysInsideTheVisibleZone() {
+        float visible = 288f;
+        // Wider than the zone by height only: the height, not the width, decides.
+        float size = GameIconArt.fillTextSize(visible, s -> s, s -> s * 1.4f);
+        assertTrue(size * 1.4f <= visible * GameIconArt.GLYPH_FILL + 0.5f);
+    }
+
+    @Test
     public void monogramFallsBackToLabelInitials() {
         assertEquals("CH", GameIconArt.monogramFor("", "Cloud Hop"));
         assertEquals("CH", GameIconArt.monogramFor(null, "Cloud Hop"));

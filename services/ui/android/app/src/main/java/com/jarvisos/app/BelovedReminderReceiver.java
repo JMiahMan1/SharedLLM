@@ -99,7 +99,8 @@ public class BelovedReminderReceiver extends BroadcastReceiver {
                 .setAutoCancel(true)
                 .setContentIntent(PushNotifier.openIntent(app, targetPath, 0x5EC1A1 ^ id));
         try {
-            nm.notify(0x5EC1A1 ^ id, b.build());
+            PushNotifier.post(app, nm, 0x5EC1A1 ^ id, b,
+                    NotificationSections.shortcutId(targetPath));
         } catch (SecurityException e) {
             Log.w(TAG, "notifications are not allowed", e);
         }
