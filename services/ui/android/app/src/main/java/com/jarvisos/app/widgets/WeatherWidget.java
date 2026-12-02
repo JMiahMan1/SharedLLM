@@ -261,7 +261,11 @@ public class WeatherWidget extends AppWidgetProvider {
             WeatherForecast.DayPoint d = fc.daily.get(i);
             views.setViewVisibility(D_ROW[i], View.VISIBLE);
             views.setTextViewText(D_DAY[i], d.tsMs > 0 ? WidgetTime.day(d.tsMs, nowMs, tz) : d.date);
-            String rain = d.precipProb != null && d.precipProb >= 15 ? Math.round(d.precipProb) + "%" : "";
+            String rain = "";
+            if (d.precipProb != null && d.precipProb >= 15) {
+                String unit = "snow".equals(d.icon) || "sleet".equals(d.icon) ? "% snow" : "% rain";
+                rain = Math.round(d.precipProb) + unit;
+            }
             views.setTextViewText(D_RAIN[i], rain);
             views.setImageViewResource(D_ICON[i], icon(d.icon, true, moon));
             views.setInt(D_ICON[i], "setColorFilter", iconTint(d.icon, true));
