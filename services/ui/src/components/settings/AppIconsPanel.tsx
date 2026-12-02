@@ -91,7 +91,7 @@ export default function AppIconsPanel() {
 
       {loading && (
         <p className="px-3 py-4 text-xs text-slate-400 flex items-center gap-2" role="status">
-          <Loader2 size={14} className="animate-spin" /> Loading app icons…
+          <Loader2 size={14} className="animate-spin" /> Loading app icons...
         </p>
       )}
       {error && (
