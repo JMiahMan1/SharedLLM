@@ -7,6 +7,8 @@ everything with the chat.
 """
 import base64
 import json
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -740,6 +742,19 @@ def test_gallery_stats_are_404_for_everyone_else(couple, caller):
         assert resp.status_code == 404, (caller, resp.status_code, resp.text)
         assert resp.json()["detail"] == "Not available."
     assert couple["notices"] == []
+
+def test_study_day_uses_the_household_timezone(monkeypatch):
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 1, 16, 1, 0, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(beloved.household_tz, "zoneinfo", lambda: ZoneInfo("America/Los_Angeles"))
+    monkeypatch.setattr(beloved, "datetime", FixedDateTime)
+
+    assert beloved._study_day(None) == "2026-01-15"
+    assert beloved._study_day("") == "2026-01-15"
+
 
 def test_devotion_notice_loaded_from_catalog(couple):
     assert beloved.NOTICES["devotion"] == "{name} completed today's Beloved Bible study"

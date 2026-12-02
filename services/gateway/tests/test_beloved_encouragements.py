@@ -11,8 +11,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
+from fastapi import HTTPException
 
-from services.gateway import beloved, private_chat
+from services.gateway import beloved, beloved_studies, private_chat
 from services.gateway import beloved_encouragements as enc
 from services.gateway.tests.test_private_chat import PEOPLE, SEALED, _as, _create, env  # noqa: F401  (env is a fixture)
 
@@ -369,6 +370,81 @@ def test_devotion_quiet_hours_never_send():
     late = datetime(2026, 1, 15, 23, 0, tzinfo=TZ).timestamp()
     prefs = {"devotion_reminders": True, "devotion_hour": 23}
     assert enc.choose_devotion_message(prefs=prefs, other_name="Sam", now=late, tz=TZ, sent_today=False) is None
+
+
+def _enable_study_without_a_cache():
+    token = _enroll()
+    beloved_studies.save_sources(token, {
+        "enabled": True,
+        "books": [{"id": 7, "title": "Book A", "authors": "Author A"}],
+    })
+    return token
+
+
+def test_morning_reminder_generates_and_names_todays_study(couple, monkeypatch):
+    token = _enable_study_without_a_cache()
+    calls = []
+
+    async def generate(generated_token, day):
+        calls.append((generated_token, day))
+        return {"day": day, "title": "Generated together", "scripture_ref": "James 1:5"}
+
+    monkeypatch.setattr(beloved_studies, "generate", generate)
+    eight = datetime(2026, 1, 15, 8, 0, tzinfo=TZ).timestamp()
+
+    _run(monkeypatch, eight)
+
+    devotions = [n for n in _SENT if n.get("tag", "").startswith("beloved-devotion:")]
+    assert len(devotions) == 2
+    assert calls == [(token, "2026-01-15")]
+    for notice in devotions:
+        assert "Generated together" in notice["body"]
+        assert "James 1:5" in notice["body"]
+
+
+@pytest.mark.parametrize("failure", [
+    beloved_studies.StudyUnavailable("unavailable"),
+    HTTPException(status_code=503, detail="unavailable"),
+    TimeoutError(),
+])
+def test_morning_reminder_falls_back_when_study_generation_fails(couple, monkeypatch, failure):
+    _enable_study_without_a_cache()
+    calls = []
+
+    async def generate(_token, _day):
+        calls.append("called")
+        raise failure
+
+    monkeypatch.setattr(beloved_studies, "generate", generate)
+    eight = datetime(2026, 1, 15, 8, 0, tzinfo=TZ).timestamp()
+
+    _run(monkeypatch, eight)
+
+    expected = beloved.beloved_catalog.devotion_for_day(datetime(2026, 1, 15).date())
+    devotions = [n for n in _SENT if n.get("tag", "").startswith("beloved-devotion:")]
+    assert len(devotions) == 2
+    assert calls == ["called"]
+    for notice in devotions:
+        assert expected["ref"] in notice["body"]
+        assert expected["title"] in notice["body"]
+        assert "Generated together" not in notice["body"]
+
+
+def test_morning_reminder_does_not_generate_when_not_due(couple, monkeypatch):
+    _enable_study_without_a_cache()
+    calls = []
+
+    async def generate(_token, _day):
+        calls.append("called")
+        raise AssertionError("generation must wait until a devotion reminder is due")
+
+    monkeypatch.setattr(beloved_studies, "generate", generate)
+    nine = datetime(2026, 1, 15, 9, 0, tzinfo=TZ).timestamp()
+
+    _run(monkeypatch, nine)
+
+    assert calls == []
+    assert not [n for n in _SENT if n.get("tag", "").startswith("beloved-devotion:")]
 
 
 def test_devotion_once_per_day_claim(couple, monkeypatch):

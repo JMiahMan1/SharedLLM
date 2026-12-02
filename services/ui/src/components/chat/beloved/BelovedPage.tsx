@@ -18,6 +18,7 @@ import { MAX_ATTACHMENT_BYTES } from '../chatModel';
 import { errorText } from '../privateChatModel';
 import { noSave, usePrivatePicture } from '../usePrivatePicture';
 import { Lily, Pomegranate, Vine } from './BelovedArt';
+import { BelovedStudyBooks } from './BelovedStudyBooks';
 import { DatesSection, DaysSection, NotesSection, TodaySection } from './BelovedSections';
 import { JustUsSection } from './JustUsSection';
 import { Card, Field } from './BelovedUi';
@@ -75,8 +76,7 @@ export default function BelovedPage({
   useEffect(() => {
     if (!initialTab) return;
     // The section came from the address, which is outside React's state.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setTab(initialTab);
+    queueMicrotask(() => setTab(initialTab));
   }, [initialTab, initialTabSeq]);
   const [editing, setEditing] = useState(false);
   const [reminders, setReminders] = useState<ReminderState | null>(null);
@@ -84,11 +84,10 @@ export default function BelovedPage({
   const [nudge, setNudge] = useState(nudgeAfter);
   const today = localToday();
   const todayKey = `${today.y}-${today.m}-${today.d}`;
-  const days = useMemo(
-    () => specialDays(data.view, data.couple, localToday()),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputed per calendar day, not per render
-    [data.view, data.couple, todayKey],
-  );
+  const days = useMemo(() => {
+    const [y, m, d] = todayKey.split('-').map(Number);
+    return specialDays(data.view, data.couple, { y, m, d });
+  }, [data.view, data.couple, todayKey]);
 
   // Reminders are scheduled on this phone from what it just decrypted (the server cannot read the dates).
   useEffect(() => {
@@ -761,6 +760,7 @@ function ProfileSheet({
               {testSent && <p className="mt-2 text-xs text-emerald-200" data-testid="beloved-test-notice-sent">Test notification sent - check your phone.</p>}
             </div>
           </fieldset>
+          <BelovedStudyBooks token={token} />
           <label className="flex min-h-11 items-start gap-3 rounded-xl border border-white/10 p-3 text-sm text-slate-200">
             <input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0" data-testid="beloved-reminder-details" />
             <span>
