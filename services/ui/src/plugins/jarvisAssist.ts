@@ -481,6 +481,28 @@ async function finishTurn(blob: Blob, covered: number) {
   }
 }
 
+/** The last ~1.5 s of meter readings (one every 100 ms). */
+const STEADY_WINDOW = 15;
+
+/**
+ * The mean level when the recent meter readings form a steady band, or null
+ * while they still vary.
+ *
+ * A room tone - a TV, a fan, a fridge - reads as a flat line, while a voice has
+ * syllables and pauses. Telling the two apart lets a steady noise above the
+ * starting threshold become the new floor instead of being recorded as speech
+ * that never stops.
+ */
+function steadyBand(levels: number[]): number | null {
+  if (levels.length < STEADY_WINDOW) return null;
+  const min = Math.min(...levels);
+  const max = Math.max(...levels);
+  const mean = levels.reduce((sum, level) => sum + level, 0) / levels.length;
+  // 15% of the mean, but never less than a few points: a quiet room hovers
+  // around one integer level (or zero), which must still count as steady.
+  return max - min <= Math.max(3, mean * 0.15) ? mean : null;
+}
+
 async function webStart() {
   // A tap during the 700 ms hands-free pause must start one take, not two.
   if (rearmTimer !== null) {
@@ -618,6 +640,8 @@ async function webStart() {
   let heardSpeech = false;
   let lastLoudAt = 0;
   let meterRunning = false;
+  /** The recent levels, so a steady stretch can be recognised as room tone. */
+  const recentLevels: number[] = [];
   const stopTake = () => {
     if (active.state === 'recording') active.stop();
   };
@@ -661,8 +685,22 @@ async function webStart() {
         }
         emit({ type: 'level', level });
         const threshold = Math.max(6, floor * 2.2 + 3);
-        const inSpeech = level >= threshold;
-        if (!inSpeech) {
+        const speaking = level >= threshold;
+        recentLevels.push(level);
+        if (recentLevels.length > STEADY_WINDOW) recentLevels.shift();
+        const steady = steadyBand(recentLevels);
+        if (steady !== null) {
+          // A flat 1.5 s band is the room, not a person - even when it sits
+          // above the starting threshold (a TV at 20 against a floor of 4).
+          // Make that level the floor, so the threshold moves above it, and
+          // drop the speech latch the band's first samples may have set before
+          // the window was long enough to recognise what it was.
+          if (speaking) {
+            heardSpeech = false;
+            lastLoudAt = 0;
+          }
+          floor = Math.min(Math.max(steady, 0), 30);
+        } else if (!speaking) {
           // During the opening calibration, retain the minimum (including the
           // low initial seed), never the first sample. Thereafter noise climbs
           // slowly but dies away quickly. Most importantly, only samples below
@@ -675,7 +713,7 @@ async function webStart() {
               : floor - (floor - level) * 0.25;
           floor = Math.min(Math.max(next, 0), 30);
         }
-        if (inSpeech) {
+        if (steady === null && speaking) {
           heardSpeech = true;
           lastLoudAt = Date.now();
         }

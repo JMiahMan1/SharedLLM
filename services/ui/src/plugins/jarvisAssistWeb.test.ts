@@ -157,6 +157,47 @@ describe('adaptive microphone noise floor', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it.each([20, 25])(
+    'treats a steady level of %i above the starting threshold as room noise',
+    async (level) => {
+      meterLevels = [level];
+      await JarvisAssist.start({ wake: false });
+
+      // The first samples read as speech, then the steady band raises the floor
+      // above them. The stale speech latch must be dropped, so the take is not
+      // ended by the post-speech silence timer...
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(recorders[0].state).toBe('recording');
+
+      // ...and it ends at the no-speech timeout, not the 15 s hard cap.
+      await vi.advanceTimersByTimeAsync(3600);
+      expect(recorders[0].state).toBe('inactive');
+      expect(mocks.voiceListen).toHaveBeenCalledTimes(1);
+      expect(mocks.voiceChatStream).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  it('detects speech over a steady noisy room after re-baselining', async () => {
+    meterLevels = [
+      ...Array(25).fill(20),
+      40, 70, 45, 65, 50, 60, 42, 68, 48, 62, 55,
+      20, 20,
+    ];
+    mocks.voiceListen.mockResolvedValue({ text: 'what is on the news' });
+    await JarvisAssist.start({ wake: false });
+
+    // The TV is steady and re-baselines at 20 (threshold ~47). The varying
+    // 40-70 that follows is a voice over it, so the turn ends after the
+    // post-speech silence instead of running to the hard cap.
+    await vi.advanceTimersByTimeAsync(6000);
+
+    expect(recorders[0].state).toBe('inactive');
+    expect(mocks.voiceListen).toHaveBeenCalledTimes(1);
+    expect(mocks.voiceChatStream).toHaveBeenCalledTimes(1);
+    expect(mocks.voiceChatStream.mock.calls[0][0]).toBe('what is on the news');
+  });
+
   it('detects quiet speech above a low ambient floor', async () => {
     meterLevels = [1, 1, 1, 1, 8, 8, 8, 8, 1];
     await JarvisAssist.start({ wake: false });
