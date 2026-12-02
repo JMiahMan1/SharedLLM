@@ -3,6 +3,7 @@ import { CapacitorUpdater } from '@capgo/capacitor-updater';
 import { App } from '@capacitor/app';
 import { getServerOrigin } from './serverUrl';
 import { DEFAULT_SERVER_URL } from './serverDefaults';
+import { preserveDeepLinkForReload } from './pendingDeepLink';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 
@@ -329,6 +330,8 @@ export async function initAppUpdater(): Promise<void> {
         console.log(
           `[AppUpdater] Native build ${nativeBuildNumber} > ${lastBuild}; reset CapGo to bundled assets`,
         );
+        // The reload must not drop a deep link the person tapped on their way.
+        preserveDeepLinkForReload();
         await CapacitorUpdater.reset({ toLastSuccessful: false });
       } catch (err) {
         console.warn('[AppUpdater] CapGo reset after native upgrade failed:', err);
@@ -451,6 +454,7 @@ export async function checkForAppUpdates(options: { silent?: boolean } = {}): Pr
       toast.success('Update ready! Restarting...', { id: 'app-update' });
       // NOTE: set() destroys the JS context and reloads immediately; nothing
       // after this line is guaranteed to run.
+      preserveDeepLinkForReload();
       await CapacitorUpdater.set({ id: bundle.id });
       return { ...baseResult, hasUpdate: true };
     }
@@ -793,6 +797,7 @@ async function applyStagedBundle(): Promise<void> {
   const id = stagedBundleId;
   stagedBundleId = null;
   try {
+    preserveDeepLinkForReload();
     await CapacitorUpdater.set({ id });
   } catch (err) {
     stagedBundleId = id;

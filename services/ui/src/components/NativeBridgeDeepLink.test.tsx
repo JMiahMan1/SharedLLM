@@ -144,4 +144,35 @@ describe('a notification tap found before the page was ready', () => {
     mount('/family?chat=abc&beloved=notes');
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/family?chat=abc&beloved=dates'));
   });
+
+  it('replays a deep link stashed before a reload after the WebView comes back', async () => {
+    // An OTA reset or an update install stashes where the person was heading; the
+    // boot that follows should replay the hold instead of dropping the tap.
+    window.localStorage.setItem('jarvis_pending_deep_link', JSON.stringify({ path: '/family?tab=games&play=family-orbit-guard', at: Date.now() }));
+    mount();
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/family?tab=games&play=family-orbit-guard'));
+  });
+
+  it('keeps a deep link that arrives before the session and opens it once there', async () => {
+    m.auth = { token: null, isLoading: true };
+    m.takePendingOpen.mockResolvedValue({ path: '/family?tab=games&play=family-orbit-guard' });
+    const { rerender } = render(
+      <MemoryRouter initialEntries={['/']}>
+        <NativeBridge />
+        <Where />
+      </MemoryRouter>,
+    );
+    await act(async () => undefined);
+    expect(window.localStorage.getItem('jarvis_pending_deep_link')).toContain('family-orbit-guard');
+    expect(screen.getByTestId('where').textContent).toBe('/');
+
+    m.auth = { token: 'k', isLoading: false };
+    rerender(
+      <MemoryRouter initialEntries={['/']}>
+        <NativeBridge />
+        <Where />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/family?tab=games&play=family-orbit-guard'));
+  });
 });
