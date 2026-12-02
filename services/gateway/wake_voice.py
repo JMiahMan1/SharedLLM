@@ -93,6 +93,47 @@ def root() -> Path:
     return Path(os.getenv("WAKE_VOICE_DIR", "/app/data/wake_voice"))
 
 
+#: Why the clips folder cannot be written, or "" when it can. Checked once at
+#: startup: the folder is a bind mount, and Docker creates a missing one as
+#: root, so the gateway (PUID) could not record a single clip.
+_storage_error = ""
+
+
+def check_storage() -> str:
+    """Create the clips folder and prove it is writable; returns "" when it is.
+
+    On a host that has never deployed, Docker creates the bind-mount folder as
+    root while the gateway runs as PUID, so every recording failed with
+    "Permission denied". Startup calls this once so the log names the reason,
+    and the write routes answer 503 instead of failing per request.
+    """
+    global _storage_error
+    folder = root()
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=folder, prefix=".writable-", suffix=".tmp"):
+            pass
+    except OSError:
+        _storage_error = (
+            f"wake-voice clips folder {folder} is not writable by uid {os.getuid()}; "
+            "recordings are disabled"
+        )
+        log.error("[wake-voice] %s", _storage_error)
+    else:
+        _storage_error = ""
+    return _storage_error
+
+
+def storage_error() -> str:
+    """The startup check's message, or "" when the folder is writable."""
+    return _storage_error
+
+
+def _require_storage() -> None:
+    if _storage_error:
+        raise HTTPException(status_code=503, detail=_storage_error)
+
+
 def _safe_person(person: str) -> str:
     name = (person or "").strip().lower()
     if not _PERSON.match(name):
@@ -423,6 +464,8 @@ def _peek_speaker_record(text: str) -> dict | None:
 
 async def capture_phone_turn(username: str, audio: bytes, mime: str, transcript: str, device: str = "phone") -> None:
     """Keep one phone turn for a person who opted in (best effort, never blocks the reply)."""
+    if _storage_error:
+        return
     if not _PERSON.match((username or "").strip().lower()) or not transcript or not audio:
         return
     if not await identity_opt_in(username):
@@ -448,6 +491,8 @@ async def capture_phone_turn(username: str, audio: bytes, mime: str, transcript:
 
 async def capture_satellite_turn(source: str, transcript: str, audio: bytes, room: str = "") -> bool:
     """Keep one satellite turn only for an opted-in, confidently identified speaker."""
+    if _storage_error:
+        return False
     if not transcript or not audio:
         return False
     record = await asyncio.to_thread(_peek_speaker_record, transcript)
@@ -546,6 +591,7 @@ async def remove_person(request: Request, person: str):
 async def add_recording(request: Request, body: dict = Body(...)):
     """One guided take (2.5 s) or a longer household take, split into 2 s clips."""
     await _require_recorder(request)
+    _require_storage()
     person = _safe_person(str(body.get("person") or ""))
     style = _safe_style(str(body.get("style") or ""))
     raw = str(body.get("audio_b64") or "").strip()
@@ -661,6 +707,7 @@ async def export_for_training(request: Request, people: str = ""):
 async def ingest_turn(request: Request, body: dict = Body(...)):
     """A satellite turn (forwarded by HomeHub after speech to text)."""
     _require_internal(request)
+    _require_storage()
     transcript = str(body.get("transcript") or "").strip()
     raw = str(body.get("audio_b64") or "").strip()
     if not transcript or not raw:
