@@ -385,9 +385,9 @@ export default function WorkspaceArtifactsPanel({
         <div className="flex flex-col sm:flex-row gap-2">
           <div className="relative flex-1">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search artifacts..." className="w-full pl-9 pr-3 py-2 rounded-lg bg-black/20 border border-white/10 text-sm text-slate-200 placeholder:text-slate-500" />
+            <input aria-label="Search artifacts" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search artifacts..." className="w-full pl-9 pr-3 py-2 rounded-lg bg-black/20 border border-white/10 text-sm text-slate-200 placeholder:text-slate-500" />
           </div>
-          <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className="px-3 py-2 rounded-lg bg-black/20 border border-white/10 text-sm text-slate-200">
+          <select aria-label="Sort artifacts" value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className="px-3 py-2 rounded-lg bg-black/20 border border-white/10 text-sm text-slate-200">
             <option value="newest">Newest</option>
             <option value="largest">Largest</option>
             <option value="name">Name</option>

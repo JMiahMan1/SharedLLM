@@ -243,7 +243,7 @@ function StorageQuotasModal({ isOpen, onClose, onChanged }: { isOpen: boolean; o
                           <td className="py-2 pr-2 text-slate-200">{u.username}</td>
                           <td className="py-2 pr-2 text-slate-400">{u.workspace_count}</td>
                           <td className="py-2 pr-2 text-slate-400">{fmtBytes(u.used_bytes)}</td>
-                          <td className="py-2 pr-2"><input type="number" min={1} value={draft} onChange={(e) => setUserQuotaDrafts((p) => ({ ...p, [u.username]: e.target.value }))} placeholder="Unlimited" className="glass-input w-28 py-1 px-2 text-sm" /></td>
+                          <td className="py-2 pr-2"><input aria-label={`Quota in MB for ${u.username}`} type="number" min={1} value={draft} onChange={(e) => setUserQuotaDrafts((p) => ({ ...p, [u.username]: e.target.value }))} placeholder="Unlimited" className="glass-input w-28 py-1 px-2 text-sm" /></td>
                           <td className="py-2"><div className="flex gap-2"><button type="button" className="glass-button px-2 py-1 text-xs min-h-11 sm:min-h-0" onClick={() => void saveUserQuota(u.username, parsed)}>Save</button><button type="button" className="glass-button px-2 py-1 text-xs min-h-11 sm:min-h-0" onClick={() => { setUserQuotaDrafts((p) => ({ ...p, [u.username]: '' })); void saveUserQuota(u.username, null); }}>Clear Unlimited</button></div></td>
                         </tr>
                       );
@@ -268,7 +268,7 @@ function StorageQuotasModal({ isOpen, onClose, onChanged }: { isOpen: boolean; o
                           <td className="py-2 pr-2 text-slate-400">{w.owner_user || '-'}</td>
                           <td className="py-2 pr-2 text-slate-400">{w.artifact_count}</td>
                           <td className="py-2 pr-2 text-slate-400">{fmtBytes(w.used_bytes)}</td>
-                          <td className="py-2 pr-2"><input type="number" min={1} value={draft} onChange={(e) => setWsQuotaDrafts((p) => ({ ...p, [w.workspace_id]: e.target.value }))} placeholder="Unlimited" className="glass-input w-28 py-1 px-2 text-sm" /></td>
+                          <td className="py-2 pr-2"><input aria-label={`Quota in MB for ${w.display_name || w.workspace_id}`} type="number" min={1} value={draft} onChange={(e) => setWsQuotaDrafts((p) => ({ ...p, [w.workspace_id]: e.target.value }))} placeholder="Unlimited" className="glass-input w-28 py-1 px-2 text-sm" /></td>
                           <td className="py-2"><div className="flex gap-2"><button type="button" className="glass-button px-2 py-1 text-xs min-h-11 sm:min-h-0" onClick={() => void saveWsQuota(w.workspace_id, parsed)}>Save</button><button type="button" className="glass-button px-2 py-1 text-xs border-red-500/30 text-red-300 min-h-11 sm:min-h-0" onClick={() => void purgeWs(w.workspace_id, w.display_name || w.workspace_id, w.used_bytes, w.artifact_count)}>Purge files</button></div></td>
                         </tr>
                       );
