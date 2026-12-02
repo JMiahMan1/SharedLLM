@@ -2278,11 +2278,14 @@ export const api = {
     return resp.data as SearchResult;
   },
 
-  async getLogs(limit = 50, levels?: string[]): Promise<LogEntry[]> {
+  async getLogs(limit = 50, levels?: string[], stream?: 'audit'): Promise<LogEntry[]> {
     // Admin only: these are the whole system's logs. `levels` (e.g.
     // ['warning', 'error']) filters server-side over the whole buffer.
+    // `stream: 'audit'` reads the account/admin audit stream, which has its
+    // own, longer retention and never includes device state history.
     const level = levels?.length ? `&level=${encodeURIComponent(levels.join(','))}` : '';
-    const resp = await apiClient.get(`/api/admin/logs?limit=${limit}${level}`);
+    const audit = stream === 'audit' ? '&stream=audit' : '';
+    const resp = await apiClient.get(`/api/admin/logs?limit=${limit}${level}${audit}`);
     // Always a list: the header and dashboard call .filter on it, and an
     // error body ({detail: ...}) used to take the whole app down.
     return Array.isArray(resp.data) ? resp.data : [];
