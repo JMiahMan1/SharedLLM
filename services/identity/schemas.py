@@ -530,7 +530,7 @@ class RavenMissionCreate(BaseModel):
     target_container: str | None = None
     error_summary: str | None = None
     proposed_mission: str
-coding_model: str = ""  # Empty resolves to the coding_model Identity setting at execution time
+    coding_model: str = ""  # Empty resolves to the coding_model Identity setting at execution time
     provider: str | None = None
     user_id: int | None = None
     queued_at: str | None = None
