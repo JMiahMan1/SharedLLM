@@ -174,7 +174,7 @@ from services.gateway.config import (
     TELEMETRY_SVC,
     WORKSPACE_RUNTIME_SVC,
 )
-from services.gateway.config_validator import validate_config
+from services.gateway.config_validator import CLOUD_PROVIDERS, validate_config
 from services.gateway.deliverable_sections import parse_section_state
 from services.gateway.external_agent import run_external_agent
 from services.gateway.history import get_history, get_long_term_memory, ping_redis, update_history
@@ -14915,6 +14915,9 @@ class UserMissionRequest(BaseModel):
     slug: str | None = None
     priority: int = 1
     coding_model: str | None = None
+    # Explicit per-mission provider: "ollama" or a cloud provider. Omitted means
+    # the household's active provider (historical behaviour).
+    provider: str | None = None
     workspace_id: str | None = None
     depends_on_mission_id: int | None = None
     next_mission_query: str | None = None
@@ -15248,6 +15251,7 @@ async def _enqueue_user_mission(
     system: str,
     creds: dict,
     coding_model: str | None = None,
+    provider: str | None = None,
     workspace_id: str | None = None,
     slug: str | None = None,
     priority: int = 1,
@@ -15296,6 +15300,7 @@ async def _enqueue_user_mission(
         "priority": priority,
         "proposed_mission": query,
         "coding_model": target_model,
+        "provider": provider,
         "user_id": owner_user,
         "workspace_id": workspace_id,
         "depends_on_mission_id": depends_on_mission_id,
@@ -15361,6 +15366,21 @@ async def create_user_mission(body: UserMissionRequest, request: Request):
     # mission is refused, not half-dispatched.
     _mission_owner_id(creds)
 
+    # Per-mission provider is an explicit opt-in. Running a mission on an online
+    # model is admin-only because the household's private data otherwise stays
+    # on local models; an unknown name is a client error, not a silent fallback.
+    provider = (body.provider or "").strip().lower() or None
+    if provider is not None and provider not in ("ollama", *CLOUD_PROVIDERS):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown provider '{body.provider}'. Choose 'ollama' or one of: {', '.join(CLOUD_PROVIDERS)}",
+        )
+    if provider and provider != "ollama" and not creds.get("is_admin"):
+        raise HTTPException(
+            status_code=403,
+            detail="Only admins may run a mission on an online provider.",
+        )
+
     try:
         settings = await get_llm_settings()
     except Exception:
@@ -15375,6 +15395,7 @@ async def create_user_mission(body: UserMissionRequest, request: Request):
         system=system_prompt,
         creds=creds,
         coding_model=coding_model,
+        provider=provider,
         workspace_id=body.workspace_id,
         slug=body.slug,
         priority=body.priority,
