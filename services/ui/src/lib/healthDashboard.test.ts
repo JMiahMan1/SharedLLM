@@ -97,6 +97,6 @@ describe('healthDashboard layout', () => {
     expect(cardSpanClass('small')).toContain('xl:col-span-1');
     expect(cardSpanClass('medium')).toContain('xl:col-span-2');
     expect(cardSpanClass('large')).toContain('xl:col-span-4');
-    expect(cardSpanClass('large')).toContain('md:col-span-2');
+    expect(cardSpanClass('large')).toContain('lg:col-span-2');
   });
 });

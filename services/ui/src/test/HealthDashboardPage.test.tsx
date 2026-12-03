@@ -355,10 +355,10 @@ describe('the Health dashboard keeps the whole inventory reachable', () => {
         document.documentElement.setAttribute('data-theme-scheme', theme);
         renderHealth();
         const grid = await screen.findByTestId('dashboard-cards');
-        // One column on a phone, two on a tablet, four on a desktop. The e2e
-        // sweep checks the real geometry and the absence of sideways scroll.
+        // One column on phone and tablet portrait, two on tablet landscape, four on desktop.
+        // The e2e sweep checks the real geometry and the absence of sideways scroll.
         expect(grid.className).toContain('grid-cols-1');
-        expect(grid.className).toContain('md:grid-cols-2');
+        expect(grid.className).toContain('lg:grid-cols-2');
         expect(grid.className).toContain('xl:grid-cols-4');
         expect(await screen.findByTestId('dashboard-card-readiness')).toBeInTheDocument();
         expect(document.documentElement.getAttribute('data-theme-scheme')).toBe(theme);
