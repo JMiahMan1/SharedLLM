@@ -227,8 +227,8 @@ notify.notice(parent, "family_safety", title, body,
   `private_chat`, `hub`). It is informational: every client sends the address
   through the app's router, so the page's own guard decides, exactly as for any
   other navigation. An admin page opened by someone else shows "You can't open
-  this here" (`AccessRefused`), never a silent jump to the dashboard; a Beloved
-  or private chat stays behind its own checks and lock.
+  this here" (`AccessRefused`), never a silent jump to the dashboard; a private
+  chat or Beloved (see [BELOVED.md](BELOVED.md)) stays behind its own checks and lock.
 - `href` is all of it as one in-app address; it is also `data.url`.
 - `link()` refuses (`LinkError`) an unknown route, a parameter or anchor the
   page does not read, a value outside a page's fixed set (an admin tab), or a
@@ -256,7 +256,7 @@ Targets, by sender (the item in brackets is the focus):
 | chat, Jarvis answer | the conversation `[msg-<id>]` |
 | private chat message, reminder | the private chat behind its lock (`private=1`) `[msg-<id>]` |
 | private chat nudge, reaction, restore, password | the private chat (`private=1`) |
-| Beloved note, heart, prayer | the chat with `beloved=1` (couples only) |
+| Beloved notifications | see [BELOVED.md](BELOVED.md) |
 | family call | Family > Calls (answering opens the call) |
 | on my way, SOS, crash, check-in, battery, arrivals, long stop | the map at the person |
 | watch battery | Devices > Family |
@@ -584,7 +584,7 @@ device-control notices.
   reaches a person's outbox is journaled. `JarvisEventsQuery` (the assistant's
   `JarvisEventsQuery` tool) reads the journal with filters for kind, time range,
   person and game name.
-- Private Chat and Beloved are never stored and never queryable: they are
+- Private Chat and Beloved (see [BELOVED.md](BELOVED.md)) are never stored and never queryable: they are
   filtered out by category, sender module and the private/beloved flags on the
   notice, and there is a test that proves it.
 - Retention is bounded: rows older than 30 days are purged, and each journal set
