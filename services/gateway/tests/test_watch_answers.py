@@ -84,12 +84,25 @@ class _ClientContext:
         return False
 
 
-def _events_client(monkeypatch, events):
-    client = _Client({"events": events})
+def _events_client(monkeypatch, events, integrations=None):
+    payload = {"events": events}
+    if integrations is not None:
+        payload["detail"] = {"integrations": integrations}
+    client = _Client(payload)
     monkeypatch.setattr(
         gateway_main, "shared_http_client", lambda: _ClientContext(client)
     )
     return client
+
+
+def _source(type_name, enabled=True, available=True, soft=False):
+    return {
+        "type": type_name,
+        "enabled": enabled,
+        "provides_calendar": True,
+        "available": available,
+        **({"soft": True} if soft else {}),
+    }
 
 
 @pytest.mark.asyncio
@@ -146,3 +159,80 @@ async def test_calendar_answer_handles_all_day_and_empty_days(monkeypatch):
         "all_day": False,
     }])
     assert await orchestrator.watch_calendar_answer(_creds()) == "Nothing else on your calendar today."
+
+
+@pytest.mark.asyncio
+async def test_calendar_answer_asks_through_the_end_of_today(monkeypatch):
+    """The window runs to the start of tomorrow, half-open like the page.
+
+    Skylight treats the end date as EXCLUSIVE, and the execution handler sends
+    date-only bounds, so stopping at 23:59:59 today asked for today alone and
+    dropped every event later in the day.
+    """
+    now = datetime.now().astimezone()
+    client = _events_client(monkeypatch, [])
+
+    await orchestrator.watch_calendar_answer(_creds())
+
+    payload = client.posted[1]["json"]
+    end = datetime.fromisoformat(payload["range_end"])
+    assert end.date() == (now + timedelta(days=1)).date()
+    assert (end.hour, end.minute, end.second) == (0, 0, 0)
+    assert payload["range_start"]
+
+
+@pytest.mark.asyncio
+async def test_calendar_answer_returns_an_event_later_today(monkeypatch):
+    """The reported regression: an event later today was answered from, not skipped."""
+    start = datetime.now().astimezone() + timedelta(hours=1)
+    end = start + timedelta(hours=1)
+    _events_client(monkeypatch, [{
+        "summary": "Practice",
+        "start_time": start.isoformat(),
+        "end_time": end.isoformat(),
+        "all_day": False,
+    }])
+
+    answer = await orchestrator.watch_calendar_answer(_creds())
+
+    assert answer == f"Practice at {start.strftime('%-I:%M %p')}."
+    assert "Nothing else" not in answer
+
+
+@pytest.mark.asyncio
+async def test_calendar_answer_says_so_when_no_source_could_be_read(monkeypatch):
+    _events_client(monkeypatch, [], integrations=[
+        _source("skylight", available=False),
+        _source("ical", enabled=False),
+    ])
+
+    answer = await orchestrator.watch_calendar_answer(_creds())
+
+    assert "couldn't read" in answer
+    assert "Skylight" in answer
+    assert "Nothing else" not in answer
+
+
+@pytest.mark.asyncio
+async def test_calendar_answer_says_so_when_a_source_is_only_softly_down(monkeypatch):
+    """A soft outage (read returned nothing from a source with recent events)."""
+    _events_client(monkeypatch, [], integrations=[
+        _source("skylight", soft=True),
+        _source("nextcloud", enabled=False),
+    ])
+
+    answer = await orchestrator.watch_calendar_answer(_creds())
+
+    assert "couldn't read" in answer
+
+
+@pytest.mark.asyncio
+async def test_calendar_answer_reports_an_empty_day_when_a_source_answered(monkeypatch):
+    _events_client(monkeypatch, [], integrations=[
+        _source("skylight", available=False),
+        _source("nextcloud"),
+    ])
+
+    answer = await orchestrator.watch_calendar_answer(_creds())
+
+    assert answer == "Nothing else on your calendar today."
