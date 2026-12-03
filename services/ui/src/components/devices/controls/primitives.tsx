@@ -42,14 +42,15 @@ export function PowerRow({ on, name, disabled, accent = AMBER, onToggle, label, 
         <Power size={20} style={on ? { color: accent } : undefined} className={on ? '' : 'text-slate-400'} aria-hidden />
         {title ? (
           <span className="min-w-0">
-            <span className="block truncate text-base font-semibold text-white">{title}</span>
+            <span className="block truncate text-base font-semibold text-[color:var(--site-text)]">{title}</span>
             <span className="block text-xs text-slate-400">{on ? 'On' : 'Off'}</span>
           </span>
-        ) : <span className="text-base font-semibold text-white">{on ? 'On' : 'Off'}</span>}
+        ) : <span className="text-base font-semibold text-[color:var(--site-text)]">{on ? 'On' : 'Off'}</span>}
       </span>
-      <span className="relative h-8 w-14 shrink-0 rounded-full motion-safe:transition-colors"
-        style={{ backgroundColor: on ? accent : 'rgba(148, 163, 184, 0.35)' }} aria-hidden>
-        <span className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow motion-safe:transition-transform ${on ? 'translate-x-7' : 'translate-x-1'}`} />
+      <span className="relative h-8 w-14 shrink-0 rounded-full ring-1 ring-inset ring-black/5 motion-safe:transition-colors"
+        style={{ backgroundColor: on ? accent : 'color-mix(in srgb, var(--site-text-muted) 45%, transparent)' }} aria-hidden>
+        <span className={`absolute top-1 h-6 w-6 rounded-full shadow-md ring-1 ring-black/10 motion-safe:transition-transform ${on ? 'translate-x-7' : 'translate-x-1'}`}
+          style={{ backgroundColor: '#ffffff' }} />
       </span>
     </button>
   );

@@ -34,14 +34,17 @@ export function Toggle({ checked, onChange, disabled = false, label, ariaLabel, 
       }}
       // The ::before box widens the tap target to 44px tall without changing
       // how the pill looks, so a phone thumb does not miss a 24px track.
-      className={`shrink-0 w-11 h-6 rounded-full relative transition-colors before:absolute before:-inset-y-2.5 before:inset-x-0 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/60 ${
+      // The thumb is an explicit light colour (not bg-white, which the light
+      // theme remaps to a dark tint) so it stays visible on every theme.
+      className={`shrink-0 w-11 h-6 rounded-full relative transition-colors before:absolute before:-inset-y-2.5 before:inset-x-0 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/60 ring-1 ring-inset ring-black/5 ${
         checked ? 'bg-purple-500' : 'bg-slate-600'
       } ${disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}
     >
       <span
-        className={`absolute top-1/2 -translate-y-1/2 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+        className={`absolute top-1/2 -translate-y-1/2 left-0.5 w-5 h-5 rounded-full shadow-md ring-1 ring-black/10 transition-transform ${
           checked ? 'translate-x-5' : 'translate-x-0'
         }`}
+        style={{ backgroundColor: '#ffffff' }}
       />
     </button>
   );
