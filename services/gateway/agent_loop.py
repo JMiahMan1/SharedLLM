@@ -7725,6 +7725,31 @@ def _hard_compact_conversation(
     return _no_consecutive_user([system_msg, pinned, *hard_kept])
 
 
+_WORKSPACE_CREATE_PLAN_STEP = re.compile(r"^[ \t]*(\d+)[.)]?[ \t]+WORKSPACE_CREATE\b", re.IGNORECASE)
+
+
+def _plan_avoid_duplicate_workspace(plan: str, workspace_id: str | None) -> str:
+    """Rewrite a generated plan so it never creates a workspace it already has.
+
+    A mission that already has a workspace (dispatched from a workspace chat, or a
+    chain inheriting the parent's) must plan against that workspace: the runtime
+    resolves it and forbids a second create. The planner's generic rule covers the
+    prose; this check keeps a drifted generated plan from reintroducing a create
+    step that would spawn a throwaway ``raven-<project>`` workspace instead of
+    working in the workspace the mission already belongs to.
+    """
+    if not workspace_id or "WORKSPACE_CREATE" not in plan.upper():
+        return plan
+    kept: list[str] = []
+    for line in plan.splitlines():
+        step = _WORKSPACE_CREATE_PLAN_STEP.match(line)
+        if step:
+            kept.append(f"{step.group(1)}. Use the assigned workspace '{workspace_id}' for this step; do NOT create another.")
+            continue
+        kept.append(line)
+    return "\n".join(kept)
+
+
 async def AgentLoop(query: str, selected_model: str, full_system: str, short_term: list, rag_user: str, creds: ResolvedCredentials, mission_id: int | None = None, rag_context: str = "", show_thinking: bool = False, workspace_id: str | None = None, history_log: str | None = None) -> Any:
     full_audit_log: list[dict] = []
     events = MissionEventStream(mission_id, full_audit_log)
@@ -8155,6 +8180,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         )
         generated_plan = plan_data.get("message", {}).get("content", "").strip()
         if generated_plan:
+            # A mission that already has a workspace plans against it, never against
+            # a second one: the planner rules say so, this check holds a drifted plan
+            # to the same line.
+            if workspace_id:
+                generated_plan = _plan_avoid_duplicate_workspace(generated_plan, workspace_id)
             action_log.append(f"PLAN GENERATED:\n{generated_plan}")
             log.info(f"[AgentLoop] Planning phase complete. Plan:\n{generated_plan[:500]}")
             await stream_event(
