@@ -716,6 +716,7 @@ function myWeather(data: Partial<MyWeatherPrefs> | undefined): MyWeatherPrefs {
     live: data?.live === true,
     notifications: data?.notifications,
     outlook_time: data?.outlook_time,
+    reminders: data?.reminders ?? [],
   };
 }
 

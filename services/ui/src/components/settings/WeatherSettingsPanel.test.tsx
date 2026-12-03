@@ -101,3 +101,32 @@ describe('WeatherSettingsPanel', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('unavailable right now');
   });
 });
+
+describe('WeatherSettingsPanel personal reminders', () => {
+  it('adds a reminder that only notifies me, then removes it', async () => {
+    renderWithProviders(<WeatherSettingsPanel />);
+    await screen.findByLabelText('My reminder title');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add my reminder' })).not.toBeDisabled());
+    fireEvent.change(screen.getByLabelText('My reminder kind'), { target: { value: 'wind' } });
+    fireEvent.change(screen.getByLabelText('My reminder title'), { target: { value: 'Bring the washing in' } });
+    fireEvent.change(screen.getByLabelText('My reminder message'), { target: { value: 'Gusts {gust} from {start_time}' } });
+    fireEvent.change(screen.getByLabelText('My reminder lead time'), { target: { value: '2' } });
+    fireEvent.click(screen.getByLabelText('My reminder asks for acknowledgement'));
+    fireEvent.change(screen.getByLabelText('My reminder follow-up hours'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add my reminder' }));
+
+    await waitFor(() => expect(puts).toHaveLength(1));
+    const reminders = (puts[0] as { reminders: Array<Record<string, unknown>> }).reminders;
+    expect(reminders).toHaveLength(1);
+    expect(reminders[0]).toMatchObject({
+      kind: 'wind', title: 'Bring the washing in', note: 'Gusts {gust} from {start_time}',
+      lead_time: 2, acknowledge: true, followup: { hours: 3 },
+    });
+    expect(reminders[0]).not.toHaveProperty('people');
+    expect(reminders[0]).not.toHaveProperty('actions');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove my reminder Bring the washing in' }));
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect((puts[1] as { reminders: unknown[] }).reminders).toEqual([]);
+  });
+});
