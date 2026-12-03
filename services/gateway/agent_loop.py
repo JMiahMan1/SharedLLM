@@ -8173,6 +8173,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     # Everything that can change during (or between) missions lives here, in a
     # pinned user message, not in conversation[0].
     dynamic_parts = [f"Current Date/Time: {now}"]
+    if str(selected_model or "").strip():
+        dynamic_parts.append(f"Active LLM Model: {str(selected_model).strip()}")
     if str(rag_context or "").strip():
         dynamic_parts.append(f"Retrieved Context:\n{rag_context}")
     if sim_context:
