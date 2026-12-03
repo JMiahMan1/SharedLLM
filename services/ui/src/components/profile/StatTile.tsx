@@ -7,6 +7,9 @@ import { ChevronRight } from 'lucide-react';
  * the page that already does that thing (the reader, the quiz, a recipe, a
  * game). At least 44px tall, reachable by keyboard, with a visible focus ring
  * and a chevron so it reads as tappable.
+ *
+ * Tiles sit in a hairline-divided list inside the card (see TileGrid) rather
+ * than as boxes of their own: one border per card, not one per number.
  */
 export function StatTile({ to, value, label, hint, accent = 'text-white', testId, ariaLabel }: {
   to: string;
@@ -23,12 +26,12 @@ export function StatTile({ to, value, label, hint, accent = 'text-white', testId
       to={to}
       data-testid={testId}
       aria-label={ariaLabel}
-      className="group flex min-h-11 min-w-0 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 transition-colors hover:border-white/20 hover:bg-white/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70"
+      className="group flex min-h-11 min-w-0 items-center gap-3 rounded-lg px-1 transition-colors hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70"
     >
       <span className="min-w-0 flex-1">
         <span className={`block truncate text-lg font-semibold leading-tight tabular-nums ${accent}`}>{value}</span>
-        <span className="block truncate text-[11px] text-slate-400">{label}</span>
-        {hint ? <span className="block truncate text-[11px] text-slate-500">{hint}</span> : null}
+        <span className="block truncate text-xs text-slate-300">{label}</span>
+        {hint ? <span className="block truncate text-[11px] text-slate-400">{hint}</span> : null}
       </span>
       <ChevronRight size={16} aria-hidden className="shrink-0 text-slate-500 transition-transform group-hover:translate-x-0.5 group-hover:text-slate-300" />
     </Link>
@@ -49,7 +52,7 @@ export function StatRow({ to, title, detail, badge, testId, ariaLabel }: {
       to={to}
       data-testid={testId}
       aria-label={ariaLabel}
-      className="group flex min-h-11 min-w-0 items-center gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70"
+      className="group flex min-h-11 min-w-0 items-center gap-3 rounded-lg px-1 py-1.5 transition-colors hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70"
     >
       {badge ? <span className="shrink-0">{badge}</span> : null}
       <span className="min-w-0 flex-1">
@@ -61,7 +64,7 @@ export function StatRow({ to, title, detail, badge, testId, ariaLabel }: {
   );
 }
 
-/** A grid of tiles that stays two across on the smallest phone. */
+/** A list of stat rows, hairline-divided, so a card reads as one calm list. */
 export function TileGrid({ children }: { children: ReactNode }) {
-  return <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{children}</div>;
+  return <div className="divide-y divide-white/5">{children}</div>;
 }

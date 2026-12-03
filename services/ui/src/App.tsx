@@ -21,6 +21,7 @@ import ActivityBeacon from './components/layout/ActivityBeacon';
 import PhoneUsageSync from './components/layout/PhoneUsageSync';
 import AppInventorySync from './components/layout/AppInventorySync';
 import GuardWatch from './components/layout/GuardWatch';
+import PageErrorBoundary from './components/layout/PageErrorBoundary';
 import DeepLinkFocus from './components/layout/DeepLinkFocus';
 import AccessRefused from './components/layout/AccessRefused';
 import MediaSessionSync from './components/layout/MediaSessionSync';
@@ -110,11 +111,13 @@ const ProtectedRoute = ({ children, requireAdmin = false, isMobile = false }: { 
   // dashboard: a tapped notification on a cold start would otherwise be lost.
   if (initError || !token) return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}${location.hash}` }} />;
   
-  if (locked.active) return <LockedShell sections={locked.sections}>{children}</LockedShell>;
+  if (locked.active) return <LockedShell sections={locked.sections}><PageErrorBoundary>{children}</PageErrorBoundary></LockedShell>;
 
   // A page for admins says so (a notice, a bookmark or a typed address can lead
   // here); nothing of the page itself is loaded.
-  const page = requireAdmin && !user?.is_admin ? <AccessRefused /> : children;
+  // Every page is caught by its own boundary, so a screen that throws while
+  // drawing costs that screen only: the shell, navigation and other pages stay.
+  const page = <PageErrorBoundary>{requireAdmin && !user?.is_admin ? <AccessRefused /> : children}</PageErrorBoundary>;
 
   if (isMobile) {
     return <MobileShell>{page}</MobileShell>;
