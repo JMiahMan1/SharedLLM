@@ -171,6 +171,30 @@ async def home_notification_action(request: Request, params: dict, reply: str | 
     return {"status": "SUCCESS", "message": "Sent."}
 
 
+# Weather reminders (execution sends an Acknowledge button on a rule that asks)
+
+
+@push_callback("weather_ack")
+async def weather_ack(request: Request, params: dict, reply: str | None) -> dict:
+    """Acknowledge weather reminder ``params.rule`` (episode ``params.episode``).
+
+    Stops the "did you handle it?" follow-up once everyone notified has
+    acknowledged. Acts as the caller, never as the household.
+    """
+    from services.gateway.push_routes import _caller
+    from services.gateway.weather_routes import _call
+
+    rule = str(params.get("rule") or "").strip()
+    if not rule:
+        raise HTTPException(status_code=422, detail="params.rule is required")
+    try:
+        episode = int(params.get("episode") or 0)
+    except (TypeError, ValueError):
+        episode = 0
+    user = (await _caller(request))["user"]
+    return await _call("POST", "/ack", json={"rule": rule[:80], "episode": episode, "user": user})
+
+
 # Raven (notices.mission_needs_approval sends these buttons)
 
 

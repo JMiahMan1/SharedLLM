@@ -107,13 +107,20 @@ async def call_service(
     entity_id: str = "",
     service_data: dict | None = None,
     return_response: bool = False,
+    origin: str | None = None,
 ) -> dict:
-    """Call a Home Assistant service and return the response JSON."""
+    """Call a Home Assistant service and return the response JSON.
+
+    ``origin`` names who asked (``weather rule Close the garage``) and travels
+    as ``X-Jarvis-Origin`` so the device history records it.
+    """
     if not ha_url:
         log.error("[ha_client] ha_url is None or empty. Cannot call service.")
         return {"ok": False, "error": "Home Assistant URL not configured for this user."}
 
     headers = {"Authorization": f"Bearer {ha_token}", "Content-Type": "application/json"}
+    if origin:
+        headers["X-Jarvis-Origin"] = str(origin)[:120]
     url = f"{ha_url.rstrip('/')}/api/services/{domain}/{service}"
     if return_response:
         url += "?return_response"

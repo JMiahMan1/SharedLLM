@@ -66,6 +66,23 @@ async def weather_energy(request: Request, days: int = 30):
     return await _call("GET", "/energy", params={"days": max(1, min(days, 400))})
 
 
+@router.post("/ack")
+async def ack_reminder(request: Request):
+    """A person tapped Acknowledge on a weather reminder, as themselves."""
+    from services.gateway import main as gateway
+
+    user = await gateway._require_authenticated(request)
+    body = await request.json()
+    rule = str((body or {}).get("rule") or "").strip() if isinstance(body, dict) else ""
+    if not rule:
+        raise HTTPException(status_code=422, detail="rule is required")
+    try:
+        episode = int((body or {}).get("episode") or 0)
+    except (TypeError, ValueError):
+        episode = 0
+    return await _call("POST", "/ack", json={"rule": rule[:80], "episode": episode, "user": user})
+
+
 @router.post("/reminders/test")
 async def test_reminder(request: Request):
     """Send one reminder rule to the admin who asked, now."""
