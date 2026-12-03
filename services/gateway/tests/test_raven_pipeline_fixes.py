@@ -1212,18 +1212,18 @@ class TestSlotBusyError:
         """Source-level: an inner SlotBusyError handler must sit between
         BackendUnavailable and the generic Exception in the retry inner loop,
         so it propagates without incrementing retry_count. The outer
-        while-loop also has its own SlotBusyError handler after the for-loop."""
+        while-loop also has its own SlotBusyError handler after the inner loop."""
         src = inspect.getsource(agent_loop.AgentLoop)
         lines = src.splitlines()
 
-        # Find the retry inner loop by locating the for-loop over
+        # Find the retry inner loop by locating the loop over
         # MAX_INFERENCE_RETRIES, then check the except clauses inside it.
         for_loop_idx = None
         for i, line in enumerate(lines):
-            if "for retry_count in range(MAX_INFERENCE_RETRIES):" in line:
+            if "for retry_count in range(MAX_INFERENCE_RETRIES):" in line or "while retry_count < MAX_INFERENCE_RETRIES:" in line:
                 for_loop_idx = i
                 break
-        assert for_loop_idx is not None, "for retry_count loop not found"
+        assert for_loop_idx is not None, "retry_count loop not found"
 
         # Scan forward from the for-loop to find the matching try/except block.
         # The inner except clauses appear before the `break` that exits the
