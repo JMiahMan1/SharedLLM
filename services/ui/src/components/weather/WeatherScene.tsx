@@ -460,8 +460,13 @@ export function WeatherScene({ forecast, now, compact = false, className = '' }:
         </div>
       )}
 
-      {/* Soft scrim for WCAG AA text contrast */}
-      <div className="absolute inset-0 bg-gradient-to-r from-slate-950/65 via-slate-950/35 to-slate-950/50" />
+      {/* Soft scrim for WCAG AA text contrast. Inline, not a utility gradient,
+          because a theme's light scheme would remap the slate shades to a pale
+          surface and leave the foreground text unreadable. */}
+      <div
+        className="absolute inset-0"
+        style={{ background: 'linear-gradient(90deg, rgba(2, 6, 23, 0.68) 0%, rgba(2, 6, 23, 0.38) 50%, rgba(2, 6, 23, 0.55) 100%)' }}
+      />
     </div>
   );
 }
