@@ -206,7 +206,8 @@ async def _answer_checks(req: ChoreRequest, names: list[str], by_voice: bool) ->
         heading, line = chore_answer_words(approve, decided.get("title"), answer.get("approved_today"))
         try:
             await notify.send(notify.notice(child, "family_safety", heading, line, link=notify.link("health", tab="today"),
-                                            tag=chore_answer_tag(child, approve), replace=approve))
+                                            tag=chore_answer_tag(child, approve), replace=approve,
+                                            kind="chore_answer"))
             if by_voice and approve:
                 # Approved from a voice alone: the parents hear, so a misheard or imitated voice shows.
                 for parent in answer.get("parents") or []:
@@ -214,7 +215,7 @@ async def _answer_checks(req: ChoreRequest, names: list[str], by_voice: bool) ->
                         parent, "family_safety", "Chore approved by voice",
                         f"\u201c{decided.get('title') or 'A chore'}\u201d for {answer.get('display_name') or child} "
                         f"was approved by voice as {ctx.user}.", link=notify.link("member", username=child, section="time"),
-                        tag=f"screen-time:{child}"))
+                        tag=f"screen-time:{child}", kind="chore_voice", audience="parents"))
         except Exception as e:  # a missed notice never undoes the answer
             log.warning(f"[chores] notice after answering a chore failed: {type(e).__name__}: {e}")
         done.append({**check, **decided})

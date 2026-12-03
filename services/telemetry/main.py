@@ -51,6 +51,10 @@ logging.basicConfig(
 )
 log = logging.getLogger("telemetry")
 
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("telemetry")
+
 #: When a phone should send a photo again after the check could not run: soon after
 #: a passing failure, later while the local model's machine is known to be off.
 MEDIA_SCAN_RETRY_S = 60
@@ -993,6 +997,49 @@ def create_app():
         """Send one notification to a user from another service (docs/PUSH.md)."""
         return await deliver_notice(body)
 
+    @application.post("/api/telemetry/events")
+    async def list_events(body: dict = Body(...), _: bool = Depends(require_internal)):
+        """Query the Jarvis event journal for the caller (docs/PUSH.md, Event journal).
+
+        Body: ``{user, kind, since, until, person, game, limit}``. The viewer
+        always sees family events plus their own personal ones; a parent also
+        sees parents events, and an admin also sees admin events. Roles come
+        from identity (the server-side user context), never from the body.
+        Private Chat and Beloved are never stored, so they are never returned.
+        """
+        viewer = str(body.get("user") or "").strip()
+        if not viewer:
+            raise HTTPException(status_code=422, detail="user is required")
+        try:
+            limit = int(body.get("limit") or 50)
+        except (TypeError, ValueError):
+            limit = 50
+        limit = max(1, min(limit, 100))
+        client = _client()
+        try:
+            admins = {str(n).strip().lower() for n in await notices.admins(client)}
+        except Exception:
+            admins = set()
+        try:
+            role = await notices.family_role(client, viewer)
+        except Exception:
+            role = "other"
+        rc = _redis()
+        return {
+            "status": "SUCCESS",
+            "events": await store.list_events(
+                rc, viewer,
+                is_admin=viewer.lower() in admins,
+                is_parent=role in {"father", "mother"},
+                kind=body.get("kind"),
+                since=body.get("since"),
+                until=body.get("until"),
+                person=body.get("person"),
+                game=body.get("game"),
+                limit=limit,
+            ),
+        }
+
     @application.get("/api/telemetry/push/key")
     async def get_push_key(_: bool = Depends(require_internal)):
         """VAPID public key the browser needs to subscribe."""
@@ -1033,7 +1080,7 @@ def create_app():
         "tel:latest:", "telemetry:notify_once:", "tel:audio_seen:",
         "tel:blocked_site_count:", "tel:blocked_site_sent:", "tel:video_call:frames:",
         "tel:video_call:told:", "tel:recap_sent:", "app_updates:reminded:",
-        "email:settings:", "email:template:",
+        "tel:journal:", "email:settings:", "email:template:",
     )
 
     def _username_from_key(key: str) -> str | None:
