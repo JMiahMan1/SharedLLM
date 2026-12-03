@@ -706,6 +706,30 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
     if (p === '/api/homehub/hardware') return json(HARDWARE);
     // No device is in the hub twice here (e2e/home/devices-duplicates.spec.ts mocks some).
     if (p === '/api/homehub/devices/duplicates') return json({ groups: [], integrations: [], rules: [] });
+    // Identity device duplicates (admin); shape matches DeviceDuplicates in services/identity/schemas.py.
+    if (p === '/api/admin/devices/duplicates') return json({ pairs: [] });
+    // Wake word models (admin), the shape HomeHub /hub/wake_models returns through the gateway.
+    if (p === '/api/homehub/wake-models') {
+      return json({
+        status: "SUCCESS",
+        models: [
+          { id: "hey_jarvis", wake_word: "Hey Jarvis", source: "official", label: "Official" },
+          { id: "alexa", wake_word: "Alexa", source: "official", label: "Official" },
+          { id: "hey_jarvis_family", wake_word: "Hey Jarvis Family", source: "household", label: "Household" },
+        ]
+      });
+    }
+    // Satellite URL for a specific wake model (admin), the shape /hub/wake_models/{id}/satellite_url returns.
+    if (p.match(/^\/api\/homehub\/wake-models\/[^\/]+\/satellite-url$/)) {
+      const modelId = decodeURIComponent(p.split("/").pop() || "");
+      const path = `/api/wake_models/test-token/${modelId}.json`;
+      return json({
+        status: "SUCCESS",
+        model_id: modelId,
+        path,
+        url: `http://localhost:8123${path}`,
+      });
+    }
     // A device's Restarts section (ESPHome only): hidden unless a spec mocks it (e2e/home/devices-restarts.spec.ts).
     const restarts = /^\/api\/homehub\/devices\/([^/]+)\/restarts$/.exec(p);
     if (restarts) return json({ supported: false, device_id: decodeURIComponent(restarts[1]) });
