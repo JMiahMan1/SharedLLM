@@ -1,110 +1,22 @@
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import Weather from './Weather';
 import { server } from '../test/setup';
-import type { WeatherResponse } from '../lib/weather';
+import { makeWeatherForecast, WEATHER_T0 } from '../test/weatherForecast';
+import { renderWeatherPage } from '../test/weatherPage';
 
 const auth = vi.hoisted(() => ({ role: 'user' }));
 vi.mock('../context/AuthContext', () => ({ useAuth: () => auth }));
 
-const T0 = Date.UTC(2026, 10, 3, 12) / 1000; // 6 AM at UTC-6
-const DAY0 = Date.UTC(2026, 10, 3, 6) / 1000; // midnight UTC-6
-
-function makeForecast(overrides: Partial<WeatherResponse> = {}): WeatherResponse {
-  const daily = Array.from({ length: 7 }, (_, i) => ({
-    date: `2026-11-${String(3 + i).padStart(2, '0')}`,
-    ts: DAY0 + i * 86400,
-    high: 75 - i,
-    low: 50 + i,
-    precip: i === 0 ? 0.25 : 0,
-    precip_prob: i === 0 ? 80 : 10,
-    snow: 0,
-    gust: 18,
-    code: i === 0 ? 63 : 0,
-    label: i === 0 ? 'Rain' : 'Clear',
-    icon: (i === 0 ? 'rain' : 'clear') as WeatherResponse['current']['icon'],
-    sunrise: `2026-11-${String(3 + i).padStart(2, '0')}T06:30`,
-    sunset: `2026-11-${String(3 + i).padStart(2, '0')}T17:15`,
-    uv_max: 7,
-    precip_hours: i === 0 ? 2 : 0,
-    moon_phase: 'Waxing Crescent',
-    moon_illumination: 24.5,
-    moon_age_days: 4.2,
-    hints: i === 0 ? ['Rain likely 2 PM-4 PM.', 'Best outdoor window 9 AM-1 PM.'] : ['Clear sky.'],
-  }));
-
-  const hourly = Array.from({ length: 24 }, (_, i) => ({
-    time: '',
-    ts: T0 + i * 3600,
-    temp: 55 + i,
-    precip_prob: i === 8 ? 80 : 5,
-    precip: i === 8 ? 0.2 : 0,
-    snow: 0,
-    code: i === 8 ? 63 : 0,
-    label: i === 8 ? 'Rain' : 'Clear',
-    icon: (i === 8 ? 'rain' : 'clear') as WeatherResponse['current']['icon'],
-    wind: 6,
-    gust: 12,
-    uv: i === 6 ? 7 : 1,
-    is_day: i >= 1 && i <= 11 ? 1 : 0,
-  }));
-
-  return {
-    source: 'open-meteo',
-    location: { name: 'Franklin', latitude: 35.9, longitude: -86.8 },
-    timezone: 'America/Chicago',
-    utc_offset_seconds: -6 * 3600,
-    units: { system: 'imperial', temp: '°F', wind: 'mph', precip: 'in' },
-    current: {
-      ts: T0 + 3600,
-      temp: 64.2,
-      feels_like: 63.0,
-      humidity: 58,
-      precip: 0,
-      code: 0,
-      label: 'Clear',
-      icon: 'clear',
-      wind: 7,
-      gust: 14,
-      wind_dir: 180,
-      pressure: 1016,
-      uv: 5,
-      visibility: 16100,
-      dew_point: 49,
-      is_day: true,
-    },
-    hourly,
-    daily,
-    fetched_at: T0,
-    heads_up: [],
-    hints: ['Rain likely 2 PM-4 PM.', 'Best outdoor window 9 AM-1 PM.'],
-    ...overrides,
-  };
-}
-
-function renderWeatherPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <Weather />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-}
+beforeEach(() => {
+  auth.role = 'user';
+});
 
 describe('Weather page', () => {
-  it('renders hero, hints, 24h strip with sunrise/sunset, 5-day list, and detail tiles', async () => {
+  it('renders the hero, today plan and 24 hours, the week, and every detail tile', async () => {
     server.use(
       http.get('/api/weather', () =>
-        HttpResponse.json(
-          makeForecast({
-            aqi: { us_aqi: 42, pm2_5: 8.4 },
-          }),
-        ),
+        HttpResponse.json(makeWeatherForecast({ aqi: { us_aqi: 42, pm2_5: 8.4 } })),
       ),
     );
     renderWeatherPage();
@@ -112,28 +24,33 @@ describe('Weather page', () => {
     const hero = await screen.findByTestId('weather-hero');
     expect(hero).toHaveTextContent('Franklin');
     expect(hero).toHaveTextContent('64°F');
+    expect(hero).toHaveTextContent('Clear');
     expect(hero).toHaveTextContent('Feels like 63°F');
+    expect(hero).toHaveTextContent('High 75° | Low 50°');
+    expect(hero.querySelector('[data-testid="weather-scene"]')).toBeInTheDocument();
 
     expect(screen.getByTestId('weather-planning-hints')).toHaveTextContent('Rain likely 2 PM-4 PM.');
     expect(screen.getAllByText('Precip chance').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByTitle('Chance of precipitation').length).toBeGreaterThan(0);
+
+    // The strip has 24 hours plus the sunrise and sunset in their real place.
+    expect(screen.getAllByTestId(/^hour-\d+$/)).toHaveLength(24);
     expect(screen.getByTestId('hourly-sunrise-marker')).toBeInTheDocument();
     expect(screen.getByTestId('hourly-sunset-marker')).toBeInTheDocument();
+    expect(screen.getAllByTitle('Chance of precipitation').length).toBeGreaterThan(0);
 
-    // 5 days by default, expand to 7
-    expect(screen.getAllByTestId(/^day-row-/)).toHaveLength(5);
-    fireEvent.click(screen.getByTestId('toggle-7-days'));
+    // Seven days by default with a range bar each; tapping opens the day sheet.
     expect(screen.getAllByTestId(/^day-row-/)).toHaveLength(7);
-
-    // Tap a day to expand its details
+    expect(screen.queryByTestId('toggle-days')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('day-row-2026-11-03'));
-    const dayDetail = screen.getByTestId('day-detail-2026-11-03');
-    expect(dayDetail).toHaveTextContent('Waxing Crescent');
-    expect(dayDetail).toHaveTextContent('% lit');
-    expect(dayDetail).toHaveTextContent('80% precip');
+    const daySheet = await screen.findByTestId('day-detail-2026-11-03');
+    expect(daySheet).toHaveTextContent('Waxing Crescent');
+    expect(daySheet).toHaveTextContent('% lit');
+    expect(daySheet).toHaveTextContent('80%');
+    fireEvent.click(screen.getByRole('button', { name: 'Close sheet' }));
 
-    // Detail tiles including AQI and sun arc
+    // Every detail metric is present, including AQI and the sun arc.
     expect(screen.getByTestId('tile-uv')).toHaveTextContent('5');
+    expect(screen.getByTestId('tile-uv')).toHaveTextContent('Moderate');
     expect(screen.getByTestId('tile-wind')).toHaveTextContent('S | Gusts 14 mph');
     expect(screen.getByTestId('tile-humidity')).toHaveTextContent('58%');
     expect(screen.getByTestId('tile-pressure')).toHaveTextContent('1016');
@@ -144,29 +61,153 @@ describe('Weather page', () => {
     expect(screen.getByTestId('tile-moon')).toHaveTextContent('Waxing Crescent');
   });
 
-  it('shows moon glyph at night, stale banner, alerts banner, and hides AQI when absent', async () => {
-    const fc = makeForecast({
+  it('opens a tile, an hour, and a day in the detail sheet and closes them', async () => {
+    server.use(http.get('/api/weather', () => HttpResponse.json(makeWeatherForecast())));
+    renderWeatherPage();
+
+    await screen.findByTestId('weather-hero');
+    fireEvent.click(screen.getByTestId('tile-uv'));
+    const uv = await screen.findByTestId('detail-uv');
+    expect(uv).toHaveTextContent('Today max');
+    expect(screen.getByTestId('weather-detail-sheet')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close sheet' }));
+    expect(screen.queryByTestId('weather-detail-sheet')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId(`hour-${WEATHER_T0 + 3600}`));
+    expect(await screen.findByTestId(`hour-detail-${WEATHER_T0 + 3600}`)).toHaveTextContent('Precip chance');
+    fireEvent.click(screen.getByRole('button', { name: 'Close sheet' }));
+
+    fireEvent.click(screen.getByTestId('day-row-2026-11-04'));
+    expect(await screen.findByTestId('day-detail-2026-11-04')).toHaveTextContent('Hour by hour');
+  });
+
+  it('shows the stale and alerts banners, the moon at night, and hides AQI when absent', async () => {
+    const forecast = makeWeatherForecast({
       stale: true,
-      heads_up: [{ id: 'rain', kind: 'rain', title: 'Rain alert', body: 'Heavy rain at 3 PM', starts_at: T0 }],
+      heads_up: [{ id: 'rain', kind: 'rain', title: 'Rain alert', body: 'Heavy rain at 3 PM', starts_at: 0 }],
       aqi: null,
     });
-    fc.current.is_day = false;
-    fc.current.icon = 'clear';
-    server.use(http.get('/api/weather', () => HttpResponse.json(fc)));
+    forecast.current.is_day = false;
+    server.use(http.get('/api/weather', () => HttpResponse.json(forecast)));
 
     renderWeatherPage();
 
     expect(await screen.findByTestId('weather-stale-banner')).toHaveTextContent('Showing cached forecast');
     expect(screen.getByTestId('weather-alerts-banner')).toHaveTextContent('Rain alert');
+    expect(screen.getByTestId('weather-alerts-banner')).toHaveTextContent('Weather reminders');
     expect(screen.queryByTestId('tile-aqi')).not.toBeInTheDocument();
     expect(screen.getByTestId('weather-hero').querySelector('[data-testid="moon-phase-glyph"]')).toBeInTheDocument();
   });
 
-  it('prevents horizontal page overflow on mobile (390px)', async () => {
+  it('opens and closes official alert deep links and active alert buttons', async () => {
+    server.use(
+      http.get('/api/weather', () => HttpResponse.json(makeWeatherForecast())),
+      http.get('/api/weather/alerts', () => HttpResponse.json({ items: [{
+        id: 'storm-1',
+        event: 'Severe Thunderstorm Warning',
+        severity: 'Severe',
+        urgency: 'Immediate',
+        headline: 'Severe thunderstorm warning for Franklin',
+        description: 'Damaging wind and heavy rain are approaching Franklin.',
+        instruction: 'Move indoors and stay away from windows.',
+        area: 'Williamson County',
+        onset: WEATHER_T0,
+        ends: WEATHER_T0 + 7200,
+        title: 'Severe thunderstorm warning',
+        body: 'Damaging wind and heavy rain are possible.',
+        cancelled: false,
+        link: '/weather?alert=storm-1',
+      }] })),
+    );
+    renderWeatherPage('/weather?alert=storm-1');
+
+    const detail = await screen.findByTestId('weather-alert-detail');
+    expect(await within(detail).findByText('Move indoors and stay away from windows.')).toBeInTheDocument();
+    expect(detail).toHaveTextContent('Williamson County');
+    fireEvent.click(screen.getByRole('button', { name: 'Close alert details' }));
+    expect(screen.queryByTestId('weather-alert-detail')).not.toBeInTheDocument();
+
+    const activeAlerts = await screen.findByTestId('weather-active-alerts');
+    fireEvent.click(within(activeAlerts).getByRole('button', { name: /Severe thunderstorm warning/ }));
+    expect(await screen.findByTestId('weather-alert-detail')).toHaveTextContent('Damaging wind and heavy rain');
+  });
+
+  it('shows the weather and energy line to admins', async () => {
+    auth.role = 'admin';
+    server.use(
+      http.get('/api/weather', () => HttpResponse.json(makeWeatherForecast())),
+      http.get('/api/weather/energy', () =>
+        HttpResponse.json({
+          units: '°F',
+          days: [],
+          model: null,
+          projection: [{ date: '2026-11-04', hdd: 2, cdd: 0, kwh: 20 }],
+          insights: ['Yesterday: 34.0 kWh tracked.'],
+        }),
+      ),
+    );
+    renderWeatherPage();
+    expect(await screen.findByTestId('weather-energy')).toHaveTextContent('Yesterday: 34.0 kWh tracked.');
+  });
+
+  it('keeps the hidden overflow guard on the page', async () => {
     Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 390 });
-    server.use(http.get('/api/weather', () => HttpResponse.json(makeForecast())));
+    server.use(http.get('/api/weather', () => HttpResponse.json(makeWeatherForecast())));
     renderWeatherPage();
     const page = await screen.findByTestId('weather-page');
     expect(page.className).toContain('overflow-x-hidden');
+  });
+
+  describe('responsive layouts', () => {
+    const realMatchMedia = window.matchMedia;
+
+    function matchMediaFor(width: number) {
+      return ((query: string) => {
+        const min = Number(query.match(/min-width:\s*(\d+)px/)?.[1]);
+        if (min != null) {
+          return {
+            matches: width >= min,
+            media: query,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+            dispatchEvent: vi.fn(),
+            onchange: null,
+          };
+        }
+        return { matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(), onchange: null };
+      }) as unknown as typeof window.matchMedia;
+    }
+
+    afterEach(() => {
+      Object.defineProperty(window, 'matchMedia', { value: realMatchMedia, configurable: true, writable: true });
+    });
+
+    it('opens the detail sheet as a side panel on desktop (>=900px)', async () => {
+      Object.defineProperty(window, 'matchMedia', { value: matchMediaFor(1440), configurable: true, writable: true });
+      server.use(
+        http.get('/api/weather', () => HttpResponse.json(makeWeatherForecast({ aqi: { us_aqi: 42, pm2_5: 8.4 } })))
+      );
+      renderWeatherPage();
+      await screen.findByTestId('weather-hero');
+      const uv = screen.getByTestId('tile-uv');
+      uv.focus();
+      fireEvent.click(uv);
+      const sheet = await screen.findByTestId('weather-detail-sheet');
+      expect(sheet).toHaveAttribute('role', 'dialog');
+      expect(screen.getByRole('button', { name: 'Close sheet' })).toHaveFocus();
+      expect(document.body.style.overflow).toBe('hidden');
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByTestId('weather-detail-sheet')).not.toBeInTheDocument();
+      expect(document.body.style.overflow).toBe('');
+      expect(uv).toHaveFocus();
+    });
+
+    it('constrains the hero to a readable width on desktop', async () => {
+      Object.defineProperty(window, 'matchMedia', { value: matchMediaFor(1440), configurable: true, writable: true });
+      server.use(http.get('/api/weather', () => HttpResponse.json(makeWeatherForecast())));
+      renderWeatherPage();
+      const hero = await screen.findByTestId('weather-hero');
+      expect(hero).toHaveClass('max-w-[720px]');
+    });
   });
 });
