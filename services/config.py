@@ -129,7 +129,13 @@ REDIS_URL = os.getenv(f"{NETWORK_MODE.upper()}_REDIS_URL") or os.getenv("REDIS_U
 #: (which answers it). The gateway's Talk monitor, which answers questions
 #: typed in other Talk apps, skips claimed messages so nobody gets two answers.
 JARVIS_TALK_CLAIM_KEY = "jarvis:talk:answered:{token}:{message_id}"
+#: Warnings, errors and audit lines are kept for this many days. Routine INFO
+#: is capped separately (LOG_MAX_ENTRIES / LOG_INFO_MAX_BYTES) so it can never
+#: evict a warning before this window ends.
 LOG_RETENTION_DAYS = 30
+#: The audit stream (logs:audit) has its own, longer retention: account and
+#: admin events are the record of who changed what.
+LOG_AUDIT_RETENTION_DAYS = 90
 #: Default per-user quota for generated artifacts, in bytes. Filled from the
 #: Identity ``artifact_local_quota_bytes`` setting at startup. Deliberately no
 #: hardcoded fallback: an unset value blocks artifact creation with a clear
@@ -146,11 +152,22 @@ RAG_RETENTION_DAYS = os.getenv("RAG_RETENTION_DAYS")
 # sweep runs when RAG starts and then every HOME_DEVICE_SWEEP_MINUTES.
 HOME_DEVICE_STALE_HOURS = max(1, _safe_int("HOME_DEVICE_STALE_HOURS", 72))
 HOME_DEVICE_SWEEP_MINUTES = max(1, _safe_int("HOME_DEVICE_SWEEP_MINUTES", 60))
-LOG_MAX_ENTRIES = 10000
+#: Count budget for routine INFO only. Warnings and errors are never trimmed by
+#: this: they live for the full LOG_RETENTION_DAYS. At the observed filtered
+#: rate (10 non-poll lines in about 9 hours, roughly 27 a day) 50,000 INFO
+#: entries is more than 1,800 days, so a week is never in question; the memory
+#: budget below is the second guard.
+LOG_MAX_ENTRIES = 50000
+#: Byte budget for routine INFO (about 400 bytes an entry, so ~80,000 entries).
+#: Whichever budget is reached first trims the oldest INFO, never a warning.
+LOG_INFO_MAX_BYTES = 32 * 1024 * 1024
 # Hard wall-clock cap for one Raven mission. Must stay in sync with the
 # Identity seed (services/identity/models.py) and orchestrator._DEFAULTS;
 # agent_loop.py prefers the DB setting and falls back to this.
 RAVEN_MAX_TOTAL_SECONDS = 1800
+# Continuous preemption longer than this pauses the mission cleanly instead of
+# failing it. Preemption never consumes an inference retry.
+RAVEN_PREEMPTION_WAIT_CAP_SECONDS = 1800
 RAVEN_ITERATION_TIMEOUT = 600
 RAVEN_HEARTBEAT_INTERVAL = 30
 RAVEN_HUNG_THRESHOLD = 600
@@ -366,7 +383,8 @@ GARDEN_SVC = GARDEN_SVC_URL
 _BLANK_CLEARS = frozenset({"HA_URL", "HA_TOKEN", "HOMEHUB_URL"})
 
 _INT_SETTINGS = frozenset({
-    "LOG_RETENTION_DAYS", "LOG_MAX_ENTRIES", "ARTIFACT_LOCAL_QUOTA_BYTES", "RAVEN_MAX_TOTAL_SECONDS",
+    "LOG_RETENTION_DAYS", "LOG_MAX_ENTRIES", "LOG_INFO_MAX_BYTES",
+    "LOG_AUDIT_RETENTION_DAYS", "ARTIFACT_LOCAL_QUOTA_BYTES", "RAVEN_MAX_TOTAL_SECONDS",
     "RAVEN_ITERATION_TIMEOUT", "RAVEN_HEARTBEAT_INTERVAL",
     "RAVEN_HUNG_THRESHOLD", "RAVEN_ERROR_THRESHOLD", "RAVEN_CHECK_INTERVAL",
     "DNS_POLL_INTERVAL", "WORKSPACE_RUNTIME_FILE_READ_LIMIT",
@@ -496,6 +514,8 @@ async def resolve_runtime_config(
         # redis_url is infrastructure-dependent (Docker vs host networking), so read it from env only
         "log_retention_days": "LOG_RETENTION_DAYS",
         "log_max_entries": "LOG_MAX_ENTRIES",
+        "log_info_max_bytes": "LOG_INFO_MAX_BYTES",
+        "log_audit_retention_days": "LOG_AUDIT_RETENTION_DAYS",
         "artifact_local_quota_bytes": "ARTIFACT_LOCAL_QUOTA_BYTES",
         "rag_retention_days": "RAG_RETENTION_DAYS",
         "raven_max_total_seconds": "RAVEN_MAX_TOTAL_SECONDS",

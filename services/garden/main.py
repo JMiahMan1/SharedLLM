@@ -132,6 +132,10 @@ logging.basicConfig(
 )
 log = logging.getLogger("garden")
 
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("garden")
+
 DEFAULT_DATABASE_URL = "sqlite:////data/garden.db"
 DEFAULT_SEED_PATH = "/app/plants-seed.db"
 

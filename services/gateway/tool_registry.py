@@ -38,6 +38,9 @@ TOOL_WORKSPACE_EXPOSE_PORT = "workspaceportexposerequest"
 TOOL_PODCAST_RENDER = "sharedllm_podcast_render"
 TOOL_SPEAKER_IDENTIFY = "sharedllm_speaker_identify"
 TOOL_LIST_VOICES = "sharedllm_list_voices"
+# Jarvis's own recent events: notices, game scores, missions, weather, updates.
+TOOL_JARVIS_EVENTS_QUERY = "JarvisEventsQuery"
+
 # Garden (docs/PLANT_CARE.md, Phase 7): grounded in live garden state.
 TOOL_GARDEN_SUMMARY = "garden_summary"
 TOOL_GARDEN_LOG_CARE = "garden_log_care"
@@ -57,6 +60,8 @@ SVC_GATEWAY = "gateway"
 SVC_RAG = "rag"
 SVC_STORAGE = "storage"
 SVC_CONTROL_PLANE = "control_plane"
+# Telemetry owns the event journal and the notice outbox.
+SVC_TELEMETRY = "telemetry"
 
 
 def promote_tool_discriminator(
@@ -493,6 +498,56 @@ _LIST_VOICES_TOOL = {
     },
 }
 
+_JARVIS_EVENTS_QUERY_TOOL = {
+    "type": "function",
+    "function": {
+        "name": TOOL_JARVIS_EVENTS_QUERY,
+        "description": (
+            "Query Jarvis's own recent events: notices the app sent, family game "
+            "scores, Raven missions, weather notices, app updates and more. Use "
+            "it when the person asks what notifications they received, what "
+            "Jarvis told them about, who won a game, or what happened today. "
+            "Filters by kind, time range, person and game name. When kind is "
+            "game_scores or a game is named, the answer also includes the "
+            "current family game leaderboards, read now, as current standings."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "description": (
+                        "One of notices, game_scores, missions, weather, updates "
+                        "or any (default)."
+                    ),
+                },
+                "since": {
+                    "type": "string",
+                    "description": "Earliest event time, ISO-8601 (optional).",
+                },
+                "until": {
+                    "type": "string",
+                    "description": "Latest event time, ISO-8601 (optional).",
+                },
+                "person": {
+                    "type": "string",
+                    "description": "Only events concerning this person (optional).",
+                },
+                "game": {
+                    "type": "string",
+                    "description": "Only game-score events for this game (optional).",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "At most this many events (default 50).",
+                    "default": 50,
+                },
+            },
+            "required": [],
+        },
+    },
+}
+
 
 def _garden_tool(name: str, description: str, properties: dict, required: list[str] | None = None) -> dict:
     """One garden tool schema; every property sent to the assistant route."""
@@ -588,6 +643,7 @@ def get_tool_schemas() -> list[dict]:
         _PODCAST_RENDER_TOOL,
         _SPEAKER_IDENTIFY_TOOL,
         _LIST_VOICES_TOOL,
+        _JARVIS_EVENTS_QUERY_TOOL,
         _GARDEN_SUMMARY_TOOL,
         _GARDEN_LOG_CARE_TOOL,
         _GARDEN_LOG_HARVEST_TOOL,
@@ -785,11 +841,13 @@ _RAVEN_TOOL_TABLE: tuple[tuple, ...] = (
      "Audiobookshelf: libraries, search, status.",
      "payload fields: action, query, book_id, episode_id, entity_id, library_id, limit."),
     ("BibleRequest", SVC_EXECUTION, "POST", "/execute/bible", False,
-     "Holy Bible, read-only: action=\"read\" fetches verbatim Scripture; "
+     "Holy Bible, read-only: action=\"read\" fetches verbatim Scripture (pass "
+     "refs=[...] with up to 30 references to fetch many passages in a single "
+     "call instead of looping one by one, or ref for one passage); "
      "action=\"study_notes\" reads installed local study Bible commentary "
      "(use action=\"catalogue\" to see installed versions/editions). Also "
      "supports search and verse of the day. No state or mark writes exist.",
-     "payload fields: action, ref, q, version, edition, kind, cross_version, book, limit, day, scope."),
+     "payload fields: action, ref, refs, q, version, edition, kind, cross_version, book, limit, day, scope."),
     ("CalibreRequest", SVC_EXECUTION, "POST", "/execute/calibre", False,
      "Calibre library for local books, commentaries, and reference texts "
      "instead of web search: list or search the shelf, fetch one book's "
@@ -1371,6 +1429,7 @@ ADMIN_TOOLS: frozenset[str] = frozenset({
 MAP_INTERNAL: dict[str, str] = {
     "IdentityRequest": "returns credential context; no chat turn or mission should ask for it",
     "IdentityManageRequest": "creates users and API keys; the admin UI only",
+    "JarvisEventsQuery": "Jarvis's own events query; taught in the tool guide, not a knowledge source",
     "StorageListRequest": "no service serves /execute/storage_list; listing it would invite a 404",
     "WorkspaceSettingsUpdateRequest": "a PATCH to a templated path the single-turn executor cannot send",
     TOOL_GH: "external OpenAI-tools name for GhRequest, which the map lists",
@@ -1796,6 +1855,25 @@ def resolve_tool_call(
                 "host_port": int(arguments.get("host_port")) if arguments.get("host_port") else None,
             },
             requires_workspace=True,
+        )
+
+    # Jarvis's own recent events: the journal lives in telemetry.
+    if name == TOOL_JARVIS_EVENTS_QUERY:
+        return ResolvedToolCall(
+            method="POST",
+            service=SVC_TELEMETRY,
+            path="/api/telemetry/events",
+            json={
+                "kind": str(arguments.get("kind") or "any").strip() or "any",
+                "since": arguments.get("since"),
+                "until": arguments.get("until"),
+                "person": arguments.get("person"),
+                "game": arguments.get("game"),
+                "limit": int(arguments.get("limit") or 50),
+                "user": str(uc.get("user") or "default").strip(),
+                "is_admin": bool(uc.get("is_admin")),
+            },
+            requires_workspace=False,
         )
 
     # Generic Raven-action branch: every entry in _RAVEN_TOOL_TABLE resolves

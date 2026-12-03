@@ -1769,8 +1769,22 @@ async def handle_workspace_lint(req) -> ExecutionResult:
             if rc != 0:
                 passed = False
             else:
-                # Ruff: fast modern linter + formatter (replaces flake8, black, isort)
-                await _lint_step("ruff", ["check"])
+                # Ruff: fast modern linter + formatter (replaces flake8, black, isort).
+                # The write gate fails on real errors only (E9/F63/F7/F82 syntax and
+                # undefined names); cosmetic style findings (EXE001 shebang without the
+                # executable bit, E501, ...) are diagnostics and must not block a write.
+                rc, out, err = await _run(["ruff", "check", "--output-format=concise", "--no-cache", str(abs_path)])
+                if rc == -1 and "Tool not found" in err:
+                    results.append({"tool": "ruff", "returncode": None, "skipped": True, "output": "ruff not installed in sandbox"})
+                else:
+                    verified = True
+                    results.append({"tool": "ruff", "returncode": rc, "output": out or err})
+                    if rc != 0:
+                        fatal, _style = edit_checks.split_ruff_issues(
+                            edit_checks.parse_syntax_output("ruff", "\n".join([x for x in (out, err) if x]))
+                        )
+                        if fatal:
+                            passed = False
                 # Pyflakes as a second opinion for undefined names (F821/F405)
                 await _lint_step("python3", ["-m", "pyflakes"])
 

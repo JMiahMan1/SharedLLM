@@ -45,6 +45,10 @@ from services.homehub.store import Store
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("homehub")
+
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("homehub")
 # aioesphomeapi warns on every reconnect attempt; with devices switched off at
 # the wall that is one warning per device per minute. The ESPHome driver logs
 # a device going unreachable (and coming back) once, which is what matters.

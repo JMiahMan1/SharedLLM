@@ -113,6 +113,10 @@ from services.shared.info_endpoint import info_router
 
 log = logging.getLogger(__name__)
 
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("bible")
+
 _START_TIME = time.time()
 
 DEFAULT_DATABASE_URL = "sqlite:////data/bible.db"
@@ -1083,6 +1087,7 @@ def search(
     except meaning_mod.MeaningUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     body["query"] = q
+    body["version"] = resolved
     return body
 
 
@@ -1514,7 +1519,7 @@ def put_state(
         if version:
             max_verse = session.exec(
                 select(func.max(BibleVerse.verse)).where(
-                    BibleVerse.version_code == version,
+                    func.lower(BibleVerse.version_code) == str(version).strip().lower(),
                     BibleVerse.osis == osis,
                     BibleVerse.chapter == state.last_chapter,
                 )
@@ -1555,7 +1560,9 @@ def put_state(
         # same words twice, so it is refused rather than accepted as a no-op.
         if not payload.compare_version:
             state.compare_version = ""
-        elif payload.compare_version == (state.default_version or _default_version(session)):
+        elif payload.compare_version.strip().lower() == (
+            state.default_version or _default_version(session)
+        ).lower():
             raise HTTPException(
                 400,
                 "Pick a different translation to compare against, or turn the comparison off.",

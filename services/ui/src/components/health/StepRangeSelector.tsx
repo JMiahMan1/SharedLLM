@@ -6,6 +6,8 @@ interface Props {
   value: StepRange;
   onChange: (range: StepRange) => void;
   narrow?: boolean;
+  /** Show only these ranges. Omit for all five. */
+  only?: StepRange[];
 }
 
 /**
@@ -16,9 +18,9 @@ interface Props {
  * small screen means the phone user sees less than the desktop user for no
  * reason other than width.
  */
-export default function StepRangeSelector({ value, onChange, narrow = false }: Props) {
+export default function StepRangeSelector({ value, onChange, narrow = false, only }: Props) {
   const { trigger } = useHaptics();
-  const options = rangeOptions(narrow);
+  const options = rangeOptions(narrow).filter((o) => !only || only.includes(o.id));
 
   return (
     <div
