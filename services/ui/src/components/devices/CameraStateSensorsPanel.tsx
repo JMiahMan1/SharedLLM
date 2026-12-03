@@ -30,8 +30,11 @@ function RegionEditor({ cameraId, region, onChange }: {
   const token = useMediaToken();
   const box = useRef<HTMLDivElement>(null);
   const [tick, setTick] = useState(0);
+  const [imgFailed, setImgFailed] = useState(false);
+  const [failedCamera, setFailedCamera] = useState<string>('');
   const [drag, setDrag] = useState<Drag | null>(null);
   const source = cameraId ? cameraMediaUrl(token, cameraId, 'snapshot', { t: String(tick) }) : null;
+  const showImage = Boolean(source) && !(imgFailed && failedCamera === cameraId);
 
   const point = (event: ReactPointerEvent<HTMLDivElement>) => {
     const bounds = box.current?.getBoundingClientRect();
@@ -82,9 +85,9 @@ function RegionEditor({ cameraId, region, onChange }: {
       <div ref={box} data-testid="camera-state-region"
         className="relative aspect-video w-full touch-none overflow-hidden rounded-xl border border-white/10 bg-black/40"
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-        {source ? (
+        {showImage && source ? (
           <img src={source} alt="The camera's current picture" className="h-full w-full object-cover" draggable={false}
-            onError={() => setTick((n) => n + 1)} />
+            onError={() => { setFailedCamera(cameraId); setImgFailed(true); }} />
         ) : (
           <p className="flex h-full items-center justify-center px-4 text-center text-xs text-slate-400">
             The camera picture appears here when it is available.
@@ -101,7 +104,7 @@ function RegionEditor({ cameraId, region, onChange }: {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11px] text-slate-400">Drag on the picture to draw the door. Drag inside to move it.</p>
-        <button type="button" className={BTN} onClick={() => setTick((n) => n + 1)} disabled={!cameraId}>
+        <button type="button" className={BTN} onClick={() => { setImgFailed(false); setTick((n) => n + 1); }} disabled={!cameraId}>
           <RefreshCw size={14} /> New picture
         </button>
       </div>
