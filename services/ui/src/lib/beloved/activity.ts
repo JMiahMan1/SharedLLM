@@ -29,6 +29,8 @@ export interface BelovedPrefs {
   devotion_hour: number;
   /** Rotating Beloved feature reminders. */
   feature_reminders: boolean;
+  /** Wife opt-in: share gentle cycle support with husband in Beloved. */
+  cycle_support: boolean;
 }
 
 export type BelovedMediaAction = 'view' | 'save';
@@ -60,6 +62,7 @@ export const DEFAULT_BELOVED_PREFS: BelovedPrefs = {
   devotion_reminders: true,
   devotion_hour: 8,
   feature_reminders: true,
+  cycle_support: false,
 };
 
 const PHRASES: Readonly<Record<BelovedSeenWhat, string>> = {

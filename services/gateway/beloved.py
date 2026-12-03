@@ -105,6 +105,7 @@ DEFAULT_PREFS = {
     "devotion_reminders": True,
     "devotion_hour": 8,
     "feature_reminders": True,
+    "cycle_support": False,
 }
 PREF_HOUR_MIN, PREF_HOUR_MAX = 7, 21
 
@@ -234,6 +235,7 @@ def prefs_for(state: dict[str, Any], user: str) -> dict[str, Any]:
         "devotion_reminders": bool(stored.get("devotion_reminders", DEFAULT_PREFS["devotion_reminders"])),
         "devotion_hour": int(stored.get("devotion_hour", DEFAULT_PREFS["devotion_hour"])),
         "feature_reminders": bool(stored.get("feature_reminders", DEFAULT_PREFS["feature_reminders"])),
+        "cycle_support": bool(stored.get("cycle_support", DEFAULT_PREFS["cycle_support"])),
     }
 
 
@@ -748,7 +750,7 @@ async def put_prefs(token: str, request: Request):
     user, _chat, _people = await _couple(request, token)
     body = await _body(request)
     prefs = {}
-    for field in ("share_activity", "encouragements", "devotion_reminders", "feature_reminders"):
+    for field in ("share_activity", "encouragements", "devotion_reminders", "feature_reminders", "cycle_support"):
         if field in body:
             if not isinstance(body[field], bool):
                 raise HTTPException(status_code=422, detail=f"{field} must be true or false.")
@@ -942,6 +944,142 @@ async def generate_today_study(token: str, request: Request):
     except beloved_studies.StudyUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return {"study": study}
+
+
+def _beloved_role(people: dict[str, dict[str, Any]], username: str) -> str:
+    person = people.get(username) or {}
+    return str(person.get("family_role") or "").strip().lower()
+
+
+async def _wife_cycle_support(token: str, wife: str) -> dict[str, Any] | None:
+    """Fetch the wife's cycle summary from health. Returns only safe summary fields."""
+    try:
+        from services.config import INTERNAL_SECRET
+        from services.gateway.config import HEALTH_SVC
+        from services.gateway.main import shared_http_client
+    except Exception:
+        return None
+    try:
+        async with shared_http_client() as client:
+            resp = await client.get(
+                f"{HEALTH_SVC}/cycle",
+                headers={
+                    "X-Internal-Secret": INTERNAL_SECRET,
+                    "X-User-Id": wife,
+                    "X-User-Is-Admin": "false",
+                    "X-User-Is-Minor": "false",
+                },
+                timeout=10.0,
+            )
+        if resp.status_code != 200:
+            return None
+        data = resp.json()
+    except Exception:
+        return None
+    if not isinstance(data, dict) or not data.get("applicable") or not data.get("enabled"):
+        return None
+    summary = data.get("summary") if isinstance(data.get("summary"), dict) else None
+    if not summary:
+        return None
+    phase = str(summary.get("phase") or "unknown")
+    phase_label = str(summary.get("phase_label") or phase)
+    days_until = summary.get("days_until_next_period")
+    next_period = summary.get("next_period_start")
+    confidence = str(summary.get("confidence") or "low")
+    try:
+        from services.health import cycle as cycle_mod
+        support = cycle_mod.partner_support(phase)
+    except Exception:
+        support = {"phase": phase, "title": "Being supportive", "tips": []}
+    gentle_reminder = None
+    if isinstance(days_until, int):
+        if days_until == 0:
+            gentle_reminder = "Her period may be starting today."
+        elif days_until > 0:
+            gentle_reminder = f"Her period is likely in {days_until} day{'s' if days_until != 1 else ''}."
+        elif days_until < 0:
+            gentle_reminder = "Her period may be a little late; be gentle and supportive."
+    return {
+        "phase": phase,
+        "phase_label": phase_label,
+        "next_period_start": next_period,
+        "days_until_next_period": days_until,
+        "confidence": confidence,
+        "support": support,
+        "gentle_reminder": gentle_reminder,
+    }
+
+
+@router.get("/cycle-support")
+async def cycle_support(token: str, request: Request):
+    """Husband-only Beloved support view fed by wife's opt-in cycle summary."""
+    user, chat, people = await _couple(request, token)
+    role = _beloved_role(people, user)
+    if role != "father":
+        raise HTTPException(status_code=404, detail=private_chat.NOT_AVAILABLE)
+    # Find the wife (mother) in this couple.
+    wife = None
+    for member in chat.get("members", []):
+        if member != user and _beloved_role(people, member) == "mother":
+            wife = member
+            break
+    if not wife:
+        raise HTTPException(status_code=404, detail=private_chat.NOT_AVAILABLE)
+    prefs = await asyncio.to_thread(load_prefs, token)
+    wife_prefs = prefs_for(prefs, wife)
+    if not bool(wife_prefs.get("cycle_support")):
+        return {"available": False, "reason": "not_opted_in"}
+    support = await _wife_cycle_support(token, wife)
+    if not support:
+        return {"available": False, "reason": "no_data"}
+    # Build safe, gentle response - never raw logs/symptoms/flow/BBT/notes.
+    phase = support["phase"]
+    tips = list(support.get("support", {}).get("tips") or [])
+    extras = []
+    if phase == "menstrual":
+        extras = [
+            "Offer practical help: a warm drink, a meal, or taking something off her plate.",
+            "A simple comfort meal or treat can mean a lot.",
+        ]
+    elif phase == "follicular":
+        extras = [
+            "It can be a good time for a shared plan or activity she enjoys.",
+            "A light, fresh meal together can be a nice touch.",
+        ]
+    elif phase == "ovulation":
+        extras = [
+            "A kind check-in or time together can go a long way.",
+            "Keep plans easy and pressure-free.",
+        ]
+    elif phase == "luteal":
+        extras = [
+            "Patience, kindness, and helping with the load can mean a lot.",
+            "A calm evening or an easy meal can be supportive.",
+        ]
+    elif phase == "late":
+        extras = [
+            "Be gentle and avoid commenting on timing; offer quiet support.",
+            "If she is worried, encourage care from a clinician.",
+        ]
+    else:
+        extras = ["Ask what would help today and keep it kind and pressure-free."]
+    return {
+        "available": True,
+        "phase": phase,
+        "phase_label": support["phase_label"],
+        "next_period_start": support["next_period_start"],
+        "days_until_next_period": support["days_until_next_period"],
+        "confidence": support["confidence"],
+        "title": support.get("support", {}).get("title") or "Being supportive",
+        "tips": tips,
+        "encouragement": extras,
+        "meal_ideas": [
+            {"label": "Browse recipes", "href": "/recipes"},
+            {"label": "Nutrition logging", "href": "/fitness/nutrition"},
+        ],
+        "gentle_reminder": support.get("gentle_reminder"),
+        "disclaimer": "This is general support information, not medical advice.",
+    }
 
 
 @router.post("/{kind}")

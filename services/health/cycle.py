@@ -257,3 +257,200 @@ def summarize(
         "detail": detail,
         "disclaimer": DISCLAIMER,
     }
+
+# ---------------------------------------------------------------------------
+# Phase guidance (Phase 5). Structured, source-tagged, never a diagnosis.
+# Confidence: "well_supported" or "may_help".
+# ---------------------------------------------------------------------------
+
+_PHASE_GUIDANCE = {
+    "menstrual": {
+        "title": "Period",
+        "energy_exercise": [
+            {"text": "Energy is often lower; rest is fine, and gentle movement like walking or stretching can help if you feel up to it.", "confidence": "well_supported"},
+        ],
+        "sleep_hydration": [
+            {"text": "Prioritize sleep and drink water regularly.", "confidence": "well_supported"},
+        ],
+        "food_suggestions": [
+            {"text": "Iron-rich foods (leafy greens, beans, lentils, red meat) can help replace iron lost in bleeding.", "confidence": "well_supported"},
+            {"text": "Vitamin C foods (citrus, peppers) can help iron absorption.", "confidence": "well_supported"},
+            {"text": "Log meals in Nutrition or find ideas in Recipes.", "confidence": "well_supported", "links": [{"label": "Nutrition logging", "href": "/fitness/nutrition"}, {"label": "Recipes", "href": "/recipes?q=iron+rich"}]},
+        ],
+        "symptoms_comfort": [
+            {"text": "Cramps, bloating, breast tenderness, and fatigue are common. Warmth (a heat pad or hot drink) often helps.", "confidence": "well_supported"},
+        ],
+        "clinician": [
+            {"text": "See a clinician if bleeding is very heavy (soaking through protection every hour for several hours), pain is severe, or periods stop suddenly. The app does not diagnose.", "confidence": "well_supported"},
+        ],
+    },
+    "follicular": {
+        "title": "Follicular",
+        "energy_exercise": [
+            {"text": "Energy often rises after your period; it can be a good window for plans and activity if you feel up to it.", "confidence": "may_help"},
+        ],
+        "sleep_hydration": [
+            {"text": "Keep regular sleep and hydration habits.", "confidence": "well_supported"},
+        ],
+        "food_suggestions": [
+            {"text": "Balanced meals with protein, fiber, and colorful produce support steady energy.", "confidence": "well_supported"},
+            {"text": "Log meals in Nutrition or browse Recipes for ideas.", "confidence": "well_supported", "links": [{"label": "Nutrition logging", "href": "/fitness/nutrition"}, {"label": "Recipes", "href": "/recipes"}]},
+        ],
+        "symptoms_comfort": [
+            {"text": "Many people feel more energy returning during this phase.", "confidence": "may_help"},
+        ],
+        "clinician": [
+            {"text": "See a clinician if you have bleeding between periods or cycles that stay very short or very long. The app does not diagnose.", "confidence": "well_supported"},
+        ],
+    },
+    "ovulation": {
+        "title": "Ovulation",
+        "energy_exercise": [
+            {"text": "Many people feel most social and energetic around this time; choose activity that feels good.", "confidence": "may_help"},
+        ],
+        "sleep_hydration": [
+            {"text": "Keep regular sleep and hydration habits.", "confidence": "well_supported"},
+        ],
+        "food_suggestions": [
+            {"text": "Balanced meals and plenty of water are a good baseline.", "confidence": "well_supported"},
+            {"text": "Log meals in Nutrition or browse Recipes for ideas.", "confidence": "well_supported", "links": [{"label": "Nutrition logging", "href": "/fitness/nutrition"}, {"label": "Recipes", "href": "/recipes"}]},
+        ],
+        "symptoms_comfort": [
+            {"text": "Some people notice mild twinges or discomfort around ovulation; a gentler plan and a check-in can help.", "confidence": "may_help"},
+        ],
+        "clinician": [
+            {"text": "See a clinician if you have severe ovulation pain. The app does not diagnose.", "confidence": "well_supported"},
+        ],
+    },
+    "luteal": {
+        "title": "Luteal",
+        "energy_exercise": [
+            {"text": "Energy and patience can dip; take the lower-effort option and share the load when possible.", "confidence": "may_help"},
+            {"text": "Gentle movement like walking or yoga can help if you feel up to it.", "confidence": "may_help"},
+        ],
+        "sleep_hydration": [
+            {"text": "Protect wind-down time; sleep and routine can matter more this week.", "confidence": "may_help"},
+            {"text": "Drink water regularly.", "confidence": "well_supported"},
+        ],
+        "food_suggestions": [
+            {"text": "Magnesium-rich foods (nuts, seeds, leafy greens) and complex carbs (oats, whole grains) may help with cravings and mood.", "confidence": "may_help"},
+            {"text": "Log meals in Nutrition or find ideas in Recipes.", "confidence": "well_supported", "links": [{"label": "Nutrition logging", "href": "/fitness/nutrition"}, {"label": "Recipes", "href": "/recipes?q=magnesium"}]},
+        ],
+        "symptoms_comfort": [
+            {"text": "Bloating, breast tenderness, mood changes, cravings, or poor sleep can happen. Warmth and rest can help.", "confidence": "may_help"},
+        ],
+        "clinician": [
+            {"text": "See a clinician if mood changes feel unmanageable or symptoms severely disrupt life. The app does not diagnose.", "confidence": "well_supported"},
+        ],
+    },
+    "late": {
+        "title": "Period expected",
+        "energy_exercise": [
+            {"text": "Rest as needed and keep plans flexible.", "confidence": "may_help"},
+        ],
+        "sleep_hydration": [
+            {"text": "Keep regular sleep and hydration routines.", "confidence": "well_supported"},
+        ],
+        "food_suggestions": [
+            {"text": "Balanced meals and regular hydration are a good baseline.", "confidence": "well_supported"},
+            {"text": "Log meals in Nutrition or browse Recipes for ideas.", "confidence": "well_supported", "links": [{"label": "Nutrition logging", "href": "/fitness/nutrition"}, {"label": "Recipes", "href": "/recipes"}]},
+        ],
+        "symptoms_comfort": [
+            {"text": "Cycles can vary. A late period is not by itself a diagnosis.", "confidence": "well_supported"},
+        ],
+        "clinician": [
+            {"text": "See a clinician if the period stays late, cycles stay irregular, or you are worried. The app does not diagnose.", "confidence": "well_supported"},
+        ],
+    },
+    "unknown": {
+        "title": "Not enough data",
+        "energy_exercise": [
+            {"text": "Move in ways that feel good and rest when you need to.", "confidence": "may_help"},
+        ],
+        "sleep_hydration": [
+            {"text": "Regular sleep and hydration support your health in every phase.", "confidence": "well_supported"},
+        ],
+        "food_suggestions": [
+            {"text": "Balanced meals are a good baseline. Log meals in Nutrition or browse Recipes for ideas.", "confidence": "well_supported", "links": [{"label": "Nutrition logging", "href": "/fitness/nutrition"}, {"label": "Recipes", "href": "/recipes"}]},
+        ],
+        "symptoms_comfort": [
+            {"text": "Logging periods and symptoms can help you notice patterns over time.", "confidence": "may_help"},
+        ],
+        "clinician": [
+            {"text": "See a clinician if you have very heavy bleeding, severe pain, or concerns about your cycle. The app does not diagnose.", "confidence": "well_supported"},
+        ],
+    },
+}
+
+_TEEN_OVERRIDES = {
+    "menstrual": {
+        "energy_exercise": [
+            {"text": "Your period is a normal part of growing up. It's okay to rest, and gentle movement like walking can help if you feel up to it.", "confidence": "well_supported"},
+        ],
+        "symptoms_comfort": [
+            {"text": "Cramps, tiredness, or mood changes can happen. Warmth like a heat pad or hot drink often helps. Tell a trusted adult if bleeding is very heavy or pain is bad.", "confidence": "well_supported"},
+        ],
+    },
+    "follicular": {
+        "energy_exercise": [
+            {"text": "Energy often picks up after your period - a good time for activities you enjoy.", "confidence": "may_help"},
+        ],
+    },
+    "ovulation": {
+        "energy_exercise": [
+            {"text": "You might feel more energetic or social. Choose activities that feel good to you.", "confidence": "may_help"},
+        ],
+        "symptoms_comfort": [
+            {"text": "Some people notice mild body changes around the middle of their cycle. A gentler plan and rest can help if needed.", "confidence": "may_help"},
+        ],
+    },
+    "luteal": {
+        "energy_exercise": [
+            {"text": "Some people feel more tired or moody before their period - that's normal. Rest and gentle movement can help.", "confidence": "may_help"},
+        ],
+        "symptoms_comfort": [
+            {"text": "Bloating, mood changes, or cravings can happen before a period. Warmth, rest, and talking to a trusted adult can help.", "confidence": "may_help"},
+        ],
+    },
+}
+
+
+def phase_guidance(phase: str | None, *, age_band: str | None = None) -> dict:
+    """Structured, source-tagged guidance for a cycle phase.
+
+    Teens (11-17) get age-appropriate wording. Teen mode (11-15) should not
+    be shown fertility/ovulation features in the UI; this function still
+    returns gentle guidance for the ovulation phase label but the UI must
+    gate fertility features separately.
+    """
+    key = phase if phase in _PHASE_GUIDANCE else "unknown"
+    base = _PHASE_GUIDANCE[key]
+    teen = age_band in {"teen_11_15", "teen_11_17"}
+    out = {
+        "phase": key,
+        "title": base["title"],
+        "teen": teen,
+        "age_band": age_band,
+        "disclaimer": "This is general health information, not a diagnosis. See a clinician for medical concerns.",
+        "sections": [],
+    }
+    overrides = _TEEN_OVERRIDES.get(key, {}) if teen else {}
+    section_defs = [
+        ("energy_exercise", "Energy and exercise"),
+        ("sleep_hydration", "Sleep and hydration"),
+        ("food_suggestions", "Food suggestions"),
+        ("symptoms_comfort", "Common symptoms and comfort"),
+        ("clinician", "When to see a clinician"),
+    ]
+    for section_key, label in section_defs:
+        items = overrides.get(section_key, base[section_key])
+        out["sections"].append({
+            "key": section_key,
+            "label": label,
+            "items": [dict(item) for item in items],
+        })
+    return out
+
+
+def all_phase_guidance(*, age_band: str | None = None) -> dict[str, dict]:
+    return {phase: phase_guidance(phase, age_band=age_band) for phase in PHASE_LABELS}

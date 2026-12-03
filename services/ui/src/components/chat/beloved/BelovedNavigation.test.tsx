@@ -40,6 +40,7 @@ vi.mock('../../../services/api', () => ({
     updateBelovedStudySources: vi.fn(async () => ({ enabled: false, books: [], chapter_index: 0, updated_at: 0 })),
     getBelovedTodayStudy: vi.fn(async () => ({ study: null, enabled: false, books_count: 0 })),
     generateBelovedTodayStudy: vi.fn(async () => ({ study: null })),
+    getBelovedCycleSupport: vi.fn(async () => ({ available: false })),
   },
 }));
 

@@ -1,4 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, BellRing, BookOpen, Check, CheckCircle2, HandHeart, Heart, Loader2, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
@@ -598,5 +600,77 @@ export function DatesSection({ data }: { data: BelovedData }) {
         </section>
       )}
     </div>
+  );
+}
+
+
+export function SupportSection({ token, spouseName }: { token: string; spouseName: string }) {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['beloved-cycle-support', token],
+    queryFn: () => api.getBelovedCycleSupport(token),
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  if (isLoading) {
+    return <p className="flex items-center justify-center gap-2 py-10 text-sm text-slate-400"><Loader2 size={16} className="animate-spin" /> Loading...</p>;
+  }
+  if (error || !data?.available) {
+    return (
+      <section className="space-y-3" data-testid="beloved-support-unavailable">
+        <Heading>Support</Heading>
+        <Card>
+          <p className="text-sm text-slate-300">Cycle support is not available right now.</p>
+          <p className="mt-1 text-xs text-slate-500">Your wife can turn this on from her Cycle settings when she wants to share it.</p>
+        </Card>
+      </section>
+    );
+  }
+
+  return (
+    <section className="space-y-4" data-testid="beloved-support">
+      <Heading>Support for {spouseName}</Heading>
+      <Card>
+        <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">Current phase</span>
+        <p className="mt-1 text-lg font-semibold text-white">{data.phase_label}</p>
+        {data.gentle_reminder && <p className="mt-1 text-sm text-slate-300">{data.gentle_reminder}</p>}
+        {data.days_until_next_period != null && (
+          <p className="mt-1 text-xs text-slate-400">Next period estimate: {data.next_period_start ?? 'unknown'} ({data.days_until_next_period} days)</p>
+        )}
+        <p className="mt-2 text-[10px] text-slate-500">Confidence: {data.confidence}. {data.disclaimer}</p>
+      </Card>
+
+      <Card>
+        <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">{data.title || 'Ways to support'}</span>
+        <ul className="mt-2 space-y-2">
+          {(data.tips ?? []).map((tip, i) => (
+            <li key={i} className="text-sm text-slate-200">{tip}</li>
+          ))}
+        </ul>
+      </Card>
+
+      <Card>
+        <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">Encouragement and care</span>
+        <ul className="mt-2 space-y-2">
+          {(data.encouragement ?? []).map((tip, i) => (
+            <li key={i} className="text-sm text-slate-200">{tip}</li>
+          ))}
+        </ul>
+      </Card>
+
+      <Card>
+        <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">Meal or treat ideas</span>
+        <p className="mt-1 text-sm text-slate-300">A simple meal or treat can be a kind support.</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {(data.meal_ideas ?? []).map((link) => (
+            <Link key={link.href} to={link.href} className="rounded-full border border-rose-300/20 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-100 hover:bg-rose-500/20">
+              {link.label}
+            </Link>
+          ))}
+        </div>
+      </Card>
+
+      <p className="text-[11px] text-slate-500">This view shows only gentle phase and support information. It never shows raw logs, symptoms, flow, temperature, or notes.</p>
+    </section>
   );
 }

@@ -224,6 +224,7 @@ function App() {
             <Route path="/media/*" element={<ProtectedRoute isMobile={isMobile}><Media /></ProtectedRoute>} />
             <Route path="/wander" element={<ProtectedRoute isMobile={isMobile}><Wander /></ProtectedRoute>} />
             <Route path="/fitness" element={<ProtectedRoute isMobile={isMobile}><Health /></ProtectedRoute>} />
+            <Route path="/fitness/detail/:metric" element={<ProtectedRoute isMobile={isMobile}><HealthMetricDetail /></ProtectedRoute>} />
             <Route path="/fitness/:metric" element={<ProtectedRoute isMobile={isMobile}><HealthMetricDetail /></ProtectedRoute>} />
             <Route path="/garden" element={<ProtectedRoute isMobile={isMobile}><Garden /></ProtectedRoute>} />
             <Route path="/garden/plants/:id" element={<ProtectedRoute isMobile={isMobile}><PlantDetail /></ProtectedRoute>} />
