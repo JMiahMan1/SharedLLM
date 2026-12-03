@@ -555,25 +555,25 @@ def _bible_source_key(args: Mapping[str, Any], detail: Mapping[str, Any] | None 
             args.get("sub_action") or args.get("device_action") or raw_action or ""
         ).strip().lower()
     if verb == "read":
-        version = _source_slug(detail.get("version") or args.get("version") or "nkjv", default="bible")
+        version = _source_slug(detail.get("version") or args.get("version"), default="default")
         ref = detail.get("ref") or args.get("ref") or args.get("reference") or ""
         ref_slug = _source_slug(ref, default="")
         return f"bible://{version}/{ref_slug}" if ref_slug else None
     if verb == "study_notes":
-        edition = (
+        edition = _source_slug(
             detail.get("edition") or detail.get("version")
-            or args.get("edition") or args.get("version") or "bible"
+            or args.get("edition") or args.get("version"),
+            default="default",
         )
-        edition_slug = _source_slug(edition, default="bible")
         ref = detail.get("ref") or args.get("ref") or args.get("reference") or ""
         ref_slug = _source_slug(ref, default="")
-        return f"bible://study-notes/{edition_slug}/{ref_slug}" if ref_slug else None
+        return f"bible://study-notes/{edition}/{ref_slug}" if ref_slug else None
     if verb == "votd":
-        version = _source_slug(detail.get("version") or args.get("version") or "nkjv", default="bible")
+        version = _source_slug(detail.get("version") or args.get("version"), default="default")
         day = detail.get("day") or args.get("day") or "today"
         return f"bible://votd/{version}/{_source_slug(day, default='today')}"
     if verb == "search":
-        version = _source_slug(detail.get("version") or args.get("version") or "nkjv", default="bible")
+        version = _source_slug(detail.get("version") or args.get("version"), default="default")
         query = detail.get("q") or detail.get("query") or args.get("q") or args.get("query") or ""
         query_slug = _source_slug(query, default="")
         return f"bible://search/{version}/{query_slug}" if query_slug else None
