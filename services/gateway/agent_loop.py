@@ -6532,7 +6532,33 @@ async def _wait_for_preemption_clear(
         sleep_for = min(delay, 60.0, max(0.0, cap_seconds - waited))
         if sleep_for <= 0:
             return False, waited
-        await asyncio.sleep(sleep_for)
+        # Sleep in short chunks so kill/preemption-clear checks stay responsive.
+        sleep_deadline = loop.time() + sleep_for
+        while True:
+            remaining = sleep_deadline - loop.time()
+            if remaining <= 0:
+                break
+            await asyncio.sleep(min(2.0, remaining))
+            try:
+                if await _is_kill_flag_set(mission_id):
+                    return False, loop.time() - started
+            except Exception as e:
+                log.warning(f"[AgentLoop] Kill-flag check failed while waiting for preemption on mission {mission_id}: {e}")
+            event = mission_pause_event(mission_id)
+            event_set = event is not None and event.is_set()
+            redis_preempted = False
+            try:
+                r_cmd = await _get_redis_cmd()
+                val = await r_cmd.get(pause_key)
+                redis_preempted = str(val or "").strip().upper() == PREEMPTED
+            except Exception as e:
+                log.warning(f"[AgentLoop] Pause-flag read failed while waiting for preemption on mission {mission_id}: {e}")
+            if not event_set and not redis_preempted:
+                waited = loop.time() - started
+                if announced:
+                    log.info(f"[AgentLoop] Mission {mission_id} resumed after household preemption ({waited:.1f}s).")
+                    await stream_event("system", "Mission resumed.")
+                return True, waited
         delay = min(delay * 2, 60.0)
 
 
