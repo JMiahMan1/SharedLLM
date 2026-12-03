@@ -81,19 +81,21 @@ const HealthActivityWidget = ({ settingsButton, userSettings }: IWidgetProps) =>
   });
   const baseline = weekQuery.data?.baseline ?? null;
   const insight = heroInsight(weekQuery.data ?? null, steps ?? 0, stepsGoal);
-  const rings: RingInput[] = [
-    {
-      id: 'steps',
-      label: 'Steps',
-      actual: steps ?? 0,
-      goal: stepsGoal,
-      unit: 'steps',
-      // `tone` is deliberately not set. It overrides the zone outright, so
-      // pinning it to 'on' would paint every day as "On your usual pace", a
-      // confident, wrong claim. The zone colours are the shared ones the Health
-      // page uses, and matching the site theme is worth less than being right.
-    },
-  ];
+  const rings: RingInput[] = steps == null
+    ? []
+    : [
+        {
+          id: 'steps',
+          label: 'Steps',
+          actual: steps,
+          goal: stepsGoal,
+          unit: 'steps',
+          // `tone` is deliberately not set. It overrides the zone outright, so
+          // pinning it to 'on' would paint every day as "On your usual pace", a
+          // confident, wrong claim. The zone colours are the shared ones the Health
+          // page uses, and matching the site theme is worth less than being right.
+        },
+      ];
 
   // Real derived metrics: no data source is invented to fill a tile.
   const weekValues = useMemo(
