@@ -32,6 +32,40 @@ const THERMOSTAT_ATTRS = {
   min_temp: 60, max_temp: 90, target_temp_step: 1,
 };
 
+// A device's Usage section (services/homehub/store.py device_usage), with a few journal rows.
+function deviceUsage(id: string) {
+  const entityIds = detailFor(id, initialStates()).entity_list.map((e) => e.entity_id);
+  const domain = entityIds[0]?.split('.')[0] || 'home';
+  return {
+    entity_id: entityIds.length === 1 ? entityIds[0] : null,
+    entity_ids: entityIds,
+    uses: 4,
+    last_used: iso(-5),
+    last_used_by: 'Parent',
+    last_used_means: 'Web',
+    uses_by_person: { Parent: 2, Kid: 1, Unknown: 1 },
+    uses_by_means: { Web: 2, Voice: 1, Automation: 1 },
+    uses_by_person_7d: { Parent: 2, Kid: 1, Unknown: 1 },
+    uses_by_person_30d: { Parent: 2, Kid: 1, Unknown: 1 },
+    uses_by_means_7d: { Web: 2, Voice: 1, Automation: 1 },
+    uses_by_means_30d: { Web: 2, Voice: 1, Automation: 1 },
+    recent: [
+      { id: 41, time: iso(-5), domain, service: 'turn_on', entity_ids: entityIds, data_summary: 'Turned on',
+        user: 'Parent', source_device: null, client: 'Web', kind: 'user', origin: 'api', automation_name: null,
+        trigger: null },
+      { id: 40, time: iso(-125), domain, service: 'turn_off', entity_ids: entityIds, data_summary: 'Turned off',
+        user: 'Kid', source_device: 'Kitchen speaker', client: 'Voice', kind: 'user', origin: 'api',
+        automation_name: null, trigger: null },
+      { id: 39, time: iso(-1440), domain, service: 'set_value', entity_ids: entityIds,
+        data_summary: 'Changed at the device', user: null, source_device: 'Wall control', client: null,
+        kind: 'device', origin: 'device', automation_name: null, trigger: null },
+      { id: 38, time: iso(-4320), domain, service: 'turn_on', entity_ids: entityIds, data_summary: 'Evening lights',
+        user: null, source_device: null, client: null, kind: 'automation', origin: 'automation',
+        automation_name: 'Evening lights', trigger: 'sun_set' },
+    ],
+  };
+}
+
 export const ROOMS = {
   floors: [{ floor_id: 'ground', name: 'Ground floor', level: 0 }],
   areas: [
@@ -715,6 +749,18 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
     if (/^\/api\/dashboard\/cameras\/[^/]+\/controls$/.test(p)) {
       return json({ entity_id: decodeURIComponent(p.split('/')[4]), actions: [], status: [], settings: [] });
     }
+    // No camera state sensors yet (Devices > Add devices > Camera state sensors asks once).
+    if (p === '/api/admin/cameras/state-sensors') {
+      return json({
+        configured: false, enabled: true, state: 'loaded', reason: null,
+        cameras: CAMERAS.map(({ entity_id, name }) => ({ entity_id, name })),
+        twins: [{ entity_id: 'binary_sensor.back_door', name: 'Back door' }],
+        defaults: { region: { x: 0.2, y: 0.2, width: 0.6, height: 0.6 }, poll_interval: 30, debounce_checks: 2,
+          device_class: 'door', twin_sensor_entity_id: null },
+        limits: { poll_interval: [5, 3600], debounce_checks: [1, 10], device_classes: ['door', 'garage_door', 'opening', 'window'] },
+        sensors: [],
+      });
+    }
     const viewersOf = /^\/api\/admin\/cameras\/([^/]+)\/viewers$/.exec(p);
     if (viewersOf) {
       const id = decodeURIComponent(viewersOf[1]);
@@ -760,6 +806,8 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
     if (restarts) return json({ supported: false, device_id: decodeURIComponent(restarts[1]) });
     // No light groups yet (e2e/home/light-groups.spec.ts mocks some); the Devices page asks.
     if (p === '/api/homehub/light_groups' && method === 'GET') return json({ groups: [], lights: [] });
+    const usageOf = /^\/api\/homehub\/hardware\/([^/]+)\/usage$/.exec(p);
+    if (usageOf) return json(deviceUsage(decodeURIComponent(usageOf[1])));
     if (p.startsWith('/api/homehub/hardware/')) {
       return json(detailFor(decodeURIComponent(p.split('/').pop() || ''), initialStates(), voices));
     }
