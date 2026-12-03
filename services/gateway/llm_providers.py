@@ -655,37 +655,127 @@ class OpenAICompatibleProvider(BaseLLMProvider):
             return full_content
 
 
+# Context window used for a cloud provider when no per-provider override is set.
+# ClinePass serves 128K-context models, so a mission on it gets the full window
+# instead of the local model's conservative VRAM cap.
+CLOUD_PROVIDER_DEFAULT_CTX: dict[str, int] = {
+    "openrouter": 131072,
+    "openai": 128000,
+    "cline_pass": 131072,
+}
+DEFAULT_CLOUD_CTX = 131072
+
+
+def _provider_timeout(settings: dict[str, Any]) -> float:
+    """The inference timeout from settings, in seconds."""
+    timeout_raw = settings.get("ollama_timeout", "600")
+    try:
+        return float(timeout_raw)
+    except (ValueError, TypeError):
+        return 600.0
+
+
+def _cloud_base_url(settings: dict[str, Any], provider_name: str) -> str:
+    """Endpoint for a cloud provider.
+
+    A custom ``llm_cloud_url`` belongs to the *active* provider only. A mission
+    running on some other provider must not inherit it (that would send a
+    ClinePass key to an OpenRouter URL, or vice versa), so it uses its canonical
+    endpoint instead.
+    """
+    configured_url = str(settings.get("llm_cloud_url", "") or "").strip()
+    active_provider = settings.get("active_llm_provider", "ollama")
+    if (
+        provider_name == active_provider
+        and configured_url
+        and configured_url not in CLOUD_PROVIDER_DEFAULT_URLS.values()
+    ):
+        return configured_url
+    return CLOUD_PROVIDER_DEFAULT_URLS[provider_name]
+
+
+def api_key_for_provider(settings: dict[str, Any], provider_name: str) -> str:
+    """API key for a cloud provider, in documented order.
+
+    A provider-specific key (``llm_cloud_api_key_<provider>``) always wins. The
+    shared ``llm_cloud_api_key`` is only used when that provider is the
+    household's active one, so a mission cannot accidentally bill/use another
+    provider's key. Never logs or returns the key anywhere else.
+    """
+    per_provider = str(settings.get(f"llm_cloud_api_key_{provider_name}", "") or "").strip()
+    if per_provider:
+        return per_provider
+    if settings.get("active_llm_provider", "ollama") == provider_name:
+        return str(settings.get("llm_cloud_api_key", "") or "").strip()
+    return ""
+
+
+def cloud_max_ctx(settings: dict[str, Any], provider_name: str) -> int:
+    """Context window for a cloud provider, overridable per provider."""
+    raw = str(settings.get(f"llm_cloud_max_ctx_{provider_name}", "") or "").strip()
+    if raw:
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            value = 0
+        if value > 0:
+            return value
+    return CLOUD_PROVIDER_DEFAULT_CTX.get(provider_name, DEFAULT_CLOUD_CTX)
+
+
+def _ollama_provider(settings: dict[str, Any]) -> OllamaProvider:
+    local_url = settings.get("llm_local_url", "")
+    if not local_url:
+        raise RuntimeError("Ollama URL not configured in Identity settings. Set llm_local_url in Identity settings.")
+    return OllamaProvider(
+        base_url=local_url,
+        timeout=_provider_timeout(settings),
+    )
+
+
 async def get_provider(settings: dict[str, Any]) -> BaseLLMProvider:
     """Instantiates the correct provider based on settings."""
     active_provider = settings.get("active_llm_provider", "ollama")
-    timeout_raw = settings.get("ollama_timeout", "600")
-    try:
-        timeout = float(timeout_raw)
-    except (ValueError, TypeError):
-        timeout = 600.0
     if active_provider in CLOUD_PROVIDER_DEFAULT_URLS:
-        # Honour a custom URL the operator typed, but fall back to the
-        # provider's canonical endpoint when the field still holds another
-        # provider's default (so switching providers just works).
-        configured_url = settings.get("llm_cloud_url", "")
-        if configured_url and configured_url not in CLOUD_PROVIDER_DEFAULT_URLS.values():
-            base_url = configured_url
-        else:
-            base_url = CLOUD_PROVIDER_DEFAULT_URLS[active_provider]
         return OpenAICompatibleProvider(
             api_key=settings.get("llm_cloud_api_key", ""),
-            base_url=base_url,
+            base_url=_cloud_base_url(settings, active_provider),
             provider_name=active_provider,
-            timeout=timeout,
+            timeout=_provider_timeout(settings),
         )
-    else:
-        local_url = settings.get("llm_local_url", "")
-        if not local_url:
-            raise RuntimeError("Ollama URL not configured in Identity settings. Set llm_local_url in Identity settings.")
-        return OllamaProvider(
-            base_url=local_url,
-            timeout=timeout,
+    return _ollama_provider(settings)
+
+
+async def get_mission_provider(settings: dict[str, Any], provider_name: str) -> BaseLLMProvider:
+    """Build the provider for ONE mission, without touching global routing.
+
+    ``provider_name`` comes from the mission row. ``"ollama"`` (or empty) means
+    the local model; any cloud provider in :data:`CLOUD_PROVIDER_DEFAULT_URLS`
+    goes straight from the gateway to that provider. Raises ``RuntimeError``
+    with an actionable (key-free) message when the provider cannot be built.
+    """
+    name = str(provider_name or "ollama").strip().lower()
+    if name == "ollama":
+        return _ollama_provider(settings)
+    if name not in CLOUD_PROVIDER_DEFAULT_URLS:
+        raise RuntimeError(
+            f"Unknown mission provider '{name}'. Choose 'ollama' or one of: "
+            + ", ".join(CLOUD_PROVIDER_DEFAULT_URLS)
         )
+    api_key = api_key_for_provider(settings, name)
+    if not api_key:
+        hint = f"llm_cloud_api_key_{name}"
+        if settings.get("active_llm_provider", "ollama") == name:
+            hint += " (or llm_cloud_api_key, since it is the active provider)"
+        raise RuntimeError(
+            f"No API key configured for mission provider '{name}'. Set {hint} in Identity settings."
+        )
+    return OpenAICompatibleProvider(
+        api_key=api_key,
+        base_url=_cloud_base_url(settings, name),
+        provider_name=name,
+        timeout=_provider_timeout(settings),
+    )
 
 
 # Backwards-compatible alias: the cloud client began life as the OpenRouter

@@ -1,0 +1,125 @@
+# Family Chat: plan
+
+Status: **planning, not started.** Proposed on 2026-11-28 to replace Nextcloud Talk.
+
+## Goal
+
+A native Jarvis family chat that replaces Nextcloud Talk. It is built for the whole family rather than couples, rooted in a biblical worldview, and wired into the rest of Jarvis OS. **Beloved stays separate** as the sealed, parents-only space (see [BELOVED.md](BELOVED.md)).
+
+What prompted it: Talk makes whoever creates a room its owner. That is why a child (Noah) shows as "Admin" in the family group: `participantType` 1 or 2 is shown as "Admin" in `ConversationInfo.tsx`, mapped in `services/execution/handlers/talk.py`. In a native chat, roles come from Jarvis family roles instead.
+
+## What Talk does today (all of this has to be replaced)
+
+- **Conversations and messages:** one-to-one and group chats, edits, deletes, reactions, @-mentions, polls, read markers and unread counts (`services/execution/handlers/talk.py`).
+- **Media:** photos, files and voice messages.
+- **Rich content:** cards and games posted into chat.
+- **Notifications:** a background worker turns new Talk messages into phone notifications (`services/gateway/background_worker.py`, `chat_notify.py`).
+- **Offline chat:** phones swap messages over Bluetooth LE without Wi-Fi and hand them to Talk later (`services/gateway/family_mesh.py`).
+- **Jarvis tools:** the assistant's chat tool (`TalkRequest`) and Guardian's "parent talks to child" (`POST /api/guardian/talk`) both go through Talk.
+- **Not affected:** calls. Jarvis already runs its own WebRTC calls (`/api/communication/calls/ws`, `services/ui/src/context/CallContext.tsx`).
+
+## Design
+
+- **A new local `chat` service**, built like the other services: SQLite storage, internal-secret protected, behind the gateway. Live updates over a WebSocket; phone pushes through the existing ntfy/UnifiedPush setup. **No external services, and no online models.**
+- **Roles come from Jarvis family roles, not "whoever created it owns it":**
+  - **Parents** are admins in every family room: they add or remove people, pin messages, delete, and moderate.
+  - **Children** are members. They can start chats, but parents are added to any group a child is in, and children can't remove parents or delete family rooms.
+  - **Guests** (extended family and others) see only the rooms they're invited to; see [Guests](#guests).
+- **Media:** photos and videos come straight from the phone gallery. They are **not end-to-end encrypted**; they are stored on the household server in the `storage` service, with thumbnails and an optional "save to my gallery". Voice notes too.
+- **Privacy:** messages are kept on the household server. When an account is deleted, the new service gets the same `POST /internal/users/{username}/purge` endpoint as the other services, so its data is removed with the account and the orphan sweep covers it.
+
+## Guests
+
+Guests get **only the chat rooms they're invited to and nothing else in Jarvis**, and **parents control every link between a guest and a child**.
+
+### Who a guest is
+
+People outside the household: grandparents, aunts and uncles, cousins, godparents, possibly a church small group. They are not Jarvis users and never see the rest of Jarvis OS.
+
+### Account and sign-in
+
+- **A guest account in Identity with a new `guest` role.** It is not a family member: no `family_role`, no admin, no devices, no Guardian. Deleting it goes through the normal user-deletion cleanup and cross-service purge, so a removed guest leaves no orphans.
+- **Invite only.** A parent creates an invite naming the person and the rooms. The guest gets a **single-use link** (email or text) that expires in 7 days, and sets a passkey or password, with an emailed sign-in code as a fallback. No open sign-up.
+- **Where guests use it:**
+  - **Phone or computer:** a **chat-only web app** at a guest address on the household domain. It is a separate, minimal page, not the full Jarvis app.
+  - **Phone add-on (optional):** install it as a home-screen app for notifications.
+  - **Jarvis app (later):** an optional guest mode that shows only the chat.
+
+### What a guest can do
+
+- **Read and post** in the rooms they were added to: text, photos, voice notes, reactions, prayer requests, devotion replies.
+- **Find people:** only the names and avatars of people in their shared rooms. No family directory, locations, calendars, health, chores, or anything else.
+- **Not use Jarvis's assistant:** no tools, no voice, no Raven. This keeps household data out of reach and everything local.
+- **Not run the room:** no creating rooms, adding people, pinning, or deleting other people's messages.
+
+### Guests and children
+
+- **Group rooms:** a guest can be in a group with children only when a parent added them, and parents are always in that group.
+- **Private messages between a guest and a child:** off by default. A parent can allow it per pair (e.g. Grandma ↔ Noah) and switch it off at any time.
+- **Guardian:**
+  - A child's messages in guest rooms follow the same Guardian policy as the rest of the family chat (see decision 2 below).
+  - Parents can see which guests can reach which child.
+- **Pausing or removing a guest:** parents can mute or remove a guest instantly. Removal ends their sessions straight away.
+
+### Notifications and privacy
+
+- **Notifications:** guests get push through their own notification channel, with email as a fallback for people who never open the app. Notifications show the room name and sender only, never message text, unless the guest opts in on their own device.
+- **Media:** stored on the household server. Guests can download what's in their rooms, unless the "view-only photos of the kids" option is on (decision G3).
+- **When a guest is removed:**
+  - **Their messages stay** in the room's history, labeled "(former guest)". A parent can choose to delete them instead (decision G4).
+  - **Their account and personal data are deleted.**
+
+### Security
+
+- **Rate limits and storage caps** on guest accounts.
+- **Re-sign-in for long-unused guests:** after a long period of inactivity (e.g. 90 days), guests must sign in again.
+- **Every invite, join and removal is recorded in the audit log.**
+- The guest address is only for chat, so even a misconfigured route can't expose the main Jarvis API.
+
+### Guest decisions
+
+- **G1.** Sign-in method: passkey or password plus an emailed code, or email code only (simplest for grandparents)?
+- **G2.** Private messages between guests and children: off by default, with parents allowing each pair?
+- **G3.** Photos of the kids in guest rooms: can guests download them, or view only?
+- **G4.** Guest messages after removal: keep them labeled, or delete them?
+- **G5.** Non-family guests, e.g. a church small group with other families: in scope?
+
+## Built into Jarvis
+
+- **Voice:** "tell the family dinner's ready", "read my new messages", and announcements to the house speakers.
+- **Assistant and Raven:** a family-chat tool replaces `TalkRequest`.
+- **Cards** that open the right page: calendar events, chores (claim or done), the meal plan, the shopping list, shared locations.
+- **Guardian:**
+  - the "parent talks to child" feature moves to the new chat
+  - lock and unlock notices
+  - kids' screen-time requests appear in a parents' chat
+- **Offline chat:** the Bluetooth hand-off (`family_mesh.py`) delivers to the new chat instead of Talk.
+
+## Biblical-worldview features
+
+- **A family devotion thread:** a verse of the day from the Bible service, in NKJV, with a short reflection and a place for everyone to respond.
+- **Prayer requests:** post one, others tap "praying", mark it **answered**, and keep a history of answered prayers.
+- **Scripture links:** references like "John 3:16" become verse cards automatically.
+- **Encouragement:**
+  - prompts on birthdays and milestones
+  - a weekly "how can we pray for you"
+  - memory-verse challenges for the kids, optionally tied to Guardian earned time
+- **Rhythms:** optional quiet hours on the Lord's Day or during family devotions, and seasonal series such as Advent.
+- **Kind speech for kids (optional and gentle):** a nudge before sending something harsh, in the spirit of Ephesians 4:29, never blocking the message.
+
+## Phases
+
+1. **The basics:** the service, one-to-one and group chats, roles, live updates, push, and read state.
+2. **Media and features:** photos and videos, voice notes, reactions, replies, edits, polls, pins.
+3. **Jarvis integration:** voice, the assistant tool, cards, Guardian, offline chat.
+4. **Faith features:** devotions, prayer requests, verse links, encouragement, rhythms.
+5. **Moving off Talk:** import Talk history if wanted, run both side by side for a short period, switch every integration, then retire Talk.
+
+## Decisions to make
+
+1. **Talk history:** import the existing chats and photos, or start fresh?
+2. **Guardian and kids' messages:** Guardian already reviews children's messages from their phones for concerns. Should it also review the family chat, or should the family chat be off-limits to that?
+3. **Who's in it:** just the household, or extended family (grandparents and others) as guests? (Guest design: see [Guests](#guests) and decisions G1–G5.)
+4. **Kind-speech nudge:** yes or no, and for kids only or everyone?
+5. **Devotion thread:** who posts it (Jarvis automatically, or a parent), and when?
+6. **Beloved:** stays completely separate? Should it ever show up in the same chat list?

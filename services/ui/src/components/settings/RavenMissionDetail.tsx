@@ -74,7 +74,7 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
         {isError && <p className="text-sm text-red-400">This mission could not be loaded.</p>}
         {mission && (
           <>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-white/5 p-4 rounded-xl border border-white/5 text-xs">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 bg-white/5 p-4 rounded-xl border border-white/5 text-xs">
               <div>
                 <span className="text-slate-500 uppercase font-black text-[10px] block">Status</span>
                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold inline-block uppercase mt-1 ${
@@ -82,6 +82,22 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
                   mission.status === 'failed' ? 'bg-red-500/20 text-red-300' : 'bg-slate-500/20 text-slate-300'
                 }`}>
                   {mission.status}
+                </span>
+              </div>
+              <div className="min-w-0">
+                <span className="text-slate-500 uppercase font-black text-[10px] block">Provider</span>
+                <span className={`px-2 py-0.5 rounded text-[10px] font-bold inline-block mt-1 ${
+                  mission.provider && mission.provider !== 'ollama'
+                    ? 'bg-fuchsia-500/20 text-fuchsia-300'
+                    : 'bg-slate-500/20 text-slate-300'
+                }`}>
+                  {mission.provider || 'ollama'}
+                </span>
+              </div>
+              <div className="min-w-0">
+                <span className="text-slate-500 uppercase font-black text-[10px] block">Model</span>
+                <span className="text-white font-semibold block mt-1 truncate" title={mission.coding_model || undefined}>
+                  {mission.coding_model || 'Unknown'}
                 </span>
               </div>
               <div className="min-w-0">

@@ -106,6 +106,8 @@ from services.gateway.llm_providers import (
     BaseLLMProvider,
     SlotBusyError,
     StreamingThinkingFilter,
+    cloud_max_ctx,
+    get_mission_provider,
     get_provider,
     strip_thinking_blocks,
 )
@@ -6003,6 +6005,34 @@ async def get_dynamic_llm_settings() -> dict:
         log.error(f"[AgentLoop] Failed to fetch dynamic LLM settings: {e}")
     return {}
 
+
+async def _mission_provider_name(mission_id: int | None) -> str | None:
+    """The explicit provider stored on a mission row, or None.
+
+    None means the mission did not opt in, so it runs on the household's active
+    provider. The row is the source of truth (not the job payload) so resumes,
+    checkpoints and retries keep the provider the mission was created with.
+    Best-effort: a lookup failure must not change routing or abort the mission.
+    """
+    if not mission_id:
+        return None
+    try:
+        async with shared_http_client() as client:
+            resp = await client.get(
+                f"{IDENTITY_SVC}/api/raven/missions/{mission_id}",
+                headers={"X-Internal-Secret": INTERNAL_SECRET},
+                timeout=aiohttp.ClientTimeout(total=3.0),
+            )
+            if resp.status != 200:
+                log.warning(f"[AgentLoop] Could not read provider for mission {mission_id}: HTTP {resp.status}")
+                return None
+            data = await resp.json()
+    except Exception as e:
+        log.warning(f"[AgentLoop] Could not read provider for mission {mission_id}: {e}")
+        return None
+    name = str((data or {}).get("provider") or "").strip().lower()
+    return name or None
+
 # The local server's live context per (url, model): (n_ctx, monotonic time).
 # Only a reported value is kept, so a model that is not loaded yet is asked again.
 _LIVE_CTX_TTL_S = 60.0
@@ -6047,8 +6077,43 @@ async def _live_local_ctx(local_url: str, model: str) -> tuple[int | None, str]:
     return live, "n_ctx_per_slot" if per_slot is not None else "n_ctx"
 
 
-async def get_vram_safe_params(model: str, settings: dict) -> dict:
-    """Dynamically checks VRAM pressure using DB constraints."""
+async def get_vram_safe_params(model: str, settings: dict, provider_name: str | None = None) -> dict:
+    """Dynamically checks VRAM pressure using DB constraints.
+
+    ``provider_name`` is the provider THIS mission runs on. Cloud providers have
+    no local VRAM to probe (and no ``/api/ps`` or ``/admin/context``), so they
+    take their context window from ``llm_cloud_max_ctx_<provider>`` instead of
+    the local live-context/VRAM logic.
+    """
+    # num_predict is carved OUT of num_ctx by Ollama, so an oversized output
+    # reservation starves the INPUT budget. 8192 left only ~3k tokens for the
+    # code+history after the ~5k-token system prompt, so the model could not
+    # see a test file and its implementation together to fix import mismatches.
+    # 4096 still fits a full file write and doubles the input budget for free
+    # (no VRAM cost: num_predict does not change resident VRAM).
+    # num_predict=4096 + 65536 ctx: a 4096-token gen took 180-270s, so only
+    # ~17 iters fit the 1920s mission cap -> timeout before converging. 2048
+    # halved per-infer time (~90-135s) but OBSERVED LIVE: 2048 is too small to
+    # finish writing a real module in ONE generation, so the model truncated
+    # mid-file, fell back to prose garbage (rejected by the malformed-call
+    # gate), and looped until the wall-clock cap. 3072 is the measured
+    # compromise: large enough that cli.py/tests/core.py complete in one turn
+    # (no truncation -> no prose fallback), but per-infer stays ~120-180s so
+    # ~10-12 iters fit the cap, enough to write the lib, test, and push.
+    params = {
+        "num_predict": 3072,
+        "temperature": 0.1,
+        "top_p": 0.9,
+        "repeat_penalty": 1.1,
+        "thinking": False,  # Disable thinking blocks to get content faster
+    }
+
+    if provider_name and provider_name != "ollama":
+        max_ctx = cloud_max_ctx(settings, provider_name)
+        params["num_ctx"] = max_ctx
+        log.info(f"[AgentLoop] {model}: cloud provider {provider_name} -> num_ctx={max_ctx}")
+        return params
+
     local_url = settings.get("llm_local_url", "")
     # llm_local_max_ctx is an optional CAP on the server's live context; when the
     # live context is unknown it is the context, else 16384.
@@ -6060,29 +6125,7 @@ async def get_vram_safe_params(model: str, settings: dict) -> dict:
     # transient failure to reach Ollama silently fell back to Ollama's tiny
     # default context (context starvation -> 40-60 iterations). Now num_ctx is
     # set up front and only scaled DOWN when VRAM pressure is confirmed.
-    params = {
-        # num_predict is carved OUT of num_ctx by Ollama, so an oversized output
-        # reservation starves the INPUT budget. 8192 left only ~3k tokens for the
-        # code+history after the ~5k-token system prompt, so the model could not
-        # see a test file and its implementation together to fix import mismatches.
-        # 4096 still fits a full file write and doubles the input budget for free
-        # (no VRAM cost: num_predict does not change resident VRAM).
-        # num_predict=4096 + 65536 ctx: a 4096-token gen took 180-270s, so only
-        # ~17 iters fit the 1920s mission cap -> timeout before converging. 2048
-        # halved per-infer time (~90-135s) but OBSERVED LIVE: 2048 is too small to
-        # finish writing a real module in ONE generation, so the model truncated
-        # mid-file, fell back to prose garbage (rejected by the malformed-call
-        # gate), and looped until the wall-clock cap. 3072 is the measured
-        # compromise: large enough that cli.py/tests/core.py complete in one turn
-        # (no truncation -> no prose fallback), but per-infer stays ~120-180s so
-        # ~10-12 iters fit the cap, enough to write the lib, test, and push.
-        "num_predict": 3072,
-        "temperature": 0.1,
-        "top_p": 0.9,
-        "repeat_penalty": 1.1,
-        "thinking": False,  # Disable thinking blocks to get content faster
-        "num_ctx": max_ctx,
-    }
+    params["num_ctx"] = max_ctx
     if not local_url:
         log.warning("[AgentLoop] llm_local_url not configured; returning default VRAM-safe params")
         # No local URL => not an Ollama/local model; drop the context hint so we
@@ -8136,13 +8179,31 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     # WorkspaceCreateRequest idempotent without adopting an earlier run's files.
     renamed_workspaces: dict[str, str] = {}
 
-    # 1. Fetch dynamic settings and resolve active provider/model
+    # 1. Fetch dynamic settings and resolve the provider/model for THIS mission.
+    # A mission may opt in to a specific provider (admin-only at creation time).
+    # That choice is local to this call: get_provider/settings, and therefore
+    # every other caller, stay on the household's active provider.
     settings = await get_dynamic_llm_settings()
-    provider = await get_provider(settings)
     active_provider_name = settings.get("active_llm_provider", "ollama")
+    mission_provider_name = await _mission_provider_name(mission_id)
+    provider_name = mission_provider_name or active_provider_name
+    if mission_provider_name:
+        try:
+            provider = await get_mission_provider(settings, mission_provider_name)
+        except RuntimeError as e:
+            # No key / bad provider configuration: fail the mission with the
+            # reason (never the key itself) instead of silently falling back to
+            # the local model. "SYSTEM ERROR:" marks it failed, not completed.
+            error_msg = f"SYSTEM ERROR: {e}"
+            log.error(f"[AgentLoop] Mission {mission_id} provider '{mission_provider_name}' unavailable: {e}")
+            await stream_event("result_error", error_msg)
+            return error_msg
+    else:
+        provider = await get_provider(settings)
 
     # Log relevant model settings for debugging
     log.info(f"[AgentLoop] Settings: active_provider={active_provider_name}, "
+             f"mission_provider={mission_provider_name or 'default'}, "
              f"assistant_model={settings.get('assistant_model')}, "
              f"coding_model={settings.get('coding_model')}")
 
@@ -8164,7 +8225,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
     # Fail fast if config is missing or invalid
     if not selected_model:
-        error_msg = f"No valid model configured for {active_provider_name}. Please configure it in the UI."
+        error_msg = f"No valid model configured for {provider_name}. Please configure it in the UI."
         await stream_event("result_error", error_msg)
         return error_msg
 
@@ -8172,10 +8233,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     # HTTP round-trip to the LLM on every iteration and every retry (a 30-60
     # iteration mission with 3 retries each was making ~180 redundant calls).
     # Settings and VRAM posture are stable for the duration of a single mission.
-    mission_vram_params = await get_vram_safe_params(selected_model, settings)
+    mission_vram_params = await get_vram_safe_params(selected_model, settings, provider_name)
     log.info(f"[AgentLoop] Cached mission VRAM params: {mission_vram_params}")
 
-    log.info(f"[AgentLoop] Active Provider: {active_provider_name} | Model: {selected_model}")
+    log.info(f"[AgentLoop] Provider: {provider_name} | Model: {selected_model}")
 
     # 3. Detect model capabilities (thinking/reasoning support) and configure accordingly
     model_name_lower = selected_model.lower()
@@ -9936,7 +9997,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             vram_params = mission_vram_params
                             # Autonomous missions get the deepest thinking budget; keep
                             # the level constant for every turn to preserve the prefix.
-                            # capture_thinking routes hidden reasoning into
+# capture_thinking routes hidden reasoning into
                             # chunk_logger -> .raven/events; it is never put
                             # into the conversation history.
                             ollama_payload["options"] = mission_inference_options(
