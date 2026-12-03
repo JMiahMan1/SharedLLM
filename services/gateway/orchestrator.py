@@ -7,7 +7,7 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, cast
 
 import aiohttp
@@ -1947,6 +1947,36 @@ def is_watch_weather_query(query: str) -> bool:
     }
 
 
+#: Said when no source could be read: an outage and a quiet day are the same
+#: zero events from outside, and "nothing else on your calendar today" is a
+#: lie during an outage.
+_CALENDAR_UNREADABLE = "I couldn't read your calendar right now."
+_CALENDAR_EMPTY = "Nothing else on your calendar today."
+
+
+def _calendar_outage_sources(integrations) -> list[str]:
+    """The enabled calendar sources that could not be read, or [] if any could.
+
+    ``available`` is False for a source whose read raised or timed out;
+    ``soft`` marks the softer outage, a read that "succeeded" but returned
+    nothing from a source that had events in the last day
+    (``_resolve_calendar_integrations`` / the per-source liveness in the
+    execution handler). A disabled source is not counted: nobody asked it for
+    anything. An empty list means either no source is enabled or at least one
+    source answered, so the day really can be empty.
+    """
+    enabled = [
+        s
+        for s in (integrations or [])
+        if isinstance(s, dict) and s.get("enabled") and s.get("provides_calendar")
+    ]
+    if not enabled:
+        return []
+    if not all(s.get("available") is False or bool(s.get("soft")) for s in enabled):
+        return []
+    return [str(s.get("type")) for s in enabled if s.get("type")]
+
+
 async def watch_calendar_answer(creds: ResolvedCredentials) -> str:
     """Read today's events directly and answer with the next one.
 
@@ -1956,12 +1986,19 @@ async def watch_calendar_answer(creds: ResolvedCredentials) -> str:
     how to read; this just formats its first event.
     """
     now = datetime.now().astimezone()
-    end_of_day = now.replace(hour=23, minute=59, second=59, microsecond=0)
+    # The window is HALF-OPEN, exactly like the calendar page's day view
+    # (CalendarApp.tsx: rangeEnd = addDays(s, 1)), and the end is the START of
+    # tomorrow. Skylight treats an end date as EXCLUSIVE and the execution
+    # handler truncates the window to dates (date_min = lo.date(), date_max =
+    # hi.date()), so asking through 23:59:59 today asked for a single date and
+    # every event later today fell outside it. The page showed those events and
+    # the voice answer said "Nothing else on your calendar today."
+    window_end = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     payload = {
         "user_context": creds.model_dump(),
         "action": "read",
         "range_start": now.isoformat(),
-        "range_end": end_of_day.isoformat(),
+        "range_end": window_end.isoformat(),
     }
     try:
         from services.gateway.main import shared_http_client
@@ -1974,11 +2011,11 @@ async def watch_calendar_answer(creds: ResolvedCredentials) -> str:
             )
             if resp.status != 200:
                 log.warning(f"[WatchCalendar] execution returned {resp.status}")
-                return "I couldn't read your calendar right now."
+                return _CALENDAR_UNREADABLE
             data = await resp.json()
     except Exception as e:
         log.warning(f"[WatchCalendar] read failed: {e}")
-        return "I couldn't read your calendar right now."
+        return _CALENDAR_UNREADABLE
 
     events = data.get("events", []) if isinstance(data, dict) else []
     for event in sorted(events, key=lambda e: e.get("start_time") or ""):
@@ -2014,7 +2051,19 @@ async def watch_calendar_answer(creds: ResolvedCredentials) -> str:
         if start <= now and end:
             return f"{summary} until {end.strftime('%-I:%M %p')}."
         return f"{summary} at {start.strftime('%-I:%M %p')}."
-    return "Nothing else on your calendar today."
+
+    if events:
+        return _CALENDAR_EMPTY
+    # Nothing came back: say why, so a source that is down never reports an
+    # empty day.
+    detail = data.get("detail") if isinstance(data, dict) else None
+    integrations = detail.get("integrations") if isinstance(detail, dict) else None
+    outage = _calendar_outage_sources(integrations)
+    if outage:
+        if any(s.lower() == "skylight" for s in outage):
+            return "I couldn't read your Skylight calendar right now."
+        return _CALENDAR_UNREADABLE
+    return _CALENDAR_EMPTY
 
 
 def is_watch_calendar_query(query: str) -> bool:
