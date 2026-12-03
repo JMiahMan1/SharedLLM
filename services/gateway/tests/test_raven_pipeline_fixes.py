@@ -1579,7 +1579,8 @@ class TestCompactUnchangedWorkspaceRead:
         assert "unchanged since step 2" in out2["message"]
         assert out2["detail"]["unchanged_since_step"] == 2
         assert out2["detail"]["path"] == "notes/recipe.md"
-        assert out2["detail"]["content"] == "line1\nline2\nline3"
+        assert "content" not in out2["detail"]
+        assert out2["detail"]["content_sha256"]
 
     def test_a_changed_file_is_reread_normally(self):
         cache = {}

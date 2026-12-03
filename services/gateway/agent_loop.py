@@ -623,7 +623,7 @@ def record_bible_source(
     passages = detail.get("passages")
     if isinstance(passages, dict) and passages:
         default_version = _source_slug(
-            detail.get("version") or args.get("version") or "nkjv", default="bible"
+            detail.get("version") or args.get("version"), default="default"
         )
         for req_ref, entry in passages.items():
             if not isinstance(entry, dict) or entry.get("error"):
@@ -631,7 +631,7 @@ def record_bible_source(
             passage_text = str(entry.get("text") or "").strip()
             if not passage_text:
                 continue
-            ver = _source_slug(entry.get("version") or default_version, default="bible")
+            ver = _source_slug(entry.get("version") or default_version, default="default")
             ref_slug = _source_slug(entry.get("reference") or req_ref, default="")
             if not ref_slug:
                 continue
@@ -860,9 +860,10 @@ def _compact_unchanged_workspace_read(
             f"(lines {start}-{end} of {total}). "
             "Use the content already read; re-read only if you need a different range."
         )
-        compact_detail = dict(detail)
+        compact_detail = {k: v for k, v in detail.items() if k != "content"}
         compact_detail["unchanged_since_step"] = prev_step
         compact_detail["note"] = note
+        compact_detail["content_sha256"] = content_hash[:12]
         compacted = dict(exec_data)
         compacted["message"] = note
         compacted["detail"] = compact_detail
