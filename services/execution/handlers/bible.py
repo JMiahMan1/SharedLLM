@@ -16,7 +16,9 @@ bounds its own message so a whole Psalm cannot flood a tool result.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from typing import Any
 
 from services.execution.bible_client import (
     BibleClient,
@@ -31,6 +33,9 @@ SERVICE = "bible"
 
 _MESSAGE_ROWS = 10
 _MESSAGE_CHARS = 6000
+_BATCH_MESSAGE_CHARS = 24000
+_BATCH_MAX_REFS = 30
+_BATCH_CONCURRENCY = 6
 _VERSE_TEXT_CHARS = 300
 
 
@@ -82,13 +87,13 @@ def _normalize_code(value: str | None) -> str | None:
     return clean or None
 
 
-def _clip(text: str) -> str:
+def _clip(text: str, *, limit: int = _MESSAGE_CHARS) -> str:
     """Bound a tool message honestly, naming what was cut and where to look."""
-    if len(text) <= _MESSAGE_CHARS:
+    if len(text) <= limit:
         return text
     return (
-        text[:_MESSAGE_CHARS]
-        + f"\n\n[Truncated at {_MESSAGE_CHARS:,} characters. Ask for a narrower "
+        text[:limit]
+        + f"\n\n[Truncated at {limit:,} characters. Ask for a narrower "
         "reference or fewer results to see the rest.]"
     )
 
@@ -103,11 +108,120 @@ def _verse_lines(verses: list[dict], *, text_chars: int | None = None) -> list[s
     return lines
 
 
+def _collect_batch_refs(req: BibleRequest) -> list[str]:
+    raw_items: list[str] = []
+    if req.ref and str(req.ref).strip():
+        raw_items.append(str(req.ref).strip())
+    for item in req.refs or []:
+        clean = str(item or "").strip()
+        if clean:
+            raw_items.append(clean)
+    return list(dict.fromkeys(raw_items))
+
+
+async def _read_batch(
+    client: BibleClient, refs: list[str], *, version: str | None
+) -> ExecutionResult:
+    if len(refs) > _BATCH_MAX_REFS:
+        return ExecutionResult.fail(
+            f"action=read supports at most {_BATCH_MAX_REFS} refs per call "
+            f"(got {len(refs)}). Split into smaller batches.",
+            service=SERVICE,
+        )
+    semaphore = asyncio.Semaphore(_BATCH_CONCURRENCY)
+
+    async def _fetch_one(ref: str) -> tuple[str, dict[str, Any] | None, str | None]:
+        async with semaphore:
+            try:
+                body = await client.read(ref=ref, version=version)
+                return ref, body, None
+            except (BibleRefusal, BibleUnavailable) as exc:
+                return ref, None, str(exc)
+            except Exception as exc:
+                return ref, None, f"read failed: {exc}"
+
+    results = await asyncio.gather(*(_fetch_one(r) for r in refs))
+    passages: dict[str, dict[str, Any]] = {}
+    errors: dict[str, str] = {}
+    sections: list[str] = []
+    resolved_version: str | None = version
+    succeeded = 0
+
+    for ref, body, err in results:
+        if err is not None or body is None:
+            err_msg = err or "read failed"
+            errors[ref] = err_msg
+            passages[ref] = {"error": err_msg}
+            sections.append(f"[{ref}] ERROR: {err_msg}")
+            continue
+        succeeded += 1
+        verses = list(body.get("verses") or [])
+        body_version = body.get("version") or resolved_version
+        if body_version and not resolved_version:
+            resolved_version = str(body_version)
+        note_ref = str(body.get("reference") or ref)
+        if not verses:
+            passages[ref] = {
+                "reference": note_ref,
+                "version": body_version,
+                "count": 0,
+                "verses": [],
+                "text": "",
+            }
+            sections.append(f"[{ref}] {note_ref} has no verses in this translation.")
+            continue
+        lines = _verse_lines(verses)
+        passage_text = "\n".join(lines)
+        passages[ref] = {
+            "reference": note_ref,
+            "version": body_version,
+            "count": len(verses),
+            "verses": verses,
+            "text": passage_text,
+        }
+        ver_label = f" ({body_version})" if body_version else ""
+        sections.append(
+            f"[{ref}] {note_ref}{ver_label}, {len(verses)} "
+            f"verse{'' if len(verses) == 1 else 's'}:\n{passage_text}"
+        )
+
+    detail: dict[str, Any] = {
+        "version": resolved_version,
+        "requested": len(refs),
+        "succeeded": succeeded,
+        "failed": len(errors),
+        "passages": passages,
+        "errors": errors,
+    }
+    if succeeded == 0:
+        summary = f"All {len(refs)} passage reads failed:\n" + "\n".join(sections)
+        return ExecutionResult.fail(
+            _clip(summary, limit=_BATCH_MESSAGE_CHARS),
+            service=SERVICE,
+            detail=detail,
+        )
+
+    ver_suffix = f" ({resolved_version})" if resolved_version else ""
+    header = f"Fetched {succeeded} of {len(refs)} passages{ver_suffix}:"
+    message = _clip("\n\n".join([header, *sections]), limit=_BATCH_MESSAGE_CHARS)
+    return ExecutionResult.ok(message, service=SERVICE, detail=detail)
+
+
 async def _read(client: BibleClient, req: BibleRequest) -> ExecutionResult:
+    if req.refs is not None:
+        batch_refs = _collect_batch_refs(req)
+        if not batch_refs:
+            return ExecutionResult.fail(
+                "action=read needs a ref or non-empty refs naming the passage(s) to read "
+                "(for example: ref='John 3:16' or refs=['Psalm 23:1-3', 'John 3:16']).",
+                service=SERVICE,
+            )
+        return await _read_batch(client, batch_refs, version=_normalize_code(req.version))
+
     ref = str(req.ref or "").strip()
     if not ref:
         return ExecutionResult.fail(
-            "action=read needs a ref naming the passage to read "
+            "action=read needs a ref (or refs list) naming the passage to read "
             "(for example: John 3:16 or Psalm 23).",
             service=SERVICE,
         )
