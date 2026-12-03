@@ -413,15 +413,17 @@ function StepsCard({
             width, so on a phone it claimed almost the whole row and squeezed the
             number into 6px of clipped text. The text drops to its own line
             instead of being cropped. */}
-        <div className="shrink-0">
-          <ActivityRings
-            rings={[{ id: 'steps', label: 'Steps Today', actual: summary.today, goal: summary.goal, unit: 'steps' }]}
-            baseline={baseline}
-            defaultGoal={summary.goal}
-            thin={thin}
-            baselineMinDays={baselineMinDays}
-          />
-        </div>
+        {summary.hasData && (
+          <div className="shrink-0">
+            <ActivityRings
+              rings={[{ id: 'steps', label: 'Steps Today', actual: summary.today, goal: summary.goal, unit: 'steps' }]}
+              baseline={baseline}
+              defaultGoal={summary.goal}
+              thin={thin}
+              baselineMinDays={baselineMinDays}
+            />
+          </div>
+        )}
 
         <div className="min-w-0 flex-1 basis-[10rem]">
           <h3

@@ -46,13 +46,15 @@ export default function RingsCard({ onOpen }: Props) {
     const out: RingInput[] = [];
     if (stepsQuery.data) {
       const summary = stepsSummary(stepsQuery.data);
-      out.push({
-        id: 'steps',
-        label: 'Steps',
-        actual: summary.today,
-        goal: summary.goal,
-        unit: 'steps',
-      });
+      if (summary.hasData) {
+        out.push({
+          id: 'steps',
+          label: 'Steps',
+          actual: summary.today,
+          goal: summary.goal,
+          unit: 'steps',
+        });
+      }
     }
     const active = activeQuery.data;
     if (active?.target_minutes && active.target_minutes > 0) {
@@ -82,6 +84,7 @@ export default function RingsCard({ onOpen }: Props) {
   }
 
   const failed = stepsQuery.isError && activeQuery.isError && summaryQuery.isError;
+  const stepsMissing = stepsQuery.isSuccess && !stepsSummary(stepsQuery.data).hasData;
 
   return (
     <MetricCard
@@ -108,6 +111,11 @@ export default function RingsCard({ onOpen }: Props) {
             fit
           />
         </div>
+      )}
+      {stepsMissing && (
+        <p className="text-[11px] text-slate-400" data-testid="rings-steps-missing">
+          No step data recorded yet. Active minutes may come from heart rate or a device.
+        </p>
       )}
     </MetricCard>
   );
