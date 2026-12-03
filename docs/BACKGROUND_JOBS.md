@@ -87,9 +87,11 @@ notice telemetry did not accept is resent on the next pass. The control plane
 keeps the disk state in memory: after a restart a disk that is still low is
 reported once more.
 
-There is no backup job in the stack (no cron, timer or service runs one; the
-volume inventory in execution only prints example commands). A backup job
-added later reports its failure with `scripts/notify_admins.sh`.
+There is no in-stack backup job (no cron, timer, or service in this repo runs
+one; the volume inventory in execution only prints example commands). The repo
+includes `scripts/backup_databases.sh` for manual or host-scheduled backups; if
+a host cron is installed, that is outside this repo. A backup job added later
+reports its failure with `scripts/notify_admins.sh`.
 
 ## Alpaca desktop (`audio_server.py` in the alpaca repo, container `audio-server`)
 

@@ -47,12 +47,14 @@ All through `services/common/notify.py` (docs/PUSH.md), to the family members
 who may see the person (sharing consent), never to the person themselves.
 
 - **Arrivals and departures** (`_notify_presence`): entering or leaving an HA
-  zone is a `family_presence` notice (tag `presence:<user>`, Map button to
-  `/wander?person=<user>`); a departure from anywhere but home carries the
-  drive time home. Whether someone wants them is their `family_presence`
-  preference, applied by telemetry. Geo's own per-person switch
-  (`GET/PUT /presence-alerts`) is gone; the notice sweep moved anyone who had
-  it off to `family_presence=false` once.
+  zone is batched per `(zone, kind)` window (`PRESENCE_GROUP_WINDOW_S`,
+  default 90 seconds) and flushed as one grouped `family_presence` notice per
+  eligible viewer (tag `presence:{zone_id}:{kind}:{window_id}`, Map button to
+  `/wander?person=<first visible person>`). A departure from anywhere but home
+  carries the drive time home when the visible members share one ETA. Whether
+  someone wants them is their `family_presence` preference, applied by telemetry.
+  Geo's own per-person switch (`GET/PUT /presence-alerts`) is gone; the notice
+  sweep moved anyone who had it off to `family_presence=false` once.
 - **Important places**: a place marked important (kept with the place on
   HomeHub, `important` and `notify`) makes its arrivals and
   departures `family_safety` notices (priority 4, tag `place:<user>`) for the
