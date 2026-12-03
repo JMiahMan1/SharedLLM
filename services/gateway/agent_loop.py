@@ -810,6 +810,62 @@ def compress_action_log(
     return "\n".join(summary_parts), "\n".join(recent)
 
 
+def _compact_unchanged_workspace_read(
+    exec_data: object,
+    cache: dict[str, dict[str, Any]],
+    step: int,
+) -> Any:
+    """Replace an unchanged same-file re-read with a short note plus pointer.
+
+    A mission that reads the same unchanged file again and again should not get
+    another full re-read in context. If the content is identical to the last read
+    of the same path and window, return a compact "unchanged since step N" note
+    while keeping the content pointer. If the file changed, keep the real read.
+    """
+    if not isinstance(exec_data, dict):
+        return exec_data
+    detail = exec_data.get("detail")
+    if not isinstance(detail, dict):
+        return exec_data
+    path = str(detail.get("path") or "").strip()
+    content = detail.get("content")
+    if not path or not isinstance(content, str):
+        return exec_data
+    key = path.replace("\\", "/").strip("/").lower()
+    content_hash = hashlib.sha256(content.encode("utf-8", errors="replace")).hexdigest()
+    start = detail.get("start_line")
+    end = detail.get("end_line")
+    total = detail.get("total_lines")
+    cached = cache.get(key)
+    if (
+        cached
+        and cached.get("hash") == content_hash
+        and cached.get("start") == start
+        and cached.get("end") == end
+    ):
+        prev_step = int(cached.get("step") or step)
+        note = (
+            f"File {path} unchanged since step {prev_step} "
+            f"(lines {start}-{end} of {total}). "
+            "Use the content already read; re-read only if you need a different range."
+        )
+        compact_detail = dict(detail)
+        compact_detail["unchanged_since_step"] = prev_step
+        compact_detail["note"] = note
+        compacted = dict(exec_data)
+        compacted["message"] = note
+        compacted["detail"] = compact_detail
+        return compacted
+    cache[key] = {
+        "hash": content_hash,
+        "step": step,
+        "start": start,
+        "end": end,
+        "total": total,
+    }
+    return exec_data
+
+
 def record_workspace_read_sources(
     exec_data: object,
     action: object,
@@ -8159,6 +8215,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     _write_mode = False
     _last_write_mode_refusal: str | None = None
     _write_read_history: dict[str, dict] = {}
+    # Same-file re-read compaction: an unchanged file returns a short note plus a
+    # pointer instead of another full read; a changed file is read normally.
+    _workspace_read_cache: dict[str, dict[str, Any]] = {}
     _clone_records: list[repo_clone_sources.CloneRecord] = []
 
     # --- PLANNING PHASE ---
@@ -9897,6 +9956,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     )
                     _closed_web_budget = max(0, _closed_web_budget)
                     _ro_results = (_ro_combined.get("detail") or {}).get(_BATCH_RESULTS_KEY) or []
+                    # Compact unchanged same-file re-reads before they enter context:
+                    # a changed file keeps the real read, an unchanged one gets a short
+                    # "unchanged since step N" note plus the content pointer.
+                    for _ri, (_rcall, _rres) in enumerate(zip(_ro_group, _ro_results, strict=False)):
+                        if _normalized_action(_rcall) == "workspacefilereadrequest":
+                            _ro_results[_ri] = _compact_unchanged_workspace_read(
+                                _rres, _workspace_read_cache, iter_num,
+                            )
                     _ro_successes = [r for r in _ro_results if not is_tool_failure(r)]
                     successful_tool_calls += len(_ro_successes)
                     if _ro_combined.get("all_repeated"):
@@ -12023,6 +12090,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                 await _persist_sections_state(_total_all, _answered_all)
                         except Exception as _ps_e:
                             log.warning(f"[AgentLoop] Failed to refresh section state after write: {_ps_e}")
+
+                    # Compact unchanged same-file re-reads before they enter context:
+                    # a changed file keeps the real read, an unchanged one gets a short
+                    # "unchanged since step N" note plus the content pointer.
+                    if lookup_action == "workspacefilereadrequest":
+                        exec_data = _compact_unchanged_workspace_read(
+                            exec_data, _workspace_read_cache, iter_num,
+                        )
 
                     # Record sources BEFORE scrubbing so full_content survives for
                     # persistence; sanitize only after that point.

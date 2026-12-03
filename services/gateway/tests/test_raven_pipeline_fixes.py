@@ -1547,3 +1547,48 @@ class TestPlanAvoidDuplicateWorkspace:
         assert "do not create another" in lowered, "the planner must not plan a second create for an assigned workspace"
         assert "biblerequest" in lowered, "scripture work should plan the Bible tool, not web search"
         assert "first-party" in lowered, "the planner should prefer a first-party tool over web search"
+
+
+# ---------------------------------------------------------------- same-file re-reads
+
+class TestCompactUnchangedWorkspaceRead:
+    """An unchanged same-file re-read becomes a short note, not a full re-read."""
+
+    def _read_result(self, path, content, start=1, end=3, total=3):
+        return {
+            "status": "SUCCESS",
+            "message": f"Read {path}",
+            "detail": {
+                "path": path,
+                "content": content,
+                "start_line": start,
+                "end_line": end,
+                "total_lines": total,
+            },
+        }
+
+    def test_an_unchanged_reread_returns_a_note_and_keeps_the_pointer(self):
+        cache = {}
+        first = self._read_result("notes/recipe.md", "line1\nline2\nline3")
+        second = self._read_result("notes/recipe.md", "line1\nline2\nline3")
+
+        out1 = agent_loop._compact_unchanged_workspace_read(first, cache, step=2)
+        out2 = agent_loop._compact_unchanged_workspace_read(second, cache, step=5)
+
+        assert out1["detail"]["content"] == "line1\nline2\nline3"
+        assert "unchanged since step 2" in out2["message"]
+        assert out2["detail"]["unchanged_since_step"] == 2
+        assert out2["detail"]["path"] == "notes/recipe.md"
+        assert out2["detail"]["content"] == "line1\nline2\nline3"
+
+    def test_a_changed_file_is_reread_normally(self):
+        cache = {}
+        first = self._read_result("notes/recipe.md", "original")
+        second = self._read_result("notes/recipe.md", "updated")
+
+        agent_loop._compact_unchanged_workspace_read(first, cache, step=1)
+        out2 = agent_loop._compact_unchanged_workspace_read(second, cache, step=4)
+
+        assert "unchanged since" not in out2["message"]
+        assert out2["detail"]["content"] == "updated"
+        assert cache["notes/recipe.md"]["step"] == 4
