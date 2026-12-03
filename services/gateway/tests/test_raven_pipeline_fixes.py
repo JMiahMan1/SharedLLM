@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import inspect
 import json
+from pathlib import Path
 from typing import ClassVar
 
 import pytest
@@ -1506,3 +1507,43 @@ class TestResearchPhaseGuard:
             )
             == "research_closed"
         )
+
+
+# ---------------------------------------------------------------- plan: no duplicate workspace
+
+class TestPlanAvoidDuplicateWorkspace:
+    """A mission that already has a workspace plans against it, never against a second.
+
+    The generated plan used to keep a ``WORKSPACE_CREATE`` step even when the
+    mission already belonged to a workspace, so the work redid itself in a fresh
+    ``raven-<project>`` sandbox instead of using the assigned one.
+    """
+
+    def test_a_plan_for_a_mission_with_a_workspace_drops_the_create_step(self):
+        plan = (
+            "1. WEB_SEARCH: research the verses.\n"
+            "2. WORKSPACE_CREATE: create dedicated workspace id `raven-sermon-nkjv` for this mission.\n"
+            "3. FILE_WRITE: write answer.md."
+        )
+        out = agent_loop._plan_avoid_duplicate_workspace(plan, "sermon")
+
+        assert "WORKSPACE_CREATE" not in out.upper()
+        assert "Use the assigned workspace 'sermon' for this step" in out
+        assert "do NOT create another" in out
+
+    def test_a_plan_for_a_mission_without_a_workspace_keeps_its_create_step(self):
+        plan = "1. WORKSPACE_CREATE: create dedicated workspace id `raven-x`.\n2. FILE_WRITE: write answer.md."
+        assert agent_loop._plan_avoid_duplicate_workspace(plan, None) == plan
+        assert agent_loop._plan_avoid_duplicate_workspace(plan, "") == plan
+
+    def test_the_plan_phase_routes_the_generated_plan_through_the_workspace_check(self):
+        src = inspect.getsource(agent_loop.AgentLoop)
+        assert "_plan_avoid_duplicate_workspace(generated_plan, workspace_id)" in src
+
+    def test_the_plan_prompt_names_the_workspace_and_first_party_rules(self):
+        prompt = (Path(__file__).resolve().parents[3] / "prompts" / "raven_plan_prompt.md").read_text()
+        lowered = prompt.lower()
+        assert "already has a workspace" in lowered, "the planner must know an assigned workspace wins"
+        assert "do not create another" in lowered, "the planner must not plan a second create for an assigned workspace"
+        assert "biblerequest" in lowered, "scripture work should plan the Bible tool, not web search"
+        assert "first-party" in lowered, "the planner should prefer a first-party tool over web search"
