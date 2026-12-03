@@ -9,9 +9,9 @@ import type { LucideIcon } from 'lucide-react';
  * squeezing it.
  */
 export default function PageHeader({
-  icon: Icon, title, subtitle, tone = 'text-purple-400', actions, children,
+  icon: Icon, title, subtitle, tone = 'text-purple-400', actions, children, lead,
 }: {
-  icon: LucideIcon;
+  icon?: LucideIcon;
   title: string;
   subtitle?: ReactNode;
   /** Text colour class for the icon. */
@@ -19,13 +19,19 @@ export default function PageHeader({
   actions?: ReactNode;
   /** Anything under the title row (tabs, status chips). */
   children?: ReactNode;
+  /** Takes the icon tile's place when a page leads with something of its own, an avatar for example. */
+  lead?: ReactNode;
 }) {
   return (
     <header className="glass-panel rounded-2xl border border-white/10 p-4 sm:p-5 space-y-3" data-testid="page-header">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="shrink-0 rounded-xl border border-white/10 bg-white/5 p-2.5" aria-hidden>
-          <Icon size={22} className={tone} />
-        </div>
+        {lead ?? (
+          Icon ? (
+            <div className="shrink-0 rounded-xl border border-white/10 bg-white/5 p-2.5" aria-hidden>
+              <Icon size={22} className={tone} />
+            </div>
+          ) : null
+        )}
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-bold text-white sm:text-2xl">{title}</h1>
           {subtitle && <p className="mt-0.5 text-xs text-slate-400">{subtitle}</p>}

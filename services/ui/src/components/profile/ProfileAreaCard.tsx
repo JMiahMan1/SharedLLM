@@ -40,6 +40,7 @@ export default function ProfileAreaCard({ card, who }: { card: ProfileCard; who:
       to={AREA_HOME[card.area]}
       className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs text-slate-300 hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70"
       data-testid={`profile-open-${card.area}`}
+      aria-label={`Open ${AREA_TITLES[card.area]}`}
     >
       Open
     </Link>

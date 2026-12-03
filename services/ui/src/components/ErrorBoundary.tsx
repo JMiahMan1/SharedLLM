@@ -9,6 +9,8 @@ import {
   ExternalLink,
   Info
 } from 'lucide-react';
+import { ErrorReference } from './ui/StateViews';
+import { errorReference } from '../lib/errorRef';
 
 interface Props {
   children: ReactNode;
@@ -239,9 +241,13 @@ class ErrorBoundary extends Component<Props, State> {
             <h1 className="text-2xl font-bold text-white mb-2">Something went wrong</h1>
 
             <p className="text-slate-400 mb-6">
-              Jarvis hit a problem showing this page. Try again - and if it keeps happening, tell a
-              grown-up.
+              Jarvis hit a problem showing this page. Try again, and if it keeps happening, copy the
+              reference below and send it to whoever looks after Jarvis for you.
             </p>
+
+            <div className="mb-4 flex justify-center">
+              <ErrorReference reference={errorReference(error)} />
+            </div>
 
             <div className="flex flex-col sm:flex-row gap-4 justify-center">
               <button 
