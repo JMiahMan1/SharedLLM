@@ -113,7 +113,7 @@ people, or a little under the threshold, is never a new voice. On the live satel
 
 Execution keeps such a command's signature for 20 seconds under its transcript
 (`voice_speaker.looks_new`); the gateway hands it to identity (`POST /api/voice/new_voice`), which
-checks it again and counts it in an anonymous cluster per satellite in Redis (`new_voices.py`: commands
+checks it again and counts it in an anonymous cluster per satellite in Redis (`services/identity/new_voices.py`: commands
 at least 0.70 alike join one voice, a week's visits, when it was last asked; expires a week after it
 was last heard). A cluster has no name, is never used to answer as anyone and never becomes a
 profile: only "learn my voice" (the teaching session above, held for the owner's approval) or an admin
