@@ -16,6 +16,7 @@ import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import {
   CHECKIN_WORDS,
+  SORE_WORDS,
   calorieSummary,
   confidenceLabel,
   formatDayLabel,
@@ -32,6 +33,7 @@ import { pedometerQueryOptions, stepsQueryKey } from '../../lib/healthQueries';
 import type { HealthTab } from './HealthTabs';
 import SharedWithYouCard from './SharedWithYouCard';
 import MealsCard from './MealsCard';
+import CheckinScaleRow from './CheckinScaleRow';
 import ShareToChatSheet from '../bible/ShareToChatSheet';
 import { healthDayLines, healthDayShareText } from '../../lib/healthShare';
 import { healthSourceName } from '../../lib/healthSource';
@@ -42,47 +44,6 @@ interface Props {
 }
 
 const MOOD_WORDS = CHECKIN_WORDS;
-const SORE_WORDS = ['', 'None', 'Mild', 'Some', 'Sore', 'Very sore'];
-
-function ScaleRow({
-  label,
-  value,
-  onChange,
-  words,
-  testId,
-}: {
-  label: string;
-  value: number | null;
-  onChange: (value: number) => void;
-  words: string[];
-  testId: string;
-}) {
-  return (
-    // A fixed label column and five equal cells, so the rows line up under each
-    // other whatever the label's length (Soreness pushed its row out of line).
-    <div className="flex items-center justify-between gap-2" data-testid={testId}>
-      <span className="w-16 shrink-0 text-xs text-slate-400">{label}</span>
-      <div className="grid min-w-0 max-w-[16rem] flex-1 grid-cols-5 gap-1" role="group" aria-label={label}>
-        {[1, 2, 3, 4, 5].map((score) => (
-          <button
-            key={score}
-            type="button"
-            aria-pressed={value === score}
-            aria-label={`${label}: ${words[score]}`}
-            onClick={() => onChange(score)}
-            className={`h-9 min-w-9 rounded-lg border px-1 text-[11px] font-semibold transition-colors pointer-coarse:h-11 pointer-coarse:min-w-11 ${
-              value === score
-                ? 'border-purple-500/40 bg-purple-500/20 text-purple-200'
-                : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
-            }`}
-          >
-            {score}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 /**
  * The Today screen: one interpreted score, then the day's signals.
@@ -591,9 +552,9 @@ export default function HealthToday({ onNavigate }: Props) {
             Two taps is enough. With no watch, this is the signal readiness uses.
           </p>
           <div className="mt-3 space-y-2">
-            <ScaleRow label="Energy" value={energy} onChange={(value) => setDraft((d) => ({ ...d, energy: value }))} words={MOOD_WORDS} testId="checkin-energy" />
-            <ScaleRow label="Mood" value={mood} onChange={(value) => setDraft((d) => ({ ...d, mood: value }))} words={MOOD_WORDS} testId="checkin-mood" />
-            <ScaleRow label="Soreness" value={soreness} onChange={(value) => setDraft((d) => ({ ...d, soreness: value }))} words={SORE_WORDS} testId="checkin-soreness" />
+            <CheckinScaleRow label="Energy" value={energy} onChange={(value) => setDraft((d) => ({ ...d, energy: value }))} words={MOOD_WORDS} testId="checkin-energy" />
+            <CheckinScaleRow label="Mood" value={mood} onChange={(value) => setDraft((d) => ({ ...d, mood: value }))} words={MOOD_WORDS} testId="checkin-mood" />
+            <CheckinScaleRow label="Soreness" value={soreness} onChange={(value) => setDraft((d) => ({ ...d, soreness: value }))} words={SORE_WORDS} testId="checkin-soreness" />
           </div>
           <button
             type="button"

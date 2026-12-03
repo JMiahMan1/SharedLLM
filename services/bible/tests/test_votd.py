@@ -96,3 +96,9 @@ def test_verse_number_is_inside_the_book(loaded):
     verse = votd.pick(loaded, day=date(2026, 9, 5))
     chapter = corpus.fetch_chapter(loaded, "kjv", verse["osis"], verse["chapter"])
     assert verse["verse"] <= len(chapter)
+
+
+def test_version_lookup_is_case_insensitive(loaded, corpus_file):
+    corpus.import_corpus(loaded, code="tr2", name="Test Rendering Two", source_path=corpus_file)
+    assert votd.pick(loaded, day=date(2026, 9, 5), version="TR2")["version"] == "tr2"
+    assert votd.pick(loaded, day=date(2026, 9, 5), version=" Tr2 ")["version"] == "tr2"
