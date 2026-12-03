@@ -158,3 +158,76 @@ describe('WeatherRemindersPanel', () => {
     expect(await screen.findByText(/no notice \| runs cover.close_cover on cover.barn_door/)).toBeInTheDocument();
   });
 });
+
+describe('WeatherRemindersPanel custom rules', () => {
+  it('adds a thunderstorm rule for parents: lead time, conditions, acknowledgement and a checked garage action', async () => {
+    render();
+    await screen.findByText('No weather reminders yet.');
+    fireEvent.change(screen.getByLabelText('Weather reminder kind'), { target: { value: 'thunderstorm' } });
+    fireEvent.change(screen.getByLabelText('Weather reminder title'), { target: { value: 'Check the yard' } });
+    fireEvent.change(screen.getByLabelText('Weather reminder note'), {
+      target: { value: 'Thunderstorms from {start_time}; gusts to {gust} {wind_unit}.' },
+    });
+    fireEvent.click(screen.getByLabelText('Remind role Parents'));
+    fireEvent.change(screen.getByLabelText('Weather reminder lead time'), { target: { value: '2' } });
+    fireEvent.click(screen.getByLabelText('Weather reminder asks for acknowledgement'));
+    fireEvent.click(screen.getByLabelText('Weather reminder follow-up'));
+    fireEvent.change(screen.getByLabelText('Weather reminder follow-up hours'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Weather reminder follow-up title'), { target: { value: 'Yard checked?' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add condition' }));
+    fireEvent.change(screen.getByLabelText('Condition 1 value'), { target: { value: '25' } });
+
+    fireEvent.change(screen.getByLabelText('Home hub action'), { target: { value: 'cover.close_cover' } });
+    fireEvent.change(screen.getByTestId('weather-action-entity'), { target: { value: 'cover.garage_door' } });
+    fireEvent.change(screen.getByTestId('weather-action-condition-entity'), { target: { value: 'cover.garage_door' } });
+    fireEvent.change(screen.getByLabelText('Weather action condition state'), { target: { value: 'open' } });
+    fireEvent.change(screen.getByLabelText('Weather action condition fresh minutes'), { target: { value: '15' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add reminder' }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    const [rule] = JSON.parse(saves[0].value);
+    expect(rule).toMatchObject({
+      kind: 'thunderstorm', title: 'Check the yard', roles: ['parents'], lead_time: 2,
+      acknowledge: true, followup: { hours: 2, title: 'Yard checked?' },
+      conditions: { match: 'all', items: [{ field: 'gust', op: '>=', value: 25 }] },
+      actions: [{
+        type: 'ha_service', service: 'cover.close_cover', entity_id: 'cover.garage_door',
+        if: { entity_id: 'cover.garage_door', state: 'open', fresh_s: 900 },
+      }],
+    });
+    expect(rule.threshold).toBeUndefined();
+  });
+
+  it('refuses a combined rule with no conditions', async () => {
+    render();
+    await screen.findByText('No weather reminders yet.');
+    fireEvent.change(screen.getByLabelText('Weather reminder kind'), { target: { value: 'combined' } });
+    fireEvent.change(screen.getByLabelText('Weather reminder title'), { target: { value: 'Windy and wet' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add reminder' }));
+    expect(saves).toEqual([]);
+  });
+
+  it('pauses garden watering for a rain rule', async () => {
+    render();
+    await screen.findByText('No weather reminders yet.');
+    fireEvent.change(screen.getByLabelText('Weather reminder title'), { target: { value: 'Skip the watering' } });
+    fireEvent.click(screen.getByLabelText('Weather reminder pauses garden watering'));
+    fireEvent.change(screen.getByLabelText('Weather reminder pause hours'), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText('Weather reminder pause reason'), { target: { value: 'Rain is coming' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add reminder' }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    const [rule] = JSON.parse(saves[0].value);
+    expect(rule.actions).toEqual([{ type: 'garden_pause', hours: 12, reason: 'Rain is coming' }]);
+  });
+
+  it('adds the hay example turned off', async () => {
+    render();
+    await screen.findByTestId('weather-examples');
+    fireEvent.click(screen.getByRole('button', { name: 'Add example Cover the hay before rain' }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    const [rule] = JSON.parse(saves[0].value);
+    expect(rule).toMatchObject({ id: 'example-hay', enabled: false, acknowledge: true, lead_time: 3 });
+    expect(rule.note).toContain('{amount}');
+  });
+});
