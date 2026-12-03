@@ -76,6 +76,10 @@ async function serve(page: Page, server: Server): Promise<void> {
       }
       return route.fulfill({ json: server.prefs });
     }
+    // Media events endpoint for beloved
+    if (p === `/api/private-chat/chats/${TOKEN}/beloved/media-events`) {
+      return route.fulfill({ json: { me: 'parent', events: [] } });
+    }
     const beloved = new RegExp(`^/api/private-chat/chats/${TOKEN}/beloved(?:/([a-z]+))?(?:/([0-9a-f]{32}))?$`).exec(p);
     if (beloved) {
       server.belovedCalls += 1;
