@@ -82,6 +82,11 @@ test.describe('health on every form factor', () => {
 
   test('a long family name is shown whole, and the check-in rows line up', async ({ page }) => {
     await open(page);
+    // Coach is hidden by default on the new dashboard, the same as the design
+    // asks. Reveal it here so its reminder keeps being checked for a sane line
+    // length instead of silently dropping out of the sweep.
+    await page.getByRole('button', { name: 'Edit' }).click();
+    await page.getByRole('button', { name: 'Show Coach' }).click();
     const shared = page.getByTestId('health-page').getByText(LONG_NAME, { exact: true }).first();
     await shared.scrollIntoViewIfNeeded();
     await expect(shared).toBeVisible();
