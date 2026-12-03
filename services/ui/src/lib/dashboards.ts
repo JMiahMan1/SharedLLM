@@ -203,17 +203,37 @@ export async function getHistory(entityIds: string[], start: Date, end: Date, at
   return ((await apiClient.get('/api/dashboard/history', { params })).data?.series ?? {}) as HistorySeries;
 }
 
-export interface LogbookEntry { when: string; entity_id: string; name: string; state: string }
+export interface LogbookEntry {
+  when: string; entity_id: string; name: string; state: string;
+  context_user_id?: string | null; context_origin?: string | null; context_kind?: string | null;
+  context_client?: string | null; context_source_device?: string | null;
+  context_automation_name?: string | null; context_service?: string | null; context_domain?: string | null;
+  context_event_type?: string | null;
+}
 
 export interface LogbookResponse { entries: LogbookEntry[]; truncated: boolean }
 
 /** What changed, newest first (services/gateway/dashboard_routes.py `logbook`); History's permissions apply. */
-export async function getLogbook(opts: { entityIds?: string[]; areaId?: string | null; start: Date; end: Date }): Promise<LogbookResponse> {
+export async function getLogbook(opts: { entityIds?: string[]; areaId?: string | null; start: Date; end: Date; user?: string | null }): Promise<LogbookResponse> {
   const params: Record<string, string> = { start: opts.start.toISOString(), end: opts.end.toISOString() };
   if (opts.entityIds?.length) params.entity_ids = opts.entityIds.join(',');
   if (opts.areaId) params.area_id = opts.areaId;
+  if (opts.user) params.user = opts.user;
   const data = (await apiClient.get('/api/dashboard/logbook', { params })).data;
   return { entries: data?.entries ?? [], truncated: Boolean(data?.truncated) };
+}
+
+export function logbookAttribution(e: LogbookEntry): string {
+  if (e.context_origin === 'device' || e.context_kind === 'device' || e.context_event_type === 'state_changed') {
+    const where = e.context_source_device ? ` on ${e.context_source_device}` : '';
+    return `Changed at the device${where}`;
+  }
+  const who = e.context_user_id || e.context_automation_name || (e.context_kind === 'automation' ? 'Automation' : '');
+  const where = e.context_source_device || e.context_client || e.context_origin || '';
+  if (who && where) return `${who} from ${where}`;
+  if (who) return who;
+  if (where) return `From ${where}`;
+  return '';
 }
 
 /** Logbook entries under one heading per local day, newest day first, keeping the given (newest first) order. */

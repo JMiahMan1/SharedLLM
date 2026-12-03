@@ -106,6 +106,7 @@ from services.execution.schemas import (
     GitOperationRequest,
     HAConfigRequest,
     HAServiceRequest,
+    HomeEventsQueryRequest,
     IdentityManageRequest,
     IdentityRequest,
     ImageEditInlineRequest,
@@ -3286,7 +3287,8 @@ async def execute_ha_service(req: HAServiceRequest):
 
     # Unified hardware routing: HA first, direct ESPHome fallback when HA is unreachable.
     return await hardware_router.execute_device_command(
-        ctx, req.domain, req.service, req.entity_id, req.service_data, service_name="ha_service"
+        ctx, req.domain, req.service, req.entity_id, req.service_data, service_name="ha_service",
+        origin=req.origin, source_device=req.source_device,
     )
 
 
@@ -3709,6 +3711,58 @@ async def execute_ha_logbook(req: LogbookRequest):
         status="FAILURE",
         message=f"No logbook entries found for {full_entity_id} in the last {req.days} day(s).",
         service="ha_logbook"
+    )
+
+
+@app.post("/execute/home_events", response_model=ExecutionResult)
+async def execute_home_events(req: HomeEventsQueryRequest):
+    ctx = req.user_context
+    hub_url, hub_token = hardware_router.hub_pair(ctx)
+    if not hub_url:
+        return _fail(hardware_router.NO_HUB_MESSAGE, "home_events")
+    # The viewer comes from server-side user context, never from model arguments.
+    params = {}
+    if req.entity_id:
+        params["entity_id"] = ha_client.sanitize_entity_id("", req.entity_id) if "." not in req.entity_id else req.entity_id
+    if req.device:
+        params["device"] = req.device
+    if req.area:
+        params["area"] = req.area
+    if req.query and not (req.entity_id or req.device or req.area):
+        params["entity"] = req.query
+        params["device"] = req.query
+    if req.kind:
+        params["kind"] = req.kind
+    if req.who:
+        params["user"] = req.who
+    if req.start:
+        params["start"] = req.start
+    if req.end:
+        params["end"] = req.end
+    if not req.start and not req.end:
+        from datetime import UTC, datetime, timedelta
+        end = datetime.now(UTC)
+        params["end"] = end.isoformat()
+        params["start"] = (end - timedelta(days=max(1, min(req.days, 30)))).isoformat()
+    params["limit"] = str(max(1, min(req.limit, 500)))
+    data = await ha_client.hub_get_json(hub_url, hub_token, "/hub/device_events/query", params=params)
+    if not isinstance(data, dict):
+        return ExecutionResult(status="FAILURE", message="Could not read device history.", service="home_events")
+    events = data.get("events") or []
+    caveats = data.get("caveats") or []
+    # permission filter: only entities the viewer can see
+    perms = await load_entity_permissions(ctx.user, ctx.is_admin)
+    filtered = []
+    for ev in events:
+        eids = ev.get("entity_ids") or ([ev.get("entity_id")] if ev.get("entity_id") else [])
+        if eids and not all(can_view(perms, e) for e in eids if e):
+            continue
+        filtered.append(ev)
+    return ExecutionResult(
+        status="SUCCESS",
+        message=f"Found {len(filtered)} device history events.",
+        service="home_events",
+        detail={"events": filtered, "caveats": caveats, "start": data.get("start"), "end": data.get("end"), "entity_ids": data.get("entity_ids", [])},
     )
 
 @app.post("/execute/media/status", response_model=ExecutionResult)

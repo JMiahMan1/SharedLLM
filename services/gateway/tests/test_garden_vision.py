@@ -174,7 +174,7 @@ def garden(monkeypatch, identity):
     """A fake Garden service: species search, one plant, its photos, care logs."""
     state = {"posted": [], "deleted": []}
 
-    async def call(method, path, *, params=None, json=None, headers=None):
+    async def call(method, path, *, params=None, json=None, headers=None, request=None):
         from fastapi.responses import Response
         import json as _json
 

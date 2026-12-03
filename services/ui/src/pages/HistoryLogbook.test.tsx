@@ -32,8 +32,8 @@ describe('the logbook tab', () => {
           icon: null, area_id: 'den', device_id: null, last_changed: at(1) }] }] });
     vi.mocked(dashboards.getEntities).mockResolvedValue([]);
     vi.mocked(dashboards.getLogbook).mockResolvedValue({ truncated: true, entries: [
-      { when: at(9), entity_id: 'light.den_lamp', name: 'Lamp', state: 'on' },
-      { when: at(8), entity_id: 'sensor.den_temp', name: 'Den temperature', state: '71.5' },
+      { when: at(9), entity_id: 'light.den_lamp', name: 'Lamp', state: 'on', context_user_id: 'Ada', context_client: 'android-app', context_origin: 'user' },
+      { when: at(8), entity_id: 'binary_sensor.den_door', name: 'Den door', state: 'off', context_origin: 'device', context_kind: 'device', context_event_type: 'state_changed', context_source_device: 'Den door sensor' },
     ] });
   });
 
@@ -41,7 +41,9 @@ describe('the logbook tab', () => {
     wrap('/history?view=logbook');
     expect(await screen.findByText('Lamp')).toBeTruthy();
     expect(screen.getByText('turned on')).toBeTruthy();
-    expect(screen.getByText('changed to 71.5')).toBeTruthy();
+    expect(screen.getByText('turned off')).toBeTruthy();
+    expect(screen.getByText('Ada from android-app')).toBeTruthy();
+    expect(screen.getByText(/Changed at the device/)).toBeTruthy();
     expect(screen.getByText(/Showing the newest 2/)).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Logbook' }).getAttribute('aria-selected')).toBe('true');
     expect(dashboards.getHistory).not.toHaveBeenCalled();

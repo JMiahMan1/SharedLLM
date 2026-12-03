@@ -362,7 +362,7 @@ def _route_world(monkeypatch, *, plant_status: int = 200):
     async def chart():
         return CHART
 
-    async def call(method, path, *, params=None, json=None, headers=None):
+    async def call(method, path, *, params=None, json=None, headers=None, request=None):
         captured.append((method, path, json))
         if method == "GET" and path.startswith("/plants/"):
             if plant_status != 200:

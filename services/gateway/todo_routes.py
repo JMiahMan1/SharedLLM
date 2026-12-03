@@ -34,19 +34,22 @@ MAX_SUMMARY = 255
 MAX_DESCRIPTION = 2000
 
 
-async def _hub_post(creds: dict[str, Any], path: str, body: dict[str, Any], *, response: bool = False) -> Any:
+async def _hub_post(creds: dict[str, Any], path: str, body: dict[str, Any], *, response: bool = False,
+                     request: Request | None = None) -> Any:
     """A service call to the hub with the caller's own HA login, else the hub's; the hub's refusal passes through.
 
     Every route checks the list is one the caller may use (``_visible_lists``)
     before it calls this, so the hub's login widens nothing.
     """
+    from services.gateway.client_origin import hub_origin_headers
     from services.gateway.main import shared_http_client
 
     base, token = dash._hub_login(creds, personal=False)
+    headers = {"Authorization": f"Bearer {token}", **hub_origin_headers(request, creds)}
     try:
         async with shared_http_client() as client, client.post(
             f"{base}{path}", params={"return_response": ""} if response else None, json=body,
-            headers={"Authorization": f"Bearer {token}"}, timeout=dash._TIMEOUT,
+            headers=headers, timeout=dash._TIMEOUT,
         ) as resp:
             status = resp.status
             try:
@@ -65,15 +68,15 @@ async def _hub_post(creds: dict[str, Any], path: str, body: dict[str, Any], *, r
     raise HTTPException(status_code=502, detail="The home hub did not answer")
 
 
-async def _visible_lists(creds: dict[str, Any]) -> list[dict[str, Any]]:
-    states = await dash._hub_get(creds, "/api/states")
+async def _visible_lists(creds: dict[str, Any], *, request: Request | None = None) -> list[dict[str, Any]]:
+    states = await dash._hub_get(creds, "/api/states", request=request)
     return lists_from_states(states, await dash._permissions(creds))
 
 
-async def _items(creds: dict[str, Any], entity_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+async def _items(creds: dict[str, Any], entity_ids: list[str], *, request: Request | None = None) -> dict[str, list[dict[str, Any]]]:
     if not entity_ids:
         return {}
-    data = await _hub_post(creds, "/api/services/todo/get_items", {"entity_id": entity_ids}, response=True)
+    data = await _hub_post(creds, "/api/services/todo/get_items", {"entity_id": entity_ids}, response=True, request=request)
     body = data.get("service_response") if isinstance(data, dict) else None
     out = {}
     for eid in entity_ids:
@@ -90,24 +93,24 @@ def _item(raw: dict[str, Any]) -> dict[str, Any]:
             "due": raw.get("due"), "description": raw.get("description")}
 
 
-async def _one(creds: dict[str, Any], entity_id: str) -> dict[str, Any]:
+async def _one(creds: dict[str, Any], entity_id: str, *, request: Request | None = None) -> dict[str, Any]:
     """The list, with its items, when the caller may use it; 404 otherwise."""
     if not _TODO_ID.match(entity_id or ""):
         raise HTTPException(status_code=404, detail="List not found")
     perms = await dash._permissions(creds)
     if not list_visible(perms, entity_id):
         raise HTTPException(status_code=404, detail="List not found")
-    found = next((x for x in await _visible_lists(creds) if x["entity_id"] == entity_id), None)
+    found = next((x for x in await _visible_lists(creds, request=request) if x["entity_id"] == entity_id), None)
     if found is None:
         raise HTTPException(status_code=404, detail="List not found")
-    items = (await _items(creds, [entity_id]))[entity_id] if found["available"] else []
+    items = (await _items(creds, [entity_id], request=request))[entity_id] if found["available"] else []
     return {**found, "items": items}
 
 
-async def _run(creds: dict[str, Any], entity_id: str, service: str, data: dict[str, Any]) -> dict[str, Any]:
+async def _run(creds: dict[str, Any], entity_id: str, service: str, data: dict[str, Any], *, request: Request | None = None) -> dict[str, Any]:
     """Run a todo service on a list the caller was already checked for, and answer with the list as it now is."""
-    await _hub_post(creds, f"/api/services/todo/{service}", {"entity_id": entity_id, **data})
-    return await _one(creds, entity_id)
+    await _hub_post(creds, f"/api/services/todo/{service}", {"entity_id": entity_id, **data}, request=request)
+    return await _one(creds, entity_id, request=request)
 
 
 def _text(body: dict[str, Any], key: str, limit: int, *, required: bool = False) -> str | None:
@@ -147,7 +150,7 @@ def _due_fields(body: dict[str, Any], features: dict[str, bool]) -> dict[str, An
 async def all_lists(request: Request):
     """Every list the caller may use, with its items: ``{lists: [{entity_id, name, open, features, items}]}``."""
     creds = await dash._caller(request)
-    lists = await _visible_lists(creds)
+    lists = await _visible_lists(creds, request=request)
     items = await _items(creds, [x["entity_id"] for x in lists if x["available"]])
     return {"lists": [{**x, "items": items.get(x["entity_id"], [])} for x in lists]}
 

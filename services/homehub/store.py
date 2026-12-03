@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS history (
     attributes TEXT NOT NULL,
     last_changed REAL NOT NULL,
     last_updated REAL NOT NULL,
-    state_changed INTEGER NOT NULL DEFAULT 1
+    state_changed INTEGER NOT NULL DEFAULT 1,
+    context_id TEXT
 );
 CREATE INDEX IF NOT EXISTS history_entity_time ON history(entity_id, last_updated);
 CREATE INDEX IF NOT EXISTS history_time ON history(last_updated);
@@ -48,6 +49,65 @@ CREATE TABLE IF NOT EXISTS state_attributes (
     attributes_id INTEGER PRIMARY KEY AUTOINCREMENT,
     hash TEXT NOT NULL UNIQUE,
     shared_attrs TEXT NOT NULL
+);
+-- The command journal: every state-changing service call the hub executes, with who asked
+-- (the Jarvis user or the actor: automation, script, scheduler, HomeKit bridge, an API token,
+-- the mobile_app on a named phone) and from where (web, android-app, android-widget, voice,
+-- Echo/satellite name, chat, raven, homekit). Kept permanently (no automatic purge): it is the
+-- logbook's source of "who and from where" and each device's usage record.
+CREATE TABLE IF NOT EXISTS device_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    time TEXT NOT NULL,
+    domain TEXT NOT NULL,
+    service TEXT NOT NULL,
+    entity_ids TEXT NOT NULL,
+    data_summary TEXT,
+    context_id TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    user TEXT NOT NULL,
+    source_device TEXT,
+    client TEXT,
+    kind TEXT NOT NULL DEFAULT 'unknown',
+    automation_id TEXT,
+    automation_name TEXT,
+    trigger TEXT,
+    caller_address TEXT,
+    token TEXT
+);
+CREATE INDEX IF NOT EXISTS device_events_time ON device_events(time);
+CREATE INDEX IF NOT EXISTS device_events_user_time ON device_events(user, time);
+CREATE INDEX IF NOT EXISTS device_events_domain_service ON device_events(domain, service);
+-- One row per (event, targeted entity) so "events for this entity" stays fast as the journal grows.
+CREATE TABLE IF NOT EXISTS device_event_targets (
+    event_id INTEGER NOT NULL,
+    entity_id TEXT NOT NULL,
+    PRIMARY KEY (event_id, entity_id)
+);
+CREATE INDEX IF NOT EXISTS device_event_targets_entity ON device_event_targets(entity_id, event_id);
+-- Two journal rows that belong together (a relay pulse and the door sensor it opened, a camera
+-- event and the clip it started). ``relation`` says which way: caused, observed, clipped.
+CREATE TABLE IF NOT EXISTS device_event_links (
+    event_id INTEGER NOT NULL,
+    linked_event_id INTEGER NOT NULL,
+    relation TEXT NOT NULL DEFAULT 'related',
+    PRIMARY KEY (event_id, linked_event_id, relation)
+);
+CREATE INDEX IF NOT EXISTS device_event_links_linked ON device_event_links(linked_event_id);
+-- Recordings that cover a physical event (the camera's own clips, or the hub's motion recorder).
+CREATE TABLE IF NOT EXISTS device_event_clips (
+    event_id INTEGER NOT NULL,
+    camera_entity_id TEXT NOT NULL,
+    clip TEXT NOT NULL,
+    PRIMARY KEY (event_id, camera_entity_id, clip)
+);
+-- A sensor that has gone quiet (stuck) or only wakes on reconnects (dead); one admin notice each.
+CREATE TABLE IF NOT EXISTS sensor_health (
+    entity_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    since TEXT NOT NULL,
+    reason TEXT,
+    notified_at TEXT,
+    updated_at TEXT NOT NULL
 );
 """
 
@@ -73,9 +133,66 @@ def _migrate(db: sqlite3.Connection) -> None:
     cols = {r[1] for r in db.execute("PRAGMA table_info(history)").fetchall()}
     if "attributes_id" not in cols:
         db.execute("ALTER TABLE history ADD COLUMN attributes_id INTEGER")
+    if "context_id" not in cols:
+        db.execute("ALTER TABLE history ADD COLUMN context_id TEXT")
     # Partial: the existing rows (all NULL) cost nothing to index, and purging orphans stays an index lookup.
     db.execute("CREATE INDEX IF NOT EXISTS history_attributes_id ON history(attributes_id) "
                "WHERE attributes_id IS NOT NULL")
+    db.execute("CREATE INDEX IF NOT EXISTS history_context ON history(context_id) "
+               "WHERE context_id IS NOT NULL")
+    tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    if "device_events" not in tables:
+        db.executescript("""
+        CREATE TABLE device_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            time TEXT NOT NULL,
+            domain TEXT NOT NULL,
+            service TEXT NOT NULL,
+            entity_ids TEXT NOT NULL,
+            data_summary TEXT,
+            context_id TEXT NOT NULL,
+            origin TEXT NOT NULL,
+            user TEXT NOT NULL,
+            source_device TEXT,
+            client TEXT,
+            kind TEXT NOT NULL DEFAULT 'unknown',
+            automation_id TEXT,
+            automation_name TEXT,
+            trigger TEXT,
+            caller_address TEXT,
+            token TEXT
+        );
+        CREATE INDEX device_events_time ON device_events(time);
+        CREATE INDEX device_events_user_time ON device_events(user, time);
+        CREATE INDEX device_events_domain_service ON device_events(domain, service);
+        CREATE TABLE device_event_targets (
+            event_id INTEGER NOT NULL,
+            entity_id TEXT NOT NULL,
+            PRIMARY KEY (event_id, entity_id)
+        );
+        CREATE INDEX device_event_targets_entity ON device_event_targets(entity_id, event_id);
+        CREATE TABLE device_event_links (
+            event_id INTEGER NOT NULL,
+            linked_event_id INTEGER NOT NULL,
+            relation TEXT NOT NULL DEFAULT 'related',
+            PRIMARY KEY (event_id, linked_event_id, relation)
+        );
+        CREATE INDEX device_event_links_linked ON device_event_links(linked_event_id);
+        CREATE TABLE device_event_clips (
+            event_id INTEGER NOT NULL,
+            camera_entity_id TEXT NOT NULL,
+            clip TEXT NOT NULL,
+            PRIMARY KEY (event_id, camera_entity_id, clip)
+        );
+        CREATE TABLE sensor_health (
+            entity_id TEXT PRIMARY KEY,
+            status TEXT NOT NULL,
+            since TEXT NOT NULL,
+            reason TEXT,
+            notified_at TEXT,
+            updated_at TEXT NOT NULL
+        );
+        """)
 
 
 def entity_matcher(entity_ids: list[str] | None = None, domains: list[str] | None = None,
@@ -238,6 +355,7 @@ class Store:
 
     def count(self, table: str) -> int:
         assert table in {"config_entries", "devices", "entities", "areas", "history", "automations",
+                         "device_events", "device_event_targets",
                          "refresh_tokens", "last_states", "blobs", "tasmota_measured"}
         return self._exec(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
 
@@ -278,7 +396,7 @@ class Store:
         with self._lock:
             self.write_history(self._db, [(state.entity_id, state.state, canonical, attrs_hash(canonical),
                                            state.last_changed.timestamp(), state.last_updated.timestamp(),
-                                           int(state_changed))])
+                                           int(state_changed), state.context_id)])
 
     def attributes_id(self, db: sqlite3.Connection, canonical: str, digest: str) -> int:
         with self._attr_lock:
@@ -293,16 +411,18 @@ class Store:
             self._attr_ids[digest] = got
         return got
 
-    def write_history(self, db: sqlite3.Connection, rows: list[tuple[str, str, str, str, float, float, int]]) -> None:
-        """Rows of (entity_id, state, canonical attributes, their hash, last_changed, last_updated, state_changed).
+    def write_history(self, db: sqlite3.Connection, rows: list[tuple[str, str, str, str, float, float, int, str | None]]) -> None:
+        """Rows of (entity_id, state, canonical attributes, their hash, last_changed, last_updated,
+        state_changed, context_id).
 
         The caller holds the connection (and any transaction). The row's own ``attributes`` column is left
-        empty: the attributes live once in ``state_attributes``.
+        empty: the attributes live once in ``state_attributes``. ``context_id`` links a state change to the
+        service call (and journal row) that caused it.
         """
-        out = [(eid, st, self.attributes_id(db, canonical, digest), lc, lu, changed)
-               for eid, st, canonical, digest, lc, lu, changed in rows]
-        db.executemany("INSERT INTO history(entity_id, state, attributes, attributes_id, last_changed, last_updated, "
-                       "state_changed) VALUES (?, ?, '', ?, ?, ?, ?)", out)
+        out = [(eid, st, self.attributes_id(db, canonical, digest), lc, lu, changed, context_id)
+               for eid, st, canonical, digest, lc, lu, changed, context_id in rows]
+        db.executemany("INSERT INTO history(entity_id, state, attributes, attributes_id, last_changed, "
+                       "last_updated, state_changed, context_id) VALUES (?, ?, '', ?, ?, ?, ?, ?)", out)
 
     def forget_attribute_ids(self) -> None:
         """After orphaned attribute rows are deleted no cached id may be reused."""
@@ -321,8 +441,8 @@ class Store:
         the hours a person is most likely looking at.
         """
         self._sync_writer()
-        sql = (f"SELECT h.entity_id, h.state, {HISTORY_ATTRS}, h.last_changed, h.last_updated FROM {HISTORY_FROM} "
-               "WHERE h.last_updated >= ?")
+        sql = (f"SELECT h.entity_id, h.state, {HISTORY_ATTRS}, h.last_changed, h.last_updated, h.context_id "
+               f"FROM {HISTORY_FROM} WHERE h.last_updated >= ?")
         args: list[Any] = [start.timestamp()]
         if end is not None:
             sql += " AND h.last_updated <= ?"
@@ -351,23 +471,51 @@ class Store:
         return out
 
     @staticmethod
-    def _history_row(eid: str, st: str, attrs: str, lc: float, lu: float) -> dict[str, Any]:
+    def _history_row(eid: str, st: str, attrs: str, lc: float, lu: float,
+                     context_id: str | None = None) -> dict[str, Any]:
         return {
             "entity_id": eid, "state": st, "attributes": json.loads(attrs) if attrs else {},
             "last_changed": datetime.fromtimestamp(lc, UTC).isoformat(),
             "last_updated": datetime.fromtimestamp(lu, UTC).isoformat(),
+            "context_id": context_id,
         }
 
     def _using(self, db: sqlite3.Connection | None) -> tuple[sqlite3.Connection, Any]:
         """The connection to run on: the caller's own (the writer thread's, unlocked) or this store's, locked."""
         return (db, contextlib.nullcontext()) if db is not None else (self._db, self._lock)
 
-    def prune_history(self, keep_days: float, db: sqlite3.Connection | None = None) -> int:
-        """Rows older than ``keep_days`` go, then the attribute rows nothing names any more."""
-        cutoff = (datetime.now(UTC) - timedelta(days=keep_days)).timestamp()
+    def prune_history(self, keep_days: float, db: sqlite3.Connection | None = None, *,
+                      keep_entities: set[str] | None = None,
+                      keep_entities_days: float | None = None) -> int:
+        """Rows older than ``keep_days`` go, then the attribute rows nothing names any more.
+
+        ``keep_entities`` (covers, locks, door sensors, alarms) are kept longer: their rows go only
+        when older than ``keep_entities_days`` (None: never). That keeps a device timeline as long as
+        the command journal it is read with (the spec's retention rule).
+        """
+        now = datetime.now(UTC)
+        cutoff = (now - timedelta(days=keep_days)).timestamp()
         conn, lock = self._using(db)
+        protected = {e for e in (keep_entities or ()) if e}
         with lock:
-            n = conn.execute("DELETE FROM history WHERE last_updated < ?", (cutoff,)).rowcount
+            if not protected:
+                n = conn.execute("DELETE FROM history WHERE last_updated < ?", (cutoff,)).rowcount
+            else:
+                conn.execute("CREATE TEMP TABLE IF NOT EXISTS keep_device_entities(entity_id TEXT PRIMARY KEY)")
+                conn.execute("DELETE FROM keep_device_entities")
+                conn.executemany("INSERT OR IGNORE INTO keep_device_entities(entity_id) VALUES (?)",
+                                 [(e,) for e in sorted(protected)])
+                if keep_entities_days is None:
+                    n = conn.execute(
+                        "DELETE FROM history WHERE last_updated < ? AND entity_id NOT IN "
+                        "(SELECT entity_id FROM keep_device_entities)", (cutoff,)).rowcount
+                else:
+                    device_cutoff = (now - timedelta(days=max(0.0, keep_entities_days))).timestamp()
+                    n = conn.execute("DELETE FROM history WHERE last_updated < ?", (cutoff,)).rowcount
+                    n += conn.execute(
+                        "DELETE FROM history WHERE last_updated < ? AND entity_id IN "
+                        "(SELECT entity_id FROM keep_device_entities)", (device_cutoff,)).rowcount
+                conn.execute("DROP TABLE IF EXISTS keep_device_entities")
         self.purge_orphan_attributes(db)
         return n
 
@@ -451,6 +599,380 @@ class Store:
             except Exception:
                 self._db.execute("ROLLBACK")
                 raise
+
+    # -- command journal: every state-changing service call, who asked, from where ----------------
+    def append_device_event(self, *,
+                            time: str,
+                            domain: str,
+                            service: str,
+                            entity_ids: str,
+                            data_summary: str | None,
+                            context_id: str,
+                            origin: str,
+                            user: str,
+                            source_device: str | None = None,
+                            client: str | None = None,
+                            kind: str = "unknown",
+                            automation_id: str | None = None,
+                            automation_name: str | None = None,
+                            trigger: str | None = None,
+                            caller_address: str | None = None,
+                            token: str | None = None) -> int:
+        """Write one journal row for a state-changing service call and return its id."""
+        return self._exec(
+            "INSERT INTO device_events(time, domain, service, entity_ids, data_summary, context_id, "
+            "origin, user, source_device, client, kind, automation_id, automation_name, trigger, "
+            "caller_address, token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (time, domain, service, entity_ids, data_summary, context_id, origin, user,
+             source_device, client, kind, automation_id, automation_name, trigger,
+             caller_address, token)).lastrowid
+
+    def link_event_targets(self, event_id: int, entity_ids: list[str]) -> None:
+        """Tag one journal row with every entity it targets (fast per-entity lookups)."""
+        if not entity_ids:
+            return
+        self._exec("BEGIN")
+        try:
+            self._db.executemany(
+                "INSERT OR IGNORE INTO device_event_targets(event_id, entity_id) VALUES (?, ?)",
+                [(event_id, eid) for eid in entity_ids])
+            self._exec("COMMIT")
+        except Exception:
+            self._exec("ROLLBACK")
+            raise
+
+    def link_events(self, event_id: int, linked_event_ids: list[int], relation: str = "related") -> None:
+        """Relate journal rows that describe one happening (a relay pulse and the door it opened)."""
+        pairs = [(event_id, int(other), relation) for other in linked_event_ids if int(other) != int(event_id)]
+        if not pairs:
+            return
+        self._exec("BEGIN")
+        try:
+            self._db.executemany(
+                "INSERT OR IGNORE INTO device_event_links(event_id, linked_event_id, relation) VALUES (?, ?, ?)",
+                pairs)
+            self._exec("COMMIT")
+        except Exception:
+            self._exec("ROLLBACK")
+            raise
+
+    def event_links(self, event_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
+        """``{event id: [{id, relation, ...the other row}]}`` for the given rows, both directions."""
+        ids = sorted({int(i) for i in event_ids})
+        if not ids:
+            return {}
+        out: dict[int, list[dict[str, Any]]] = {}
+        for i in range(0, len(ids), 400):
+            chunk = ids[i:i + 400]
+            marks = ",".join("?" * len(chunk))
+            rows = self._exec(
+                "SELECT l.event_id, l.linked_event_id, l.relation, "
+                "de.id, de.time, de.domain, de.service, de.entity_ids, de.data_summary, de.context_id, "
+                "de.origin, de.user, de.source_device, de.client, de.kind, de.automation_id, "
+                "de.automation_name, de.trigger, de.caller_address, de.token "
+                "FROM device_event_links l JOIN device_events de ON de.id = l.linked_event_id "
+                f"WHERE l.event_id IN ({marks})", tuple(chunk)).fetchall()
+            for r in rows:
+                out.setdefault(r[0], []).append({"relation": r[2], **self._device_event_row(*r[3:])})
+            rows = self._exec(
+                "SELECT l.linked_event_id, l.event_id, l.relation, "
+                "de.id, de.time, de.domain, de.service, de.entity_ids, de.data_summary, de.context_id, "
+                "de.origin, de.user, de.source_device, de.client, de.kind, de.automation_id, "
+                "de.automation_name, de.trigger, de.caller_address, de.token "
+                "FROM device_event_links l JOIN device_events de ON de.id = l.event_id "
+                f"WHERE l.linked_event_id IN ({marks})", tuple(chunk)).fetchall()
+            for r in rows:
+                out.setdefault(r[0], []).append({"relation": r[2], **self._device_event_row(*r[3:])})
+        return out
+
+    def link_clip(self, event_id: int, camera_entity_id: str, clip: dict[str, Any]) -> None:
+        self._exec("INSERT OR IGNORE INTO device_event_clips(event_id, camera_entity_id, clip) VALUES (?, ?, ?)",
+                   (event_id, camera_entity_id, json.dumps(clip, default=str, sort_keys=True)))
+
+    def event_clips(self, event_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
+        ids = sorted({int(i) for i in event_ids})
+        out: dict[int, list[dict[str, Any]]] = {}
+        for i in range(0, len(ids), 400):
+            chunk = ids[i:i + 400]
+            marks = ",".join("?" * len(chunk))
+            rows = self._exec(
+                f"SELECT event_id, camera_entity_id, clip FROM device_event_clips WHERE event_id IN ({marks})",
+                tuple(chunk)).fetchall()
+            for eid, camera, raw in rows:
+                try:
+                    clip = json.loads(raw)
+                except ValueError:
+                    clip = {"raw": raw}
+                out.setdefault(eid, []).append({"camera_entity_id": camera, **clip})
+        return out
+
+    def set_sensor_health(self, entity_id: str, status: str, since: str, reason: str | None,
+                          notified_at: str | None = None) -> None:
+        self._exec("INSERT OR REPLACE INTO sensor_health(entity_id, status, since, reason, notified_at, updated_at) "
+                   "VALUES (?, ?, ?, ?, ?, ?)",
+                   (entity_id, status, since, reason, notified_at, datetime.now(UTC).isoformat()))
+
+    def clear_sensor_health(self, entity_id: str) -> None:
+        self._exec("DELETE FROM sensor_health WHERE entity_id = ?", (entity_id,))
+
+    def sensor_health(self, entity_id: str) -> dict[str, Any] | None:
+        row = self._exec("SELECT entity_id, status, since, reason, notified_at, updated_at FROM sensor_health "
+                         "WHERE entity_id = ?", (entity_id,)).fetchone()
+        return self._sensor_health_row(*row) if row is not None else None
+
+    def all_sensor_health(self) -> dict[str, dict[str, Any]]:
+        rows = self._exec("SELECT entity_id, status, since, reason, notified_at, updated_at FROM sensor_health").fetchall()
+        return {r[0]: self._sensor_health_row(*r) for r in rows}
+
+    @staticmethod
+    def _sensor_health_row(entity_id: str, status: str, since: str, reason: str | None,
+                           notified_at: str | None, updated_at: str) -> dict[str, Any]:
+        return {"entity_id": entity_id, "status": status, "since": since, "reason": reason,
+                "notified_at": notified_at, "updated_at": updated_at}
+
+    def has_recent_command(self, entity_id: str, *, within_s: float, before: str | None = None) -> bool:
+        """True when a command targeted this entity within ``within_s`` seconds of ``before`` (or now)."""
+        ref = before or datetime.now(UTC).isoformat()
+        try:
+            ref_dt = datetime.fromisoformat(ref)
+            if ref_dt.tzinfo is None:
+                ref_dt = ref_dt.replace(tzinfo=UTC)
+        except (TypeError, ValueError):
+            return False
+        start = (ref_dt - timedelta(seconds=max(0.0, within_s))).isoformat()
+        row = self._exec(
+            "SELECT 1 FROM device_event_targets t JOIN device_events de ON de.id = t.event_id "
+            "WHERE t.entity_id = ? AND de.time >= ? AND de.time <= ? AND de.origin != 'device' LIMIT 1",
+            (entity_id, start, ref_dt.isoformat())).fetchone()
+        return row is not None
+
+    def recent_commands(self, entity_id: str, *, within_s: float, before: str | None = None) -> list[dict[str, Any]]:
+        """Command rows targeting this entity within the window, newest first."""
+        ref = before or datetime.now(UTC).isoformat()
+        try:
+            ref_dt = datetime.fromisoformat(ref)
+            if ref_dt.tzinfo is None:
+                ref_dt = ref_dt.replace(tzinfo=UTC)
+        except (TypeError, ValueError):
+            return []
+        start = (ref_dt - timedelta(seconds=max(0.0, within_s))).isoformat()
+        rows = self._exec(
+            "SELECT de.id, de.time, de.domain, de.service, de.entity_ids, de.data_summary, de.context_id, "
+            "de.origin, de.user, de.source_device, de.client, de.kind, de.automation_id, "
+            "de.automation_name, de.trigger, de.caller_address, de.token "
+            "FROM device_event_targets t JOIN device_events de ON de.id = t.event_id "
+            "WHERE t.entity_id = ? AND de.time >= ? AND de.time <= ? AND de.origin != 'device' "
+            "ORDER BY de.time DESC LIMIT 20",
+            (entity_id, start, ref_dt.isoformat())).fetchall()
+        return [self._device_event_row(*r) for r in rows]
+
+    def device_events_page(self,
+                           entity_id: str | None = None,
+                           domain: str | None = None,
+                           service: str | None = None,
+                           user: str | None = None,
+                           kind: str | None = None,
+                           origin: str | None = None,
+                           means: str | None = None,
+                           start: str | None = None,
+                           end: str | None = None,
+                           limit: int = 100,
+                           offset: int = 0) -> tuple[list[dict[str, Any]], bool]:
+        """Paged journal rows, newest first. Optional per-entity (via targets) or broad filters."""
+        self._sync_writer()
+        sql = ("SELECT de.id, de.time, de.domain, de.service, de.entity_ids, de.data_summary, "
+               "de.context_id, de.origin, de.user, de.source_device, de.client, de.kind, "
+               "de.automation_id, de.automation_name, de.trigger, de.caller_address, de.token "
+               "FROM device_events de")
+        args: list[Any] = []
+        if entity_id is not None:
+            sql += (" JOIN device_event_targets det ON det.event_id = de.id WHERE det.entity_id = ?")
+            args.append(entity_id)
+        else:
+            sql += " WHERE 1=1"
+        if domain is not None:
+            sql += " AND de.domain = ?"
+            args.append(domain)
+        if service is not None:
+            sql += " AND de.service = ?"
+            args.append(service)
+        if user is not None:
+            sql += " AND de.user = ?"
+            args.append(user)
+        if kind is not None:
+            sql += " AND de.kind = ?"
+            args.append(kind)
+        if origin is not None:
+            sql += " AND de.origin = ?"
+            args.append(origin)
+        if means is not None:
+            sql += " AND COALESCE(NULLIF(de.client, ''), de.origin, 'unknown') = ?"
+            args.append(means)
+        if start is not None:
+            sql += " AND de.time >= ?"
+            args.append(start)
+        if end is not None:
+            sql += " AND de.time <= ?"
+            args.append(end)
+        sql += " ORDER BY de.id DESC LIMIT ? OFFSET ?"
+        args.extend([limit + 1, offset])
+        rows = self._exec(sql, tuple(args)).fetchall()
+        truncated = len(rows) > limit
+        out = [self._device_event_row(*r) for r in rows[:limit]]
+        return out, truncated
+
+    def device_events_export(self,
+                             entity_id: str | None = None,
+                             start: str | None = None,
+                             end: str | None = None) -> list[dict[str, Any]]:
+        """All matching journal rows (admin export, CSV/JSON friendly), oldest first."""
+        self._sync_writer()
+        sql = ("SELECT de.id, de.time, de.domain, de.service, de.entity_ids, de.data_summary, de.context_id, "
+               "de.origin, de.user, de.source_device, de.client, de.kind, de.automation_id, "
+               "de.automation_name, de.trigger, de.caller_address, de.token FROM device_events de")
+        args: list[Any] = []
+        if entity_id is not None:
+            sql += " JOIN device_event_targets det ON det.event_id = de.id WHERE det.entity_id = ?"
+            args.append(entity_id)
+        else:
+            sql += " WHERE 1=1"
+        if start is not None:
+            sql += " AND de.time >= ?"
+            args.append(start)
+        if end is not None:
+            sql += " AND de.time <= ?"
+            args.append(end)
+        sql += " ORDER BY de.id ASC"
+        rows = self._exec(sql, tuple(args)).fetchall()
+        return [self._device_event_row(*r) for r in rows]
+
+    def prune_device_events(self, before: str) -> int:
+        """Admin-only explicit prune: drop journal rows older than ``before`` (ISO time string).
+        Returns how many rows were removed. Nothing is pruned automatically."""
+        conn, lock = self._using(None)
+        with lock:
+            conn.execute("BEGIN")
+            try:
+                n = conn.execute("DELETE FROM device_events WHERE time < ?", (before,)).rowcount
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        return n
+
+    def device_events_for_entities(self, entity_ids: list[str], *, start: str | None = None,
+                                   end: str | None = None, limit: int = 2000) -> list[dict[str, Any]]:
+        """Journal rows that targeted any of these entities, newest first (the timeline's spine)."""
+        ids = sorted({e for e in entity_ids if e})
+        if not ids:
+            return []
+        self._sync_writer()
+        out: dict[int, dict[str, Any]] = {}
+        for i in range(0, len(ids), 400):
+            chunk = ids[i:i + 400]
+            marks = ",".join("?" * len(chunk))
+            sql = ("SELECT DISTINCT de.id, de.time, de.domain, de.service, de.entity_ids, de.data_summary, "
+                   "de.context_id, de.origin, de.user, de.source_device, de.client, de.kind, "
+                   "de.automation_id, de.automation_name, de.trigger, de.caller_address, de.token "
+                   "FROM device_event_targets det JOIN device_events de ON de.id = det.event_id "
+                   f"WHERE det.entity_id IN ({marks})")
+            args: list[Any] = list(chunk)
+            if start is not None:
+                sql += " AND de.time >= ?"
+                args.append(start)
+            if end is not None:
+                sql += " AND de.time <= ?"
+                args.append(end)
+            sql += " ORDER BY de.id DESC LIMIT ?"
+            args.append(limit)
+            for r in self._exec(sql, tuple(args)).fetchall():
+                out[int(r[0])] = self._device_event_row(*r)
+        return sorted(out.values(), key=lambda r: r["time"], reverse=True)[:limit]
+
+    def device_usage(self, entity_id: str | list[str], *, user: str | None = None, means: str | None = None,
+                     start: str | None = None, end: str | None = None) -> dict[str, Any]:
+        """Per-device usage summary from the same journal: who used it, how, and when.
+
+        ``entity_id`` is one entity or every entity of a device. ``user``, ``means`` (client kind)
+        and ``start``/``end`` narrow the rows the summary and the timeline are built from; the
+        7/30 day counts stay relative to now.
+        """
+        ids = [entity_id] if isinstance(entity_id, str) else list(entity_id)
+        rows: list[dict[str, Any]] = []
+        for eid in ids:
+            rows.extend(self.device_events_page(entity_id=eid, user=user, means=means,
+                                               start=start, end=end, limit=100000)[0])
+        rows.sort(key=lambda r: r["time"], reverse=True)
+        usage: dict[str, Any] = {
+            "entity_id": ids[0] if len(ids) == 1 else None,
+            "entity_ids": ids,
+            "uses": len(rows),
+            "last_used": None,
+            "last_used_by": None,
+            "last_used_means": None,
+            "uses_by_person": {},
+            "uses_by_means": {},
+            "uses_by_person_7d": {},
+            "uses_by_person_30d": {},
+            "uses_by_means_7d": {},
+            "uses_by_means_30d": {},
+            "recent": [],
+        }
+        now = datetime.now(UTC)
+        d7 = now - timedelta(days=7)
+        d30 = now - timedelta(days=30)
+        latest: datetime | None = None
+        for r in rows:
+            t = r["time"]
+            try:
+                ts: datetime | None = datetime.fromisoformat(t)
+            except (TypeError, ValueError):
+                ts = None
+            if ts is not None and ts.tzinfo is None:
+                ts = ts.replace(tzinfo=UTC)
+            who = r["user"] or "unknown"
+            how = r["client"] or r["origin"] or "unknown"
+            usage["uses_by_person"][who] = usage["uses_by_person"].get(who, 0) + 1
+            usage["uses_by_means"][how] = usage["uses_by_means"].get(how, 0) + 1
+            if ts is not None and ts >= d7:
+                usage["uses_by_person_7d"][who] = usage["uses_by_person_7d"].get(who, 0) + 1
+                usage["uses_by_means_7d"][how] = usage["uses_by_means_7d"].get(how, 0) + 1
+            if ts is not None and ts >= d30:
+                usage["uses_by_person_30d"][who] = usage["uses_by_person_30d"].get(who, 0) + 1
+                usage["uses_by_means_30d"][how] = usage["uses_by_means_30d"].get(how, 0) + 1
+            if latest is None or (ts is not None and ts > latest):
+                latest = ts
+                usage["last_used"] = t
+                usage["last_used_by"] = who
+                usage["last_used_means"] = how
+        usage["recent"] = rows[:20]
+        return usage
+
+    def device_event_for_context(self, context_id: str) -> dict[str, Any] | None:
+        """The journal row (if any) that caused a state change identified by context_id."""
+        row = self._exec(
+            "SELECT de.id, de.time, de.domain, de.service, de.entity_ids, de.data_summary, "
+            "de.context_id, de.origin, de.user, de.source_device, de.client, de.kind, "
+            "de.automation_id, de.automation_name, de.trigger, de.caller_address, de.token "
+            "FROM device_events de WHERE de.context_id = ? ORDER BY de.id DESC LIMIT 1",
+            (context_id,)).fetchone()
+        return self._device_event_row(*row) if row is not None else None
+
+    @staticmethod
+    def _device_event_row(eid: int, time: str, domain: str, service: str, entity_ids: str,
+                          data_summary: str | None, context_id: str, origin: str, user: str,
+                          source_device: str | None, client: str | None, kind: str,
+                          automation_id: str | None, automation_name: str | None,
+                          trigger: str | None, caller_address: str | None,
+                          token: str | None) -> dict[str, Any]:
+        return {
+            "id": eid, "time": time, "domain": domain, "service": service,
+            "entity_ids": entity_ids.split(",") if entity_ids else [],
+            "data_summary": data_summary, "context_id": context_id, "origin": origin,
+            "user": user, "source_device": source_device, "client": client, "kind": kind,
+            "automation_id": automation_id, "automation_name": automation_name,
+            "trigger": trigger, "caller_address": caller_address, "token": token,
+        }
 
 
 def monotonic() -> float:

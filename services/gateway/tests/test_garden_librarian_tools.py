@@ -151,7 +151,7 @@ def test_a_harvest_without_a_quantity_is_refused(client, parent):
 
 
 def test_the_plan_tool_answers_with_the_real_yard(client, parent, monkeypatch):
-    async def call(method, path, *, params=None, json=None, headers=None):
+    async def call(method, path, *, params=None, json=None, headers=None, request=None):
         # `/locations` really answers a bare list (it is the shape the UI reads),
         # which is what used to crash this route with AttributeError: list.
         body = {
@@ -183,7 +183,7 @@ def test_plan_context_never_reads_a_failure_as_an_empty_yard(client, parent, mon
     """A Garden error on any part is a 502 naming it, not "no beds, no goals"."""
     import json as _json
 
-    async def call(method, path, *, params=None, json=None, headers=None):
+    async def call(method, path, *, params=None, json=None, headers=None, request=None):
         if path == "/locations":
             return Response(content=_json.dumps({"detail": "database is locked"}), status_code=500,
                             media_type="application/json")
@@ -208,7 +208,7 @@ def test_the_weather_hook_is_not_anonymous(monkeypatch):
     monkeypatch.setattr(gateway_main, "_acting_identity", acting)
     calls: list[str] = []
 
-    async def call(method, path, *, params=None, json=None, headers=None):
+    async def call(method, path, *, params=None, json=None, headers=None, request=None):
         calls.append(path)
         return Response(content=b'{"ok": true}', media_type="application/json")
 

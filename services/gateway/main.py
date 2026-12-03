@@ -22936,6 +22936,27 @@ async def _forward_execution_request(
     async def do_proxy():
         user_ctx = await _resolve_user_context(request, body)
         exec_body = {**body, "user_context": user_ctx}
+        if "origin" not in exec_body:
+            raw_origin = request.headers.get("x-jarvis-origin")
+            origin = None
+            if raw_origin:
+                try:
+                    origin = json.loads(raw_origin)
+                except ValueError:
+                    origin = {"kind": "user", "client": raw_origin}
+            if not isinstance(origin, dict):
+                origin = {}
+            origin.setdefault("kind", "user")
+            origin.setdefault("client", request.headers.get("x-jarvis-client") or "web")
+            user_name = str((user_ctx or {}).get("user") or (user_ctx or {}).get("name") or "")
+            if user_name:
+                origin.setdefault("user_name", user_name)
+                origin.setdefault("user_id", str((user_ctx or {}).get("user_id") or user_name))
+            exec_body["origin"] = origin
+        if "source_device" not in exec_body:
+            src = request.headers.get("x-jarvis-source-device")
+            if src:
+                exec_body["source_device"] = src
         resp = await client.post(
             f"{EXECUTION_SVC}{endpoint}",
             json=exec_body,

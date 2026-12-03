@@ -899,8 +899,21 @@ async def _call_service(mgr: MobileAppManager, entry: ConfigEntry, data: Any) ->
     if refused:
         log.warning("call_service from %s refused: %s", entry.title, refused)
         return _refused(refused)
+    device_name = str(entry.data.get("device_name") or entry.title or "mobile_app")
+    app_id = str(entry.data.get("app_id") or "")
+    origin = {
+        "kind": "api",
+        "client": "jarvis-app" if app_id == "jarvis" else "companion-app",
+        "user_id": str(getattr(principal, "id", "") or ""),
+        "user_name": str(getattr(principal, "name", "") or getattr(principal, "username", "") or ""),
+        "detail": device_name,
+    }
     try:
-        await mgr.hub.call_service(str(data["domain"]), str(data["service"]), service_data)
+        await mgr.hub.call_service(
+            str(data["domain"]), str(data["service"]), service_data,
+            origin=origin, source_device=device_name,
+            caller_token=str(entry.data.get("webhook_id") or ""),
+        )
     except Exception as exc:
         log.warning("call_service from %s failed: %s", entry.title, exc)
         return WebhookResult(400, {"message": "Bad Request"})

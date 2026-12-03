@@ -132,6 +132,12 @@ _TOOLS: tuple[_Tool, ...] = (
         2,
     ),
     _Tool(
+        "HomeEventsQueryRequest",
+        "Query device command journal and timeline: who used a device, when, by what means, manual vs commanded, durations, camera clips and caveats.",
+        ("who opened", "who turned on", "was the garage open", "how long was", "device history", "did anyone", "when did"),
+        2,
+    ),
+    _Tool(
         "ExecutionLogRequest",
         "Fetch recent SharedLLM execution service/handler logs.",
         ("execution log", "handler log", "recent service errors"),

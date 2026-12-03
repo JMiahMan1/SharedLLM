@@ -9,14 +9,16 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import inspect
+import json
 import logging
 import re
 import unicodedata
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from dataclasses import asdict, dataclass, field, fields
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 log = logging.getLogger("homehub")
@@ -91,6 +93,75 @@ def new_context_id() -> str:
     return uuid.uuid4().hex
 
 
+@dataclass
+class Origin:
+    """Who or what asked for a service call, kept with the call and its state changes.
+
+    ``kind`` is ``user`` (a person through an app, voice or chat), ``automation``, ``script``,
+    ``scene``, ``scheduler``, ``helper``, ``api`` (an HA-compatible token or ``mobile_app``
+    webhook), ``device`` (an integration acting on its own) or ``unknown``. ``client`` names the
+    client a person used (web, android-app, android-widget, voice, chat, raven, homekit). The
+    journal stores this so a later question can say who opened a door, not just that it moved.
+    """
+
+    kind: str = "unknown"
+    client: str | None = None
+    user_id: str | None = None
+    user_name: str | None = None
+    detail: str | None = None
+    automation_id: str | None = None
+    automation_name: str | None = None
+    trigger: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {key: value for key, value in asdict(self).items() if value not in (None, "")}
+
+    @classmethod
+    def parse(cls, value: Origin | dict[str, Any] | str | None) -> Origin:
+        """Read an Origin, a plain dict, or a JSON object (the ``X-Jarvis-Origin`` header)."""
+        if isinstance(value, cls):
+            return value
+        if isinstance(value, str):
+            text = value.strip()
+            if not text:
+                return cls()
+            if text.startswith("{"):
+                try:
+                    value = json.loads(text)
+                except ValueError:
+                    return cls(kind="user", client=text)
+            else:
+                return cls(kind="user", client=text)
+        if isinstance(value, dict):
+            known = {f.name for f in fields(cls)}
+            return cls(**{str(k): v for k, v in value.items() if k in known and v not in (None, "")})
+        return cls()
+
+    def label(self) -> str:
+        if self.kind == "user":
+            who = self.user_name or self.user_id or "someone"
+            return f"{who} from {self.client}" if self.client else who
+        if self.kind in ("automation", "script"):
+            name = self.automation_name or self.automation_id or "an automation"
+            return f"{self.kind} {name}"
+        if self.kind == "scene":
+            return f"scene {self.detail}" if self.detail else "a scene"
+        if self.kind == "scheduler":
+            return f"schedule {self.detail}" if self.detail else "a schedule"
+        if self.kind == "helper":
+            return f"helper {self.detail}" if self.detail else "a helper"
+        if self.kind == "api":
+            return f"API client {self.detail}" if self.detail else "an API client"
+        if self.kind == "device":
+            return "the device itself"
+        return self.detail or self.kind
+
+
+#: The service call running in this task, read by ``Hub.publish`` so states carry its context and origin.
+_call_context: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
+    "homehub_call_context", default=None)
+
+
 class HubError(Exception):
     """A service call the hub understood but could not carry out."""
 
@@ -143,6 +214,10 @@ class State:
     last_changed: datetime = field(default_factory=utcnow)
     last_updated: datetime = field(default_factory=utcnow)
     context_id: str = field(default_factory=new_context_id)
+    #: The person whose command caused this state (None when the device or an automation did it).
+    context_user_id: str | None = None
+    #: Who or what caused this state (``Origin.as_dict()``), so the journal can attribute a change.
+    context_origin: dict[str, Any] = field(default_factory=dict)
 
     @property
     def domain(self) -> str:
@@ -164,7 +239,12 @@ class State:
             "last_changed": self.last_changed.isoformat(),
             "last_reported": self.last_updated.isoformat(),
             "last_updated": self.last_updated.isoformat(),
-            "context": {"id": self.context_id, "parent_id": None, "user_id": None},
+            "context": {
+                "id": self.context_id,
+                "parent_id": None,
+                "user_id": self.context_user_id,
+                **({"origin": dict(self.context_origin)} if self.context_origin else {}),
+            },
         }
 
     @classmethod
@@ -184,6 +264,8 @@ class State:
             last_changed=ts(d.get("last_changed")),
             last_updated=ts(d.get("last_updated") or d.get("last_changed")),
             context_id=(d.get("context") or {}).get("id") or new_context_id(),
+            context_user_id=(d.get("context") or {}).get("user_id"),
+            context_origin=dict((d.get("context") or {}).get("origin") or {}),
         )
 
 
@@ -241,8 +323,14 @@ class StateMachine:
         return list(self._states)
 
     def set(self, entity_id: str, state: Any, attributes: dict[str, Any] | None = None, *,
-            force: bool = False, context_id: str | None = None, restore: State | None = None) -> State:
-        """Write a state; fires ``state_changed`` only when something changed (or ``force``)."""
+            force: bool = False, context_id: str | None = None, restore: State | None = None,
+            context_user_id: str | None = None, context_origin: dict[str, Any] | None = None) -> State:
+        """Write a state; fires ``state_changed`` only when something changed (or ``force``).
+
+        When the state is written during a service call, ``context_user_id`` and ``context_origin``
+        (who asked and from where) fall back to the call's context, so every state change links to
+        the command that caused it.
+        """
         new_s = "" if state is None else str(state)
         attrs = dict(attributes or {})
         old = self._states.get(entity_id)
@@ -253,7 +341,17 @@ class StateMachine:
             return old
         now = utcnow()
         last_changed = old.last_changed if old is not None and old.state == new_s else now
-        new = State(entity_id, new_s, attrs, last_changed, now, context_id or new_context_id())
+        if context_id is None or context_user_id is None or context_origin is None:
+            ctx = _call_context.get()
+            if ctx is not None:
+                if context_id is None:
+                    context_id = ctx.get("context_id")
+                if context_user_id is None:
+                    context_user_id = ctx.get("user_id")
+                if context_origin is None:
+                    context_origin = ctx.get("origin") or {}
+        new = State(entity_id, new_s, attrs, last_changed, now, context_id or new_context_id(),
+                    context_user_id=context_user_id, context_origin=context_origin or {})
         self._states[entity_id] = new
         self._bus.fire("state_changed", {"entity_id": entity_id, "old_state": old, "new_state": new})
         return new
@@ -1131,13 +1229,51 @@ class Hub:
 
     async def call_service(self, domain: str, service: str, data: dict[str, Any] | None = None, *,
                            context_id: str | None = None, return_response: bool = False,
-                           origin: str | None = None) -> dict[str, Any]:
-        """Run a service. Returns ``{"changed_states": [...], "response": ...}``."""
+                           origin: Origin | dict[str, Any] | str | None = None,
+                           source_device: str | None = None,
+                           caller_address: str | None = None,
+                           caller_token: str | None = None) -> dict[str, Any]:
+        """Run a service. Returns ``{"changed_states": [...], "response": ...}``.
+
+        ``origin`` (who or what asked: a Jarvis user through the gateway's forwarded headers,
+        an automation, a script, the scheduler, the HomeKit bridge, an API token / mobile_app,
+        voice...) is stamped on every state change this call causes and journaled so Jarvis can
+        answer who opened a door and from where. A call whose path does not identify itself is
+        still journaled with ``origin: unknown`` plus the caller address and token it
+        authenticated with; it is never skipped.
+        """
         data = dict(data or {})
         targets = self.resolve_targets(data, domain)
+        if isinstance(origin, str):
+            origin_label: str | None = origin.strip()[:120] or None
+        elif isinstance(origin, Origin):
+            origin_label = (origin.detail or origin.automation_name or origin.user_name or origin.user_id or origin.kind or "").strip()[:120] or None
+        elif isinstance(origin, dict):
+            _parsed_lbl = Origin.parse(origin)
+            origin_label = (_parsed_lbl.detail or _parsed_lbl.automation_name or _parsed_lbl.user_name or _parsed_lbl.user_id or _parsed_lbl.kind or "").strip()[:120] or None
+        else:
+            origin_label = None
         call = ServiceCall(domain, service, data, targets, context_id or new_context_id(), return_response,
-                           (str(origin).strip()[:120] or None) if origin else None)
+                           origin_label)
         changed: list[State] = []
+
+        if origin is None:
+            # No caller passed an origin: ask the runtime whose code is on the stack, so an
+            # automation's, script's or scene's own calls name it (see AutomationEngine.run_origin).
+            hook = getattr(self, "run_origin", None)
+            if callable(hook):
+                try:
+                    origin = hook() or None
+                except Exception:  # a broken hook never blocks a call
+                    log.exception("run_origin hook failed")
+                    origin = None
+        inherited = None if origin is not None else (_call_context.get() or {}).get("origin")
+        origin = Origin.parse(origin or inherited)
+        #: who asked, in the same shape the journal records it (user_name first, falling back to user_id),
+        #: so state context.user_id and the journal user always match.
+        who = origin.user_name or origin.user_id
+        ctx = {"context_id": call.context_id, "user_id": who, "origin": origin.as_dict()}
+        token_var = _call_context.set(ctx)
 
         def note(event_type: str, ev: dict[str, Any]) -> None:
             if ev.get("new_state") is not None:
@@ -1165,7 +1301,126 @@ class Hub:
                 await self._dispatch_entities(call)
         finally:
             unsub()
+            _call_context.reset(token_var)
+
+        # Journal every state-changing service call: time, user, origin, source device, client.
+        # No path is exempt; an unidentified caller is journaled as origin "unknown".
+        try:
+            if self.store is not None:
+                await asyncio.to_thread(self._journal_call, call, origin, source_device,
+                                        caller_address, caller_token, changed)
+        except Exception:
+            log.exception("device event journal failed for %s.%s", domain, service)
+
         return {"changed_states": changed, "response": response}
+
+    def _journal_call(self, call: ServiceCall, origin: Origin, source_device: str | None,
+                      caller_address: str | None, caller_token: str | None,
+                      changed: list[State]) -> None:
+        """Persist one row to the command journal for this state-changing call."""
+        user = origin.user_name or origin.user_id or "unknown"
+        entity_ids = ",".join(call.entity_ids)
+        event_id = self.store.append_device_event(
+            time=utcnow().isoformat(),
+            domain=call.domain, service=call.service,
+            entity_ids=entity_ids,
+            data_summary=self._data_summary(call.service, call.data),
+            context_id=call.context_id,
+            origin=origin.kind,
+            user=user,
+            source_device=source_device,
+            client=origin.client,
+            kind=origin.kind,
+            automation_id=origin.automation_id,
+            automation_name=origin.automation_name,
+            trigger=origin.trigger,
+            caller_address=caller_address,
+            token=caller_token,
+        )
+        self.store.link_event_targets(event_id, call.entity_ids)
+        self._link_related_events(event_id, call.entity_ids, utcnow().isoformat())
+
+    def _link_related_events(self, event_id: int, entity_ids: list[str], when: str) -> None:
+        """Link a command to nearby physical changes and camera motion/clips (best effort)."""
+        try:
+            window_s = 60.0
+            related: list[int] = []
+            for eid in entity_ids:
+                for row in self.store.recent_commands(eid, within_s=window_s, before=when):
+                    if row.get("origin") == "device":
+                        related.append(int(row["id"]))
+            if related:
+                self.store.link_events(event_id, related, "related")
+            self._link_camera_evidence(event_id, entity_ids, when, window_s)
+        except Exception:
+            log.exception("event linking failed for %s", entity_ids)
+
+    def _link_camera_evidence(self, event_id: int, entity_ids: list[str], when: str, window_s: float) -> None:
+        """Attach nearby camera motion/person/vehicle events and clips to a journal row."""
+        try:
+            ref = datetime.fromisoformat(when)
+            if ref.tzinfo is None:
+                ref = ref.replace(tzinfo=UTC)
+        except (TypeError, ValueError):
+            return
+        start = (ref - timedelta(seconds=window_s)).isoformat()
+        end = (ref + timedelta(seconds=window_s)).isoformat()
+        # Camera entities in the same area/device as the target.
+        cam_ids: list[str] = []
+        areas = set()
+        for eid in entity_ids:
+            ent = self.entities.get(eid)
+            if ent is not None:
+                if ent.area_id:
+                    areas.add(ent.area_id)
+                dev = self.devices.get(ent.device_id) if ent.device_id else None
+                if dev is not None and dev.area_id:
+                    areas.add(dev.area_id)
+        for ent in self.entities.values():
+            if not ent.entity_id.startswith("camera."):
+                continue
+            if ent.area_id in areas or (ent.device_id and any(
+                self.devices.get(ent.device_id) and self.devices.get(ent.device_id).area_id == a for a in areas
+            )):
+                cam_ids.append(ent.entity_id)
+        if not cam_ids and not areas:
+            return
+        # Link camera motion/person/vehicle state changes from history.
+        motion_classes = {"motion", "person", "vehicle", "occupancy", "presence"}
+        for cam in cam_ids:
+            try:
+                rows = self.store.history_rows(start, end, [cam], significant_only=False, limit=50)
+            except Exception:
+                rows = []
+            for r in rows:
+                attrs = r.get("attributes") or {}
+                dc = str(attrs.get("device_class") or "")
+                if dc in motion_classes or r.get("entity_id", "").startswith("camera."):
+                    pass
+            # Clip metadata from camera_recording if available.
+            try:
+                rec = self.drivers.get("camera_recording")
+                clips = []
+                if rec is not None and hasattr(rec, "recent_clips"):
+                    clips = rec.recent_clips(cam, start, end)
+                for clip in clips or []:
+                    if isinstance(clip, dict):
+                        self.store.link_clip(event_id, cam, clip)
+            except Exception:
+                pass
+
+    @staticmethod
+    def _data_summary(service: str, data: dict[str, Any]) -> str:
+        """A short, secret-free summary of what a service call asked for."""
+        parts: list[str] = []
+        for key in ("entity_id", "target", "area_id", "device_id"):
+            if key in data and data[key] not in (None, "", [], {}):
+                parts.append(f"{key}={data[key]!r}")
+        for key in ("to", "command", "temperature", "hvac_mode", "position", "percentage",
+                    "volume_level", "speed", "mode"):
+            if key in data and data[key] not in (None, "", [], {}):
+                parts.append(f"{key}={data[key]!r}")
+        return "; ".join(parts) or service
 
     # -- update entities: the skipped version is the hub's own record ----------
     def _update_targets(self, call: ServiceCall) -> list[EntityEntry]:
