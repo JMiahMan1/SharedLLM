@@ -323,7 +323,7 @@ export default function VerseActionSheet({
                 aria-pressed={on}
                 className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full"
               >
-                <span className={`h-7 w-7 rounded-full ${c.className} ${on && highlight ? 'ring-2 ring-white ring-offset-2 ring-offset-slate-950' : ''}`} />
+                <span className={`h-7 w-7 rounded-full ${c.className} ${on && highlight ? 'ring-2 ring-[color:var(--site-text)] ring-offset-2 ring-offset-[color:var(--color-surface-2)]' : ''}`} />
               </button>
             );
           })}

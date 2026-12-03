@@ -46,7 +46,7 @@ function Linked({ text, refs, onOpenRef }: { text: string; refs?: StudyBlock['re
         key={`${ref.start}-${index}`}
         type="button"
         onClick={() => onOpenRef(ref.ref)}
-        className="inline rounded-sm px-0.5 text-left text-[var(--page-number)] underline decoration-dotted underline-offset-4 hover:decoration-solid focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
+        className="inline rounded-sm px-0.5 text-left text-[var(--page-number)] underline decoration-dotted underline-offset-4 hover:decoration-solid focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--site-accent)]"
         aria-label={`Open ${ref.ref} in the Bible`}
         data-testid="study-ref"
       >
