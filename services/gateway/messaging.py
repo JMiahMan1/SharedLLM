@@ -130,6 +130,17 @@ class InferenceJobQueue:
             self._redis = redis.from_url(self.redis_url, decode_responses=True)
             log.info(f"Connected to Redis at {self.redis_url} for job queuing.")
 
+    async def read_value(self, key: str) -> str | None:
+        """Read one raw value through the queue's Redis connection.
+
+        Used for the per-mission keys the worker has to poll while a mission
+        runs (the seconds the mission spent preempted).
+        """
+        if not self._redis:
+            await self.connect()
+        assert self._redis is not None
+        return await self._redis.get(key)  # type: ignore[misc]
+
     async def claim_loop(self, name: str, token: str, ttl_seconds: int) -> bool:
         """Whether this worker may run the ``name`` loop right now."""
         if not self._redis:
