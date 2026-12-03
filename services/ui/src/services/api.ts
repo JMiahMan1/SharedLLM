@@ -22,7 +22,7 @@ import type {
   GardenCustomSpeciesIn,
 } from '../types/api';
 import type {
-  MyWeatherPrefs, WeatherCorrelations, WeatherEnergyReport, WeatherIntegrations, WeatherReminder, WeatherResponse,
+  MyWeatherPrefs, WeatherAlert, WeatherCorrelations, WeatherEnergyReport, WeatherIntegrations, WeatherReminder, WeatherResponse,
 } from '../lib/weather';
 import { storageGetSync, storageSet } from '../lib/storage';
 import { carriedKey, isKeyRefusal, recordSignOutReason, signOutReasonFor } from '../lib/signOutNotice';
@@ -253,6 +253,7 @@ import type {
   FoodEntry,
   FoodSearchItem,
   NutritionDay,
+  NutritionHistory,
   HealthMetricHistory,
   HealthMetricSample,
   HealthShare,
@@ -2279,11 +2280,14 @@ export const api = {
     return resp.data as SearchResult;
   },
 
-  async getLogs(limit = 50, levels?: string[]): Promise<LogEntry[]> {
+  async getLogs(limit = 50, levels?: string[], stream?: 'audit'): Promise<LogEntry[]> {
     // Admin only: these are the whole system's logs. `levels` (e.g.
     // ['warning', 'error']) filters server-side over the whole buffer.
+    // `stream: 'audit'` reads the account/admin audit stream, which has its
+    // own, longer retention and never includes device state history.
     const level = levels?.length ? `&level=${encodeURIComponent(levels.join(','))}` : '';
-    const resp = await apiClient.get(`/api/admin/logs?limit=${limit}${level}`);
+    const audit = stream === 'audit' ? '&stream=audit' : '';
+    const resp = await apiClient.get(`/api/admin/logs?limit=${limit}${level}${audit}`);
     // Always a list: the header and dashboard call .filter on it, and an
     // error body ({detail: ...}) used to take the whole app down.
     return Array.isArray(resp.data) ? resp.data : [];
@@ -3070,6 +3074,13 @@ export const api = {
 
   async getNutritionDay(day: string): Promise<NutritionDay> {
     const resp = await apiClient.get(`/api/health/nutrition/day?day=${encodeURIComponent(day)}`);
+    return resp.data;
+  },
+
+  async getNutritionHistory(days = 30, end?: string): Promise<NutritionHistory> {
+    const params = new URLSearchParams({ days: String(days) });
+    if (end) params.set('end', end);
+    const resp = await apiClient.get(`/api/health/nutrition/history?${params.toString()}`);
     return resp.data;
   },
 
@@ -7349,6 +7360,12 @@ export const api = {
   /** Admins: what a hook, action or sensor metric may name (events, services, modes, metrics). */
   async getWeatherIntegrations(): Promise<WeatherIntegrations> {
     const resp = await apiClient.get('/api/weather/integrations');
+    return resp.data;
+  },
+
+  /** Active official weather alerts for the home location. */
+  async getWeatherAlerts(): Promise<{ items: WeatherAlert[]; unavailable?: boolean }> {
+    const resp = await apiClient.get('/api/weather/alerts');
     return resp.data;
   },
 

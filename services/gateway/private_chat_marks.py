@@ -322,6 +322,7 @@ async def _tell_partner(token: str, chat: dict[str, Any], user: str, people: dic
         others,
         lambda person: notify.notice(
             person, "chat", "Private chat", f"{private_chat._display(me)} reacted in your private chat",
+            sender="gateway.private_chat_marks",
             link=target, priority=3, tag=f"private-reaction:{token}",
             actions=[notify.view_action(target)],
             data={"token": token, "private": True, "reaction": True},

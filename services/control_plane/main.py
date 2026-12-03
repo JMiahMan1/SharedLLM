@@ -22,6 +22,10 @@ from services.shared.info_endpoint import info_router
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("control_plane")
 
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("control_plane")
+
 TRACEBACK_RE = re.compile(r"^Traceback \(most recent call last\)|^\s+File ", re.MULTILINE)
 #: This service's own secrets (read once at start), masked wherever they appear in a container's log.
 KNOWN_SECRETS = secret_env_values()

@@ -1071,3 +1071,20 @@ def test_deep_link_shape_for_plan_day():
     assert lnk["query"]["tab"] == "read"
     assert lnk["query"]["ref"] == f"{first['osis']} {first['chapter_start']}:1"
     assert lnk["hash"] == "v1"
+
+
+def test_resolved_version_is_always_in_replies(loaded_client: TestClient):
+    body = loaded_client.get("/passages", params={"ref": "Gen 1:1"}).json()
+    assert body["version"]
+
+    body = loaded_client.get("/passages", params={"ref": "Gen 1:1", "version": "kjv"}).json()
+    assert body["version"] == "kjv"
+
+    body = loaded_client.get("/verse-of-day").json()
+    assert body["version"]
+
+    body = loaded_client.get("/search", params={"q": "Verse"}).json()
+    assert body["version"]
+
+    body = loaded_client.get("/study/notes", params={"ref": "Gen 1:1"}).json()
+    assert body["version"]

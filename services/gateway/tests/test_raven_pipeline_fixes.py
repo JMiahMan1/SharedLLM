@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import inspect
 import json
+from pathlib import Path
 from typing import ClassVar
 
 import pytest
@@ -1212,18 +1213,18 @@ class TestSlotBusyError:
         """Source-level: an inner SlotBusyError handler must sit between
         BackendUnavailable and the generic Exception in the retry inner loop,
         so it propagates without incrementing retry_count. The outer
-        while-loop also has its own SlotBusyError handler after the for-loop."""
+        while-loop also has its own SlotBusyError handler after the inner loop."""
         src = inspect.getsource(agent_loop.AgentLoop)
         lines = src.splitlines()
 
-        # Find the retry inner loop by locating the for-loop over
+        # Find the retry inner loop by locating the loop over
         # MAX_INFERENCE_RETRIES, then check the except clauses inside it.
         for_loop_idx = None
         for i, line in enumerate(lines):
-            if "for retry_count in range(MAX_INFERENCE_RETRIES):" in line:
+            if "for retry_count in range(MAX_INFERENCE_RETRIES):" in line or "while retry_count < MAX_INFERENCE_RETRIES:" in line:
                 for_loop_idx = i
                 break
-        assert for_loop_idx is not None, "for retry_count loop not found"
+        assert for_loop_idx is not None, "retry_count loop not found"
 
         # Scan forward from the for-loop to find the matching try/except block.
         # The inner except clauses appear before the `break` that exits the
@@ -1506,3 +1507,89 @@ class TestResearchPhaseGuard:
             )
             == "research_closed"
         )
+
+
+# ---------------------------------------------------------------- plan: no duplicate workspace
+
+class TestPlanAvoidDuplicateWorkspace:
+    """A mission that already has a workspace plans against it, never against a second.
+
+    The generated plan used to keep a ``WORKSPACE_CREATE`` step even when the
+    mission already belonged to a workspace, so the work redid itself in a fresh
+    ``raven-<project>`` sandbox instead of using the assigned one.
+    """
+
+    def test_a_plan_for_a_mission_with_a_workspace_drops_the_create_step(self):
+        plan = (
+            "1. WEB_SEARCH: research the verses.\n"
+            "2. WORKSPACE_CREATE: create dedicated workspace id `raven-sermon-nkjv` for this mission.\n"
+            "3. FILE_WRITE: write answer.md."
+        )
+        out = agent_loop._plan_avoid_duplicate_workspace(plan, "sermon")
+
+        assert "WORKSPACE_CREATE" not in out.upper()
+        assert "Use the assigned workspace 'sermon' for this step" in out
+        assert "do NOT create another" in out
+
+    def test_a_plan_for_a_mission_without_a_workspace_keeps_its_create_step(self):
+        plan = "1. WORKSPACE_CREATE: create dedicated workspace id `raven-x`.\n2. FILE_WRITE: write answer.md."
+        assert agent_loop._plan_avoid_duplicate_workspace(plan, None) == plan
+        assert agent_loop._plan_avoid_duplicate_workspace(plan, "") == plan
+
+    def test_the_plan_phase_routes_the_generated_plan_through_the_workspace_check(self):
+        src = inspect.getsource(agent_loop.AgentLoop)
+        assert "_plan_avoid_duplicate_workspace(generated_plan, workspace_id)" in src
+
+    def test_the_plan_prompt_names_the_workspace_and_first_party_rules(self):
+        prompt = (Path(__file__).resolve().parents[3] / "prompts" / "raven_plan_prompt.md").read_text()
+        lowered = prompt.lower()
+        assert "already has a workspace" in lowered, "the planner must know an assigned workspace wins"
+        assert "do not create another" in lowered, "the planner must not plan a second create for an assigned workspace"
+        assert "biblerequest" in lowered, "scripture work should plan the Bible tool, not web search"
+        assert "first-party" in lowered, "the planner should prefer a first-party tool over web search"
+
+
+# ---------------------------------------------------------------- same-file re-reads
+
+class TestCompactUnchangedWorkspaceRead:
+    """An unchanged same-file re-read becomes a short note, not a full re-read."""
+
+    def _read_result(self, path, content, start=1, end=3, total=3):
+        return {
+            "status": "SUCCESS",
+            "message": f"Read {path}",
+            "detail": {
+                "path": path,
+                "content": content,
+                "start_line": start,
+                "end_line": end,
+                "total_lines": total,
+            },
+        }
+
+    def test_an_unchanged_reread_returns_a_note_and_keeps_the_pointer(self):
+        cache = {}
+        first = self._read_result("notes/recipe.md", "line1\nline2\nline3")
+        second = self._read_result("notes/recipe.md", "line1\nline2\nline3")
+
+        out1 = agent_loop._compact_unchanged_workspace_read(first, cache, step=2)
+        out2 = agent_loop._compact_unchanged_workspace_read(second, cache, step=5)
+
+        assert out1["detail"]["content"] == "line1\nline2\nline3"
+        assert "unchanged since step 2" in out2["message"]
+        assert out2["detail"]["unchanged_since_step"] == 2
+        assert out2["detail"]["path"] == "notes/recipe.md"
+        assert "content" not in out2["detail"]
+        assert out2["detail"]["content_sha256"]
+
+    def test_a_changed_file_is_reread_normally(self):
+        cache = {}
+        first = self._read_result("notes/recipe.md", "original")
+        second = self._read_result("notes/recipe.md", "updated")
+
+        agent_loop._compact_unchanged_workspace_read(first, cache, step=1)
+        out2 = agent_loop._compact_unchanged_workspace_read(second, cache, step=4)
+
+        assert "unchanged since" not in out2["message"]
+        assert out2["detail"]["content"] == "updated"
+        assert cache["notes/recipe.md"]["step"] == 4

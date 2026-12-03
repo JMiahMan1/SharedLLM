@@ -18,20 +18,76 @@ from pydantic import BaseModel
 
 from services.common.logging_utils import redact_secrets, secret_env_values
 from services.common.secrets import secret_matches
-from services.config import IDENTITY_SVC_URL, INTERNAL_SECRET, LOG_MAX_ENTRIES, LOG_RETENTION_DAYS, REDIS_URL
+from services.config import (
+    IDENTITY_SVC_URL,
+    INTERNAL_SECRET,
+    LOG_AUDIT_RETENTION_DAYS,
+    LOG_INFO_MAX_BYTES,
+    LOG_MAX_ENTRIES,
+    LOG_RETENTION_DAYS,
+    REDIS_URL,
+)
 from services.shared.info_endpoint import info_router
 
 _redis_client: redis.Redis | None = None
 
+#: Every non-audit entry, newest first for the default admin view.
+ENTRIES_KEY = "logs:entries"
+#: Indexes over ENTRIES_KEY so a per-level budget can trim only INFO, and a
+#: warning filter does not have to scan past tens of thousands of INFO lines.
+INFO_KEY = "logs:entries:info"
+IMPORTANT_KEY = "logs:entries:important"
+#: Bytes currently held by INFO entries (trimmed with INFO_KEY).
+INFO_BYTES_KEY = "logs:entries:info:bytes"
+#: Account and admin events, kept apart with their own, longer retention.
+AUDIT_KEY = "logs:audit"
+
+#: A single write trims at most this many INFO entries. A burst far above the
+#: budget leaves the rest for the next write instead of holding the request.
+TRIM_BATCH = 1000
+#: Members fetched per command while trimming: a bulk drop of one chunk is a
+#: handful of round trips, not one per entry.
+TRIM_CHUNK = 2000
+
+
+async def purge_expired(r: redis.Redis, now: float | None = None) -> dict[str, int]:
+    """Remove entries past their retention window from every stream."""
+    now = time.time() if now is None else now
+    log_cutoff = now - (LOG_RETENTION_DAYS * 86400)
+    audit_cutoff = now - (LOG_AUDIT_RETENTION_DAYS * 86400)
+    removed = {
+        "entries": await r.zremrangebyscore(ENTRIES_KEY, 0, log_cutoff),
+        "info": await r.zremrangebyscore(INFO_KEY, 0, log_cutoff),
+        "important": await r.zremrangebyscore(IMPORTANT_KEY, 0, log_cutoff),
+        "audit": await r.zremrangebyscore(AUDIT_KEY, 0, audit_cutoff),
+    }
+    # Retention removed INFO members directly; recount what the byte budget
+    # still accounts for rather than trusting an increment that skipped them.
+    await _recount_info_bytes(r)
+    return removed
+
+
+async def _recount_info_bytes(r: redis.Redis) -> None:
+    members = await r.zrange(INFO_KEY, 0, -1)
+    await r.set(INFO_BYTES_KEY, sum(len(member) for member in members))
+
+
 async def retention_cleanup_task():
-    """Periodically remove logs older than LOG_RETENTION_DAYS."""
+    """Periodically remove entries older than their retention window."""
     while True:
         try:
             r = await get_redis()
-            cutoff = time.time() - (LOG_RETENTION_DAYS * 86400)
-            removed = await r.zremrangebyscore("logs:entries", 0, cutoff)
-            if removed > 0:
-                py_logging.info(f"[Retention] Purged {removed} logs older than {LOG_RETENTION_DAYS} days")
+            removed = await purge_expired(r)
+            total = sum(removed.values())
+            if total > 0:
+                py_logging.info(
+                    "[Retention] Purged %s logs (entries=%s info=%s important=%s audit=%s)",
+                    total,
+                    removed["entries"],
+                    removed["info"],
+                    removed["important"],
+                    removed["audit"],
+                )
         except Exception as e:
             py_logging.error(f"[Retention] Cleanup error: {e}")
         await asyncio.sleep(3600)
@@ -57,13 +113,22 @@ async def lifespan(app: FastAPI):
     # Resolve runtime config from Identity service. The limits were imported
     # by value before this ran, so take the resolved ones (log_retention_days /
     # log_max_entries settings) or the Identity settings would never apply.
-    global LOG_RETENTION_DAYS, LOG_MAX_ENTRIES
+    global LOG_RETENTION_DAYS, LOG_MAX_ENTRIES, LOG_INFO_MAX_BYTES, LOG_AUDIT_RETENTION_DAYS
     from services import config as runtime_config
     await runtime_config.resolve_runtime_config()
     LOG_RETENTION_DAYS = runtime_config.LOG_RETENTION_DAYS
     LOG_MAX_ENTRIES = runtime_config.LOG_MAX_ENTRIES
+    LOG_INFO_MAX_BYTES = runtime_config.LOG_INFO_MAX_BYTES
+    LOG_AUDIT_RETENTION_DAYS = runtime_config.LOG_AUDIT_RETENTION_DAYS
 
-    py_logging.info(f"[Logging] Redis backend initialized (retention={LOG_RETENTION_DAYS}d, max_entries={LOG_MAX_ENTRIES})")
+    py_logging.info(
+        "[Logging] Redis backend initialized (retention=%sd, info_max_entries=%s, "
+        "info_max_bytes=%s, audit_retention=%sd)",
+        LOG_RETENTION_DAYS,
+        LOG_MAX_ENTRIES,
+        LOG_INFO_MAX_BYTES,
+        LOG_AUDIT_RETENTION_DAYS,
+    )
     task = asyncio.create_task(retention_cleanup_task())
     alerts = asyncio.create_task(error_alert_task())
     yield
@@ -149,6 +214,13 @@ class LogEntry(BaseModel):
     level: str = "INFO"
     message: str
     context: dict | None = None
+    #: Account/admin event: store in the separate ``logs:audit`` stream.
+    audit: bool = False
+
+
+class LogBatch(BaseModel):
+    entries: list[LogEntry]
+
 
 def _parse_levels(levels: str | None) -> set[str]:
     """``"warning,error"`` -> ``{"WARNING", "WARN", "ERROR"}``; empty means any."""
@@ -158,21 +230,121 @@ def _parse_levels(levels: str | None) -> set[str]:
     return wanted
 
 
+def _as_int(value: Any, default: int = 0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+async def _trim_info(r: redis.Redis) -> None:
+    """Trim only INFO entries, oldest first, until both INFO budgets fit.
+
+    Warnings, errors and the audit stream are in separate keys, so routine
+    INFO can never evict them no matter how much of it arrives.
+
+    A single write drops at most ``TRIM_BATCH`` entries, fetched and removed
+    in bulk: one flood write must not hold the request while it compares
+    thousands of members entry by entry. The next write continues.
+    """
+    count = _as_int(await r.zcard(INFO_KEY))
+    size = _as_int(await r.get(INFO_BYTES_KEY))
+    drop: list[str] = []
+    removed_bytes = 0
+    while (
+        LOG_MAX_ENTRIES > 0 and count - len(drop) > LOG_MAX_ENTRIES
+    ) or (
+        LOG_INFO_MAX_BYTES > 0 and size - removed_bytes > LOG_INFO_MAX_BYTES
+    ):
+        chunk = await r.zrange(INFO_KEY, len(drop), len(drop) + TRIM_CHUNK - 1)
+        if not chunk:
+            break
+        for member in chunk:
+            still_over = (
+                (LOG_MAX_ENTRIES > 0 and count - len(drop) > LOG_MAX_ENTRIES)
+                or (LOG_INFO_MAX_BYTES > 0 and size - removed_bytes > LOG_INFO_MAX_BYTES)
+            )
+            if not still_over or len(drop) >= TRIM_BATCH:
+                break
+            drop.append(member)
+            removed_bytes += len(member)
+        if len(chunk) < TRIM_CHUNK or len(drop) >= TRIM_BATCH:
+            break
+    if not drop:
+        return
+    await r.zrem(INFO_KEY, *drop)
+    await r.zrem(ENTRIES_KEY, *drop)
+    await r.decrby(INFO_BYTES_KEY, removed_bytes)
+
+
+async def _store_entry(entry: LogEntry) -> dict[str, Any]:
+    """Sanitize, store in the right stream, trim INFO, broadcast. One write."""
+    sanitized_message = sanitize_log_payload(entry.message)
+    sanitized_context = sanitize_log_payload(entry.context or {})
+
+    now = time.time()
+    log_dict = {
+        "user_id": entry.user_id,
+        "timestamp": datetime.fromtimestamp(now).strftime('%Y-%m-%d %H:%M:%S'),
+        "service": entry.service,
+        "level": entry.level,
+        "message": sanitized_message,
+        "context": sanitized_context,
+        "_ts": now,
+    }
+    if entry.audit:
+        log_dict["audit"] = True
+
+    r = await get_redis()
+    member = json.dumps(log_dict)
+    level = str(entry.level or "").upper()
+
+    if entry.audit:
+        # Account and admin events: never mixed with routine service lines, and
+        # aged only by their own, longer retention.
+        await r.zadd(AUDIT_KEY, {member: now})
+        cutoff = now - (LOG_AUDIT_RETENTION_DAYS * 86400)
+        await r.zremrangebyscore(AUDIT_KEY, 0, cutoff)
+    else:
+        await r.zadd(ENTRIES_KEY, {member: now})
+        if level in ("INFO", "DEBUG", "NOTSET"):
+            await r.zadd(INFO_KEY, {member: now})
+            await r.incrby(INFO_BYTES_KEY, len(member))
+            await _trim_info(r)
+        else:
+            await r.zadd(IMPORTANT_KEY, {member: now})
+
+    # Broadcast via PubSub for WebSocket streaming
+    broadcast_payload = {k: v for k, v in log_dict.items() if k != "_ts"}
+    await r.publish("logs:stream", json.dumps(broadcast_payload))
+    return log_dict
+
+
 async def _fetch_logs(
     service: str | None = None,
     user_id: str | None = None,
     limit: int = 100,
     levels: str | None = None,
+    stream: str | None = None,
 ):
     r = await get_redis()
-    cutoff = time.time() - (LOG_RETENTION_DAYS * 86400)
     wanted_levels = _parse_levels(levels)
+    audit = (stream or "").lower() == "audit"
+    if audit:
+        cutoff = time.time() - (LOG_AUDIT_RETENTION_DAYS * 86400)
+        key = AUDIT_KEY
+    else:
+        cutoff = time.time() - (LOG_RETENTION_DAYS * 86400)
+        # A filter for warnings/errors reads the protected index, so the answer
+        # does not depend on how much routine INFO arrived after the warning.
+        only_problems = bool(wanted_levels) and not (wanted_levels & {"INFO", "DEBUG", "NOTSET", "*"})
+        key = IMPORTANT_KEY if only_problems else ENTRIES_KEY
 
-    # Fetch entries within the retention window, newest first. A level filter
-    # scans the whole buffer: warnings are rare among the request lines, and a
-    # 10x window would only ever see the last few minutes.
-    scan = LOG_MAX_ENTRIES if wanted_levels else limit * 10
-    entries = await r.zrevrangebyscore("logs:entries", "+inf", cutoff, start=0, num=scan)
+    # Without a level filter only the newest few pages matter. A filtered read
+    # walks the whole protected stream (or the audit stream) so a warning from
+    # earlier in the retention window is still found.
+    scan = limit * 10 if not wanted_levels else max(limit * 10, 5000)
+    entries = await r.zrevrangebyscore(key, "+inf", cutoff, start=0, num=scan)
 
     results = []
     for entry_json in entries:
@@ -232,50 +404,56 @@ async def get_logs(user_id: str | None = None, service: str | None = None, limit
     return await _fetch_logs(service=service, user_id=user_id, limit=_resolve_limit(limit, lines))
 
 @app.get("/api/admin/logs")
-async def get_logs_admin_api(service: str | None = None, limit: int | None = None, lines: int | None = None, level: str | None = None, x_internal_secret: str | None = Header(default=None)):
+async def get_logs_admin_api(service: str | None = None, limit: int | None = None, lines: int | None = None, level: str | None = None, stream: str | None = None, x_internal_secret: str | None = Header(default=None)):
     _require_internal_secret(x_internal_secret)
-    return await _fetch_logs(service=service, user_id="admin", limit=_resolve_limit(limit, lines), levels=level)
+    return await _fetch_logs(
+        service=service,
+        user_id="admin",
+        limit=_resolve_limit(limit, lines),
+        levels=level,
+        stream=stream,
+    )
+
+
+@app.get("/api/admin/audit")
+async def get_audit_admin_api(service: str | None = None, limit: int | None = None, lines: int | None = None, level: str | None = None, x_internal_secret: str | None = Header(default=None)):
+    _require_internal_secret(x_internal_secret)
+    return await _fetch_logs(
+        service=service,
+        user_id="admin",
+        limit=_resolve_limit(limit, lines),
+        levels=level,
+        stream="audit",
+    )
+
 
 @app.delete("/api/logs")
 @app.delete("/api/admin/logs")
 async def clear_logs(x_internal_secret: str | None = Header(default=None)):
     _require_internal_secret(x_internal_secret)
     r = await get_redis()
-    await r.delete("logs:entries")
+    await r.delete(ENTRIES_KEY, INFO_KEY, IMPORTANT_KEY, INFO_BYTES_KEY, AUDIT_KEY)
     return {"status": "success", "message": "Logs cleared"}
+
 
 @app.post("/log")
 @app.post("/logs")
 @app.post("/api/logs")
 async def log_event(entry: LogEntry, x_internal_secret: str | None = Header(default=None)):
     _require_internal_secret(x_internal_secret)
-    sanitized_message = sanitize_log_payload(entry.message)
-    sanitized_context = sanitize_log_payload(entry.context or {})
-
-    now = time.time()
-    log_dict = {
-        "user_id": entry.user_id,
-        "timestamp": datetime.fromtimestamp(now).strftime('%Y-%m-%d %H:%M:%S'),
-        "service": entry.service,
-        "level": entry.level,
-        "message": sanitized_message,
-        "context": sanitized_context,
-        "_ts": now,
-    }
-
-    r = await get_redis()
-
-    # Store in sorted set (score = timestamp for range queries and retention)
-    await r.zadd("logs:entries", {json.dumps(log_dict): now})
-
-    # Enforce max entries (trim oldest)
-    await r.zremrangebyrank("logs:entries", 0, -LOG_MAX_ENTRIES - 1)
-
-    # Broadcast via PubSub for WebSocket streaming
-    broadcast_payload = {k: v for k, v in log_dict.items() if k != "_ts"}
-    await r.publish("logs:stream", json.dumps(broadcast_payload))
-
+    await _store_entry(entry)
     return {"status": "success"}
+
+
+@app.post("/api/logs/batch")
+async def log_batch(batch: LogBatch, x_internal_secret: str | None = Header(default=None)):
+    """Ingest one batch from a service's shared handler (services/common/central_log.py)."""
+    _require_internal_secret(x_internal_secret)
+    stored = 0
+    for entry in batch.entries[:500]:
+        await _store_entry(entry)
+        stored += 1
+    return {"status": "success", "stored": stored}
 
 # --- WebSocket Streaming via Redis PubSub ---
 async def _ws_authorized(websocket: WebSocket) -> bool:
