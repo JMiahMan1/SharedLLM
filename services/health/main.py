@@ -80,6 +80,10 @@ from services.shared.info_endpoint import info_router
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [%(name)s] %(message)s")
 log = logging.getLogger("health")
 
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("health")
+
 _START_TIME = time.time()
 DEFAULT_DATABASE_URL = "sqlite:////data/health.db"
 METRICS = tuple(scoring.METRIC_UNITS)
@@ -499,6 +503,8 @@ class ProfileUpdate(BaseModel):
     weekly_active_minutes: int | None = None
     # Partial: only the switches being changed (``preferences.SWITCHES``).
     metrics: dict[str, StrictBool] | None = None
+    # The dashboard card order, sizes and hidden flags (``preferences.DASHBOARD_CARDS``).
+    dashboard: list[dict[str, Any]] | None = None
 
     @field_validator("birth_year")
     @classmethod
@@ -743,6 +749,17 @@ def _stored_metrics(session: Session, user: str) -> dict:
     return stored if isinstance(stored, dict) else {}
 
 
+def _stored_dashboard(session: Session, user: str) -> list:
+    row = session.get(HealthPreferences, user)
+    if row is None:
+        return []
+    try:
+        stored = json.loads(row.dashboard_json or "[]")
+    except (TypeError, ValueError):
+        return []
+    return stored if isinstance(stored, list) else []
+
+
 def _metrics_on(session: Session, user: str, profile: HealthProfile | None) -> dict[str, bool]:
     return preferences.resolve(_stored_metrics(session, user), minor=_is_minor(profile))
 
@@ -755,6 +772,8 @@ def _profile_out(session: Session, profile: HealthProfile | None, user: str, *, 
     switches = {
         "metrics": preferences.resolve(_stored_metrics(session, user), minor=minor),
         "metric_catalog": preferences.catalog(minor=minor),
+        "dashboard": preferences.resolve_dashboard(_stored_dashboard(session, user)),
+        "dashboard_catalog": preferences.dashboard_catalog(),
     }
     if profile is None:
         return {
@@ -795,23 +814,34 @@ def put_profile(body: ProfileUpdate, request: Request, session: Session = Depend
         session.add(profile)
     changes = body.model_dump(exclude_unset=True)
     metric_changes = changes.pop("metrics", None)
+    dashboard_changes = changes.pop("dashboard", None)
+    clean_dashboard = None
+    if dashboard_changes is not None:
+        try:
+            clean_dashboard = preferences.validate_dashboard(dashboard_changes)
+        except ValueError as exc:
+            session.rollback()
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     for key, value in changes.items():
         setattr(profile, key, value)
     age = _age_years(profile)
     if _family_minor(request) or (age is not None and age < 18):
         profile.kid_mode = True
     profile.updated_at = utcnow()
-    if metric_changes:
-        try:
-            clean = preferences.validate(metric_changes, minor=_is_minor(profile))
-        except ValueError as exc:
-            session.rollback()
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if metric_changes or clean_dashboard is not None:
         row = session.get(HealthPreferences, user)
         if row is None:
             row = HealthPreferences(user_id=user)
             session.add(row)
-        row.metrics_json = json.dumps({**_stored_metrics(session, user), **clean})
+        if metric_changes:
+            try:
+                clean = preferences.validate(metric_changes, minor=_is_minor(profile))
+            except ValueError as exc:
+                session.rollback()
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            row.metrics_json = json.dumps({**_stored_metrics(session, user), **clean})
+        if clean_dashboard is not None:
+            row.dashboard_json = json.dumps(clean_dashboard)
         row.updated_at = utcnow()
     session.commit()
     session.refresh(profile)

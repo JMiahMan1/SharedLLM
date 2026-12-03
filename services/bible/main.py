@@ -113,6 +113,10 @@ from services.shared.info_endpoint import info_router
 
 log = logging.getLogger(__name__)
 
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("bible")
+
 _START_TIME = time.time()
 
 DEFAULT_DATABASE_URL = "sqlite:////data/bible.db"
@@ -1083,6 +1087,7 @@ def search(
     except meaning_mod.MeaningUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     body["query"] = q
+    body["version"] = resolved
     return body
 
 

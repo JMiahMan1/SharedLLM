@@ -34,6 +34,7 @@ from sqlmodel import Session, SQLModel, create_engine, select
 
 from services.common import app_vetting, book_metadata, device_noun, ha_redirect, household_tz, video_calls
 from services.common import concern_monitor as concern_levels
+from services.common.audit import audit as central_audit
 from services.common.http import get_client, get_client_insecure
 from services.common.screen_time import (
     LOCKED_SECTIONS,
@@ -181,6 +182,10 @@ from services.shared.info_endpoint import info_router
 # Config
 
 log = logging.getLogger("identity")
+
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("identity")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [%(name)s] %(message)s")
 
 
@@ -4275,6 +4280,7 @@ def login(req: LoginRequest, request: Request, session: Session = Depends(get_se
         len(_recent_failures(user_key, now)) >= _LOGIN_MAX_PER_USER
         or len(_recent_failures(ip_key, now)) >= _LOGIN_MAX_PER_IP
     ):
+        central_audit("auth.sign_in_blocked", user=req.username, origin=ip, service="identity", reason="too_many_attempts")
         raise HTTPException(
             status_code=429,
             detail="Too many sign-in attempts. Wait fifteen minutes, then try again.",
@@ -4284,15 +4290,18 @@ def login(req: LoginRequest, request: Request, session: Session = Depends(get_se
     if not user or not user.password_hash:
         _recent_failures(user_key, now).append(now)
         _recent_failures(ip_key, now).append(now)
+        central_audit("auth.sign_in_failed", user=req.username, origin=ip, service="identity", reason="unknown_user")
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
     if not verify_password(req.password, user.password_hash):
         _recent_failures(user_key, now).append(now)
         _recent_failures(ip_key, now).append(now)
+        central_audit("auth.sign_in_failed", user=user.username, origin=ip, service="identity", reason="bad_password")
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
     _LOGIN_FAILURES.pop(user_key, None)
     _LOGIN_FAILURES.pop(ip_key, None)
+    central_audit("auth.sign_in", user=user.username, origin=ip, service="identity")
 
     session_key = _get_user_api_key(user)
     if not session_key:
@@ -5435,12 +5444,14 @@ _MODEL_KEYS = {
 @app.post("/api/settings")
 def update_settings_bulk(
     body: dict[str, str],
+    request: Request = None,
     session: Session = Depends(get_session),
     auth: bool = Depends(require_admin_or_internal)
 ):
     """
     Securely accept raw keys and commit them to the database without logging the raw payload.
     """
+    changed_keys: list[str] = []
     for key, value in body.items():
         if key in _MODEL_KEYS and not (value or "").strip():
             raise HTTPException(
@@ -5455,8 +5466,21 @@ def update_settings_bulk(
         else:
             setting.value = value
         session.add(setting)
+        changed_keys.append(key)
 
     session.commit()
+    # Names only: a value can be a credential, so it never reaches the audit
+    # streams. One event per key keeps "who changed which setting" searchable.
+    if request is not None:
+        for key in changed_keys:
+            _audit(
+                request,
+                session,
+                "setting.update",
+                key,
+                changes=[{"field": "value", "change": "changed"}],
+                note="bulk settings save",
+            )
     return {"status": "SUCCESS"}
 
 @app.get("/api/settings/{key}", response_model=GlobalSettingRead)
@@ -5479,7 +5503,7 @@ def get_setting(
     return setting
 
 @app.patch("/api/settings/{key}", response_model=GlobalSettingRead)
-def update_setting(key: str, body: GlobalSettingUpdate, session: Session = Depends(get_session), auth: bool = Depends(require_admin_or_internal)):
+def update_setting(key: str, body: GlobalSettingUpdate, request: Request = None, session: Session = Depends(get_session), auth: bool = Depends(require_admin_or_internal)):
     if key in _MODEL_KEYS and not (body.value or "").strip():
         raise HTTPException(
             status_code=400,
@@ -5500,6 +5524,14 @@ def update_setting(key: str, body: GlobalSettingUpdate, session: Session = Depen
     session.add(setting)
     session.commit()
     session.refresh(setting)
+    if request is not None:
+        _audit(
+            request,
+            session,
+            "setting.update",
+            key,
+            changes=[{"field": "value", "change": "changed"}],
+        )
     if key in _MASKED_SETTINGS:
         return GlobalSettingRead(key=key, value="***" if setting.value else "", description=setting.description)
     return setting
@@ -6259,16 +6291,41 @@ def delete_workspace_session(
 # Per-user website/widget theme (same pack schema as the web client)
 #: A phone fix older than this is not "where they are" for the weather.
 WEATHER_LIVE_MAX_AGE_S = 6 * 3600
+#: What each person may switch off for weather notices (docs/WEATHER.md).
+WEATHER_NOTIFICATION_KEYS = ("storms", "warnings", "outlook", "reminders")
+WEATHER_OUTLOOK_TIME = "06:30"
 
 
 def _weather_prefs(session: Session, username: str) -> dict:
-    """What the person chose: ``follow`` their phone, their own ``location``, ``units``."""
+    """What the person chose: ``follow`` their phone, their own ``location``, ``units``,
+    and their weather notice settings with the defaults for their age."""
     row = session.exec(select(UserWeatherSetting).where(UserWeatherSetting.username == username)).first()
     try:
         data = json.loads(row.data) if row and row.data else {}
     except (ValueError, TypeError):
         data = {}
-    return {"location": data.get("location"), "units": data.get("units"), "follow": data.get("follow") is True}
+    user = session.exec(select(User).where(User.username == username)).first()
+    minor = bool(user and (user.family_role or "other") in roles.MINOR_FAMILY_ROLES)
+    notifications = {"storms": True, "warnings": True, "outlook": not minor, "reminders": True}
+    saved = data.get("notifications")
+    if isinstance(saved, dict):
+        for key in WEATHER_NOTIFICATION_KEYS:
+            if isinstance(saved.get(key), bool):
+                notifications[key] = saved[key]
+    outlook_time = data.get("outlook_time")
+    if not isinstance(outlook_time, str) or not _valid_outlook_time(outlook_time):
+        outlook_time = WEATHER_OUTLOOK_TIME
+    return {"location": data.get("location"), "units": data.get("units"), "follow": data.get("follow") is True,
+            "notifications": notifications, "outlook_time": outlook_time}
+
+
+def _valid_outlook_time(value: str) -> bool:
+    """``HH:MM`` on a 24 hour clock."""
+    try:
+        hour, minute = (int(part) for part in value.split(":", 1))
+    except (TypeError, ValueError):
+        return False
+    return 0 <= hour <= 23 and 0 <= minute <= 59 and len(value) == 5
 
 
 def _weather_live_location(session: Session, username: str, now: float | None = None) -> dict | None:
@@ -6313,7 +6370,10 @@ def update_user_weather(body: dict, session: Session = Depends(get_session), use
     ``location``: ``{name, latitude, longitude}`` or null (back to the
     household default the admin set). ``follow``: true to use where their
     phone is (falling back to ``location``, then the household's). ``units``:
-    "imperial", "metric" or null. Missing keys are preserved.
+    "imperial", "metric" or null. ``notifications``: an object with any of
+    ``storms``, ``warnings``, ``outlook`` and ``reminders`` set true or false.
+    ``outlook_time``: "HH:MM" local, or null for 06:30. Missing keys are
+    preserved.
     """
     row = session.exec(select(UserWeatherSetting).where(UserWeatherSetting.username == user.username)).first()
     if row is None:
@@ -6351,6 +6411,30 @@ def update_user_weather(body: dict, session: Session = Depends(get_session), use
             data["units"] = body["units"]
         else:
             raise HTTPException(status_code=422, detail="units must be imperial or metric")
+    if "notifications" in body:
+        raw = body["notifications"]
+        if raw is None:
+            data.pop("notifications", None)
+        elif not isinstance(raw, dict):
+            raise HTTPException(status_code=422, detail="notifications must be an object")
+        else:
+            saved = data.get("notifications")
+            saved = dict(saved) if isinstance(saved, dict) else {}
+            for key, value in raw.items():
+                if key not in WEATHER_NOTIFICATION_KEYS:
+                    raise HTTPException(status_code=422, detail=f"unknown weather notification {key!r}")
+                if not isinstance(value, bool):
+                    raise HTTPException(status_code=422, detail=f"{key} must be true or false")
+                saved[key] = value
+            data["notifications"] = saved
+    if "outlook_time" in body:
+        value = body["outlook_time"]
+        if value is None:
+            data.pop("outlook_time", None)
+        elif isinstance(value, str) and _valid_outlook_time(value):
+            data["outlook_time"] = value
+        else:
+            raise HTTPException(status_code=422, detail="outlook_time must be HH:MM")
     row.data = json.dumps(data)
     session.add(row)
     session.commit()

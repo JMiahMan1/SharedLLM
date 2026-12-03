@@ -60,12 +60,16 @@ class HealthPreferences(SQLModel, table=True):  # type: ignore
     A separate table rather than profile columns, so an existing database
     gains it from ``create_all`` with no migration. ``metrics_json`` holds
     only the switches the person changed; the rest keep their defaults.
+    ``dashboard_json`` holds the person's card order, sizes and hidden flags
+    (``preferences.DASHBOARD_CARDS``); an empty value resolves to the default
+    dashboard, so a new profile needs no row at all.
     """
 
     __table_args__ = {"extend_existing": True}
 
     user_id: str = Field(primary_key=True)
     metrics_json: str = Field(default="{}")
+    dashboard_json: str = Field(default="[]")
     updated_at: str = Field(default_factory=utcnow)
 
 
