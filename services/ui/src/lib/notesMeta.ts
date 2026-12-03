@@ -138,6 +138,17 @@ export function noteDisplayBody(content: string, title?: string): string {
   return body;
 }
 
+/**
+ * A note's size the way a card should read it ("12 KB"), or '' when the
+ * byte count did not come back. Not every note carries usable bytes (a
+ * JSON-only or unencrypted drive can omit the size entirely), and rounding an
+ * undefined size put "NaN KB" on every card without a preview.
+ */
+export function noteSizeLabel(bytes: number | undefined): string {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) return '';
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
 export interface ChecklistItem {
   text: string;
   checked: boolean;

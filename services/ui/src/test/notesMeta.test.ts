@@ -19,6 +19,7 @@ import {
   mergeLegacyMeta,
   noteKind,
   notePreview,
+  noteSizeLabel,
   parseChecklist,
   parseNoteQuery,
   parseNotesIndex,
@@ -152,6 +153,16 @@ describe('notesMeta', () => {
     expect(noteKind('- [ ] milk')).toBe('list');
     expect(noteKind('just words')).toBe('note');
     expect(noteKind(undefined)).toBe('note');
+  });
+
+  it('shows a note\'s size as a card reads it, never as NaN KB', () => {
+    expect(noteSizeLabel(2048)).toBe('2 KB');
+    expect(noteSizeLabel(1024)).toBe('1 KB');
+    expect(noteSizeLabel(10)).toBe('1 KB'); // a short note still says 1 KB, not 0
+    expect(noteSizeLabel(undefined)).toBe('');
+    expect(noteSizeLabel(NaN)).toBe('');
+    expect(noteSizeLabel(0)).toBe('');
+    expect(noteSizeLabel(-5)).toBe('');
   });
 
   it('parses Keep-style search operators', () => {
