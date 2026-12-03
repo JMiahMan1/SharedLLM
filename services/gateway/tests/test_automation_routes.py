@@ -56,7 +56,7 @@ def hub(monkeypatch):
         "/api/homehub/climate": CLIMATE,
     }
 
-    async def call(method, path, *, creds=None, params=None, json=None, timeout=None):
+    async def call(method, path, *, creds=None, params=None, json=None, timeout=None, request=None):
         via = "secret" if creds is None else f"{creds.get('ha_url')}|{creds.get('ha_token')}"
         seen.append((method, path, via, params, json))
         if path in answers:
@@ -285,11 +285,13 @@ async def test_the_hub_is_reached_with_the_right_credentials(monkeypatch):
     monkeypatch.setattr(automation_routes, "INTERNAL_SECRET", "made-up-secret")
     await automation_routes._hub("PUT", "/api/homehub/climate/settings", json={})
     assert sent[-1]["url"] == f"{config.HOMEHUB_URL}/api/homehub/climate/settings"
-    assert sent[-1]["headers"] == {"Authorization": "Bearer made-up-secret"}
+    assert sent[-1]["headers"]["Authorization"] == "Bearer made-up-secret"
+    assert "X-Jarvis-Origin" in sent[-1]["headers"]
     creds = {"ha_url": "http://hub.example:8123/", "ha_token": "made-up-token"}
     await automation_routes._hub("GET", "/api/homehub/automations", creds=creds)
     assert sent[-1]["url"] == "http://hub.example:8123/api/homehub/automations"
-    assert sent[-1]["headers"] == {"Authorization": "Bearer made-up-token"}
+    assert sent[-1]["headers"]["Authorization"] == "Bearer made-up-token"
+    assert "X-Jarvis-Origin" in sent[-1]["headers"]
     # No HA login of their own: the hub's own login (the routes filter or check first), which
     # only ever goes to HOMEHUB_URL, never to HA_URL.
     monkeypatch.setattr(config, "HA_URL", "http://real-ha.example:8123")
@@ -297,7 +299,8 @@ async def test_the_hub_is_reached_with_the_right_credentials(monkeypatch):
     monkeypatch.setattr(config, "INTERNAL_SECRET", "made-up-secret")
     await automation_routes._hub("GET", "/api/homehub/automations", creds={"ha_url": "", "ha_token": ""})
     assert sent[-1]["url"] == "http://hub.example:8123/api/homehub/automations"
-    assert sent[-1]["headers"] == {"Authorization": "Bearer made-up-secret"}
+    assert sent[-1]["headers"]["Authorization"] == "Bearer made-up-secret"
+    assert "X-Jarvis-Origin" in sent[-1]["headers"]
     # No hub at all: a clear 503.
     monkeypatch.setattr(config, "HA_URL", None)
     monkeypatch.setattr(config, "HOMEHUB_URL", "")

@@ -20,7 +20,8 @@ import {
 } from '../../lib/discoveredDevices';
 import type { HubEntry } from '../../lib/discoveredDevices';
 import {
-  ago, getHardwareDevice, setDeviceDisabled, updateEntity, type HardwareDetail, type HardwareDevice, type HardwareEntity,
+  ago, getHardwareDevice, getHardwareDeviceUsage, setDeviceDisabled, updateEntity,
+  type DeviceUsageSummary, type HardwareDetail, type HardwareDevice, type HardwareEntity,
 } from '../../lib/hardware';
 import { controlKind, usedSiblings } from '../../lib/deviceControls';
 import {
@@ -287,6 +288,64 @@ function Info({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
+function usageLabel(row: DeviceUsageSummary['recent'][number]): string {
+  const who = row.user || row.automation_name || (row.kind === 'automation' ? 'Automation' : row.origin || 'Unknown');
+  const where = row.source_device || row.client || row.origin || '';
+  if (row.origin === 'device' || row.kind === 'device') return `Changed at the device${row.source_device ? ` on ${row.source_device}` : ''}`;
+  return where ? `${who} from ${where}` : String(who);
+}
+
+function UsageSection({ deviceId }: { deviceId: string }) {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['homehub-device-usage', deviceId],
+    queryFn: () => getHardwareDeviceUsage(deviceId),
+    retry: false,
+    refetchInterval: 30_000,
+  });
+  if (isLoading) return <div className="skeleton h-24 w-full rounded-2xl" role="status" aria-label="Loading usage" />;
+  if (error || !data) return <p className="text-xs text-slate-500">Usage history is not available.</p>;
+  const top = (obj?: Record<string, number> | null) =>
+    obj && typeof obj === 'object' ? Object.entries(obj).sort((a, b) => b[1] - a[1]).slice(0, 4) : [];
+  const byPerson30d = top(data.uses_by_person_30d);
+  const byMeans30d = top(data.uses_by_means_30d);
+  const byPerson7d = data.uses_by_person_7d && typeof data.uses_by_person_7d === 'object' ? data.uses_by_person_7d : {};
+  const byMeans7d = data.uses_by_means_7d && typeof data.uses_by_means_7d === 'object' ? data.uses_by_means_7d : {};
+  const recent = Array.isArray(data.recent) ? data.recent : [];
+  return (
+    <Section title="Usage" testId="section-usage">
+      <div className={`${CARD} p-3 space-y-3`}>
+        <div className="text-sm text-slate-200">
+          {data.last_used
+            ? <>Last used by <span className="font-medium text-white">{data.last_used_by || 'Unknown'}</span>{data.last_used_means ? <> from <span className="font-medium text-white">{data.last_used_means}</span></> : null} <span className="text-slate-400">({new Date(data.last_used).toLocaleString()})</span></>
+            : <span className="text-slate-400">No usage recorded yet.</span>}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 text-xs">
+          <div>
+            <p className="text-slate-400 mb-1">By person (7d / 30d)</p>
+            {byPerson30d.length ? byPerson30d.map(([k, v]) => (
+              <div key={k} className="flex justify-between gap-2"><span className="truncate text-slate-200">{k}</span><span className="text-slate-400">{byPerson7d[k] || 0} / {v}</span></div>
+            )) : <p className="text-slate-500">No data</p>}
+          </div>
+          <div>
+            <p className="text-slate-400 mb-1">By means (7d / 30d)</p>
+            {byMeans30d.length ? byMeans30d.map(([k, v]) => (
+              <div key={k} className="flex justify-between gap-2"><span className="truncate text-slate-200">{k}</span><span className="text-slate-400">{byMeans7d[k] || 0} / {v}</span></div>
+            )) : <p className="text-slate-500">No data</p>}
+          </div>
+        </div>
+        <div className="max-h-64 overflow-auto rounded-xl border border-white/5 divide-y divide-white/5" data-testid="usage-timeline">
+          {recent.length ? recent.map((r, i) => (
+            <div key={String(r.id ?? i) + r.time} className="px-2 py-2 text-xs">
+              <div className="flex justify-between gap-2"><span className="text-slate-200 truncate">{usageLabel(r)}</span><span className="text-slate-500 shrink-0">{new Date(r.time).toLocaleString()}</span></div>
+              <div className="text-slate-400 truncate">{[r.domain && r.service ? `${r.domain}.${r.service}` : null, r.data_summary].filter(Boolean).join(' - ')}</div>
+            </div>
+          )) : <p className="p-2 text-xs text-slate-500">No recent usage.</p>}
+        </div>
+      </div>
+    </Section>
+  );
+}
+
 function Body({ device, kind, areas, onChanged, onRemoved }: {
   device: HardwareDetail; kind: HardwareDevice['kind']; areas: { area_id: string; name: string }[];
   onChanged: () => void; onRemoved: () => void;
@@ -400,6 +459,8 @@ function Body({ device, kind, areas, onChanged, onRemoved }: {
       {wakeIds.size > 0 && (
         <div className={dim}><WakeWordSection entities={device.entity_list} onChanged={onChanged} entryId={device.entry_id || device.entry?.entry_id} /></div>
       )}
+
+      <UsageSection deviceId={device.id} />
 
       <Section title="Settings" testId="section-settings">
         <div className={`${CARD} space-y-4 p-3`}>

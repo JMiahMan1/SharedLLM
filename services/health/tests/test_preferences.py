@@ -56,3 +56,46 @@ def test_turning_kid_mode_on_switches_fasting_off(client):
     client.put("/profile", json={"metrics": {"fasting": True}})
     body = client.put("/profile", json={"kid_mode": True}).json()
     assert body["metrics"]["fasting"] is False
+
+
+def test_a_new_profile_gets_the_default_dashboard_in_catalog_order(client):
+    body = client.get("/profile").json()
+    keys = [card["key"] for card in body["dashboard"]]
+    assert keys[:2] == ["readiness", "rings"]
+    assert keys == list(preferences.DASHBOARD_CARDS)
+    assert body["dashboard_catalog"][0] == {"key": "readiness", "label": "Readiness", "default": True}
+    assert all(card["size"] == "medium" for card in body["dashboard"])
+    hidden = {card["key"] for card in body["dashboard"] if card["hidden"]}
+    assert "coach" in hidden
+    assert "rings" not in hidden
+
+
+def test_dashboard_order_size_and_visibility_save_and_keep_every_card(client):
+    layout = [
+        {"key": "steps", "hidden": False, "size": "large"},
+        {"key": "rings", "hidden": True, "size": "small"},
+    ]
+    response = client.put("/profile", json={"dashboard": layout})
+    assert response.status_code == 200
+    cards = {card["key"]: card for card in response.json()["dashboard"]}
+    assert cards["steps"]["size"] == "large"
+    assert cards["rings"]["hidden"] is True
+    assert cards["rings"]["size"] == "small"
+    # Every known card is still present, in the stored order first.
+    assert len(cards) == len(preferences.DASHBOARD_CARDS)
+    keys = [card["key"] for card in response.json()["dashboard"]]
+    assert keys[:2] == ["steps", "rings"]
+    assert client.get("/profile").json()["dashboard"][0]["key"] == "steps"
+    # A profile save without a layout leaves the layout alone.
+    assert client.put("/profile", json={"display_name": "J"}).json()["dashboard"][0]["key"] == "steps"
+
+
+def test_unknown_or_malformed_dashboard_cards_are_refused(client):
+    assert client.put("/profile", json={"dashboard": [{"key": "weight_loss", "hidden": False, "size": "medium"}]}).status_code == 422
+    assert client.put("/profile", json={"dashboard": [{"key": "steps", "hidden": False, "size": "huge"}]}).status_code == 422
+    assert client.put("/profile", json={"dashboard": [{"key": "steps", "hidden": "yes", "size": "medium"}]}).status_code == 422
+    duplicate = [
+        {"key": "steps", "hidden": False, "size": "medium"},
+        {"key": "steps", "hidden": True, "size": "small"},
+    ]
+    assert client.put("/profile", json={"dashboard": duplicate}).status_code == 422

@@ -691,6 +691,10 @@ class CapabilityInventory(SQLModel, table=True):  # type: ignore
 
 DEFAULT_GLOBAL_SETTINGS = [
     {"key": "system_log_level", "value": "INFO", "description": "Global log level for all Jarvis OS services"},
+    {"key": "log_retention_days", "value": "30", "description": "Days warnings, errors and INFO lines are kept in the central log. INFO is also capped by count and memory so it never pushes a warning out early."},
+    {"key": "log_max_entries", "value": "50000", "description": "Count budget for routine INFO lines in the central log. Warnings, errors and audit lines are never trimmed by it and live for log_retention_days."},
+    {"key": "log_info_max_bytes", "value": "33554432", "description": "Memory budget for routine INFO lines in the central log, in bytes (default 32 MiB, about 80,000 entries). Whichever INFO budget is reached first trims the oldest INFO."},
+    {"key": "log_audit_retention_days", "value": "90", "description": "Days account and admin events (sign-ins, settings changes, user and device enrolment, permission changes) are kept in the separate audit stream. Device state and command history is not in this stream: it stays in HomeHub."},
     {"key": "system_name", "value": "Jarvis OS", "description": "The displayed name of this system"},
     {"key": "rag_sync_interval", "value": "3600", "description": "Frequency in seconds for RAG background re-indexing"},
     {"key": "workspace_root", "value": "", "description": "Root folder where the execution service reads and writes workspaces. Seeded from .env WORKSPACE_ROOT. Normally the same host directory as workspace_runtime_root."},

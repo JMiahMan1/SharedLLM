@@ -26,7 +26,7 @@ def hub(monkeypatch):
             return "parent"
         raise HTTPException(status_code=403 if auth else 401, detail="Admin only")
 
-    async def call(method, path, *, params=None, json=None, timeout=None):
+    async def call(method, path, *, params=None, json=None, timeout=None, request=None):
         seen.append((method, path, params, json))
         return answers.get(path, (200, {"devices": [FINDING], "last_scan": {}}))
 
@@ -148,7 +148,8 @@ async def test_the_hub_is_called_with_the_internal_secret(monkeypatch):
     status, body = await discovery_routes._hub("GET", "/hub/discovered")
     assert status == 200 and body == {"devices": []}
     assert sent["url"] == f"{config.HOMEHUB_URL}/hub/discovered"
-    assert sent["headers"] == {"Authorization": "Bearer made-up-secret"}
+    assert sent["headers"]["Authorization"] == "Bearer made-up-secret"
+    assert "X-Jarvis-Origin" in sent["headers"]
 
 
 @pytest.mark.parametrize("verb,path", [

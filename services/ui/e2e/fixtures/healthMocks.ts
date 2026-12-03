@@ -65,6 +65,10 @@ export const NUTRITION = {
   target: TARGET,
 };
 
+const NUTRITION_HISTORY = { user_id: 'parent', start: day(-29), end: day(),
+  days: Array.from({ length: 30 }, (_, i) => ({ day: day(i - 29), calories: 1900 + (i % 5) * 90, protein_g: 90 + (i % 4) * 8,
+    carbs_g: 210 + (i % 3) * 12, fat_g: 60 + (i % 2) * 6, fiber_g: 24 + (i % 4), entries: 3 })) };
+
 const score = (s: number, label: string) => ({ score: s, label, detail: 'Slept close to your need and your resting heart rate is steady.',
   confidence: 'high', missing: [], components: { sleep: 80, hr: 70 } });
 
@@ -172,7 +176,22 @@ function stepRanges(range: string) {
 const CYCLE = { applicable: false, enabled: false, is_minor: false, average_cycle_length: null, average_period_length: null,
   guardian_username: null, summary: null, periods: [], logs: [], reason: 'Not tracked for this profile.' };
 
-const EXTRA = new Set(['/api/users/family-directory', '/api/communication/timers', '/api/activity/use', '/api/usage/parent', '/api/resources']);
+const SCREEN_STATUS = {
+  username: 'parent', day: day(), rules: { daily_limit_min: 180 }, can_manage: true, protected: false,
+  limit_min: 180, used_min: 95, bonus_min: 15, remaining_min: 100, bedtime_active: false, school_active: false,
+  paused: false, locked: false, reason: null, until: null, resets_at: at(1, 0),
+  blocked_apps: ['com.example.games'],
+  week: {
+    days_reported: 7, total_min: 665, daily_avg_min: 95,
+    days: Array.from({ length: 7 }, (_, i) => ({ day: day(i - 6), minutes: 70 + i * 8 })),
+    top_apps: [
+      { package: 'com.google.android.youtube', minutes: 240 },
+      { package: 'com.example.very.long.package.name.for.a.game', minutes: 120 },
+    ],
+  },
+};
+
+const EXTRA = new Set(['/api/users/family-directory', '/api/communication/timers', '/api/activity/use', '/api/usage/parent', '/api/resources', '/api/screen-time/parent/status']);
 
 const DIRECTORY = [
   { username: 'parent', display_name: 'Dad', nextcloud_user: null, avatar: null },
@@ -214,6 +233,7 @@ export async function mockHealth(page: Page): Promise<string[]> {
       case '/api/health/sleep': return json({ user_id: 'parent', sessions: SLEEP });
       case '/api/health/sleep/estimate': return json({ estimate: null, devices: 0 });
       case '/api/health/nutrition/day': return json(NUTRITION);
+      case '/api/health/nutrition/history': return json(NUTRITION_HISTORY);
       case '/api/health/food': return json({ user_id: 'parent', entries: ENTRIES });
       case '/api/health/shares': return json({ owner: 'parent', shares: [{ viewer: 'mom', scope: 'sleep' }] });
       case '/api/health/family': return json({ viewer: 'parent', day: day(), people: [
@@ -221,6 +241,7 @@ export async function mockHealth(page: Page): Promise<string[]> {
         { user_id: LONG_NAME, scopes: ['sleep'], sleep: { duration_minutes: 540, score: 90, label: 'Great', logged: true } },
       ] });
       case '/api/health/cycle': return json(CYCLE);
+      case '/api/screen-time/parent/status': return json(SCREEN_STATUS);
       case '/api/health/active-minutes': return json(ACTIVE);
       case '/api/health/cheers': return json(CHEERS);
       case '/api/health/goals': return json(GOALS);

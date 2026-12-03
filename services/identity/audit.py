@@ -97,6 +97,26 @@ def record(
         session.commit()
     fields = ", ".join(f"{c['field']}:{c['change']}" for c in (changes or [])) or "-"
     log.info(f"[audit] {actor} ({actor_kind}) {action} target={target or '-'} fields=[{fields}] via {source or '-'}")
+    # The database table is the identity service's own record; the central
+    # audit stream is the household-wide one an admin can read next to every
+    # other service's. Only field names travel, never values.
+    try:
+        from services.common.audit import audit as central_audit
+
+        central_audit(
+            action,
+            user=actor,
+            origin=source or client,
+            service="identity",
+            target=target,
+            actor_kind=actor_kind,
+            changes=[
+                {"field": c.get("field"), "change": c.get("change"), "secret": bool(c.get("secret"))}
+                for c in (changes or [])
+            ],
+        )
+    except Exception:  # pragma: no cover - an audit line must not undo the change
+        pass
     return event
 
 

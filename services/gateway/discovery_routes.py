@@ -54,11 +54,12 @@ async def _admin(request: Request) -> str:
 
 
 async def _hub(method: str, path: str, *, params: Any = None, json: Any = None,
-               timeout: aiohttp.ClientTimeout = _TIMEOUT) -> tuple[int, Any]:
+               timeout: aiohttp.ClientTimeout = _TIMEOUT, request: Request | None = None) -> tuple[int, Any]:
     """One call to the hub; ``(status, body)``. 502 when it does not answer."""
+    from services.gateway.client_origin import hub_origin_headers
     from services.gateway.main import shared_http_client
 
-    headers = {"Authorization": f"Bearer {INTERNAL_SECRET}"}
+    headers = {"Authorization": f"Bearer {INTERNAL_SECRET}", **hub_origin_headers(request)}
     try:
         async with shared_http_client() as client, client.request(
             method, f"{_homehub_base()}{path}", params=params, json=json, headers=headers, timeout=timeout
@@ -93,14 +94,14 @@ def _finding(finding_id: str) -> str:
 async def discovered(request: Request, new: bool = False):
     """Devices the hub has seen on the LAN; ``new=true`` for only those not set up and not ignored."""
     await _admin(request)
-    return _answer(*await _hub("GET", "/hub/discovered", params={"new": "1"} if new else None))
+    return _answer(*await _hub("GET", "/hub/discovered", params={"new": "1"} if new else None, request=request))
 
 
 @router.post("/discovered/scan")
 async def scan(request: Request):
     """Look for devices now (SSDP and WiZ; mDNS is always on)."""
     await _admin(request)
-    return _answer(*await _hub("POST", "/hub/discovered/scan", timeout=_SCAN_TIMEOUT))
+    return _answer(*await _hub("POST", "/hub/discovered/scan", timeout=_SCAN_TIMEOUT, request=request))
 
 
 @router.post("/discovered/{finding_id}/adopt")
@@ -109,7 +110,7 @@ async def adopt(finding_id: str, request: Request):
     await _admin(request)
     body = await _json(request)
     return _answer(*await _hub("POST", f"/hub/discovered/{_finding(finding_id)}/adopt", json=body,
-                               timeout=_ADOPT_TIMEOUT))
+                               timeout=_ADOPT_TIMEOUT, request=request))
 
 
 @router.post("/discovered/{finding_id}/ignore")
@@ -118,7 +119,7 @@ async def ignore(finding_id: str, request: Request):
     await _admin(request)
     body = await _json(request)
     return _answer(*await _hub("POST", f"/hub/discovered/{_finding(finding_id)}/ignore",
-                               json={"ignored": bool(body.get("ignored", True))}))
+                               json={"ignored": bool(body.get("ignored", True))}, request=request))
 
 
 @router.post("/matter/commission")
@@ -132,14 +133,14 @@ async def commission(request: Request):
         raise HTTPException(status_code=400, detail="Enter the device's Matter setup code")
     keys = ("code", "name", "area_id", "method", "session", "wifi_ssid", "wifi_password")
     payload = {k: body[k] for k in keys if body.get(k)}
-    return _answer(*await _hub("POST", "/hub/matter/commission", json=payload, timeout=_ADOPT_TIMEOUT))
+    return _answer(*await _hub("POST", "/hub/matter/commission", json=payload, timeout=_ADOPT_TIMEOUT, request=request))
 
 
 @router.get("/matter/settings")
 async def matter_settings(request: Request):
     """Whether the Matter Server has Bluetooth, and the household Wi-Fi for new devices (its name, never the password)."""
     await _admin(request)
-    return _answer(*await _hub("GET", "/hub/matter/settings"))
+    return _answer(*await _hub("GET", "/hub/matter/settings", request=request))
 
 
 @router.put("/matter/wifi")
@@ -147,13 +148,13 @@ async def set_matter_wifi(request: Request):
     """Set the household Wi-Fi new Matter devices are given: ``{"ssid", "password"}``."""
     await _admin(request)
     body = await _json(request)
-    return _answer(*await _hub("PUT", "/hub/matter/wifi", json={k: body.get(k) for k in ("ssid", "password")}))
+    return _answer(*await _hub("PUT", "/hub/matter/wifi", json={k: body.get(k) for k in ("ssid", "password")}, request=request))
 
 
 @router.delete("/matter/wifi")
 async def clear_matter_wifi(request: Request):
     await _admin(request)
-    return _answer(*await _hub("DELETE", "/hub/matter/wifi"))
+    return _answer(*await _hub("DELETE", "/hub/matter/wifi", request=request))
 
 
 async def _json(request: Request) -> dict[str, Any]:
@@ -184,7 +185,7 @@ def _force(force: bool) -> dict[str, str] | None:
 async def list_entries(request: Request):
     """Every integration entry with its devices, entities and reconfigurable fields (never secrets)."""
     await _admin(request)
-    return _answer(*await _hub("GET", "/hub/entries"))
+    return _answer(*await _hub("GET", "/hub/entries", request=request))
 
 
 @router.patch("/entries/{entry_id}")
@@ -194,7 +195,7 @@ async def reconfigure_entry(entry_id: str, request: Request):
     body = await _json(request)
     payload = {k: body[k] for k in ("title", "data") if k in body}
     return _answer(*await _hub("PATCH", f"/hub/entries/{_rid(entry_id, 'integration')}", json=payload,
-                               timeout=_SCAN_TIMEOUT))
+                               timeout=_SCAN_TIMEOUT, request=request))
 
 
 @router.delete("/entries/{entry_id}")
@@ -202,14 +203,14 @@ async def remove_entry(entry_id: str, request: Request, force: bool = False):
     """Remove (and unpair) an integration entry; ``force`` when the device cannot be reached."""
     await _admin(request)
     return _answer(*await _hub("DELETE", f"/hub/entries/{_rid(entry_id, 'integration')}", params=_force(force),
-                               timeout=_SCAN_TIMEOUT))
+                               timeout=_SCAN_TIMEOUT, request=request))
 
 
 @router.get("/devices/duplicates")
 async def duplicate_devices(request: Request):
     """Devices two integrations both register (homehub duplicates.py), grouped, with which copy is hidden."""
     await _admin(request)
-    return _answer(*await _hub("GET", "/hub/devices/duplicates"))
+    return _answer(*await _hub("GET", "/hub/devices/duplicates", request=request))
 
 
 @router.post("/devices/duplicates/hide")
@@ -218,7 +219,7 @@ async def hide_duplicates(request: Request):
     await _admin(request)
     body = await _json(request)
     payload = {k: body[k] for k in ("hide_domain", "keep_domain") if k in body}
-    return _answer(*await _hub("POST", "/hub/devices/duplicates/hide", json=payload))
+    return _answer(*await _hub("POST", "/hub/devices/duplicates/hide", json=payload, request=request))
 
 
 @router.post("/devices/duplicates/unhide")
@@ -227,7 +228,7 @@ async def unhide_duplicates(request: Request):
     await _admin(request)
     body = await _json(request)
     payload = {k: body[k] for k in ("domain",) if k in body}
-    return _answer(*await _hub("POST", "/hub/devices/duplicates/unhide", json=payload))
+    return _answer(*await _hub("POST", "/hub/devices/duplicates/unhide", json=payload, request=request))
 
 
 # -- archived devices (homehub device_archive.py) ----------------------------------------------
@@ -246,14 +247,14 @@ def _archive_target(body: dict[str, Any]) -> dict[str, str]:
 async def archived_devices(request: Request):
     """Devices the hub archived after going without contact, with the settings and the audit trail."""
     await _admin(request)
-    return _answer(*await _hub("GET", "/hub/archive"))
+    return _answer(*await _hub("GET", "/hub/archive", request=request))
 
 
 @router.get("/archive/preview")
 async def archive_preview(request: Request):
     """The dry run: what the hub would archive and delete next. Changes nothing."""
     await _admin(request)
-    return _answer(*await _hub("GET", "/hub/archive/preview"))
+    return _answer(*await _hub("GET", "/hub/archive/preview", request=request))
 
 
 @router.put("/archive/settings")
@@ -262,14 +263,14 @@ async def archive_settings(request: Request):
     await _admin(request)
     body = await _json(request)
     payload = {k: body[k] for k in ("enabled", "archive_after_days", "delete_after_days") if k in body}
-    return _answer(*await _hub("PUT", "/hub/archive/settings", json=payload))
+    return _answer(*await _hub("PUT", "/hub/archive/settings", json=payload, request=request))
 
 
 @router.post("/archive/restore")
 async def archive_restore(request: Request):
     """``{"kind", "id"}``: bring an archived device back as it was."""
     await _admin(request)
-    return _answer(*await _hub("POST", "/hub/archive/restore", json=_archive_target(await _json(request))))
+    return _answer(*await _hub("POST", "/hub/archive/restore", json=_archive_target(await _json(request)), request=request))
 
 
 @router.post("/archive/delete")
@@ -277,7 +278,7 @@ async def archive_delete(request: Request):
     """``{"kind", "id"}``: delete one archived device now, with its history and stored logins."""
     await _admin(request)
     return _answer(*await _hub("POST", "/hub/archive/delete", json=_archive_target(await _json(request)),
-                               timeout=_SCAN_TIMEOUT))
+                               timeout=_SCAN_TIMEOUT, request=request))
 
 
 #: Combining duplicates into one device with a main and a fallback (homehub duplicates.py): action -> fields.
@@ -299,7 +300,7 @@ async def combine_duplicates(action: str, request: Request):
     await _admin(request)
     body = await _json(request)
     payload = {k: body[k] for k in fields if k in body}
-    return _answer(*await _hub("POST", f"/hub/devices/duplicates/{action}", json=payload))
+    return _answer(*await _hub("POST", f"/hub/devices/duplicates/{action}", json=payload, request=request))
 
 
 @router.patch("/devices/{device_id}")
@@ -311,14 +312,14 @@ async def update_device(device_id: str, request: Request):
     await _admin(request)
     body = await _json(request)
     payload = {k: body[k] for k in ("name_by_user", "area_id", "labels", "hidden") if k in body}
-    return _answer(*await _hub("PATCH", f"/hub/devices/{_rid(device_id, 'device')}", json=payload))
+    return _answer(*await _hub("PATCH", f"/hub/devices/{_rid(device_id, 'device')}", json=payload, request=request))
 
 
 @router.get("/devices/{device_id}/restarts")
 async def device_restarts(device_id: str, request: Request):
     """An ESPHome node's restarts and drops with their likely cause (homehub esphome_restarts.py)."""
     await _admin(request)
-    return _answer(*await _hub("GET", f"/hub/devices/{_rid(device_id, 'device')}/restarts"))
+    return _answer(*await _hub("GET", f"/hub/devices/{_rid(device_id, 'device')}/restarts", request=request))
 
 
 @router.patch("/devices/{device_id}/restarts")
@@ -327,7 +328,7 @@ async def set_device_restart_logs(device_id: str, request: Request):
     await _admin(request)
     body = await _json(request)
     payload = {k: body[k] for k in ("log_level",) if k in body}
-    return _answer(*await _hub("PATCH", f"/hub/devices/{_rid(device_id, 'device')}/restarts", json=payload))
+    return _answer(*await _hub("PATCH", f"/hub/devices/{_rid(device_id, 'device')}/restarts", json=payload, request=request))
 
 
 _LOG_LEVEL = re.compile(r"^[a-z_]{3,16}$")
@@ -377,7 +378,7 @@ async def device_logs(device_id: str, request: Request, since: int | None = None
     """An ESPHome node's kept log lines and markers (homehub esphome_logs.py), oldest first."""
     await _admin(request)
     params = {**_log_params(since, level), "limit": str(max(0, min(limit, 2000)))}
-    return _answer(*await _hub("GET", f"/hub/devices/{_rid(device_id, 'device')}/logs", params=params))
+    return _answer(*await _hub("GET", f"/hub/devices/{_rid(device_id, 'device')}/logs", params=params, request=request))
 
 
 @router.get("/devices/{device_id}/logs/stream")
@@ -409,21 +410,21 @@ async def device_log_stream(device_id: str, request: Request, since: int | None 
 async def device_dump_config(device_id: str, request: Request):
     """Ask the node to log its configuration again (409 while it is offline)."""
     await _admin(request)
-    return _answer(*await _hub("POST", f"/hub/devices/{_rid(device_id, 'device')}/logs/dump_config"))
+    return _answer(*await _hub("POST", f"/hub/devices/{_rid(device_id, 'device')}/logs/dump_config", request=request))
 
 
 @router.delete("/devices/{device_id}")
 async def remove_device(device_id: str, request: Request, force: bool = False):
     await _admin(request)
     return _answer(*await _hub("DELETE", f"/hub/devices/{_rid(device_id, 'device')}", params=_force(force),
-                               timeout=_SCAN_TIMEOUT))
+                               timeout=_SCAN_TIMEOUT, request=request))
 
 
 @router.get("/flows")
 async def manual_flows(request: Request):
     """Integrations that can be added by address, with the fields each needs."""
     await _admin(request)
-    return _answer(*await _hub("GET", "/hub/flows"))
+    return _answer(*await _hub("GET", "/hub/flows", request=request))
 
 
 @router.post("/flows/{domain}")
@@ -434,14 +435,14 @@ async def manual_add(domain: str, request: Request):
         raise HTTPException(status_code=404, detail="No such integration")
     body = await _json(request)
     payload = {k: body[k] for k in ("host", "url", "name", "area_id", "input") if k in body}
-    return _answer(*await _hub("POST", f"/hub/flows/{domain}", json=payload, timeout=_ADOPT_TIMEOUT))
+    return _answer(*await _hub("POST", f"/hub/flows/{domain}", json=payload, timeout=_ADOPT_TIMEOUT, request=request))
 
 
 @router.get("/esphome-builder")
 async def esphome_builder(request: Request):
     """Where admins open the ESPHome Device Builder: ``{"configured", "url"?, "state"?}`` (never its login)."""
     await _admin(request)
-    status, body = await _hub("GET", "/hub/esphome-builder")
+    status, body = await _hub("GET", "/hub/esphome-builder", request=request)
     if status != 200 or not isinstance(body, dict):
         return _answer(status, body)
     return {k: body[k] for k in ("configured", "url", "state", "reason", "title", "entry_id", "login") if k in body}
@@ -462,21 +463,30 @@ def _flag(body: dict[str, Any]) -> dict[str, bool]:
 async def integrations(request: Request):
     """One row per integration: entries with state and error, counts, how it is discovered and added."""
     await _admin(request)
-    return _answer(*await _hub("GET", "/hub/integrations"))
+    return _answer(*await _hub("GET", "/hub/integrations", request=request))
 
 
 @router.get("/hardware")
 async def hardware(request: Request):
     """Every device in the hub's registry with its connections, availability and abilities."""
     await _admin(request)
-    return _answer(*await _hub("GET", "/hub/hardware"))
+    return _answer(*await _hub("GET", "/hub/hardware", request=request))
 
 
 @router.get("/hardware/{device_id}")
 async def hardware_device(device_id: str, request: Request):
     """One device with its entities, their states and capabilities."""
     await _admin(request)
-    return _answer(*await _hub("GET", f"/hub/hardware/{_rid(device_id, 'device')}"))
+    return _answer(*await _hub("GET", f"/hub/hardware/{_rid(device_id, 'device')}", request=request))
+
+
+@router.get("/hardware/{device_id}/usage")
+async def hardware_device_usage(device_id: str, request: Request, start: str | None = None, end: str | None = None,
+                                user: str | None = None, means: str | None = None):
+    """Per-device usage from the command journal: who, how, when."""
+    await _admin(request)
+    params = {k: v for k, v in {"start": start, "end": end, "user": user, "means": means}.items() if v}
+    return _answer(*await _hub("GET", f"/hub/devices/{_rid(device_id, 'device')}/usage", params=params, request=request))
 
 
 @router.post("/hardware/{device_id}/disable")
@@ -484,7 +494,7 @@ async def disable_device(device_id: str, request: Request):
     await _admin(request)
     body = _flag(await _json(request))
     return _answer(*await _hub("POST", f"/hub/hardware/{_rid(device_id, 'device')}/disable", json=body,
-                               timeout=_SCAN_TIMEOUT))
+                               timeout=_SCAN_TIMEOUT, request=request))
 
 
 @router.patch("/entities/{entity_id}")
@@ -496,7 +506,7 @@ async def update_entity(entity_id: str, request: Request):
         raise HTTPException(status_code=404, detail="No such entity")
     body = await _json(request)
     payload = {k: body[k] for k in ("name", "area_id", "hidden", "disabled", "rotation", "labels") if k in body}
-    return _answer(*await _hub("PATCH", f"/hub/entities/{entity_id}", json=payload, timeout=_SCAN_TIMEOUT))
+    return _answer(*await _hub("PATCH", f"/hub/entities/{entity_id}", json=payload, timeout=_SCAN_TIMEOUT, request=request))
 
 
 @router.post("/entries/{entry_id}/disable")
@@ -504,20 +514,20 @@ async def disable_entry(entry_id: str, request: Request):
     await _admin(request)
     body = _flag(await _json(request))
     return _answer(*await _hub("POST", f"/hub/entries/{_rid(entry_id, 'integration')}/disable", json=body,
-                               timeout=_SCAN_TIMEOUT))
+                               timeout=_SCAN_TIMEOUT, request=request))
 
 
 @router.post("/entries/{entry_id}/reload")
 async def reload_entry(entry_id: str, request: Request):
     await _admin(request)
-    return _answer(*await _hub("POST", f"/hub/entries/{_rid(entry_id, 'integration')}/reload"))
+    return _answer(*await _hub("POST", f"/hub/entries/{_rid(entry_id, 'integration')}/reload", request=request))
 
 
 @router.post("/entries/{entry_id}/sync")
 async def sync_entry(entry_id: str, request: Request):
     """Register the devices a connected integration found that are not in the registry yet."""
     await _admin(request)
-    return _answer(*await _hub("POST", f"/hub/entries/{_rid(entry_id, 'integration')}/sync", timeout=_SCAN_TIMEOUT))
+    return _answer(*await _hub("POST", f"/hub/entries/{_rid(entry_id, 'integration')}/sync", timeout=_SCAN_TIMEOUT, request=request))
 
 
 @router.post("/discovered/{finding_id}/update-address")
@@ -525,7 +535,7 @@ async def update_address(finding_id: str, request: Request):
     """A set-up device found at a new address: move its entry there."""
     await _admin(request)
     return _answer(*await _hub("POST", f"/hub/discovered/{_finding(finding_id)}/update-address",
-                               timeout=_SCAN_TIMEOUT))
+                               timeout=_SCAN_TIMEOUT, request=request))
 
 
 @router.get("/capabilities")
@@ -534,7 +544,7 @@ async def capabilities(request: Request):
     await _admin(request)
     allowed = ("ability", "area", "domain", "device_id", "platform", "available")
     params = [(k, v) for k, v in request.query_params.multi_items() if k in allowed]
-    return _answer(*await _hub("GET", "/api/homehub/capabilities", params=params or None))
+    return _answer(*await _hub("GET", "/api/homehub/capabilities", params=params or None, request=request))
 
 
 # -- Tasmota templates (homehub tasmota_templates.py) -----------------------------------------------
@@ -555,7 +565,7 @@ async def tasmota_templates(request: Request, kind: str | None = None, q: str | 
         params["kind"] = kind
     if q:
         params["q"] = q[:100]
-    return _answer(*await _hub("GET", "/hub/tasmota/templates", params=params or None))
+    return _answer(*await _hub("GET", "/hub/tasmota/templates", params=params or None, request=request))
 
 
 @router.get("/tasmota/{entry_id}/template")
@@ -563,7 +573,7 @@ async def tasmota_template(entry_id: str, request: Request):
     """A Tasmota device's template now, the catalog entries it equals, and up to three suggestions."""
     await _admin(request)
     return _answer(*await _hub("GET", f"/hub/tasmota/{_rid(entry_id, 'integration')}/template",
-                               timeout=_SCAN_TIMEOUT))
+                               timeout=_SCAN_TIMEOUT, request=request))
 
 
 @router.post("/tasmota/{entry_id}/template")
@@ -573,7 +583,7 @@ async def tasmota_apply_template(entry_id: str, request: Request):
     body = await _json(request)
     payload = {k: body[k] for k in ("template", "catalog_id", "measured_id", "confirm") if k in body}
     return _answer(*await _hub("POST", f"/hub/tasmota/{_rid(entry_id, 'integration')}/template", json=payload,
-                               timeout=_TEMPLATE_TIMEOUT))
+                               timeout=_TEMPLATE_TIMEOUT, request=request))
 
 
 @router.post("/tasmota/{entry_id}/template/restore")
@@ -583,7 +593,7 @@ async def tasmota_restore_template(entry_id: str, request: Request):
     body = await _json(request)
     payload = {k: body[k] for k in ("confirm",) if k in body}
     return _answer(*await _hub("POST", f"/hub/tasmota/{_rid(entry_id, 'integration')}/template/restore",
-                               json=payload, timeout=_TEMPLATE_TIMEOUT))
+                               json=payload, timeout=_TEMPLATE_TIMEOUT, request=request))
 
 
 # -- Tasmota pin finder and measured templates (homehub tasmota_pin_finder.py, tasmota_measured.py) ---------
@@ -599,7 +609,7 @@ _MEASURED_KEYS = ("entry_id", "device_name", "manufacturer", "model", "kind", "c
 async def tasmota_pin_finder(entry_id: str, request: Request):
     """The pin finder's state on a Tasmota light: the question to answer, its result, or a run to put back."""
     await _admin(request)
-    return _answer(*await _hub("GET", f"/hub/tasmota/{_rid(entry_id, 'integration')}/pinfinder"))
+    return _answer(*await _hub("GET", f"/hub/tasmota/{_rid(entry_id, 'integration')}/pinfinder", request=request))
 
 
 @router.post("/tasmota/{entry_id}/pinfinder/{action}")
@@ -612,7 +622,7 @@ async def tasmota_pin_finder_action(entry_id: str, action: str, request: Request
     body = await _json(request)
     payload = {k: body[k] for k in _FINDER_KEYS[action] if k in body}
     return _answer(*await _hub("POST", f"/hub/tasmota/{_rid(entry_id, 'integration')}/pinfinder/{action}",
-                               json=payload, timeout=_TEMPLATE_TIMEOUT))
+                               json=payload, timeout=_TEMPLATE_TIMEOUT, request=request))
 
 
 @router.post("/tasmota/{entry_id}/measured")
@@ -622,7 +632,7 @@ async def tasmota_save_measured(entry_id: str, request: Request):
     body = await _json(request)
     payload = {k: body[k] for k in ("manufacturer", "model", "kind", "notes") if k in body}
     return _answer(*await _hub("POST", f"/hub/tasmota/{_rid(entry_id, 'integration')}/measured", json=payload,
-                               timeout=_SCAN_TIMEOUT))
+                               timeout=_SCAN_TIMEOUT, request=request))
 
 
 @router.post("/tasmota/measured")
@@ -630,7 +640,7 @@ async def tasmota_record_measured(request: Request):
     """Record a template worked out by hand (nothing is sent to the device)."""
     await _admin(request)
     body = await _json(request)
-    return _answer(*await _hub("POST", "/hub/tasmota/measured", json={k: body[k] for k in _MEASURED_KEYS if k in body}))
+    return _answer(*await _hub("POST", "/hub/tasmota/measured", json={k: body[k] for k in _MEASURED_KEYS if k in body}, request=request))
 
 
 @router.delete("/tasmota/measured/{rec_id}")
@@ -639,4 +649,4 @@ async def tasmota_forget_measured(rec_id: str, request: Request):
     await _admin(request)
     if not _MEASURED_ID.match(rec_id or ""):
         raise HTTPException(status_code=404, detail="No such measured template")
-    return _answer(*await _hub("DELETE", f"/hub/tasmota/measured/{rec_id}"))
+    return _answer(*await _hub("DELETE", f"/hub/tasmota/measured/{rec_id}", request=request))

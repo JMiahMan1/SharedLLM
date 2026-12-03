@@ -24,6 +24,10 @@ from services.config import (
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [%(name)s] %(message)s")
 log = logging.getLogger("automation")
 
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("automation")
+
 EXECUTION_SVC = EXECUTION_SVC_URL
 
 # Capped backoff for the scheduler poll: sleep until the next due timer, but

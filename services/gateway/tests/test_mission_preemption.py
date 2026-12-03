@@ -491,6 +491,31 @@ async def test_the_agent_loop_waits_on_the_pause_event(world, monkeypatch):
     assert events[-1] == "Mission resumed."
 
 
+async def test_a_paused_loop_publishes_the_seconds_it_waits(world, monkeypatch):
+    """The loop publishes its accumulated preempted seconds while it waits."""
+    _worker, queue, fake_redis, _http = world
+    event = asyncio.Event()
+    await queue.register_raven_mission(56, event)
+
+    async def flag_never(key):
+        return False
+
+    monkeypatch.setattr(agent_loop, "_redis_flag_active", flag_never)
+    event.set()
+
+    async def stream(kind, text):
+        return None
+
+    waiter = asyncio.create_task(agent_loop._await_mission_resume(56, stream, 12.0))
+    await asyncio.sleep(0.1)
+    event.clear()
+    assert await asyncio.wait_for(waiter, timeout=2) is False
+
+    published = fake_redis.strings[agent_loop.mission_preempted_key(56)]
+    # The seconds waited here are added to what an earlier pause accumulated.
+    assert float(published) >= 12.0
+
+
 async def test_a_reused_mission_id_never_starts_paused(world):
     _worker, queue, _redis, _http = world
     old = asyncio.Event()
@@ -500,6 +525,71 @@ async def test_a_reused_mission_id_never_starts_paused(world):
     fresh = asyncio.Event()
     await queue.register_raven_mission(51, fresh)
     assert not fresh.is_set()
+
+
+# --- The worker's deadline does not count preempted time ---------------------
+
+
+async def test_a_mission_preempted_past_its_remaining_time_still_finishes(world, monkeypatch):
+    """A long preemption extends the worker's deadline instead of killing it.
+
+    The worker used to wait with one fixed ``asyncio.wait_for(deadline)``, so a
+    mission preempted for longer than its remaining time was stopped at the
+    wall-clock deadline ("Raven job exceeded time limit of 7200s") even though
+    the loop had not spent that time working.
+    """
+    worker, queue, fake_redis, http = world
+
+    async def deadline():
+        return 0.2
+
+    monkeypatch.setattr(bw, "_mission_deadline", deadline)
+    monkeypatch.setattr(bw, "DEADLINE_SLICE_SECONDS", 0.02)
+
+    async def orchestration(payload, chunk_callback=None):
+        mission_id = payload["_mission_id"]
+        await asyncio.sleep(0.05)
+        # A household request preempts the mission for far longer than the
+        # time it had left; the loop publishes the seconds it waits.
+        await fake_redis.set(agent_loop.mission_preempted_key(mission_id), "30")
+        await asyncio.sleep(0.3)
+        return "Mission complete. Built game.py; it runs cleanly."
+
+    monkeypatch.setattr(bw, "process_full_orchestration", orchestration)
+    await queue.enqueue_job("alice", _mission_payload(53))
+    supervisor = await _run_loop(worker)
+    try:
+        await _wait_until(lambda: "completed" in http.mission_statuses(53))
+    finally:
+        await _stop(worker, supervisor)
+
+    assert http.mission_statuses(53) == ["executing", "completed"]
+
+
+async def test_a_mission_with_no_preemption_still_hits_its_deadline(world, monkeypatch):
+    """With nothing preempted the worker still stops a mission that overruns."""
+    worker, queue, _redis, http = world
+
+    async def deadline():
+        return 0.1
+
+    monkeypatch.setattr(bw, "_mission_deadline", deadline)
+
+    async def orchestration(payload, chunk_callback=None):
+        await asyncio.sleep(5)
+        return "Mission complete. Built game.py; it runs cleanly."
+
+    monkeypatch.setattr(bw, "process_full_orchestration", orchestration)
+    await queue.enqueue_job("alice", _mission_payload(54))
+    supervisor = await _run_loop(worker)
+    try:
+        await _wait_until(lambda: len(http.mission_statuses(54)) == 2)
+    finally:
+        await _stop(worker, supervisor)
+
+    final = http.last_patch(54)
+    assert final["status"] == "failed"
+    assert final["result"] == "Mission stopped: it ran past its time limit."
 
 
 # --- The rest of what the preemption commit touched ---------------------------

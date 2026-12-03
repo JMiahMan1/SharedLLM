@@ -122,7 +122,7 @@ async def ensure_channel(hub: Any) -> None:
         if node_id in homehub_set:
             continue
         try:
-            await hub.call_service("select", "select_option", {"entity_id": sel.entity_id, "option": ONLINE_UPDATES_CHANNEL})
+            await hub.call_service("select", "select_option", {"entity_id": sel.entity_id, "option": ONLINE_UPDATES_CHANNEL}, origin={"kind":"system","client":"echo_ota"})
             homehub_set.add(node_id)
             changed = True
             log.info("echo_ota: set online_updates for %s to %s", node_id, ONLINE_UPDATES_CHANNEL)
@@ -212,7 +212,7 @@ async def rollout_once(hub: Any, now: datetime | None = None) -> None:
             continue
         installed_version = (st.attributes.get("installed_version") if st and st.attributes else None) or "unknown"
         try:
-            await hub.call_service("update", "install", {"entity_id": upd.entity_id})
+            await hub.call_service("update", "install", {"entity_id": upd.entity_id}, origin={"kind":"system","client":"echo_ota"})
             data["rollout"] = {
                 "active_node": node_id,
                 "from_version": str(installed_version),

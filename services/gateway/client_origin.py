@@ -70,3 +70,38 @@ def is_inside(peer: str | None, forwarded_for: str | None, trusted: frozenset[st
 def request_is_inside(request) -> bool:
     peer = request.client.host if getattr(request, "client", None) else None
     return is_inside(peer, request.headers.get("X-Forwarded-For"))
+
+
+def hub_origin_headers(request=None, creds: dict | None = None, *, client: str | None = None,
+                       source_device: str | None = None) -> dict[str, str]:
+    """Headers that tell HomeHub who asked and from where (X-Jarvis-Origin)."""
+    import json as _json
+
+    origin: dict[str, str] = {}
+    raw = None
+    if request is not None:
+        raw = request.headers.get("x-jarvis-origin")
+        source_device = source_device or request.headers.get("x-jarvis-source-device")
+        client = client or request.headers.get("x-jarvis-client")
+    if raw:
+        try:
+            parsed = _json.loads(raw)
+            if isinstance(parsed, dict):
+                origin.update({k: str(v) for k, v in parsed.items() if v not in (None, "")})
+        except ValueError:
+            origin["client"] = raw
+    origin.setdefault("kind", "user")
+    if client:
+        origin.setdefault("client", str(client))
+    origin.setdefault("client", "web")
+    if isinstance(creds, dict):
+        user = str(creds.get("user") or creds.get("name") or "")
+        user_id = str(creds.get("user_id") or creds.get("id") or user)
+        if user:
+            origin.setdefault("user_name", user)
+        if user_id:
+            origin.setdefault("user_id", user_id)
+    headers = {"X-Jarvis-Origin": _json.dumps(origin, separators=(",", ":"))}
+    if source_device:
+        headers["X-Jarvis-Source-Device"] = str(source_device)
+    return headers

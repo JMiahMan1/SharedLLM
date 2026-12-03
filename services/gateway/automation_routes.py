@@ -112,7 +112,8 @@ def _hidden(perms: EntityPermissions | None, entity_ids: list[str]) -> bool:
 
 async def _hub(method: str, path: str, *, creds: dict[str, Any] | None = None,
                params: dict[str, str] | None = None, json: Any = None,
-               timeout: aiohttp.ClientTimeout = _TIMEOUT) -> tuple[int, Any]:
+               timeout: aiohttp.ClientTimeout = _TIMEOUT,
+               request: Request | None = None) -> tuple[int, Any]:
     """One call to the hub; ``(status, body)``.
 
     ``creds`` set: the caller's own HA URL and token, else the hub's own login
@@ -122,6 +123,7 @@ async def _hub(method: str, path: str, *, creds: dict[str, Any] | None = None,
     502 when the hub does not answer.
     """
     from services.gateway.main import shared_http_client
+    from services.gateway.client_origin import hub_origin_headers
 
     if creds is None:
         base, token = _homehub_base(), INTERNAL_SECRET
@@ -129,7 +131,7 @@ async def _hub(method: str, path: str, *, creds: dict[str, Any] | None = None,
         from services.gateway.dashboard_routes import _hub_login
 
         base, token = _hub_login(creds, personal=False)
-    headers = {"Authorization": f"Bearer {token}"}
+    headers = {"Authorization": f"Bearer {token}", **hub_origin_headers(request, creds)}
     try:
         async with shared_http_client() as client, client.request(
             method, f"{base}{path}", params=params, json=json, headers=headers, timeout=timeout
@@ -215,7 +217,7 @@ def _strings(value: Any) -> list[str]:
 async def list_automations(request: Request):
     """Automations, scripts and scenes the caller may see."""
     creds = await _caller(request)
-    status, body = await _hub("GET", "/api/homehub/automations", creds=creds)
+    status, body = await _hub("GET", "/api/homehub/automations", creds=creds, request=request)
     data = _ok(status, body)
     if data is None:
         return _answer(status, body)
@@ -229,7 +231,7 @@ async def list_automations(request: Request):
 async def catalog(request: Request):
     """Trigger, condition and action types, services and entities, for the editor's pickers."""
     creds = await _caller(request)
-    status, body = await _hub("GET", "/api/homehub/automations/catalog", creds=creds)
+    status, body = await _hub("GET", "/api/homehub/automations/catalog", creds=creds, request=request)
     data = _ok(status, body)
     if data is None:
         return _answer(status, body)
@@ -247,14 +249,14 @@ async def catalog(request: Request):
 async def voices(request: Request):
     """The voices ``tts.speak`` takes in ``options.voice`` (Kokoro and alpaca's cloned voices)."""
     creds = await _caller(request)
-    return _answer(*await _hub("GET", "/api/homehub/automations/voices", creds=creds))
+    return _answer(*await _hub("GET", "/api/homehub/automations/voices", creds=creds, request=request))
 
 
 @router.get("/automations/blueprints")
 async def blueprints(request: Request):
     """Imported blueprints and the inputs each takes (the editor's blueprint form)."""
     await _admin(request)
-    return _answer(*await _hub("GET", "/api/homehub/automations/blueprints"))
+    return _answer(*await _hub("GET", "/api/homehub/automations/blueprints", request=request))
 
 
 @router.get("/automations/blueprints/{path:path}")
@@ -262,7 +264,7 @@ async def blueprint(path: str, request: Request):
     await _admin(request)
     if not _BLUEPRINT_PATH.match(path or ""):
         raise HTTPException(status_code=404, detail="No such blueprint")
-    return _answer(*await _hub("GET", f"/api/homehub/automations/blueprints/{path}"))
+    return _answer(*await _hub("GET", f"/api/homehub/automations/blueprints/{path}", request=request))
 
 
 @router.post("/automations/validate")
@@ -277,7 +279,7 @@ async def export(request: Request, kind: str = "automation", id: str | None = No
     params = {"kind": _kind(kind)}
     if id:
         params["id"] = _item_id(id)
-    return _answer(*await _hub("GET", "/api/homehub/automations/export", params=params))
+    return _answer(*await _hub("GET", "/api/homehub/automations/export", params=params, request=request))
 
 
 @router.post("/automations/import")
@@ -285,13 +287,13 @@ async def import_yaml(request: Request):
     await _admin(request)
     body = await _json(request)
     _kind(str(body.get("kind") or ""))
-    return _answer(*await _hub("POST", "/api/homehub/automations/import", json=body, timeout=_LONG_TIMEOUT))
+    return _answer(*await _hub("POST", "/api/homehub/automations/import", json=body, timeout=_LONG_TIMEOUT, request=request))
 
 
 @router.get("/automations/remap")
 async def remap(request: Request):
     await _admin(request)
-    return _answer(*await _hub("GET", "/api/homehub/automations/remap"))
+    return _answer(*await _hub("GET", "/api/homehub/automations/remap", request=request))
 
 
 @router.put("/automations/remap")
@@ -309,7 +311,7 @@ async def preview_remap(request: Request):
 @router.post("/automations/remap/suggest")
 async def suggest_remap(request: Request):
     await _admin(request)
-    return _answer(*await _hub("POST", "/api/homehub/automations/remap/suggest", timeout=_LONG_TIMEOUT))
+    return _answer(*await _hub("POST", "/api/homehub/automations/remap/suggest", timeout=_LONG_TIMEOUT, request=request))
 
 
 # --------------------------------------------------------------------------- automations: one item
@@ -343,7 +345,7 @@ async def traces(kind: str, item_id: str, request: Request):
     creds, status, body = await _visible_item(request, kind, item_id)
     if _ok(status, body) is None:
         return _answer(status, body)
-    return _answer(*await _hub("GET", f"/api/homehub/automations/{kind}/{item_id}/traces", creds=creds))
+    return _answer(*await _hub("GET", f"/api/homehub/automations/{kind}/{item_id}/traces", creds=creds, request=request))
 
 
 @router.post("/automations/{kind}")
@@ -386,7 +388,7 @@ async def run_item(kind: str, item_id: str, request: Request):
 @router.get("/schedules")
 async def list_schedules(request: Request):
     creds = await _caller(request)
-    status, body = await _hub("GET", "/api/homehub/schedules", creds=creds)
+    status, body = await _hub("GET", "/api/homehub/schedules", creds=creds, request=request)
     data = _ok(status, body)
     if data is None:
         return _answer(status, body)
@@ -439,7 +441,7 @@ async def set_schedule_enabled(schedule_id: str, request: Request):
 async def climate_overview(request: Request):
     """Thermostats the caller may view, the programs that touch them, away and energy state."""
     creds = await _caller(request)
-    status, body = await _hub("GET", "/api/homehub/climate", creds=creds)
+    status, body = await _hub("GET", "/api/homehub/climate", creds=creds, request=request)
     data = _ok(status, body)
     if data is None:
         return _answer(status, body)
@@ -460,7 +462,7 @@ async def climate_overview(request: Request):
 @router.get("/climate/settings")
 async def climate_settings(request: Request):
     creds = await _caller(request)
-    return _answer(*await _hub("GET", "/api/homehub/climate/settings", creds=creds))
+    return _answer(*await _hub("GET", "/api/homehub/climate/settings", creds=creds, request=request))
 
 
 @router.put("/climate/settings")
@@ -504,7 +506,7 @@ async def _controllable(request: Request) -> tuple[dict[str, Any], dict[str, Any
 async def hold(request: Request):
     """Hold a thermostat at a setpoint until the next slot, a time, or for good."""
     creds, body = await _controllable(request)
-    return _answer(*await _hub("POST", "/api/homehub/climate/hold", creds=creds, json=body))
+    return _answer(*await _hub("POST", "/api/homehub/climate/hold", creds=creds, json=body, request=request))
 
 
 @router.post("/climate/resume")
@@ -512,4 +514,4 @@ async def resume(request: Request):
     """End a hold; the thermostat follows its program again."""
     creds, body = await _controllable(request)
     return _answer(*await _hub("POST", "/api/homehub/climate/resume", creds=creds,
-                               json={"entity_id": body["entity_id"]}))
+                               json={"entity_id": body["entity_id"]}, request=request))

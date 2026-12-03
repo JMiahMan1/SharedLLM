@@ -80,3 +80,9 @@ def test_tool_builder_advertises_it_so_it_is_never_scaffolded():
     names = {tool.name for tool in _TOOLS}
     assert "BibleRequest" in names
     assert "biblerequest" in ALLOWED_TOOLS
+
+
+def test_raven_table_advertises_batch_refs_read():
+    row = next(row for row in _RAVEN_TOOL_TABLE if row[0] == "BibleRequest")
+    assert "refs" in row[5]
+    assert "refs" in row[6]

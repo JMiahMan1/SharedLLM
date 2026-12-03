@@ -363,6 +363,8 @@ class HAServiceRequest(BaseRequest):
     service: str         # e.g. "turn_on", "play_media"
     entity_id: str
     service_data: dict[str, Any] | None = None
+    origin: dict[str, Any] | None = None
+    source_device: str | None = None
 
 class ClimateRequest(BaseRequest):
     user_context: UserContext
@@ -378,6 +380,21 @@ class LogbookRequest(BaseRequest):
     user_context: UserContext
     entity_id: str
     days: int = Field(1, ge=1, le=7)
+
+
+class HomeEventsQueryRequest(BaseRequest):
+    """Query the home device command journal and history timeline."""
+    user_context: UserContext
+    entity_id: str | None = None
+    device: str | None = None
+    area: str | None = None
+    query: str | None = None
+    start: str | None = None
+    end: str | None = None
+    days: int = Field(1, ge=1, le=30)
+    kind: str | None = None
+    who: str | None = None
+    limit: int = Field(100, ge=1, le=500)
 
 
 class TodoListRequest(BaseRequest):
@@ -1362,7 +1379,15 @@ class BibleRequest(BaseRequest):
 
     user_context: UserContext
     action: Literal["read", "search", "study_notes", "votd", "catalogue"]
-    ref: str | None = Field(None, description="Passage reference; required for read and study_notes (for example: John 3:16, Romans 1:16-18, Psalm 23)")
+    ref: str | None = Field(
+        None,
+        description="Passage reference for read or study_notes (for example: John 3:16, Romans 1:16-18, Psalm 23); pass refs instead to read multiple passages in one call",
+    )
+    refs: list[str] | None = Field(
+        None,
+        max_length=30,
+        description="Multiple passage references to fetch in a single action=read call (up to 30, e.g. ['Psalm 23:1-3', 'John 3:16']); alternative to ref",
+    )
     q: str | None = Field(None, description="Verse search text, at least 2 characters; required for action=search")
     version: str | None = Field(None, description="Translation code (for example: nkjv, kjv); catalogue lists what is installed")
     edition: str | None = Field(None, description="Study Bible edition code for study_notes (for example: nkjv-tmn); catalogue lists them")
