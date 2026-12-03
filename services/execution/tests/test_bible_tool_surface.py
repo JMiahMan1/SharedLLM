@@ -509,3 +509,81 @@ async def test_handler_normalizes_version_and_edition_case(monkeypatch):
         ("votd", "tr1", None),
         ("catalogue", "tr1", None),
     ]
+
+
+async def test_batch_read_fetches_multiple_passages_keyed_by_ref(monkeypatch):
+    def _verse(ref: str, text: str) -> dict:
+        return {
+            "version": "tr1",
+            "reference": ref,
+            "verses": [{"reference": ref, "text": text}],
+        }
+
+    data = {
+        "Ref One 1:1": _verse("Ref One 1:1", "First passage text."),
+        "Ref Two 2:2": _verse("Ref Two 2:2", "Second passage text."),
+        "Ref Three 3:3": _verse("Ref Three 3:3", "Third passage text."),
+    }
+
+    async def read(*, ref, version=None):
+        assert version == "tr1"
+        return data[ref]
+
+    _stub(monkeypatch, read=read)
+    result = await bible_handler.handle_bible(
+        _request(
+            "read",
+            refs=["Ref One 1:1", "Ref Two 2:2", "Ref Three 3:3"],
+            version="TR1",
+        )
+    )
+    assert result.status == "SUCCESS"
+    assert result.detail["requested"] == 3
+    assert result.detail["succeeded"] == 3
+    assert result.detail["failed"] == 0
+    assert set(result.detail["passages"]) == {"Ref One 1:1", "Ref Two 2:2", "Ref Three 3:3"}
+    assert result.detail["passages"]["Ref Two 2:2"]["text"] == "Ref Two 2:2 Second passage text."
+    assert "[Ref One 1:1]" in result.message
+    assert "[Ref Three 3:3]" in result.message
+
+
+async def test_batch_read_isolates_single_failure_without_failing_the_rest(monkeypatch):
+    async def read(*, ref, version=None):
+        if ref == "BadRef 99:99":
+            raise bible_client.BibleRefusal("Unknown book: BadRef")
+        return {
+            "version": "tr1",
+            "reference": ref,
+            "verses": [{"reference": ref, "text": f"Text for {ref}"}],
+        }
+
+    _stub(monkeypatch, read=read)
+    result = await bible_handler.handle_bible(
+        _request("read", refs=["GoodRef 1:1", "BadRef 99:99", "GoodRef 2:2"], version="tr1")
+    )
+    assert result.status == "SUCCESS"
+    assert result.detail["succeeded"] == 2
+    assert result.detail["failed"] == 1
+    assert "Unknown book: BadRef" in result.detail["errors"]["BadRef 99:99"]
+    assert "error" in result.detail["passages"]["BadRef 99:99"]
+    assert result.detail["passages"]["GoodRef 1:1"]["count"] == 1
+    assert result.detail["passages"]["GoodRef 2:2"]["count"] == 1
+
+
+async def test_batch_read_all_failures_returns_failure(monkeypatch):
+    async def read(*, ref, version=None):
+        raise bible_client.BibleRefusal(f"Unknown ref: {ref}")
+
+    _stub(monkeypatch, read=read)
+    result = await bible_handler.handle_bible(
+        _request("read", refs=["Missing 1:1", "Missing 2:2"])
+    )
+    assert result.status == "FAILURE"
+    assert result.detail["succeeded"] == 0
+    assert result.detail["failed"] == 2
+
+
+async def test_batch_read_enforces_max_30_refs_at_schema_edge():
+    _request("read", refs=[f"Ref {i}:1" for i in range(30)])
+    with pytest.raises(ValidationError):
+        _request("read", refs=[f"Ref {i}:1" for i in range(31)])

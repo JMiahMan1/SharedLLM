@@ -132,9 +132,10 @@ Search, browse, play, resume, or check listening progress in the family's Audiob
 ### BibleRequest
 Read-only access to the installed Bible corpus: scripture text, verse search, study notes by edition, verse of the day, and the catalogue of installed translations. Scripture text is NOT in RAG (`calibre_files` holds books, not the installed translations), so use this tool for any Bible quote and `study_notes` for commentary.
 - Fields: `tool`, `action` (`read`, `search`, `study_notes`, `votd`, `catalogue`).
-- Optional: `ref` (passage, required for read/study_notes), `q` (search text, min 2 chars), `version` (e.g. `nkjv`), `edition` (e.g. `nkjv-tmn`), `kind`, `book`, `day` (ISO date), `cross_version` (bool), `limit` (1-200), `scope` (`all`/`ot`/`nt`).
+- Optional: `ref` (single passage, for read/study_notes), `refs` (list of up to 30 passages for a single batch `read` call instead of repeating calls), `q` (search text, min 2 chars), `version` (e.g. `nkjv`, case-insensitive), `edition` (e.g. `nkjv-tmn`), `kind`, `book`, `day` (ISO date), `cross_version` (bool), `limit` (1-200), `scope` (`all`/`ot`/`nt`).
 - Examples:
   - `{"tool": "BibleRequest", "action": "read", "ref": "John 3:16", "version": "nkjv"}`
+  - `{"tool": "BibleRequest", "action": "read", "refs": ["Psalm 23:1-3", "John 3:16"], "version": "nkjv"}`
   - `{"tool": "BibleRequest", "action": "study_notes", "ref": "Romans 1:16", "edition": "nkjv-tomholland"}`
   - `{"tool": "BibleRequest", "action": "catalogue"}`
 - Quote scripture only from this tool's text and cite `{reference} ({version})`. This tool has NO write action; reading position and marks belong to the person reading.

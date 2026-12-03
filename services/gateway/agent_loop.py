@@ -609,6 +609,26 @@ def record_bible_source(
     if not message.strip():
         return queued
     args = payload if isinstance(payload, dict) else {}
+    passages = detail.get("passages")
+    if isinstance(passages, dict) and passages:
+        default_version = _source_slug(
+            detail.get("version") or args.get("version") or "nkjv", default="bible"
+        )
+        for req_ref, entry in passages.items():
+            if not isinstance(entry, dict) or entry.get("error"):
+                continue
+            passage_text = str(entry.get("text") or "").strip()
+            if not passage_text:
+                continue
+            ver = _source_slug(entry.get("version") or default_version, default="bible")
+            ref_slug = _source_slug(entry.get("reference") or req_ref, default="")
+            if not ref_slug:
+                continue
+            key = f"bible://{ver}/{ref_slug}"
+            stored = record_source(sources, key, passage_text)
+            if stored is not None:
+                _remember_persisted_source(persisted, key, stored)
+        return queued
     key = _bible_source_key(args, detail)
     if not key:
         return queued
