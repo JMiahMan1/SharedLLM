@@ -1,6 +1,6 @@
 # Health Hub: the best of the health apps in one
 
-Status: **live, partially built (updated 2026-10-25): phases 1-5 core, cycle tracking (recorded always, shown on request), family sharing/export, the USDA food seed, digital wellbeing (Phase 10) and digital guardianship (Phase 11) are deployed; the last open non-device items (the Jarvis-use card, the adult `digital` share scope and a parent ringing a child's phone) are built.** The live commit is recorded in the project's local handover notes, which are kept out of the repository.
+Status: **live, partially built (updated 2026-12-02): phases 1-5 core, cycle tracking (recorded always, shown on request), family sharing/export, the USDA food seed, digital wellbeing (Phase 10) and digital guardianship (Phase 11) are deployed; the last open non-device items (the Jarvis-use card, the adult `digital` share scope and a parent ringing a child's phone) are built.** The live commit is recorded in the project's local handover notes, which are kept out of the repository.
 Companion plans: `docs/RECIPES.md` (Phases 10-11 carry the recipe-nutrition and
 calorie-budget work that this hub consumes), `docs/HEALTH_STEPS.md` (step counting,
 already live).
@@ -17,7 +17,7 @@ Built in this pass:
 - **Profiles** per family member: birth year, height, sex, activity, goal,
   units, kid mode, sleep need, water goal, weekly active minutes.
 - **Open metric store**: batch ingestion with a `source` on every reading,
-  canonical units (lb→kg, oz/cup/L→ml, h→min), sanity bounds, and idempotent
+  canonical units (lb->kg, oz/cup/L->ml, h->min), sanity bounds, and idempotent
   device replay via `external_id`. This is the Health Connect/wearable door:
   a future bridge posts the same shape; no schema change is needed.
 - **Manual inputs** for sleep, weight, resting heart rate and water, so the hub
@@ -42,7 +42,7 @@ Built in this pass:
   estimates only, not contraception or medical advice. The family projection
   shares at most phase/next-period, never flow, symptoms, notes, period dates
   or the cycle day (today minus it is the last period's start), and not the
-  owner's own estimate text; a test pins the projected keys. On Health → Today
+  owner's own estimate text; a test pins the projected keys. On Health -> Today
   each shared scope (sleep, food, cycle) gets its own line, and a viewer in kid
   mode gets "food logged" without a calorie number. An adult can
   share with a spouse, who also sees short phase-aware suggestions for being
@@ -53,12 +53,15 @@ Built in this pass:
   UI and refused by the API); an adult child may opt out. Cycle sharing for a
   minor is limited to the one linked mother account. See
   [ROLES.md](ROLES.md).
-- **Family sharing** per scope (`sleep`, `nutrition`, `cycle`), off by
-  default; only explicitly granted scopes are projected. Export returns all of
-  one person's data as JSON.
-- **UI**: `Today / Fitness / Sleep / Nutrition / Health` tabs. The previous
-  Fitness page is hosted unchanged under its tab, so hourly step charts,
-  workouts, achievements and the family activity feed keep one implementation.
+- **Family sharing** per scope (`sleep`, `nutrition`, `cycle`, `digital`,
+  `fasting`), off by default; only explicitly granted scopes are projected.
+  Digital and fasting shares are limited by role/age rules in the API. Export
+  returns all of one person's data as JSON.
+- **UI**: `Today / Fitness / Sleep / Nutrition / Health` tabs. Today is a
+  configurable dashboard grid (reorderable/hideable cards) with metric detail
+  pages under `/fitness/:metric` (for example `/fitness/steps`,
+  `/fitness/sleep`, `/fitness/nutrition`). Fitness keeps hourly step charts,
+  workouts, achievements and the family activity feed.
 
 Built since: recipe-first logging (a recipe or tonight's planned dinner logs
 to Health with a portion picker; Phase 4), the weekly digest (Phase 5) and the
@@ -71,8 +74,8 @@ Also built on Android (same caveat, Phase 8): the *Health today* home-screen wid
 
 Built since on the server and web (2026-10-24): per-metric switches, kid-mode hiding, the
 fasting window, weekly active minutes, streaks, micro-lessons, the coach (chat answers, weekly
-goals, daily reminders), cheers and share-my-day, the dashboard's Health today card, plan ↔ log
-↔ shopping list, calendar workouts, and photo and voice food logging.
+goals, daily reminders), cheers and share-my-day, the dashboard's Health today card, plan <-> log
+<-> shopping list, calendar workouts, and photo and voice food logging.
 
 Built since (2026-10-25, the last open non-device items): **what you do in Jarvis** (a member's
 own in-app use, Phase 10; `services/common/jarvis_use.py`, `GET /api/activity/use`,
@@ -123,10 +126,10 @@ into the app that already has steps, recipes, a calendar, a chat coach and a fam
 
 ## Design sketch
 
-- Tabs: **Today / Fitness / Sleep / Health** (nutrition lives on Today with a
-  deeper nutrition view; the recipe link makes it the natural home).
-- Today: steps ring, Active-Zone-like minutes against a weekly target, readiness,
-  sleep score, water, and the next planned meal with one-tap "cooked" logging.
+Original sketch; parts are superseded by the current dashboard implementation (see UI above).
+
+- Tabs: **Today / Fitness / Sleep / Nutrition / Health**.
+- Today: originally a fixed steps ring/readiness/sleep/water/next-meal layout; the current Today is a configurable dashboard grid with metric detail pages.
 - Fitness: activity log, weekly plan, family challenge, leaderboard.
 - Sleep: sleep sessions, score, bedtime reminder (the timer subsystem exists).
 - Health: weight trend, measures (resting HR, HRV, SpO2 when available), notes,
@@ -145,10 +148,10 @@ MyFitnessPal, plus UX award winners and published case studies.
    and one plain sentence; 300+ App Store reviews of Apple Health keep repeating
    "I have all this data but I don't know what it means." The Today screen opens
    with a check-in or score and a one-line reading - not a chart.
-2. **Layers: glance → focus → explore.** Oura's award-winning framework
-   (at-a-glance rings/bars → focused metric views → interactive charts) and the
-   Apple Health redesign (daily summary → personal baselines → weekly recap).
-   Jarvis: Today glanceable → card detail → Trends, each one tap deeper.
+2. **Layers: glance -> focus -> explore.** Oura's award-winning framework
+   (at-a-glance rings/bars -> focused metric views -> interactive charts) and the
+   Apple Health redesign (daily summary -> personal baselines -> weekly recap).
+   Jarvis: Today glanceable -> card detail -> Trends, each one tap deeper.
    "Designing for moments, not metrics."
 3. **Colour as meaning, tuned to the person.** Semantic hues per domain (Oura's
    teal/indigo/amber), thresholds against **your** baseline ("within your range"),
@@ -171,8 +174,8 @@ MyFitnessPal, plus UX award winners and published case studies.
    Google's Coach feed answer "what now?" on the first screen. Jarvis is already a
    coach - the Health tab should ask it ("given your sleep, a walk beats a hard
    workout today"), grounded in the user's own data, never a black box.
-8. **Close the loop (journal → insight).** WHOOP's Journal and Oura's Tags turn
-   logged behaviours into personal cause-and-effect ("reading before bed → +8%
+8. **Close the loop (journal -> insight).** WHOOP's Journal and Oura's Tags turn
+   logged behaviours into personal cause-and-effect ("reading before bed -> +8%
    recovery"). Jarvis's check-ins can do the same locally: sleep vs. late meals,
    steps vs. bedtime.
 9. **Personal first, weekly second.** Personal baselines over averages; a weekly
@@ -232,10 +235,10 @@ How it lands:
   the stable keys (FDC_ID churns on every record change). Missing nutrients stay
   NULL - rendered "not reported", never zero.
 - `/food/search` serves seed hits first (each with household portions, e.g.
-  "1 cup, chopped" → grams) then appends OpenFoodFacts results once per
+  "1 cup, chopped" -> grams) then appends OpenFoodFacts results once per
   submitted query; every result carries `source` (`usda_fdc` | `openfoodfacts`)
-  and the response says whether the seed is present. Seed missing → OFF only,
-  one log line, no error; OFF down → the seed still answers.
+  and the response says whether the seed is present. Seed missing -> OFF only,
+  one log line, no error; OFF down -> the seed still answers.
 - Barcodes: check the service's own permanent per-product cache, else read the
   OFF product endpoint (still v2 there: it normalizes `*_100g` values and keeps
   `serving_quantity`, which the v3 payload drops), then cache forever. OFF and
@@ -260,7 +263,7 @@ live search is the ecosystem-standard pattern.
 
 - [x] Health profile per user (age, height, sex, activity level, goal, units), stored in the health service; kid mode flags.
 - [x] Health settings page: turn metrics on/off, family sharing toggles. **Cards on your Health page**
-  (Health → Health) switches each card on or off: readiness, check-in, sleep, food, water, steps,
+  (Health -> Health) switches each card on or off: readiness, check-in, sleep, food, water, steps,
   active minutes, streaks, weekly digest, family challenge, cheers, lessons, coach, what you do in
   Jarvis and fasting
   (`services/health/preferences.py`, kept in `HealthPreferences` so an existing database needs no
@@ -273,7 +276,7 @@ live search is the ecosystem-standard pattern.
 
 - [ ] Health Connect import on Android (steps already sync; add sleep sessions, heart rate/HRV, weight and workouts) with a native bridge.
   **Built 2026-10-24, not yet confirmed on a phone** (box stays open until it is).
-  - **Control:** Health → Health → *Health Connect* (`HealthConnectCard`, Android only): Connect asks
+  - **Control:** Health -> Health -> *Health Connect* (`HealthConnectCard`, Android only): Connect asks
     Health Connect for read access to sleep, resting heart rate, HRV, weight, exercise and distance,
     plus *read in background* where the phone offers it; *Sync now*, *Choose what to share* (Health
     Connect's own screen) and *Disconnect* (stops the import and revokes access; imported readings
@@ -285,11 +288,11 @@ live search is the ecosystem-standard pattern.
     `HealthPrivacyActivity` (the privacy text Health Connect insists on before it shows its sheet).
   - **Mapping** (`HealthConnectMapping`, pure, JVM-tested in `HealthConnectMappingTest`): every
     payload carries `source: health_connect` and `external_id` `hc:<kind>:<record id>`. Sleep sessions
-    → `POST /api/health/sleep` (night = the local day it ended; with stages, duration = time asleep
+    -> `POST /api/health/sleep` (night = the local day it ended; with stages, duration = time asleep
     and efficiency = asleep / in bed, stage minutes kept; without stages the whole session and no
-    efficiency). Resting HR (bpm), HRV RMSSD (ms) and weight (kg) → `POST /api/health/metrics`,
+    efficiency). Resting HR (bpm), HRV RMSSD (ms) and weight (kg) -> `POST /api/health/metrics`,
     with the store's bounds applied on the phone so one odd reading cannot fail a batch. Walks
-    (incl. hiking), runs (incl. treadmill) and rides (incl. stationary) → the new
+    (incl. hiking), runs (incl. treadmill) and rides (incl. stationary) -> the new
     `POST /api/geo/workouts/import` (geo owns workouts), with Health Connect's de-duplicated distance
     total for the session. Raw heart-rate series are not imported (the store has resting HR, not a
     heart-rate series); other exercise types (swims, strength, yoga) are counted and reported as
@@ -316,14 +319,14 @@ live search is the ecosystem-standard pattern.
   - **Check on a real phone** (Android 14+ with Health Connect built in, and one Android 9-13 phone
     with the Health Connect app): Connect shows Health Connect's sheet listing the six data types
     (and background reading on 14+); its "privacy policy" link opens the Jarvis text; after
-    granting, Health → Sleep shows last night from the watch and Health → Today shows resting HR /
+    granting, Health -> Sleep shows last night from the watch and Health -> Today shows resting HR /
     weight with source `health_connect`; a watch walk appears on Fitness once, and a walk also
     recorded with Jarvis's GPS is not duplicated; *Sync now* twice reports "nothing new"; with the
     app closed for over an hour, a new watch reading arrives (background permission granted) or
     the card says it is waiting for the app; Disconnect removes Jarvis from Health Connect's app
     permissions; signing in as another account on the phone posts nothing for them.
 - [x] Manual logs for sleep hours/quality, weight, resting heart rate and water. Workouts remain on Fitness/geo.
-  Saved nights can be corrected in place (`PUT /sleep/{id}`, the pencil on Sleep → Recent nights).
+  Saved nights can be corrected in place (`PUT /sleep/{id}`, the pencil on Sleep -> Recent nights).
 - [x] Sleep estimated from device use. Each phone or tablet running Jarvis reports the stretches
   its screen was in use between 18:00 and noon (`PhoneUsage.getNight`, native `NightUse`; times
   only, no app names; needs the APK after 437) to `POST /api/usage/night` with its registered device key;
@@ -331,7 +334,7 @@ live search is the ecosystem-standard pattern.
   /api/health/sleep/estimate?night=` joins the devices **assigned to the person** (identity's
   companion devices with that owner, so an admin can assign a tablet to a child) and takes the
   longest stretch with every screen off as the night; a short check inside it (≤ 10 min, quiet
-  again after) is a wake-up, not the end (`services/common/sleep_estimate.py`). Sleep → "Estimate
+  again after) is a wake-up, not the end (`services/common/sleep_estimate.py`). Sleep -> "Estimate
   from my devices" fills bedtime and wake time to correct before saving: saved untouched it is
   stored as `usage_estimate` (below a hand log, which is below a wearable); changed, it is a hand
   log. Too little data returns nothing rather than a guess.
@@ -342,7 +345,7 @@ live search is the ecosystem-standard pattern.
 - [x] Sleep score from duration + interruptions (or manual quality), with confidence and missing-signal notes.
 - [x] Readiness from resting HR/sleep when available, else the morning check-in. Recent activity is not yet included.
 - [x] Weekly cardio target and Active-Zone-like minutes from step/heart-rate data. `ActiveMinutesCard`
-  on Health → Today rings the Monday-Sunday week against the profile's weekly active minutes (no
+  on Health -> Today rings the Monday-Sunday week against the profile's weekly active minutes (no
   target: the minutes only, and a prompt naming the guidelines rather than assuming one), with a bar
   per day. The gateway composes `GET /api/health/active-minutes?day=` from geo (hourly steps,
   workouts) and the health store (`heart_rate` readings, a new metric, and device
@@ -367,31 +370,31 @@ live search is the ecosystem-standard pattern.
   still linked to the recipe). Entries show in the Nutrition day like any other.
 - [x] Quick add: USDA seed search (generic foods, household portions), OpenFoodFacts search, cached barcode lookup and manual entry.
 - [x] Photo and voice logging on the web, both as editable drafts that are never saved by
-  themselves. **Photo** (Nutrition → Add → Photo) reads a nutrition label: the picture goes through
+  themselves. **Photo** (Nutrition -> Add -> Photo) reads a nutrition label: the picture goes through
   the same vision OCR as workspaces and Raven (execution `/execute/ocr`, which now also takes inline
   `image_base64` through a temp file it always removes; gateway `POST /api/health/food/photo`, 8 MB
   cap), and `services/common/nutrition_label.py` reads only the printed numbers (calories, fat,
   carbs, protein, fiber, sugars, sodium, serving size; "total" forms win over saturated fat or
   added sugars). They fill the By hand form with the raw transcription beside it; what the label
   did not print stays empty and is named; a per-100 g label says to set the servings. Saved as
-  source `photo`. A plate of food is not guessed at: no label, no numbers. **Voice** (Add → Voice)
+  source `photo`. A plate of food is not guessed at: no label, no numbers. **Voice** (Add -> Voice)
   records through the shared `useAudioRecorder` hook (also the chat composer's), transcribes with
   the assistant's `/api/stt/transcribe`, keeps the transcript editable, splits it into foods and
-  spoken counts (`src/lib/voiceFood.ts`: "two eggs and a slice of toast" → eggs ×2, toast ×1),
+  spoken counts (`src/lib/voiceFood.ts`: "two eggs and a slice of toast" -> eggs ×2, toast ×1),
   looks each up in the food search and shows a draft row per food - match, portion and servings
   all changeable, any row droppable - and logs only on "Log N foods" (source `voice`). Both
   scale portions through the one `src/lib/foodEntry.ts` the search add uses. On the phone the
   photo input (`accept="image/*" capture`) opens the camera through Capacitor's WebView (the
   app holds `CAMERA` and a `FileProvider`), so no native work is needed.
-- [x] Food data depth: the read-only USDA seed is mirrored on the server (13,620 foods, per-100 g plus portions like "1 cup, chopped" = 91 g) and searched before OpenFoodFacts; barcode results are cached permanently. The seed is optional at runtime (`FDC_SEED_PATH`): absent → OFF-only, one log line, never an error.
+- [x] Food data depth: the read-only USDA seed is mirrored on the server (13,620 foods, per-100 g plus portions like "1 cup, chopped" = 91 g) and searched before OpenFoodFacts; barcode results are cached permanently. The seed is optional at runtime (`FDC_SEED_PATH`): absent -> OFF-only, one log line, never an error.
 - [x] Water tracking.
 - [x] Fasting window indicator (adults only, off until switched on in Cards). The person starts a
   fast (now, or at a time earlier today/last night) with an optional 12/14/16 h or any 8-24 h
   target and ends it; nothing is inferred from food logs, whose times are when they were typed.
-  `FastingCard` on Health → Today shows the elapsed time, the time left to the target and the
+  `FastingCard` on Health -> Today shows the elapsed time, the time left to the target and the
   last week's fasts, with neutral copy. `GET /fasting`, `POST /fasting/start`, `POST
   /fasting/stop`, `DELETE /fasting/{id}` (`services/health/fasting.py`, `FastingSession`;
-  gateway `/api/health/fasting…`). A profile in kid mode or under 18 gets `allowed: false` and 403s.
+  gateway `/api/health/fasting...`). A profile in kid mode or under 18 gets `allowed: false` and 403s.
 - [x] Fasting in the Christian tradition. A fast has a kind from `services/health/fasting_traditions.py`
   (Wednesday & Friday station fast until the ninth hour, fast until evening, xerophagy, the Paschal
   forty hours, Great Lent, the Nativity fast, Ember days, before baptism, before Communion, a fast of
@@ -416,7 +419,7 @@ live search is the ecosystem-standard pattern.
   check-in energy and mood. Averages cover only the days with a value (a day with nothing logged
   is missing, never zero); a change is named only past a threshold (15 min sleep, 5 score points,
   150 kcal, 250 ml, half a point of energy or mood); calories are left out in kid mode. The card
-  (`WeeklyDigestCard`) sits on Health → Today.
+  (`WeeklyDigestCard`) sits on Health -> Today.
 
 ### Phase 6 - habits and coaching
 
@@ -424,7 +427,7 @@ live search is the ecosystem-standard pattern.
   `src/lib/healthLessons.ts` holds 24 reviewed cards across food, sleep, movement, calm and water,
   each ending with one small thing to try today. Every card is written for the whole family: nothing
   about calories, weight or dieting and no food called bad (a test enforces the wording), labelled
-  general ideas rather than medical advice. `MicroLessonCard` on Health → Today shows the card of
+  general ideas rather than medical advice. `MicroLessonCard` on Health -> Today shows the card of
   the day (the same for everyone on a day, so the family can talk about it) with arrows through the
   rest.
 - [x] Chat coach grounded in the user's health data; gentle weekly goal setting; reminders for bedtime, water and movement breaks.
@@ -436,14 +439,14 @@ live search is the ecosystem-standard pattern.
   guessed; kid mode gets what was logged and protein, never calories; a topic whose card is
   switched off, or the coach switched off, falls through to the ordinary chat.
   **Goals:** `HealthGoal` (`services/health/goals.py`; `GET/POST /goals`, `DELETE /goals/{id}`,
-  gateway `/api/health/goals…`) holds at most two of the person's own goals a week, of the
+  gateway `/api/health/goals...`) holds at most two of the person's own goals a week, of the
   challenge kinds the store measures itself (`challenges.STORE_KINDS`: water goal days, sleep goal
   nights, cook nights; step goal days are scored from geo by the gateway, so they are a challenge
   kind but not a personal goal), with progress computed from their logs on every read. The suggestion is one small step: last week's
   count plus one, for the kind with the most room. **Reminders:** bedtime, water and movement-break
   reminders are ordinary daily reminders in the timers pipeline (`/api/communication/timers`,
   recurrence `daily`, opening the Health page), so they ring wherever reminders already do; the person
-  picks each time, nothing is preset. All three sit on `CoachCard` (Health → Today) with the chat
+  picks each time, nothing is preset. All three sit on `CoachCard` (Health -> Today) with the chat
   examples.
 
 ### Phase 7 - family
@@ -474,16 +477,16 @@ live search is the ecosystem-standard pattern.
   nothing logged is not counted - and a member with no goal of their own is measured against the
   guideline goal, labelled as such. No kind involves calories or weight. Routes: `GET/POST
   /challenges`, `POST/DELETE /challenges/{id}/join`, `DELETE /challenges/{id}` (gateway
-  `/api/health/challenges…`). `FamilyChallengeCard` on Health → Today shows the standings, Join/
+  `/api/health/challenges...`). `FamilyChallengeCard` on Health -> Today shows the standings, Join/
   Leave, the start form for adults, and **Share to chat** through the same `ShareToChatSheet` the
-  recipes use (`🏆 Family challenge: …` with the ranked standings).
+  recipes use (`🏆 Family challenge: ...` with the ranked standings).
 - [x] Cheers/kudos on a family member's day; share a health card to chat. **Cheers**
   (`services/health/cheers.py`, `Cheer`; `GET/POST /cheers`, gateway `/api/health/cheers`) come
   from a fixed set (👏 Well done, 💪 Keep going, ⭐ Proud of you, 😴 Rest well, 🥕 Good eating),
   never free text, so they are kind between any two members, children included. You may cheer
   someone who shares a health scope with you or is in one of this week's challenges with you; once
   per kind per person per day. The gateway sends the person one `health` notice ("Mom cheered your
-  day"). A cheer reveals nothing about the day. `CheersCard` on Health → Today lists today's cheers
+  day"). A cheer reveals nothing about the day. `CheersCard` on Health -> Today lists today's cheers
   and the buttons, and hides when there is nobody to cheer. **Share my day** on Today opens the
   same `ShareToChatSheet` the recipes and challenge use, with sleep, steps, water and energy from
   the cards the person has on (`src/lib/healthShare.ts`) - never calories, weight or cycle data,
@@ -504,21 +507,21 @@ live search is the ecosystem-standard pattern.
   steps (geo, against the goal), readiness, last night's sleep score with its length, and water
   in the profile's units (fl oz for imperial, litres otherwise) - from the same reads the Today tab
   uses (`/api/geo/steps?days=1`, `/api/health/summary`), with the signed-in person's own key the
-  way the other widgets read it (TokenBridge → `WidgetApi`). A missing reading prints a dash and
+  way the other widgets read it (TokenBridge -> `WidgetApi`). A missing reading prints a dash and
   why ("Check in", "Not logged", "None logged"), never a zero; one failed read leaves the other
   tiles intact. No calories, so a child's home screen never shows one. A tap opens Health
   (`/fitness`); the refresh button and the shared widget tick update it, and a Health Connect sync
   refreshes it. Captions are pure and JVM-tested (`HealthTodayFormat`, `HealthTodayFormatTest`).
   **Check on a real phone:** add *Health today* from the widget picker; signed out it says "Sign in
-  to Jarvis OS"; signed in the four tiles match Health → Today (log water and press refresh: the
+  to Jarvis OS"; signed in the four tiles match Health -> Today (log water and press refresh: the
   water tile changes); at 3×2 and at the smallest resize nothing is cut off; a tap opens Health.
-- [x] Recipes: plan ↔ log ↔ shopping list round trip; Calendar: workouts. **Log tonight's dinner**
+- [x] Recipes: plan <-> log <-> shopping list round trip; Calendar: workouts. **Log tonight's dinner**
   from the week plan now offers "Tick {day} cooked in the week plan" (on by default): after the
   log is saved, the plan note is re-read and that day ticked only when its dinner is still that
   recipe, so an unsaved edit is never written (`src/lib/mealPlanStore.ts`, now the one reader and
   writer of `Recipes/Meal plan.md` for Recipes, Health and the dashboard). **Build shopping list**
-  leaves out dinners already cooked, so log → plan → list closes the loop. **Plan a workout** on the
-  Active minutes card puts "🏃 Run · 30 min" at a chosen day and time on the person's calendar
+  leaves out dinners already cooked, so log -> plan -> list closes the loop. **Plan a workout** on the
+  Active minutes card puts "🏃 Run - 30 min" at a chosen day and time on the person's calendar
   through the same add the Calendar page uses (`src/lib/workoutPlan.ts`).
 - [x] Family hub entry point: the existing Health nav item now opens the hub.
 
@@ -531,7 +534,7 @@ live search is the ecosystem-standard pattern.
   check-in**, **Water goal** (against the person's own goal only; no goal, no streak and the card
   says what to set) and **Sleep logged**. One missed day in any seven is a rest day that keeps a
   streak (it bridges, never counts); two misses in a week end it; today never breaks a streak while
-  it is still today. The best run of the last 90 days is kept. `StreaksCard` on Health → Today
+  it is still today. The best run of the last 90 days is kept. `StreaksCard` on Health -> Today
   never calls a day failed (`services/common/tests/test_streaks.py`, `StreaksCard.test.tsx`).
 - [x] UI tests: log a meal (search + manual), day view, check-in, water and cycle opt-in/log/share. Challenge standings, join, start and share are tested (`FamilyChallengeCard.test.tsx`, `services/health/tests/test_challenges.py`, `services/gateway/tests/test_health_challenges_gateway.py`, `services/gateway/tests/test_health_step_challenge_gateway.py`).
 - [x] Kid-mode UI hiding: with kid mode on, Today's food card and the Nutrition day show what was
@@ -563,7 +566,7 @@ live search is the ecosystem-standard pattern.
       idempotent payloads (`source: phone`), coalesced - stored per user, every reading source-tagged.
       Phone usage (`PhoneUsageSync`, 5-min) and per-app foreground time land this way; media
       sessions, calls and SMS reuse the activity pipeline.
-- [x] Digital wellbeing card in the hub (`DigitalWellbeingCard`, Health → Today): first use, last
+- [x] Digital wellbeing card in the hub (`DigitalWellbeingCard`, Health -> Today): first use, last
       use, total screen time, sessions, the top five apps by foreground time and a seven-day bar.
       An adult sees their own; a parent switches to each child; a minor sees no card. A per-session
       timeline needs the phone to report sessions (it reports first/last use and a count today).
@@ -576,7 +579,7 @@ live search is the ecosystem-standard pattern.
       map, remote and settings, and leaving the phone's own collection (calls, texts, sites) out
       because those are the parents'. `GET /api/telemetry/use/{user}` returns the aggregate and
       `GET /api/activity/use` returns the caller's own, resolved here so no one can ask for anyone
-      else's; only the derived counts leave, never the raw stream. `JarvisUseCard` (Health → Today,
+      else's; only the derived counts leave, never the raw stream. `JarvisUseCard` (Health -> Today,
       the `jarvis_use` switch) shows it with an explicit empty state. Tests:
       `services/common/tests/test_jarvis_use.py`,
       `services/telemetry/tests/test_telemetry_activity.py`,
@@ -592,7 +595,7 @@ live search is the ecosystem-standard pattern.
       `/family` projects `{"digital": {"shared": true}}`, and a minor is refused with 422 since a
       child's digital wellbeing is the parents'), and the gateway fills the day's screen time in from
       telemetry for that owner, saying so plainly when the phone reported nothing (null) or the read
-      failed (`available: false`) - never a zero. The viewer sees it on Health → Today's "Shared with
+      failed (`available: false`) - never a zero. The viewer sees it on Health -> Today's "Shared with
       you" (`SharedWithYouCard`). Tests: `services/health/tests/test_api.py::TestSharingAndExport`,
       `services/gateway/tests/test_health_hub_gateway.py`,
       `services/ui/src/components/health/SharedWithYouCard.test.tsx`.
@@ -657,7 +660,7 @@ point.
       session; a child's feed stays parents-only. A failure is kept on that member's link and
       shown to them; it never stops the others. **Not configured** until an admin registers an
       app at developer.spotify.com and fills `spotify_client_id`, `spotify_client_secret` and
-      `spotify_redirect_uri` (the public `…/api/spotify/callback`, registered with the app); until
+      `spotify_redirect_uri` (the public `.../api/spotify/callback`, registered with the app); until
       then the panel says which settings are missing and nothing is read. The client secret is
       masked in settings reads from the UI, and OAuth codes are masked in request logs.
 - [x] **YouTube and every external app (the phone pulls it).** First brick: a
@@ -669,7 +672,7 @@ point.
       foreground time follow on the same engine.
 - [x] **Device usage (Android).** First brick: daily screen time with when the day started and
       stopped (first and last use) and the session count land via the phone's Usage Access
-      (`PhoneUsagePlugin` → `POST /api/usage` → telemetry `tel:usage:{user}`). Per-app
+      (`PhoneUsagePlugin` -> `POST /api/usage` -> telemetry `tel:usage:{user}`). Per-app
       foreground time now follows on the same engine (top twenty apps per day, merged per
       package, stored in the day record's `apps` array); the top-apps view lands on the
       parents' surface (step 7).
@@ -699,7 +702,7 @@ point.
       locked phone unable to call for help). Identity stores rules and requests
       (`ScreenRules`, `ScreenTimeRequest`; only a minor's parents may change them, the child may
       read theirs); the gateway serves `GET /api/screen-time/{user}/status` from the rules plus
-      today's reported use, and sends the notices. Screens: `ScreenTimeCard` (the child, Health →
+      today's reported use, and sends the notices. Screens: `ScreenTimeCard` (the child, Health ->
       Today, now also showing the child's own derived 7-day weekly screen-time report - daily
       average, total, per-day breakdown and top apps from `services/common/screen_time.py:weekly_report`
       on `GET /api/screen-time/{user}/status`, built 2026-10-27) and `ScreenTimeControls` (a parent,
@@ -719,7 +722,7 @@ point.
         ticked off (in Jarvis or on the Skylight screen) and records a `ChoreCheck` (identity,
         pending); both parents get a notice with **Done right** / **Redo it** buttons (push
         callback `chore_check_decide`), and the same buttons sit in the child's chores card
-        (Guardian page, member page → Time). **Redo it** unticks the chore on Skylight so it is
+        (Guardian page, member page -> Time). **Redo it** unticks the chore on Skylight so it is
         back on the child's list, and the child is told. A chore unticked before a parent looked
         stops waiting; ticked off again after a redo, it waits again.
       - **By voice or chat** (`ChoreRequest` actions `checks`, `approve`, `redo`): "what chores
@@ -756,7 +759,7 @@ point.
       `BLOCK_APP`) with "That app is off for now" while the rest of the phone works, and the
       child's card shows minutes left per limited app.
       **"Ask a parent to unblock" on a blocked app built (2026-10-27):** both the Android
-      blocked-app cover (`GuardScreenView` `MODE_APP` → "Ask a parent to unblock") and the web
+      blocked-app cover (`GuardScreenView` `MODE_APP` -> "Ask a parent to unblock") and the web
       `ScreenTimeCard` (`ask-unblock-*`) let a child ask a parent to unblock a switched-off or
       time-exhausted app (`POST /api/guard/requests` with `kind: "app_unblock"` and an optional
       note). Parents can approve for an hour (`rules.app_allow_until: {pkg: ISO}`, respected by
@@ -768,24 +771,24 @@ point.
       `permission`, `site`; only the child's own parents answer, a request already waiting is
       returned without a second notice, an answered app or permission is not asked again). Both
       parents get a `family_safety` notice that opens the child's family member page
-      (`/family/member/…`, docs/FAMILY_MEMBER_PAGE.md; the old `/guardian?child=…`
+      (`/family/member/...`, docs/FAMILY_MEMBER_PAGE.md; the old `/guardian?child=...`
       opens that child's page),
-      where `RequestsCard` ("… is asking") approves or denies inline; the child hears the answer.
+      where `RequestsCard` ("... is asking") approves or denies inline; the child hears the answer.
       *Install approvals* (rule `install_approval`, on unless a parent switches it off under the
       child's apps): the guard records the phone's user-installed apps the first time it runs on a
-      protected phone (the baseline); an app installed later stays closed ("… needs a parent's
+      protected phone (the baseline); an app installed later stays closed ("... needs a parent's
       OK", or "A parent said no") until a parent approves it, and the parents are asked once per
       app (`InstallApprovals`, JVM-tested; the guard listens for installs and checks every minute;
       needs `QUERY_ALL_PACKAGES`, fine for a sideloaded app). *Per-permission gating* (rule
       `permission_gating`: location, camera, microphone, contacts, sms, phone, photos, calendar,
-      nearby): when Android's "Allow … to …?" dialog asks for a gated kind that app has no
+      nearby): when Android's "Allow ... to ...?" dialog asks for a gated kind that app has no
       approval for, the guard dismisses it (a denial) and asks the parents; once approved the
       child grants it normally (`PermissionGate`, JVM-tested). Without device-owner rights the
-      guard cannot change a permission itself: a grant made from Settings → App info →
+      guard cannot change a permission itself: a grant made from Settings -> App info ->
       Permissions is not caught, and the dialog is recognised by its English text. *One-minute
       warning*: the status now names the next lock (`next_lock_at`, `next_lock_reason`: bedtime,
       school, or the day's limit at today's pace); the guard checks the clock every ten seconds
-      and, a minute before, shows a heads-up notice and a toast ("Bedtime in one minute…"), and
+      and, a minute before, shows a heads-up notice and a toast ("Bedtime in one minute..."), and
       the same for the app in front when it has one minute of its own left (`LockWarning`,
       JVM-tested). Bedtime and school now also lock on the phone's clock the moment they start,
       without waiting for the next status.
@@ -810,8 +813,8 @@ point.
       wins (open resolver 1.1.1.1), then the block list ("no such site"), then safe search
       (Google, YouTube, Bing and DuckDuckGo answered with their safe-search addresses), then
       everything else through Cloudflare for Families (1.1.1.3: adult and malware). The guard
-      starts it once Android's one-time VPN prompt was accepted (Phone protection card → Web
-      filter → Allow), covers the VPN's Disconnect dialog, and reports `filter_disabled` if it
+      starts it once Android's one-time VPN prompt was accepted (Phone protection card -> Web
+      filter -> Allow), covers the VPN's Disconnect dialog, and reports `filter_disabled` if it
       is revoked. DNS and packet framing are pure, JVM-tested classes (`DnsMessage`, `IpUdp`).
       Known gaps: a browser set to its own secure DNS (DoH) or Android's strict Private DNS
       bypasses a DNS filter; **one-tap category blocks** (`social`, `gaming`, `streaming`, `chat`,
@@ -829,9 +832,9 @@ point.
       messaging apps alongside SMS.
       **"Ask a parent" built (2026-10-24, needs the next APK and a device check):** when the filter
       blocks a site - the parent's block list, or the family-safe resolver's 0.0.0.0 answer, now
-      also counted as `blocked` in the web activity - the phone shows "… is blocked" with an "Ask
+      also counted as `blocked` in the web activity - the phone shows "... is blocked" with an "Ask
       a parent" button (once per site every half hour; an ordinary Jarvis notice whose button is
-      the push callback `guard_ask`, the same path as the route). A child can also ask from Health → Today (`AskForSiteCard`, shown when their
+      the push callback `guard_ask`, the same path as the route). A child can also ask from Health -> Today (`AskForSiteCard`, shown when their
       phone filters websites; it lists only their own waiting requests). A parent allows the site
       for an hour (`web_filter.allow_until`, `{domain: ISO end}`, pruned when it runs out) or
       always (moved from the block list to the allow list), or says no. The status carries
@@ -842,7 +845,7 @@ point.
       app that declares a VPN service (found on the phone, whatever its name), plus one reviewed
       list in `FilterBypass.KNOWN` with the reason for each (Tor Browser, Orbot, the Opera
       browsers with their built-in VPN or proxy, Puffin, Intra). While the parents have the
-      filter on, the guard closes them like a blocked app ("… is off while the web filter is on";
+      filter on, the guard closes them like a blocked app ("... is off while the web filter is on";
       `GuardRules` `BLOCK_BYPASS`, after the screen-time lock and the parents' own blocks; a
       parent unlock lifts it) and the parents hear once per app (`bypass_app`, with its name).
       *Encrypted DNS*: the filter answers "no such site" for the DoH/DoT providers in
@@ -885,7 +888,7 @@ point.
       chosen for it, `services/geo/main.py` `_notify_presence` + `family_safety.place_payload`); the
       battery is on each device card (`/api/user-panel/devices/{device_key}/battery`,
       `DevicesSection`); and the one-device-at-a-time live view is the member page's focused map
-      (`MiniMapCard` → `LiveFamilyMap focusUserId`). **Ringing a child's phone is built
+      (`MiniMapCard` -> `LiveFamilyMap focusUserId`). **Ringing a child's phone is built
       (2026-10-25):** `POST /api/guardian/find-phone/{user}` (`services/gateway/family_safety.py`)
       rings another member's phone with the same priority-5 `find_phone` notice the watch's button
       sends, only for someone identity's visibility rule allows (a minor's parent, or the person
@@ -934,7 +937,7 @@ point.
       reports to `POST /api/guard/tamper` and both parents get a notice; `GuardWatch` reports a
       guard that was on and is now missing. Decisions live in pure `GuardRules` (JVM-tested).
       Setup is the `PhoneProtectionCard` on the child's Health page (device admin, then
-      Accessibility; Android 13+ first needs App info ⋮ → Allow restricted settings for a
+      Accessibility; Android 13+ first needs App info ⋮ -> Allow restricted settings for a
       sideloaded app). Needs APK 437 or later on the phone. **Offline parent code (2026-10-24,
       APK after 437):** a parent sets 6-12 digits (`PUT /api/guard/offline-code`, shown under the
       child's controls); identity keeps only a PBKDF2-SHA256 verifier (`GuardOfflineCode`).
@@ -1051,12 +1054,12 @@ point.
       new setting `guardian_monitor_model` answers whether it is really a concern and how serious
       (JSON: concern, level, reason). A "no" keeps the hit on record marked `dismissed`, pages
       nobody and leaves it out of the recap; a "yes" may change its level, and its reason rides
-      along in the parents' notice and on the recap ("Checked by the local model: …"). Self-harm
+      along in the parents' notice and on the recap ("Checked by the local model: ..."). Self-harm
       and exploitation are never silenced by a model: a doubt is recorded beside the hit and both
       parents are still paged. With no model configured, or when it is unreachable or answers
       nonsense, the phrase list decides exactly as before; the reason is logged and kept on the
       hit (`review: {by: "phrases", reason}`), nothing is dropped. Set `guardian_monitor_model`
-      in Settings → AI & Compute to turn it on.
+      in Settings -> AI & Compute to turn it on.
 - [x] **Photo & video safety scanning (Bark parity; local vision AI; built 2026-10-27,
       collectors wired 2026-11-09).**
       Three collectors feed the scanner, all only on a protected child's phone with `photo_scan`
@@ -1139,7 +1142,7 @@ point.
       blocked lanes (`GET/PUT /api/recommendation-lanes/{user}`, a minor's parents change them,
       the member reads theirs), each `/api/recommendations/*` route answers
       `{"recommendation": null, "blocked": true}` without reading data for a blocked lane, and
-      the parent's switches sit under the child on Health → Today (`SuggestionLanesControls`,
+      the parent's switches sit under the child on Health -> Today (`SuggestionLanesControls`,
       next to the screen-time controls).
       First brick (music): a reviewed genre/artist map (`services/common/music_recommendations.py`)
       plus `GET /api/recommendations/music` returning a suggestion derived from the member's
@@ -1162,8 +1165,8 @@ point.
       Fifth brick (games): `services/common/game_recommendations.py` places the week's games
       (per-app foreground time plus media-session titles) into reviewed themes - shooter, horror,
       mature open world, open sandbox, fighting, gambling-style - weighted by time played; the
-      most-played one gets a like-for-like swap (Fortnite → Rocket League, GTA → LEGO City
-      Undercover, Roblox → a family Minecraft world) or, for spins and loot boxes, a family board
+      most-played one gets a like-for-like swap (Fortnite -> Rocket League, GTA -> LEGO City
+      Undercover, Roblox -> a family Minecraft world) or, for spins and loot boxes, a family board
       game night. Games already in good shape get nothing. `GET /api/recommendations/game`.
       Sixth brick (activities): `services/common/activity_recommendations.py` reads the week's
       phone pattern in the household timezone - late nights (last use at or after 22:00 on two or
@@ -1185,26 +1188,26 @@ point.
       devotional library, and a talk journal. Jarvis drafts gentle notes a parent reviews
       before sending - never sent automatically.
       **Built (2026-10-24):** the parents' page, since replaced by the **family member page**
-      `/family/member/{child}` (docs/FAMILY_MEMBER_PAGE.md; Health → Family guardian opens
+      `/family/member/{child}` (docs/FAMILY_MEMBER_PAGE.md; Health -> Family guardian opens
       the guardian page `/guardian`, and concern and recap notices open the child's page;
-      `/guardian?child=…` opens it too). Its Faith & growth section
+      `/guardian?child=...` opens it too). Its Faith & growth section
       shows one child at a time: the week (`RecapCard`),
-      **Praying for …** (`services/common/guidance.py`: for each signal in the week - a concern,
+      **Praying for ...** (`services/common/guidance.py`: for each signal in the week - a concern,
       late nights, more phone time, blocked sites, Bible reading - a prayer, a KJV verse and a
       conversation starter, most important first; a quiet week gets a blessing), a **talk
       journal** (identity `GuardianNote`, the writer's own unless shared with the other parent;
-      the child never sees it); the timeline and every control have their own sections. "Write … a note" turns a
+      the child never sees it); the timeline and every control have their own sections. "Write ... a note" turns a
       starter into an editable note the parent sends through the family chat themselves.
       The starters are reviewed text, not yet drawn from the devotional library.
 - [x] **A voice for the quiet ones.** One-tap "I need to talk", burden signals (reusing
-      check-ins) and private note lanes (mom↔dad, parent↔child) so nobody has to say it out
+      check-ins) and private note lanes (mom<->dad, parent<->child) so nobody has to say it out
       loud first.
-      **"I need to talk" built (2026-10-24):** a child's card on Health → Today picks one or both
+      **"I need to talk" built (2026-10-24):** a child's card on Health -> Today picks one or both
       parents and an optional short note (`POST /api/guardian/talk`; only the caller's own
       parents can be reached); the parent gets a `family_safety` notice that opens the child's
       family member page. Private lanes are the family chat's direct conversations. **Burden signals:** when a
       child's own morning check-ins show low mood or energy (1-2 of 5) on three of the last
-      five, both parents get one gentle notice that week ("… has had a few hard days"), never
+      five, both parents get one gentle notice that week ("... has had a few hard days"), never
       the answers (`services/common/burden.py`, checked when a check-in is saved).
 - [ ] **Sharing follows the family roles (`docs/ROLES.md`).** Minor rules stay circle-on and
       locked; children never see parents' private sections; kid mode respected throughout.
@@ -1233,11 +1236,11 @@ by the server.
 ## Acceptance
 
 - [x] Each family member has a profile and their own Health day.
-- [x] A planned dinner logs with one tap and shows calories, macros and portions (Recipes → Week plan → Log tonight's dinner).
+- [x] A planned dinner logs with one tap and shows calories, macros and portions (Recipes -> Week plan -> Log tonight's dinner).
 - [x] Barcode lookup works with a permanent per-product cache; photo (nutrition label) and voice logging produce editable drafts.
 - [x] Sleep and readiness show from manual data now and are device-ready; check-ins cover the no-wearable case.
 - [x] Cycle tracking is recorded for every profile regardless of opt-in, private, shown only when the profile is female and the owner switches the panel on, and minors can share it only with their linked mother account. An adult can share with a spouse, who also sees phase-aware support suggestions clearly labelled as general ideas.
-- [x] A family challenge is visible, joinable and shared in chat (Health → Today → Family challenge).
+- [x] A family challenge is visible, joinable and shared in chat (Health -> Today -> Family challenge).
 - [ ] A parent can open each child's profile and the shared parents' page; guidance and prayer
       prompts cite real activity, and every alert names its concern level.
 - [x] Kid accounts never see calorie deficits or weight-loss framing.
