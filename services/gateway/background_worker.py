@@ -2224,8 +2224,12 @@ class RavenWorker:
 
     async def _job_heartbeat(self, job_id: str):
         while self.is_running:
-            await asyncio.sleep(30)
-            await self.job_queue.heartbeat_job(job_id)
+            for _ in range(30):
+                if not self.is_running:
+                    return
+                await asyncio.sleep(1)
+            if self.is_running:
+                await self.job_queue.heartbeat_job(job_id)
 
     async def _cleanup_loop(self):
         """Periodic cleanup: HA entity sync, orphaned RAG entries, stale Redis cache keys."""
