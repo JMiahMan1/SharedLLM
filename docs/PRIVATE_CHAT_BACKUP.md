@@ -21,7 +21,7 @@ Inside it (encrypted) is that chat's whole folder, laid out as it is under
 | `blobs/<token>/` | Encrypted pictures (and anything else kept as a blob) |
 | `gallery/<token>/` | Sealed gallery entries |
 | `marks/<token>/` | Sealed edits and reactions, and who has seen what |
-| `beloved/<token>/` | Beloved's sealed records |
+| `beloved/<token>/` | Sealed records (see [BELOVED.md](BELOVED.md)) |
 | `migration/<token>/` | The Talk exports written when the chat moved off Talk |
 
 Every `<kind>/<token>/` folder is included, so a kind added later is backed
@@ -36,7 +36,7 @@ server holds, never `auth_hash` or anyone's name).
 ## How it is protected
 
 1. **A backup key pair per chat.** The first time a member unlocks the chat on
-   any screen (the thread, Beloved, the gallery, a call), the phone makes an
+   any screen (the thread, the gallery, a call, or Beloved), the phone makes an
    ECDH key pair (X25519; P-256 where the WebView has no X25519), seals the
    private key with the chat's data key DK (the same envelope as a message,
    record kind `backup-key`) and uploads the public key and the sealed
@@ -104,7 +104,7 @@ WebCrypto, never the network):
 4. The tar inside is read into memory (only this chat's paths are accepted)
    and the **keepsake** opens: read-only, the thread with dates, authors,
    edits, reactions, replies, deleted messages marked, pictures and video
-   clips (decrypted when shown), the gallery and every Beloved section. It
+   clips (decrypted when shown), the gallery and related sealed sections (see [BELOVED.md](BELOVED.md)). It
    closes, and its decrypted pictures are dropped, when it is closed or the
    app goes to the background.
 

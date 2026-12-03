@@ -1,40 +1,35 @@
 # Jarvis Garden Service
 
-Port **8012**, container `sharedllm_garden`.  Phase 1 of the Garden hub:
-species-smart houseplant care with an adaptive cadence engine, self-calibrating
-"Still damp" snooze, personal plant names, and a read-only botanical seed.
+Port **8012**, container `sharedllm_garden`. Garden hub service for plant care, species lookup, harvest/preservation tracking, weather-aware care, and Home Hub/Skylight integrations.
 
 ## Databases
 
-- `/data/garden.db` — household store (`GARDEN_DATABASE_URL` / `GARDEN_DB_PATH`):
-  `garden_profile`, `locations`, `plants`, `care_rules`, `care_logs`.
-- `/data/plants-seed.db` — read-only botanical seed (`PLANT_SEED_PATH`), built
-  offline by `scripts/build_plants_seed.py` from `data/plants_seed/*.json`.
-  Absent seed degrades gracefully: the service runs without it.
+- `/data/garden.db` - household store (`GARDEN_DATABASE_URL` / `GARDEN_DB_PATH`): profile, locations, plants, care rules/logs, harvests, and related garden state.
+- `/data/plants-seed.db` - read-only botanical seed (`PLANT_SEED_PATH`), built offline by `scripts/build_plants_seed.py` from `data/plants_seed/*.json`. A missing seed degrades gracefully.
 
 ## Auth
 
-All routes except `GET /health` require `X-Internal-Secret`.  The Gateway
-forwards `X-User-Id`, `X-User-Role`, `X-Is-Admin`, `X-Family-Manage`.
+All routes except `GET /health` require `X-Internal-Secret`. The gateway forwards `X-User-Id`, `X-User-Role`, `X-Is-Admin`, `X-Family-Manage`.
 
-Phase 1 permissions ("open care, guarded structure"):
-  * Everyone: view garden, log watering/care/snooze.
-  * Adults & admins: add/edit/archive locations, plants, care rules.
+Permissions are role-aware: everyone can view and log routine care; adults/admins manage structure (locations/plants/rules/assignments) and admin-only actions where applicable.
 
-## Endpoints
+## Main endpoint groups
 
-- `GET /health`
-- `GET /species/search?q=&category=&usda_zone=`, `GET /species/{key}`, `GET /species?category=&usda_zone=`
-- `GET/PUT /profile`
-- `GET/POST/PATCH/DELETE /locations`
-- `GET/POST/PATCH/DELETE /plants`
-- `GET /today`
-- `POST /plants/{id}/care`
-- `POST /plants/{id}/snooze`
-- `POST /locations/{id}/water-all`
-- `GET /plants/{id}/logs`
+- Health/species: `/health`, `/species/search`, `/species/{key}`, `/species`, `/species/lookup`, `/species/custom`.
+- Profile/locations/plants: `/profile`, `/locations`, `/plants`, `/plants/resolve`, `/plants/{id}`.
+- Care/today: `/today`, `/plants/{id}/care`, `/plants/{id}/snooze`, `/locations/{id}/water-all`, `/plants/{id}/logs`, `/streaks`.
+- Harvest/preservation/care rules: `/plants/{id}/harvest`, `/harvests`, `/harvest/ready`, `/plants/{id}/care-rules`.
+- Integrations/hooks: `/hooks/weather`, `/internal/weather/pause`, `/hooks/skylight-chore-completed`, `/hooks/skylight-chore-uncompleted`, `/notices/test`.
+
+## Key modules
+
+- `cadence.py` - adaptive care cadence/snooze logic.
+- `weather_care.py` - weather-aware garden care and pause handling.
+- `homehub_hardware.py`, `hub_rooms.py` - Home Hub/garden hardware and room mapping.
+- `preservation.py`, `planner.py` - harvest preservation and planning.
+- `skylight_sync.py` - Skylight chore sync hooks.
+- `achievements.py`, `notices.py` - garden achievements and notices.
 
 ## Build
 
-Image builds run in GitHub Actions.  Deploy with
-`scripts/deploy_remote.sh <host> <path> garden`.
+Image builds run in GitHub Actions. Deploy with `scripts/deploy_remote.sh <host> <path> garden`.

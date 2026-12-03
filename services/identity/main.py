@@ -286,6 +286,7 @@ SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("apikey", "key_hash", "ALTER TABLE apikey ADD COLUMN key_hash VARCHAR"),
     ("apikey", "key_prefix", "ALTER TABLE apikey ADD COLUMN key_prefix VARCHAR"),
     ("ravenmission", "slug", "ALTER TABLE ravenmission ADD COLUMN slug VARCHAR"),
+    ("ravenmission", "provider", "ALTER TABLE ravenmission ADD COLUMN provider VARCHAR"),
     ("ravenmission", "queued_at", "ALTER TABLE ravenmission ADD COLUMN queued_at VARCHAR"),
     ("ravenmission", "started_at", "ALTER TABLE ravenmission ADD COLUMN started_at VARCHAR"),
     ("ravenmission", "completed_at", "ALTER TABLE ravenmission ADD COLUMN completed_at VARCHAR"),

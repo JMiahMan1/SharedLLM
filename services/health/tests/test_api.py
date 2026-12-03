@@ -856,29 +856,62 @@ class TestCycleApi:
         assert client.put("/cycle/settings", json={"guardian_username": "grandma"}).status_code == 200
         assert client.get("/family", headers={"X-User-Id": "mom"}).json()["people"] == []
 
-    def test_a_mother_without_a_birth_year_can_share_with_the_father(self, client):
-        # The mother's account is adult by family role in the app; her health
-        # profile simply has no birth year yet. kid_mode is the minor signal,
-        # so she can choose her husband as a viewer.
+    def test_missing_birth_year_blocks_cycle_until_set(self, client):
         _cycle_profile(client, birth_year=None, kid_mode=False)
-        _enable_cycle(client)
-        client.post("/cycle/periods", json={"start_day": TODAY})
-        assert client.put("/shares", json={"viewer": "dad", "scope": "cycle"}).status_code == 200
-        family = client.get("/family", headers={"X-User-Id": "dad"}).json()
-        entry = family["people"][0]["cycle"]
-        assert entry["enabled"] is True
-        assert entry["phase"] == "menstrual"
-        assert entry["support"]["tips"]
+        body = client.get("/cycle").json()
+        assert body["applicable"] is False
+        assert body["enabled"] is False
+        assert body["summary"] is None
+        assert body["periods"] == []
+        assert "birth year" in body["reason"].lower()
+        assert client.put("/cycle/settings", json={"enabled": True}).status_code == 422
+        assert client.post("/cycle/periods", json={"start_day": TODAY}).status_code == 422
+        assert client.put(f"/cycle/logs/{TODAY}", json={"symptoms": []}).status_code == 422
 
-    def test_unknown_birth_year_in_kid_mode_stays_guardian_only(self, client):
-        _cycle_profile(client, birth_year=None, kid_mode=True)
-        # Tracking is available; the minor signal only narrows who may view it.
-        assert client.put("/cycle/settings", json={"enabled": True}).status_code == 200
-        client.post("/cycle/periods", json={"start_day": TODAY})
-        assert client.put("/shares", json={"viewer": "dad", "scope": "cycle"}).status_code == 422
-        assert client.put("/cycle/settings", json={"guardian_username": "mom"}).status_code == 200
-        assert client.put("/shares", json={"viewer": "dad", "scope": "cycle"}).status_code == 403
-        assert client.put("/shares", json={"viewer": "mom", "scope": "cycle"}).status_code == 200
+        client.put("/profile", json={"birth_year": date.today().year - 20})
+        restored = client.get("/cycle").json()
+        assert restored["applicable"] is True
+
+    def test_female_age_10_is_blocked(self, client):
+        _cycle_profile(client, birth_year=date.today().year - 10)
+        body = client.get("/cycle").json()
+        assert body["applicable"] is False
+        assert body["enabled"] is False
+        assert body["summary"] is None
+        assert client.put("/cycle/settings", json={"enabled": True}).status_code == 422
+        assert client.post("/cycle/periods", json={"start_day": TODAY}).status_code == 422
+
+    def test_female_age_11_is_allowed(self, client):
+        _cycle_profile(client, birth_year=date.today().year - 11)
+        body = client.get("/cycle").json()
+        assert body["applicable"] is True
+        _enable_cycle(client)
+        saved = client.post("/cycle/periods", json={"start_day": TODAY})
+        assert saved.status_code == 200
+
+    def test_teen_age_bands(self, client):
+        # 11-15: teen mode band (minor, no fertility features in UI; server allows tracking)
+        for age in (11, 15):
+            _cycle_profile(client, birth_year=date.today().year - age)
+            body = client.get("/cycle").json()
+            assert body["applicable"] is True, age
+            assert body["is_minor"] is True, age
+            assert body.get("age_band") in {"teen_11_15", "teen_11_17"}, age
+
+        # 16-17: teen but older minor
+        for age in (16, 17):
+            _cycle_profile(client, birth_year=date.today().year - age)
+            body = client.get("/cycle").json()
+            assert body["applicable"] is True, age
+            assert body["is_minor"] is True, age
+            assert body.get("age_band") == "teen_11_17", age
+
+        # 18+: adult
+        _cycle_profile(client, birth_year=date.today().year - 18)
+        body = client.get("/cycle").json()
+        assert body["applicable"] is True
+        assert body["is_minor"] is False
+        assert body.get("age_band") == "adult", body
 
     def test_an_adult_can_share_a_minimal_cycle_summary(self, client):
         _cycle_profile(client)
@@ -941,9 +974,8 @@ class TestCycleApi:
         assert client.get("/family", headers={"X-User-Id": "sam"}).json()["people"] == []
 
     def test_tracking_is_available_to_a_young_profile_too(self, client):
-        # Tracking follows the person's own choice; only sharing narrows for a
-        # known minor (or a kid_mode profile with no age).
-        _cycle_profile(client, birth_year=date.today().year - 8, kid_mode=True)
+        # Tracking is available at age 11+; sharing still narrows for minors.
+        _cycle_profile(client, birth_year=date.today().year - 12, kid_mode=True)
         assert client.put("/cycle/settings", json={"enabled": True}).status_code == 200
 
     def test_export_includes_cycle_history(self, client):

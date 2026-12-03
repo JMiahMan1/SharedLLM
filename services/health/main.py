@@ -681,6 +681,7 @@ class CycleSettingsUpdate(BaseModel):
     average_cycle_length: int | None = Field(default=None, ge=15, le=90)
     average_period_length: int | None = Field(default=None, ge=1, le=20)
     guardian_username: str | None = Field(default=None, max_length=80)
+    show_fertile_window: bool | None = None
 
 
 class CyclePeriodIn(BaseModel):
@@ -857,21 +858,42 @@ def _age_years(profile: HealthProfile | None) -> int | None:
     return date.today().year - profile.birth_year
 
 
-def _cycle_applicable(profile: HealthProfile | None) -> bool:
-    """Cycle controls are shown only for a profile explicitly marked female.
+def _cycle_age_band(profile: HealthProfile | None) -> str | None:
+    age = _age_years(profile)
+    if age is None:
+        return None
+    if age < 11:
+        return "under_11"
+    if age <= 15:
+        return "teen_11_15"
+    if age <= 17:
+        return "teen_11_17"
+    return "adult"
 
-    Male, unspecified and not-yet-set profiles all get ``applicable: false``:
-    the tracker appears once Female is chosen. Existing data is never deleted
-    just because the profile changed; it is simply not surfaced.
+
+def _cycle_applicable(profile: HealthProfile | None) -> bool:
+    """Cycle controls are shown only for a female profile age 11 or older.
+
+    Male, unspecified, under-11, and missing-birth-year profiles all get
+    ``applicable: false``. Existing data is never deleted just because the
+    profile changed; it is simply not surfaced.
     """
-    return profile is not None and profile.sex == "female"
+    if profile is None or profile.sex != "female":
+        return False
+    if profile.birth_year is None:
+        return False
+    return (date.today().year - profile.birth_year) >= 11
 
 
 def _cycle_hidden_reason(profile: HealthProfile | None) -> str:
     """Why the cycle panel is absent, in language the person can act on."""
     if profile is not None and profile.sex == "male":
         return "Cycle tracking is not shown for a male profile."
-    return "Choose Female in your profile to use cycle tracking."
+    if profile is None or profile.sex != "female":
+        return "Choose Female in your profile to use cycle tracking."
+    if profile.birth_year is None:
+        return "Add your birth year in your profile to use cycle tracking."
+    return "Cycle tracking is available for ages 11 and older."
 
 
 def _cycle_is_minor(profile: HealthProfile | None) -> bool:
@@ -988,6 +1010,7 @@ def get_cycle(
             "applicable": False,
             "enabled": False,
             "is_minor": False,
+            "age_band": _cycle_age_band(profile),
             "average_cycle_length": None,
             "average_period_length": None,
             "guardian_username": None,
@@ -1009,15 +1032,30 @@ def get_cycle(
         if enabled
         else []
     )
+    summary = _cycle_summary(session, user, day, settings)
+    age_band = _cycle_age_band(profile)
+    is_minor = _cycle_is_minor(profile)
+    show_fertile_window = bool(settings and settings.show_fertile_window and not is_minor)
+    if summary and not show_fertile_window:
+        summary = dict(summary)
+        summary["estimated_ovulation_day"] = None
+        if summary.get("phase") == "ovulation":
+            summary["phase"] = "follicular"
+            summary["phase_label"] = cycle.PHASE_LABELS["follicular"]
+            summary["detail"] = str(summary.get("detail", "")).replace("Estimated ovulation", "Follicular")
+    phase = (summary or {}).get("phase") or "unknown"
     return {
         "applicable": True,
         "enabled": enabled,
-        "is_minor": _cycle_is_minor(profile),
+        "is_minor": is_minor,
+        "age_band": age_band,
         "age_known": _age_years(profile) is not None,
         "average_cycle_length": settings.average_cycle_length if settings else None,
         "average_period_length": settings.average_period_length if settings else None,
         "guardian_username": settings.guardian_username if settings else None,
-        "summary": _cycle_summary(session, user, day, settings),
+        "show_fertile_window": show_fertile_window,
+        "summary": summary,
+        "guidance": cycle.phase_guidance(phase, age_band=age_band),
         "periods": [_cycle_period_out(row) for row in periods],
         "logs": [_cycle_log_out(row) for row in logs],
     }
@@ -1048,6 +1086,12 @@ def put_cycle_settings(
             if guardian == user:
                 raise HTTPException(status_code=422, detail="You cannot be your own guardian")
         changes["guardian_username"] = guardian
+
+    if changes.get("show_fertile_window") is True and _cycle_is_minor(profile):
+        raise HTTPException(
+            status_code=422,
+            detail="Fertile window features are not available for minors.",
+        )
 
     settings = _cycle_settings(session, user)
     if settings is None:
@@ -2067,7 +2111,14 @@ def family_summary(
             }
         if "cycle" in scopes:
             owner_profile = session.get(HealthProfile, owner)
-            shared = _cycle_summary(session, owner, day)
+            owner_settings = _cycle_settings(session, owner)
+            shared = _cycle_summary(session, owner, day, owner_settings)
+            owner_minor = _cycle_is_minor(owner_profile)
+            show_fertile_window = bool(owner_settings and owner_settings.show_fertile_window and not owner_minor)
+            if shared and not show_fertile_window and shared.get("phase") == "ovulation":
+                shared = dict(shared)
+                shared["phase"] = "follicular"
+                shared["phase_label"] = cycle.PHASE_LABELS["follicular"]
             # Support ideas travel with the share the owner chose to make.
             support = cycle.partner_support(shared["phase"]) if shared else None
             entry["cycle"] = {

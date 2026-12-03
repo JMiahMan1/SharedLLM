@@ -102,4 +102,21 @@ describe('RingsCard', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Open activity rings' }));
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
+
+  it('does not show a silent zero steps ring when active minutes exist but step data does not', async () => {
+    vi.mocked(api.getDailySteps).mockResolvedValue({
+      user_id: 'alex',
+      daily_steps: {},
+      today: 0,
+      goal: 10000,
+      sources: {},
+    });
+    vi.mocked(api.getHealthActiveMinutes).mockResolvedValue(active({ total_minutes: 45, percent: 30 }));
+    vi.mocked(api.getHealthSummary).mockResolvedValue(summary());
+    renderCard();
+
+    expect(await screen.findByTestId('ring-active')).toHaveTextContent('45');
+    expect(screen.queryByTestId('ring-steps')).not.toBeInTheDocument();
+    expect(screen.getByTestId('rings-steps-missing')).toHaveTextContent('No step data recorded yet');
+  });
 });

@@ -199,6 +199,13 @@ The family calendars.
 What is playing right now, on what, and how loud.
 - Fields: `tool`, optional `area`, optional `entity_id`.
 
+### LlmRuntimeStatusQuery
+Read-only: live Alpaca/Ollama runtime and persisted Identity model assignments. Use when asked what model is running now, what models are loaded on Alpaca, or what model is assigned to Voice Assistant, coding, or librarian.
+- Fields: `tool`, optional `include_available` (if true, also fetch installed models from Alpaca `/api/tags`).
+- Examples:
+  - `{"tool": "LlmRuntimeStatusQuery"}`
+  - `{"tool": "LlmRuntimeStatusQuery", "include_available": true}`
+
 ### VideoPlayRequest
 Play a video file or stream on a target device.
 - Fields: `tool`, `entity_id`, `query` (the file, title, or URL to play).

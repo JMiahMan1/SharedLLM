@@ -158,3 +158,28 @@ class TestPartnerSupport:
             assert support["phase"] == "unknown"
             assert support["title"]
             assert len(support["tips"]) == 3
+
+
+class TestPhaseGuidance:
+    def test_every_phase_has_sections_and_confidence(self):
+        for phase in cycle.PHASE_LABELS:
+            guidance = cycle.phase_guidance(phase, age_band="adult")
+            assert guidance["phase"] == phase
+            assert guidance["sections"]
+            for section in guidance["sections"]:
+                assert section["label"]
+                assert section["items"]
+                for item in section["items"]:
+                    assert item["text"]
+                    assert item["confidence"] in {"well_supported", "may_help"}
+
+    def test_teen_wording_differs(self):
+        adult = cycle.phase_guidance("menstrual", age_band="adult")
+        teen = cycle.phase_guidance("menstrual", age_band="teen_11_15")
+        assert adult["teen"] is False
+        assert teen["teen"] is True
+        assert adult["sections"] != teen["sections"]
+
+    def test_unknown_phase_falls_back(self):
+        guidance = cycle.phase_guidance("nonsense", age_band="adult")
+        assert guidance["phase"] == "unknown"

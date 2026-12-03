@@ -545,6 +545,7 @@ def test_prefs_default_and_update_only_the_caller(couple):
         "devotion_reminders": True,
         "devotion_hour": 8,
         "feature_reminders": True,
+        "cycle_support": False,
     }
     updated = c.put(
         f"{BASE}/prefs",
@@ -558,6 +559,7 @@ def test_prefs_default_and_update_only_the_caller(couple):
         "devotion_reminders": False,
         "devotion_hour": 9,
         "feature_reminders": False,
+        "cycle_support": False,
     }
     # The other spouse's preferences are untouched.
     sam = c.get(f"{BASE}/prefs", headers=_as("sam")).json()

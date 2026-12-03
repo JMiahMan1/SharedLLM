@@ -24,7 +24,7 @@ Implemented in this repository:
 - Ambient Light Ring services (`services/homehub/echo_ring.py`: `notify`, `progress`, `music_mode`, `flash_all`, `clear`).
 - Corroborated Sound Guard (`services/homehub/sound_guard.py`: cross-room emergency corroboration + nursery/pet monitor alerts).
 - Phone/Web ↔ Echo Dot encrypted UDP Opus Drop-In Bridge (`services/homehub/echo_dropin_bridge.py`, `HOMEHUB_ECHO_MESH_KEY`, `/hub/echo_dropin/status`, `/hub/echo_dropin/ws/{node}`).
-- Echo Show 8 `/display` Kiosk UI (`services/ui/src/pages/DisplayKiosk.tsx`) & Echo Fleet Panel (`services/ui/src/components/devices/EchoFleetPanel.tsx`).
+- Echo Show 8 `/display` Kiosk UI (`services/ui/src/pages/DisplayKiosk.tsx`) and the ESPHome devices panel (`services/ui/src/components/devices/EspHomeDevicesPanel.tsx`) for managed Echo/ESPHome devices.
 
 ## Environment Variables
 
@@ -135,11 +135,7 @@ controlled pairing and disconnect commands.
   - `button.<node>_bluetooth_disconnect`
   - `sensor.<node>_bluetooth_device`
   - `binary_sensor.<node>_bluetooth_connected`
-- **Fleet UI** (`services/ui/src/components/devices/EchoFleetPanel.tsx`):
-  - Renders a Bluetooth Speaker row with:
-    - Pair Bluetooth toggle (when `btPairingEntityId` exists)
-    - Connected device badge (when `btConnectedDevice` exists)
-    - Disconnect button (when `btDisconnectEntityId` exists)
-- **Fleet entity extraction** (`services/ui/src/lib/echoFleet.ts`):
-  - Extracts `btPairingEntityId`, `btPairingOn`, `btDisconnectEntityId`,
-    `btConnectedDevice` from Echo device entity states.
+- **Devices UI** (`services/ui/src/components/devices/EspHomeDevicesPanel.tsx`):
+  - Renders a Bluetooth Speaker row when `btPairingEntityId` exists, with a
+    Pair action, a connected-device badge when `btConnectedDevice` is present,
+    and a Disconnect button when `btDisconnectEntityId` exists.

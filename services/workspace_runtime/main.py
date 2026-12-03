@@ -1574,11 +1574,8 @@ def _run_lint_for_file(workspace_path: Path, relative_path: str) -> dict[str, An
         return result["returncode"], output
 
     if ext == ".py":
-        rc, output = _lint(["black", "--check", "--diff", str(target)])
-        results.append({"tool": "black", "returncode": rc, "output": output})
-        passed = passed and rc == 0
-        rc, output = _lint(["flake8", "--max-line-length=120", str(target)])
-        results.append({"tool": "flake8", "returncode": rc, "output": output})
+        rc, output = _lint(["ruff", "check", str(target)])
+        results.append({"tool": "ruff", "returncode": rc, "output": output})
         passed = passed and rc == 0
     elif ext in {".js", ".ts", ".jsx", ".tsx", ".mjs"}:
         rc, output = _lint(["eslint", str(target)])

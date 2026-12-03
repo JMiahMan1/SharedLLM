@@ -16,7 +16,7 @@ highlights and notes are there, and everything else is one tap away and
 never in the way. Plans, quizzes, games, achievements and Jarvis hang off
 the reader rather than competing with it for the first screen. Every phase
 below is gated on the reader feeling finished before the next surface is
-built. §"Reading parity with the Bible App" is the acceptance checklist for
+built. Section "Reading parity with the Bible App" is the acceptance checklist for
 Phase 1; nothing else ships ahead of it.
 
 Research date: 2026-10-02. Companion docs:
@@ -25,9 +25,9 @@ Research date: 2026-10-02. Companion docs:
 `docs/GEO_SERVICE.md` (endpoint patterns), `CONTRIBUTING.md` (mobile parity,
 fail-fast rules).
 
-## Implementation status (2026-10-15)
+## Implementation status (2026-12-02)
 
-What differs from the plan below:
+Audited against code on 2026-12-02. What differs from the plan below:
 
 - **Routes**: reading position is `PUT /state` (not `/state/position`);
   quizzes are games: `GET /games/{mode}`, `POST /games/{mode}/attempt`,
@@ -35,7 +35,7 @@ What differs from the plan below:
   `DELETE /memorize/{verse_id}`, `GET /memorize/due`,
   `POST /memorize/{verse_id}/recall` (no "sets"); plans also have
   `GET /plans/{id}/family`, `POST /plans/{id}/catch-up` and day un-complete.
-- **Page tabs** are **Read · Today · Play · Memorize · Progress**. Plans and
+- **Page tabs** are **Read - Today - Play - Memorize - Progress**. Plans and
   the devotional live on Today; study help opens from a verse's action sheet
   rather than from a Study tab.
 - **No Redis.** Every count, streak and badge is derived from the
@@ -59,7 +59,7 @@ What differs from the plan below:
   translation when BLB has it, otherwise KJV. `GET /blb/link` takes
   `tool=interlinear` (other tool values are refused) and `version`.
 - **Local interlinear**: admins import STEPBible TAGNT (Greek NT) / TAHOT
-  (Hebrew OT) files (CC BY 4.0) in Bible admin → Interlinear
+  (Hebrew OT) files (CC BY 4.0) in Bible admin -> Interlinear
   (`POST /admin/interlinear/upload`, coverage at `GET /admin/interlinear`);
   `GET /interlinear?ref=` returns the words (original, transliteration,
   gloss, Strong's, grammar) or `available: false`, and the verse sheet falls
@@ -82,7 +82,7 @@ What differs from the plan below:
   highlight never shows on (or is deleted from) John 3:16. Only highlights wash
   a verse; bookmarks and notes show a glyph.
 - **Favourite translation** (`favorite_version`): the star marks the
-  translation in hand; when reading another one, a "Back to …" button returns
+  translation in hand; when reading another one, a "Back to ..." button returns
   to the favourite in one tap. `split_view` picks how a comparison is laid
   out: `compare` (a row per verse) or `parallel` (two whole chapters in panes
   that scroll together, `ParallelReader.tsx`).
@@ -108,7 +108,7 @@ What differs from the plan below:
    workspaces, the TTS engine and the LLM proxy all exist. The Bible
    feature is a new *domain*, not a new platform, and not a new way to
    store a note, award a point, schedule a reminder or notify a phone.
-3. **Touch every existing service, on purpose.** §"SharedLLM service
+3. **Touch every existing service, on purpose.** Section "SharedLLM service
    integration map" names the service, endpoint and payload for each
    integration. A new capability is only allowed to be new if no existing
    service already does it.
@@ -157,7 +157,7 @@ Plan with Friends), blog.youversion.com/getstarted.
 | **Streaks** | App-Open streak (works offline, counts on reconnect) and Guided-Scripture streak (requires connectivity, resets if a day is skipped); reminder push at 7 pm local if not opened | App-open streak (offline-tolerant) + reading streak (≥1 chapter/day) + plan streak; reminder at a time the reader picks, sent by the bible service |
 | **Personalization** | Highlights (colors), Bookmarks, Notes, all synced to the account, visible on any device | Same triad, per-user, in our SQLite |
 | **Verse of the Day** | Daily verse + artist image, "See All" history, shareable | VOTD from the corpus (deterministic by date), share card |
-| **Verse Images** | Tap verse → scripture-art card → share to SMS/WhatsApp/etc. | Share card rendered in-app + native share sheet (Capacitor) |
+| **Verse Images** | Tap verse -> scripture-art card -> share to SMS/WhatsApp/etc. | Share card rendered in-app + native share sheet (Capacitor) |
 | **Friends feed / profile timeline** | Friends' activity (plan days, shares) in Home feed; activity timeline on profile | Opt-in activity feed (reuse geo `/activity/feed` pattern) scoped to `bible` |
 | **Versions** | 1,200+ versions/900 languages; compare in parallel | Vendored public-domain set + optional api.bible upstream; side-by-side compare |
 | **Audio** | Audio Bibles, listen offline | Recorded audio is licensed content (out of scope), but **our TTS engine already narrates Scripture**: `services/execution/tts.py` has a `BIBLE_BOOKS` table + `_expand_scripture_refs()` that turns "John 3:16" into spoken prose. Read-aloud is Phase 1, not Phase 7 |
@@ -179,7 +179,7 @@ blbclassic.org/freeoffer.cfm, study.bible/aboutBLB (researched 2026-10-02).
     `HyperLinks` (`all|hover|none`), `HideTranslationAbbrev`,
     `TargetNewWindow`, `DarkTheme`, `Style` (`line|par`),
     `NoSearchTagNames`, `NoSearchClassNames`. **Tooltip caps at 7 verses**;
-    longer ranges get a "More »" link to the chapter on blb.org. WordPress
+    longer ranges get a "More "" link to the chapter on blb.org. WordPress
     plugin available.
   - **BLB Search Forms**: a documented `GET` form to
     `blb.org/search/preSearch.cfm` with `Criteria` (query), `Version`
@@ -206,7 +206,7 @@ blbclassic.org/freeoffer.cfm, study.bible/aboutBLB (researched 2026-10-02).
 - **Consequence for the plan**: we do **not** scrape or reproduce BLB
   content (copyrighted). We (a) deep-link every study affordance to the
   right blb.org URL, (b) implement our own ScriptTagger-style reference
-  popover for Jarvis answers and notes (same 7-verse cap, then "More »" to
+  popover for Jarvis answers and notes (same 7-verse cap, then "More "" to
   BLB; shipped as `ReferenceChip.tsx`, opened by a tap rather than a hover
   so it works on a phone), and (c) vendor public-domain text for the reader itself.
 
@@ -246,7 +246,7 @@ with holes in it.
 
 | Importer | Input | What it takes |
 |---|---|---|
-| `services/bible/import_corpus.py` | JSON `[{"name", "chapters": [[verse, …], …]}]` | Verses only |
+| `services/bible/import_corpus.py` | JSON `[{"name", "chapters": [[verse, ...], ...]}]` | Verses only |
 | `services/bible/import_pdf.py` | A PDF | Verses. Detects two-column layouts, ignores running heads and page numbers, and only accepts a verse number that is the *expected next* one, which is what stops a page number from becoming a verse |
 | `services/bible/import_epub.py` | An EPUB | Verses **and** study notes |
 
@@ -279,7 +279,7 @@ Mark 7:11-12. So `parse_source(..., allow_gaps=True)` is set **only** on the
 provider path. The blank slot is kept as `""` so every verse still carries its
 printed number, `corpus.omitted_verses()` names each one, and the import log
 reports them (`43 verses are absent from this translation by design (Matthew
-17:21, Mark 7:11, …); they keep their printed numbers`). `BibleVerse` is keyed on
+17:21, Mark 7:11, ...); they keep their printed numbers`). `BibleVerse` is keyed on
 `(version, book, chapter, verse)`, so a gap shifts nothing. It only means asking
 for Matthew 17:21 returns "not in this translation" rather than silently landing
 on the wrong verse.
@@ -348,7 +348,7 @@ the two "extra" verses it appeared to recover were headings (`Mark 11:26`,
 `Matt 17:21`). The node tree is the only trustworthy dialect.
 
 Three things are refused rather than trusted: verse numbers that do not run
-`1, 2, 3…` (the signature of a mangled response, which would misalign every later
+`1, 2, 3...` (the signature of a mangled response, which would misalign every later
 number), a Bible missing any of the 66 books, and a chapter whose text cannot be
 reconstructed. The payload's own `verseCount` is **not** used as a check, because
 it is not the verse count on this host: Numbers 1 declares 42 and has 54 verses.
@@ -396,7 +396,7 @@ come from a different translation than the reader.
 NKJV is the primary. It is the one the family owns, and the one carrying the
 study notes.
 
-### Installing more: Admin › Bible
+### Installing more: Admin > Bible
 
 Four ways in, because the family's sources differ, all through
 `services/bible/importer.py` (one code path, with the three CLIs reduced to
@@ -425,8 +425,8 @@ admin panel opens it, walks folders, shows which files can be read, and installs
 one, with no credentials in the browser and no command to type.
 
 ```tsx
-Admin › Bible → Browse /Books/Text
-  ↑ Up one level
+Admin > Bible -> Browse /Books/Text
+  ^ Up one level
   📁 Thomas Nelson (3198)
   📕 The NKJV Study Bible - Thomas Nelson.epub      Ready to import as epub      [Install]
   📄 The NKJV Study Bible - Thomas Nelson.docx      Not a Bible format (docx)
@@ -437,9 +437,9 @@ as if it had been uploaded.**
 
 | Step | Where |
 |---|---|
-| Browse one folder over WebDAV | `services/bible/library.py` `LibraryClient.browse` → `POST {storage}/providers/list` |
-| Fetch one file as raw bytes | `LibraryClient.fetch` → `POST {storage}/providers/fetch`, staged `<import_dir>/nextcloud-<folder-hash>-<filename>` |
-| Import it | `importer._materialise_from_library` → `plan._replace_source(fetched)` → the ordinary `pdf`/`epub` path |
+| Browse one folder over WebDAV | `services/bible/library.py` `LibraryClient.browse` -> `POST {storage}/providers/list` |
+| Fetch one file as raw bytes | `LibraryClient.fetch` -> `POST {storage}/providers/fetch`, staged `<import_dir>/nextcloud-<folder-hash>-<filename>` |
+| Import it | `importer._materialise_from_library` -> `plan._replace_source(fetched)` -> the ordinary `pdf`/`epub` path |
 
 There is exactly **one importer to trust, not one per source**: a shelf EPUB is
 parsed by the same code that parses a browser upload of the same book, so a
@@ -459,7 +459,7 @@ Three decisions worth recording:
   folder.
 
 `CALIBRE_LIBRARY_PATH` unset is a **visible** state, not a silent skip: the
-Browse button is disabled and Admin › Bible shows `calibre_library_path` with
+Browse button is disabled and Admin > Bible shows `calibre_library_path` with
 the setting name and a suggested value. Guessing a shelf would report the wrong
 folder as an empty library, which is worse than saying nothing.
 
@@ -468,7 +468,7 @@ folder as an empty library, which is worse than saying nothing.
 | Need | Decision | Why |
 |---|---|---|
 | Scripture text | Vendor public-domain corpus into the new service's SQLite, and import licensed family-owned files locally | Offline, no per-call cost, no license risk; BLB stays link-out |
-| Extra translations | Family-supplied PDF/EPUB **or** the api.bible provider, declared in `corpus_manifest.json` and installed from Admin › Bible | Publisher text is read inside the household, never redistributed. The provider is configuration, not code, and needs a key before it is offered; an unconfigured provider is shown with the setting to set rather than hidden |
+| Extra translations | Family-supplied PDF/EPUB **or** the api.bible provider, declared in `corpus_manifest.json` and installed from Admin > Bible | Publisher text is read inside the household, never redistributed. The provider is configuration, not code, and needs a key before it is offered; an unconfigured provider is shown with the setting to set rather than hidden |
 | Primary translation | Manifest marks one translation `primary`; reading and the verse of the day both default to it | "Whichever translation sorts first" is not a decision anyone made. One marked translation makes the default explicit, and `default_version_code()` falls back to the richest installed rather than to a guess |
 | Study material (commentary, footnotes, introductions) | Separate `StudyNote` table, joined to verses on demand via `GET /study/notes`. A verse that carries notes is marked in the reader; the notes themselves load only when asked | A reading app that mixes a commentary into the text is worse at reading. Keeping them apart is what lets one reader serve both a plain KJV and a study NKJV |
 | A verse that has a note of your own | A mark of its own (`kind: "note"`, alongside `highlight`/`bookmark`) pointing at the Nextcloud path the note handler reported | Writing a note is not highlighting. A reader must be able to see which verses they have written about without opening each one, and the pointer must not be a guess at the filename; the server reports the path it actually wrote |
@@ -498,29 +498,29 @@ folder as an empty library, which is worse than saying nothing.
 
 Every existing service, and exactly what the Bible feature asks of it.
 "Change required" rows are the concrete edits to existing files (collected
-in §"Changes to existing code"). Rows marked **planned** describe an
+in Section "Changes to existing code"). Rows marked **planned** describe an
 integration that is designed but not built yet.
 
 | Service | What the Bible feature uses it for | Endpoint / mechanism | Change required |
 |---|---|---|---|
-| **gateway** (`:11435`) | Every `/api/bible/*` route as a thin BFF proxy (identity resolution → `X-Internal-Secret` → JSON pass-through), including read-aloud | Same pattern as the `/api/geo/*` proxies | Route block per endpoint; read-aloud via `/api/bible/narration*` |
+| **gateway** (`:11435`) | Every `/api/bible/*` route as a thin BFF proxy (identity resolution -> `X-Internal-Secret` -> JSON pass-through), including read-aloud | Same pattern as the `/api/geo/*` proxies | Route block per endpoint; read-aloud via `/api/bible/narration*` |
 | **identity** (`:8001`) | User identity; `bible_svc_url`; `bible_api_key`; `blb_base_url`; the `bible` sharing scope; widget layout rows | `GET/PUT /api/widgets/settings`, `/api/global-settings`, `GET /api/internal/activity-sharing`, `PUT /api/users/me/activity-sharing` | New `GlobalSetting` keys; `ActivitySharingPanel` gains a 4th scope entry |
 | **geo** (`:8009`) | **Points currency.** Every Bible award and every game score is banked in the existing `geo:points:{user}` ledger, which already mirrors to Skylight stars. One vault, three sources (chores / fitness / Scripture) | `POST /api/geo/stars` (`reason: achievement` \| `game`) | None: call it. Skylight write-through is reported, not assumed, so a Skylight outage can't lose an award |
 | **geo achievements engine** | The *pattern* copied for the bible achievements: derived-not-stored, `id`/`name`/`description`/`points`/`rule{type,value}`, banked on first read so `earned_on` is stable | `services/geo/achievements.py` + `achievements.json` (19 entries, 9 rule types) | New file `services/bible/achievements.json` (20 entries, 8 rule types) + rules engine in the bible service |
 | **geo sharing enforcement** | Cross-user reads (family plan board, "what's Dad reading?") must pass the same consent gate: 404 for a non-consented user, feed omits non-consented, never errors | `GET /api/internal/activity-sharing` (audience `circle`/`users`, `user_ids`, `share[]`) | `share[]` gains `"bible"` |
-| **execution** (`:8003`) | **TTS read-aloud**: `POST /execute/tts` returns `audio_base64` + `mime_type: audio/wav`, and `_expand_scripture_refs()` already speaks references naturally; voices list for the reader's voice picker; **Nextcloud notes**; family chat cards | `POST /execute/tts`, `GET /execute/tts/voices`, `/execute/note`, `POST /execute/talk` (`action: post_card`) | None: call it. A missing engine raises `FileNotFoundError("Kokoro voices missing: …")`, surfaced as a visible reader state, never a silent no-op |
-| **execution → Nextcloud** | **Study notes are Notes.** A verse note is written to Nextcloud in the same folder structure the family already browses | gateway `/api/communication/notes/*` → execution `/execute/note` (`storage=nextcloud`, `Notes/{Title}.md` or `{category}/{Title}.md`) | None: call it. The bible service stores only the *index* (ref + Nextcloud path); the note body stays in Nextcloud so Notes and Bible never fork a copy |
-| **execution family games** (planned) | **Talk games**: a family could run a Bible trivia round in the chat room where they already are, leaderboard in cards, one star per correct answer | `handlers/family_games.py` + gateway `POST /api/communication/talk/game` | A Bible question set as data, with answer validation against the corpus before a question is ever offered. Not built |
+| **execution** (`:8003`) | **TTS read-aloud**: `POST /execute/tts` returns `audio_base64` + `mime_type: audio/wav`, and `_expand_scripture_refs()` already speaks references naturally; voices list for the reader's voice picker; **Nextcloud notes**; family chat cards | `POST /execute/tts`, `GET /execute/tts/voices`, `/execute/note`, `POST /execute/talk` (`action: post_card`) | None: call it. A missing engine raises `FileNotFoundError("Kokoro voices missing: ...")`, surfaced as a visible reader state, never a silent no-op |
+| **execution -> Nextcloud** | **Study notes are Notes.** A verse note is written to Nextcloud in the same folder structure the family already browses | gateway `/api/communication/notes/*` -> execution `/execute/note` (`storage=nextcloud`, `Notes/{Title}.md` or `{category}/{Title}.md`) | None: call it. The bible service stores only the *index* (ref + Nextcloud path); the note body stays in Nextcloud so Notes and Bible never fork a copy |
+| **execution family games** (partial) | **Talk games**: Bible trivia (`kind=bible`) runs in the family chat behind `FAMILY_GAMES_ENABLED`, with leaderboard/cards and star awards handled by the existing family game flow. | `handlers/family_games.py` + gateway `POST /api/communication/talk/game` | Bible trivia question set is wired; broader corpus-validated/Jarvis-authored question generation remains planned. |
 | **family chat / Talk** | **The Bible happens in the family channel.** Daily quiz scores, finished plans, mastered verses and badge unlocks land as typed cards (sharers only), with no second inbox | Typed envelope (`src/lib/chatEnvelope.ts`), execution `POST /execute/talk` with `action: post_card` (`card_kind`/`card_title`/`card_detail`/`card_stars`/`card_stats`) | None: cards use the existing `activity` and `game` kinds. Silent when `FAMILY_CHAT_TOKEN` is unset (existing `announce_awards` behavior) |
-| **storage** (`:8005`) | The Calibre shelf in Nextcloud as an import source; the bytes travel through storage so it keeps the only copy of the Nextcloud credentials | `POST /providers/list`, `POST /providers/fetch` | `get_bytes` on the provider ABC and the fetch route (see §"Changes to existing code") |
-| **rag** (`:8004`, planned) | **Study memory.** Promoted notes, plan reflections and Jarvis study threads would be ingested so the assistant recalls what *this family* has already studied. Search across collections (`collection_name: "all"`, hybrid BM25+vector) would power "show me where we talked about patience" | `POST /rag/ingest`, `POST /rag/search` (`collection_name`, `alpha`, `use_rrf`), `/rag/learning` | Ingest compact JSON with a stable citable `id` (`lesson-<sha1[:10]>`) exactly as `handlers/learning.py` does. Not built |
+| **storage** (`:8005`) | The Calibre shelf in Nextcloud as an import source; the bytes travel through storage so it keeps the only copy of the Nextcloud credentials | `POST /providers/list`, `POST /providers/fetch` | `get_bytes` on the provider ABC and the fetch route (see Section "Changes to existing code") |
+| **rag** (`:8004`) | **Study memory.** Study turns, plan reflections, and promoted verse notes are ingested into the `bible_study` collection so the assistant can recall what this family has already studied. Study-memory search is exposed through Bible study routes. | `POST /rag/ingest`, `POST /rag/search` (`collection_name`, `alpha`, `use_rrf`) | Implemented for study turns/reflections/promoted notes; broader cross-collection study recall behavior can still evolve. |
 | **automation** | Not used. The reading reminder runs inside the bible service (`reminders.py`) | n/a | None. `DISPATCH_TARGETS` was left as is |
 | **telemetry push** | Delivery for the reading reminder | `POST /api/telemetry/notify` with a per-day `once` key; telemetry delivers through `send_to_user` (webpush VAPID, FCM fallback) and the in-app outbox | None: call it. Push failure never loses the notification (it is already in the outbox) |
 | **workspace_runtime** (`:8007`, planned) | **Study workspace.** An opt-in sandboxed git repo per workspace where the Bible feature would write machine-readable artifacts (`study/journal/`, `memory/sets/*.json`, quiz results) so a family can diff, review and version their own study material | `/workspaces`, `/files/read`, `/files/write`, `/files/list`, `/workflow/write-sync-commit`, `config/workspaces.json` | None: call it. Opt-in per workspace; skipped with a visible note when no workspace is enabled. Not built |
 | **logging** (`:8006`) | Awards, plan completions, quiz attempts and failed upstreams are structured log lines | existing structured logger | None |
 | **control_plane** (`:8008`) | Deploy/health parity for the new service: it is a first-class citizen, not a sidecar | standard image/healthcheck flow | None beyond the standard compose entry |
 | **ui / Capacitor** | Desktop + Android + iOS from one React tree; native share sheet for verse images; home-screen widget; haptics | `App.tsx` routes, `components/layout/navItems.ts` (Sidebar/BottomNav/Header search), `useHaptics`, `Capacitor.isNativePlatform()`, `ProtectedRoute` | New `/bible` route + nav entry; `bible_daily` widget registration |
-| **arcade** (`docs/ARCADE_INTEGRATION.md`) | Existing admin-curated arcade titles stay as-is; Bible games live in the Bible › Play tab, not bolted onto the arcade catalog | n/a | None |
+| **arcade** (`docs/ARCADE_INTEGRATION.md`) | Existing admin-curated arcade titles stay as-is; Bible games live in the Bible > Play tab, not bolted onto the arcade catalog | n/a | None |
 
 ### Integration rules that fall out of this map
 
@@ -534,7 +534,7 @@ integration that is designed but not built yet.
 - **Content never enters a no-opt-in store.** Events carry a reference
   (`John 3:16`, `rom`, `quiz_correct`), never note text or highlights;
   Identity's `FeatureUsage` is metadata-only by design.
-- **Every optional integration degrades loudly.** Unconfigured → visible
+- **Every optional integration degrades loudly.** Unconfigured -> visible
   "not configured: `<setting>`" state naming how to fix it, never a silent
   skip and never a canned substitute.
 
@@ -558,7 +558,7 @@ Compose entry (`docker-compose.yml`, service `bible`): image
 `REDIS_URL=${BRIDGE_REDIS_URL}` (passed but unused),
 `GATEWAY_INTERNAL_URL=http://gateway:11435`, `TZ=${TZ:-UTC}` (set `TZ` in `.env` to your zone, e.g. America/Denver),
 volume `./data/bible:/data`, `depends_on: redis`.
-`BRIDGE_BIBLE_SVC_URL` is in `.env.example`, `_net_url("BIBLE", …)` in
+`BRIDGE_BIBLE_SVC_URL` is in `.env.example`, `_net_url("BIBLE", ...)` in
 `services/config.py` reads it, Identity seeds `bible_svc_url`, and the
 `Caddyfile` routes `:8010` to `bible:8010`.
 
@@ -575,7 +575,7 @@ testable diff.
 | `services/execution/handlers/note.py` | No change; the reader passes `category: 'Bible'` so Bible notes land in `Bible/{Title}.md` and stay separable from other notes | existing notes tests |
 | `services/geo/achievements.py` | No change; `reason` already accepts `achievement`/`game` | existing star tests |
 | `services/storage/providers.py` | `StorageProvider.get_bytes(path)` on the ABC. `get_content` decodes bytes as text, so a PDF/EPUB comes back as replacement characters rather than an error. `None` means "this provider cannot give you bytes", which is a different answer from "the file was empty" | `test_a_provider_that_cannot_give_bytes_declines_instead_of_guessing` |
-| `services/storage/providers_impl/nextcloud.py` | `get_bytes` → `NextCloudClient.get_file_bytes` (the binary-safe path; `get_file_content` mangles binaries) | `test_storage_provider_fetch.py` |
+| `services/storage/providers_impl/nextcloud.py` | `get_bytes` -> `NextCloudClient.get_file_bytes` (the binary-safe path; `get_file_content` mangles binaries) | `test_storage_provider_fetch.py` |
 | `services/storage/providers_impl/calibre.py` | `get_bytes` returns `None`: the Calibre provider is an **index, not a file server**, so declining is the honest answer | `test_a_provider_that_cannot_give_bytes_declines_instead_of_guessing` |
 | `services/storage/models.py` + `main.py` | `ProviderFetchRequest(provider, path, max_bytes)` and `POST /providers/fetch` returning `{status, path, name, size, content_b64}` behind `X-Internal-Secret`. 413 over the ceiling (both numbers named), 502 when `get_bytes` returns `None`, 422 when `max_bytes <= 0` | `services/storage/tests/test_storage_provider_fetch.py` |
 
@@ -651,7 +651,7 @@ chapter (an introduction or a chapter heading), which is how the join knows to
 show it alongside every verse rather than on one.
 
 `StudyNote.edition_code` is part of a note's identity. Re-importing one study
-Bible replaces only its own notes (`DELETE … WHERE version_code = ? AND
+Bible replaces only its own notes (`DELETE ... WHERE version_code = ? AND
 edition_code = ?`), so refreshing the Nelson commentary can never take the
 MacArthur commentary with it. The two reader choices, **which study Bible**
 and **notes from other translations**, are both resolved in one place,
@@ -751,7 +751,7 @@ talks to an internal service directly):
 | Called service | Endpoint | Purpose |
 |---|---|---|
 | execution (TTS) | `POST /execute/tts`, behind the bible service's `/narration*` | Read-aloud for a chapter/ref, cached per translation+reference+voice |
-| execution (TTS) | `GET /execute/tts/voices`, behind `/voices` | Voice picker; empty/unavailable engine → visible state |
+| execution (TTS) | `GET /execute/tts/voices`, behind `/voices` | Voice picker; empty/unavailable engine -> visible state |
 | execution (notes) | `/execute/note` via gateway `/api/communication/notes/*` (called by the UI) | Write a verse note to Nextcloud (`Bible/{Title}.md`) |
 | execution (chat) | `POST /execute/talk` (`action: post_card`) | Quiz / plan / memory / badge cards into the family room |
 | geo | `POST /api/geo/stars` | Bank every award and score into the one ledger |
@@ -760,8 +760,8 @@ talks to an internal service directly):
 | telemetry | `POST /api/telemetry/notify` | Reading reminder delivery to the phone |
 | storage | `POST /providers/list`, `POST /providers/fetch` | Browse and fetch from the Calibre shelf |
 | execution (HA), planned | `POST /execute/ha_service` (`tts.piper`) | "Play on the kitchen speaker" while the family cooks |
-| execution (games), planned | gateway `POST /api/communication/talk/game` | In-chat Bible trivia round |
-| rag, planned | `POST /rag/ingest`, `POST /rag/search` | Study memory: promote a note to searchable memory; "where did we discuss this?" |
+| execution (games), partial | gateway `POST /api/communication/talk/game` | In-chat Bible trivia round (`kind=bible`, behind `FAMILY_GAMES_ENABLED`) |
+| rag | `POST /rag/ingest`, `POST /rag/search` | Study memory: study turns/reflections/promoted notes ingested; study-memory search available |
 | workspace_runtime, planned | `/files/write`, `/workflow/write-sync-commit` | Opt-in export of journal / memory sets to a family workspace |
 
 The gateway proxies each route the same way: resolve the caller
@@ -835,7 +835,7 @@ text and drop the batch with a visible error if validation fails),
 `guess_the_verse`, `word_find`, true/false.
 
 **Memorization** (`services/bible/memorize.py`): recall ladder
-`read → cloze → first letters → recall → mastered`; each verse has a
+`read -> cloze -> first letters -> recall -> mastered`; each verse has a
 `level` and a `due_on` date on the interval ladder 1, 3, 7, 14, 30 days,
 then 90 once mastered; a miss drops a level and brings the verse back
 tomorrow. Six built-in sets live in `games/memory_sets.json`, and answers are
@@ -846,7 +846,7 @@ order), **weekly set** (Sunday review of the week's due verses).
 ### Jarvis study assist
 
 - **Ask panel** (shipped, `components/bible/JarvisStudyThread.tsx`): a
-  verse's action sheet has "Ask about this verse" →
+  verse's action sheet has "Ask about this verse" ->
   `POST /api/bible/study/ask/stream` with the question, the reference, the
   translation in hand and the depth. The server assembles the prompt from
   **that passage's verses and its own `StudyNote` rows** (the reader's
@@ -905,11 +905,11 @@ order), **weekly set** (Sunday review of the week's due verses).
 Route **`/bible`** (`src/pages/Bible.tsx`), registered in `App.tsx` inside
 `ProtectedRoute`, with the nav entry **Bible** defined once in
 `components/layout/navItems.ts` (used by the Sidebar, the BottomNav and the
-Header search). Admins also get **Admin › Bible** at `/admin/bible`. API
+Header search). Admins also get **Admin > Bible** at `/admin/bible`. API
 methods are in `services/api.ts`, types in `types/api.ts`.
 
 Inside the page, one row of **section tabs**:
-**Read · Today · Play · Memorize · Progress** (`?tab=` selects one;
+**Read - Today - Play - Memorize - Progress** (`?tab=` selects one;
 `?tab=devotional` opens Today). On a phone the row fills the width with the
 icon above the label and tall touch targets; from `sm` up the icon sits
 beside the label. Section components live under `src/components/bible/`.
@@ -934,7 +934,7 @@ of Phase 1 explicitly rather than being quietly dropped.
 | **Search that finds verses** | Local corpus search (word, phrase, reference, `"John 3:16"`, ranges `John 3:16-21`, multi-passage `John 3:16, 4:22`); BLB `preSearch` deep link for the long tail | 1 |
 | **Read aloud** | bible `/narration*` via `/api/bible/narration*`; play/pause, voice picker, 0.75x-1.5x speed control, per-verse highlight while speaking, and a speaker picker that sends the passage through the authenticated announcement path (`BibleReadAloud.tsx`); audio cached in `NarrationAudio` on the server and per session in the client | 1 |
 | **Verse of the Day** | Deterministic by date, at the top of Today and in the `bible_daily` widget | 1 |
-| **Share a verse** | Verse image card (`src/lib/verseImage.ts`) → native share sheet or web share; share to Family chat; deep link back to the passage | 1 |
+| **Share a verse** | Verse image card (`src/lib/verseImage.ts`) -> native share sheet or web share; share to Family chat; deep link back to the passage | 1 |
 | **Compare / parallel versions** | `compare_version` picks a second translation, fetched from `/passages` like any other. `ChapterReader` puts the two in one row per verse from `sm` up and stacks them on a phone, since a phone cannot show two readable columns. A verse the second translation does not have says "Not in this translation." rather than vanishing: NIV2011 genuinely omits Matthew 17:21, and an invisible gap reads as a rendering fault. The version picker never offers the translation being read, and the server refuses it too. **Panes** (`split_view = parallel`) shows each translation as its own whole chapter in a scrolling pane, side by side from `sm` up and stacked on a phone; while linked, scrolling either pane keeps the other on the same verse (see *Synced scroll* below), and a "Scrolling together / separately" toggle unlinks them. Each pane has its own A−/A+, and **Mark differences** outlines the verses the two translations word materially differently (see *Compare* below). A comparison that fails to load says so with a retry, in either layout | 1 |
 | **Commentary beside the text** | `show_notes` puts the chapter's study material in a column next to the reader on `lg` and under the chapter on a phone; off by default, because the reader starts as text. The notes are already fetched to mark which verses carry study material, so this costs no extra request. Each note names its verse and tapping it moves the reader there. The commentary is never mixed into `BibleVerse.text` | 1 |
 | **Streak on screen** | App-open streak (offline-tolerant) and Guided-Scripture streak (resets on a skipped day, number hidden until earned again): YouVersion's two-streak model, not one generic counter | 1 |
@@ -964,7 +964,7 @@ marked *planned* are not built.
   display settings. On a phone it collapses to a one-line passage header with
   previous/next, and every other control opens in a sheet.
 - **Verse action sheet** (`VerseActionSheet.tsx`, tap / tap-hold):
-  **Highlight** (colors), **Bookmark**, **Note** (inline editor → Nextcloud,
+  **Highlight** (colors), **Bookmark**, **Note** (inline editor -> Nextcloud,
   then the verse is marked as having one), **Copy**, **Share** (system share
   sheet, verse image, or Family chat via `ShareToChatSheet.tsx`), **Study
   notes**, **Interlinear** (`InterlinearPanel.tsx`), **Ask about this
@@ -996,17 +996,17 @@ marked *planned* are not built.
   study notes") so a study Bible announces itself without ever mixing a
   commentary into the text. The panel offers one filter per kind the
   installed translation actually carries, with counts
-  (`Commentary · 12055`), and hiding a kind is a toggle rather than a
+  (`Commentary - 12055`), and hiding a kind is a toggle rather than a
   reload. Chapter-level material (introductions, headings) is shown once
   above the verse notes. When the translation carries none (KJV, ASV,
-  WEB), the panel says so in one sentence pointing at **Admin › Bible**,
+  WEB), the panel says so in one sentence pointing at **Admin > Bible**,
   rather than showing an empty box or naming a command a reader cannot run.
   It names the study Bible it actually loaded, and
   offers the two choices the reader owns:
 
   - **Study Bible**: chips appear only when more than one edition is
     installed for the translation, each labelled with its note count
-    (`The MacArthur Study Bible · 9,800`). Tapping one refetches, and the
+    (`The MacArthur Study Bible - 9,800`). Tapping one refetches, and the
     choice is saved as `default_edition` so the next device opens the same
     commentary. The reference bar carries the same picker next to the
     translation, because that is where someone looks for it.
@@ -1110,14 +1110,14 @@ marked *planned* are not built.
 **4. Memorize** (`components/bible/BibleMemorize.tsx`)
 
 - Built-in sets and the reader's own verses, with level and due date.
-- **Recall flow**: `read → cloze → first letters → recall`, graded on the
+- **Recall flow**: `read -> cloze -> first letters -> recall`, graded on the
   server word by word, driving the SRS ladder.
 - Due queue ("3 verses due today"). *Planned:* timed recall, verse chain,
   weekly review.
 
 **5. Play** (`components/bible/BibleGames.tsx`)
 
-- Hub cards for the modes in §"Quizzes, memorization, games": Daily Quiz
+- Hub cards for the modes in Section "Quizzes, memorization, games": Daily Quiz
   (date-keyed, family leaderboard), Verse Race, Which Book?, Fill the Gap,
   What Comes Next?, Books of the Bible.
 - One question at a time with large option buttons, then a result with the
@@ -1140,7 +1140,7 @@ Registered in `stores/widgetStore.ts` (`defaultWidgetDefs`: key
 One `/api/bible/daily` call fills the whole card: verse, devotional, streaks
 and the plan line. `small` drops the devotional and the streak to keep the
 verse readable, `medium` shows both, and anything taller scrolls. Tapping the
-verse opens `/bible?ref=…`; the devotional opens `/bible?tab=devotional`.
+verse opens `/bible?ref=...`; the devotional opens `/bible?tab=devotional`.
 
 ### Mobile parity checklist (CONTRIBUTING.md, applied)
 
@@ -1203,7 +1203,7 @@ src/lib/bibleOffline.ts                           # offline copies (withOfflineC
 src/lib/verseShare.ts                             # a verse as a chat line
 src/lib/verseImage.ts                             # verse share image
 src/components/widgets/BibleDailyWidget.tsx
-src/components/admin/BibleAdminPanel.tsx          # Admin › Bible: catalogue,
+src/components/admin/BibleAdminPanel.tsx          # Admin > Bible: catalogue,
                                                   #   providers, upload/path import,
                                                   #   import history, cost estimate
                                                   #   before Install, one-book test
@@ -1285,16 +1285,16 @@ line, a host file with no trailing newline and a byte-identical no-op.
 
 | Setting | Where | Behavior when unset |
 |---|---|---|
-| `BRIDGE_BIBLE_SVC_URL` | `.env` → `_net_url("BIBLE")` | Gateway proxy returns clear 502 naming the setting |
+| `BRIDGE_BIBLE_SVC_URL` | `.env` -> `_net_url("BIBLE")` | Gateway proxy returns clear 502 naming the setting |
 | `bible_svc_url` | Identity `GlobalSetting` (runtime override) | same as above |
-| `BIBLE_DATABASE_URL` | `.env` → SQLite file under `/data` (compose passes `sqlite:////data/bible.db` when `.env` leaves it out) | Every CLI and the service refuse to start with a message naming the setting (no default path in code) |
+| `BIBLE_DATABASE_URL` | `.env` -> SQLite file under `/data` (compose passes `sqlite:////data/bible.db` when `.env` leaves it out) | Every CLI and the service refuse to start with a message naming the setting (no default path in code) |
 | `BIBLE_DEVOTIONAL_DIR` | `.env` / `bible_devotional_dir` `GlobalSetting` | Local devotional source is skipped **with a named reason**; the day still resolves through the next source, and `/devotional` reports every source that was skipped and why |
-| `bible_api_key` (`BIBLE_API_KEY`) | Identity `GlobalSetting` / env | Enter it in Admin › global settings (the field is masked because the key contains `api_key`) or set `BIBLE_API_KEY`. The bible service reads it **from Identity at call time**, so a key saved in the app works without a restart; a blank setting never erases one the environment supplied. The api.bible provider is still **listed** on Admin › Bible with its reason naming this setting rather than hidden |
-| `BIBLE_IMPORT_DIR` (`bible_import_dir`) | `.env` / `GlobalSetting` | Admin › Bible says nothing can be installed yet and why; reading is unaffected. A file import refuses with that sentence rather than picking a path |
-| `BIBLE_BOOKS_PATH` (`bible_books_path`) | `.env` / `GlobalSetting`, seeded `/Books` | Admin › Bible browses this Nextcloud folder for devotional/study PDFs and EPUBs. A missing folder is named in the panel; Calibre uses `calibre_library_path` instead |
-| `BIBLE_PROVIDER_CACHE` (`bible_provider_cache`) | `.env` / `GlobalSetting` | Where fetched provider chapters are kept write-once. Blank derives `<directory of BIBLE_DATABASE_URL>/provider-cache`. Left unset, every chapter is fetched again on the next import; Admin › Bible says so on the cost line rather than importing quietly uncached |
+| `bible_api_key` (`BIBLE_API_KEY`) | Identity `GlobalSetting` / env | Enter it in Admin > global settings (the field is masked because the key contains `api_key`) or set `BIBLE_API_KEY`. The bible service reads it **from Identity at call time**, so a key saved in the app works without a restart; a blank setting never erases one the environment supplied. The api.bible provider is still **listed** on Admin > Bible with its reason naming this setting rather than hidden |
+| `BIBLE_IMPORT_DIR` (`bible_import_dir`) | `.env` / `GlobalSetting` | Admin > Bible says nothing can be installed yet and why; reading is unaffected. A file import refuses with that sentence rather than picking a path |
+| `BIBLE_BOOKS_PATH` (`bible_books_path`) | `.env` / `GlobalSetting`, seeded `/Books` | Admin > Bible browses this Nextcloud folder for devotional/study PDFs and EPUBs. A missing folder is named in the panel; Calibre uses `calibre_library_path` instead |
+| `BIBLE_PROVIDER_CACHE` (`bible_provider_cache`) | `.env` / `GlobalSetting` | Where fetched provider chapters are kept write-once. Blank derives `<directory of BIBLE_DATABASE_URL>/provider-cache`. Left unset, every chapter is fetched again on the next import; Admin > Bible says so on the cost line rather than importing quietly uncached |
 | `BIBLE_PROVIDER_CALL_BUDGET` (`bible_provider_call_budget`) | `.env` / `GlobalSetting` | The most **new** requests one provider import may need. Blank means no ceiling. A run over it is refused before the first request, naming both numbers; only uncached chapters count, so a warm cache costs nothing |
-| `CALIBRE_LIBRARY_PATH` (`calibre_library_path`) | `.env` / `GlobalSetting`, **the same setting the storage service's Calibre RAG index uses**, so a server already indexing books gets Bible imports free | Unset, Admin › Bible's Browse button is disabled and says so by name. **Not** a guess: a guessed shelf reports the wrong folder as an empty library, which is worse than saying nothing. The bible service reads it from Identity **per call**, so pointing it at a shelf takes effect without a restart (the storage index reads it through `resolve_runtime_config()`, which needs one) |
+| `CALIBRE_LIBRARY_PATH` (`calibre_library_path`) | `.env` / `GlobalSetting`, **the same setting the storage service's Calibre RAG index uses**, so a server already indexing books gets Bible imports free | Unset, Admin > Bible's Browse button is disabled and says so by name. **Not** a guess: a guessed shelf reports the wrong folder as an empty library, which is worse than saying nothing. The bible service reads it from Identity **per call**, so pointing it at a shelf takes effect without a restart (the storage index reads it through `resolve_runtime_config()`, which needs one) |
 | `STORAGE_SVC_URL` | `.env` (compose sets it from `BRIDGE_STORAGE_SVC_URL`) | The shelf browse and fetch routes return "storage_svc_url is not configured", naming the setting; the bible service never holds Nextcloud credentials itself |
 | `blb_base_url` (`BLB_BASE_URL`) | Identity `GlobalSetting` / env; seeded **blank on purpose**, with no default host | BLB links return the server's "blb_base_url is not configured" message in the action sheet |
 | TTS voices (`/execute/tts/voices`) | existing execution service (`DEFAULT_TTS_VOICE`, Kokoro/Edge) | Reader states the real engine error (e.g. `Kokoro voices missing`) and how to install; never plays nothing |
@@ -1306,13 +1306,13 @@ line, a host file with no trailing newline and a byte-identical no-op.
 
 `.env` is read **once**, at startup, and only ever seeds. After that the
 Identity `GlobalSetting` table is the runtime source of truth, editable from
-Admin › Settings: no restart, no editing files on the host.
+Admin > Settings: no restart, no editing files on the host.
 
 The rule already lives in `services/config.py::resolve_runtime_config()`: it
 applies a database value **only when that value is truthy**, so `.env` fills
 the gaps and the database overrides wherever an operator has actually set
 something. Every bible setting above is therefore listed as
-`.env` seed → `GlobalSetting` runtime, and `bible_provider_cache`,
+`.env` seed -> `GlobalSetting` runtime, and `bible_provider_cache`,
 `bible_provider_call_budget` and `bible_import_dir` were seeded into
 `DEFAULT_GLOBAL_SETTINGS` precisely so they are reachable from the UI rather
 than only by editing a file on the host.
@@ -1348,7 +1348,7 @@ The two halves of that are deliberate: **`.env` seeds the host**, the
   lexicon/commentary/site text is copyrighted, never scraped or
   reproduced in-app. Attribute "Blue Letter Bible" on study link-outs.
 - **Vendored corpus** (KJV/ASV/WEB): US public domain; include the
-  standard attribution in Settings → About.
+  standard attribution in Settings -> About.
 - **Family-owned licensed files** (NKJV, and ESV/NIV/NLT if supplied):
   the publisher's text stays inside the household. `corpus_manifest.json`
   records the rights holder and `license_class: "licensed"`; the
@@ -1370,7 +1370,7 @@ The two halves of that are deliberate: **`.env` seeds the host**, the
 
 Ordinary books (PDF, EPUB, MOBI/AZW3, DOCX, TXT) are imported separately from Bible translations:
 
-- **Admin › Bible › Devotionals and study books** browses two shelves through
+- **Admin > Bible > Devotionals and study books** browses two shelves through
   the storage service: the Nextcloud books folder (`bible_books_path`, seeded
   `/Books`) and the Calibre library (`calibre_library_path`, read as raw
   files). A file can also be uploaded from the admin's computer, which covers
@@ -1416,7 +1416,7 @@ Ordinary books (PDF, EPUB, MOBI/AZW3, DOCX, TXT) are imported separately from Bi
     Questions/Discussion/Reflect heading, or a numbered line ending in "?");
     scripture references are found and confirmed by `refs.parse_reference`
     (ambiguous book names such as Job, Mark, Acts need chapter and verse), and
-    each becomes a link that opens Bible › Read at the verse. The import
+    each becomes a link that opens Bible > Read at the verse. The import
     report (`ImportedBook.import_report`) counts what was removed or found.
 - **Optional local-model pass (`study_assist`).** On request in the reformat
   preview, the lines the rules are unsure of (short lines with no
@@ -1424,7 +1424,7 @@ Ordinary books (PDF, EPUB, MOBI/AZW3, DOCX, TXT) are imported separately from Bi
   local model (`llm_local_url`, never a cloud model) to be labelled heading or
   paragraph. The model returns ids only, never text, and the pass is
   discarded if the book's letters-and-digits fingerprint changes.
-- **Reformat.** Admin › Bible › Books has a Reformat button per book, and an
+- **Reformat.** Admin > Bible > Books has a Reformat button per book, and an
   admin sees "Reformat this book" in the reader's page actions. Both preview
   first (`POST /admin/books/{id}/reformat/preview`: sections before and after,
   a sample of the new layout, the share of the old wording kept, and where
@@ -1456,10 +1456,10 @@ Ordinary books (PDF, EPUB, MOBI/AZW3, DOCX, TXT) are imported separately from Bi
   starts on Day 1 of the year at the book's first printed devotion - front
   matter (contents, introduction) never takes a day - and each book carries
   a Daily or Weekly cadence. Weekly steps once a week, so Oct 21 (week 42)
-  reads devotion 42. The Devotional books shelf on Bible › Today shows each
+  reads devotion 42. The Devotional books shelf on Bible > Today shows each
   imported devotional, lets you switch its cadence, and opens it in the
   focused reader.
-- Books marked **Bible study** are readable under Bible › Studies. The
+- Books marked **Bible study** are readable under Bible > Studies. The
   section's discussion questions are stored as its questions and drawn with
   room for an answer (kept on the device). "Answer from this chapter" calls the model with
   that chapter as the only source and keeps the answer in the study session.
@@ -1478,19 +1478,19 @@ Ordinary books (PDF, EPUB, MOBI/AZW3, DOCX, TXT) are imported separately from Bi
 ## Phased implementation
 
 Reading is the gate. Phase 1 is not "a slice of the Bible feature", it is
-the reader, and it is not declared done until every row of §"Reading
+the reader, and it is not declared done until every row of Section "Reading
 parity with the Bible App" passes on desktop **and** phone.
 
 | Phase | Scope | Definition of done |
 |---|---|---|
-| **0** Config + corpus + reading + study (done) | `services/bible/` service (port 8010), compose + Caddy + `BRIDGE_BIBLE_SVC_URL` + Identity `GlobalSetting`s, reference resolver, `corpus_manifest.json`, PDF + EPUB importers, `StudyNote` table with the two-axis `BibleEdition` corpus, `migrations.py` for existing databases, `editions.py` CLI, gateway `/api/bible/*`, `/books`, `/versions`, `/passages`, `/search`, `/editions`, `/study/notes`, `/study/ask`, `/verse-of-day`, `/devotional`, `/marks`, `/state`, `/events`, `/stats`, `/streaks`, `/achievements`, `/activity/*`, `/blb/link`, `/daily`, `/narration`, `/voices`, `/admin/imports*`; `/bible` page, `bible_daily` dashboard widget, Android Verse-of-the-Day home-screen widget, `bible` sharing scope, Admin › Bible import surface, one primary translation, long-term per-chapter provider cache with cost estimate, request budget and one-book dry run; **the mobile reference sheet** (one-line passage header with prev/next, every other control in a sheet), **the `note` mark kind** with a verse-note glyph and read-back from Nextcloud, **Ask about this verse** (grounded Jarvis answers), **Focus mode** with hour-tinted chrome, `favorite_version`/`compare_version`/`show_notes` preferences; `bible` added to the image CI matrix | **Shipped.** Service boots in compose; corpus imported (KJV/ASV/WEB + NKJV with 44k study notes under the Nelson study Bible); multiple study Bibles per translation and opt-in notes from other translations both work end to end; every unconfigured path returns a message naming the setting; proxy is caller-scoped with the family 404 intact. Live-verified: `/study/ask` answered a John 3:16 question in 83s citing 1 verse and 3 notes |
-| **1** **The reader** (mostly done) | `BookPicker`, compare view, HA speaker playback (read-aloud itself ships in Phase 0 via `BibleReadAloud.tsx`), note editor → Nextcloud, Continue reading card, verse image share, reference popover, offline cache. **Shipped (2026-10-13):** opaque reading page in dark/sepia/light tones (AAA contrast), 66-book + chapter grid picker, swipe to turn the chapter, last 120 passages kept on the device for offline reading, verse image share card, Continue reading card. **Shipped (2026-10-20):** per-verse highlight while speaking and sending the reading to a chosen speaker. **Shipped (2026-10-24):** Panes comparison with verse-synced scroll, and the reference-chip popover | A user opens the app and is reading, where they left off, on desktop and phone; marks/notes/position sync; chapters read offline; read-aloud speaks a chapter and states its errors honestly |
+| **0** Config + corpus + reading + study (done) | `services/bible/` service (port 8010), compose + Caddy + `BRIDGE_BIBLE_SVC_URL` + Identity `GlobalSetting`s, reference resolver, `corpus_manifest.json`, PDF + EPUB importers, `StudyNote` table with the two-axis `BibleEdition` corpus, `migrations.py` for existing databases, `editions.py` CLI, gateway `/api/bible/*`, `/books`, `/versions`, `/passages`, `/search`, `/editions`, `/study/notes`, `/study/ask`, `/verse-of-day`, `/devotional`, `/marks`, `/state`, `/events`, `/stats`, `/streaks`, `/achievements`, `/activity/*`, `/blb/link`, `/daily`, `/narration`, `/voices`, `/admin/imports*`; `/bible` page, `bible_daily` dashboard widget, Android Verse-of-the-Day home-screen widget, `bible` sharing scope, Admin > Bible import surface, one primary translation, long-term per-chapter provider cache with cost estimate, request budget and one-book dry run; **the mobile reference sheet** (one-line passage header with prev/next, every other control in a sheet), **the `note` mark kind** with a verse-note glyph and read-back from Nextcloud, **Ask about this verse** (grounded Jarvis answers), **Focus mode** with hour-tinted chrome, `favorite_version`/`compare_version`/`show_notes` preferences; `bible` added to the image CI matrix | **Shipped.** Service boots in compose; corpus imported (KJV/ASV/WEB + NKJV with 44k study notes under the Nelson study Bible); multiple study Bibles per translation and opt-in notes from other translations both work end to end; every unconfigured path returns a message naming the setting; proxy is caller-scoped with the family 404 intact. Live-verified: `/study/ask` answered a John 3:16 question in 83s citing 1 verse and 3 notes |
+| **1** **The reader** (mostly done) | `BookPicker`, compare view, HA speaker playback (read-aloud itself ships in Phase 0 via `BibleReadAloud.tsx`), note editor -> Nextcloud, Continue reading card, verse image share, reference popover, offline cache. **Shipped (2026-10-13):** opaque reading page in dark/sepia/light tones (AAA contrast), 66-book + chapter grid picker, swipe to turn the chapter, last 120 passages kept on the device for offline reading, verse image share card, Continue reading card. **Shipped (2026-10-20):** per-verse highlight while speaking and sending the reading to a chosen speaker. **Shipped (2026-10-24):** Panes comparison with verse-synced scroll, and the reference-chip popover | A user opens the app and is reading, where they left off, on desktop and phone; marks/notes/position sync; chapters read offline; read-aloud speaks a chapter and states its errors honestly |
 | **2** Plans + daily rhythm (plans done) | **Shipped (2026-10-13):** `services/bible/plans.py` (twelve plans in `games/plans.json` generated from the canonical chapter table, every chapter exactly once, side-by-side tracks), `PlanEnrollment` table, `/plans*` (start, complete/undo a day, catch me up, stop), plans on the Today tab, plan badges live. Plan line on the dashboard widget and a daily reading reminder (bible-service loop + telemetry notify with a per-day `once` key, the leave-by pattern; automation has no timer-create API and its daily recurrence drifts across DST) also shipped. Reading along: family members on the same plan, consent-gated | Completing a plan day advances the plan and the badges (tests); missed days are catchable (test) |
-| **3** Achievements + points | Rules engine already shipped in Phase 0 (reading/streak rules); plan, memory and quiz rules land with those features; banking to `POST /api/geo/stars`, Talk announcement cards, `AchievementsPanel` reuse in Progress | Unlock → points land in the one ledger, `earned_on` is stable across re-reads, family card posts when configured |
-| **4** Family sharing (mostly done) | Family plan board, per-day discussion cards in Talk, in-chat Bible trivia; the `bible` sharing scope already ships in Phase 0. **Shipped (2026-10-13):** consent now reads Identity's real `{users:[...]}` payload (it was always false before), reading along on a plan (no group table: following the same plan is the group), family chat cards for a daily quiz score, a finished plan and a mastered verse (sharers only), badge cards fixed to an accepted `card_kind`. Not yet: in-chat trivia (the Talk game API is unwired in the UI and off unless `FAMILY_GAMES_ENABLED`) | Non-consented user gets 404; feed omits; family plan board and Talk round work for members only |
-| **5** Memorization (done) | **Shipped (2026-10-13):** `services/bible/memorize.py` (ladder read → cloze → first letters → recall → mastered, intervals 1/3/7/14/30 days then 90, a miss drops a level), `MemoryVerse` table, six built-in sets (`games/memory_sets.json`), word-level server grading against the corpus, `/memorize*` routes, Bible › Memorize tab, "Memorise this verse" in the verse sheet, `memory_mastered` badges live. Not yet: timed/chain challenge modes, widget line | Recall session advances levels; due queue respects intervals (tests) |
-| **6** Quizzes + games (first slice done) | **Shipped (2026-10-13):** `services/bible/games.py` generators built from the installed text (`which_book`, `fill_blank`, `book_after`, `chapter_count`; curated verse refs in `games/verses.json`), modes Daily Quiz / Verse Race (60s) / Which Book? / Fill the Gap / What Comes Next? / Books of the Bible, `GameScore` table, server-side scoring by regenerating from `(mode, seed, version)`, first daily try banks one geo star per right answer, consent-gated family leaderboard, quiz badges now live (`quizzes_total`, `quiz_perfect`), Bible › Play tab. **Still to do:** Jarvis-authored (validated) questions, `guess_the_verse`, `word_find`, true/false, Talk leaderboard cards, in-chat trivia round | Daily quiz identical per family member (test); the answer key never reaches the client (test); scores bank to geo (test) |
-| **7** Jarvis study (part done) | Streaming ask, reference chips, depth selector (child/teen/adult), intent routing, study-aid generation with server-validated answer keys, **study memory** (RAG ingest with citable ids + a study-memory search), **workspace export** (opt-in). *(The grounded ask panel ships in Phase 0; this phase adds streaming, chips and the rest.)* **Shipped:** depth selector (answer pitched for a child, teen or adult; rules unchanged), reference chips (only references the server parser accepts), streaming answers (`POST /study/ask/stream`), and a study-memory search over saved session turns (`/study/sessions/search`). RAG ingest of promoted notes and plan reflections (2026-10-24). Not yet: workspace export, study-aid generation | Ask a question on a passage → streaming answer with chips; "where did we discuss this?" returns prior family notes with citations; export writes to the workspace when enabled |
+| **3** Achievements + points | Rules engine already shipped in Phase 0 (reading/streak rules); plan, memory and quiz rules land with those features; banking to `POST /api/geo/stars`, Talk announcement cards, `AchievementsPanel` reuse in Progress | Unlock -> points land in the one ledger, `earned_on` is stable across re-reads, family card posts when configured |
+| **4** Family sharing (mostly done) | Family plan board, per-day discussion cards in Talk, in-chat Bible trivia; the `bible` sharing scope already ships in Phase 0. **Shipped (2026-10-13):** consent now reads Identity's real `{users:[...]}` payload (it was always false before), reading along on a plan (no group table: following the same plan is the group), family chat cards for a daily quiz score, a finished plan and a mastered verse (sharers only), badge cards fixed to an accepted `card_kind`. In-chat Bible trivia is wired in the Talk game API/UI (`kind=bible`) but remains off unless `FAMILY_GAMES_ENABLED` is enabled | Non-consented user gets 404; feed omits; family plan board and Talk round work for members only |
+| **5** Memorization (done) | **Shipped (2026-10-13):** `services/bible/memorize.py` (ladder read -> cloze -> first letters -> recall -> mastered, intervals 1/3/7/14/30 days then 90, a miss drops a level), `MemoryVerse` table, six built-in sets (`games/memory_sets.json`), word-level server grading against the corpus, `/memorize*` routes, Bible > Memorize tab, "Memorise this verse" in the verse sheet, `memory_mastered` badges live. Not yet: timed/chain challenge modes, widget line | Recall session advances levels; due queue respects intervals (tests) |
+| **6** Quizzes + games (first slice done) | **Shipped (2026-10-13):** `services/bible/games.py` generators built from the installed text (`which_book`, `fill_blank`, `book_after`, `chapter_count`; curated verse refs in `games/verses.json`), modes Daily Quiz / Verse Race (60s) / Which Book? / Fill the Gap / What Comes Next? / Books of the Bible, `GameScore` table, server-side scoring by regenerating from `(mode, seed, version)`, first daily try banks one geo star per right answer, consent-gated family leaderboard, quiz badges now live (`quizzes_total`, `quiz_perfect`), Bible > Play tab. **Still to do:** Jarvis-authored (validated) questions, `guess_the_verse`, `word_find`, true/false, Talk leaderboard cards | Daily quiz identical per family member (test); the answer key never reaches the client (test); scores bank to geo (test) |
+| **7** Jarvis study (part done) | Streaming ask, reference chips, depth selector (child/teen/adult), intent routing, study-aid generation with server-validated answer keys, **study memory** (RAG ingest with citable ids + a study-memory search), **workspace export** (opt-in). *(The grounded ask panel ships in Phase 0; this phase adds streaming, chips and the rest.)* **Shipped:** depth selector (answer pitched for a child, teen or adult; rules unchanged), reference chips (only references the server parser accepts), streaming answers (`POST /study/ask/stream`), and a study-memory search over saved session turns (`/study/sessions/search`). RAG ingest of promoted notes and plan reflections (2026-10-24). Not yet: workspace export, study-aid generation | Ask a question on a passage -> streaming answer with chips; "where did we discuss this?" returns prior family notes with citations; export writes to the workspace when enabled |
 | **8** Polish | Verse images with camera-roll backgrounds, widget sizing pass, Android shortcuts, offline audio cache warming, quiet hours | Native share sheet verified; quiet hours honored |
 
 Each phase: co-located service tests + UI vitest + mobile layout check
@@ -1528,7 +1528,7 @@ Phase 1 guard this).
    a wrong guess about page furniture is visible.
 5. **Jarvis question quality**: generated quizzes must be validated
    against the corpus server-side or the game economy breaks; budget a
-   "question review" UX (flag a bad question → excluded for everyone).
+   "question review" UX (flag a bad question -> excluded for everyone).
 6. **Audio**: a complete recorded NKJV narration already sits in the
    family's Nextcloud (~2.5 GB). That is the family's copy of licensed
    audio, so serving it from this server is the same arrangement as the

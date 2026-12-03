@@ -6,14 +6,18 @@ never copies it.
 
 ## Data model
 
-- `HealthProfile` - one row per Identity username, optional fields.
-- `MetricSample` - weight, body fat, resting HR, HRV, SpO2, water, active
-  minutes, sleep duration/efficiency, steps. Every row keeps its `source`.
+- `HealthProfile` - one row per Identity username. Stores profile fields, per-metric switches, and dashboard layout/preferences as JSON.
+- `MetricSample` - weight, body fat, resting HR, HRV, SpO2, water, active minutes, sleep duration/efficiency, steps. Every row keeps its `source`.
 - `SleepSession` - nightly sleep with optional stages and quality.
 - `Checkin` - one per person per local day (energy, mood, soreness, stress).
 - `FoodEntry` - per-serving nutrition with a `servings` multiplier.
 - `OffProduct` - permanent cache of OpenFoodFacts product reads for barcode lookups.
-- `HealthShare` - owner → viewer grants scoped to `sleep`, `nutrition`, `cycle` or `digital`.
+- `HealthShare` - owner to viewer grants scoped to `sleep`, `nutrition`, `cycle`, `digital`, or `fasting`. Role/age rules apply (for example fasting/digital constraints).
+- `FastingSession` - fasting window sessions.
+- `HealthGoal` - weekly goals.
+- `Cheer` - share/cheer records.
+- `FamilyChallenge` / `ChallengeMember` - family challenge state.
+- Cycle models/settings - period, flow, symptoms, mood/energy, BBT, ovulation-test logs, and cycle settings.
 
 Days are the person's local `YYYY-MM-DD`, supplied by the client. Instants are
 ISO-8601 with an offset.
@@ -53,6 +57,10 @@ release). Search results carry `source` (`usda_fdc` | `openfoodfacts`) plus
 `portions` for seed foods; the response reports `seed.present`. Barcode reads
 check the permanent `OffProduct` cache first; OFF search runs only for a
 submitted search (roughly ten a minute per IP - never type-ahead).
+
+## Endpoints
+
+The service exposes grouped routes for profile/preferences, metrics ingestion, sleep, check-ins, nutrition/food, fasting, goals/streaks, challenges/cheers, family/shares/export, cycle, summaries/weekly views, and recipe stats. The gateway proxies public access under `/api/health/*`.
 
 ## Auth
 

@@ -17,7 +17,7 @@ so at the time, and the router's in-memory log was gone by the next day.
 |---|---|
 | `services/control_plane/router_client.py` | Read-only client for the router's ubus JSON-RPC API over HTTPS, with certificate pinning |
 | `services/control_plane/router_monitor.py` | Every minute: one snapshot of the router, the internet check, the alert rules, storage in Redis |
-| `services/control_plane/network_routes.py` | `/api/network/status`, `/check`, `/log`, `/usage`, `/outages` (internal secret) and the monitor thread |
+| `services/control_plane/network_routes.py` | `/api/network/status`, `/check`, `/log`, `/usage`, `/sites`, `/sites/devices`, `/outages`, `/devices` (GET/PUT/DELETE, internal secret) and the monitor thread |
 | `services/gateway/network_routes.py` | The same under `/api/network/*` for admins only, plus `PUT /api/network/settings` |
 | `services/identity` | The router login on the system user: `router_url`, `router_user`, `router_pass` (encrypted), `router_cert_sha256`; read back only by `GET /api/internal/router` |
 | `services/ui/src/components/admin/NetworkPanel.tsx` | Admin > Network |
