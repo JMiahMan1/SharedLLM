@@ -71,8 +71,8 @@ TOOL_AREAS: dict[str, str] = {
     "DockerLogsRequest": "system", "DockerComposeRequest": "system", "DeploymentRequest": "system",
     "CapabilityIndexRequest": "system", "VolumeInventoryRequest": "system",
     "SystemLearningRequest": "system", "RedisInspectRequest": "system",
-    "DiscoverySyncRequest": "system", "LLMInfoRequest": "system", "HAConfigRequest": "system",
-    "ExecutionLogRequest": "system", "StorageIndexRequest": "system",
+    "DiscoverySyncRequest": "system", "LLMInfoRequest": "system", "LlmRuntimeStatusQuery": "system",
+    "HAConfigRequest": "system", "ExecutionLogRequest": "system", "StorageIndexRequest": "system",
     "NetworkDeviceScanRequest": "system", "ControlPlaneRequest": "system",
 }
 _PREFIX_AREAS = (

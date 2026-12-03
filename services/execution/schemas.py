@@ -222,6 +222,12 @@ class LLMInfoRequest(BaseRequest):
     model: str | None = Field(None, description="Model name for 'show' action (e.g., 'qwen3.6-35b-a3b:q4_k_m')")
 
 
+class LlmRuntimeStatusQuery(BaseRequest):
+    """Query live Alpaca runtime and persisted Identity model assignments."""
+    user_context: UserContext | None = None
+    include_available: bool = False
+
+
 # Media / Music
 class MediaPlayRequest(BaseRequest):
     """Unified media play request supporting all content types and devices."""
