@@ -1068,6 +1068,7 @@ export const server = setupServer(
   // Weather: no home location by default, so widgets that read the
   // forecast render their empty state unless a test supplies one.
   http.get('/api/weather', () => HttpResponse.json({ detail: 'No home location' }, { status: 404 })),
+  http.get('/api/weather/alerts', () => HttpResponse.json({ items: [] })),
   // Arcade (Family > Games): nothing published by default.
   http.get('/api/arcade/family', () => HttpResponse.json({
     success: true, arcade_available: true, play_base: '', is_admin: false, games: [], review: [], unpublished: [],

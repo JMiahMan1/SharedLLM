@@ -11,7 +11,9 @@ from __future__ import annotations
 import json
 from datetime import date, timedelta
 
-TODAY = date.today().isoformat()
+from services.health.tests.frozen_clock import FROZEN_TODAY
+
+TODAY = FROZEN_TODAY
 
 
 def _female_profile(client, *, birth_year: int | None = 1990, kid_mode: bool = False) -> None:

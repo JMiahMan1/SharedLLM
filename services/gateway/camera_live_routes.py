@@ -14,6 +14,8 @@ directly between the browser and go2rtc's WebRTC port.
 | ``GET /api/media/cameras/{id}/live/stream.mp4?mt=&user=[&quality=]`` | The live view as one MP4, for a plain ``<video>`` |
 | ``GET/PUT /api/admin/cameras/live-video``, ``POST .../sync`` | Admins: the go2rtc integration's settings |
 | ``GET/PUT /api/admin/cameras/recording`` | Admins: motion recording for cameras that cannot record themselves |
+| ``GET/POST /api/admin/cameras/state-sensors``, ``PUT/DELETE .../{id}`` | Admins: camera state sensors (open or closed from a picture) |
+| ``POST .../{id}/references``, ``DELETE .../references/{ref}``, ``POST .../detect`` | Admins: calibrate and preview one |
 
 Under ``/api/media/`` the signed media token is accepted (a WebSocket and a
 ``<video>`` cannot send a header); the WebSocket takes only that.
@@ -275,3 +277,65 @@ async def put_recording_settings(request: Request):
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="The body must be a JSON object")
     return await _admin_hub("PUT", "/hub/camera-recording", body)
+
+
+# -- admins: camera state sensors (open or closed from a picture) ----------------------------
+
+async def _object_body(request: Request) -> dict[str, Any]:
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="The body must be a JSON object")
+    return body
+
+
+@router.get("/api/admin/cameras/state-sensors")
+async def get_state_sensors(request: Request):
+    """Camera state sensors: every sensor, camera, wired contact, limits and defaults."""
+    await _admin(request)
+    return await _admin_hub("GET", "/hub/camera-state-sensors")
+
+
+@router.post("/api/admin/cameras/state-sensors")
+async def add_state_sensor(request: Request):
+    """Add one (``name``, ``camera_entity_id``, ``region``, ``device_class``, an optional wired twin...)."""
+    await _admin(request)
+    return await _admin_hub("POST", "/hub/camera-state-sensors", await _object_body(request))
+
+
+@router.put("/api/admin/cameras/state-sensors/{sensor_id}")
+async def change_state_sensor(sensor_id: str, request: Request):
+    """Change one; a new camera or region forgets its references."""
+    await _admin(request)
+    return await _admin_hub("PUT", f"/hub/camera-state-sensors/{sensor_id}", await _object_body(request))
+
+
+@router.delete("/api/admin/cameras/state-sensors/{sensor_id}")
+async def remove_state_sensor(sensor_id: str, request: Request):
+    """Remove it and its reference pictures."""
+    await _admin(request)
+    return await _admin_hub("DELETE", f"/hub/camera-state-sensors/{sensor_id}")
+
+
+@router.post("/api/admin/cameras/state-sensors/{sensor_id}/references")
+async def capture_state_reference(sensor_id: str, request: Request):
+    """Capture a labelled reference from the live picture (``label``: open or closed)."""
+    await _admin(request)
+    return await _admin_hub("POST", f"/hub/camera-state-sensors/{sensor_id}/references",
+                            await _object_body(request))
+
+
+@router.delete("/api/admin/cameras/state-sensors/{sensor_id}/references/{reference_id}")
+async def forget_state_reference(sensor_id: str, reference_id: str, request: Request):
+    """Forget one reference picture."""
+    await _admin(request)
+    return await _admin_hub("DELETE", f"/hub/camera-state-sensors/{sensor_id}/references/{reference_id}")
+
+
+@router.post("/api/admin/cameras/state-sensors/{sensor_id}/detect")
+async def detect_state_now(sensor_id: str, request: Request):
+    """One detection now, for the live preview."""
+    await _admin(request)
+    return await _admin_hub("POST", f"/hub/camera-state-sensors/{sensor_id}/detect")

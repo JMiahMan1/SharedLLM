@@ -8,8 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from services.health import main as health_main
+from services.health.tests.frozen_clock import FROZEN_TODAY
 
-TODAY = date.today().isoformat()
+TODAY = FROZEN_TODAY
 
 
 class TestGuard:
@@ -279,6 +280,23 @@ class TestCheckins:
 
 
 class TestNutrition:
+    def test_history_returns_daily_totals_without_fake_zero_days(self, client):
+        client.post(
+            "/food",
+            json={"day": "2026-10-20", "name": "Oats", "calories": 150, "servings": 2},
+        )
+        client.post(
+            "/food",
+            json={"day": "2026-10-21", "name": "Soup", "calories": 200},
+        )
+        body = client.get("/nutrition/history?days=7&end=2026-10-21").json()
+        assert body["start"] == "2026-10-15"
+        assert body["end"] == "2026-10-21"
+        assert [day["day"] for day in body["days"]] == ["2026-10-20", "2026-10-21"]
+        assert body["days"][0]["calories"] == 300
+        assert body["days"][0]["entries"] == 1
+        assert body["days"][1]["calories"] == 200
+
     def test_food_totals_multiply_by_servings(self, client):
         assert client.post(
             "/food",
@@ -689,6 +707,22 @@ class TestCycleApi:
         assert client.put("/cycle/settings", json={"enabled": True}).status_code == 422
         assert client.post("/cycle/periods", json={"start_day": TODAY}).status_code == 422
         assert client.put(f"/cycle/logs/{TODAY}", json={"symptoms": []}).status_code == 422
+
+    def test_the_frozen_clock_keeps_a_period_logged_today_menstrual(self, client):
+        # TODAY is the fixed day, not the real date. A period starting TODAY
+        # would stop covering "today" the moment the real clock crossed
+        # midnight, so a menstrual phase here proves the service sees the same
+        # frozen day as the test.
+        _cycle_profile(client)
+        _enable_cycle(client)
+        assert client.post("/cycle/periods", json={"start_day": TODAY}).status_code == 200
+        assert client.put("/shares", json={"viewer": "sam", "scope": "cycle"}).status_code == 200
+
+        summary = client.get("/cycle").json()["summary"]
+        assert summary["phase"] == "menstrual"
+
+        family = client.get("/family", headers={"X-User-Id": "sam"}).json()
+        assert family["people"][0]["cycle"]["phase"] == "menstrual"
 
     def test_a_missing_sex_hides_the_tracker_until_female_is_chosen(self, client):
         client.put("/profile", json={"birth_year": 1990})
