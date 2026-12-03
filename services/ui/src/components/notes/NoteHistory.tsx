@@ -4,7 +4,7 @@ import { History, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import { errorText } from '../../lib/errorText';
-import { noteBody } from '../../lib/notesMeta';
+import { noteBody, noteSizeLabel } from '../../lib/notesMeta';
 import { confirmDialog } from '../ui/confirmDialog';
 
 export interface NoteVersion {
@@ -119,7 +119,7 @@ export default function NoteHistory({
                   {when(version)}
                   {version.label && <span className="ml-2 text-purple-200">{version.label}</span>}
                 </span>
-                <span className="text-slate-500">{Math.max(1, Math.round(version.size / 1024))} KB</span>
+                <span className="text-slate-500">{noteSizeLabel(version.size)}</span>
               </button>
             </li>
           ))}

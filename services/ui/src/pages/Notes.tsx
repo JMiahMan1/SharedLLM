@@ -71,6 +71,7 @@ import {
   hasStoredHeader,
   arrangeNotes,
   noteDisplayBody,
+  noteSizeLabel,
   parseChecklist,
   placeReminderText,
   parseNoteQuery,
@@ -1566,6 +1567,7 @@ export default function Notes() {
             const color = (meta.color ?? 'default') as NoteColor;
             const checklist = body ? parseChecklist(body) : [];
             const tags = extractTags(body);
+            const sizeLabel = noteSizeLabel(note.size);
             return (
               <article
                 key={note.path}
@@ -1645,7 +1647,7 @@ export default function Notes() {
                     {body !== undefined ? (
                       <NotePreview text={noteDisplayBody(body, note.title)} notePath={note.path} asUser={asUser} />
                     ) : (
-                      <p className="text-xs text-slate-400">{Math.max(1, Math.round(note.size / 1024))} KB</p>
+                      sizeLabel && <p className="text-xs text-slate-400">{sizeLabel}</p>
                     )}
                   </div>
                 )}
