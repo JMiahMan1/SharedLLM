@@ -264,6 +264,13 @@ describe('the Health dashboard keeps the whole inventory reachable', () => {
     expect(today).toBeInTheDocument();
   });
 
+  it('keeps the dashboard usable when family sharing has no people payload', async () => {
+    vi.mocked(api.getHealthFamily).mockResolvedValue({ viewer: 'alex', day: '2026-10-22' } as never);
+    renderHealth();
+    expect(await screen.findByTestId('dashboard-grid')).toBeInTheDocument();
+    expect(screen.queryByTestId('health-family-today')).not.toBeInTheDocument();
+  });
+
   it('keeps the day actions, meal logging, sharing and the guardian link', async () => {
     renderHealth();
     expect(await screen.findByTestId('share-my-day')).toBeInTheDocument();
