@@ -149,18 +149,18 @@ export function dashboardPayload(items: HealthDashboardItem[]): HealthDashboardI
 /**
  * Width of one card in the grid.
  *
- * Phone has one column and every card fills it; tablet has two, so medium is a
- * normal cell and large takes the row; desktop has four, so small is a quarter,
- * medium a half and large the full row. No size leaves a single stretched
- * column on a wide screen.
+ * Phone has one column and every card fills it; tablet portrait has one and
+ * landscape has two, so medium is a normal cell and large takes the row;
+ * desktop has four, so small is a quarter, medium a half and large the full
+ * row. No size leaves a single stretched column on a wide screen.
  */
 export function cardSpanClass(size: HealthCardSize): string {
   switch (size) {
     case 'small':
-      return 'md:col-span-1 xl:col-span-1';
+      return 'xl:col-span-1';
     case 'large':
-      return 'md:col-span-2 xl:col-span-4';
+      return 'lg:col-span-2 xl:col-span-4';
     default:
-      return 'md:col-span-1 xl:col-span-2';
+      return 'lg:col-span-1 xl:col-span-2';
   }
 }

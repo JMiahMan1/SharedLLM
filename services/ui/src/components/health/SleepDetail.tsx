@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Pencil } from 'lucide-react';
@@ -7,7 +7,10 @@ import { api } from '../../services/api';
 import DetailPage from './DetailPage';
 import DetailHistory from './DetailHistory';
 import EventTimeline from './EventTimeline';
+import { DETAIL_RANGE_TITLE } from '../../lib/healthDetailRanges';
+import { healthSourceName } from '../../lib/healthSource';
 import { formatDayLabel, formatMinutes, sleepWindowLabel } from '../../lib/healthHub';
+import type { StepRange } from '../../types/api';
 
 /**
  * Sleep detail page: last night's duration, score and window, plus the recent
@@ -17,6 +20,7 @@ import { formatDayLabel, formatMinutes, sleepWindowLabel } from '../../lib/healt
 export default function SleepDetail() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [range, setRange] = useState<StepRange>('W');
 
   const summaryQuery = useQuery({
     queryKey: ['health-summary'],
@@ -56,7 +60,7 @@ export default function SleepDetail() {
   return (
     <DetailPage
       title="Sleep"
-      rangeLabel="Last night"
+      rangeLabel={DETAIL_RANGE_TITLE[range]}
       onBack={() => navigate(-1)}
       testId="sleep-detail"
       aside={<EventTimeline userId={user?.username ?? undefined} days={30} />}
@@ -88,22 +92,25 @@ export default function SleepDetail() {
           </div>
         </section>
 
-        {/* Sleep score + quality + source as stat cards. */}
-        <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4" data-testid="sleep-detail-stats">
-          <div className="glass-panel rounded-2xl border border-white/5 p-3 sm:p-4 text-center">
-            <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Score</p>
-            <p className="text-2xl font-bold text-white mt-0.5">{score ? score.score : '-'}</p>
+        {/* Sleep score, quality and source in one compact strip. */}
+        <section
+          className="glass-panel grid grid-cols-3 divide-x divide-white/5 rounded-2xl border border-white/5 p-3 sm:p-4"
+          data-testid="sleep-detail-stats"
+        >
+          <div className="min-w-0 px-1.5 text-center sm:px-3">
+            <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-400 sm:text-[10px]">Score</p>
+            <p className="mt-0.5 text-xl font-bold text-white sm:text-2xl">{score ? score.score : '-'}</p>
           </div>
-          <div className="glass-panel rounded-2xl border border-white/5 p-3 sm:p-4 text-center">
-            <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Quality</p>
-            <p className="text-2xl font-bold text-white mt-0.5">
+          <div className="min-w-0 px-1.5 text-center sm:px-3">
+            <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-400 sm:text-[10px]">Quality</p>
+            <p className="mt-0.5 text-xl font-bold text-white sm:text-2xl">
               {lastNight ? lastNight.quality : '-'}
             </p>
           </div>
-          <div className="glass-panel rounded-2xl border border-white/5 p-3 sm:p-4 text-center">
-            <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Source</p>
-            <p className="text-base font-bold text-white mt-0.5 truncate">
-              {lastNight ? lastNight.source : '-'}
+          <div className="min-w-0 px-1.5 text-center sm:px-3">
+            <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-400 sm:text-[10px]">Source</p>
+            <p className="mt-0.5 truncate text-[11px] font-bold leading-tight text-white sm:text-sm">
+              {lastNight ? healthSourceName(lastNight.source) : '-'}
             </p>
           </div>
         </section>
@@ -120,7 +127,8 @@ export default function SleepDetail() {
             mode="average"
             bucketNoun="night"
             ranges={['D', 'W', 'M', '3M', 'Y']}
-            initialRange="W"
+            range={range}
+            onRangeChange={setRange}
             loading={nightsQuery.isLoading && !nightsQuery.data}
             error={nightsQuery.isError}
           />

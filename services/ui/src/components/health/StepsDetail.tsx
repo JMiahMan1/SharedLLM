@@ -9,7 +9,7 @@ import StepHourChart from './StepHourChart';
 import EventTimeline from './EventTimeline';
 import DetailPage from './DetailPage';
 import { heroInsight } from '../../lib/healthRanges';
-import { goalPerBucket } from '../../lib/healthDetailRanges';
+import { goalPerBucket, DETAIL_RANGE_TITLE } from '../../lib/healthDetailRanges';
 import { formatCount, formatMiles, milesFromSteps, hourOfDay } from '../../lib/healthMetrics';
 import type { StepRange } from '../../types/api';
 
@@ -49,7 +49,7 @@ export default function StepsDetail() {
   return (
     <DetailPage
       title="Steps"
-      rangeLabel={range === 'D' ? 'Day' : range === 'W' ? 'Week' : range === 'M' ? 'Month' : range === '3M' ? '3 Months' : 'Year'}
+      rangeLabel={DETAIL_RANGE_TITLE[range]}
       onBack={() => navigate(-1)}
       testId="steps-detail"
       aside={<EventTimeline userId={currentUsername} days={range === 'D' ? 1 : range === 'W' ? 7 : 30} />}

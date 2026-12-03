@@ -6,6 +6,8 @@ interface Props {
   title: string;
   /** The short range label shown beside the title, e.g. "Week". */
   rangeLabel?: string;
+  /** A short line under the title when the page has no date range. */
+  subtitle?: string;
   onBack?: () => void;
 }
 
@@ -16,7 +18,7 @@ interface Props {
  * action. Back defaults to the browser's previous page so the detail sheet
  * dismisses naturally.
  */
-export default function DetailHeader({ title, rangeLabel, onBack }: Props) {
+export default function DetailHeader({ title, rangeLabel, subtitle, onBack }: Props) {
   const navigate = useNavigate();
   const goBack = onBack ?? (() => navigate(-1));
 
@@ -44,11 +46,15 @@ export default function DetailHeader({ title, rangeLabel, onBack }: Props) {
           </button>
           <div className="min-w-0 flex-1">
             <h1 className="text-xl sm:text-2xl font-bold text-white truncate">{title}</h1>
-            {rangeLabel && (
+            {rangeLabel ? (
               <p className="mt-0.5 text-[11px] text-slate-400 uppercase tracking-wider font-semibold">
                 Date range: {rangeLabel}
               </p>
-            )}
+            ) : subtitle ? (
+              <p className="mt-0.5 text-[11px] text-slate-400 uppercase tracking-wider font-semibold">
+                {subtitle}
+              </p>
+            ) : null}
           </div>
         </div>
         <button

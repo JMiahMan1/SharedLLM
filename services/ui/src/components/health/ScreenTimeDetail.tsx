@@ -9,6 +9,7 @@ import DetailHistory from './DetailHistory';
 import EventTimeline from './EventTimeline';
 import { formatCount } from '../../lib/healthMetrics';
 import { formatMinutes } from '../../lib/healthHub';
+import { appName } from '../../lib/phoneUsageFormat';
 
 /**
  * Screen time detail page: the daily limit, time used and remaining, whether
@@ -39,7 +40,7 @@ export default function ScreenTimeDetail() {
 
   if (!status) {
     return (
-      <DetailPage title="Screen time" rangeLabel="Today" onBack={() => navigate(-1)} testId="screen-time-detail">
+      <DetailPage title="Screen time" rangeLabel="This week" onBack={() => navigate(-1)} testId="screen-time-detail">
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5 text-center" data-testid="screen-time-detail-none">
           <p className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">No screen-time rules</p>
           <p className="text-sm text-slate-300 mt-0.5">
@@ -53,7 +54,7 @@ export default function ScreenTimeDetail() {
   return (
     <DetailPage
       title="Screen time"
-      rangeLabel="Today"
+      rangeLabel="This week"
       onBack={() => navigate(-1)}
       testId="screen-time-detail"
       aside={<EventTimeline userId={currentUsername} days={30} />}
@@ -65,11 +66,11 @@ export default function ScreenTimeDetail() {
             <div className="min-w-0 flex-1">
               <p className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Screen time today</p>
               <p className="text-4xl sm:text-5xl font-bold leading-none tabular-nums text-white mt-0.5">
-                {formatCount(status.used_min ?? 0)}min
+                {formatCount(status.used_min ?? 0)} min
               </p>
               <p className="mt-1 text-[11px] text-slate-500">
                 {status.limit_min != null
-                  ? formatCount(status.remaining_min ?? 0) + 'min left of ' + formatCount(status.limit_min) + 'min limit'
+                  ? formatCount(status.remaining_min ?? 0) + ' min left of a ' + formatCount(status.limit_min) + ' min limit'
                   : 'No daily limit set'}
               </p>
               {status.locked && (
@@ -132,10 +133,10 @@ export default function ScreenTimeDetail() {
                 <div className="glass-panel rounded-2xl border border-white/5 p-3 sm:p-4">
                   <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Total</p>
                   <p className="text-2xl font-bold text-white mt-0.5 tabular-nums">
-                    {formatCount(week.total_min)}min
+                    {formatCount(week.total_min)} min
                   </p>
                   <p className="mt-1 text-[10px] text-slate-500">
-                    {formatCount(week.daily_avg_min)}min/day average over {week.days_reported} day{week.days_reported === 1 ? '' : 's'}
+                    {formatCount(week.daily_avg_min)} min/day average over {week.days_reported} day{week.days_reported === 1 ? '' : 's'}
                   </p>
                 </div>
                 <div className="glass-panel rounded-2xl border border-white/5 p-3 sm:p-4">
@@ -143,14 +144,14 @@ export default function ScreenTimeDetail() {
                   {week.top_apps && week.top_apps.length > 0 ? (
                     <ul className="mt-1 space-y-1">
                       {week.top_apps.map((app) => (
-                        <li key={app.package} className="flex items-center justify-between text-[10px] text-slate-300">
-                          <span className="truncate" title={app.package}>{app.package}</span>
+                        <li key={app.package} className="flex items-center justify-between gap-2 text-xs text-slate-300">
+                          <span className="truncate" title={app.package}>{appName(app.package)}</span>
                           <span className="font-bold text-white">{formatMinutes(app.minutes)}</span>
                         </li>
                       ))}
                     </ul>
                   ) : (
-                    <p className="mt-1 text-[10px] text-slate-500">No apps reported yet.</p>
+                    <p className="mt-1 text-xs text-slate-500">No apps reported yet.</p>
                   )}
                 </div>
               </div>
@@ -176,10 +177,10 @@ export default function ScreenTimeDetail() {
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Blocked apps</h2>
             </div>
-            <ul className="space-y-1 text-[10px] text-slate-300">
+            <ul className="space-y-1 text-xs text-slate-300">
               {status.blocked_apps.map((pkg) => (
                 <li key={pkg} className="flex items-center justify-between">
-                  <span className="truncate" title={pkg}>{pkg}</span>
+                  <span className="truncate" title={pkg}>{appName(pkg)}</span>
                   {status.app_minutes_left && status.app_minutes_left[pkg] != null && (
                     <span className="font-bold text-white">{formatMinutes(status.app_minutes_left[pkg])} left</span>
                   )}

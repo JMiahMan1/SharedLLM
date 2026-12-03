@@ -62,10 +62,10 @@ export default function WaterDetail() {
             <div className="min-w-0 flex-1">
               <p className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Water today</p>
               <p className="text-4xl sm:text-5xl font-bold leading-none tabular-nums text-white mt-0.5">
-                {formatCount(ml)}ml
+                {formatCount(ml)} ml
               </p>
               <p className="mt-1 text-[11px] text-slate-500">
-                {ml >= goal ? 'Goal reached' : formatCount(Math.max(0, goal - ml)) + 'ml to goal'} ({percent}%)
+                {ml >= goal ? 'Goal reached' : formatCount(Math.max(0, goal - ml)) + ' ml to goal'} ({percent}%)
               </p>
             </div>
             <div className="shrink-0 text-right hidden sm:block">
@@ -84,7 +84,7 @@ export default function WaterDetail() {
             <h2 className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Add water</h2>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             <button
               type="button"
               onClick={() => addWater(250)}
@@ -103,7 +103,7 @@ export default function WaterDetail() {
             >
               {addMutation.isPending ? <span className="text-slate-400">+500 ml</span> : '+500 ml'}
             </button>
-            <div className="flex flex-col gap-1.5">
+            <div className="col-span-2 flex flex-row gap-2 sm:col-span-1 sm:flex-col">
               <input
                 type="number"
                 min={1}
@@ -113,7 +113,7 @@ export default function WaterDetail() {
                 aria-label="Custom water amount in ml"
                 placeholder="ml"
                 disabled={addMutation.isPending}
-                className="glass-input px-3 py-2 text-sm h-9 pointer-coarse:h-11 disabled:opacity-50"
+                className="glass-input h-11 min-w-0 flex-1 px-3 py-2 text-sm pointer-coarse:h-11 disabled:opacity-50"
               />
               <button
                 type="button"
@@ -139,7 +139,7 @@ export default function WaterDetail() {
             metric="water"
             noun="water"
             dailyGoal={goal}
-            formatValue={(value) => `${formatCount(Math.round(value))}ml`}
+            formatValue={(value) => `${formatCount(Math.round(value))} ml`}
             accent="sky"
             testId="water-detail"
           />

@@ -39,67 +39,74 @@ export default function HealthRangeChart({
   const peak = Math.max(goal, ...buckets.map((b) => b.value), 1);
   const goalPercent = goal > 0 ? Math.min(100, Math.round((goal / peak) * 100)) : null;
   const todayKey = buckets[buckets.length - 1]?.key;
+  // Keep the axis labels under their bars instead of stretching them across a
+  // wide desktop card, while still filling the width on a phone.
+  const plotStyle =
+    buckets.length >= 5 ? { maxWidth: `${Math.min(720, buckets.length * 66)}px` } : undefined;
 
   return (
     <figure data-testid="health-range-chart" className={className}>
-      <div className={goalPercent !== null ? 'relative mt-4' : 'relative'}>
+      <div className="mx-auto w-full" style={plotStyle}>
         {goalPercent !== null && (
-          <>
+          <div className="mb-1.5 flex justify-end">
+            <span
+              data-testid="health-range-goal-label"
+              className="whitespace-nowrap rounded bg-white/5 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-slate-400"
+            >
+              Goal {formatValue(goal)}
+            </span>
+          </div>
+        )}
+        <div className="relative">
+          {goalPercent !== null && (
             <div
               data-testid="health-range-goal-line"
               className="pointer-events-none absolute inset-x-0 border-t border-dashed"
               style={{ bottom: `${goalPercent}%`, borderColor: GOAL_LINE }}
               aria-hidden
             />
-            <span
-              data-testid="health-range-goal-label"
-              className="pointer-events-none absolute right-0 -translate-y-full whitespace-nowrap rounded bg-slate-900/85 px-1 pb-0.5 pt-0.5 text-[9px] font-semibold uppercase tracking-wider text-slate-400"
-              style={{ bottom: `${goalPercent}%` }}
-            >
-              Goal {formatValue(goal)}
-            </span>
-          </>
-        )}
-        <div
-          className="flex h-24 items-end justify-center gap-[2px] sm:h-32"
-          role="group"
-          aria-label={`${label}, ${buckets.length} buckets`}
-        >
-          {buckets.map((bucket) => {
-            const height = Math.max(2, Math.round((bucket.value / peak) * 100));
-            const isLast = bucket.key === todayKey;
-            return (
-              <div
-                key={bucket.key}
-                data-testid={`health-range-bar-${bucket.key}`}
-                className="flex h-full min-w-[3px] max-w-[64px] flex-1 flex-col justify-end"
-                title={`${bucket.label}: ${formatValue(bucket.value)}`}
-              >
+          )}
+          <div
+            className="flex h-24 items-end justify-center gap-[2px] sm:h-32"
+            role="group"
+            aria-label={`${label}, ${buckets.length} buckets`}
+          >
+            {buckets.map((bucket) => {
+              const height = Math.max(2, Math.round((bucket.value / peak) * 100));
+              const isLast = bucket.key === todayKey;
+              return (
                 <div
-                  className={`w-full rounded-sm bg-gradient-to-t ${ACCENTS[accent]} ${
-                    isLast ? 'border border-dashed border-white/25' : ''
-                  }`}
-                  style={{ height: `${bucket.value > 0 ? height : 2}%`, opacity: bucket.value > 0 ? 1 : 0.35 }}
-                />
-              </div>
-            );
-          })}
+                  key={bucket.key}
+                  data-testid={`health-range-bar-${bucket.key}`}
+                  className="flex h-full min-w-[3px] max-w-[64px] flex-1 flex-col justify-end"
+                  title={`${bucket.label}: ${formatValue(bucket.value)}`}
+                >
+                  <div
+                    className={`w-full rounded-sm bg-gradient-to-t ${ACCENTS[accent]} ${
+                      isLast ? 'border border-dashed border-white/25' : ''
+                    }`}
+                    style={{ height: `${bucket.value > 0 ? height : 2}%`, opacity: bucket.value > 0 ? 1 : 0.35 }}
+                  />
+                </div>
+              );
+            })}
+          </div>
         </div>
+
+        <figcaption className="mt-2 flex items-center justify-between gap-2 text-[10px] text-slate-500">
+          <span className="shrink-0">{buckets[0]?.label}</span>
+          <span className="min-w-0 truncate text-center text-slate-400">{label}</span>
+          <span className="shrink-0">{buckets[buckets.length - 1]?.label}</span>
+        </figcaption>
+
+        <ul className="sr-only">
+          {buckets.map((bucket) => (
+            <li key={`sr-${bucket.key}`}>
+              {bucket.label}: {formatValue(bucket.value)}
+            </li>
+          ))}
+        </ul>
       </div>
-
-      <figcaption className="mt-2 flex items-center justify-between gap-2 text-[10px] text-slate-500">
-        <span className="shrink-0">{buckets[0]?.label}</span>
-        <span className="min-w-0 truncate text-center text-slate-400">{label}</span>
-        <span className="shrink-0">{buckets[buckets.length - 1]?.label}</span>
-      </figcaption>
-
-      <ul className="sr-only">
-        {buckets.map((bucket) => (
-          <li key={`sr-${bucket.key}`}>
-            {bucket.label}: {formatValue(bucket.value)}
-          </li>
-        ))}
-      </ul>
     </figure>
   );
 }

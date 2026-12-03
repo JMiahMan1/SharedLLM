@@ -61,7 +61,7 @@ export default function FastingDetail() {
   return (
     <DetailPage
       title="Fasting"
-      rangeLabel="Today"
+      rangeLabel="This week"
       onBack={() => navigate(-1)}
       testId="fasting-detail"
       aside={<EventTimeline userId={user?.username ?? undefined} days={30} />}

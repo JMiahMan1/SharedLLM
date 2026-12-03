@@ -89,6 +89,7 @@ export default function FamilyChallengeDetail() {
               <select
                 value={createKind ?? ''}
                 onChange={(e) => setCreateKind((e.target.value || null) as HealthChallengeKind | null)}
+                aria-label="Challenge"
                 disabled={createMutation.isPending}
                 data-testid="family-challenge-create-kind"
                 className="glass-input px-3 py-2 text-sm h-9 pointer-coarse:h-11 disabled:opacity-50"
@@ -106,7 +107,7 @@ export default function FamilyChallengeDetail() {
                 value={createTarget}
                 onChange={(e) => setCreateTarget(e.target.value)}
                 aria-label="Target days"
-                placeholder="days"
+                placeholder="Target days"
                 disabled={createMutation.isPending}
                 className="glass-input px-3 py-2 text-sm h-9 pointer-coarse:h-11 disabled:opacity-50"
               />
@@ -195,7 +196,7 @@ export default function FamilyChallengeDetail() {
             </div>
             <div className="glass-panel rounded-2xl border border-white/5 p-3 sm:p-4">
               <ul className="space-y-1">
-                {challenges[0].leaderboard.map((standing) => (
+                {challenges[0].leaderboard.slice().sort((a, b) => b.count - a.count).map((standing) => (
                   <li
                     key={standing.user_id}
                     data-testid="family-challenge-detail-standing"

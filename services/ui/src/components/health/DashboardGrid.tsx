@@ -187,8 +187,8 @@ export default function DashboardGrid({
 
   return (
     <section className={`min-w-0 ${className}`} aria-label="Health dashboard" data-testid="dashboard-grid">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-white">Pinned</h2>
+      <div className="flex items-end justify-between gap-2">
+        <h2 className="text-lg font-semibold tracking-tight text-white sm:text-xl">Pinned</h2>
         {editing ? (
           <button
             type="button"
@@ -225,7 +225,7 @@ export default function DashboardGrid({
 
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={visible.map((item) => item.key)} strategy={rectSortingStrategy}>
-          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4" data-testid="dashboard-cards">
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-2 xl:grid-cols-4" data-testid="dashboard-cards">
             {visible.map((item, index) => (
               <SortableCard
                 key={item.key}
@@ -355,7 +355,7 @@ function SortableCard({
         </div>
       )}
 
-      <div className={editing ? 'pointer-events-none opacity-70' : ''} inert={editing ? true : undefined}>
+      <div className={`h-full ${editing ? 'pointer-events-none opacity-70' : ''}`} inert={editing ? true : undefined}>
         {children}
       </div>
 

@@ -47,7 +47,7 @@ export default function CycleDetail() {
 
   if (!applicable) {
     return (
-      <DetailPage title="Cycle" rangeLabel="Today" onBack={() => navigate(-1)} testId="cycle-detail">
+      <DetailPage title="Cycle" subtitle="Cycle history" onBack={() => navigate(-1)} testId="cycle-detail">
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5 text-center" data-testid="cycle-detail-not-applicable">
           <p className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Cycle tracking not available</p>
           <p className="text-sm text-slate-300 mt-0.5">
@@ -60,7 +60,7 @@ export default function CycleDetail() {
 
   if (!enabled || !summary) {
     return (
-      <DetailPage title="Cycle" rangeLabel="Today" onBack={() => navigate(-1)} testId="cycle-detail">
+      <DetailPage title="Cycle" subtitle="Cycle history" onBack={() => navigate(-1)} testId="cycle-detail">
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5 text-center" data-testid="cycle-detail-not-enabled">
           <p className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Cycle tracking not enabled</p>
           <p className="text-sm text-slate-300 mt-0.5">
@@ -74,7 +74,7 @@ export default function CycleDetail() {
   return (
     <DetailPage
       title="Cycle"
-      rangeLabel="Today"
+      subtitle="Cycle history"
       onBack={() => navigate(-1)}
       testId="cycle-detail"
       aside={<EventTimeline userId={user?.username ?? undefined} days={30} />}

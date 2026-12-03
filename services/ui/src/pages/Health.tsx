@@ -99,14 +99,14 @@ const Health = () => {
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-6xl space-y-3 px-1 pb-12 sm:space-y-4 sm:px-0" data-testid="health-page">
-      <header className="glass-panel rounded-2xl border border-white/10 p-4 sm:p-5">
-        <div className="flex items-center gap-3">
-          <div className="shrink-0 rounded-xl border border-purple-500/20 bg-purple-500/10 p-2.5">
-            <HeartPulse size={24} className="text-purple-400" />
+      <header className="glass-panel rounded-2xl border border-white/10 p-4 sm:p-6">
+        <div className="flex items-center gap-3 sm:gap-4">
+          <div className="shrink-0 rounded-xl border border-purple-500/20 bg-purple-500/10 p-2.5 sm:p-3">
+            <HeartPulse size={26} className="text-purple-400" />
           </div>
           <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-bold text-white sm:text-2xl">Health</h1>
-            <p className="mt-0.5 text-xs text-slate-400">
+            <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">Health</h1>
+            <p className="mt-1 max-w-2xl text-xs text-slate-400 sm:text-sm">
               Readiness, sleep, food and the activity your phone records, arranged the way you check them.
             </p>
           </div>
