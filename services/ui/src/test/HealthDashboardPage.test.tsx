@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Health from '../pages/Health';
 import { DEFAULT_DASHBOARD } from '../lib/healthDashboard';
@@ -194,6 +194,25 @@ function renderHealth() {
   );
 }
 
+function MetricRouteStub() {
+  const { metric } = useParams();
+  return <div data-testid="metric-route-stub">{metric}</div>;
+}
+
+function renderHealthWithRoutes() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/fitness']}>
+        <Routes>
+          <Route path="/fitness" element={<Health />} />
+          <Route path="/fitness/:metric" element={<MetricRouteStub />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.getHealthProfile).mockResolvedValue(profile);
@@ -263,6 +282,28 @@ describe('the Health dashboard keeps the whole inventory reachable', () => {
     }
     fireEvent.click(screen.getByTestId('health-tab-sleep'));
     expect(await screen.findByText('Log a night')).toBeInTheDocument();
+  });
+
+  it('taps every metric card through to its detail route', async () => {
+    const routes: Array<[RegExp, string]> = [
+      [/Open activity rings/i, 'rings'],
+      [/Open step history/i, 'steps'],
+      [/Open activity and workouts/i, 'active_minutes'],
+      [/Open sleep/i, 'sleep'],
+      [/Open nutrition and meal logging/i, 'nutrition'],
+      [/Open food and water/i, 'water'],
+      [/Open fasting/i, 'fasting'],
+      [/Open cycle log and sharing/i, 'cycle'],
+      [/Open screen time/i, 'screen_time'],
+      [/Open family challenge/i, 'family_challenge'],
+    ];
+    for (const [label, route] of routes) {
+      renderHealthWithRoutes();
+      const button = await screen.findByRole('button', { name: label });
+      fireEvent.click(button);
+      expect(await screen.findByTestId('metric-route-stub'), `${route} opens from its card`).toHaveTextContent(route);
+      cleanup();
+    }
   });
 
   it('walks the design inventory and finds a home for every row', async () => {

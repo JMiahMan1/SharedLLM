@@ -7,7 +7,7 @@ import StepRangeSelector from './StepRangeSelector';
 import StepHistoryChart from './StepHistoryChart';
 import StepHourChart from './StepHourChart';
 import EventTimeline from './EventTimeline';
-import DetailHeader from './DetailHeader';
+import DetailPage from './DetailPage';
 import { heroInsight } from '../../lib/healthRanges';
 import { goalPerBucket } from '../../lib/healthDetailRanges';
 import { formatCount, formatMiles, milesFromSteps, hourOfDay } from '../../lib/healthMetrics';
@@ -43,12 +43,17 @@ export default function StepsDetail() {
   const today = steps?.today ?? 0;
   const goal = steps?.goal ?? 10000;
   const miles = milesFromSteps(today);
+  const percent = goal > 0 ? Math.min(100, Math.round((today / goal) * 100)) : 0;
   const insight = useMemo(() => heroInsight(rangeData, today, goal), [rangeData, today, goal]);
 
   return (
-    <section className="space-y-4 sm:space-y-5 px-1 sm:px-0 pb-12" data-testid="steps-detail">
-      <DetailHeader title="Steps" rangeLabel={range === 'D' ? 'Day' : range === 'W' ? 'Week' : range === 'M' ? 'Month' : range === '3M' ? '3 Months' : 'Year'} onBack={() => navigate(-1)} />
-
+    <DetailPage
+      title="Steps"
+      rangeLabel={range === 'D' ? 'Day' : range === 'W' ? 'Week' : range === 'M' ? 'Month' : range === '3M' ? '3 Months' : 'Year'}
+      onBack={() => navigate(-1)}
+      testId="steps-detail"
+      aside={<EventTimeline userId={currentUsername} days={range === 'D' ? 1 : range === 'W' ? 7 : 30} />}
+    >
       <div className="space-y-4 sm:space-y-5">
         {/* Big value: steps today with goal context. */}
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="steps-detail-value">
@@ -65,6 +70,10 @@ export default function StepsDetail() {
                 {formatMiles(miles)} miles walked today
               </p>
             </div>
+            <p className="shrink-0 text-2xl font-bold tabular-nums text-purple-300">{percent}%</p>
+          </div>
+          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/10">
+            <div className="h-full rounded-full bg-gradient-to-r from-purple-500 to-purple-400" style={{ width: `${percent}%` }} />
           </div>
         </section>
 
@@ -85,39 +94,39 @@ export default function StepsDetail() {
             </p>
           ) : !rangeData ? null : (
             <div className="space-y-3">
-              <div className="flex flex-wrap gap-4 text-center">
-                <div>
-                  <p className="text-[10px] uppercase tracking-wider text-slate-500">Total</p>
-                  <p data-testid="steps-detail-total" className="text-lg font-bold text-white tabular-nums">
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 sm:gap-3">
+                <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
+                  <p className="text-[9px] uppercase tracking-wider text-slate-500">Total</p>
+                  <p data-testid="steps-detail-total" className="mt-0.5 text-lg font-bold text-white tabular-nums">
                     {formatCount(rangeData.total)}
                   </p>
                 </div>
                 {range === 'D' ? (
-                  <div>
-                    <p className="text-[10px] uppercase tracking-wider text-slate-500">Busiest hour</p>
-                    <p data-testid="steps-detail-peak-hour" className="text-lg font-bold text-white tabular-nums">
+                  <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
+                    <p className="text-[9px] uppercase tracking-wider text-slate-500">Busiest hour</p>
+                    <p data-testid="steps-detail-peak-hour" className="mt-0.5 text-lg font-bold text-white tabular-nums">
                       {rangeData.peak ? hourOfDay(rangeData.peak.hour) : 'No data'}
                     </p>
                   </div>
                 ) : (
                   <>
-                    <div>
-                      <p className="text-[10px] uppercase tracking-wider text-slate-500">Daily avg</p>
-                      <p data-testid="steps-detail-average" className="text-lg font-bold text-white tabular-nums">
+                    <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
+                      <p className="text-[9px] uppercase tracking-wider text-slate-500">Daily avg</p>
+                      <p data-testid="steps-detail-average" className="mt-0.5 text-lg font-bold text-white tabular-nums">
                         {formatCount(Math.round(rangeData.daily_average))}
                       </p>
                     </div>
-                    <div>
-                      <p className="text-[10px] uppercase tracking-wider text-slate-500">Best</p>
-                      <p className="text-lg font-bold text-white tabular-nums">
+                    <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
+                      <p className="text-[9px] uppercase tracking-wider text-slate-500">Best day</p>
+                      <p className="mt-0.5 text-lg font-bold text-white tabular-nums">
                         {rangeData.best ? formatCount(rangeData.best.steps) : 'No data'}
                       </p>
                     </div>
                   </>
                 )}
-                <div>
-                  <p className="text-[10px] uppercase tracking-wider text-slate-500">Miles</p>
-                  <p data-testid="steps-detail-miles" className="text-lg font-bold text-white tabular-nums">
+                <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
+                  <p className="text-[9px] uppercase tracking-wider text-slate-500">Miles</p>
+                  <p data-testid="steps-detail-miles" className="mt-0.5 text-lg font-bold text-white tabular-nums">
                     {formatMiles(milesFromSteps(rangeData.total))}
                   </p>
                 </div>
@@ -153,10 +162,7 @@ export default function StepsDetail() {
             </div>
           )}
         </section>
-
-        {/* Events that happened in this window. */}
-        <EventTimeline userId={currentUsername} days={range === 'D' ? 1 : range === 'W' ? 7 : 30} />
       </div>
-    </section>
+    </DetailPage>
   );
 }

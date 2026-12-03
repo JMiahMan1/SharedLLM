@@ -114,12 +114,12 @@ export default function DetailHistory({
         </p>
       ) : (
         <div className="space-y-3">
-          <div className="grid grid-cols-3 gap-2 sm:gap-3" data-testid={`${testId}-history-stats`}>
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-3" data-testid={`${testId}-history-stats`}>
             <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
               <p className="text-[9px] uppercase tracking-wider text-slate-500">Total</p>
               <p
                 data-testid={`${testId}-history-total`}
-                className="mt-0.5 text-lg font-bold tabular-nums text-white"
+                className="mt-0.5 text-base font-bold tabular-nums text-white sm:text-lg"
               >
                 {formatValue(stats.total)}
               </p>
@@ -130,12 +130,12 @@ export default function DetailHistory({
               </p>
               <p
                 data-testid={`${testId}-history-average`}
-                className="mt-0.5 text-lg font-bold tabular-nums text-white"
+                className="mt-0.5 text-base font-bold tabular-nums text-white sm:text-lg"
               >
                 {range === 'D'
                   ? stats.best?.label ?? '-'
                   : stats.activeBuckets
-                    ? formatValue(stats.average)
+                    ? formatValue(Math.round(stats.average))
                     : '-'}
               </p>
             </div>
@@ -145,7 +145,7 @@ export default function DetailHistory({
               </p>
               <p
                 data-testid={`${testId}-history-best`}
-                className="mt-0.5 truncate text-lg font-bold tabular-nums text-white"
+                className="mt-0.5 truncate text-base font-bold tabular-nums text-white sm:text-lg"
                 title={stats.best?.label}
               >
                 {stats.best ? formatValue(stats.best.value) : '-'}

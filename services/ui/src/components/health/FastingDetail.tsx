@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
-import DetailHeader from './DetailHeader';
+import DetailPage from './DetailPage';
 import DetailHistory from './DetailHistory';
 import EventTimeline from './EventTimeline';
 import { formatCount } from '../../lib/healthMetrics';
@@ -59,9 +59,13 @@ export default function FastingDetail() {
   const targetHours = active?.target_hours ?? presets[0] ?? 16;
 
   return (
-    <section className="space-y-4 sm:space-y-5 px-1 sm:px-0 pb-12" data-testid="fasting-detail">
-      <DetailHeader title="Fasting" rangeLabel="Today" onBack={() => navigate(-1)} />
-
+    <DetailPage
+      title="Fasting"
+      rangeLabel="Today"
+      onBack={() => navigate(-1)}
+      testId="fasting-detail"
+      aside={<EventTimeline userId={user?.username ?? undefined} days={30} />}
+    >
       <div className="space-y-4 sm:space-y-5">
         {!allowed && (
           <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5 text-center" data-testid="fasting-detail-not-allowed">
@@ -249,9 +253,7 @@ export default function FastingDetail() {
             </section>
           </>
         )}
-
-        <EventTimeline userId={user?.username ?? undefined} days={30} />
       </div>
-    </section>
+    </DetailPage>
   );
 }

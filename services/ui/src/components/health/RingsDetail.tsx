@@ -5,7 +5,7 @@ import { ArrowUpRight } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
 import ActivityRings from './ActivityRings';
-import DetailHeader from './DetailHeader';
+import DetailPage from './DetailPage';
 import EventTimeline from './EventTimeline';
 import { formatCount } from '../../lib/healthMetrics';
 
@@ -57,9 +57,13 @@ export default function RingsDetail() {
   );
 
   return (
-    <section className="space-y-4 sm:space-y-5 px-1 sm:px-0 pb-12" data-testid="rings-detail">
-      <DetailHeader title="Activity" rangeLabel="Today" onBack={() => navigate(-1)} />
-
+    <DetailPage
+      title="Activity"
+      rangeLabel="Today"
+      onBack={() => navigate(-1)}
+      testId="rings-detail"
+      aside={<EventTimeline userId={currentUsername} days={30} />}
+    >
       <div className="space-y-4 sm:space-y-5">
         {/* The three rings side by side. */}
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="rings-detail-rings">
@@ -127,9 +131,7 @@ export default function RingsDetail() {
             </Link>
           ))}
         </nav>
-
-        <EventTimeline userId={currentUsername} days={30} />
       </div>
-    </section>
+    </DetailPage>
   );
 }

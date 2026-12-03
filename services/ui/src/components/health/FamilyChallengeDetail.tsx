@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
-import DetailHeader from './DetailHeader';
+import DetailPage from './DetailPage';
 import EventTimeline from './EventTimeline';
 import { formatCount } from '../../lib/healthMetrics';
 import { formatDayLabel, localDay } from '../../lib/healthHub';
@@ -55,9 +55,13 @@ export default function FamilyChallengeDetail() {
   const kinds = week?.kinds ?? [];
 
   return (
-    <section className="space-y-4 sm:space-y-5 px-1 sm:px-0 pb-12" data-testid="family-challenge-detail">
-      <DetailHeader title="Family challenge" rangeLabel="This week" onBack={() => navigate(-1)} />
-
+    <DetailPage
+      title="Family challenge"
+      rangeLabel="This week"
+      onBack={() => navigate(-1)}
+      testId="family-challenge-detail"
+      aside={<EventTimeline userId={currentUsername} days={30} />}
+    >
       <div className="space-y-4 sm:space-y-5">
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="family-challenge-detail-week">
           <div className="flex items-start justify-between gap-3 sm:gap-4">
@@ -208,9 +212,7 @@ export default function FamilyChallengeDetail() {
             </div>
           </section>
         )}
-
-        <EventTimeline userId={currentUsername} days={30} />
       </div>
-    </section>
+    </DetailPage>
   );
 }

@@ -4,7 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
-import DetailHeader from './DetailHeader';
+import DetailPage from './DetailPage';
 import DetailHistory from './DetailHistory';
 import EventTimeline from './EventTimeline';
 import { formatCount } from '../../lib/healthMetrics';
@@ -39,22 +39,25 @@ export default function ScreenTimeDetail() {
 
   if (!status) {
     return (
-      <section className="space-y-4 sm:space-y-5 px-1 sm:px-0 pb-12" data-testid="screen-time-detail">
-        <DetailHeader title="Screen time" rangeLabel="Today" onBack={() => navigate(-1)} />
+      <DetailPage title="Screen time" rangeLabel="Today" onBack={() => navigate(-1)} testId="screen-time-detail">
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5 text-center" data-testid="screen-time-detail-none">
           <p className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">No screen-time rules</p>
           <p className="text-sm text-slate-300 mt-0.5">
             Screen time is not set up for this account.
           </p>
         </section>
-      </section>
+      </DetailPage>
     );
   }
 
   return (
-    <section className="space-y-4 sm:space-y-5 px-1 sm:px-0 pb-12" data-testid="screen-time-detail">
-      <DetailHeader title="Screen time" rangeLabel="Today" onBack={() => navigate(-1)} />
-
+    <DetailPage
+      title="Screen time"
+      rangeLabel="Today"
+      onBack={() => navigate(-1)}
+      testId="screen-time-detail"
+      aside={<EventTimeline userId={currentUsername} days={30} />}
+    >
       <div className="space-y-4 sm:space-y-5">
         {/* Big value: minutes used vs limit. */}
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="screen-time-detail-value">
@@ -185,9 +188,7 @@ export default function ScreenTimeDetail() {
             </ul>
           </section>
         )}
-
-        <EventTimeline userId={currentUsername} days={30} />
       </div>
-    </section>
+    </DetailPage>
   );
 }

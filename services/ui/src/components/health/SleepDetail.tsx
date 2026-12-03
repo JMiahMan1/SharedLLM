@@ -4,10 +4,10 @@ import { useQuery } from '@tanstack/react-query';
 import { Pencil } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
-import DetailHeader from './DetailHeader';
+import DetailPage from './DetailPage';
 import DetailHistory from './DetailHistory';
 import EventTimeline from './EventTimeline';
-import { formatDayLabel, formatMinutes } from '../../lib/healthHub';
+import { formatDayLabel, formatMinutes, sleepWindowLabel } from '../../lib/healthHub';
 
 /**
  * Sleep detail page: last night's duration, score and window, plus the recent
@@ -54,9 +54,13 @@ export default function SleepDetail() {
   }, [sleep?.history]);
 
   return (
-    <section className="space-y-4 sm:space-y-5 px-1 sm:px-0 pb-12" data-testid="sleep-detail">
-      <DetailHeader title="Sleep" rangeLabel="Last night" onBack={() => navigate(-1)} />
-
+    <DetailPage
+      title="Sleep"
+      rangeLabel="Last night"
+      onBack={() => navigate(-1)}
+      testId="sleep-detail"
+      aside={<EventTimeline userId={user?.username ?? undefined} days={30} />}
+    >
       <div className="space-y-4 sm:space-y-5">
         {/* Big value: last night's duration. */}
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="sleep-detail-value">
@@ -67,7 +71,7 @@ export default function SleepDetail() {
                 {lastNight ? formatMinutes(lastNight.duration_minutes) : '-'}
               </p>
               <p className="mt-1 text-[11px] text-slate-500">
-                {lastNight ? `of a ${formatMinutes(needMinutes)} need` : 'No night recorded yet'}
+                {lastNight ? `${formatMinutes(needMinutes)} sleep need` : 'No night recorded yet'}
               </p>
               {score && (
                 <p className="mt-1 text-[11px] text-slate-400">
@@ -78,7 +82,7 @@ export default function SleepDetail() {
             <div className="shrink-0 text-right hidden sm:block">
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Window</p>
               <p className="text-sm font-medium text-white">
-                {lastNight ? `${lastNight.bedtime ?? '-'} - ${lastNight.wake_time ?? '-'}` : '-'}
+                {lastNight ? sleepWindowLabel(lastNight.bedtime, lastNight.wake_time) ?? 'Times not recorded' : '-'}
               </p>
             </div>
           </div>
@@ -156,8 +160,8 @@ export default function SleepDetail() {
                       <p className="text-sm font-medium text-white truncate" title={formatDayLabel(night.night)}>
                         {formatDayLabel(night.night)}
                       </p>
-                      <p className="text-[10px] text-slate-500 truncate" title={`${night.bedtime ?? '-'} - ${night.wake_time ?? '-'}`}>
-                        {night.bedtime ?? '-'} - {night.wake_time ?? '-'}
+                      <p className="text-[10px] text-slate-500 truncate" title={sleepWindowLabel(night.bedtime, night.wake_time) ?? 'Times not recorded'}>
+                        {sleepWindowLabel(night.bedtime, night.wake_time) ?? 'Times not recorded'}
                       </p>
                     </div>
                     <div className="flex items-end gap-1">
@@ -183,9 +187,7 @@ export default function SleepDetail() {
             </>
           )}
         </section>
-
-        <EventTimeline userId={user?.username ?? undefined} days={30} />
       </div>
-    </section>
+    </DetailPage>
   );
 }

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
-import DetailHeader from './DetailHeader';
+import DetailPage from './DetailPage';
 import DetailHistory from './DetailHistory';
 import EventTimeline from './EventTimeline';
 import { formatDayLabel } from '../../lib/healthHub';
@@ -50,9 +50,13 @@ export default function ActiveMinutesDetail() {
   const peak = useMemo(() => Math.max(1, ...days.map((d) => d.minutes ?? 0)), [days]);
 
   return (
-    <section className="space-y-4 sm:space-y-5 px-1 sm:px-0 pb-12" data-testid="active-minutes-detail">
-      <DetailHeader title="Active minutes" rangeLabel="This week" onBack={() => navigate(-1)} />
-
+    <DetailPage
+      title="Active minutes"
+      rangeLabel="This week"
+      onBack={() => navigate(-1)}
+      testId="active-minutes-detail"
+      aside={<EventTimeline userId={currentUsername} days={30} />}
+    >
       <div className="space-y-4 sm:space-y-5">
         {/* Big value: minutes this week vs target. */}
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="active-minutes-detail-value">
@@ -75,6 +79,9 @@ export default function ActiveMinutesDetail() {
                 {data?.week_start ?? '-'} - {data?.week_end ?? '-'}
               </p>
             </div>
+          </div>
+          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/10">
+            <div className="h-full rounded-full bg-gradient-to-r from-amber-500 to-amber-400" style={{ width: `${Math.min(100, percent)}%` }} />
           </div>
         </section>
 
@@ -159,8 +166,7 @@ export default function ActiveMinutesDetail() {
           </p>
         )}
 
-        <EventTimeline userId={currentUsername} days={30} />
-      </div>
-    </section>
+        </div>
+    </DetailPage>
   );
 }

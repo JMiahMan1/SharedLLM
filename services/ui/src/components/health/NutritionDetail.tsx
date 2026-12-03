@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
-import DetailHeader from './DetailHeader';
+import DetailPage from './DetailPage';
 import DetailHistory from './DetailHistory';
 import EventTimeline from './EventTimeline';
 import { formatCount } from '../../lib/healthMetrics';
@@ -55,9 +55,13 @@ export default function NutritionDetail() {
   const progress = useMemo(() => nutritionProgress(totals.calories, target), [totals.calories, target]);
 
   return (
-    <section className="space-y-4 sm:space-y-5 px-1 sm:px-0 pb-12" data-testid="nutrition-detail">
-      <DetailHeader title="Nutrition" rangeLabel="Today" onBack={() => navigate(-1)} />
-
+    <DetailPage
+      title="Nutrition"
+      rangeLabel="Today"
+      onBack={() => navigate(-1)}
+      testId="nutrition-detail"
+      aside={<EventTimeline userId={currentUsername} days={30} />}
+    >
       <div className="space-y-4 sm:space-y-5">
         {/* Big value: calories today. */}
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="nutrition-detail-value">
@@ -86,11 +90,11 @@ export default function NutritionDetail() {
         </section>
 
         {/* Macro progress bars. */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4" data-testid="nutrition-detail-macros">
-          <MacroCard label="Protein" value={totals.protein_g} target={target?.protein_g ?? null} unit="g" accent="text-emerald-300" />
-          <MacroCard label="Carbs" value={totals.carbs_g} target={target?.carbs_g ?? null} unit="g" accent="text-sky-300" />
-          <MacroCard label="Fat" value={totals.fat_g} target={target?.fat_g ?? null} unit="g" accent="text-amber-300" />
-          <MacroCard label="Fiber" value={totals.fiber_g} target={null} unit="g" accent="text-purple-300" />
+        <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" data-testid="nutrition-detail-macros">
+          <MacroCard label="Protein" value={totals.protein_g} target={target?.protein_g ?? null} unit="g" accent="bg-emerald-400" />
+          <MacroCard label="Carbs" value={totals.carbs_g} target={target?.carbs_g ?? null} unit="g" accent="bg-sky-400" />
+          <MacroCard label="Fat" value={totals.fat_g} target={target?.fat_g ?? null} unit="g" accent="bg-amber-400" />
+          <MacroCard label="Fiber" value={totals.fiber_g} target={null} unit="g" accent="bg-purple-400" />
         </section>
 
         {/* Day, week, month and year calorie history with the target guide. */}
@@ -99,7 +103,7 @@ export default function NutritionDetail() {
             points={historyPoints}
             testId="nutrition-detail"
             noun="calories"
-            formatValue={(value) => `${formatCount(value)} kcal`}
+            formatValue={(value) => `${formatCount(Math.round(value))} kcal`}
             goal={calorieGoal}
             accent="emerald"
             ranges={['D', 'W', 'M', '3M', 'Y']}
@@ -152,10 +156,8 @@ export default function NutritionDetail() {
             </div>
           )}
         </section>
-
-        <EventTimeline userId={currentUsername} days={30} />
       </div>
-    </section>
+    </DetailPage>
   );
 }
 

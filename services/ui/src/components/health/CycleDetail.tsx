@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CalendarPlus } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
-import DetailHeader from './DetailHeader';
+import DetailPage from './DetailPage';
 import EventTimeline from './EventTimeline';
 import HealthRangeChart from './HealthRangeChart';
 import type { DetailBucket } from '../../lib/healthDetailRanges';
@@ -47,36 +47,38 @@ export default function CycleDetail() {
 
   if (!applicable) {
     return (
-      <section className="space-y-4 sm:space-y-5 px-1 sm:px-0 pb-12" data-testid="cycle-detail">
-        <DetailHeader title="Cycle" rangeLabel="Today" onBack={() => navigate(-1)} />
+      <DetailPage title="Cycle" rangeLabel="Today" onBack={() => navigate(-1)} testId="cycle-detail">
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5 text-center" data-testid="cycle-detail-not-applicable">
           <p className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Cycle tracking not available</p>
           <p className="text-sm text-slate-300 mt-0.5">
             Cycle tracking is not available for this profile.
           </p>
         </section>
-      </section>
+      </DetailPage>
     );
   }
 
   if (!enabled || !summary) {
     return (
-      <section className="space-y-4 sm:space-y-5 px-1 sm:px-0 pb-12" data-testid="cycle-detail">
-        <DetailHeader title="Cycle" rangeLabel="Today" onBack={() => navigate(-1)} />
+      <DetailPage title="Cycle" rangeLabel="Today" onBack={() => navigate(-1)} testId="cycle-detail">
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5 text-center" data-testid="cycle-detail-not-enabled">
           <p className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Cycle tracking not enabled</p>
           <p className="text-sm text-slate-300 mt-0.5">
             Turn on cycle tracking in Health settings to see your cycle here.
           </p>
         </section>
-      </section>
+      </DetailPage>
     );
   }
 
   return (
-    <section className="space-y-4 sm:space-y-5 px-1 sm:px-0 pb-12" data-testid="cycle-detail">
-      <DetailHeader title="Cycle" rangeLabel="Today" onBack={() => navigate(-1)} />
-
+    <DetailPage
+      title="Cycle"
+      rangeLabel="Today"
+      onBack={() => navigate(-1)}
+      testId="cycle-detail"
+      aside={<EventTimeline userId={user?.username ?? undefined} days={30} />}
+    >
       <div className="space-y-4 sm:space-y-5">
         {/* Big value: cycle day and phase. */}
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="cycle-detail-value">
@@ -206,9 +208,7 @@ export default function CycleDetail() {
             </div>
           )}
         </section>
-
-        <EventTimeline userId={user?.username ?? undefined} days={30} />
       </div>
-    </section>
+    </DetailPage>
   );
 }
