@@ -363,8 +363,7 @@ Each day also carries `cloud` (mean cloud cover, %) and `night_cloud`: the
 mean cloud cover from 9 PM that evening to 2 AM the next morning, worked out
 from the whole hourly answer (seven days, not just the 48 hours kept), or null
 when fewer than half of those hours are in the forecast. Each hour carries
-`cloud` too. Beloved uses `night_cloud` to say whether a planned night is good
-for stargazing (docs/BELOVED.md).
+`cloud` too. See [BELOVED.md](BELOVED.md).
 
 ## Dashboard
 
@@ -496,6 +495,7 @@ Gateway (`services/gateway/weather_routes.py`):
 | Route | Who | What |
 |---|---|---|
 | `GET /api/weather` | anyone signed in | the caller's forecast (their own place or phone, else home) plus their `heads_up`; `?household=true` is always home |
+| `GET /api/weather/alerts` | anyone signed in | active NWS alerts for the caller's resolved location |
 | `GET /api/weather/energy?days=` | admins | the weather-vs-energy report (1-400 days) |
 | `POST /api/weather/reminders/test` | admins | `{"rule": {...}}`; sends it to the caller now |
 | `POST /api/weather/ack` | anyone signed in | `{"rule", "episode"}`; acknowledges a weather reminder as the caller (stops the follow-up) |
@@ -504,7 +504,7 @@ Gateway (`services/gateway/weather_routes.py`):
 | `GET/PUT /api/users/me/weather` | anyone signed in (identity) | the caller's `location`, `follow` (their phone), `units`, `notifications` (`storms`, `warnings`, `outlook`, `reminders`), `outlook_time` and `reminders` (their own personal reminders); null or a missing key = the house or age default; `live` says the phone's fix is in use |
 
 Execution (internal, `X-Internal-Secret`): `GET /weather/forecast`
-(optionally `?latitude=&longitude=&name=&units=`, or `?user=` for that person's own), `GET /weather/heads-up?user=`,
+(optionally `?latitude=&longitude=&name=&units=`, or `?user=` for that person's own), `GET /weather/heads-up?user=`, `GET /weather/alerts?user=`,
 `GET /weather/context` (`text` for prompts, `summary` for the watch),
 `GET /weather/energy?days=`, `GET /weather/correlations?days=&metric=`,
 `GET /weather/day/{date}`, `GET/POST /weather/metrics`,

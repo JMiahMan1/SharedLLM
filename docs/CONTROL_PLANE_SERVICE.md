@@ -4,11 +4,11 @@ Docker orchestration and management service for the SharedLLM stack.
 
 ## Overview
 
-The Control Plane (`sharedllm_control_plane`) is a FastAPI service on port **8008** (reached through Caddy's `:8008` site and `/control_plane*`) that provides Docker API access for managing the SharedLLM container stack: container lifecycle, health, image update detection, remote command execution, and two background jobs (below).
+The Control Plane (`sharedllm_control_plane`) is a FastAPI service on port **8008** (reached through Caddy's `:8008` site and `/control_plane*`) that provides Docker API access for managing the SharedLLM container stack: container lifecycle, health, image update detection, remote command execution, and background jobs (below).
 
 ## Background jobs
 
-Two daemon threads start with the service:
+Daemon threads start with the service:
 
 - **Sandbox reaper**: every `SANDBOX_REAP_INTERVAL` seconds (default 3600)
   removes orphaned Raven sandbox containers whose workspace no longer exists
@@ -19,6 +19,15 @@ Two daemon threads start with the service:
   map build (`services/control_plane/osrm_map.py`, GitHub Actions
   `osrm-map.yml`) and redeploys `osrm` / `osrm-foot` when a newer build has
   finished.
+- **Disk alerts**: every `DISK_ALERT_INTERVAL` seconds (default 3600), with a
+  first check at start, `disk_alerts.tick` checks configured disk paths and
+  notifies admins when free space drops below the alert threshold, and again on
+  recovery. See `docs/BACKGROUND_JOBS.md`.
+- **Router/network monitor**: every `ROUTER_CHECK_INTERVAL` seconds (default
+  60), with a first check at start, `network_routes.start()` runs the router
+  monitor (`router_monitor.Monitor.tick`) for internet/router reachability,
+  Wi-Fi, DHCP, conntrack, and related admin/network status. See
+  `docs/NETWORK.md` and `docs/BACKGROUND_JOBS.md`.
 
 ## Docker Integration
 
@@ -154,7 +163,7 @@ Environment variables (from `docker-compose.yml`):
 ## Deployment
 
 - **Image:** `ghcr.io/jmiahman1/sharedllm-control_plane:latest`
-- **Ports:** 8008 inside the bridge; Caddy publishes host port 8008 to it
+- **Ports:** 8008 inside the bridge network; the container has no compose `ports:` mapping. Host exposure is through Caddy's `8008:8008` listener.
 - **Restart policy:** `always`
 - **User:** `PUID:PGID` (defaults 1000:1000)
 - **Group:** `DOCKER_GID` (default 999) for Docker socket access

@@ -253,6 +253,9 @@ class RavenMission(SQLModel, table=True):  # type: ignore
     error_summary: str | None = None
     proposed_mission: str
     coding_model: str
+    # Explicit per-mission provider ("ollama" or a cloud provider name). None
+    # means "use the household's active_llm_provider" (historical behaviour).
+    provider: str | None = Field(default=None)
     status: str = Field(default="pending") # pending, scheduled, executing, completed, failed, dismissed
     progress: int = Field(default=0) # 0 to 100
     scheduled_for: str | None = None # ISO format timestamp

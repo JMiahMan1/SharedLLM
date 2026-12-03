@@ -615,7 +615,7 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
     if (p === '/api/dashboard/history') return json({ series: {} });
     if (p === '/api/dashboard/logbook') return json(logbook(url.searchParams.get('area_id')));
     if (p === '/api/lists') return json({ lists });
-    if (p === '/api/dashboard/statistics') return json({ statistics: {} });
+    if (p === '/api/dashboard/statistics') return json({});
     if (p === '/api/dashboard/statistics/status') return json(statsStatus());
     if (p === '/api/dashboard/entities') {
       return json({ entities: [

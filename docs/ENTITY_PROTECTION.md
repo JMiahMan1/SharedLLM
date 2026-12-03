@@ -136,13 +136,11 @@ covers the composite night-mode path that calls handlers directly.
 - Locks are per entity id, so renaming a device in Home Assistant orphans a
   lock: the old id stays locked and invisible, and the new id is unlocked. There
   is no friendly-name-based re-binding yet.
-- Locks are not applied to the entity-touching execution endpoints that never
-  called `verify_entity_access` in the first place: `/execute/announce`,
-  `/execute/tv_cast` and `/execute/video/play` will act on any entity id a
-  caller names. A lock does still hide the entity from search, so this is only
-  reachable by asking for the id directly. The group and intercom routes were
-  checked and are not a gap: they are group-definition CRUD, not entity
-  control.
+- Group and intercom routes were checked and are not a gap: they are
+  group-definition CRUD, not entity control. Entity-touching execution routes
+  such as `/execute/announce`, `/execute/tv_cast`, and `/execute/video/play`
+  now go through `verify_entity_access` in `services/execution/main.py`; keep
+  that check on any new entity-touching route.
 - A device assignment that names a locked entity is not surfaced anywhere; an
   admin has to notice the lock hides the assignment.
 - No structured audit log for lock changes beyond `granted_by` / `granted_at`.

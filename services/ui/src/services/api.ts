@@ -3185,6 +3185,7 @@ export const api = {
     average_cycle_length?: number | null;
     average_period_length?: number | null;
     guardian_username?: string | null;
+    show_fertile_window?: boolean;
   }): Promise<HealthCycleState> {
     const resp = await apiClient.put('/api/health/cycle/settings', body);
     return resp.data;
@@ -5359,6 +5360,35 @@ export const api = {
       item_id: itemId,
       ...(favourite !== undefined ? { favourite } : {}),
     });
+    return resp.data;
+  },
+
+  async getBelovedCycleSupport(token: string): Promise<{
+    available: boolean;
+    reason?: string;
+    phase?: string;
+    phase_label?: string;
+    next_period_start?: string | null;
+    days_until_next_period?: number | null;
+    confidence?: string;
+    title?: string;
+    tips?: string[];
+    encouragement?: string[];
+    meal_ideas?: Array<{ label: string; href: string }>;
+    gentle_reminder?: string | null;
+    disclaimer?: string;
+  }> {
+    const resp = await apiClient.get(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/cycle-support`);
+    return resp.data;
+  },
+
+  async getBelovedCycleSupportStatus(): Promise<{ available: boolean; role?: string; token?: string; opted_in?: boolean }> {
+    const resp = await apiClient.get('/api/beloved/cycle-support-status');
+    return resp.data;
+  },
+
+  async setBelovedCycleSupportStatus(optedIn: boolean): Promise<{ available: boolean; role?: string; token?: string; opted_in?: boolean }> {
+    const resp = await apiClient.put('/api/beloved/cycle-support-status', { opted_in: optedIn });
     return resp.data;
   },
 

@@ -174,7 +174,7 @@ from services.gateway.config import (
     TELEMETRY_SVC,
     WORKSPACE_RUNTIME_SVC,
 )
-from services.gateway.config_validator import validate_config
+from services.gateway.config_validator import CLOUD_PROVIDERS, validate_config
 from services.gateway.deliverable_sections import parse_section_state
 from services.gateway.external_agent import run_external_agent
 from services.gateway.history import get_history, get_long_term_memory, ping_redis, update_history
@@ -14915,6 +14915,9 @@ class UserMissionRequest(BaseModel):
     slug: str | None = None
     priority: int = 1
     coding_model: str | None = None
+    # Explicit per-mission provider: "ollama" or a cloud provider. Omitted means
+    # the household's active provider (historical behaviour).
+    provider: str | None = None
     workspace_id: str | None = None
     depends_on_mission_id: int | None = None
     next_mission_query: str | None = None
@@ -15248,6 +15251,7 @@ async def _enqueue_user_mission(
     system: str,
     creds: dict,
     coding_model: str | None = None,
+    provider: str | None = None,
     workspace_id: str | None = None,
     slug: str | None = None,
     priority: int = 1,
@@ -15296,6 +15300,7 @@ async def _enqueue_user_mission(
         "priority": priority,
         "proposed_mission": query,
         "coding_model": target_model,
+        "provider": provider,
         "user_id": owner_user,
         "workspace_id": workspace_id,
         "depends_on_mission_id": depends_on_mission_id,
@@ -15361,6 +15366,21 @@ async def create_user_mission(body: UserMissionRequest, request: Request):
     # mission is refused, not half-dispatched.
     _mission_owner_id(creds)
 
+    # Per-mission provider is an explicit opt-in. Running a mission on an online
+    # model is admin-only because the household's private data otherwise stays
+    # on local models; an unknown name is a client error, not a silent fallback.
+    provider = (body.provider or "").strip().lower() or None
+    if provider is not None and provider not in ("ollama", *CLOUD_PROVIDERS):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown provider '{body.provider}'. Choose 'ollama' or one of: {', '.join(CLOUD_PROVIDERS)}",
+        )
+    if provider and provider != "ollama" and not creds.get("is_admin"):
+        raise HTTPException(
+            status_code=403,
+            detail="Only admins may run a mission on an online provider.",
+        )
+
     try:
         settings = await get_llm_settings()
     except Exception:
@@ -15375,6 +15395,7 @@ async def create_user_mission(body: UserMissionRequest, request: Request):
         system=system_prompt,
         creds=creds,
         coding_model=coding_model,
+        provider=provider,
         workspace_id=body.workspace_id,
         slug=body.slug,
         priority=body.priority,
@@ -19644,6 +19665,73 @@ async def proxy_bible_devotional_cadence(request: Request, book_id: int):
         label="Failed to set the devotional cadence",
         json={"cadence": str((payload or {}).get("cadence") or "")},
     )
+
+
+# --- Beloved cycle support (wife opt-in, husband-only view) ------------------
+
+async def _beloved_couple_for_user(user: str) -> tuple[str, dict[str, Any], dict[str, dict[str, Any]]] | None:
+    """Return (token, chat, people) for the user's Beloved couple, or None."""
+    try:
+        from services.gateway import private_chat as _pc
+        people = await _pc._people()
+        person = people.get(user)
+        if not _pc.is_parent(person):
+            return None
+        for chat in _pc.get_store().all():
+            members = chat.get("members") or []
+            if user in members and _pc.is_couple(chat, people):
+                return str(chat["token"]), chat, people
+    except Exception:
+        return None
+    return None
+
+
+@app.get("/api/beloved/cycle-support-status")
+async def beloved_cycle_support_status(request: Request):
+    ident = await _acting_identity(request)
+    if not ident:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    user = ident["user"]
+    found = await _beloved_couple_for_user(user)
+    if not found:
+        return {"available": False}
+    token, chat, people = found
+    role = str((people.get(user) or {}).get("family_role") or "").strip().lower()
+    wife = None
+    for member in chat.get("members", []):
+        mrole = str((people.get(member) or {}).get("family_role") or "").strip().lower()
+        if mrole == "mother":
+            wife = member
+    if role != "mother" or not wife or wife != user:
+        # Husband can see status? brief says wife opts in; husband sees support view in Beloved.
+        return {"available": False, "role": role, "token": token}
+    prefs = await asyncio.to_thread(beloved_routes.load_prefs, token)
+    wife_prefs = beloved_routes.prefs_for(prefs, user)
+    return {"available": True, "role": role, "token": token, "opted_in": bool(wife_prefs.get("cycle_support"))}
+
+
+@app.put("/api/beloved/cycle-support-status")
+async def beloved_cycle_support_set(request: Request):
+    ident = await _acting_identity(request)
+    if not ident:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    user = ident["user"]
+    body = await request.json()
+    opted_in = body.get("opted_in")
+    if not isinstance(opted_in, bool):
+        raise HTTPException(status_code=422, detail="opted_in must be true or false.")
+    found = await _beloved_couple_for_user(user)
+    if not found:
+        raise HTTPException(status_code=404, detail="Not available.")
+    token, chat, people = found
+    role = str((people.get(user) or {}).get("family_role") or "").strip().lower()
+    if role != "mother":
+        raise HTTPException(status_code=403, detail="Only the wife can change this setting.")
+    prefs = await asyncio.to_thread(beloved_routes.load_prefs, token)
+    current = beloved_routes.prefs_for(prefs, user)
+    current["cycle_support"] = opted_in
+    await asyncio.to_thread(beloved_routes.set_prefs, token, user, current)
+    return {"available": True, "role": role, "token": token, "opted_in": opted_in}
 
 
 # --- Health hub -------------------------------------------------------------

@@ -268,6 +268,7 @@ class CycleSettings(SQLModel, table=True):  # type: ignore
     average_cycle_length: int | None = None
     average_period_length: int | None = None
     guardian_username: str | None = None
+    show_fertile_window: bool = Field(default=False)
     created_at: str = Field(default_factory=utcnow)
     updated_at: str = Field(default_factory=utcnow)
 
