@@ -25,6 +25,18 @@ export default function SunArc({
 }) {
   const sunrise = parseLocalIsoTs(sunriseIso, offsetSeconds);
   const sunset = parseLocalIsoTs(sunsetIso, offsetSeconds);
+  if (sunrise == null && sunset == null) {
+    return (
+      <div
+        className="flex min-h-[52px] items-center justify-center rounded-lg border border-dashed border-white/10 px-2 text-center text-[11px] leading-snug text-slate-400"
+        data-testid="sun-arc"
+        role="img"
+        aria-label={ariaLabel}
+      >
+        Sunrise and sunset not reported
+      </div>
+    );
+  }
   let progress = 0;
   let daytime = false;
   if (sunrise != null && sunset != null && sunset > sunrise) {

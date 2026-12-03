@@ -16,10 +16,11 @@ import type { DetailTarget } from '../components/weather/types';
 /**
  * Breakpoints are viewport widths, but the app shell's sidebar already takes
  * 272px of it, so they are set where the *content* is wide enough: two columns
- * from 1024px (about 712px of content), three from 1400px (about 1128px).
+ * from 1024px (about 712px of content), three from 1200px (about 864px), which
+ * is also where the 24-hour strip is wide enough to wrap instead of scroll.
  */
 const TABLET_QUERY = '(min-width: 1024px)';
-const DESKTOP_QUERY = '(min-width: 1400px)';
+const DESKTOP_QUERY = '(min-width: 1200px)';
 const SIDE_PANEL_QUERY = '(min-width: 900px)';
 
 /**
@@ -58,12 +59,12 @@ export default function Weather() {
             <span className="block h-3 w-20 rounded bg-white/10" />
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-hidden="true">
-          {[0, 1, 2, 3, 4, 5].map((i) => (
-            <div key={i} className="glass-panel h-[112px] animate-pulse rounded-2xl" />
+        <div className="glass-panel h-40 animate-pulse rounded-3xl" aria-hidden="true" />
+        <div className="grid grid-cols-2 gap-2.5" aria-hidden="true">
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+            <div key={i} className="glass-panel h-[118px] animate-pulse rounded-2xl" />
           ))}
         </div>
-        <div className="glass-panel h-40 animate-pulse rounded-3xl" aria-hidden="true" />
       </div>
     );
   }
@@ -71,18 +72,29 @@ export default function Weather() {
   if (error || !data) {
     return (
       <div className="mx-auto max-w-4xl space-y-4 p-3 sm:p-5">
-        <div className="glass-panel flex min-h-[220px] flex-col items-center justify-center gap-3 rounded-3xl p-6 text-center">
-          <CloudOff size={32} className="text-slate-500" aria-hidden="true" />
-          <p className="max-w-sm text-sm text-slate-300" role="status">
-            The forecast is unavailable right now.
-          </p>
-          <button
-            type="button"
-            onClick={() => refetch()}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-medium text-white hover:bg-white/10"
-          >
-            <RefreshCw size={15} aria-hidden="true" /> Try again
-          </button>
+        <div className="glass-panel relative flex min-h-[240px] flex-col items-center justify-center gap-3 overflow-hidden rounded-3xl p-6 text-center">
+          <div
+            className="absolute inset-0 bg-gradient-to-br from-sky-900/40 via-slate-900/30 to-slate-950/50"
+            aria-hidden="true"
+          />
+          <div className="relative flex flex-col items-center gap-3">
+            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/5 ring-1 ring-white/10">
+              <CloudOff size={24} className="on-scene-muted" aria-hidden="true" />
+            </span>
+            <div>
+              <h1 className="text-base font-semibold on-scene">Weather is offline</h1>
+              <p className="mt-1 max-w-sm text-sm on-scene-muted" role="status">
+                The forecast is unavailable right now. Everything else keeps working.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => refetch()}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-medium on-scene hover:bg-white/10"
+            >
+              <RefreshCw size={15} aria-hidden="true" /> Try again
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -103,10 +115,11 @@ export default function Weather() {
       <WeatherAlerts items={heads} isAdmin={isAdmin} />
 
       {isDesktop ? (
-        // Desktop: three columns. Hero and today's plan on the left, the
-        // 10-day list in the middle, detail tiles down the right.
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <div className="space-y-4">
+        // Desktop: the current reading, the 10-day list and the detail tiles
+        // share the top row; today's plan sits under them at full width, where
+        // all 24 hours fit as a wrapped grid instead of a scroller.
+        <>
+          <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-3">
             <WeatherHero
               data={data}
               nowTs={nowTs}
@@ -114,22 +127,10 @@ export default function Weather() {
               onRefresh={() => refetch()}
               desktop
             />
-            <TodayPlanner
-              data={data}
-              nowTs={nowTs}
-              use24h={use24h}
-              isAdmin={isAdmin}
-              hasAlerts={heads.length > 0}
-              onSelectHour={(hour) => setTarget({ kind: 'hour', hour })}
-            />
-          </div>
-          <div className="space-y-4">
             <ForecastList
               data={data}
               onSelectDay={(day, index) => setTarget({ kind: 'day', day, index })}
             />
-          </div>
-          <div className="space-y-4">
             <DetailTiles
               data={data}
               nowTs={nowTs}
@@ -137,7 +138,15 @@ export default function Weather() {
               onOpen={(metric) => setTarget({ kind: 'metric', metric })}
             />
           </div>
-        </div>
+          <TodayPlanner
+            data={data}
+            nowTs={nowTs}
+            use24h={use24h}
+            isAdmin={isAdmin}
+            hasAlerts={heads.length > 0}
+            onSelectHour={(hour) => setTarget({ kind: 'hour', hour })}
+          />
+        </>
       ) : isTablet ? (
         // Tablet and narrow desktop: two columns. Hero and today's plan on the
         // left, detail tiles on the right, the 10-day list full width below.

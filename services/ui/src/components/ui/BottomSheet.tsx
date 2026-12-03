@@ -55,7 +55,7 @@ export default function BottomSheet({ open, onClose, title, children, testId, pa
         aria-label={title}
         tabIndex={-1}
         data-testid={testId}
-        className={`relative flex max-h-[80dvh] w-full max-w-lg flex-col rounded-t-2xl border-t border-white/10 bg-[#0d1222] text-slate-200 shadow-2xl outline-none safe-area-bottom ${panelClassName ?? ''}`}
+        className={`relative flex max-h-[80dvh] w-full max-w-lg flex-col rounded-t-2xl border-t border-white/10 bg-[var(--site-menu-a)] text-slate-200 shadow-2xl outline-none safe-area-bottom motion-safe:animate-fade-up ${panelClassName ?? ''}`}
       >
         <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-white/20" aria-hidden="true" />
         <div className="flex shrink-0 items-center justify-between gap-3 px-4 pb-1 pt-2">

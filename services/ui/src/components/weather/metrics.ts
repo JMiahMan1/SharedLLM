@@ -91,7 +91,7 @@ export function metricInfo(key: MetricKey, data: WeatherResponse, use24h: boolea
       return {
         label: 'UV index',
         value: uv != null ? round(uv) : '-',
-        sub: level.label,
+        sub: uv != null ? level.label : 'Not reported',
         hint: uvAdvice(uv),
       };
     }
@@ -115,14 +115,14 @@ export function metricInfo(key: MetricKey, data: WeatherResponse, use24h: boolea
       return {
         label: 'Pressure',
         value: current.pressure != null ? `${Math.round(current.pressure)} hPa` : '-',
-        sub: 'Surface pressure',
+        sub: current.pressure != null ? 'Surface pressure' : 'Not reported',
         hint: pressureAdvice(current.pressure),
       };
     case 'visibility':
       return {
         label: 'Visibility',
         value: formatVisibility(current.visibility, units.system),
-        sub: 'Clearance',
+        sub: current.visibility != null ? 'Clearance' : 'Not reported',
         hint: visibilityAdvice(current.visibility, units.system),
       };
     case 'precip':
@@ -161,7 +161,7 @@ export function metricInfo(key: MetricKey, data: WeatherResponse, use24h: boolea
       return {
         label: 'Moon phase',
         value: phase,
-        sub: illum != null ? `${Math.round(illum)}% lit` : 'Illumination not reported',
+        sub: illum != null ? `${Math.round(illum)}% lit` : 'Not reported',
         hint: age != null ? `Age ${age.toFixed(1)} days` : 'Tonight',
       };
     }

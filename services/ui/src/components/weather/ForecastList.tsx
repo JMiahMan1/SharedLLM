@@ -25,12 +25,13 @@ export default function ForecastList({
   const weekMax = highs.length ? Math.max(...highs) : 100;
   const span = Math.max(1, weekMax - weekMin);
   const currentTemp = data.current.temp;
+  const heading = days.length >= 10 ? '10-day forecast' : days.length > 0 ? `${days.length}-day forecast` : 'Daily forecast';
 
   return (
     <section className="glass-panel space-y-2 rounded-3xl p-4" data-testid="weather-daily-list">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <div className="flex items-center gap-2">
-          <h2 className="text-xs font-black uppercase tracking-widest text-slate-400">10-day forecast</h2>
+          <h2 className="text-xs font-black uppercase tracking-widest text-slate-400">{heading}</h2>
           <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
             <Umbrella size={11} className="text-sky-300" aria-hidden="true" /> Precip chance
           </span>
@@ -40,7 +41,7 @@ export default function ForecastList({
             type="button"
             data-testid="toggle-days"
             onClick={() => setShowAll((v) => !v)}
-            className="inline-flex min-h-11 items-center rounded-xl px-3 text-xs font-semibold text-sky-300 hover:bg-white/5"
+            className="ml-auto inline-flex min-h-11 items-center rounded-full border border-white/10 px-3 text-xs font-semibold text-sky-300 hover:bg-white/5"
           >
             {showAll ? 'Show 7 days' : `Show ${Math.min(10, days.length)} days`}
           </button>
@@ -68,18 +69,18 @@ export default function ForecastList({
                     (day.precip_prob ?? 0) > 0 ? `, ${Math.round(day.precip_prob!)} percent chance of precipitation` : ''
                   }`}
                   data-testid={`day-row-${day.date}`}
-                  className={`flex min-h-[56px] w-full items-center gap-2 rounded-xl px-1.5 py-1.5 text-left transition-colors hover:bg-white/5 ${
-                    index === 0 ? 'bg-white/[0.04]' : ''
+                  className={`flex min-h-[56px] w-full items-center gap-1.5 rounded-xl px-1.5 py-1.5 text-left transition-colors hover:bg-white/5 ${
+                    index === 0 ? 'bg-sky-400/[0.07] ring-1 ring-inset ring-sky-400/10' : ''
                   }`}
                 >
                   <span
-                    className={`w-11 shrink-0 text-sm font-semibold ${index === 0 ? 'text-sky-300' : 'text-white'}`}
+                    className={`w-10 shrink-0 text-sm font-semibold ${index === 0 ? 'text-sky-300' : 'text-white'}`}
                   >
                     {dayLabel(day.date, index)}
                   </span>
                   <WeatherGlyph icon={day.icon} size={20} moonPhase={moonForDay(day)} />
                   <span
-                    className="inline-flex w-10 shrink-0 items-center justify-end gap-0.5 text-xs text-sky-300 tabular-nums"
+                    className="inline-flex w-8 shrink-0 items-center justify-end gap-0.5 text-xs text-sky-300 tabular-nums"
                     title="Chance of precipitation"
                   >
                     {(day.precip_prob ?? 0) > 0 ? (
@@ -91,15 +92,15 @@ export default function ForecastList({
                     ) : null}
                   </span>
                   <span className="w-7 shrink-0 text-right text-xs text-slate-400 tabular-nums">{round(day.low)}°</span>
-                  <div className="relative h-1.5 min-w-[40px] flex-1 overflow-hidden rounded-full bg-white/10 ring-1 ring-inset ring-white/5">
+                  <div className="relative h-2 min-w-[32px] flex-1 overflow-hidden rounded-full bg-white/[0.08] ring-1 ring-inset ring-white/5">
                     <div
-                      className="absolute inset-y-0 rounded-full bg-gradient-to-r from-sky-400 via-amber-300 to-rose-400 shadow-[0_0_8px_rgba(56,189,248,0.35)]"
+                      className="absolute inset-y-0 rounded-full bg-gradient-to-r from-sky-400 via-amber-300 to-rose-400 shadow-[0_0_10px_rgba(56,189,248,0.35)]"
                       data-testid={`day-range-${day.date}`}
                       style={{ left: `${leftPct}%`, width: `${Math.min(100 - leftPct, widthPct)}%` }}
                     />
                     {showDot && (
                       <span
-                        className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-slate-900 bg-white shadow"
+                        className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-slate-900 bg-white shadow"
                         style={{ left: `${dotPct}%` }}
                         aria-hidden="true"
                       />
