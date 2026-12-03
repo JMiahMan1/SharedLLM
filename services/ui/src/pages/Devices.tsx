@@ -25,6 +25,7 @@ import SharedFilesPanel from '../components/mdm/SharedFilesPanel';
 import { DeviceDetailSheet } from '../components/settings/DeviceDetailSheet';
 import NotificationLockCard from '../components/guardian/NotificationLockCard';
 import NewDevicesPanel from '../components/devices/NewDevicesPanel';
+import CameraStateSensorsPanel from '../components/devices/CameraStateSensorsPanel';
 import EspHomeDevicesPanel from '../components/devices/EspHomeDevicesPanel';
 import { EchoDropInClient } from '../lib/echoDropInClient';
 import { storageGetSync } from '../lib/storage';
@@ -1479,7 +1480,7 @@ function AuditLogPanel() {
 /** The admin's tabs, and which old "#devices-..." link opens which. */
 const DEVICE_TABS = [
   { id: 'devices', label: 'Your devices', anchors: ['devices-hardware', 'devices-esphome', 'devices-light-groups', 'devices-duplicates'] },
-  { id: 'add', label: 'Add devices', anchors: ['devices-new', 'add-fix'] },
+  { id: 'add', label: 'Add devices', anchors: ['devices-new', 'add-fix', 'devices-camera-state-sensors'] },
   { id: 'places', label: 'Rooms & places', anchors: ['devices-areas', 'devices-rooms', 'devices-labels', 'devices-zones'] },
   { id: 'setup', label: 'Setup', anchors: ['devices-integrations', 'devices-phones', 'devices-voice-hold-music', 'devices-persons', 'devices-logins', 'devices-archived'] },
   { id: 'family', label: 'Family', anchors: ['devices-family', 'devices-possible-duplicates', 'devices-windows', 'devices-folders', 'devices-activity'] },
@@ -1794,7 +1795,10 @@ export default function Devices() {
         </div>
       )}
       {user?.is_admin && tab === 'add' && (
-        <div id="devices-tab-add" role="tabpanel"><div id="devices-new" className="scroll-mt-4"><NewDevicesPanel /></div></div>
+        <div id="devices-tab-add" role="tabpanel" className="space-y-4">
+          <div id="devices-new" className="scroll-mt-4"><NewDevicesPanel /></div>
+          <div id="devices-camera-state-sensors" className="scroll-mt-4"><CameraStateSensorsPanel /></div>
+        </div>
       )}
       {user?.is_admin && tab === 'places' && (
         <div id="devices-tab-places" role="tabpanel" className="space-y-4">

@@ -35,6 +35,7 @@ DRIVERS: dict[str, str] = {
     "reolink": "services.homehub.drivers.reolink:ReolinkDriver",
     "go2rtc": "services.homehub.live_video:Go2rtcDriver",
     "camera_recording": "services.homehub.camera_recording:CameraRecordingDriver",
+    "camera_state_sensor": "services.homehub.drivers.camera_state_sensor:CameraStateSensorDriver",
     "open_meteo": "services.homehub.drivers.weather:OpenMeteoDriver",
     "nws": "services.homehub.drivers.weather:NWSDriver",
     "sun": "services.homehub.drivers.sun:SunDriver",
