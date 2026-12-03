@@ -304,7 +304,13 @@ function UsageSection({ deviceId }: { deviceId: string }) {
   });
   if (isLoading) return <div className="skeleton h-24 w-full rounded-2xl" role="status" aria-label="Loading usage" />;
   if (error || !data) return <p className="text-xs text-slate-500">Usage history is not available.</p>;
-  const top = (obj: Record<string, number>) => Object.entries(obj).sort((a, b) => b[1] - a[1]).slice(0, 4);
+  const top = (obj?: Record<string, number> | null) =>
+    obj && typeof obj === 'object' ? Object.entries(obj).sort((a, b) => b[1] - a[1]).slice(0, 4) : [];
+  const byPerson30d = top(data.uses_by_person_30d);
+  const byMeans30d = top(data.uses_by_means_30d);
+  const byPerson7d = data.uses_by_person_7d && typeof data.uses_by_person_7d === 'object' ? data.uses_by_person_7d : {};
+  const byMeans7d = data.uses_by_means_7d && typeof data.uses_by_means_7d === 'object' ? data.uses_by_means_7d : {};
+  const recent = Array.isArray(data.recent) ? data.recent : [];
   return (
     <Section title="Usage" testId="section-usage">
       <div className={`${CARD} p-3 space-y-3`}>
@@ -316,19 +322,19 @@ function UsageSection({ deviceId }: { deviceId: string }) {
         <div className="grid gap-3 sm:grid-cols-2 text-xs">
           <div>
             <p className="text-slate-400 mb-1">By person (7d / 30d)</p>
-            {top(data.uses_by_person_30d).length ? top(data.uses_by_person_30d).map(([k, v]) => (
-              <div key={k} className="flex justify-between gap-2"><span className="truncate text-slate-200">{k}</span><span className="text-slate-400">{data.uses_by_person_7d[k] || 0} / {v}</span></div>
+            {byPerson30d.length ? byPerson30d.map(([k, v]) => (
+              <div key={k} className="flex justify-between gap-2"><span className="truncate text-slate-200">{k}</span><span className="text-slate-400">{byPerson7d[k] || 0} / {v}</span></div>
             )) : <p className="text-slate-500">No data</p>}
           </div>
           <div>
             <p className="text-slate-400 mb-1">By means (7d / 30d)</p>
-            {top(data.uses_by_means_30d).length ? top(data.uses_by_means_30d).map(([k, v]) => (
-              <div key={k} className="flex justify-between gap-2"><span className="truncate text-slate-200">{k}</span><span className="text-slate-400">{data.uses_by_means_7d[k] || 0} / {v}</span></div>
+            {byMeans30d.length ? byMeans30d.map(([k, v]) => (
+              <div key={k} className="flex justify-between gap-2"><span className="truncate text-slate-200">{k}</span><span className="text-slate-400">{byMeans7d[k] || 0} / {v}</span></div>
             )) : <p className="text-slate-500">No data</p>}
           </div>
         </div>
         <div className="max-h-64 overflow-auto rounded-xl border border-white/5 divide-y divide-white/5" data-testid="usage-timeline">
-          {(data.recent || []).length ? data.recent.map((r, i) => (
+          {recent.length ? recent.map((r, i) => (
             <div key={String(r.id ?? i) + r.time} className="px-2 py-2 text-xs">
               <div className="flex justify-between gap-2"><span className="text-slate-200 truncate">{usageLabel(r)}</span><span className="text-slate-500 shrink-0">{new Date(r.time).toLocaleString()}</span></div>
               <div className="text-slate-400 truncate">{[r.domain && r.service ? `${r.domain}.${r.service}` : null, r.data_summary].filter(Boolean).join(' - ')}</div>

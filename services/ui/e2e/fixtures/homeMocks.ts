@@ -749,18 +749,6 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
     if (/^\/api\/dashboard\/cameras\/[^/]+\/controls$/.test(p)) {
       return json({ entity_id: decodeURIComponent(p.split('/')[4]), actions: [], status: [], settings: [] });
     }
-    // No camera state sensors yet (Devices > Add devices > Camera state sensors asks once).
-    if (p === '/api/admin/cameras/state-sensors') {
-      return json({
-        configured: false, enabled: true, state: 'loaded', reason: null,
-        cameras: CAMERAS.map(({ entity_id, name }) => ({ entity_id, name })),
-        twins: [{ entity_id: 'binary_sensor.back_door', name: 'Back door' }],
-        defaults: { region: { x: 0.2, y: 0.2, width: 0.6, height: 0.6 }, poll_interval: 30, debounce_checks: 2,
-          device_class: 'door', twin_sensor_entity_id: null },
-        limits: { poll_interval: [5, 3600], debounce_checks: [1, 10], device_classes: ['door', 'garage_door', 'opening', 'window'] },
-        sensors: [],
-      });
-    }
     const viewersOf = /^\/api\/admin\/cameras\/([^/]+)\/viewers$/.exec(p);
     if (viewersOf) {
       const id = decodeURIComponent(viewersOf[1]);
