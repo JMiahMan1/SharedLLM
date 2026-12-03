@@ -82,6 +82,23 @@ export interface WeatherHeadsUp {
   starts_at: number;
 }
 
+export interface WeatherAlert {
+  id: string;
+  event: string;
+  severity: string;
+  urgency: string;
+  headline: string;
+  description: string;
+  instruction: string;
+  area: string;
+  onset: number | null;
+  ends: number | null;
+  title: string;
+  body: string;
+  cancelled: boolean;
+  link: string;
+}
+
 export interface WeatherResponse {
   source: string;
   location: { name: string; latitude: number | null; longitude: number | null };

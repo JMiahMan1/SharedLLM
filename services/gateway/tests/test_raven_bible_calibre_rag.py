@@ -9,7 +9,11 @@ from __future__ import annotations
 import pytest
 
 from services.gateway import citations
-from services.gateway.agent_loop import record_bible_source, record_calibre_fetch_text
+from services.gateway.agent_loop import (
+    record_bible_source,
+    record_calibre_fetch_text,
+    source_reuse_result,
+)
 
 
 class _FakeResp:
@@ -165,6 +169,55 @@ def test_record_bible_source_handles_promoted_sub_action():
         sources,
     )
     assert citations.normalize_url("bible://nkjv/psalm-23-1") in sources
+
+
+def test_record_bible_source_no_version_uses_default_not_named_translation():
+    sources: dict[str, str] = {}
+    record_bible_source(
+        _bible_exec(ref="John 3:16"),
+        "biblerequest",
+        {"action": "read", "ref": "John 3:16"},
+        sources,
+    )
+    default_key = citations.normalize_url("bible://default/john-3-16")
+    assert default_key in sources
+    assert citations.normalize_url("bible://nkjv/john-3-16") not in sources
+    assert citations.normalize_url("bible://kjv/john-3-16") not in sources
+
+
+def test_record_bible_source_default_not_reused_for_named_version():
+    sources: dict[str, str] = {}
+    record_bible_source(
+        _bible_exec(ref="John 3:16"),
+        "biblerequest",
+        {"action": "read", "ref": "John 3:16"},
+        sources,
+    )
+    named = source_reuse_result(
+        "biblerequest",
+        {"action": "read", "ref": "John 3:16", "version": "kjv"},
+        sources,
+    )
+    assert named is None
+    default = source_reuse_result(
+        "biblerequest",
+        {"action": "read", "ref": "John 3:16"},
+        sources,
+    )
+    assert default is not None
+    assert default["detail"]["reused_source"] is True
+
+
+def test_record_bible_source_reply_version_cached_under_that_version():
+    sources: dict[str, str] = {}
+    record_bible_source(
+        _bible_exec(version="ESV", ref="John 3:16"),
+        "biblerequest",
+        {"action": "read", "ref": "John 3:16"},
+        sources,
+    )
+    assert citations.normalize_url("bible://esv/john-3-16") in sources
+    assert citations.normalize_url("bible://default/john-3-16") not in sources
 
 
 def test_record_calibre_fetch_text_handles_promoted_sub_action():

@@ -8,8 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from services.health import main as health_main
+from services.health.tests.frozen_clock import FROZEN_TODAY
 
-TODAY = date.today().isoformat()
+TODAY = FROZEN_TODAY
 
 
 class TestGuard:
@@ -706,6 +707,22 @@ class TestCycleApi:
         assert client.put("/cycle/settings", json={"enabled": True}).status_code == 422
         assert client.post("/cycle/periods", json={"start_day": TODAY}).status_code == 422
         assert client.put(f"/cycle/logs/{TODAY}", json={"symptoms": []}).status_code == 422
+
+    def test_the_frozen_clock_keeps_a_period_logged_today_menstrual(self, client):
+        # TODAY is the fixed day, not the real date. A period starting TODAY
+        # would stop covering "today" the moment the real clock crossed
+        # midnight, so a menstrual phase here proves the service sees the same
+        # frozen day as the test.
+        _cycle_profile(client)
+        _enable_cycle(client)
+        assert client.post("/cycle/periods", json={"start_day": TODAY}).status_code == 200
+        assert client.put("/shares", json={"viewer": "sam", "scope": "cycle"}).status_code == 200
+
+        summary = client.get("/cycle").json()["summary"]
+        assert summary["phase"] == "menstrual"
+
+        family = client.get("/family", headers={"X-User-Id": "sam"}).json()
+        assert family["people"][0]["cycle"]["phase"] == "menstrual"
 
     def test_a_missing_sex_hides_the_tracker_until_female_is_chosen(self, client):
         client.put("/profile", json={"birth_year": 1990})
