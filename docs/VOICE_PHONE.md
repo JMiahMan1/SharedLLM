@@ -57,19 +57,28 @@ sentence splitting) and the WAV handling are unit-tested on the JVM.
 
 ## Entry points
 
-Today: the mic button on the Dashboard, and the overlay it opens. A turn also
-restarts listening when the reply ends in a question, so follow-ups work.
+The phone offers several ways in, because no single one works on every phone:
 
-Not built yet, and deliberately not claimed anywhere in the UI: the Android
-assistant role (`android.app.role.ASSISTANT` + a `VoiceInteractionService`, which
-is what makes long-press-home work), a hardware/media-button receiver, a Quick
-Settings tile, a home-screen widget, and a real on-device wake word. The service
-already accepts a wake flag and checks `VoiceTurnRules.wake()` on the transcript,
-but nothing feeds it continuous audio yet - a wake word needs an on-device
-detector, not a stream of recordings to the house.
+- **Dashboard mic and overlay.** The mic button on the Dashboard opens the voice
+  overlay. A turn also restarts listening when the reply ends in a question, so
+  follow-ups work.
+- **Home-screen widget.** `VoiceAssistWidget` ("Talk to Jarvis") starts a turn
+  from the launcher with no app open.
+- **Pinned shortcut / assistant activity.** `AssistActivity` handles
+  `ACTION_ASSIST`, `ACTION_VOICE_COMMAND`, and
+  `ACTION_VOICE_SEARCH_HANDS_FREE`, so headset, car, and assistant gestures can
+  open a real turn.
+- **System assistant role.** `JarvisVoiceInteractionService` and
+  `JarvisVoiceInteractionSessionService` are declared, and `JarvisAssistPlugin`
+  can request `android.app.role.RoleManager.ROLE_ASSISTANT` on supported Android
+  versions. Long-press-home works when Jarvis holds the assistant role.
+- **Quick Settings tile.** `AssistTileService` exposes an "Ask Jarvis" tile.
+- **Physical/media buttons.** `AssistEntryRules` treats headset hook and voice
+  assist keys as single-press triggers; play/pause and track-skip trigger on a
+  double press while the screen is on, so a pocket pause never starts listening.
 
-Until then the honest advice is: assign the assistant to a button the system
-already offers, or use the dashboard mic.
+The rules that decide these routes live in `AssistEntryRules` and are unit
+tested.
 
 ## Settings
 
@@ -86,34 +95,15 @@ available.
   and `VoiceWavTest.java` - the turn-taking and audio-format rules.
 - `services/ui/src/plugins/jarvisAssist.test.ts` - the web fallback never throws.
 
-## Ways in (built)
-
-Four, because no single one works on every phone:
-
-1. **The home-screen widget, "Talk to Jarvis"** - a tap starts a turn with no app open.
-2. **A pinned shortcut** - the assistant can be a launcher shortcut too.
-3. **A physical button** - a headset or Bluetooth button starts a turn on release; play/pause
-   and track-skip start one on a double press with the screen on, so a pocket pause never listens.
-4. **The system assistant** - with the assistant role, long-pressing home starts a turn; the
-   Quick Settings tile does the same from the shade.
-
-The rules that decide all of this live in `AssistEntryRules` and are unit tested, so a phone that
-cannot have one route still has the others.
-
 ## Still not built
 
-- **A continuous wake word.** `AssistService` accepts a wake flag and trims "hey jarvis" with `VoiceTurnRules.wake()`, but nothing feeds continuous audio to this path. A production wake word needs always-on on-device detection (30-40 dB SNR minimum), minimal battery impact, and honest privacy story (local detection only). See `services/ui/android/app/src/test/java/com/jarvisos/app/VoiceTurnRulesTest.java` for existing wake flag tests.
-
-- **Android assistant role.** `android.app.role.ASSISTANT` + `VoiceInteractionService` integration for system-wide assistant access. Not built yet.
-
-- **Hardware wake button.** Media button receiver and physical button support for wake/trigger. Not built yet.
-
-- **Quick Settings tile.** Android Quick Settings tile for one-tap voice access. Not built yet.
-
-- **Home-screen widget.** "Talk to Jarvis" widget for home screen launch. Not built yet.
-
-- **Real on-device wake word detector.** Full on-device wake word detection replacing server-side recording approach. Not built yet.
-
-- **A continuous wake word.** `AssistService` accepts a wake flag and trims "hey jarvis" with
-  `VoiceTurnRules.wake`, but nothing feeds it continuous audio yet: hearing a wake word all day
-  needs an on-device detector (or a permanently listening STT loop) and an honest battery story.
+- **Continuous on-device wake word on the phone.** `AssistService` accepts a
+  wake extra (`EXTRA_WAKE` / `wakeMode`) and checks `VoiceTurnRules.wake()` /
+  trims with `VoiceTurnRules.withoutWake()`
+  (`services/ui/android/app/src/main/java/com/jarvisos/app/AssistService.java`,
+  `services/ui/android/app/src/test/java/com/jarvisos/app/VoiceTurnRulesTest.java`),
+  but nothing feeds continuous audio to that path. A production wake word needs
+  always-on low-power on-device detection, a clear battery impact story, and a
+  local-only privacy story. HomeHub wake-word model install/serving and
+  wake-word training clip / opt-in voice turn flows exist elsewhere in the
+  stack, but they are not the same as a continuous phone-side wake detector.

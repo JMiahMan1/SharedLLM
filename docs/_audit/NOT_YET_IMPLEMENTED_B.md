@@ -1,46 +1,39 @@
-# Not Yet Implemented Features Report (Home, Devices, Voice, Infrastructure)
+# Not Yet Implemented Features (Audit B)
 
-Generated: 2026-11-25
-Audit Branch: docs/audit-b
+Generated: 2026-12-02
+Branch: docs/audit-b
 Base: microservices
+Scope: docs listed in brief_docs_audit_b.md (home, devices, voice, infrastructure) and related service READMEs.
 
-## Summary Table
+Status legend: Not started | Partial (what exists) | Done (doc fixed) - feature is implemented; documentation was corrected.
 
-| Feature | Source Doc | Section | Status | Evidence | Size | Privacy/Safety Notes |
-|---|---|---|---|---|---|---|
-| Continuous wake word on phone | <co>VOICE_PHONE.md</co: 6:[0]> | <co>Still not built</co: 6:[0]> | Not Started | <co>`docs/VOICE_PHONE.md` line 103</co: 6:[0]> | S | Requires on-device detector, battery impact |
-| Android assistant role integration | <co>VOICE_PHONE.md</co: 6:[0]> | <co>Still not built</co: 6:[0]> | Not Started | <co>`docs/VOICE_PHONE.md` line 64</co: 6:[0]> | S | System integration, background permissions |
-| Hardware wake button receiver | <co>VOICE_PHONE.md</co: 6:[0]> | <co>Still not built</co: 6:[0]> | Not Started | <co>`docs/VOICE_PHONE.md` line 64</co: 6:[0]> | S | Physical interaction pattern |
-| Quick Settings tile | <co>VOICE_PHONE.md</co: 6:[0]> | <co>Still not built</co: 6:[0]> | Not Started | <co>`docs/VOICE_PHONE.md` line 64</co: 6:[0]> | S | Android UI integration |
-| Home-screen widget | <co>VOICE_PHONE.md</co: 6:[0]> | <co>Still not built</co: 6:[0]> | Not Started | <co>`docs/VOICE_PHONE.md` line 64</co: 6:[0]> | S | Alternative entry point |
-| Real on-device wake word detector | <co>VOICE_PHONE.md</co: 6:[0]> | <co>Still not built</co: 6:[0]> | Not Started | <co>`docs/VOICE_PHONE.md` line 103</co: 6:[0]> | L | Core voice capability, privacy critical |
-| Raven Phase 7 features | <co>BIBLE_STUDY.md</co: 11:[0]> | <co>Phase 7 (not built)</co: 11:[0]> | Partial | <co>`docs/BIBLE_STUDY.md` line 878</co: 11:[0]> | L | Workspace export, study-aid generation |
-| Garden Phase 7-8 features | <co>Garden docs</co: 11:[0]> | <co>Phases 7-8</co: 11:[0]> | Partial | <co>`services/garden/*`</co: 11:[0]> | L | Vision AI, NFC tags, irrigation valves |
-| Echo Show display kiosk UI | <co>ECHO_SATELLITES.md</co: 5:[0]> | <co>Implemented</co: 5:[0]> | Done-Doc-Fixed | <co>Added 2026-11-20</co: 5:[0]> | M | Already implemented in UI |
-| Bluetooth speaker mode | <co>ECHO_SATELLITES.md</co: 5:[0]> | <co>Implemented</co: 5:[0]> | Done-Doc-Fixed | <co>Added 2026-11-20</co: 5:[0]> | M | A2DP sink functionality |
-| Android TV remote keys | <co>DEVICE_CAPABILITIES.md</co: 4:[0]> | <co>Fixed</co: 4:[0]> | Done-Doc-Fixed | <co>`docs/DEVICE_CAPABILITIES.md`</co: 4:[0]> | S | Generic input keys missing but acceptable |
-
-## Voice Phone Wake Word Analysis
-
-The phone currently accepts a wake flag but has no continuous on-device detector. The existing implementation relies on <co>server-side STT processing of recordings.</co: 6:[0>]
-
-**Current State:** `<co>AssistService</co: 6:[0]>` <co>accepts `wake=True` flag and trims `\"hey jarvis\"` via `VoiceTurnRules.wake()</co: 6:[0]>`, but <co>nothing feeds continuous audio to this path.</co: 6:[0]>
-
-**Gap:** A production wake word needs <co>always-on low-power detection (30-40 dB SNR minimum)</co: 6:[0]>, <co>minimal battery impact</co: 6:[0]>, and <co>honest privacy story (local detection only)</co: 6:[0]>.
-
-**Evidence:** <co>`services/ui/android/app/src/test/java/com/jarvisos/app/VoiceTurnRulesTest.java` tests wake flag handling but no continuous audio path.</co: 6:[0]>
-
-## Garden Phase Verification
-
-Phase 7 (Jarvis Voice) shows as "DONE 2026-11-20" in the markdown but code shows <co>voice routes in `gateway` but not yet integrated with hub fast paths.</co: 11:[0]> Phase 8 (Home Hub sensors) similarly shows as shipped in docs but <co>progressive disclosure logic in `homehub_hardware.py` is the only implementation.</co: 11:[0]>
-
-**Status:** Docs ahead of implementation for garden voice commands; should be marked as planned rather than done.
-
-## Verification Notes
-
-- All entries verified against git history since <co>2026-11-20</co: 5:[0]> (`git log --since=2026-11-20 --oneline -- <related paths>`)
-- Evidence includes both doc references and code locations
-- Size estimates: S (<4 hrs), M (4-16 hrs), L (>16 hrs)
-- Privacy notes highlight data handling and user consent requirements
-
-@17@
+| Feature | Source doc / section | Status | Evidence (code/doc paths) | Size | Privacy / safety notes |
+|---|---|---|---|---|---|
+| Continuous on-device wake word on phone | docs/VOICE_PHONE.md / "Still not built" | Not started | `services/ui/android/app/src/main/java/com/jarvisos/app/AssistService.java` accepts wake extra (`EXTRA_WAKE`/`wakeMode`) and checks `VoiceTurnRules.wake()` / trims `VoiceTurnRules.withoutWake()`; `services/ui/android/app/src/main/java/com/jarvisos/app/VoiceTurnRules.java`; `services/ui/android/app/src/test/java/com/jarvisos/app/VoiceTurnRulesTest.java`. No continuous always-on audio feed to wake detection on the phone. | L | Always-on microphone, battery impact, false triggers; local-only detection and clear user disclosure required. |
+| Android assistant role / VoiceInteractionService integration | docs/VOICE_PHONE.md / "Entry points" (was wrongly listed as not built in prior audit) | Done (doc fixed) | `services/ui/android/app/src/main/java/com/jarvisos/app/JarvisVoiceInteractionService.java`; `services/ui/android/app/src/main/java/com/jarvisos/app/JarvisVoiceInteractionSessionService.java`; `services/ui/android/app/src/main/java/com/jarvisos/app/JarvisAssistPlugin.java` (ROLE_ASSISTANT request); `services/ui/android/app/src/main/java/com/jarvisos/app/AssistActivity.java` handles ASSIST/VOICE_COMMAND intents. | S | Assistant-role access is sensitive; requires user consent and OS role grant. |
+| Home-screen voice widget | docs/VOICE_PHONE.md / "Entry points" (was wrongly listed as not built in prior audit) | Done (doc fixed) | `services/ui/android/app/src/main/java/com/jarvisos/app/VoiceAssistWidget.java` ("Talk to Jarvis") opens `AssistActivity`. | S | Launcher entry point; no extra data collection beyond normal assist flow. |
+| Quick Settings tile | docs/VOICE_PHONE.md / "Entry points" (was wrongly listed as not built in prior audit) | Done (doc fixed) | `services/ui/android/app/src/main/java/com/jarvisos/app/AssistTileService.java` ("Ask Jarvis"); `services/ui/android/app/src/main/java/com/jarvisos/app/MainActivity.java` requests tile add. | S | User-initiated action from system UI. |
+| Hardware/media button assist trigger | docs/VOICE_PHONE.md / "Entry points" (was wrongly listed as not built in prior audit) | Done (doc fixed) | `services/ui/android/app/src/main/java/com/jarvisos/app/AssistEntryRules.java`; `services/ui/android/app/src/main/java/com/jarvisos/app/AssistTriggerReceiver.java`; `services/ui/android/app/src/main/java/com/jarvisos/app/AssistActivity.java`. | S | Prevent accidental pocket triggers; double-press/screen-on rules apply. |
+| Custom "Hey Jarvis" wake-word model that hears children | docs/WAKE_WORD.md / "Plan: a custom \"Hey Jarvis\" model that hears children (not started)" | Not started | Plan only in `docs/WAKE_WORD.md`. No training pipeline in repo; recent wake-word commits add model install/serving/sensitivity/training-clip flows (`services/homehub/hassmic.py`, `services/homehub/api.py`, gateway wake model routes) but not the custom child-hearing training described. | L | Real child recordings require explicit consent, local-only storage, no git/cloud upload; GPU/voice-service load risk. |
+| Jarvis Head on Display Kiosk / ESPHome display | docs/JARVIS_HEAD.md / "Not wired yet" | Not started | `services/ui/src/pages/DisplayKiosk.tsx` exists but has no `JarvisHead`/`jarvisFace` usage; `services/ui/src/components/voice/JarvisHead.tsx` and `services/ui/src/components/voice/jarvisFace.ts` exist. ESPHome display wiring not evidenced. | M | Low privacy/safety; accessibility (reduced motion) already considered in component. |
+| Echo Fleet Panel / echoFleet UI references | docs/ECHO_SATELLITES.md / "Home Hub & Jarvis Software Capabilities", "Bluetooth Speaker Mode" | Done (doc fixed) | Replaced by `services/ui/src/components/devices/EspHomeDevicesPanel.tsx`; stale `EchoFleetPanel.tsx`/`echoFleet.ts` references removed from doc. Bluetooth command matcher remains at `services/gateway/fast_echo_bluetooth.py`. | S | No direct privacy/safety impact; stale operator docs. |
+| Camera PTZ control | docs/DEVICE_CAPABILITIES.md / reolink row | Not started | `docs/DEVICE_CAPABILITIES.md` marks PTZ not implemented; camera drivers/UI do not expose PTZ as implemented capability in that row. | M | Camera movement control is safety/privacy sensitive; requires explicit permissions and audit. |
+| Entity protection lock rebind on HA entity rename | docs/ENTITY_PROTECTION.md / "Still open" | Not started | `services/identity/main.py` entity-protection storage/API; no rename/rebind logic found in entity protection path. | M | Renamed entity can become unintentionally unlocked or stale lock can hide new entity. |
+| Entity protection assignment visibility for locked entities | docs/ENTITY_PROTECTION.md / "Still open" | Not started | Entity protection API exists in `services/identity/main.py`, gateway proxies in `services/gateway/main.py`; admin UI surfacing for locked-assignment state not documented/verified as present. | S | Admin clarity; avoids confusing hidden/ineffective assignments. |
+| Structured audit log for entity protection lock changes | docs/ENTITY_PROTECTION.md / "Still open" | Not started | `docs/ENTITY_PROTECTION.md` notes only `granted_by`/`granted_at`; no dedicated structured lock-change audit trail verified. | S | Audit logs must avoid secrets; accountability for sensitive access control. |
+| Entity-touching execution routes missing entity protection | docs/ENTITY_PROTECTION.md / "Still open" (prior text) | Done (doc fixed) | `services/execution/main.py` shows `verify_entity_access` checks on `/execute/tv_cast` (media_player_entity_id), `/execute/video/play` (entity_id), and `/execute/announce` via `_announce_one`/fan-out path. Doc corrected to require checks on new entity-touching routes. | S | Security boundary: direct entity-id control must respect locks/visibility. |
+| MDM queued notice delivery is check-in based | docs/MDM.md / "What is still open" | Partial (queue exists, no immediate push) | `services/gateway/mdm.py` has notice queue/ack (`/api/mdm/devices/notices/ack`, notice TTL/queue handling). Doc states notices wait for next check-in. | M | Urgent notices may arrive late; ack proves device receipt, not that user saw it. |
+| MDM per-device build targeting | docs/MDM.md / "What is still open" | Partial (one global build; device-targeted metadata only) | `services/gateway/mdm.py` publishes same build metadata; doc states one global version, target is device not build. | M | Rollout confusion/risk if operators expect per-device binaries. |
+| MDM remote wipe requires device owner | docs/MDM.md / "What is still open" | Partial (guarded by design) | `services/gateway/mdm.py` wipe route requires device-owner/guard conditions; doc states this limitation. | S | High safety: destructive/irreversible action must remain explicit and gated. |
+| MDM per-app install queue | docs/MDM.md / "What is still open" | Not started (by design) | `docs/MDM.md` states app install/uninstall remains screen rules; no separate MDM install queue described or verified. | M | Avoid duplicate control paths; keep screen rules/guard authoritative. |
+| HA outage fallback: HA-only device classes | docs/HA_OUTAGE.md / "What does not" | Partial (intentional limitation) | `docs/HA_OUTAGE.md`; `services/execution/ha_health.py` fail-fast behavior exists. Locks, alarm panels, garage openers remain HA-only by design. | L | Safety: refusing unsafe fallback is correct for security-sensitive devices. |
+| HA outage fallback: voice satellites dependent on HA Assist | docs/HA_OUTAGE.md / "What does not" | Partial (external dependency) | `docs/HA_OUTAGE.md` notes HA Assist pipeline dependency. | L | Availability limitation; user expectation management. |
+| HA outage fallback: direct control coverage limited to seen/configured devices | docs/HA_OUTAGE.md / "What does not" | Partial (by design) | `docs/HA_OUTAGE.md`; direct handlers exist (`services/execution/hardware_router.py`, `handlers/climate.py`, `handlers/media.py`, `direct_announce.py`, `tv_direct.py`, `ha_snapshot.py`). | M | Safety invariant: snapshots are for telling state, never acting. |
+| Windows Guard web filter / install approval / kiosk-COSU phases | docs/WINDOWS_LOCK_SCREEN.md / "Phases", "Still missing" | Partial / Not started (per doc; not runtime-verified in this audit) | `docs/WINDOWS_LOCK_SCREEN.md` marks P4 web filter, P5 app control/kiosk/Assigned Access, P6 signed CI/publish and related items as phase/missing; agent files exist under `agent/jarvis-guard/`. | L | High safety/privacy surface: lock enforcement, tamper resistance, signing, update trust, web filtering boundaries. |
+| Windows Guard agent updater/safe-mode/capabilities gaps | docs/WINDOWS_LOCK_SCREEN.md / "Still missing" | Not started (per doc) | `docs/WINDOWS_LOCK_SCREEN.md` lists agent-side updater, signed exe/publish path, safe-mode detection firing, capabilities row as missing. | M | Security/update trust and enforcement visibility. |
+| Network device tracking design: automation device triggers | docs/NETWORK_DEVICE_TRACKING.md / "Phase 4: Automation Triggers", "Future Extensions" | Not started | `docs/NETWORK_DEVICE_TRACKING.md` is historical design; no `device_arrival`/`device_departure` trigger implementation found in `services/automation` by search. Current network behavior documented in `docs/NETWORK.md`. | M | Presence-derived automation can be privacy-sensitive; require consent and clear audit. |
+| Network device tracking design: telemetry DeviceTracker integration | docs/NETWORK_DEVICE_TRACKING.md / "Phase 2: Network Device Tracker" | Partial (code present, not wired) | `services/telemetry/device_tracker.py` exists; no import/start in `services/telemetry/main.py` found by search. Historical design doc; current admin/network device registry is in control plane (`services/control_plane/network_devices.py`, routes in `network_routes.py`). | M | Device presence data is PII; avoid duplicate/conflicting sources of truth. |
+| Per-user credential grant audit log | docs/PER_USER_CREDENTIALS.md / "Still open" | Not started | `docs/PER_USER_CREDENTIALS.md` and `services/identity/README.md` note gap; identity stores `granted_by/granted_at` but no structured grant audit log verified. | M | Credential delegation is sensitive; audit must record who/what/when without secrets. |
+| Music Assistant password exchange in token flow | docs/PER_USER_CREDENTIALS.md / "Still open" | Not started | `services/identity/main.py` token exchanges include `home_assistant,nextcloud,audiobookshelf` (no `music_assistant`); MA uses token/account provisioning path. | M | Secret handling: password exchange would require careful storage, audit, and scope control. |
+| Default-user .env credential refill / rename backfill behavior | docs/PER_USER_CREDENTIALS.md / "Still open" | Partial (legacy behavior, needs targeted verification) | `services/identity/seed.py` handles env/default bootstrap; doc claims blank credential refill on startup and default-name backfill coupling. Full runtime behavior not verified in this audit. | M | Startup reseed can restore credentials unexpectedly; renames/backfill can surprise operators. |
+| Geo presence arrivals/departures doc stale after batching | docs/GEO_SERVICE.md / "Arrivals and departures" | Done (doc fixed) | `services/geo/main.py` groups presence by `(zone, kind)` window (`PRESENCE_GROUP_WINDOW_S`, default 90s) and emits `presence:{zone_id}:{kind}:{window_id}`; doc updated accordingly. Commit `b9346c748` introduced batching. | S | Presence notifications are sensitive; grouped delivery changes timing/content. |

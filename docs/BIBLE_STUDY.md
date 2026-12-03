@@ -1,6 +1,6 @@
 # Bible Study
 
-Status: **built** (service `services/bible`, UI `src/pages/Bible.tsx` and `src/components/bible/*`). *Note: Features marked \"not built\" in the table below are planned but not yet implemented.*
+Status: **built** (service `services/bible`, UI `src/pages/Bible.tsx` and
 `src/components/bible/*`). This document began as the plan; the
 "Implementation status" section below records where the build differs, and
 `services/bible/main.py` is the authority for routes. A Bible study experience built into
