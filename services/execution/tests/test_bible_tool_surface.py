@@ -459,3 +459,53 @@ async def test_host_networking_pointed_at_the_docker_name_fails_fast(monkeypatch
     result = await bible_handler.handle_bible(_request("read", ref="John 3:16"))
     assert result.status == "FAILURE"
     assert "HOST_BIBLE_SVC_URL" in result.message
+
+
+async def test_handler_normalizes_version_and_edition_case(monkeypatch):
+    seen: list[tuple[str, str | None, str | None]] = []
+
+    async def read(*, ref, version=None):
+        seen.append(("read", version, None))
+        return PASSAGE
+
+    async def study_notes(*, ref, version=None, edition=None, kind=None, cross_version=False):
+        seen.append(("study_notes", version, edition))
+        return NOTES_BODY
+
+    async def search(*, query, version=None, book=None, limit=50):
+        seen.append(("search", version, None))
+        return SEARCH_BODY
+
+    async def verse_of_day(*, day=None, version=None, scope="all"):
+        seen.append(("votd", version, None))
+        return VOTD_BODY
+
+    async def catalogue(*, version=None):
+        seen.append(("catalogue", version, None))
+        return CATALOGUE
+
+    _stub(
+        monkeypatch,
+        read=read,
+        study_notes=study_notes,
+        search=search,
+        verse_of_day=verse_of_day,
+        catalogue=catalogue,
+    )
+    assert (await bible_handler.handle_bible(_request("read", ref="John 3:16", version="TR1"))).status == "SUCCESS"
+    assert (
+        await bible_handler.handle_bible(
+            _request("study_notes", ref="Romans 1:16", version=" Tr1 ", edition="Tr1-Notes")
+        )
+    ).status == "SUCCESS"
+    assert (await bible_handler.handle_bible(_request("search", q="shepherd", version="Tr1"))).status == "SUCCESS"
+    assert (await bible_handler.handle_bible(_request("votd", version="TR1"))).status == "SUCCESS"
+    assert (await bible_handler.handle_bible(_request("catalogue", version="TR1"))).status == "SUCCESS"
+
+    assert seen == [
+        ("read", "tr1", None),
+        ("study_notes", "tr1", "tr1-notes"),
+        ("search", "tr1", None),
+        ("votd", "tr1", None),
+        ("catalogue", "tr1", None),
+    ]

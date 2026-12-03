@@ -76,6 +76,12 @@ async def handle_bible(req: BibleRequest) -> ExecutionResult:
         )
 
 
+def _normalize_code(value: str | None) -> str | None:
+    """Normalize a translation or edition code so case differences never fail."""
+    clean = str(value or "").strip().lower()
+    return clean or None
+
+
 def _clip(text: str) -> str:
     """Bound a tool message honestly, naming what was cut and where to look."""
     if len(text) <= _MESSAGE_CHARS:
@@ -105,7 +111,7 @@ async def _read(client: BibleClient, req: BibleRequest) -> ExecutionResult:
             "(for example: John 3:16 or Psalm 23).",
             service=SERVICE,
         )
-    body = await client.read(ref=ref, version=req.version)
+    body = await client.read(ref=ref, version=_normalize_code(req.version))
     verses = list(body.get("verses") or [])
     if not verses:
         note = body.get("reference") or ref
@@ -137,7 +143,7 @@ async def _search(client: BibleClient, req: BibleRequest) -> ExecutionResult:
             service=SERVICE,
         )
     body = await client.search(
-        query=query, version=req.version, book=req.book, limit=req.limit
+        query=query, version=_normalize_code(req.version), book=req.book, limit=req.limit
     )
     results = list(body.get("results") or [])
     if not results:
@@ -175,8 +181,8 @@ async def _study_notes(client: BibleClient, req: BibleRequest) -> ExecutionResul
         )
     body = await client.study_notes(
         ref=ref,
-        version=req.version,
-        edition=req.edition,
+        version=_normalize_code(req.version),
+        edition=_normalize_code(req.edition),
         kind=req.kind,
         cross_version=req.cross_version,
     )
@@ -218,7 +224,9 @@ async def _study_notes(client: BibleClient, req: BibleRequest) -> ExecutionResul
 
 
 async def _votd(client: BibleClient, req: BibleRequest) -> ExecutionResult:
-    body = await client.verse_of_day(day=req.day, version=req.version, scope=req.scope)
+    body = await client.verse_of_day(
+        day=req.day, version=_normalize_code(req.version), scope=req.scope
+    )
     text = str(body.get("text") or "").strip()
     if not text:
         return ExecutionResult.fail(
@@ -242,7 +250,7 @@ async def _votd(client: BibleClient, req: BibleRequest) -> ExecutionResult:
 
 
 async def _catalogue(client: BibleClient, req: BibleRequest) -> ExecutionResult:
-    body = await client.catalogue(version=req.version)
+    body = await client.catalogue(version=_normalize_code(req.version))
     versions_body = body.get("versions") or {}
     editions_body = body.get("editions") or {}
     books_body = body.get("books") or {}
