@@ -48,11 +48,13 @@ def _pick_version(session: Session, requested: str | None) -> str:
             "Admin > Bible."
         )
     if requested:
-        if requested not in available:
+        clean = str(requested).strip().lower()
+        by_lower = {code.lower(): code for code in available}
+        if clean not in by_lower:
             raise LookupError(
                 f"Bible version {requested!r} is not imported. Available: {', '.join(available)}."
             )
-        return requested
+        return by_lower[clean]
     return corpus.default_version_code(session) or available[0]
 
 
