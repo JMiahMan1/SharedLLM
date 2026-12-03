@@ -91,6 +91,7 @@ def index_capabilities():
         "NetworkDeviceScanRequest": "Scans the local network (LAN) for devices, IPs, and MAC addresses.",
         "RedisInspectRequest": "Read-only Redis inspection (ping, get, keys, ttl) for diagnostics and self-tests.",
         "LLMInfoRequest": "Inspects loaded LLM models, VRAM usage, and Ollama backend state.",
+        "LlmRuntimeStatusQuery": "Read-only live Alpaca/Ollama runtime and Identity model assignment status (loaded models, optional installed models, assigned assistant/coding/librarian models).",
         "AiCapabilitiesRequest": "Checks which AI media capabilities (image editing, face swap, voice profiles, video) can actually run right now.",
         "IdentityRequest": "Resolves user identity and integration credential context.",
         "IdentityManageRequest": "Admin management of Identity users, passwords, and API keys.",

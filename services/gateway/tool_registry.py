@@ -40,6 +40,8 @@ TOOL_SPEAKER_IDENTIFY = "sharedllm_speaker_identify"
 TOOL_LIST_VOICES = "sharedllm_list_voices"
 # Jarvis's own recent events: notices, game scores, missions, weather, updates.
 TOOL_JARVIS_EVENTS_QUERY = "JarvisEventsQuery"
+# Live Alpaca runtime + persisted Identity model assignments (read-only).
+TOOL_LLM_RUNTIME_STATUS_QUERY = "LlmRuntimeStatusQuery"
 
 # Garden (docs/PLANT_CARE.md, Phase 7): grounded in live garden state.
 TOOL_GARDEN_SUMMARY = "garden_summary"
@@ -549,6 +551,32 @@ _JARVIS_EVENTS_QUERY_TOOL = {
 }
 
 
+_LLM_RUNTIME_STATUS_QUERY_TOOL = {
+    "type": "function",
+    "function": {
+        "name": TOOL_LLM_RUNTIME_STATUS_QUERY,
+        "description": (
+            "Read-only: inspect live Alpaca/Ollama runtime (loaded models from /admin/runtime, "
+            "optionally installed models from /api/tags when include_available true) and persisted "
+            "Identity model assignments (assistant/coding/librarian/default and other safe model keys). "
+            "Use when asked what model is running now, what models are loaded on Alpaca, or what model "
+            "is assigned to Voice Assistant, coding, or librarian."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "include_available": {
+                    "type": "boolean",
+                    "description": "If true, also fetch installed model names from Alpaca /api/tags.",
+                    "default": False,
+                },
+            },
+            "required": [],
+        },
+    },
+}
+
+
 def _garden_tool(name: str, description: str, properties: dict, required: list[str] | None = None) -> dict:
     """One garden tool schema; every property sent to the assistant route."""
     return {
@@ -644,6 +672,7 @@ def get_tool_schemas() -> list[dict]:
         _SPEAKER_IDENTIFY_TOOL,
         _LIST_VOICES_TOOL,
         _JARVIS_EVENTS_QUERY_TOOL,
+        _LLM_RUNTIME_STATUS_QUERY_TOOL,
         _GARDEN_SUMMARY_TOOL,
         _GARDEN_LOG_CARE_TOOL,
         _GARDEN_LOG_HARVEST_TOOL,
@@ -868,6 +897,9 @@ _RAVEN_TOOL_TABLE: tuple[tuple, ...] = (
     ("LLMInfoRequest", SVC_EXECUTION, "POST", "/execute/llm/info", False,
      "LLM backend info: loaded models, VRAM, Ollama state.",
      "payload fields: (none required)."),
+    ("LlmRuntimeStatusQuery", SVC_EXECUTION, "POST", "/execute/llm_runtime_status", False,
+     "Read-only live Alpaca/Ollama runtime plus persisted Identity model assignments (assistant/coding/librarian/default and safe model keys).",
+     "payload fields: include_available (bool, default false)."),
     ("ContextSearchRequest", SVC_RAG, "POST", "/rag/search", False,
      "Semantic RAG search over indexed knowledge. collection_name is required; "
      "an omitted collection is rejected rather than guessed. "
@@ -1434,6 +1466,7 @@ MAP_INTERNAL: dict[str, str] = {
     "IdentityRequest": "returns credential context; no chat turn or mission should ask for it",
     "IdentityManageRequest": "creates users and API keys; the admin UI only",
     "JarvisEventsQuery": "Jarvis's own events query; taught in the tool guide, not a knowledge source",
+    "LlmRuntimeStatusQuery": "Live Alpaca runtime and Identity model assignments; taught in the tool guide.",
     "StorageListRequest": "no service serves /execute/storage_list; listing it would invite a 404",
     "WorkspaceSettingsUpdateRequest": "a PATCH to a templated path the single-turn executor cannot send",
     TOOL_GH: "external OpenAI-tools name for GhRequest, which the map lists",

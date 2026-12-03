@@ -74,6 +74,7 @@ from services.execution.handlers import docker_logs as docker_logs_handler
 from services.execution.handlers import gh as gh_handler
 from services.execution.handlers import git as git_handler
 from services.execution.handlers import ha_config as ha_config_handler
+from services.execution.handlers import llm_status as llm_status_handler
 from services.execution.handlers import todo_list as todo_list_handler
 from services.execution.handlers import volumes as volume_handler
 from services.execution.handlers.telemetry import power_watts
@@ -115,6 +116,7 @@ from services.execution.schemas import (
     LightsControlRequest,
     ListVoicesRequest,
     LLMInfoRequest,
+    LlmRuntimeStatusQuery,
     LogbookRequest,
     MealPlanRequest,
     MediaPlayRequest,
@@ -4214,6 +4216,18 @@ async def execute_llm_info(req: LLMInfoRequest):
                 return _fail(f"Alpaca returned {resp.status}: {resp.text[:200]}", "llm_info")
     except Exception as e:
         return _fail(f"Failed to query Alpaca: {e}", "llm_info")
+
+
+@app.post("/execute/llm_runtime_status", response_model=ExecutionResult)
+async def execute_llm_runtime_status(req: LlmRuntimeStatusQuery):
+    """Return live Alpaca runtime status and persisted Identity model assignments."""
+    log.info("[llm_runtime_status] include_available=%s", req.include_available)
+    try:
+        result = await llm_status_handler.handle_llm_runtime_status(req)
+        return ExecutionResult(**result)
+    except Exception as e:
+        log.error(f"[llm_runtime_status] Error: {e}")
+        return ExecutionResult(status="FAILURE", message=f"LLM runtime status failed: {e}", service="llm_status")
 
 @app.post("/execute/audiobookshelf", response_model=ExecutionResult)
 async def execute_audiobookshelf(req: AudiobookshelfRequest):
