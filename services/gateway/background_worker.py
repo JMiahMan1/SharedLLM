@@ -22,7 +22,12 @@ import aiohttp
 from services.common.backend_health import BackendUnavailable
 from services.config import JARVIS_TALK_CLAIM_KEY
 from services.gateway import local_ai, notices, voice_outcomes
-from services.gateway.agent_loop import mission_paused, mission_stopped_early, should_persist_learning
+from services.gateway.agent_loop import (
+    mission_paused,
+    mission_preempted_key,
+    mission_stopped_early,
+    should_persist_learning,
+)
 from services.gateway.config import (
     EXECUTION_SVC,
     IDENTITY_SVC,
@@ -218,6 +223,21 @@ async def _clear_kill_flag(mission_id) -> None:
         log.warning(f"[Worker] Could not clear the kill flag of mission {mission_id}: {e}")
 
 
+async def _clear_preempted_seconds(mission_id) -> None:
+    """Drop the preempted seconds left over from an earlier mission.
+
+    The count starts again with every run of a mission, and mission ids are
+    reused, so a leftover count must not buy this run more time.
+    """
+    import redis.asyncio as redis
+
+    try:
+        async with redis.from_url(REDIS_URL, decode_responses=True) as r:
+            await r.delete(mission_preempted_key(mission_id))
+    except Exception as e:
+        log.warning(f"[Worker] Could not clear the preempted seconds of mission {mission_id}: {e}")
+
+
 async def reset_stale_mission_state(mission_id, status) -> None:
     """Defence in depth for a reused mission id.
 
@@ -235,6 +255,11 @@ async def reset_stale_mission_state(mission_id, status) -> None:
 
 #: Time a mission may run past its own limit before the worker stops it.
 MISSION_DEADLINE_GRACE_S = 300
+
+#: How often the worker re-reads a mission's preempted seconds while it waits
+#: for the orchestration to finish. Short enough that a preemption is noticed
+#: before the deadline passes, long enough not to hammer Redis.
+DEADLINE_SLICE_SECONDS = 15.0
 
 
 async def _mission_deadline() -> float | None:
@@ -1182,6 +1207,72 @@ class RavenWorker:
                 except Exception as e:
                     log.warning(f"[Worker] Could not release the preemption of job {job_id}: {e}")
 
+    async def _preempted_seconds(self, mission_id) -> float:
+        """The seconds the mission has spent preempted, as the agent loop published them.
+
+        Time a mission was preempted (waiting for the household) is not time it
+        spent working, so it must not count against its deadline. Best effort:
+        a Redis outage means no extension, not a failed mission.
+        """
+        if not mission_id:
+            return 0.0
+        try:
+            reader = getattr(self.job_queue, "read_value", None)
+            if reader is not None:
+                raw = await reader(mission_preempted_key(mission_id))
+            else:
+                import redis.asyncio as redis
+
+                async with redis.from_url(REDIS_URL, decode_responses=True) as r:
+                    raw = await r.get(mission_preempted_key(mission_id))
+        except Exception as e:
+            log.warning(f"[Worker] Could not read the preempted seconds of mission {mission_id}: {e}")
+            return 0.0
+        try:
+            return max(0.0, float(raw))
+        except (TypeError, ValueError):
+            return 0.0
+
+    async def _wait_for_orchestration(self, task, *, mission_id, deadline):
+        """Wait for the orchestration task, without counting preempted time.
+
+        ``deadline`` is how many seconds the mission may run. The seconds the
+        mission spent preempted (waiting for the household) are published by
+        the agent loop and added to that allowance, so a mission preempted for
+        longer than its remaining time still finishes instead of being killed
+        at the wall-clock deadline. With nothing preempted this is the old
+        fixed wait.
+        """
+        if deadline is None:
+            return await asyncio.wait_for(task, timeout=None)
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        preempted = await self._preempted_seconds(mission_id)
+        while True:
+            remaining = started + deadline + preempted - loop.time()
+            if remaining <= 0:
+                # The mission ran out of time: stop it, as the old fixed wait did.
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+                raise TimeoutError
+            try:
+                done, _pending = await asyncio.wait({task}, timeout=min(remaining, DEADLINE_SLICE_SECONDS))
+            except asyncio.CancelledError:
+                # This job is going away (the worker is shutting down): the
+                # orchestration must not keep running behind it.
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+                raise
+            if done:
+                return task.result()
+            # The slice is over: the mission may have been preempted while we
+            # waited, and that time is not the mission's own.
+            published = await self._preempted_seconds(mission_id)
+            if published > preempted:
+                preempted = published
+
     async def _process_inference_job(self, job: dict[str, Any]):
         job_id = job["job_id"]
         payload = job["payload"]
@@ -1273,6 +1364,10 @@ class RavenWorker:
                         # watcher polls this key, so a lingering "KILL" would otherwise
                         # terminate a brand-new mission the instant it starts.
                         await _clear_kill_flag(mission_id)
+                        # The preempted seconds are counted from this run: a
+                        # leftover from an earlier mission with the same id
+                        # must not buy this one more time.
+                        await _clear_preempted_seconds(mission_id)
                         await reset_stale_mission_state(mission_id, status)
 
                     async def chunk_callback(chunk: Any):
@@ -1315,7 +1410,9 @@ class RavenWorker:
                             # worker. The limit plus a grace period is enforced here.
                             deadline = await _mission_deadline() if mission_id else None
                             try:
-                                ans = await asyncio.wait_for(orchestration_task, timeout=deadline)
+                                ans = await self._wait_for_orchestration(
+                                    orchestration_task, mission_id=mission_id, deadline=deadline
+                                )
                             except TimeoutError:
                                 log.error(f"[Worker] Mission {mission_id} passed its time limit; stopped.")
                                 ans = "Mission stopped: it ran past its time limit."
