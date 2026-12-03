@@ -51,7 +51,7 @@ def test_a_person_sets_and_clears_their_own_weather_place(client):
         assert http.get("/api/users/me/weather").json() == {
             "status": "SUCCESS", "location": None, "units": None, "follow": False,
             "notifications": {"storms": True, "warnings": True, "outlook": True, "reminders": True},
-            "outlook_time": "06:30", "live": False,
+            "outlook_time": "06:30", "live": False, "reminders": [],
         }
         got = http.put("/api/users/me/weather", json={"location": {"name": "Grandma's", "latitude": 35.12345,
                                                                    "longitude": -85.3}, "units": "metric"}).json()
@@ -152,5 +152,41 @@ def test_weather_notice_settings_default_by_age_and_save_per_person(client):
         assert http.put("/api/users/me/weather", json={"outlook_time": "7:15"}).status_code == 422
         reset = http.put("/api/users/me/weather", json={"notifications": None, "outlook_time": None}).json()
         assert reset["notifications"]["storms"] is True and reset["outlook_time"] == "06:30"
+    finally:
+        app.dependency_overrides = {}
+
+
+def test_a_person_saves_their_own_weather_reminders_without_actions_or_people(client):
+    """Personal reminders are notes to oneself: people, recipients and actions are not stored."""
+    from services.identity.main import require_api_key
+    from services.identity.models import User
+
+    http, engine = client
+    with Session(engine) as s:
+        s.add(User(username="robin", hashed_password="x"))
+        s.commit()
+        robin = s.exec(select(User).where(User.username == "robin")).first()
+    app.dependency_overrides[require_api_key] = lambda: robin
+    try:
+        got = http.put("/api/users/me/weather", json={"reminders": [
+            {"id": "wash", "kind": "wind", "title": " Bring the washing in ", "note": "Gusts {gust}",
+             "hours": 99, "lead_time": 2, "acknowledge": True, "priority": 9,
+             "people": ["alex"], "notify": False,
+             "actions": [{"type": "ha_service", "service": "light.turn_on"}],
+             "conditions": {"match": "all", "items": [{"field": "gust", "op": ">=", "value": "25"}]},
+             "followup": {"hours": 2, "title": "Washing?"}},
+            {"kind": "tornado", "title": "Nope"},
+            "junk",
+        ]}).json()
+        assert got["reminders"] == [{
+            "id": "wash", "kind": "wind", "title": "Bring the washing in", "note": "Gusts {gust}",
+            "hours": 99, "lead_time": 2, "priority": 5, "acknowledge": True,
+            "conditions": {"match": "all", "items": [{"field": "gust", "op": ">=", "value": 25.0}]},
+            "followup": {"hours": 2.0, "title": "Washing?", "note": ""},
+        }]
+        assert "actions" not in got["reminders"][0] and "people" not in got["reminders"][0]
+        assert http.get("/api/internal/weather/prefs?username=robin", headers=secret()).json()["reminders"] == got["reminders"]
+        assert http.put("/api/users/me/weather", json={"reminders": "junk"}).status_code == 422
+        assert http.put("/api/users/me/weather", json={"reminders": []}).json()["reminders"] == []
     finally:
         app.dependency_overrides = {}

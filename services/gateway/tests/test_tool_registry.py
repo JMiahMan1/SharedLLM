@@ -4,6 +4,7 @@ from services.gateway.tool_registry import (
     TOOL_GIT,
     TOOL_IMAGE_EDIT,
     TOOL_IMAGE_GENERATE,
+    TOOL_JARVIS_EVENTS_QUERY,
     TOOL_LIST_IMAGE_MODELS,
     TOOL_OCR,
     TOOL_RAVEN_MISSION,
@@ -182,4 +183,31 @@ def test_resolve_entity_search():
         assert r.service == "execution"
         assert r.path == "/execute/entity_search"
         assert r.json["query"] == "lamp"
+
+
+def test_resolve_jarvis_events_query_targets_telemetry():
+    r = resolve_tool_call(
+        TOOL_JARVIS_EVENTS_QUERY,
+        {"kind": "game_scores", "game": "space-invaders", "limit": 10},
+        user_context={"user": "sam", "is_admin": False},
+    )
+    assert isinstance(r, ResolvedToolCall)
+    assert r.method == "POST"
+    assert r.service == "telemetry"
+    assert r.path == "/api/telemetry/events"
+    assert r.json["kind"] == "game_scores"
+    assert r.json["game"] == "space-invaders"
+    assert r.json["limit"] == 10
+    assert r.json["user"] == "sam"
+    assert r.json["is_admin"] is False
+    assert r.requires_workspace is False
+
+
+def test_jarvis_events_query_is_a_declared_schema():
+    names = {s["function"]["name"] for s in get_tool_schemas()}
+    assert TOOL_JARVIS_EVENTS_QUERY in names
+    for s in get_tool_schemas():
+        if s["function"]["name"] == TOOL_JARVIS_EVENTS_QUERY:
+            assert "parameters" in s["function"]
+            break
 

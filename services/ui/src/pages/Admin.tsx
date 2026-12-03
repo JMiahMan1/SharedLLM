@@ -254,6 +254,7 @@ const Admin = () => {
   const [newPassword, setNewPassword] = useState('');
   const [inspectingCollection, setInspectingCollection] = useState<string | null>(null);
   const [inspectLimit, setInspectLimit] = useState(50);
+  const [showAudit, setShowAudit] = useState(false);
   const [groupTab, setGroupTab] = useState<'media' | 'lights' | 'patterns'>('media');
   const [newGroupName, setNewGroupName] = useState('');
   const [newGroupMembers, setNewGroupMembers] = useState('');
@@ -341,8 +342,10 @@ const Admin = () => {
   });
 
   const { data: logs = [] } = useQuery<LogEntry[]>({
-    queryKey: ['admin-logs'],
-    queryFn: () => api.getLogs(12),
+    // The audit stream is a separate read: account and admin events only,
+    // kept for 90 days instead of the ordinary log's 30.
+    queryKey: ['admin-logs', showAudit],
+    queryFn: () => api.getLogs(12, undefined, showAudit ? 'audit' : undefined),
     refetchInterval: 10000,
     enabled: activeTab === 'database',
   });
@@ -1844,11 +1847,37 @@ const Admin = () => {
           </div>
 
           <div className="glass-panel p-4 sm:p-6">
-            <h3 className="mb-2 text-xl font-bold text-white flex items-center gap-3">
-              <Database size={20} className="text-orange-300" />
-              Audit Trail
-            </h3>
-            <p className="mb-6 text-sm text-slate-400">Live service log events, refreshed every 10 seconds.</p>
+            <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <h3 className="text-xl font-bold text-white flex items-center gap-3">
+                  <Database size={20} className="text-orange-300" />
+                  {showAudit ? 'Audit Stream' : 'Audit Trail'}
+                </h3>
+                <p className="mt-1 text-sm text-slate-400">
+                  {showAudit
+                    ? 'Account and admin events only, kept for 90 days. Device history stays in HomeHub.'
+                    : 'Live service log events, refreshed every 10 seconds.'}
+                </p>
+              </div>
+              <div className="flex shrink-0 gap-2" role="group" aria-label="Log stream">
+                <button
+                  type="button"
+                  onClick={() => setShowAudit(false)}
+                  aria-pressed={!showAudit}
+                  className={`min-h-11 rounded-xl px-4 text-[10px] font-black uppercase tracking-widest ${!showAudit ? 'bg-orange-500/20 text-orange-200 border border-orange-400/30' : 'glass-button'}`}
+                >
+                  All logs
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAudit(true)}
+                  aria-pressed={showAudit}
+                  className={`min-h-11 rounded-xl px-4 text-[10px] font-black uppercase tracking-widest ${showAudit ? 'bg-orange-500/20 text-orange-200 border border-orange-400/30' : 'glass-button'}`}
+                >
+                  Audit
+                </button>
+              </div>
+            </div>
             <div className="space-y-3 max-h-[28rem] overflow-y-auto pr-1">
               {logs.length === 0 ? (
                 <p className="text-center py-8 text-slate-500 text-sm italic">No log events yet. Services may still be starting.</p>
