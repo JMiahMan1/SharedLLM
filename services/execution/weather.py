@@ -36,6 +36,7 @@ setup with no home hub), caches it in Redis, and runs one loop every
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -91,7 +92,121 @@ KINDS: dict[str, dict[str, Any]] = {
              "threshold": {"imperial": 95, "metric": 35}, "unit": "temp"},
     "wind": {"title": "High winds coming", "hours": 12, "gap_h": 6,
              "threshold": {"imperial": 40, "metric": 65}, "unit": "wind"},
+    # The built-in event kinds (``EVENT_KINDS``): a rule may watch any of them
+    # with its own message, recipients and actions. The thresholds match the
+    # built-in detection, so a rule fires on the same spells the notices do.
+    "thunderstorm": {"title": "Thunderstorms", "hours": 12, "gap_h": 3,
+                     "threshold": {"imperial": 1, "metric": 1}, "unit": "count"},
+    "heavy_rain": {"title": "Heavy rain", "hours": 12, "gap_h": 6,
+                   "threshold": {"imperial": 0.2, "metric": 5.0}, "unit": "rate"},
+    "freezing_rain": {"title": "Freezing rain", "hours": 12, "gap_h": 6,
+                      "threshold": {"imperial": 0.1, "metric": 2.5}, "unit": "amount"},
+    "cold": {"title": "Extreme cold", "hours": 24, "gap_h": 12,
+             "threshold": {"imperial": 10, "metric": -12}, "unit": "temp"},
+    "temperature_drop": {"title": "Turning much colder", "hours": 24, "gap_h": 6,
+                         "threshold": {"imperial": 20, "metric": 11}, "unit": "drop"},
+    # Combined: any weather event through ``conditions`` (all of / any of),
+    # e.g. gusts 30 mph and a 60% rain chance. It needs conditions to fire.
+    "combined": {"title": "Weather conditions", "hours": 12, "gap_h": 6,
+                 "threshold": {"imperial": 0, "metric": 0}, "unit": "count"},
+    # Official NWS warnings (US). Filter by event type and/or minimum severity;
+    # with no filter it fires on any Moderate-or-higher warning.
+    "warning": {"title": "Weather warning", "hours": 24, "gap_h": 0,
+                "threshold": {"imperial": 2, "metric": 2}, "unit": "severity"},
 }
+
+#: A combined condition reads one forecast field on an hour. The first name of
+#: each group is the canonical one the admin screen writes.
+CONDITION_FIELDS: dict[str, str] = {
+    "temp": "temp", "temperature": "temp",
+    "gust": "gust", "gusts": "gust", "wind": "gust", "wind_gusts": "gust",
+    "chance": "precip_prob", "precip_prob": "precip_prob", "rain_chance": "precip_prob",
+    "precip": "precip", "rain": "precip", "amount": "precip",
+    "snow": "snow", "code": "code", "uv": "uv", "humidity": "humidity", "cloud": "cloud",
+}
+#: A condition may test a weather fact that has no number: is it a storm?
+CONDITION_FLAGS: tuple[str, ...] = ("thunderstorm", "raining", "snowing", "windy", "freezing")
+CONDITION_OPS: tuple[str, ...] = (">=", "<=", "==", "!=", ">", "<", "is", "is_not")
+#: Recipient roles a rule may name instead of people (docs/WEATHER.md).
+RECIPIENT_ROLES: tuple[str, ...] = ("parents", "adults", "everyone", "kids")
+
+
+def _flags(hour: dict, system: str) -> dict[str, bool]:
+    """The weather facts a condition may name, for one forecast hour."""
+    code = hour.get("code")
+    temp = hour.get("temp")
+    freezing_point = 32 if system == "imperial" else 0
+    return {
+        "thunderstorm": code in _STORM_CODES or hour.get("icon") == "storm",
+        "raining": (hour.get("precip") or 0) > 0 or (hour.get("precip_prob") or 0) >= 50,
+        "snowing": (hour.get("snow") or 0) > 0 or hour.get("icon") == "snow",
+        "windy": (hour.get("gust") or 0) >= _EVENT_GUST[system],
+        "freezing": temp is not None and temp <= freezing_point,
+    }
+
+
+def parse_conditions(raw: Any) -> dict | None:
+    """A rule's ``conditions`` as ``{"match": "all"|"any", "items": [...]}``.
+
+    ``raw`` is ``{"match": "all", "items": [{"field": "gust", "op": ">=", "value": 30}]}``,
+    or a bare list (``all`` of them). Malformed items are dropped.
+    """
+    if isinstance(raw, list):
+        match, items = "all", raw
+    elif isinstance(raw, dict):
+        match = "any" if str(raw.get("match") or "").strip().lower() == "any" else "all"
+        items = raw.get("items")
+    else:
+        return None
+    out = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        field = str(item.get("field") or "").strip().lower()
+        op = str(item.get("op") or "").strip()
+        if field not in CONDITION_FIELDS and field not in CONDITION_FLAGS:
+            continue
+        if op not in CONDITION_OPS:
+            continue
+        value = item.get("value")
+        if field in CONDITION_FLAGS:
+            if op not in ("is", "is_not", "==", "!="):
+                continue
+            value = bool(value)
+        else:
+            try:
+                value = float(value)
+            except (TypeError, ValueError):
+                continue
+        out.append({"field": field, "op": op, "value": value})
+    if not out:
+        return None
+    return {"match": match, "items": out}
+
+
+def conditions_match(conditions: dict | None, hour: dict, system: str) -> bool:
+    """Whether one forecast hour meets a parsed ``conditions``."""
+    if not conditions or not conditions.get("items"):
+        return False
+    checks = [_condition_match(item, hour, system) for item in conditions["items"]]
+    return any(checks) if conditions.get("match") == "any" else all(checks)
+
+
+def _condition_match(item: dict, hour: dict, system: str) -> bool:
+    field, op, want = item["field"], item["op"], item["value"]
+    if field in CONDITION_FLAGS:
+        got = _flags(hour, system)[field]
+        return got if op in ("is", "==") else not got
+    actual = hour.get(CONDITION_FIELDS[field])
+    if actual is None:
+        return False
+    try:
+        actual = float(actual)
+    except (TypeError, ValueError):
+        return False
+    want = float(want)
+    return {">=": actual >= want, "<=": actual <= want, ">": actual > want, "<": actual < want,
+            "==": actual == want, "!=": actual != want}.get(op, False)
 #: Measurable rain in an hour counts as wet even when the probability is low.
 _WET_AMOUNT = {"imperial": 0.04, "metric": 1.0}
 MAX_HOURS = wx.HOURLY_HOURS
@@ -210,6 +325,43 @@ def _rule_id(item: dict) -> str:
     return hashlib.sha1(seed.encode()).hexdigest()[:12]
 
 
+def _clean_names(raw: Any) -> list[str]:
+    return sorted({str(p).strip().lower() for p in (raw if isinstance(raw, list) else []) if str(p).strip()})
+
+
+#: How a recipient role expands, once Identity has told us each person's role.
+ROLE_MATCH = {
+    "parents": lambda person: bool(person.get("is_admin")) or person.get("family_role") in ("father", "mother"),
+    "adults": lambda person: not person.get("is_minor"),
+    "kids": lambda person: bool(person.get("is_minor")),
+    "everyone": lambda person: True,
+}
+
+
+def parse_recipients(item: dict) -> dict:
+    """``{"people": [...], "roles": [...]}`` for a rule.
+
+    The older top-level ``people`` list still names people; ``recipients`` adds
+    roles (parents, adults, everyone, kids) next to names.
+    """
+    raw = item.get("recipients")
+    people = _clean_names(item.get("people"))
+    roles = [r for r in _clean_names(item.get("roles")) if r in ROLE_MATCH]
+    if isinstance(raw, dict):
+        people = _clean_names([*people, *(raw.get("people") or [])])
+        roles = sorted(set(roles + [r for r in _clean_names(raw.get("roles")) if r in ROLE_MATCH]))
+    elif isinstance(raw, list):
+        for value in raw:
+            name = str(value or "").strip().lower()
+            if name in ROLE_MATCH:
+                roles.append(name)
+            elif name:
+                people.append(name)
+        people = sorted(set(people))
+        roles = sorted(set(roles))
+    return {"people": people, "roles": roles}
+
+
 def parse_rules(raw: str | None, units: str = "imperial") -> list[dict]:
     """The setting as clean rules; malformed ones are dropped and logged."""
     try:
@@ -237,19 +389,63 @@ def parse_rules(raw: str | None, units: str = "imperial") -> list[dict]:
             threshold = None
         if threshold is not None and item.get("units") in wx.UNITS:
             # Set in other units than the household's now: compare like with like.
-            threshold = wx.convert(kind["unit"], threshold, item["units"], units)
+            measure = kind["unit"]
+            if measure in ("drop", "severity", "count"):
+                if measure == "drop":
+                    src, dst = wx.units_for(item["units"]), wx.units_for(units)
+                    if src != dst:
+                        threshold = round(threshold * (5 / 9 if dst == "metric" else 9 / 5), 1)
+            elif measure in ("rate", "amount"):
+                threshold = wx.convert("precip", threshold, item["units"], units)
+            else:
+                threshold = wx.convert(measure, threshold, item["units"], units)
+        try:
+            lead_h = int(item["lead_time"]) if item.get("lead_time") not in (None, "") else None
+        except (TypeError, ValueError):
+            lead_h = None
+        recipients = parse_recipients(item)
+        followup = item.get("followup")
+        if isinstance(followup, dict):
+            try:
+                follow_h = float(followup.get("hours") or 3)
+            except (TypeError, ValueError):
+                follow_h = 3.0
+            followup = {"hours": max(0.25, min(follow_h, 72)),
+                        "title": str(followup.get("title") or "").strip()[:80],
+                        "note": str(followup.get("note") or "").strip()[:200]}
+        else:
+            followup = None
+        try:
+            priority = int(item["priority"]) if item.get("priority") not in (None, "") else None
+        except (TypeError, ValueError):
+            priority = None
+        warning_event = str(item.get("warning_event") or item.get("event_type") or "").strip()[:120]
+        warning_severity = str(item.get("warning_severity") or item.get("min_severity") or "").strip().title()
+        if warning_severity and warning_severity not in _SEVERITY_RANK:
+            warning_severity = ""
         out.append({
             "id": rid,
             "kind": item["kind"],
             "title": str(item.get("title") or "").strip()[:80] or kind["title"],
             "note": str(item.get("note") or "").strip()[:200],
-            "people": sorted({str(p).strip().lower() for p in (item.get("people") or []) if str(p).strip()}),
+            "people": recipients["people"],
+            "roles": recipients["roles"],
+            "recipients": recipients,
             "hours": max(1, min(hours, MAX_HOURS)),
             "threshold": threshold if threshold is not None else kind["threshold"][wx.units_for(units)],
             "location": parse_location(item.get("location")),
             "enabled": item.get("enabled", True) is not False,
             "notify": item.get("notify", True) is not False,
             "actions": parse_actions(item.get("actions")),
+            "conditions": parse_conditions(item.get("conditions")),
+            "lead_time": None if lead_h is None else max(0, min(lead_h, MAX_HOURS)),
+            "when_started": item.get("when_started") is True or item.get("when") == "start",
+            "priority": None if priority is None else max(1, min(priority, 5)),
+            "quiet_hours": item.get("quiet_hours") is True,
+            "acknowledge": item.get("acknowledge") is True,
+            "followup": followup,
+            "warning_event": warning_event,
+            "warning_severity": warning_severity,
         })
     return out
 
@@ -415,25 +611,100 @@ def _clock(ts: float, offset_s: int, now: float) -> str:
 
 def _hits(rule: dict, forecast: dict, now: float) -> list[dict]:
     """Forecast hours inside the rule's window that meet its condition."""
-    units = (forecast.get("units") or {}).get("system", "imperial")
+    system = wx.units_for(str((forecast.get("units") or {}).get("system") or "imperial"))
     thr = rule["threshold"]
     kind = rule["kind"]
     hour_start = now - (now % 3600)
     window = [h for h in forecast.get("hourly") or [] if hour_start <= h["ts"] < now + rule["hours"] * 3600]
     if kind == "rain":
-        wet = _WET_AMOUNT[units]
-        return [h for h in window
+        wet = _WET_AMOUNT[system]
+        hits = [h for h in window
                 if (h.get("precip_prob") or 0) >= thr or ((h.get("precip") or 0) >= wet and h.get("icon") != "snow")]
-    if kind == "snow":
+    elif kind == "snow":
         total = sum(h.get("snow") or 0 for h in window)
-        return [h for h in window if (h.get("snow") or 0) > 0] if total >= thr else []
-    if kind == "freeze":
-        return [h for h in window if h.get("temp") is not None and h["temp"] <= thr]
-    if kind == "heat":
-        return [h for h in window if h.get("temp") is not None and h["temp"] >= thr]
-    if kind == "wind":
-        return [h for h in window if (h.get("gust") or 0) >= thr]
-    return []
+        hits = [h for h in window if (h.get("snow") or 0) > 0] if total >= thr else []
+    elif kind == "freeze":
+        hits = [h for h in window if h.get("temp") is not None and h["temp"] <= thr]
+    elif kind == "heat":
+        hits = [h for h in window if h.get("temp") is not None and h["temp"] >= thr]
+    elif kind == "wind":
+        hits = [h for h in window if (h.get("gust") or 0) >= thr]
+    elif kind == "thunderstorm":
+        hits = [h for h in window if h.get("code") in _STORM_CODES or h.get("icon") == "storm"]
+    elif kind == "heavy_rain":
+        hits = [h for h in window if (h.get("precip") or 0) >= thr]
+        if not hits:
+            # A wet day whose hours are spread thin: the daily total still counts.
+            daily = (forecast.get("daily") or [{}])[0]
+            rate_hours = [h for h in window if (h.get("precip") or 0) > 0]
+            if (daily.get("precip") or 0) >= thr * 5 and rate_hours:
+                hits = rate_hours
+    elif kind == "freezing_rain":
+        hits = [h for h in window if h.get("code") in _FREEZING_CODES
+                or (h.get("icon") == "sleet" and (h.get("precip") or 0) > 0)]
+    elif kind == "cold":
+        hits = [h for h in window if h.get("temp") is not None and h["temp"] <= thr]
+    elif kind == "temperature_drop":
+        hits = []
+        for i, h in enumerate(window):
+            temp = h.get("temp")
+            if temp is None:
+                continue
+            later = [x for x in window[i + 1:] if x["ts"] <= h["ts"] + 6 * 3600 and x.get("temp") is not None]
+            if later:
+                low = min(later, key=lambda x: x["temp"])
+                if temp - low["temp"] >= thr:
+                    hits = [h, low]
+                    break
+    elif kind == "combined":
+        hits = list(window)
+    else:
+        hits = []
+    conditions = rule.get("conditions")
+    if conditions:
+        hits = [h for h in hits if conditions_match(conditions, h, system)]
+    return hits
+
+
+def _render(text: str, fields: dict[str, str]) -> str:
+    """Fill ``{name}`` placeholders; an unknown name becomes empty."""
+    return re.sub(r"\{(\w+)\}", lambda m: fields.get(m.group(1), ""), text)
+
+
+def _message_fields(rule: dict, hits: list[dict], forecast: dict, now: float) -> dict[str, str]:
+    """The values a custom title or note may name, as plain text."""
+    u = forecast.get("units") or {}
+    off = forecast.get("utc_offset_seconds") or 0
+    first, last = hits[0], hits[-1]
+    system = wx.units_for(str(u.get("system") or ""))
+    temps = [h["temp"] for h in hits if h.get("temp") is not None]
+    amount = sum(h.get("precip") or 0 for h in hits)
+    snow = sum(h.get("snow") or 0 for h in hits)
+    gust = max((h.get("gust") or 0) for h in hits)
+    chance = max((h.get("precip_prob") or 0) for h in hits)
+    threshold = rule.get("threshold")
+    start = "now" if first["ts"] <= now else _clock(first["ts"], off, now)
+    return {
+        "start_time": start,
+        "end_time": _clock(last["ts"] + 3600, off, now),
+        "amount": f"{amount:.2f}",
+        "precip": f"{amount:.2f}",
+        "rain": f"{amount:.2f}",
+        "snow": f"{snow:.1f}",
+        "gust": f"{round(gust)}",
+        "wind": f"{round(gust)}",
+        "chance": f"{round(chance)}",
+        "temp": f"{round(temps[0])}" if temps else "",
+        "high": f"{round(max(temps))}" if temps else "",
+        "low": f"{round(min(temps))}" if temps else "",
+        "threshold": "" if threshold is None else f"{threshold:g}",
+        "location": (rule.get("location") or {}).get("name") or "Home",
+        "rule": rule.get("title") or "",
+        "temp_unit": u.get("temp") or "°",
+        "wind_unit": u.get("wind") or "",
+        "precip_unit": u.get("precip") or "",
+        "system": system,
+    }
 
 
 def _body(rule: dict, hits: list[dict], forecast: dict, now: float) -> str:
@@ -457,13 +728,65 @@ def _body(rule: dict, hits: list[dict], forecast: dict, now: float) -> str:
     elif kind == "heat":
         high = max(hits, key=lambda h: h["temp"])
         text = f"Up to {round(high['temp'])}{u.get('temp', '°')} around {_clock(high['ts'], off, now)}."
-    else:
+    elif kind == "wind":
         peak = max(hits, key=lambda h: h.get("gust") or 0)
         text = f"Gusts to {round(peak.get('gust') or 0)} {u.get('wind', '')} around {_clock(peak['ts'], off, now)}."
+    elif kind == "thunderstorm":
+        text = f"Thunderstorms likely {when}."
+        if any(h.get("code") in (96, 99) for h in hits):
+            text += " Hail possible."
+        gust = max((h.get("gust") or 0) for h in hits)
+        if gust:
+            text += f" Gusts to {round(gust)} {u.get('wind', '')} possible."
+    elif kind == "heavy_rain":
+        amount = sum(h.get("precip") or 0 for h in hits)
+        if amount < 0.01:
+            amount = (forecast.get("daily") or [{}])[0].get("precip") or 0
+        text = f"Heavy rain {when}, about {amount:.1f} {u.get('precip', '')}."
+    elif kind == "freezing_rain":
+        text = f"Freezing rain {when}. Icy roads and walkways possible."
+    elif kind == "cold":
+        low = min(hits, key=lambda h: h["temp"])
+        text = f"Down to {round(low['temp'])}{u.get('temp', '°')} around {_clock(low['ts'], off, now)}."
+    elif kind == "temperature_drop":
+        start_temp = first.get("temp")
+        later = [h for h in hits if h.get("temp") is not None]
+        low = min(later, key=lambda h: h["temp"]) if later else first
+        drop = (start_temp - low["temp"]) if start_temp is not None else rule["threshold"]
+        text = f"Down {round(drop)}{u.get('temp', '°')} by {_clock(low['ts'], off, now)}."
+    elif kind == "warning":
+        alert = (hits[0] if hits else {}).get("alert") or {}
+        event = alert.get("event") or "Weather warning"
+        sev = alert.get("severity") or "Unknown"
+        head = alert.get("headline") or ""
+        text = f"{event}: {sev}."
+        if head:
+            text = f"{event}: {head}"
+        if alert.get("ends"):
+            with contextlib.suppress(Exception):
+                text += f" Until {_clock(float(alert['ends']), off, now)}."
+    else:
+        # combined (or a kind with no wording of its own)
+        parts = []
+        if first.get("temp") is not None:
+            parts.append(f"{round(first['temp'])}{u.get('temp', '°')}")
+        if (first.get("gust") or 0) >= 1:
+            parts.append(f"gusts {round(first['gust'])} {u.get('wind', '')}".strip())
+        if (first.get("precip_prob") or 0) >= 1:
+            parts.append(f"{round(first['precip_prob'])}% rain")
+        detail = ", ".join(parts) or "the conditions you set"
+        text = f"{rule['title']} {when} ({detail})."
     where = (rule.get("location") or {}).get("name")
     if where:
         text = f"{where}: {text}"
-    return f"{text} {rule['note']}".strip() if rule.get("note") else text
+    note = rule.get("note") or ""
+    if note:
+        fields = _message_fields(rule, hits, forecast, now)
+        if "{" in note:
+            # A custom message (with {placeholders}) is the whole body.
+            return _render(note, fields).strip()
+        text = f"{text} {note}"
+    return text.strip()
 
 
 def _first_spell(hits: list[dict], gap_s: float) -> list[dict]:
@@ -476,7 +799,38 @@ def _first_spell(hits: list[dict], gap_s: float) -> list[dict]:
     return out
 
 
-def evaluate(rule: dict, forecast: dict, now: float, state: dict | None = None) -> tuple[dict | None, dict]:
+def _ack_action(rule: dict, episode: float) -> dict:
+    return {"label": "Acknowledge", "type": "callback", "callback": "weather_ack",
+            "params": {"rule": rule["id"], "episode": int(episode)}}
+
+
+def _warning_hits(rule: dict, alerts: list[dict], now: float) -> list[dict]:
+    """Active NWS alerts that match a warning rule's filters."""
+    min_rank = int(rule.get("threshold") or 2)
+    want_event = str(rule.get("warning_event") or "").strip().lower()
+    want_severity = str(rule.get("warning_severity") or "").strip().title()
+    if want_severity in _SEVERITY_RANK:
+        min_rank = max(min_rank, _SEVERITY_RANK[want_severity])
+    out = []
+    for alert in alerts if isinstance(alerts, list) else []:
+        if not isinstance(alert, dict) or alert.get("cancelled"):
+            continue
+        if int(alert.get("rank") or 0) < min_rank:
+            continue
+        event = str(alert.get("event") or "")
+        if want_event and want_event not in event.lower():
+            continue
+        ts = alert.get("onset") or now
+        try:
+            ts = float(ts)
+        except (TypeError, ValueError):
+            ts = now
+        out.append({"ts": ts, "alert": alert})
+    return sorted(out, key=lambda h: h["ts"])
+
+
+def evaluate(rule: dict, forecast: dict, now: float, state: dict | None = None,
+             alerts: list[dict] | None = None) -> tuple[dict | None, dict]:
     """(notice or None, new state) for one rule against one forecast.
 
     ``state`` is ``{"last_hit_ts": epoch}`` from the last pass. Only the
@@ -484,9 +838,64 @@ def evaluate(rule: dict, forecast: dict, now: float, state: dict | None = None) 
     separate spells), so tonight's freeze and tomorrow night's each get a
     notice. A spell starting within ``gap_h`` of the last hit seen is the same
     episode and sends nothing; the state still follows that spell's end.
+
+    ``lead_time`` (hours) makes a rule wait until the event is that close;
+    ``when_started`` makes it wait until the first spell has begun.
+
+    Warning rules match active NWS alerts (``alerts``) instead of forecast hours.
     """
     state = dict(state or {})
-    if not rule.get("enabled", True) or not forecast:
+    if not rule.get("enabled", True):
+        return None, state
+    if rule["kind"] == "warning":
+        hits = _warning_hits(rule, alerts or [], now)
+        if not hits:
+            return None, state
+        # Each alert is its own episode; remember which alert ids we've notified.
+        seen_ids = state.get("alert_ids")
+        seen_ids = set(seen_ids) if isinstance(seen_ids, list) else set()
+        new_hits = [h for h in hits if str((h.get("alert") or {}).get("id") or "") not in seen_ids]
+        if not new_hits:
+            # Keep state but refresh remembered ids to current active matches.
+            state["alert_ids"] = sorted({str((h.get("alert") or {}).get("id") or "") for h in hits if (h.get("alert") or {}).get("id")})
+            return None, state
+        hit = new_hits[0]
+        alert = hit.get("alert") or {}
+        first = hit["ts"]
+        seen_ids.add(str(alert.get("id") or ""))
+        fields = _message_fields(rule, [hit], forecast or {}, now)
+        fields.update({
+            "warning_event": str(alert.get("event") or ""),
+            "severity": str(alert.get("severity") or ""),
+            "headline": str(alert.get("headline") or ""),
+            "area": str(alert.get("area") or ""),
+        })
+        title = _render(rule["title"], fields).strip() or rule["title"]
+        note = {
+            "category": "weather",
+            "kind": "weather_warning",
+            "title": title[:120],
+            "body": _body(rule, [hit], forecast or {}, now)[:400],
+            "priority": rule.get("priority") or int(alert.get("priority") or 3),
+            "tag": f"weather:{rule['id']}",
+            "once": f"weather:{rule['id']}:{alert.get('id') or int(first)}",
+            "data": {"link": notice_links.link("weather", alert=str(alert.get("id") or "")),
+                     "rule": rule["id"], "starts_at": first, "episode": first,
+                     "alert": alert.get("id"), "acknowledge": bool(rule.get("acknowledge"))},
+        }
+        if rule.get("acknowledge"):
+            note["actions"] = [_ack_action(rule, first)]
+        new_state = {"last_hit_ts": first, "notified_for": first,
+                     "alert_ids": sorted({str((h.get("alert") or {}).get("id") or "") for h in hits if (h.get("alert") or {}).get("id")})}
+        followup = rule.get("followup")
+        if followup and rule.get("notify") is not False:
+            new_state["followup_due"] = now + float(followup["hours"]) * 3600
+            new_state["followup_sent"] = False
+        return note, new_state
+
+    if not forecast:
+        return None, state
+    if rule["kind"] == "combined" and not rule.get("conditions"):
         return None, state
     hits = _hits(rule, forecast, now)
     if not hits:
@@ -494,21 +903,36 @@ def evaluate(rule: dict, forecast: dict, now: float, state: dict | None = None) 
     gap = KINDS[rule["kind"]]["gap_h"] * 3600
     hits = _first_spell(hits, gap)
     first, last = hits[0]["ts"], hits[-1]["ts"]
+    if rule.get("when_started") and first > now:
+        return None, state
+    lead = rule.get("lead_time")
+    if lead is not None and first - now > lead * 3600:
+        return None, state
     prev = state.get("last_hit_ts")
     if prev is not None and first - float(prev) <= gap:
         state["last_hit_ts"] = max(float(prev), last)
         return None, state
+    fields = _message_fields(rule, hits, forecast, now)
+    title = _render(rule["title"], fields).strip() or rule["title"]
     note = {
         "category": "weather",
         "kind": f"weather_{rule['kind']}",
-        "title": rule["title"][:120],
+        "title": title[:120],
         "body": _body(rule, hits, forecast, now)[:400],
-        "priority": 3 if rule["kind"] == "rain" else 4,
+        "priority": rule.get("priority") or (3 if rule["kind"] in ("rain", "thunderstorm", "heavy_rain") else 4),
         "tag": f"weather:{rule['id']}",
         "once": f"weather:{rule['id']}:{int(first)}",
-        "data": {"link": notice_links.link("weather", day="today"), "rule": rule["id"], "starts_at": first},
+        "data": {"link": notice_links.link("weather", day="today"), "rule": rule["id"], "starts_at": first,
+                 "episode": first, "acknowledge": bool(rule.get("acknowledge"))},
     }
-    return note, {"last_hit_ts": last, "notified_for": first}
+    if rule.get("acknowledge"):
+        note["actions"] = [_ack_action(rule, first)]
+    new_state = {"last_hit_ts": last, "notified_for": first}
+    followup = rule.get("followup")
+    if followup and rule.get("notify") is not False:
+        new_state["followup_due"] = first + float(followup["hours"]) * 3600
+        new_state["followup_sent"] = False
+    return note, new_state
 
 
 # --------------------------------------------------------------------------
@@ -1543,7 +1967,92 @@ async def check_outlook(now: float | None = None, forecast: dict | None = None,
     return sent
 
 
-def heads_up(rules: list[dict], forecasts: dict[str, dict], user: str | None, now: float) -> list[dict]:
+_meta_cache: tuple[float, list[dict]] = (0.0, [])
+
+
+async def household_meta() -> list[dict]:
+    """Everyone with their family role (Identity ``/api/users``), cached a minute.
+
+    The roles a recipient may name (parents, adults, everyone, kids) and each
+    person's own reminders come from here. An Identity that is away returns
+    the last list, or empty: a rule naming only people still works.
+    """
+    global _meta_cache
+    if time.time() - _meta_cache[0] < 60 and _meta_cache[1]:
+        return _meta_cache[1]
+    from services.common.http import get_client
+    from services.config import IDENTITY_SVC_URL, INTERNAL_SECRET
+
+    try:
+        async with get_client().get(f"{IDENTITY_SVC_URL.rstrip('/')}/api/users",
+                                    headers={"X-Internal-Secret": INTERNAL_SECRET},
+                                    timeout=aiohttp.ClientTimeout(total=5)) as resp:
+            if resp.status != 200:
+                return _meta_cache[1]
+            users = await resp.json(content_type=None)
+    except Exception as e:
+        log.info(f"[weather] household roles unavailable: {type(e).__name__}: {e}")
+        return _meta_cache[1]
+    out = [{"username": str(u.get("username") or "").lower(),
+            "family_role": u.get("family_role") or "other",
+            "is_admin": bool(u.get("is_admin")),
+            "is_minor": bool(u.get("is_minor")),
+            "notifications": u.get("notifications") or {}}
+           for u in users or [] if isinstance(u, dict) and u.get("username") and not u.get("is_system_default")]
+    if out:
+        _meta_cache = (time.time(), out)
+    return out
+
+
+def rule_recipients(rule: dict, meta: list[dict], family: list[str]) -> list[str]:
+    """Who a rule notifies: the people named plus the roles, or everyone.
+
+    A personal rule (``_owner``) only ever notifies its owner.
+    """
+    owner = rule.get("_owner")
+    if owner:
+        return [owner]
+    people = set(rule.get("people") or [])
+    roles = rule.get("roles") or []
+    if not people and not roles:
+        return sorted(family)
+    for role in roles:
+        match = ROLE_MATCH.get(role)
+        if match is None:
+            continue
+        people |= {p["username"] for p in meta if match(p)}
+        if role == "everyone" and not meta:
+            people |= set(family)
+    return sorted(people)
+
+
+def personal_rules(meta: list[dict], units: str) -> list[dict]:
+    """Each person's own reminders (Settings > Weather), owned by them.
+
+    They only notify their owner and never run actions: a personal reminder is
+    a note to oneself, not a household automation.
+    """
+    out = []
+    for person in meta:
+        raw = person.get("reminders")
+        if not isinstance(raw, list) or not raw:
+            continue
+        for i, item in enumerate(raw):
+            if not isinstance(item, dict):
+                continue
+            seed = str(person.get("username") or "") + ":" + str(item.get("id") or i)
+            rid = "personal-" + hashlib.sha1(seed.encode()).hexdigest()[:10]
+            parsed = parse_rules(json.dumps([{**item, "id": rid, "actions": [], "notify": True}]), units)
+            if not parsed:
+                continue
+            rule = parsed[0]
+            rule["_owner"] = person["username"]
+            out.append(rule)
+    return out
+
+
+def heads_up(rules: list[dict], forecasts: dict[str, dict], user: str | None, now: float,
+             meta: list[dict] | None = None) -> list[dict]:
     """What each rule that concerns ``user`` sees in the forecast right now.
 
     The dashboard's "heads up" list: no episode state, nothing sent.
@@ -1552,14 +2061,19 @@ def heads_up(rules: list[dict], forecasts: dict[str, dict], user: str | None, no
     for rule in rules:
         if not rule.get("enabled", True):
             continue
-        if user and rule["people"] and user.lower() not in rule["people"]:
-            continue
+        if user:
+            if rule.get("_owner") and rule["_owner"] != user.lower():
+                continue
+            if not rule.get("_owner") and rule["people"] and user.lower() not in rule["people"]:
+                continue
         forecast = forecasts.get(_loc_key(rule.get("location")))
         if not forecast:
             continue
         hits = _hits(rule, forecast, now)
         if hits:
-            out.append({"id": rule["id"], "kind": rule["kind"], "title": rule["title"],
+            fields = _message_fields(rule, hits, forecast, now)
+            out.append({"id": rule["id"], "kind": rule["kind"],
+                        "title": _render(rule["title"], fields) or rule["title"],
                         "body": _body(rule, hits, forecast, now), "starts_at": hits[0]["ts"]})
     return sorted(out, key=lambda x: x["starts_at"])
 
@@ -1585,6 +2099,27 @@ async def _forecasts_for(rules: list[dict], cfg: dict) -> dict[str, dict]:
     return out
 
 
+def _followup_note(rule: dict, episode: int = 0) -> dict:
+    """The "did you handle it?" notice a rule sends when nobody acknowledged."""
+    followup = rule.get("followup") or {}
+    title = followup.get("title") or f"Did you handle: {rule['title']}"
+    body = followup.get("note") or f"Did you handle this? {rule['title']}."
+    fields = {"rule": rule["title"], "location": (rule.get("location") or {}).get("name") or "Home"}
+    note = {
+        "category": "weather",
+        "kind": f"weather_{rule['kind']}",
+        "title": _render(title, fields)[:120],
+        "body": _render(body, fields)[:400],
+        "priority": 3,
+        "tag": f"weather:{rule['id']}:followup",
+        "data": {"link": notice_links.link("weather", day="today"), "rule": rule["id"],
+                 "followup": True},
+    }
+    if rule.get("acknowledge"):
+        note["actions"] = [_ack_action(rule, episode)]
+    return note
+
+
 async def check_reminders(now: float | None = None) -> int:
     """One round of weather reminders; returns how many notices were sent."""
     from services.common import notify
@@ -1592,47 +2127,95 @@ async def check_reminders(now: float | None = None) -> int:
 
     now = now or time.time()
     cfg = await settings()
-    rules = [r for r in parse_rules(cfg.get(SETTING_RULES), units_of(cfg)) if r["enabled"]]
+    units = units_of(cfg)
+    rules = [r for r in parse_rules(cfg.get(SETTING_RULES), units) if r["enabled"]]
+    meta = await household_meta()
+    rules += personal_rules(meta, units)
     if not rules:
         return 0
     forecasts = await _forecasts_for(rules, cfg)
+    alerts_by_loc: dict[str, list[dict]] = {}
+    warning_locs = {_loc_key(r.get("location")) for r in rules if r.get("kind") == "warning"}
+    for key in warning_locs:
+        loc = None
+        for r in rules:
+            if r.get("kind") == "warning" and _loc_key(r.get("location")) == key:
+                loc = r.get("location")
+                break
+        if loc is None:
+            loc = await home_location(cfg)
+        if loc:
+            fetched = await fetch_alerts(loc)
+            alerts_by_loc[key] = fetched if isinstance(fetched, list) else []
     r = await _r()
     try:
         raw_state = await r.hgetall(_RULE_STATE) or {}
     except Exception as e:
         log.warning(f"[weather] rule state unreadable; skipping this round: {type(e).__name__}: {e}")
         return 0
+    family = await notify.family()
     sent = 0
-    everyone: list[str] | None = None
+    original: dict[str, dict] = {}
+    current: dict[str, dict] = {}
     for rule in rules:
-        forecast = forecasts.get(_loc_key(rule.get("location")))
-        if not forecast or forecast.get("stale"):
+        key = _loc_key(rule.get("location"))
+        forecast = forecasts.get(key)
+        if rule.get("kind") != "warning" and (not forecast or forecast.get("stale")):
             continue
         try:
             prev = json.loads(raw_state.get(rule["id"]) or "{}")
         except ValueError:
             prev = {}
-        note, state = evaluate(rule, forecast, now, prev)
+        original[rule["id"]] = prev
+        note, state = evaluate(rule, forecast, now, prev, alerts=alerts_by_loc.get(key))
+        if note and rule.get("quiet_hours") and in_quiet_hours(now):
+            # Held, not dropped: the state is left as it was and the next pass
+            # outside quiet hours sends it.
+            current[rule["id"]] = prev
+            continue
         if note:
             people: list[str] = []
             if rule["notify"]:
-                if not rule["people"] and everyone is None:
-                    everyone = await _opted_in(await notify.family(), "reminders")
-                people = rule["people"] or everyone or []
-                if rule["people"]:
-                    people = await _opted_in(people, "reminders")
+                people = await _opted_in(rule_recipients(rule, meta, family), "reminders")
                 took = await notify.send_many(people, lambda user, note=note: {"user": user, **note})
                 sent += took
                 log.info(f"[weather] {rule['id']} ({rule['kind']}) to {len(people)}: {note['body']}")
                 if people and not took:
+                    current[rule["id"]] = prev
                     continue  # telemetry took none: leave the state so the next round retries
+                state["notified"] = people
             event = {"rule": rule["id"], "kind": rule["kind"], "title": rule["title"], "body": note["body"],
                      "starts_at": note["data"]["starts_at"], "people": people,
+                     "origin": f"weather rule {rule['title']}",
                      "location": rule.get("location") or {"name": "Home"}}
             if rule["actions"]:
                 await bus.run_actions(rule["actions"], event)
             await bus.publish("alert.started", event)
-        if state != prev:
+        current[rule["id"]] = state
+    # A rule with a follow-up asks once more when nobody acknowledged.
+    for rule in rules:
+        state = current.get(rule["id"])
+        if state is None or not rule.get("followup") or not rule.get("notify"):
+            continue
+        due = state.get("followup_due")
+        if not due or state.get("followup_sent") or now < float(due):
+            continue
+        people = state.get("notified") or []
+        acked = state.get("acked") or {}
+        episode = int(state.get("notified_for") or 0)
+        if people and all(int(acked.get(p) or 0) >= episode for p in people):
+            state["followup_sent"] = True  # everyone acknowledged
+            continue
+        note = _followup_note(rule, episode)
+        took = await notify.send_many(people, lambda user, note=note: {"user": user, **note})
+        sent += took
+        state["followup_sent"] = True
+        log.info(f"[weather] {rule['id']} follow-up to {len(people)}: {note['body']}")
+    for rule in rules:
+        state = current.get(rule["id"])
+        if state is None:
+            continue
+        if state != original.get(rule["id"]):
             await r.hset(_RULE_STATE, rule["id"], json.dumps(state))
     return sent
 
@@ -1825,11 +2408,47 @@ async def forecast_route(latitude: float | None = None, longitude: float | None 
 @router.get("/heads-up")
 async def heads_up_route(user: str | None = None):
     cfg = await settings()
-    rules = parse_rules(cfg.get(SETTING_RULES), units_of(cfg))
+    units = units_of(cfg)
+    rules = parse_rules(cfg.get(SETTING_RULES), units)
+    meta = await household_meta()
+    if user:
+        rules += [r for r in personal_rules(meta, units) if r.get("_owner") == user.lower()]
     if not rules:
         return {"items": []}
     forecasts = await _forecasts_for(rules, cfg)
-    return {"items": heads_up(rules, forecasts, user, time.time())}
+    return {"items": heads_up(rules, forecasts, user, time.time(), meta)}
+
+
+class WeatherAck(BaseModel):
+    rule: str
+    episode: int = 0
+    user: str
+
+
+@router.post("/ack")
+async def ack_route(body: WeatherAck):
+    """A person tapped Acknowledge on a weather reminder.
+
+    The follow-up is suppressed once everyone notified has acknowledged this
+    episode. Returns ``{"acknowledged": bool}``.
+    """
+    rid = str(body.rule or "").strip()[:80]
+    user = str(body.user or "").strip().lower()
+    if not rid or not user:
+        raise HTTPException(status_code=422, detail="rule and user are required")
+    r = await _r()
+    try:
+        state = json.loads(await r.hget(_RULE_STATE, rid) or "{}")
+    except (ValueError, TypeError):
+        state = {}
+    if not isinstance(state, dict):
+        state = {}
+    acked = state.get("acked")
+    acked = dict(acked) if isinstance(acked, dict) else {}
+    acked[user] = max(int(acked.get(user) or 0), int(body.episode or 0))
+    state["acked"] = acked
+    await r.hset(_RULE_STATE, rid, json.dumps(state))
+    return {"acknowledged": True}
 
 
 def _alert_api_shape(alert: dict, *, offset: int, now: float) -> dict:
