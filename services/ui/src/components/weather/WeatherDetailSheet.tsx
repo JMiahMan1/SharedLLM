@@ -1,5 +1,7 @@
+import { useEffect } from 'react';
 import { Droplets, Snowflake, Umbrella, X } from 'lucide-react';
 import BottomSheet from '../ui/BottomSheet';
+import { useDialogFocus } from '../../lib/focusTrap';
 import {
   formatClock,
   parseLocalIsoTs,
@@ -380,6 +382,18 @@ export default function WeatherDetailSheet({
   /** On tablet landscape and desktop the sheet opens as a side panel instead of a bottom sheet. */
   sidePanel?: boolean;
 }) {
+  const isOpen = target != null;
+  const panelRef = useDialogFocus<HTMLDivElement>(isOpen && sidePanel, onClose);
+
+  useEffect(() => {
+    if (!isOpen || !sidePanel) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [isOpen, sidePanel]);
+
   if (!target) return null;
 
   const content = (
@@ -401,10 +415,12 @@ export default function WeatherDetailSheet({
           aria-hidden="true"
         />
         <div
+          ref={panelRef}
           className="fixed inset-y-0 right-0 z-[70] flex h-full w-full max-w-[440px] flex-col border-l border-white/10 bg-[var(--site-menu-a)] text-slate-200 shadow-2xl outline-none motion-safe:animate-[slide-in-right_220ms_ease-out]"
           role="dialog"
           aria-modal="true"
           aria-label={sheetTitle(target, data, use24h)}
+          tabIndex={-1}
           data-testid="weather-detail-sheet"
         >
           <div className="flex shrink-0 items-center justify-between gap-3 px-4 pb-1 pt-3">

@@ -31,8 +31,8 @@ export default function WeatherHero({
 
   return (
     <section
-      className={`glass-panel @container relative h-full overflow-hidden rounded-[28px] ${
-        desktop ? 'min-h-[340px] max-w-[720px]' : 'min-h-[280px]'
+      className={`glass-panel @container relative overflow-hidden rounded-[28px] ${
+        desktop ? 'h-full min-h-[340px] max-w-[720px]' : 'min-h-[280px]'
       }`}
       data-testid="weather-hero"
       aria-label="Current conditions"

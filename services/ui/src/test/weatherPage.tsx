@@ -5,11 +5,11 @@ import { MemoryRouter } from 'react-router-dom';
 import Weather from '../pages/Weather';
 
 /** The weather page with a fresh query cache and a router, for its tests. */
-export function renderWeatherPage() {
+export function renderWeatherPage(initialEntry = '/') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const ui: ReactElement = (
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <Weather />
       </MemoryRouter>
     </QueryClientProvider>

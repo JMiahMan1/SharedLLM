@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '../test/setup';
 import { makeWeatherForecast, WEATHER_T0 } from '../test/weatherForecast';
@@ -99,6 +99,39 @@ describe('Weather page', () => {
     expect(screen.getByTestId('weather-hero').querySelector('[data-testid="moon-phase-glyph"]')).toBeInTheDocument();
   });
 
+  it('opens and closes official alert deep links and active alert buttons', async () => {
+    server.use(
+      http.get('/api/weather', () => HttpResponse.json(makeWeatherForecast())),
+      http.get('/api/weather/alerts', () => HttpResponse.json({ items: [{
+        id: 'storm-1',
+        event: 'Severe Thunderstorm Warning',
+        severity: 'Severe',
+        urgency: 'Immediate',
+        headline: 'Severe thunderstorm warning for Franklin',
+        description: 'Damaging wind and heavy rain are approaching Franklin.',
+        instruction: 'Move indoors and stay away from windows.',
+        area: 'Williamson County',
+        onset: WEATHER_T0,
+        ends: WEATHER_T0 + 7200,
+        title: 'Severe thunderstorm warning',
+        body: 'Damaging wind and heavy rain are possible.',
+        cancelled: false,
+        link: '/weather?alert=storm-1',
+      }] })),
+    );
+    renderWeatherPage('/weather?alert=storm-1');
+
+    const detail = await screen.findByTestId('weather-alert-detail');
+    expect(await within(detail).findByText('Move indoors and stay away from windows.')).toBeInTheDocument();
+    expect(detail).toHaveTextContent('Williamson County');
+    fireEvent.click(screen.getByRole('button', { name: 'Close alert details' }));
+    expect(screen.queryByTestId('weather-alert-detail')).not.toBeInTheDocument();
+
+    const activeAlerts = await screen.findByTestId('weather-active-alerts');
+    fireEvent.click(within(activeAlerts).getByRole('button', { name: /Severe thunderstorm warning/ }));
+    expect(await screen.findByTestId('weather-alert-detail')).toHaveTextContent('Damaging wind and heavy rain');
+  });
+
   it('shows the weather and energy line to admins', async () => {
     auth.role = 'admin';
     server.use(
@@ -149,17 +182,24 @@ describe('Weather page', () => {
       Object.defineProperty(window, 'matchMedia', { value: realMatchMedia, configurable: true, writable: true });
     });
 
-    it('opens the detail sheet as a side panel on desktop (>=1200px)', async () => {
+    it('opens the detail sheet as a side panel on desktop (>=900px)', async () => {
       Object.defineProperty(window, 'matchMedia', { value: matchMediaFor(1440), configurable: true, writable: true });
       server.use(
         http.get('/api/weather', () => HttpResponse.json(makeWeatherForecast({ aqi: { us_aqi: 42, pm2_5: 8.4 } })))
       );
       renderWeatherPage();
       await screen.findByTestId('weather-hero');
-      fireEvent.click(screen.getByTestId('tile-uv'));
+      const uv = screen.getByTestId('tile-uv');
+      uv.focus();
+      fireEvent.click(uv);
       const sheet = await screen.findByTestId('weather-detail-sheet');
       expect(sheet).toHaveAttribute('role', 'dialog');
-      expect(screen.getByRole('button', { name: 'Close sheet' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Close sheet' })).toHaveFocus();
+      expect(document.body.style.overflow).toBe('hidden');
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByTestId('weather-detail-sheet')).not.toBeInTheDocument();
+      expect(document.body.style.overflow).toBe('');
+      expect(uv).toHaveFocus();
     });
 
     it('constrains the hero to a readable width on desktop', async () => {
