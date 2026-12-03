@@ -233,7 +233,7 @@ async def _read(client: BibleClient, req: BibleRequest) -> ExecutionResult:
             f"{note} has no verses in this translation. Use catalogue to see "
             "the installed translations, or try another reference.",
             service=SERVICE,
-            detail={"reference": note, "count": 0},
+            detail={"reference": note, "version": body.get("version"), "count": 0},
         )
     header = f"{body.get('reference') or ref} ({body.get('version')}), {len(verses)} verse{'' if len(verses) == 1 else 's'}:"
     message = _clip("\n".join([header, "", *_verse_lines(verses)]))
@@ -267,7 +267,7 @@ async def _search(client: BibleClient, req: BibleRequest) -> ExecutionResult:
             + (f" in {body.get('version')}" if body.get("version") else "")
             + ".",
             service=SERVICE,
-            detail={"query": query, "count": 0, "results": []},
+            detail={"query": query, "version": body.get("version"), "count": 0, "results": []},
         )
     shown = _verse_lines(results[:_MESSAGE_ROWS], text_chars=_VERSE_TEXT_CHARS)
     total = int(body.get("count") or len(results))
@@ -281,7 +281,7 @@ async def _search(client: BibleClient, req: BibleRequest) -> ExecutionResult:
     return ExecutionResult.ok(
         message,
         service=SERVICE,
-        detail={"query": query, "count": total, "results": results[:_MESSAGE_ROWS]},
+        detail={"query": query, "version": body.get("version"), "count": total, "results": results[:_MESSAGE_ROWS]},
     )
 
 
@@ -309,6 +309,7 @@ async def _study_notes(client: BibleClient, req: BibleRequest) -> ExecutionResul
             service=SERVICE,
             detail={
                 "reference": body.get("reference"),
+                "version": body.get("version"),
                 "edition": body.get("edition"),
                 "count": 0,
             },
@@ -330,6 +331,7 @@ async def _study_notes(client: BibleClient, req: BibleRequest) -> ExecutionResul
         service=SERVICE,
         detail={
             "reference": body.get("reference"),
+            "version": body.get("version"),
             "edition": body.get("edition"),
             "edition_name": edition_name,
             "count": len(notes),

@@ -1087,6 +1087,7 @@ def search(
     except meaning_mod.MeaningUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     body["query"] = q
+    body["version"] = resolved
     return body
 
 
