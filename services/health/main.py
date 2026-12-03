@@ -1740,6 +1740,70 @@ def nutrition_day(
     return {"user_id": user, **_nutrition_day(session, user, day, session.get(HealthProfile, user))}
 
 
+@app.get("/nutrition/history")
+def nutrition_history(
+    request: Request,
+    days: int = Query(30, ge=1, le=730),
+    end: str | None = None,
+    session: Session = Depends(get_session),
+):
+    """Daily calorie and macro totals for the last ``days``, oldest first.
+
+    The detail page's month and year charts need more than the seven days the
+    weekly digest returns, and asking a client to loop one request per day is
+    both slower and impossible to keep consistent. Days with nothing logged are
+    left out rather than sent as zeros: the chart draws its own gaps, and a zero
+    would claim the person ate nothing.
+    """
+    user = _user(request)
+    end_day = date.fromisoformat(_day(end or date.today().isoformat()))
+    start_day = end_day - timedelta(days=days - 1)
+    rows = session.exec(
+        select(FoodEntry)
+        .where(
+            FoodEntry.user_id == user,
+            FoodEntry.day >= start_day.isoformat(),
+            FoodEntry.day <= end_day.isoformat(),
+        )
+        .order_by(FoodEntry.day.asc())
+    ).all()
+    by_day: dict[str, dict[str, float | int]] = {}
+    for row in rows:
+        factor = max(0.0, row.servings)
+        bucket = by_day.setdefault(
+            row.day,
+            {
+                "calories": 0.0,
+                "protein_g": 0.0,
+                "carbs_g": 0.0,
+                "fat_g": 0.0,
+                "fiber_g": 0.0,
+                "entries": 0,
+            },
+        )
+        bucket["calories"] = float(bucket["calories"]) + row.calories * factor
+        bucket["protein_g"] = float(bucket["protein_g"]) + row.protein_g * factor
+        bucket["carbs_g"] = float(bucket["carbs_g"]) + row.carbs_g * factor
+        bucket["fat_g"] = float(bucket["fat_g"]) + row.fat_g * factor
+        bucket["fiber_g"] = float(bucket["fiber_g"]) + (row.fiber_g or 0.0) * factor
+        bucket["entries"] = int(bucket["entries"]) + 1
+    return {
+        "user_id": user,
+        "start": start_day.isoformat(),
+        "end": end_day.isoformat(),
+        "days": [
+            {
+                "day": day,
+                **{
+                    key: round(float(value), 1) if key != "entries" else int(value)
+                    for key, value in bucket.items()
+                },
+            }
+            for day, bucket in sorted(by_day.items())
+        ],
+    }
+
+
 def _off_product(product: dict) -> dict | None:
     """One OpenFoodFacts product -> the result shape the UI logs from.
 

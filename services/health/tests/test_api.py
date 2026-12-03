@@ -280,6 +280,23 @@ class TestCheckins:
 
 
 class TestNutrition:
+    def test_history_returns_daily_totals_without_fake_zero_days(self, client):
+        client.post(
+            "/food",
+            json={"day": "2026-10-20", "name": "Oats", "calories": 150, "servings": 2},
+        )
+        client.post(
+            "/food",
+            json={"day": "2026-10-21", "name": "Soup", "calories": 200},
+        )
+        body = client.get("/nutrition/history?days=7&end=2026-10-21").json()
+        assert body["start"] == "2026-10-15"
+        assert body["end"] == "2026-10-21"
+        assert [day["day"] for day in body["days"]] == ["2026-10-20", "2026-10-21"]
+        assert body["days"][0]["calories"] == 300
+        assert body["days"][0]["entries"] == 1
+        assert body["days"][1]["calories"] == 200
+
     def test_food_totals_multiply_by_servings(self, client):
         assert client.post(
             "/food",

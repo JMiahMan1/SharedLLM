@@ -3063,6 +3063,23 @@ export interface NutritionDay {
   target: NutritionTarget;
 }
 
+export interface NutritionDayTotals {
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  fiber_g: number;
+  entries: number;
+}
+
+export interface NutritionHistory {
+  user_id: string;
+  start: string;
+  end: string;
+  /** Only days with food logged; a quiet day is absent, not zero. */
+  days: Array<NutritionDayTotals & { day: string }>;
+}
+
 export interface HealthMetricSample {
   id: number;
   user_id: string;
