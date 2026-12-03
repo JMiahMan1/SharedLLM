@@ -1,9 +1,9 @@
 """Cheers: fixed kind words, only between people who already see each other."""
 from __future__ import annotations
 
-from datetime import date
+from services.health.tests.frozen_clock import FROZEN_TODAY
 
-TODAY = date.today().isoformat()
+TODAY = FROZEN_TODAY
 MOM = {"X-User-Id": "mom"}
 SAM = {"X-User-Id": "sam"}
 
