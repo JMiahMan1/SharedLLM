@@ -93,31 +93,34 @@ def test_json_files_are_validated_with_json_tool(ws: Path):
     assert bad["results"][0]["output"]
 
 
-def test_a_missing_linter_binary_is_a_lint_failure_not_a_crash(ws: Path):
+def test_a_missing_linter_binary_is_a_lint_failure_not_a_crash(ws: Path, monkeypatch: pytest.MonkeyPatch):
     """Regression: a linter that is not installed on the deployment must read
     as a failed lint, not an unhandled FileNotFoundError.
 
     The distinction matters because the caller only advances the quarantine
     counter on a returned result. An exception skips it, so a deployment
-    missing `black` would 500 forever, the counter never reaches its threshold,
+    missing the linter would 500 forever, the counter never reaches its threshold,
     and the quarantine - the whole mechanism for stopping a model from
     retrying the same bad write - never engages.
     """
     (ws / "mod.py").write_text("x = 1\n")
-    monkey = runtime  # keep the reference obvious for the reader
-    assert monkey is runtime
 
-    if shutil.which("black"):
-        pytest.skip("black is installed here, so the missing-linter path cannot be reached")
+    real_run_command = runtime._run_command
+
+    def _missing_ruff(workspace_path: Path, args: list[str], *a, **k):
+        if args and args[0] == "ruff":
+            raise FileNotFoundError("ruff")
+        return real_run_command(workspace_path, args, *a, **k)
+
+    monkeypatch.setattr(runtime, "_run_command", _missing_ruff)
 
     result = runtime._run_lint_for_file(ws, "mod.py")
 
     assert result["passed"] is False
     missing = {r["tool"]: r for r in result["results"]}
-    assert missing["black"]["returncode"] == runtime._LINTER_MISSING_RC
-    assert "not installed" in missing["black"]["output"]
-    # Both python linters are named, so the message says what to install.
-    assert set(missing) == {"black", "flake8"}
+    assert missing["ruff"]["returncode"] == runtime._LINTER_MISSING_RC
+    assert "not installed" in missing["ruff"]["output"]
+    assert set(missing) == {"ruff"}
 
 
 def test_a_linter_that_hangs_is_reported_as_a_timeout_not_a_crash(ws: Path, monkeypatch: pytest.MonkeyPatch):
@@ -152,10 +155,11 @@ def test_linting_a_missing_file_is_a_404(ws: Path):
 
 
 @pytest.mark.local_only
-@pytest.mark.parametrize("tool", ["black", "flake8"])
-def test_the_python_linters_are_really_installed_on_a_deployment(tool: str):
-    """The Dockerfile pip-installs both, so a deployment that cannot lint a
-    .py file is a broken image rather than a design choice."""
+@pytest.mark.parametrize("tool", ["ruff"])
+def test_the_python_linter_is_really_installed_on_a_deployment(tool: str):
+    """The workspace image should provide the repo-standard Python linter, so a
+    deployment that cannot lint a .py file is a broken image rather than a
+    design choice."""
     assert shutil.which(tool), f"{tool} is not on PATH; the workspace image should provide it"
 
 

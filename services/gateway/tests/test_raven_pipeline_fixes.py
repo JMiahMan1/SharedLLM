@@ -1155,6 +1155,41 @@ class TestSlotBusyError:
         assert "No slots available within 0.05s" in str(exc_info.value)
 
     @pytest.mark.asyncio
+    async def test_wait_for_slot_fails_fast_when_busy(self, monkeypatch):
+        """A busy slot must be reported immediately so the agent loop can own
+        retry/backoff and keep kill/preemption checks responsive."""
+        from services.gateway.llm_providers import OllamaProvider
+
+        busy_data = {"slots": {"available": 0, "total": 1}}
+        calls = {"count": 0}
+
+        class _BusyResp:
+            status = 200
+            async def json(self):
+                return busy_data
+
+        class _Client:
+            async def get(self, *a, **k):
+                calls["count"] += 1
+                return _BusyResp()
+
+        import asyncio
+
+        slept: list[float] = []
+
+        async def _no_sleep(delay):
+            slept.append(delay)
+
+        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+
+        provider = OllamaProvider("http://localhost:11434")
+        result = await provider._wait_for_slot(_Client(), timeout=120.0)
+
+        assert result is False
+        assert calls["count"] == 1
+        assert slept == []
+
+    @pytest.mark.asyncio
     async def test_slot_wait_option_not_forwarded_to_backend(self, monkeypatch):
         """slot_wait_timeout must be popped before the POST to /api/chat so the
         backend never sees it in the options payload."""
@@ -1593,3 +1628,87 @@ class TestCompactUnchangedWorkspaceRead:
         assert "unchanged since" not in out2["message"]
         assert out2["detail"]["content"] == "updated"
         assert cache["notes/recipe.md"]["step"] == 4
+
+
+class TestPreemptionWaitResponsiveness:
+    @pytest.mark.asyncio
+    async def test_wait_for_preemption_clear_wakes_on_kill(self, monkeypatch):
+        """A kill during preemption wait must be detected without waiting for
+        the full backoff sleep."""
+        import asyncio
+
+        events: list[tuple[str, str]] = []
+
+        async def _stream(kind, msg):
+            events.append((kind, msg))
+
+        kill_checks = {"n": 0}
+
+        async def _kill_flag(_mission_id):
+            kill_checks["n"] += 1
+            return kill_checks["n"] >= 2
+
+        async def _publish(*_a, **_k):
+            return None
+
+        class _Redis:
+            async def get(self, _key):
+                return "PREEMPTED"
+
+        async def _get_redis():
+            return _Redis()
+
+        import services.gateway.messaging as messaging
+
+        monkeypatch.setattr(agent_loop, "_is_kill_flag_set", _kill_flag)
+        monkeypatch.setattr(agent_loop, "_get_redis_cmd", _get_redis)
+        monkeypatch.setattr(agent_loop, "_publish_preempted_seconds", _publish)
+        monkeypatch.setattr(messaging, "mission_pause_event", lambda _mid: type("E", (), {"is_set": lambda self: True})())
+
+        real_sleep = asyncio.sleep
+
+        async def _fast_sleep(_delay):
+            await real_sleep(0)
+
+        monkeypatch.setattr(asyncio, "sleep", _fast_sleep)
+
+        cleared, waited = await agent_loop._wait_for_preemption_clear(
+            99, _stream, cap_seconds=60.0, preempted_base=0.0
+        )
+
+        assert cleared is False
+        assert waited >= 0
+
+
+class TestJobHeartbeatResponsiveness:
+    @pytest.mark.asyncio
+    async def test_job_heartbeat_stops_promptly_when_worker_stops(self, monkeypatch):
+        """Job heartbeat sleep must wake on worker stop, not block for 30s."""
+        import asyncio
+
+        from services.gateway.background_worker import RavenWorker
+
+        worker = object.__new__(RavenWorker)
+        worker.is_running = True
+        calls = {"n": 0}
+
+        class _Queue:
+            async def heartbeat_job(self, _job_id):
+                calls["n"] += 1
+
+        worker.job_queue = _Queue()
+
+        real_sleep = asyncio.sleep
+        sleep_calls = {"n": 0}
+
+        async def _fast_sleep(_delay):
+            sleep_calls["n"] += 1
+            await real_sleep(0)
+            if sleep_calls["n"] >= 3:
+                worker.is_running = False
+
+        monkeypatch.setattr(asyncio, "sleep", _fast_sleep)
+
+        await asyncio.wait_for(worker._job_heartbeat("job-1"), timeout=2.0)
+
+        assert worker.is_running is False
