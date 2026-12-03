@@ -82,6 +82,23 @@ export interface WeatherHeadsUp {
   starts_at: number;
 }
 
+export interface WeatherAlert {
+  id: string;
+  event: string;
+  severity: string;
+  urgency: string;
+  headline: string;
+  description: string;
+  instruction: string;
+  area: string;
+  onset: number | null;
+  ends: number | null;
+  title: string;
+  body: string;
+  cancelled: boolean;
+  link: string;
+}
+
 export interface WeatherResponse {
   source: string;
   location: { name: string; latitude: number | null; longitude: number | null };
@@ -205,7 +222,45 @@ export const WEATHER_LOCATION_SETTING = 'weather_location';
 export const WEATHER_UNITS_SETTING = 'weather_units';
 
 export type WeatherUnits = 'imperial' | 'metric';
-export type WeatherReminderKind = 'rain' | 'snow' | 'freeze' | 'heat' | 'wind';
+export type WeatherReminderKind =
+  | 'rain' | 'snow' | 'freeze' | 'heat' | 'wind'
+  | 'thunderstorm' | 'heavy_rain' | 'freezing_rain' | 'cold' | 'temperature_drop'
+  | 'combined' | 'warning';
+
+/** Who a household rule may name instead of picking people one by one. */
+export type WeatherRecipientRole = 'parents' | 'adults' | 'kids' | 'everyone';
+
+export const WEATHER_ROLES: Record<WeatherRecipientRole, string> = {
+  parents: 'Parents',
+  adults: 'Adults',
+  kids: 'Kids',
+  everyone: 'Everyone',
+};
+
+/** A condition reads one forecast hour (services/execution/weather.py). */
+export type WeatherConditionField =
+  | 'gust' | 'chance' | 'temp' | 'precip' | 'snow'
+  | 'thunderstorm' | 'raining' | 'windy' | 'freezing';
+export type WeatherConditionOp = '>=' | '<=' | '==' | '!=' | '>' | '<' | 'is' | 'is_not';
+
+export interface WeatherCondition {
+  field: WeatherConditionField;
+  op: WeatherConditionOp;
+  value: number | boolean;
+}
+
+export interface WeatherConditions {
+  /** all: every item on the same hour; any: at least one. */
+  match: 'all' | 'any';
+  items: WeatherCondition[];
+}
+
+export interface WeatherFollowup {
+  /** Hours after the event starts: "did you handle it?" */
+  hours: number;
+  title?: string;
+  note?: string;
+}
 
 export interface WeatherLocation {
   name?: string;
@@ -219,6 +274,8 @@ export interface WeatherReminder {
   title: string;
   note?: string;
   people: string[];
+  /** Roles next to `people`; a rule naming neither goes to everyone. */
+  roles?: WeatherRecipientRole[];
   hours?: number;
   threshold?: number;
   /** The units `threshold` was set in; the server converts when the household's differ. */
@@ -228,12 +285,37 @@ export interface WeatherReminder {
   /** false: run the actions only, send no notice. */
   notify?: boolean;
   actions?: WeatherAction[];
+  /** A combined rule fires on the hours that meet these. */
+  conditions?: WeatherConditions;
+  /** Hours before the event the notice may go (blank: as soon as it is in the window). */
+  lead_time?: number;
+  /** Wait until the weather has actually started. */
+  when_started?: boolean;
+  priority?: number;
+  /** Hold this notice during quiet hours (10 PM to 7 AM) until morning. */
+  quiet_hours?: boolean;
+  /** Add an Acknowledge button; the follow-up stops once everyone has tapped it. */
+  acknowledge?: boolean;
+  followup?: WeatherFollowup;
+  /** Official warning filter: NWS event name contains this text. */
+  warning_event?: string;
+  /** Official warning filter: minimum severity (Minor, Moderate, Severe, Extreme). */
+  warning_severity?: string;
+}
+
+/** A state an action requires first (services/execution/weather_bus.py). */
+export interface WeatherActionIf {
+  entity_id?: string;
+  state?: string;
+  /** How old the reading may be, seconds; older is treated as unknown. */
+  fresh_s?: number;
 }
 
 /** What else a reminder does when it starts (services/execution/weather_bus.py). */
 export type WeatherAction =
-  | { type: 'ha_service'; service: string; entity_id?: string; data?: Record<string, unknown> }
-  | { type: 'call'; service: string; path: string; method?: 'GET' | 'POST' | 'PUT' };
+  | { type: 'ha_service'; service: string; entity_id?: string; data?: Record<string, unknown>; if?: WeatherActionIf }
+  | { type: 'call'; service: string; path: string; method?: 'GET' | 'POST' | 'PUT' }
+  | { type: 'garden_pause'; hours?: number; reason?: string; actions?: string[] };
 
 export interface WeatherKindInfo {
   label: string;
@@ -242,8 +324,10 @@ export interface WeatherKindInfo {
   hours: number;
   /** Threshold default per unit system, and what it measures. */
   threshold: Record<WeatherUnits, number>;
-  measure: 'percent' | 'temp' | 'wind' | 'precip' | 'snow';
+  measure: 'percent' | 'temp' | 'wind' | 'precip' | 'snow' | 'count' | 'drop' | 'rate' | 'amount' | 'severity';
   thresholdLabel: string;
+  /** Combined rules read their conditions instead of a threshold. */
+  hideThreshold?: boolean;
 }
 
 /** Mirrors `KINDS` in services/execution/weather.py. */
@@ -293,25 +377,118 @@ export const WEATHER_KINDS: Record<WeatherReminderKind, WeatherKindInfo> = {
     measure: 'wind',
     thresholdLabel: 'Gusts',
   },
+  thunderstorm: {
+    label: 'Thunderstorm',
+    title: 'Thunderstorms',
+    hint: 'A forecast hour with thunder, lightning or hail.',
+    hours: 12,
+    threshold: { imperial: 1, metric: 1 },
+    measure: 'count',
+    thresholdLabel: '',
+    hideThreshold: true,
+  },
+  heavy_rain: {
+    label: 'Heavy rain',
+    title: 'Heavy rain',
+    hint: 'An hour with at least this much rain, or a very wet day.',
+    hours: 12,
+    threshold: { imperial: 0.2, metric: 5 },
+    measure: 'rate',
+    thresholdLabel: 'At least',
+  },
+  freezing_rain: {
+    label: 'Freezing rain',
+    title: 'Freezing rain',
+    hint: 'Freezing rain, ice pellets or sleet in the window.',
+    hours: 12,
+    threshold: { imperial: 0.1, metric: 2.5 },
+    measure: 'amount',
+    thresholdLabel: 'At least',
+  },
+  cold: {
+    label: 'Extreme cold',
+    title: 'Extreme cold',
+    hint: 'Any hour in the window at or below this temperature.',
+    hours: 24,
+    threshold: { imperial: 10, metric: -12 },
+    measure: 'temp',
+    thresholdLabel: 'At or below',
+  },
+  temperature_drop: {
+    label: 'Big temperature drop',
+    title: 'Turning much colder',
+    hint: 'The temperature falls at least this much within six hours.',
+    hours: 24,
+    threshold: { imperial: 20, metric: 11 },
+    measure: 'drop',
+    thresholdLabel: 'Drop of',
+  },
+  combined: {
+    label: 'Combined conditions',
+    title: 'Weather conditions',
+    hint: 'Match your own conditions, like gusts over 30 mph and a 60% chance of rain.',
+    hours: 12,
+    threshold: { imperial: 0, metric: 0 },
+    measure: 'count',
+    thresholdLabel: '',
+    hideThreshold: true,
+  },
+  warning: {
+    label: 'Official warning',
+    title: 'Weather warning',
+    hint: 'An active National Weather Service warning, by event type or severity.',
+    hours: 24,
+    threshold: { imperial: 2, metric: 2 },
+    measure: 'severity',
+    thresholdLabel: 'Minimum severity',
+    hideThreshold: true,
+  },
 };
+
+/** A condition's wording, unit and whether it is a yes/no fact. */
+export const WEATHER_CONDITION_FIELDS: Record<WeatherConditionField, {
+  label: string;
+  flag?: boolean;
+  measure?: WeatherKindInfo['measure'];
+}> = {
+  gust: { label: 'Gusts', measure: 'wind' },
+  chance: { label: 'Rain chance', measure: 'percent' },
+  temp: { label: 'Temperature', measure: 'temp' },
+  precip: { label: 'Rain amount', measure: 'precip' },
+  snow: { label: 'Snow amount', measure: 'snow' },
+  thunderstorm: { label: 'Thunderstorm', flag: true },
+  raining: { label: 'Raining', flag: true },
+  windy: { label: 'Windy', flag: true },
+  freezing: { label: 'Freezing', flag: true },
+};
+
+/** The ops a condition field offers. */
+export function conditionOps(field: WeatherConditionField): WeatherConditionOp[] {
+  return WEATHER_CONDITION_FIELDS[field].flag ? ['is', 'is_not'] : ['>=', '<=', '>', '<', '==', '!='];
+}
 
 export function unitSuffix(measure: WeatherKindInfo['measure'], units: WeatherUnits): string {
   if (measure === 'percent') return '%';
-  if (measure === 'temp') return units === 'metric' ? '°C' : '°F';
+  if (measure === 'temp' || measure === 'drop') return units === 'metric' ? '°C' : '°F';
   if (measure === 'wind') return units === 'metric' ? 'km/h' : 'mph';
+  if (measure === 'count' || measure === 'severity') return '';
   // Open-Meteo gives snowfall in cm (not mm) with metric units.
   if (measure === 'snow') return units === 'metric' ? 'cm' : 'in';
   return units === 'metric' ? 'mm' : 'in';
 }
 
 /** metric = imperial * factor; mirrors `convert` in services/common/weather.py. */
-const TO_METRIC: Partial<Record<WeatherKindInfo['measure'], number>> = { wind: 1.609344, precip: 25.4, snow: 2.54 };
+const TO_METRIC: Partial<Record<WeatherKindInfo['measure'], number>> = {
+  wind: 1.609344, precip: 25.4, snow: 2.54, rate: 25.4, amount: 25.4,
+};
 
 /** A threshold of `measure` from one unit system to the other, to one decimal. */
 export function convertThreshold(measure: WeatherKindInfo['measure'], value: number, from: WeatherUnits, to: WeatherUnits): number {
   if (from === to) return value;
   let out: number;
   if (measure === 'temp') out = to === 'metric' ? ((value - 32) * 5) / 9 : (value * 9) / 5 + 32;
+  // A drop is a difference, so it has no 32 degree offset.
+  else if (measure === 'drop') out = to === 'metric' ? (value * 5) / 9 : (value * 9) / 5;
   else if (TO_METRIC[measure]) out = to === 'metric' ? value * TO_METRIC[measure]! : value / TO_METRIC[measure]!;
   else return value;
   return Math.round(out * 10) / 10;
@@ -355,14 +532,47 @@ export function newReminderId(): string {
   return Math.random().toString(36).slice(2, 10);
 }
 
+const isConditionField = (value: unknown): value is WeatherConditionField =>
+  typeof value === 'string' && value in WEATHER_CONDITION_FIELDS;
+
+const isConditionOp = (value: unknown): value is WeatherConditionOp =>
+  typeof value === 'string' && ['>=', '<=', '==', '!=', '>', '<', 'is', 'is_not'].includes(value);
+
+/** Clean conditions; malformed items are dropped, an empty set is no conditions. */
+export function parseConditions(raw: unknown): WeatherConditions | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const row = raw as Record<string, unknown>;
+  const items: WeatherCondition[] = [];
+  if (Array.isArray(row.items)) {
+    for (const item of row.items) {
+      if (!item || typeof item !== 'object') continue;
+      const cond = item as Record<string, unknown>;
+      if (!isConditionField(cond.field)) continue;
+      const flag = WEATHER_CONDITION_FIELDS[cond.field].flag === true;
+      const op = isConditionOp(cond.op) ? cond.op : flag ? 'is' : '>=';
+      if (flag) {
+        items.push({ field: cond.field, op: op === 'is_not' || op === '!=' ? 'is_not' : 'is', value: cond.value === true });
+      } else {
+        const value = finite(cond.value);
+        if (value === undefined) continue;
+        items.push({ field: cond.field, op, value });
+      }
+    }
+  }
+  if (!items.length) return undefined;
+  return { match: row.match === 'any' ? 'any' : 'all', items };
+}
+
 /** Trim, lower-case people, drop blanks and defaults so the service's own apply. */
 export function cleanReminder(rule: WeatherReminder): WeatherReminder {
   const out: WeatherReminder = {
     id: rule.id.trim().toLowerCase() || newReminderId(),
     kind: rule.kind,
     title: rule.title.trim().slice(0, 80) || WEATHER_KINDS[rule.kind].title,
-    people: [...new Set(rule.people.map((p) => p.trim().toLowerCase()).filter(Boolean))],
+    people: [...new Set((rule.people ?? []).map((p) => p.trim().toLowerCase()).filter(Boolean))],
   };
+  const roles = [...new Set((rule.roles ?? []).filter((r): r is WeatherRecipientRole => r in WEATHER_ROLES))];
+  if (roles.length) out.roles = roles;
   const note = rule.note?.trim();
   if (note) out.note = note.slice(0, 200);
   const hours = finite(rule.hours);
@@ -376,6 +586,27 @@ export function cleanReminder(rule: WeatherReminder): WeatherReminder {
   if (rule.notify === false) out.notify = false;
   const actions = parseActions(rule.actions);
   if (actions.length) out.actions = actions;
+  const conditions = parseConditions(rule.conditions);
+  if (conditions) out.conditions = conditions;
+  const lead = finite(rule.lead_time);
+  if (lead !== undefined) out.lead_time = Math.max(0, Math.min(48, Math.round(lead)));
+  if (rule.when_started === true) out.when_started = true;
+  const priority = finite(rule.priority);
+  if (priority !== undefined) out.priority = Math.max(1, Math.min(5, Math.round(priority)));
+  if (rule.quiet_hours === true) out.quiet_hours = true;
+  if (rule.acknowledge === true) out.acknowledge = true;
+  if (rule.followup) {
+    const followHours = finite(rule.followup.hours);
+    out.followup = {
+      hours: followHours === undefined ? 3 : Math.max(0.25, Math.min(72, followHours)),
+      ...(rule.followup.title?.trim() ? { title: rule.followup.title.trim().slice(0, 80) } : {}),
+      ...(rule.followup.note?.trim() ? { note: rule.followup.note.trim().slice(0, 200) } : {}),
+    };
+  }
+  const warningEvent = rule.warning_event?.trim();
+  if (warningEvent) out.warning_event = warningEvent.slice(0, 120);
+  const warningSeverity = rule.warning_severity?.trim();
+  if (warningSeverity) out.warning_severity = warningSeverity.slice(0, 20);
   return out;
 }
 
@@ -396,6 +627,31 @@ export function parseActions(raw: unknown): WeatherAction[] {
       const action: WeatherAction = { type: 'ha_service', service };
       if (entity) action.entity_id = entity;
       if (row.data && typeof row.data === 'object' && !Array.isArray(row.data)) action.data = row.data as Record<string, unknown>;
+      const cond = (row.if ?? row.if_state) as Record<string, unknown> | undefined;
+      if (cond && typeof cond === 'object') {
+        const condEntity = String(cond.entity_id ?? '').trim();
+        const condState = String(cond.state ?? '').trim().toLowerCase();
+        const fresh = finite(cond.fresh_s);
+        const actionIf: WeatherActionIf = {
+          ...(condEntity && condEntity.includes('.') ? { entity_id: condEntity } : {}),
+          ...(condState ? { state: condState } : {}),
+          ...(fresh !== undefined ? { fresh_s: Math.max(60, fresh) } : {}),
+        };
+        if (actionIf.entity_id || actionIf.state || actionIf.fresh_s !== undefined) action.if = actionIf;
+      }
+      out.push(action);
+    } else if (row.type === 'garden_pause') {
+      const hours = finite(row.hours);
+      const action: WeatherAction = {
+        type: 'garden_pause',
+        hours: hours === undefined ? 24 : Math.max(0.25, Math.min(168, hours)),
+      };
+      const reason = String(row.reason ?? '').trim();
+      if (reason) action.reason = reason.slice(0, 200);
+      if (Array.isArray(row.actions)) {
+        const acts = [...new Set(row.actions.map((a) => String(a).trim().toLowerCase()).filter(Boolean))];
+        if (acts.length) action.actions = acts.slice(0, 8);
+      }
       out.push(action);
     } else if (row.type === 'call') {
       const service = String(row.service ?? '').trim().toLowerCase();
@@ -428,6 +684,7 @@ export function parseReminders(raw: string | undefined | null): WeatherReminder[
       title: typeof row.title === 'string' ? row.title : '',
       note: typeof row.note === 'string' ? row.note : undefined,
       people: Array.isArray(row.people) ? row.people.map(String) : [],
+      roles: Array.isArray(row.roles) ? row.roles.map(String).filter((r): r is WeatherRecipientRole => r in WEATHER_ROLES) : [],
       hours: finite(row.hours),
       threshold: finite(row.threshold),
       units: row.units === 'metric' || row.units === 'imperial' ? row.units : undefined,
@@ -435,6 +692,21 @@ export function parseReminders(raw: string | undefined | null): WeatherReminder[
       enabled: row.enabled !== false,
       notify: row.notify !== false,
       actions: parseActions(row.actions),
+      conditions: parseConditions(row.conditions),
+      lead_time: finite(row.lead_time),
+      when_started: row.when_started === true,
+      priority: finite(row.priority),
+      quiet_hours: row.quiet_hours === true,
+      acknowledge: row.acknowledge === true,
+      followup: row.followup && typeof row.followup === 'object'
+        ? {
+          hours: finite((row.followup as Record<string, unknown>).hours) ?? 3,
+          ...(typeof (row.followup as Record<string, unknown>).title === 'string' ? { title: (row.followup as Record<string, unknown>).title as string } : {}),
+          ...(typeof (row.followup as Record<string, unknown>).note === 'string' ? { note: (row.followup as Record<string, unknown>).note as string } : {}),
+        }
+        : undefined,
+      warning_event: typeof row.warning_event === 'string' ? row.warning_event : typeof row.event_type === 'string' ? row.event_type : undefined,
+      warning_severity: typeof row.warning_severity === 'string' ? row.warning_severity : typeof row.min_severity === 'string' ? row.min_severity : undefined,
     });
     if (seen.has(rule.id)) continue;
     seen.add(rule.id);
@@ -454,6 +726,17 @@ export function removeReminder(list: WeatherReminder[], id: string): WeatherRemi
   return list.filter((r) => r.id !== id);
 }
 
+export interface WeatherNotifications {
+  /** Storms, heavy rain, snow, wind, heat, cold and big temperature drops. */
+  storms: boolean;
+  /** Official US National Weather Service warnings. */
+  warnings: boolean;
+  /** One morning outlook a day, at `outlook_time`. */
+  outlook: boolean;
+  /** The household's admin reminders that name this person. */
+  reminders: boolean;
+}
+
 /** A person's own weather preference; null fields follow the household default. */
 export interface MyWeatherPrefs {
   location: WeatherLocation | null;
@@ -462,6 +745,30 @@ export interface MyWeatherPrefs {
   follow?: boolean;
   /** Read only: they follow their phone and it reported recently enough to use. */
   live?: boolean;
+  notifications?: WeatherNotifications;
+  /** Local "HH:MM" for the morning outlook. */
+  outlook_time?: string;
+  /** Their own reminders: only ever notify them, and never run actions. */
+  reminders?: PersonalWeatherReminder[];
+}
+
+/** A personal reminder: a note to oneself, not a household automation. */
+export interface PersonalWeatherReminder {
+  id: string;
+  kind: WeatherReminderKind;
+  title: string;
+  note?: string;
+  hours?: number;
+  threshold?: number;
+  lead_time?: number;
+  when_started?: boolean;
+  priority?: number;
+  quiet_hours?: boolean;
+  acknowledge?: boolean;
+  followup?: WeatherFollowup;
+  conditions?: WeatherConditions;
+  warning_event?: string;
+  warning_severity?: string;
 }
 
 export interface WeatherSettings {

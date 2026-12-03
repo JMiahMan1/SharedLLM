@@ -29,7 +29,7 @@ DEFAULT_CATEGORY = "general"
 KNOWN_CATEGORIES = frozenset({
     "admin", "app_updates", "bible", "calendar", "chat", "call",
     "family_presence", "family_safety", "garden", "games", "health", "home",
-    "jobs", "leave_by", "raven", "reports", "timers", "weather",
+    "jobs", "leave_by", "raven", "reports", "timers", "weather", "weather_warning",
 })
 ACTION_TYPES = ("view", "callback", "reply")
 MAX_ACTIONS = 3
@@ -52,6 +52,7 @@ _prefs_cache: dict[str, tuple[float, dict[str, bool] | None]] = {}
 _topic_cache: dict[str, tuple[float, str]] = {}
 _admins_cache: tuple[float, list[str]] | None = None
 _minors_cache: tuple[float, set[str]] | None = None
+_family_role_cache: dict[str, tuple[float, str]] = {}
 
 
 class NoticeError(ValueError):
@@ -143,7 +144,7 @@ def parse(body: dict[str, Any]) -> dict[str, Any]:
         "category": category,
         "kind": str(body.get("kind") or "notice"),
         "title": title[:120],
-        "body": str(body.get("body") or "")[:180],
+        "body": str(body.get("body") or "")[:400],
         "priority": priority,
         "tag": str(body.get("tag") or "").strip()[:200] or None,
         "data": _data(body.get("data")),
@@ -153,6 +154,8 @@ def parse(body: dict[str, Any]) -> dict[str, Any]:
         "replace": body.get("replace") is True,
         # Data-only: for the person's devices to act on, not to read (see deliver).
         "signal": body.get("signal") is True,
+        #: Which part of Jarvis sent the notice (used by the event journal).
+        "sender": str(body.get("sender") or "").strip()[:200] or None,
     }
 
 
@@ -250,6 +253,26 @@ async def minors(session: aiohttp.ClientSession) -> set[str]:
     return names
 
 
+async def family_role(session: aiohttp.ClientSession, user: str) -> str:
+    """The person's family role (father, mother, child, teen, adult_child,
+    other), from identity, cached. ``other`` when identity cannot say: an
+    unknown viewer is never treated as a parent."""
+    name = str(user or "").strip().lower()
+    if not name:
+        return "other"
+    cached = _family_role_cache.get(name)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+    try:
+        data = await _identity_get(session, f"/api/internal/family-role/{name}")
+    except Exception as e:
+        log.warning("Could not read %s's family role: %s", name, e)
+        return "other"
+    role = str((data or {}).get("family_role") or "other").strip().lower() or "other"
+    _family_role_cache[name] = (time.monotonic() + CACHE_SECONDS, role)
+    return role
+
+
 async def deliver(rc, session: aiohttp.ClientSession, user: str, fields: dict[str, Any]) -> dict[str, Any]:
     """Send one parsed notice to one person. Returns what happened."""
     if not wanted(await preferences(session, user), fields["category"], fields["priority"]):
@@ -265,7 +288,19 @@ async def deliver(rc, session: aiohttp.ClientSession, user: str, fields: dict[st
                   "title": fields["title"], "body": fields["body"], "priority": fields["priority"],
                   "tag": fields["tag"], "data": fields["data"], "actions": [], "signal": True,
                   "created_at": utcnow_iso()}
-        return {"signal": True, "ntfy": bool(topic) and await ntfy.publish(session, topic, signal)}
+        published = bool(topic) and await ntfy.publish(session, topic, signal)
+        # Journal the data-only signal too: it is still a notice Jarvis sent.
+        if published and not store.is_excluded(fields, fields.get("sender")):
+            await store.append_event(
+                rc, user, store.journal_event(
+                    user=user, category=fields["category"], kind=fields["kind"],
+                    title=fields["title"], body=fields["body"],
+                    link=fields.get("data", {}).get("link"),
+                    sender=fields.get("sender"), at=signal["created_at"],
+                ),
+                dedupe=fields.get("once") or fields.get("tag"),
+            )
+        return {"signal": True, "ntfy": published}
     once = fields["once"]
     once_key = f"telemetry:notify_once:{user}:{once}" if once else None
     if once_key and not await rc.set(once_key, "1", nx=True, ex=ONCE_SECONDS):
@@ -293,6 +328,18 @@ async def deliver(rc, session: aiohttp.ClientSession, user: str, fields: dict[st
         if once_key:
             await rc.delete(once_key)
         raise
+    # Journal the notice that was actually delivered to the outbox. Private
+    # Chat and Beloved are never stored.
+    if not store.is_excluded(fields, fields.get("sender")):
+        await store.append_event(
+            rc, user, store.journal_event(
+                user=user, category=fields["category"], kind=fields["kind"],
+                title=fields["title"], body=fields["body"],
+                link=fields.get("data", {}).get("link"),
+                sender=fields.get("sender"), at=notice["created_at"],
+            ),
+            dedupe=fields.get("once") or fields.get("tag"),
+        )
     delivered: dict[str, Any] = {}
     try:
         delivered = await push.send_to_user(user, notice["title"], notice["body"], notice["data"],

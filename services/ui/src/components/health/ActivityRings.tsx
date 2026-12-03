@@ -36,6 +36,12 @@ interface Props {
    * line out of the card entirely.
    */
   showThinNote?: boolean;
+  /**
+   * Share the row evenly and let the rings shrink to fit, instead of wrapping.
+   * The dashboard card uses this so three rings stay side by side in a narrow
+   * column rather than stacking into a tall, sparse card.
+   */
+  fit?: boolean;
 }
 
 const SIZE = 132;
@@ -56,23 +62,28 @@ function Ring({
   unit,
   size,
   showUnit,
+  fit,
 }: {
   spec: ComputedRing;
   color: string;
   unit: string;
   size: number;
   showUnit: boolean;
+  fit: boolean;
 }) {
   const { stroke, radius, circumference } = geometry(size);
   const dash = (spec.percent / 100) * circumference;
   const numberSize = size >= 120 ? 'text-2xl' : 'text-lg';
   return (
-    <div className="relative shrink-0" style={{ width: size, height: size }}>
+    <div
+      className={`relative aspect-square shrink-0 ${fit ? 'w-full' : ''}`}
+      style={fit ? { maxWidth: size } : { width: size, height: size }}
+    >
       <svg
         width={size}
         height={size}
         viewBox={`0 0 ${size} ${size}`}
-        className="-rotate-90"
+        className={`-rotate-90 ${fit ? 'h-auto w-full' : ''}`}
         role="presentation"
         aria-hidden="true"
       >
@@ -125,6 +136,7 @@ export default function ActivityRings({
   baselineMinDays = null,
   size = SIZE,
   showThinNote = true,
+  fit = false,
 }: Props) {
   if (!rings.length) return null;
 
@@ -141,7 +153,12 @@ export default function ActivityRings({
   return (
     <div
       data-testid="activity-rings"
-      className={`flex flex-wrap items-center justify-center ${compact ? 'gap-1' : 'gap-6'}`}
+      className={
+        fit
+          ? 'grid w-full items-start gap-2'
+          : `flex flex-wrap items-center justify-center ${compact ? 'gap-1' : 'gap-6'}`
+      }
+      style={fit ? { gridTemplateColumns: `repeat(${rings.length}, minmax(0, 1fr))` } : undefined}
       role="group"
       aria-label={specs
         .map((s) => `${s.input.label}: ${s.ring.actual.toLocaleString()} of ${s.ring.goal.toLocaleString()} ${s.input.unit}`)
@@ -153,7 +170,7 @@ export default function ActivityRings({
           data-testid={`ring-${s.input.id}`}
           className={`flex flex-col items-center ${compact ? 'gap-1' : 'gap-2'}`}
         >
-          <Ring spec={s.ring} color={s.color} unit={s.input.unit} size={size} showUnit={!compact} />
+          <Ring spec={s.ring} color={s.color} unit={s.input.unit} size={size} showUnit={!compact} fit={fit} />
           <div className="text-center">
             <p className="text-xs font-medium text-slate-300">{s.input.label}</p>
             {s.zone && (

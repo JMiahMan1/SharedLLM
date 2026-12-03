@@ -27,6 +27,8 @@ export const MEAL_LABELS: Record<Meal, string> = {
 /** The local calendar day, not the UTC day. */
 /** The 1-5 check-in answers in words (index 0 unused), for energy and mood. */
 export const CHECKIN_WORDS = ['', 'Rough', 'Low', 'Okay', 'Good', 'Great'];
+/** The 1-5 soreness answers in words (index 0 unused), where 1 means none. */
+export const SORE_WORDS = ['', 'None', 'Mild', 'Some', 'Sore', 'Very sore'];
 
 export function localDay(date = new Date()): string {
   const year = date.getFullYear();

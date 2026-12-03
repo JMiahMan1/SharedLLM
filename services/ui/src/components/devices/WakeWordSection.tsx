@@ -85,8 +85,9 @@ export default function WakeWordSection({
                 const checked = wanted.includes(m.id);
                 return (
                   <li key={m.id}>
-                    <label className="flex min-h-9 items-center gap-2 text-xs text-slate-200">
+                    <label className="flex min-h-11 items-center gap-2 text-xs text-slate-200">
                       <input type="checkbox" checked={checked} disabled={saving}
+                        className="h-11 w-5 shrink-0"
                         onChange={() => void toggleModel(m.id)} />
                       <span className="min-w-0 break-words">{m.wake_word}</span>
                       {m.source === 'household' && (

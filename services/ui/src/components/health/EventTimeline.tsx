@@ -84,7 +84,7 @@ export default function EventTimeline({ userId, days = 30 }: Props) {
     <section
       data-testid="event-timeline"
       aria-label="Activity timeline"
-      className="lg:col-span-3 glass-panel rounded-2xl p-4"
+      className="glass-panel rounded-2xl p-4"
     >
       <div className="flex items-center justify-between px-1">
         <h2 className="text-sm font-semibold text-slate-300">Timeline</h2>
