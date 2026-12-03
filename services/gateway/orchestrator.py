@@ -3028,6 +3028,8 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
         if persona_text:
             system += f"\n\n{persona_text}"
     context_parts = [f"Current Date/Time: {now}", _speaker_line(creds)]
+    if str(model or "").strip():
+        context_parts.append(f"Active LLM Model: {str(model).strip()}")
     if turn_note.strip():
         context_parts.append(turn_note.strip())
     # An earlier refusal in the history ("Voice can't control the den TV") must not be copied as this
