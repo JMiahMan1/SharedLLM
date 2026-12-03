@@ -32,6 +32,7 @@ from services.homehub import (  # HA companion apps: login, webhooks, pushes
     bluetooth_api,  # /hub/bluetooth: scanners, devices heard, the room map
     camera_recording,
     camera_recording_api,
+    camera_state_sensor_api,  # /hub/camera-state-sensors: open/closed from a camera picture
     capabilities_api,  # the capability index: which devices can do what
     conversation,  # /hub/conversation/triggers: HA sentence triggers, asked by Jarvis first
     dashboard_api,
@@ -625,6 +626,16 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
     async def list_events(request: Request) -> list[dict[str, Any]]:
         principal(request)
         return [{"event": "state_changed", "listener_count": 1}, {"event": "call_service", "listener_count": 1}]
+
+    @api.get("/api/hub/journal")
+    async def get_journal(request: Request, limit: int = 50) -> list[dict[str, Any]]:
+        """The most recent service calls, newest first, with who asked for each.
+
+        The origin comes from ``X-Jarvis-Origin`` (a person, a routine, a
+        weather rule); the hub's own calls carry none.
+        """
+        admin(request)
+        return list(reversed(hub.journal[-max(1, min(limit, 200)):]))
 
     @api.post("/api/events/{event_type}")
     async def fire_event(event_type: str, request: Request) -> dict[str, str]:
@@ -1396,6 +1407,7 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
     app.include_router(capabilities_api.build_router(runtime, auth))
     app.include_router(live_video_api.build_router(runtime, auth))  # real-time camera video (go2rtc)
     app.include_router(camera_recording_api.build_router(runtime, auth))  # motion recording to Nextcloud
+    app.include_router(camera_state_sensor_api.build_router(runtime, auth))  # open/closed from a camera picture
     app.include_router(statistics_api.build_router(runtime, auth))  # long-term statistics, energy
     app.include_router(recorder.build_router(runtime, auth))  # recorder settings, size report (admins)
     app.include_router(dashboard_api.build_router(runtime, auth))  # Jarvis's Home/Climate pages

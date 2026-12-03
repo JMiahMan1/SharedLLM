@@ -173,6 +173,10 @@ warnings.filterwarnings("ignore", category=InsecureRequestWarning)
 # Setup logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] [%(name)s] %(message)s')
 log = logging.getLogger("execution")
+
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("execution")
 _BACKGROUND_TASKS: set[asyncio.Task] = set()
 
 # Expose for test mocking

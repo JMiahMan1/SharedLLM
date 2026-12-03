@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import HealthToday from '../components/health/HealthToday';
 import HealthSleep from '../components/health/HealthSleep';
 import HealthNutrition from '../components/health/HealthNutrition';
+import { DASHBOARD_CARDS, DEFAULT_DASHBOARD } from '../lib/healthDashboard';
 import { api } from '../services/api';
 import type { HealthSummary, NutritionDay } from '../types/api';
 
@@ -87,6 +88,12 @@ function summary(overrides: Partial<HealthSummary> = {}): HealthSummary {
       weekly_active_minutes: 150,
       metrics: ALL_ON,
       metric_catalog: [],
+      dashboard: DEFAULT_DASHBOARD.map((card) => ({ ...card, hidden: false })),
+      dashboard_catalog: DASHBOARD_CARDS.map((card) => ({
+        key: card.key,
+        label: card.label,
+        default: !card.hidden,
+      })),
     },
     defaults_used: [],
     sleep: {

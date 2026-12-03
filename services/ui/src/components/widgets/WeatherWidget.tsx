@@ -213,7 +213,7 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
               {hours.map((h) => {
                 const hDay = h.is_day == null ? true : Boolean(h.is_day);
                 return (
-                  <li key={h.ts} className="flex w-11 shrink-0 flex-col items-center gap-1 text-center">
+                  <li key={h.ts} className="relative flex w-11 shrink-0 flex-col items-center gap-1 text-center">
                     <span className="text-[10px] text-slate-500">{hourLabel(h.ts, data.utc_offset_seconds)}</span>
                     <WeatherGlyph icon={h.icon} isDay={hDay} label={h.label} moonPhase={moonPhase} />
                     <span className="text-xs font-semibold text-white">{round(h.temp)}°</span>
@@ -235,7 +235,7 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
             <ul className="space-y-1" aria-label="This week">
               {weekDays.map((d, i) => {
                 return (
-                  <li key={d.date} className="flex items-center gap-2 text-xs">
+                  <li key={d.date} className="relative flex items-center gap-2 text-xs">
                     <span className="w-10 shrink-0 text-slate-400">{dayLabel(d.date, i)}</span>
                     <WeatherGlyph icon={d.icon} size={14} label={d.label} />
                     {(d.precip_prob ?? 0) >= 20 ? (

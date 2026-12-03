@@ -116,6 +116,8 @@ async function mockHealth(page: Page, opts: { hourly?: boolean } = {}) {
         alerts: [],
       });
     }
+    // Who the family shares with (Health > Today > Shared with you); nobody shares here.
+    if (p === '/api/health/family') return json({ viewer: 'admin', day: url.searchParams.get('day') ?? today, people: [] });
     if (p === '/api/geo/steps/ranges') {
       const payload = ranges(url.searchParams.get('range') || 'W');
       // Older builds and phones that have not reported hours: the keys are

@@ -59,26 +59,37 @@ from services.gateway.config import (
     RAVEN_HEARTBEAT_INTERVAL,
     RAVEN_HUNG_THRESHOLD,
     RAVEN_MAX_TOTAL_SECONDS,
+    RAVEN_PREEMPTION_WAIT_CAP_SECONDS,
     REDIS_URL,
     STORAGE_SVC,
     WORKSPACE_RUNTIME_SVC,
 )
 from services.gateway.deliverable_sections import (
+    NamedEvidence,
     SectionProgressStall,
+    _evidence_key,
     cut_off_section_correction,
+    deliverable_descriptions,
     deliverable_progress,
     deliverable_stall_steps,
     deliverable_title_from_path,
     deliverable_write_too_large,
+    evidence_batch_nudge,
+    extract_named_evidence,
     first_pending_section,
+    first_section_research_notice,
     is_write_mode_deliverable_read,
     merge_pending_section_bodies,
+    named_evidence_in_text,
     next_section_step,
     progress_notice,
     record_workspace_read,
+    remaining_named_evidence,
     render_skeleton,
+    required_first_fetch_cap,
     salvage_deliverables,
     section_evidence_hint,
+    section_guidance_digest,
     section_patch_guidance,
     section_progress_stall_notice,
     section_progress_stall_steps,
@@ -555,25 +566,25 @@ def _bible_source_key(args: Mapping[str, Any], detail: Mapping[str, Any] | None 
             args.get("sub_action") or args.get("device_action") or raw_action or ""
         ).strip().lower()
     if verb == "read":
-        version = _source_slug(detail.get("version") or args.get("version") or "nkjv", default="bible")
+        version = _source_slug(detail.get("version") or args.get("version"), default="default")
         ref = detail.get("ref") or args.get("ref") or args.get("reference") or ""
         ref_slug = _source_slug(ref, default="")
         return f"bible://{version}/{ref_slug}" if ref_slug else None
     if verb == "study_notes":
-        edition = (
+        edition = _source_slug(
             detail.get("edition") or detail.get("version")
-            or args.get("edition") or args.get("version") or "bible"
+            or args.get("edition") or args.get("version"),
+            default="default",
         )
-        edition_slug = _source_slug(edition, default="bible")
         ref = detail.get("ref") or args.get("ref") or args.get("reference") or ""
         ref_slug = _source_slug(ref, default="")
-        return f"bible://study-notes/{edition_slug}/{ref_slug}" if ref_slug else None
+        return f"bible://study-notes/{edition}/{ref_slug}" if ref_slug else None
     if verb == "votd":
-        version = _source_slug(detail.get("version") or args.get("version") or "nkjv", default="bible")
+        version = _source_slug(detail.get("version") or args.get("version"), default="default")
         day = detail.get("day") or args.get("day") or "today"
         return f"bible://votd/{version}/{_source_slug(day, default='today')}"
     if verb == "search":
-        version = _source_slug(detail.get("version") or args.get("version") or "nkjv", default="bible")
+        version = _source_slug(detail.get("version") or args.get("version"), default="default")
         query = detail.get("q") or detail.get("query") or args.get("q") or args.get("query") or ""
         query_slug = _source_slug(query, default="")
         return f"bible://search/{version}/{query_slug}" if query_slug else None
@@ -609,6 +620,26 @@ def record_bible_source(
     if not message.strip():
         return queued
     args = payload if isinstance(payload, dict) else {}
+    passages = detail.get("passages")
+    if isinstance(passages, dict) and passages:
+        default_version = _source_slug(
+            detail.get("version") or args.get("version"), default="default"
+        )
+        for req_ref, entry in passages.items():
+            if not isinstance(entry, dict) or entry.get("error"):
+                continue
+            passage_text = str(entry.get("text") or "").strip()
+            if not passage_text:
+                continue
+            ver = _source_slug(entry.get("version") or default_version, default="default")
+            ref_slug = _source_slug(entry.get("reference") or req_ref, default="")
+            if not ref_slug:
+                continue
+            key = f"bible://{ver}/{ref_slug}"
+            stored = record_source(sources, key, passage_text)
+            if stored is not None:
+                _remember_persisted_source(persisted, key, stored)
+        return queued
     key = _bible_source_key(args, detail)
     if not key:
         return queued
@@ -788,6 +819,63 @@ def compress_action_log(
     if ledger:
         summary_parts.extend(["", ledger])
     return "\n".join(summary_parts), "\n".join(recent)
+
+
+def _compact_unchanged_workspace_read(
+    exec_data: object,
+    cache: dict[str, dict[str, Any]],
+    step: int,
+) -> Any:
+    """Replace an unchanged same-file re-read with a short note plus pointer.
+
+    A mission that reads the same unchanged file again and again should not get
+    another full re-read in context. If the content is identical to the last read
+    of the same path and window, return a compact "unchanged since step N" note
+    while keeping the content pointer. If the file changed, keep the real read.
+    """
+    if not isinstance(exec_data, dict):
+        return exec_data
+    detail = exec_data.get("detail")
+    if not isinstance(detail, dict):
+        return exec_data
+    path = str(detail.get("path") or "").strip()
+    content = detail.get("content")
+    if not path or not isinstance(content, str):
+        return exec_data
+    key = path.replace("\\", "/").strip("/").lower()
+    content_hash = hashlib.sha256(content.encode("utf-8", errors="replace")).hexdigest()
+    start = detail.get("start_line")
+    end = detail.get("end_line")
+    total = detail.get("total_lines")
+    cached = cache.get(key)
+    if (
+        cached
+        and cached.get("hash") == content_hash
+        and cached.get("start") == start
+        and cached.get("end") == end
+    ):
+        prev_step = int(cached.get("step") or step)
+        note = (
+            f"File {path} unchanged since step {prev_step} "
+            f"(lines {start}-{end} of {total}). "
+            "Use the content already read; re-read only if you need a different range."
+        )
+        compact_detail = {k: v for k, v in detail.items() if k != "content"}
+        compact_detail["unchanged_since_step"] = prev_step
+        compact_detail["note"] = note
+        compact_detail["content_sha256"] = content_hash[:12]
+        compacted = dict(exec_data)
+        compacted["message"] = note
+        compacted["detail"] = compact_detail
+        return compacted
+    cache[key] = {
+        "hash": content_hash,
+        "step": step,
+        "start": start,
+        "end": end,
+        "total": total,
+    }
+    return exec_data
 
 
 def record_workspace_read_sources(
@@ -6243,6 +6331,29 @@ async def _is_kill_flag_set(mission_id: int) -> bool:
     return await _redis_flag_active(f"raven:mission:kill:{mission_id}")
 
 
+def mission_preempted_key(mission_id) -> str:
+    """The Redis key holding the seconds a mission has spent preempted."""
+    return f"raven:mission:preempted_s:{mission_id}"
+
+
+async def _publish_preempted_seconds(mission_id, seconds: float) -> None:
+    """Publish how many seconds this mission has spent preempted.
+
+    The worker enforces the mission's hard deadline by wall clock, so the
+    preempted seconds have to be visible outside the loop: time the mission
+    spent waiting for the household is not time it spent working. The worker
+    adds these seconds to the time it allows the mission, so a mission
+    preempted for longer than its remaining time still finishes.
+    """
+    if not mission_id:
+        return
+    try:
+        r = await _get_redis_cmd()
+        await r.set(mission_preempted_key(mission_id), f"{max(0.0, float(seconds)):.3f}")
+    except Exception as e:
+        log.warning(f"[AgentLoop] Could not publish the preempted seconds of mission {mission_id}: {e}")
+
+
 #: How often a paused mission re-checks its pause and kill keys.
 PAUSE_POLL_SECONDS = 5.0
 
@@ -6271,6 +6382,7 @@ async def _mission_pause_requested(mission_id: int, pause_key: str) -> bool:
 async def _await_mission_resume(
     mission_id: int,
     stream_event: Callable[[str, str], Awaitable[Any]],
+    preempted_base: float = 0.0,
 ) -> bool:
     """Block until a mission is resumed (or killed).
 
@@ -6282,6 +6394,9 @@ async def _await_mission_resume(
     observed, and any signal published after subscribe is delivered.
 
     ``stream_event`` is passed in (it is a closure nested inside AgentLoop).
+    ``preempted_base`` is the time the mission was preempted before this
+    pause; the seconds spent waiting here are published while the mission
+    waits, so the worker's deadline does not count them.
     """
     from services.gateway.messaging import mission_pause_event
 
@@ -6307,6 +6422,8 @@ async def _await_mission_resume(
             return False
         log.warning(f"[AgentLoop] MISSION PAUSED for {mission_id}. Waiting for resume signal.")
         await stream_event("system", "Mission paused, waiting for LLM access to become available.")
+        loop = asyncio.get_running_loop()
+        paused_at = loop.time()
         # Poll rather than listen forever: the pause key expires (an hour) with
         # nothing published, and listen() then never returned, holding the one
         # worker every chat reply waits on. A missing key counts as resumed.
@@ -6335,6 +6452,9 @@ async def _await_mission_resume(
                 log.warning(f"[AgentLoop] MISSION KILL SIGNAL RECEIVED while paused for {mission_id}. Terminating.")
                 await stream_event("system", "Mission terminated by user.")
                 return True
+            # The wait is time the mission did not work: publish it so the
+            # worker's deadline keeps counting the work, not the wait.
+            await _publish_preempted_seconds(mission_id, preempted_base + (loop.time() - paused_at))
         log.info(f"[AgentLoop] Mission {mission_id} resumed.")
         await stream_event("system", "Mission resumed.")
         return False
@@ -6347,6 +6467,74 @@ async def _await_mission_resume(
         if r_ps is not None:
             with contextlib.suppress(Exception):
                 await r_ps.close()
+
+
+async def _wait_for_preemption_clear(
+    mission_id: int,
+    stream_event: Callable[[str, str], Awaitable[Any]],
+    cap_seconds: float,
+    preempted_base: float = 0.0,
+) -> tuple[bool, float]:
+    """Wait for a preemption to lift, backing off from 5 s up to 60 s.
+
+    Returns ``(cleared, waited_seconds)``. ``cleared`` is True once the
+    preemption ended; False when the mission stayed preempted for longer than
+    ``cap_seconds`` (continuous preemption) and the caller should pause it
+    cleanly instead of failing it. Kill signals are honoured while waiting.
+
+    The seconds spent waiting are published while the mission waits, so the
+    worker does not count the preemption against the mission's deadline.
+    """
+    from services.gateway.messaging import PREEMPTED, mission_pause_event
+
+    pause_key = f"raven:mission:pause:{mission_id}"
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    delay = 5.0
+    announced = False
+
+    while True:
+        waited = loop.time() - started
+        if waited >= cap_seconds:
+            return False, waited
+
+        try:
+            if await _is_kill_flag_set(mission_id):
+                return False, waited
+        except Exception as e:
+            log.warning(f"[AgentLoop] Kill-flag check failed while waiting for preemption on mission {mission_id}: {e}")
+
+        event = mission_pause_event(mission_id)
+        event_set = event is not None and event.is_set()
+        redis_preempted = False
+        try:
+            r_cmd = await _get_redis_cmd()
+            val = await r_cmd.get(pause_key)
+            redis_preempted = str(val or "").strip().upper() == PREEMPTED
+        except Exception as e:
+            log.warning(f"[AgentLoop] Pause-flag read failed while waiting for preemption on mission {mission_id}: {e}")
+
+        if not event_set and not redis_preempted:
+            if announced:
+                log.info(f"[AgentLoop] Mission {mission_id} resumed after household preemption ({waited:.1f}s).")
+                await stream_event("system", "Mission resumed.")
+            return True, waited
+
+        # The preemption is time the mission did not work: publish it so the
+        # worker's deadline keeps counting the work, not the wait.
+        await _publish_preempted_seconds(mission_id, preempted_base + waited)
+
+        if not announced:
+            log.info(f"[AgentLoop] Mission {mission_id} paused for a household request.")
+            await stream_event("system", "Mission paused for a household request.")
+            announced = True
+
+        sleep_for = min(delay, 60.0, max(0.0, cap_seconds - waited))
+        if sleep_for <= 0:
+            return False, waited
+        await asyncio.sleep(sleep_for)
+        delay = min(delay * 2, 60.0)
+
 
 # Phrases that indicate the model believes the mission is genuinely done. When a
 # no-tool text reply contains one of these AND the mission has already produced
@@ -6382,6 +6570,11 @@ MISSION_STOPPED_PREFIXES = (
     # v20: the loop ended on a step/time cap and even the dedicated salvage
     # write could not create the required deliverable.
     "required deliverable",
+)
+
+#: A clean pause is resumable and must not be recorded as a failed mission.
+MISSION_PAUSED_PREFIXES = (
+    "mission paused:",
 )
 
 #: How a salvage-on-stop result starts when the report could not be fully cited.
@@ -6472,6 +6665,11 @@ def mission_stopped_early(result: str | None) -> bool:
     return str(result or "").strip().lower().startswith(MISSION_STOPPED_PREFIXES)
 
 
+def mission_paused(result: str | None) -> bool:
+    """True when ``result`` says the mission paused cleanly and can resume."""
+    return str(result or "").strip().lower().startswith(MISSION_PAUSED_PREFIXES)
+
+
 def is_batch_placeholder(result: str | None) -> bool:
     """The loop's internal "[batch] <tool>" marker, which is not an answer."""
     text = str(result or "").strip()
@@ -6488,7 +6686,7 @@ def should_persist_learning(result: str) -> bool:
     # "SYSTEM ERROR: Inference failed..." and "MISSION TERMINATED: ..." used to
     # pass every check below, so missions whose model was down were stored as
     # completed (and their lesson as a success).
-    if mission_stopped_early(result) or is_batch_placeholder(result):
+    if mission_stopped_early(result) or mission_paused(result) or is_batch_placeholder(result):
         return False
     result_lower = result.lower().strip()
 
@@ -7528,6 +7726,21 @@ def _is_context_overflow_error(error_msg: str) -> bool:
     return any(p in lower for p in _FUEL_CONTEXT_OVERFLOW_PATTERNS)
 
 
+def _is_preempted_provider_error(error: Exception) -> bool:
+    """True when the provider rejected inference because a higher-priority job preempted it.
+
+    The local inference server signals preemption with a structured error like
+    ``{'type': 'preempted', 'message': 'Interrupted for a voice request; retry later.'}``.
+    Match the structured type when present and fall back to the message text so the
+    retry loop never burns attempts on a preemption.
+    """
+    for arg in getattr(error, "args", ()):
+        if isinstance(arg, dict) and str(arg.get("type", "")).strip().lower() == "preempted":
+            return True
+    text = str(error).lower()
+    return "preempted" in text and ("voice request" in text or "retry later" in text or "'type': 'preempted'" in text or '"type": "preempted"' in text)
+
+
 def _compact_conversation(conv: list[dict], mission_vram_params: dict | None = None) -> list[dict]:
     """Token-based conversation compaction with bounded mission log note.
 
@@ -7704,6 +7917,31 @@ def _hard_compact_conversation(
         newest["content"] = "[truncated]\n" + (newest.get("content", "") or "")[-keep_chars:]
         hard_kept = [newest]
     return _no_consecutive_user([system_msg, pinned, *hard_kept])
+
+
+_WORKSPACE_CREATE_PLAN_STEP = re.compile(r"^[ \t]*(\d+)[.)]?[ \t]+WORKSPACE_CREATE\b", re.IGNORECASE)
+
+
+def _plan_avoid_duplicate_workspace(plan: str, workspace_id: str | None) -> str:
+    """Rewrite a generated plan so it never creates a workspace it already has.
+
+    A mission that already has a workspace (dispatched from a workspace chat, or a
+    chain inheriting the parent's) must plan against that workspace: the runtime
+    resolves it and forbids a second create. The planner's generic rule covers the
+    prose; this check keeps a drifted generated plan from reintroducing a create
+    step that would spawn a throwaway ``raven-<project>`` workspace instead of
+    working in the workspace the mission already belongs to.
+    """
+    if not workspace_id or "WORKSPACE_CREATE" not in plan.upper():
+        return plan
+    kept: list[str] = []
+    for line in plan.splitlines():
+        step = _WORKSPACE_CREATE_PLAN_STEP.match(line)
+        if step:
+            kept.append(f"{step.group(1)}. Use the assigned workspace '{workspace_id}' for this step; do NOT create another.")
+            continue
+        kept.append(line)
+    return "\n".join(kept)
 
 
 async def AgentLoop(query: str, selected_model: str, full_system: str, short_term: list, rag_user: str, creds: ResolvedCredentials, mission_id: int | None = None, rag_context: str = "", show_thinking: bool = False, workspace_id: str | None = None, history_log: str | None = None) -> Any:
@@ -7994,6 +8232,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     # normal completion tail (worker-side gates finalize missions early).
     RAVEN_AUDIT_CHECKPOINT_EVERY = 5
     loop_start = asyncio.get_event_loop().time()
+    preempted_total_seconds = 0.0
+    #: The value last published to Redis, so the worker only hears real changes.
+    preempted_published = 0.0
     exec_data = None
     ans = ""
     successful_tool_calls = 0
@@ -8115,7 +8356,28 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     _write_mode = False
     _last_write_mode_refusal: str | None = None
     _write_read_history: dict[str, dict] = {}
+    # Same-file re-read compaction: an unchanged file returns a short note plus a
+    # pointer instead of another full read; a changed file is read normally.
+    _workspace_read_cache: dict[str, dict[str, Any]] = {}
     _clone_records: list[repo_clone_sources.CloneRecord] = []
+
+    # --- NAMED EVIDENCE FROM THE BRIEF ------------------------------------
+    # The brief names passages, terms, URLs and files it expects the mission to
+    # fetch. Track which were fetched so a one-call-per-step model gets a batch
+    # nudge, and so first fetches of named items are progress within a cap.
+    _named_evidence: list[NamedEvidence] = extract_named_evidence(
+        query,
+        exclude=(
+            list(_required_deliverable_paths) + sorted(_PSEUDO_DELIVERABLE_PATHS)
+        ),
+    )
+    _fetched_evidence_keys: set[str] = set()
+    _last_step_first_fetches = 0
+    _evidence_nudge: str | None = None
+    _evidence_nudge_key: tuple | None = None
+    # The stall may arm before any section exists; its first section's named
+    # research is allowed through once.
+    _first_section_research_allowed = True
 
     # --- PLANNING PHASE ---
     try:
@@ -8136,6 +8398,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         )
         generated_plan = plan_data.get("message", {}).get("content", "").strip()
         if generated_plan:
+            # A mission that already has a workspace plans against it, never against
+            # a second one: the planner rules say so, this check holds a drifted plan
+            # to the same line.
+            if workspace_id:
+                generated_plan = _plan_avoid_duplicate_workspace(generated_plan, workspace_id)
             action_log.append(f"PLAN GENERATED:\n{generated_plan}")
             log.info(f"[AgentLoop] Planning phase complete. Plan:\n{generated_plan[:500]}")
             await stream_event(
@@ -8194,9 +8461,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
     # Section-progress stall: count steps with a pending deliverable section
     # and no answered section, regardless of how many new sources arrive. New
-    # evidence is not progress; only a section body replaced is.
+    # evidence is not progress; only a section body replaced is. First fetches
+    # of items the brief names are the exception, within a bounded allowance.
+    _section_stall_steps = section_progress_stall_steps(max_iterations)
     _section_progress_stall = SectionProgressStall(
-        section_progress_stall_steps(max_iterations)
+        _section_stall_steps,
+        required_first_fetch_cap=required_first_fetch_cap(
+            len(_named_evidence), _section_stall_steps
+        ),
     )
 
     # Runtime hard wall-clock cap for a single mission. Operational config MUST be
@@ -8245,6 +8517,20 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         except Exception as _restore_err:
             log.warning(f"[AgentLoop] Could not restore persisted sources: {_restore_err}")
         await _persist_mission_query()
+
+    # A source restored from disk was already fetched. Do not let a brief-named
+    # item that happens to be cached count as a first fetch (the requirement is
+    # that re-reads and already-cached sources still advance the stall clock).
+    if _named_evidence:
+        _cached_haystack = "\n".join(
+            text
+            for key, text in _mission_sources.items()
+            if key != MISSION_SOURCE_KEY and isinstance(text, str)
+        )
+        _fetched_evidence_keys.update(
+            _evidence_key(text)
+            for text in named_evidence_in_text(_named_evidence, _cached_haystack)
+        )
 
     def _persisted_paths_note(text: object, *, limit: int = 5) -> str:
         """Point a citation-fix message at the persisted file for its sources."""
@@ -8829,6 +9115,153 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             )
 
 
+    def _write_mode_reason() -> str:
+        """Why write mode is on, for truthful logs and notices."""
+        if _write_truncated_notice:
+            return "cut-off write"
+        if _section_progress_stall.armed:
+            return "section-progress stall"
+        if _escalation_armed:
+            return "write-now point"
+        return "write mode"
+
+
+    async def _allow_first_section_research(call: object) -> str | None:
+        """Let one research fetch that names the pending first section through.
+
+        The section-progress stall can arm before any section exists; the first
+        section then needs the fetch its own heading names.  Consume the
+        one-shot allowance only when the fetch is actually allowed.
+        """
+        nonlocal _first_section_research_allowed
+        if not (
+            _first_section_research_allowed
+            and _section_progress_stall.armed
+            and not any(_deliverable_answered.values())
+        ):
+            return None
+        if not isinstance(call, dict):
+            return None
+        notice = first_section_research_notice(
+            _normalized_action(call),
+            _call_payload(call),
+            pending_sections=_section_pending_titles,
+            reason=_write_mode_reason(),
+            num_predict=_live_num_predict(),
+        )
+        if not notice:
+            return None
+        _first_section_research_allowed = False
+        log.info(
+            f"[AgentLoop] First-section research allowed once at "
+            f"iteration {iter_num}/{max_iterations}: {notice}"
+        )
+        action_log.append(f"ITERATION {iter_num}: {notice}")
+        await stream_event("system", f"ITERATION {iter_num}: {notice}")
+        return notice
+
+
+    def _note_named_evidence_fetch(
+        action_name: object, payload: object, result: object = None
+    ) -> list[str]:
+        """Mark brief-named items this successful call fetched, first time only."""
+        nonlocal _last_step_first_fetches
+        if not _named_evidence:
+            return []
+        if not _is_read_only_call({"action": str(action_name or "")}):
+            return []
+        if isinstance(result, dict):
+            status = str(result.get("status") or "").upper()
+            if status and status not in ("SUCCESS", "OK", "PARTIAL"):
+                return []
+        haystack = json.dumps(payload or {}, ensure_ascii=False, default=str)
+        remaining = remaining_named_evidence(
+            _named_evidence, _fetched_evidence_keys
+        )
+        newly = named_evidence_in_text(remaining, haystack)
+        for text in newly:
+            _fetched_evidence_keys.add(_evidence_key(text))
+        if newly:
+            _last_step_first_fetches += len(newly)
+        return newly
+
+
+    def _maybe_evidence_nudge(
+        template_call: object,
+        fetched: list[str],
+        *,
+        returned_calls: int,
+    ) -> None:
+        """Nudge a one-call-per-step model to batch the remaining named items."""
+        nonlocal _evidence_nudge, _evidence_nudge_key
+        if returned_calls != 1 or not fetched:
+            return
+        fetched_key = _evidence_key(fetched[0])
+        kind = next(
+            (
+                item.kind
+                for item in _named_evidence
+                if _evidence_key(item.text) == fetched_key
+            ),
+            None,
+        )
+        remaining = remaining_named_evidence(
+            _named_evidence, _fetched_evidence_keys
+        )
+        if kind:
+            same_kind = [item for item in remaining if item.kind == kind]
+            if len(same_kind) >= 2:
+                remaining = same_kind
+        if len(remaining) < 2:
+            return
+        key = (
+            str((template_call or {}).get("action") or ""),
+            tuple(sorted(_evidence_key(item.text) for item in remaining)),
+        )
+        if key == _evidence_nudge_key:
+            return
+        nudge = evidence_batch_nudge(template_call, fetched[0], remaining)
+        if not nudge:
+            return
+        _evidence_nudge = nudge
+        _evidence_nudge_key = key
+        action_log.append(
+            f"BATCH NUDGE: {len(remaining)} named item(s) remain; fetch them "
+            "together in one reply."
+        )
+
+
+    def _section_digest(path: str, section: str) -> str | None:
+        """Cached-source excerpts the pending section or deliverable references."""
+        if not _mission_sources or not section:
+            return None
+        # The stored mission query is not a fetched source; it would match every
+        # term the brief names and crowd out the real excerpts.
+        cached_sources = {
+            key: text
+            for key, text in _mission_sources.items()
+            if key != MISSION_SOURCE_KEY
+        }
+        if not cached_sources:
+            return None
+        required = (
+            required_items_for_file(_required_items, path) if path else []
+        )
+        if path:
+            description = deliverable_descriptions(
+                query, _required_deliverable_paths
+            ).get(str(path).strip(), "")
+            if description:
+                required = [*required, description]
+        return section_guidance_digest(
+            section,
+            required,
+            cached_sources,
+            source_files=_source_files,
+            exclude=_required_deliverable_paths,
+        )
+
+
     async def _compress_context() -> tuple[str, str]:
         """Compress action_log into a summary + recent entries to prevent context bloat.
 
@@ -9026,7 +9459,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         iter_start = asyncio.get_event_loop().time()
 
         # --- HARD TIMEOUT CHECK ---
-        elapsed_total = iter_start - loop_start
+        elapsed_total = max(0.0, iter_start - loop_start - preempted_total_seconds)
         if elapsed_total > raven_max_total:
             log.error(f"[AgentLoop] HARD TIMEOUT after {elapsed_total:.0f}s at iteration {iter_num}")
             # Surface what actually got done. The raw `ans` may hold an internal
@@ -9058,7 +9491,12 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         # --- PAUSE FOR LLM ACCESS (Redis pub/sub; replaces 5s poll loop) ---
         if mission_id:
             try:
-                killed_while_paused = await _await_mission_resume(mission_id, stream_event)
+                _pause_started = asyncio.get_event_loop().time()
+                killed_while_paused = await _await_mission_resume(mission_id, stream_event, preempted_total_seconds)
+                preempted_total_seconds += max(0.0, asyncio.get_event_loop().time() - _pause_started)
+                if preempted_total_seconds > preempted_published:
+                    preempted_published = preempted_total_seconds
+                    await _publish_preempted_seconds(mission_id, preempted_total_seconds)
                 if killed_while_paused:
                     await _clear_checkpoint()
                     return "MISSION TERMINATED: User requested cancellation via control plane."
@@ -9258,6 +9696,16 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         file_count=len(_progress),
                         max_chars=section_write_max_chars(_live_num_predict()),
                     )
+                    _pending_section_title = (
+                        _section_pending_titles[0]
+                        if _section_pending_titles
+                        else ""
+                    )
+                    _digest_text = _section_digest(
+                        _section_pending_path, _pending_section_title
+                    )
+                    if _digest_text:
+                        _progress_notice = f"{_progress_notice}\n\n{_digest_text}"
                     _stream_key = (_section_pending_path, _total_all, _answered_all)
                     if _deliverable_streams.get(_section_pending_path) != (_total_all, _answered_all):
                         _deliverable_streams[_section_pending_path] = (_total_all, _answered_all)
@@ -9304,10 +9752,15 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     # sources but never answers a section is still stalled.
                     # Counted independently of the source fingerprint above, so
                     # new web/Bible results cannot reset it; cached re-reads
-                    # add nothing and therefore also count as no progress.
+                    # add nothing and therefore also count as no progress. A
+                    # step that first-fetched brief-named items is exempt,
+                    # within the stall's own cap.
                     _section_stall_tripped = _section_progress_stall.observe(
-                        _answers_now, pending=True
+                        _answers_now,
+                        pending=True,
+                        required_first_fetch=_last_step_first_fetches > 0,
                     )
+                    _last_step_first_fetches = 0
                     if _section_stall_tripped:
                         _first_section = (
                             _section_pending_titles[0]
@@ -9352,6 +9805,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         if _progress_notice
                         else _write_truncated_notice
                     )
+            # The previous step's first-fetch count is consumed by the stall
+            # observation above; never let it leak into an idle mission.
+            _last_step_first_fetches = 0
             _guidance = build_adaptive_guidance(
                 workspace_id=workspace_id,
                 files_written=len(_written_files),
@@ -9377,6 +9833,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 _pending_research_redirect = None
             if _guidance:
                 user_content += "\n\n" + _guidance
+            if _evidence_nudge:
+                user_content += "\n\n" + _evidence_nudge
+                _evidence_nudge = None
             _objectives_line = _discipline.line()
             if _objectives_line:
                 user_content += "\n\n" + _objectives_line
@@ -9439,7 +9898,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     return "MISSION FAILED: local GPU stayed busy for 30 minutes"
 
                 try:
-                    for retry_count in range(MAX_INFERENCE_RETRIES):
+                    retry_count = 0
+                    while retry_count < MAX_INFERENCE_RETRIES:
                         try:
                             # Stick to the requested model for all attempts
                             model_to_use = selected_model
@@ -9520,6 +9980,44 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         except SlotBusyError:
                             raise  # propagate to outer while-loop; does NOT consume a retry
                         except Exception as e:
+                            if _is_preempted_provider_error(e) and mission_id:
+                                log.info(
+                                    f"[AgentLoop] Inference preempted for mission {mission_id} on attempt {retry_count + 1}; waiting for resume."
+                                )
+                                cleared, waited = await _wait_for_preemption_clear(
+                                    mission_id,
+                                    stream_event,
+                                    RAVEN_PREEMPTION_WAIT_CAP_SECONDS,
+                                    preempted_total_seconds,
+                                )
+                                preempted_total_seconds += waited
+                                if preempted_total_seconds > preempted_published:
+                                    preempted_published = preempted_total_seconds
+                                    await _publish_preempted_seconds(mission_id, preempted_total_seconds)
+                                if not cleared:
+                                    try:
+                                        if await _is_kill_flag_set(mission_id):
+                                            heartbeat_stop.set()
+                                            await hb_task
+                                            await _clear_checkpoint()
+                                            return "MISSION TERMINATED: User requested cancellation via control plane."
+                                    except Exception:
+                                        pass
+                                    log.warning(
+                                        f"[AgentLoop] Mission {mission_id} preempted for {waited:.0f}s (cap {RAVEN_PREEMPTION_WAIT_CAP_SECONDS}s); pausing cleanly."
+                                    )
+                                    await stream_event(
+                                        "system",
+                                        f"Mission paused: household preemption exceeded {int(RAVEN_PREEMPTION_WAIT_CAP_SECONDS)}s wait cap.",
+                                    )
+                                    heartbeat_stop.set()
+                                    await hb_task
+                                    await _clear_checkpoint()
+                                    return (
+                                        "MISSION PAUSED: Preempted by higher-priority household requests for "
+                                        f"longer than {int(RAVEN_PREEMPTION_WAIT_CAP_SECONDS)}s; paused cleanly."
+                                    )
+                                continue
                             error_str = str(e)
                             # Overflow recovery: if context exceeded, do NOT retry identical
                             # messages. Compact hard (to 50% of budget) and retry once.
@@ -9540,6 +10038,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                 wait_time = 5
                                 log.info(f"[AgentLoop] Retrying after hard-compact in {wait_time}s...")
                                 await asyncio.sleep(wait_time)
+                                retry_count += 1
                                 continue
                             log.warning(f"[AgentLoop] Inference attempt {retry_count + 1} failed: {e}")
                             if retry_count < MAX_INFERENCE_RETRIES - 1:
@@ -9557,6 +10056,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                 wait_time = 5 * (retry_count + 1)
                                 log.info(f"[AgentLoop] Retrying in {wait_time}s...")
                                 await asyncio.sleep(wait_time)
+                                retry_count += 1
+                                continue
                             else:
                                 raise e  # Re-raise on final failure
                     break  # inference succeeded - exit the outer while-loop
@@ -9672,6 +10173,13 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             # is executed; anything else (reads, shells, patches of other
             # files) is refused here, before the batch members fan out.
             _gate_call = batch[0] if batch else None
+            # If the section-progress stall armed before any section existed,
+            # let the first section's own named research through exactly once,
+            # then enforce write mode for everything after it.  The helper is
+            # called again for a single-object reply, which is not a batch.
+            _first_section_fetch_notice = await _allow_first_section_research(
+                _gate_call
+            )
             if _gate_due and _gate_missing and _gate_call is not None:
                 _gate_refusal = deliverable_deadline_gate(
                     deadline_due=True,
@@ -9698,8 +10206,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             # Section escalation: past the write-now point with pending
             # sections (or past the hard deadline with the file written but
             # still pending), research is refused until a section gets filled.
-            if _gate_call is not None and not (_gate_due and _gate_missing) and (
-                _escalation_armed or (_gate_due and _section_pending_titles)
+            if (
+                _gate_call is not None
+                and not _first_section_fetch_notice
+                and not (_gate_due and _gate_missing)
+                and (_escalation_armed or (_gate_due and _section_pending_titles))
             ):
                     _gate_normalized = _normalized_action(_gate_call)
                     if (
@@ -9732,6 +10243,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         _gate_refusal = await _with_current_section_patch_anchor(
                             _gate_refusal
                         )
+                        _gate_digest = _section_digest(
+                            _section_pending_path,
+                            _section_pending_titles[0]
+                            if _section_pending_titles
+                            else "",
+                        )
+                        if _gate_digest:
+                            _gate_refusal = f"{_gate_refusal}\n\n{_gate_digest}"
                         log.warning(
                             f"[AgentLoop] Deliverable sections gate: refusing "
                             f"{_normalized_action(_gate_call)!r} at iteration "
@@ -9748,12 +10267,17 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         )
                         await stream_event("system", f"ITERATION {iter_num}: {_gate_refusal}")
                         continue
-            # Write-mode after a cut-off write: until one section is answered,
-            # re-reading an already-read file and new external research are
-            # refused so the next reply writes the named section instead.
-            if _write_mode and _gate_call is not None:
+            # Write-mode: until one section is answered, re-reading an
+            # already-read file and new external research are refused so the
+            # next reply writes the named section instead.
+            if (
+                _write_mode
+                and _gate_call is not None
+                and not _first_section_fetch_notice
+            ):
                 _wm_action = _normalized_action(_gate_call)
                 _wm_payload = _call_payload(_gate_call)
+                _wm_reason = _write_mode_reason()
                 _wm_patch_anchor = await _current_section_patch_anchor()
                 _wm_deliverable_read = bool(
                     _wm_patch_anchor
@@ -9769,13 +10293,22 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     num_predict=_live_num_predict(),
                     patch_anchor=_wm_patch_anchor,
                     previous_refusal=_last_write_mode_refusal,
+                    write_mode_reason=_wm_reason,
                 )
                 if _wm_refusal:
+                    _wm_digest = _section_digest(
+                        _section_pending_path,
+                        _section_pending_titles[0]
+                        if _section_pending_titles
+                        else "",
+                    )
+                    if _wm_digest:
+                        _wm_refusal = f"{_wm_refusal}\n\n{_wm_digest}"
                     _last_write_mode_refusal = (
                         None if _wm_deliverable_read else _wm_refusal
                     )
                     log.warning(
-                        f"[AgentLoop] Write-mode after a cut-off write: "
+                        f"[AgentLoop] Write-mode ({_wm_reason}): "
                         f"{'answering' if _wm_deliverable_read else 'refusing'} "
                         f"{_wm_action!r} at iteration "
                         f"{iter_num}/{max_iterations}: {_wm_refusal}"
@@ -9848,6 +10381,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     )
                     _closed_web_budget = max(0, _closed_web_budget)
                     _ro_results = (_ro_combined.get("detail") or {}).get(_BATCH_RESULTS_KEY) or []
+                    # Compact unchanged same-file re-reads before they enter context:
+                    # a changed file keeps the real read, an unchanged one gets a short
+                    # "unchanged since step N" note plus the content pointer.
+                    for _ri, (_rcall, _rres) in enumerate(zip(_ro_group, _ro_results, strict=False)):
+                        if _normalized_action(_rcall) == "workspacefilereadrequest":
+                            _ro_results[_ri] = _compact_unchanged_workspace_read(
+                                _rres, _workspace_read_cache, iter_num,
+                            )
                     _ro_successes = [r for r in _ro_results if not is_tool_failure(r)]
                     successful_tool_calls += len(_ro_successes)
                     if _ro_combined.get("all_repeated"):
@@ -9892,6 +10433,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             (_ro_res.get("detail") if isinstance(_ro_res, dict) else None),
                             iter_num,
                         )
+                        _note_named_evidence_fetch(_act, _ro_payload, _ro_res)
                         if (
                             isinstance(_ro_res, dict)
                             and str(_ro_res.get("status") or "").upper()
@@ -10000,6 +10542,16 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                 evidence_hint=_cut_off_hint,
                                 patch_anchor=_cut_off_patch_anchor,
                             )
+                            _cut_off_digest = _section_digest(
+                                _section_pending_path,
+                                _section_pending_titles[0]
+                                if _section_pending_titles
+                                else "",
+                            )
+                            if _cut_off_digest:
+                                _cut_off_correction = (
+                                    f"{_cut_off_correction}\n\n{_cut_off_digest}"
+                                )
                         _write_truncated_notice = truncated_write_notice(
                             _section_pending_path, next_step=_cut_off_next_step
                         )
@@ -10012,6 +10564,12 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     _extraction_meta["_correction_logged"] = True
             if not isinstance(tool_data, dict):
                 tool_data = None
+            if _first_section_fetch_notice is None and isinstance(tool_data, dict):
+                # A single-object reply is not a batch, so the allowance above
+                # saw no call; try the call the loop is about to execute.
+                _first_section_fetch_notice = await _allow_first_section_research(
+                    tool_data
+                )
 
             # Honest per-iteration observability: which guidance branch the pipeline
             # showed the model this turn, and how many tool calls it returned. Makes
@@ -10665,8 +11223,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         # calls): between the write-now point and the first section fill,
         # research is refused; past the hard deadline, everything but a
         # deliverable-targeting write/patch is refused, naming the sections.
-        if not (_gate_due and _gate_missing) and (
-            _escalation_armed or (_gate_due and _section_pending_titles)
+        if (
+            not (_gate_due and _gate_missing)
+            and not _first_section_fetch_notice
+            and (_escalation_armed or (_gate_due and _section_pending_titles))
         ):
                 _gate_normalized = _gate_write_actions(action_name)
                 if (
@@ -10712,9 +11272,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     )
                     continue
 
-        # Write-mode after a cut-off write: refuse an already-covered re-read
-        # or new external research until a section is written.
-        if _write_mode:
+        # Write-mode: refuse an already-covered re-read or new external research
+        # until a section is written. The one-shot first-section research
+        # allowance (above) also covers this second gate.
+        if _write_mode and not _first_section_fetch_notice:
             _wm_action = _gate_write_actions(action_name)
             _wm_payload = _call_payload(tool_data)
             _wm_patch_anchor = await _current_section_patch_anchor()
@@ -10723,6 +11284,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             ) and is_write_mode_deliverable_read(
                 _wm_action, _wm_payload, _section_pending_path
             )
+            _wm_reason = _write_mode_reason()
             _wm_refusal = write_mode_refusal(
                 _wm_action,
                 _wm_payload,
@@ -10732,13 +11294,22 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 num_predict=_live_num_predict(),
                 patch_anchor=_wm_patch_anchor,
                 previous_refusal=_last_write_mode_refusal,
+                write_mode_reason=_wm_reason,
             )
             if _wm_refusal:
+                _wm_digest = _section_digest(
+                    _section_pending_path,
+                    _section_pending_titles[0]
+                    if _section_pending_titles
+                    else "",
+                )
+                if _wm_digest:
+                    _wm_refusal = f"{_wm_refusal}\n\n{_wm_digest}"
                 _last_write_mode_refusal = (
                     None if _wm_deliverable_read else _wm_refusal
                 )
                 log.warning(
-                    f"[AgentLoop] Write-mode after a cut-off write: "
+                    f"[AgentLoop] Write-mode ({_wm_reason}): "
                     f"{'answering' if _wm_deliverable_read else 'refusing'} "
                     f"{_wm_action!r} at iteration {iter_num}/{max_iterations}: "
                     f"{_wm_refusal}"
@@ -11976,6 +12547,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         except Exception as _ps_e:
                             log.warning(f"[AgentLoop] Failed to refresh section state after write: {_ps_e}")
 
+                    # Compact unchanged same-file re-reads before they enter context:
+                    # a changed file keeps the real read, an unchanged one gets a short
+                    # "unchanged since step N" note plus the content pointer.
+                    if lookup_action == "workspacefilereadrequest":
+                        exec_data = _compact_unchanged_workspace_read(
+                            exec_data, _workspace_read_cache, iter_num,
+                        )
+
                     # Record sources BEFORE scrubbing so full_content survives for
                     # persistence; sanitize only after that point.
                     _persist_records: list[dict] = []
@@ -11998,6 +12577,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         payload,
                         (exec_data.get("detail") if isinstance(exec_data, dict) else None),
                         iter_num,
+                    )
+                    _fetched_named = _note_named_evidence_fetch(
+                        lookup_action, payload, exec_data
+                    )
+                    _maybe_evidence_nudge(
+                        {"action": lookup_action, "payload": payload},
+                        _fetched_named,
+                        returned_calls=_returned_calls,
                     )
                     if (
                         lookup_action in _WEB_READ_ACTIONS

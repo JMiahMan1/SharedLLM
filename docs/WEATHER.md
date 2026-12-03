@@ -1,7 +1,8 @@
 # Weather
 
-The household forecast, weather reminders sent to phones (and actions they
-run), the weather on the dashboard and calendar, and the weather measured
+The household forecast, weather notices sent to phones (the admin's reminder
+rules, built-in storms and upcoming events, official warnings and a morning
+outlook), the weather on the dashboard and calendar, and the weather measured
 against energy use and anything else a sensor or service tracks. One source,
 one cache, one event stream, many readers.
 
@@ -89,6 +90,26 @@ temperature) always use the household forecast (`GET /api/weather?household=true
 Household weather reminders keep the places the admin set them for. Deleting
 a user deletes their weather choice.
 
+### Each person's weather notices
+
+Under the place and units on **Settings > Weather** are four switches and a
+time. They are stored in the same `UserWeatherSetting` row (`notifications`
+and `outlook_time`) and returned by `GET/PUT /api/users/me/weather`:
+
+| Setting | Default | What it controls |
+|---|---|---|
+| `notifications.storms` | on | Built-in storm and upcoming event notices (thunderstorms, heavy rain, snow, freezing rain, high gusts, extreme heat or cold, a big temperature drop) |
+| `notifications.warnings` | on | Official US National Weather Service warnings at home |
+| `notifications.outlook` | on for adults, off for children and teens | The morning outlook |
+| `notifications.reminders` | on | The admin's `weather_reminders` rules that name the person, or name everyone |
+| `outlook_time` | `06:30` | Local household time for the morning outlook |
+
+A missing key uses its default, so a person can switch one thing off without
+resetting the others. The switches are per person; the category switches in
+Settings > Notifications remain the household-wide mute for all weather
+notices. The outlook time uses the household time zone, not each person's
+phone zone.
+
 ## Forecast and cache
 
 Execution caches each location's forecast in Redis
@@ -114,10 +135,22 @@ the forecast meets it within the next `hours`:
 | `freeze` | 24 h | 32 °F / 0 °C | any hour at or below |
 | `heat` | 24 h | 95 °F / 35 °C | any hour at or above |
 | `wind` | 12 h | 40 mph / 65 km/h | gusts at or above |
+| `thunderstorm` | 12 h | none | an hour with thunder, lightning or hail |
+| `heavy_rain` | 12 h | 0.2 in / 5 mm an hour | an hour at or above, or a very wet day |
+| `freezing_rain` | 12 h | 0.1 in / 2.5 mm | freezing rain, ice pellets or sleet |
+| `cold` | 24 h | 10 °F / -12 °C | any hour at or below |
+| `temperature_drop` | 24 h | 20 °F / 11 °C | the temperature falls that much within six hours |
+| `combined` | 12 h | none | the hours that meet the rule's own `conditions` |
+
+The first five are the rules that existed before; their JSON still works
+unchanged and their notices read the same. A rule may also put `conditions` on
+any kind to narrow it, for example only a thunderstorm with wind.
 
 ```json
-{"id": "hay", "kind": "rain", "title": "Cover the hay", "note": "Tarps are in the barn.",
- "people": ["alex"], "hours": 12, "threshold": 60,
+{"id": "hay", "kind": "rain", "title": "Cover the hay before rain",
+ "note": "About {amount} {precip_unit} from {start_time}; {chance}% chance.",
+ "people": [], "roles": ["everyone"], "hours": 12, "threshold": 60, "lead_time": 3,
+ "acknowledge": true, "followup": {"hours": 3, "title": "Did you cover the hay?"},
  "location": {"name": "Barn", "latitude": 36.0, "longitude": -86.8}}
 ```
 
@@ -132,26 +165,189 @@ the forecast meets it within the next `hours`:
 - **Wording.** "Rain likely from 3 PM (80% chance, about 0.30 in). Tarps are in
   the barn." / "Barn: Down to 25°F around 5 AM tomorrow." The rule's `title` is
   the notice title; `tag` is `weather:<rule>`, so a newer notice replaces the
-  older one on the phone. Rain is priority 3, the others 4.
+  older one on the phone. Rain, thunderstorms and heavy rain are priority 3,
+  the others 4 unless the rule sets `priority` (1 to 5).
+- **Messages.** `title` and `note` may use `{start_time}`, `{end_time}`,
+  `{amount}`, `{rain}`, `{snow}`, `{gust}`, `{wind}`, `{chance}`, `{temp}`,
+  `{high}`, `{low}`, `{threshold}`, `{location}` and `{rule}`. A note with at
+  least one `{` is the whole message (the forecast sentence is not added); a
+  note without placeholders is appended after the forecast sentence, as before.
+  An unknown name becomes empty.
 - **Where.** `location` empty is home; the admin panel offers Wander's saved
   places, so the hay can be watched at the barn rather than the house.
+- **Lead time and start.** `lead_time` (hours, 0 to 48) holds the notice until
+  the event is that close; `when_started: true` holds it until the first hour
+  has begun. Both keep the episode state, so the notice goes once when it is
+  allowed, not repeatedly.
+- **Conditions.** `conditions` is `{"match": "all" | "any", "items": [...]}`
+  (a bare list means `all`). An item is `{"field", "op", "value"}`. Fields:
+  `gust`, `chance` (rain chance), `temp`, `precip`, `snow`, and the yes/no
+  facts `thunderstorm`, `raining`, `snowing`, `windy`, `freezing`. Ops:
+  `>=`, `<=`, `>`, `<`, `==`, `!=`, and `is` / `is_not` for the facts. A
+  `combined` rule without conditions never fires. For example gusts over
+  30 mph and at least a 60% rain chance:
+
+  ```json
+  {"id": "windy_wet", "kind": "combined", "title": "Windy and wet",
+   "conditions": {"match": "all", "items": [{"field": "gust", "op": ">=", "value": 30},
+                                            {"field": "chance", "op": ">=", "value": 60}]}}
+  ```
+
+- **Who.** `people` names accounts. `roles` adds `parents` (an admin, or a
+  father or mother), `adults` (not a child or teen), `kids` (a child or teen)
+  and `everyone`. Neither people nor roles means everyone in the household.
+  Identity's roles are read once a minute. The `notifications.reminders`
+  switch still lets each person mute household reminders.
+- **Quiet hours.** `quiet_hours: true` holds the notice during the household's
+  quiet hours (10 PM to 7 AM) and sends it when they end; the rule keeps its
+  place in line meanwhile.
+- **Acknowledge and follow-up.** `acknowledge: true` adds an Acknowledge button
+  to the notice (callback `weather_ack`, `POST /api/weather/ack`). With
+  `followup: {"hours": 3, "title": "...", "note": "..."}` the rule asks once
+  more that many hours after the event started (0.25 to 72) if anyone notified
+  has not acknowledged. `POST /weather/ack` records the episode each person
+  acknowledged; once everyone has, no follow-up is sent.
 - **Test.** The paper-plane button sends the rule to the admin's own phone now
   (`POST /api/weather/reminders/test`), saying what it would report or that
   nothing in the window would trigger it.
+- **Examples.** The admin panel offers four examples, added turned Off so
+  nothing is sent until the admin enables them: "Cover the hay before rain"
+  (rain, everyone, 3 h lead, acknowledge and follow-up), "Check the yard for
+  loose items" (thunderstorm with gusts over 30), "Pause watering when rain is
+  coming" (a `garden_pause` action) and "Close the garage when it is windy and
+  rainy" (combined conditions and a checked garage action).
 - People can mute the whole category in Settings > Notifications ("Weather");
   Android has a `jarvis_weather` channel (needs the new APK).
-- **Actions.** A rule may also do something when its weather starts, with or
-  without a notice (`"notify": false` for action only):
 
-  ```json
-  {"id": "barn", "kind": "rain", "title": "Close the barn door", "notify": false,
-   "actions": [{"type": "ha_service", "service": "cover.close_cover", "entity_id": "cover.barn_door"},
-               {"type": "call", "service": "geo", "path": "/api/hooks/weather"}]}
-  ```
+### Actions
 
-  `ha_service` runs a Home Assistant service with the system account; `call`
-  posts the `alert.started` event to a known service (see Events). The admin
-  form has "Send a notice" and "Also run a Home Assistant action".
+A rule may also do something when its weather starts, with or without a notice
+(`"notify": false` for action only):
+
+```json
+{"id": "barn", "kind": "rain", "title": "Close the barn door", "notify": false,
+ "actions": [{"type": "ha_service", "service": "cover.close_cover", "entity_id": "cover.barn_door",
+              "if": {"entity_id": "cover.barn_door", "state": "open", "fresh_s": 900}},
+             {"type": "garden_pause", "hours": 24, "reason": "Rain is coming",
+              "actions": ["water"]},
+             {"type": "call", "service": "geo", "path": "/api/hooks/weather"}]}
+```
+
+- `ha_service` runs a Home Assistant service with the system account.
+  `if` (or `if_state`) checks a state first: `state` is the reading the action
+  needs, `fresh_s` the oldest reading it accepts (at least 60 seconds).
+  A fresh reading that differs is a quiet skip (the door is already closed).
+  A missing, unavailable or stale reading is never acted on: a momentary relay
+  must not be toggled blind. The people the rule concerns get a notice saying
+  why it did not run.
+- `garden_pause` pauses the garden's care schedules whose action is in
+  `actions` (default `["water"]`) for `hours` (0.25 to 168), then the schedule
+  resumes by itself when the window ends. It calls Garden's
+  `POST /internal/weather/pause` and writes a `weather_pause` care log.
+- `call` posts the `alert.started` event to a known service (see Events).
+- **Origin.** Every device action carries `X-Jarvis-Origin: weather rule
+  <title>`. Home Assistant forwards it, and the Home Hub records it in its
+  journal (`GET /api/hub/journal`, admins) and on the `call_service` bus event,
+  so the device history says which rule asked. The garden log's
+  `performed_by` says the same.
+- The admin form has "Send a notice", the home hub action with its optional
+  condition, and "Pause garden watering".
+
+### Personal reminders
+
+Anyone can add their own reminders under **Settings > Weather > My reminders**
+(`PUT /api/users/me/weather` with `reminders`). A personal reminder watches the
+same kinds and conditions, with its own `title`, `note`, `hours`, `threshold`,
+`lead_time`, `when_started`, `acknowledge`, `followup` and `quiet_hours`. It
+only ever notifies its owner and can never run an action or change a schedule,
+so recipient and action fields are not stored. Identity keeps at most 20 per
+person, sanitised the same way the household rules are parsed. Execution merges
+them into each reminder round with ids starting `personal-`.
+
+## Storms and upcoming events
+
+No extra source and no admin setup: the same Open-Meteo forecast is scanned for
+eight built-in events, first spell first, in the next 24 hours
+(`detect_events`). The thresholds are in the household's units.
+
+| `kind` | Triggers on |
+|---|---|
+| `thunderstorm` | WMO code 95, 96 or 99, or the storm icon |
+| `heavy_rain` | 0.2 in / 5 mm in an hour, or 1 in / 25 mm in the day |
+| `snow` | 0.5 in / 1 cm across a spell |
+| `freezing_rain` | WMO code 56, 57, 66 or 67, or sleet with precipitation |
+| `wind` | gusts 40 mph / 65 km/h |
+| `heat` | 95 °F / 35 °C |
+| `cold` | 10 °F / -12 °C |
+| `temperature_drop` | 20 °F / 11 °C colder within six hours |
+
+A notice goes out ahead of the event with the window in its title and the
+useful number in its body: "Thunderstorms likely 3 PM to 6 PM. Gusts to 35 mph
+possible.", "Heavy rain 2 PM to 5 PM, about 0.4 in.", "Turning much colder",
+"Down 25°F by 4 PM." The title is short enough for the phone; the full wording
+is the body. Each kind is a `weather` notice with tag `weather:event:<kind>` and
+category `weather`, and opens `/weather?day=today`.
+
+- **One notice per spell.** State is in Redis `weather:event_state`. A spell
+  whose start moves by two hours or less stays quiet; a bigger move sends one
+  "Update:" notice. A spell that disappears before it ends sends one quiet
+  "All clear:" notice (priority 2). The next pass catches a later spell once
+  the first has ended, so two rounds of storms in a day are two notices.
+- **Quiet hours.** Event notices are not sent between 10 PM and 7 AM household
+  local time. The state is left untouched, so an event still ahead at 7 AM is
+  announced then; one that came and went overnight is not.
+- **Per person.** `notifications.storms` switches them off for that person;
+  telemetry's `weather` category switch still mutes all weather notices.
+
+## Official warnings
+
+For the home location, execution asks the US National Weather Service
+(`https://api.weather.gov/alerts/active?point=<lat>,<lon>`, free and keyless)
+once every pass. The `User-Agent` names Jarvis and a generic contact
+(`weather@localhost`), never a person's email. Alerts are parsed from the
+GeoJSON answer by `parse_nws_alerts`.
+
+| NWS severity | What happens |
+|---|---|
+| Extreme | Notice at priority 5, through the high-importance warning channel, even during quiet hours (a tornado warning) |
+| Severe | Notice at priority 4, held during quiet hours |
+| Moderate | Notice at priority 3, held during quiet hours |
+| Minor, Unknown | No immediate notice; listed in the morning outlook only |
+
+- **One notice per alert id**, tag `weather:alert:<id>`, opening
+  `/weather?alert=<id>`. An alert whose severity rises sends one "Update:"
+  notice; one that expires, is cancelled or drops out of the active list sends
+  one quiet ended note. State is in Redis `weather:alert_state`.
+- **Outside the US or an NWS failure**: a 404 or any other failure is logged at
+  info and skipped; nothing is sent and nothing retries tightly. No other
+  country's alerts are invented.
+- **Another provider later**: `fetch_alerts(loc, provider=...)` looks the name
+  up in `ALERT_PROVIDERS`. MeteoAlarm, say, only adds a fetch and parse
+  function behind the same interface. The category is `weather_warning`, which
+  has its own high-importance Android channel (`jarvis_weather_warning`).
+- **Per person.** `notifications.warnings` switches official warnings off for
+  that person.
+
+## Morning outlook
+
+Once a day at each person's `outlook_time` (default 06:30 household local;
+off by default for children and teens), execution sends one `weather` notice:
+
+- Title: "Today: 72°F and sunny, rain after 5".
+- Body: today's high and low, the sky by morning, afternoon and evening, rain
+  chance and when it starts, the strongest gust, peak UV, sunrise and sunset,
+  any active official warnings, and the first planning hint from the forecast
+  ("Bring a jacket tonight.", "Best outdoor window 10 AM to 3 PM.").
+
+The last-sent local date is in Redis `weather:outlook_sent`, field per person,
+so a restart, or a second pass, never sends it twice. A pass between the chosen
+time and noon sends it (or within four hours for a chosen time after noon); a
+service that was down all morning does not send a stale outlook at dinner.
+The outlook is the one scheduled digest that is allowed inside quiet hours,
+because the person chose its time; the automatic event and warning notices
+still observe 10 PM to 7 AM. The admin's own reminder rules run when their
+forecast condition is met, including overnight, because an admin wrote them
+for that weather. `notifications.outlook` switches it off.
 
 ## Calendar
 
@@ -302,9 +498,10 @@ Gateway (`services/gateway/weather_routes.py`):
 | `GET /api/weather` | anyone signed in | the caller's forecast (their own place or phone, else home) plus their `heads_up`; `?household=true` is always home |
 | `GET /api/weather/energy?days=` | admins | the weather-vs-energy report (1-400 days) |
 | `POST /api/weather/reminders/test` | admins | `{"rule": {...}}`; sends it to the caller now |
+| `POST /api/weather/ack` | anyone signed in | `{"rule", "episode"}`; acknowledges a weather reminder as the caller (stops the follow-up) |
 | `GET /api/weather/correlations?days=&metric=` | admins | every metric (or one) against the weather |
 | `GET /api/weather/integrations` | admins | events, known services, metric modes, every metric (for the admin screen) |
-| `GET/PUT /api/users/me/weather` | anyone signed in (identity) | the caller's `location`, `follow` (their phone) and `units`; null = household default; `live` says the phone's fix is in use |
+| `GET/PUT /api/users/me/weather` | anyone signed in (identity) | the caller's `location`, `follow` (their phone), `units`, `notifications` (`storms`, `warnings`, `outlook`, `reminders`), `outlook_time` and `reminders` (their own personal reminders); null or a missing key = the house or age default; `live` says the phone's fix is in use |
 
 Execution (internal, `X-Internal-Secret`): `GET /weather/forecast`
 (optionally `?latitude=&longitude=&name=&units=`, or `?user=` for that person's own), `GET /weather/heads-up?user=`,
@@ -312,19 +509,26 @@ Execution (internal, `X-Internal-Secret`): `GET /weather/forecast`
 `GET /weather/energy?days=`, `GET /weather/correlations?days=&metric=`,
 `GET /weather/day/{date}`, `GET/POST /weather/metrics`,
 `GET /weather/events?after=&count=`, `GET /weather/integrations`,
-`POST /weather/reminders/test`. Identity: `GET /api/internal/weather/prefs?username=`.
+`POST /weather/reminders/test`, `POST /weather/ack`.
+Garden (internal): `POST /internal/weather/pause` (`{hours, reason, actions, plant_ids?, origin?}`).
+Home Hub: `GET /api/hub/journal?limit=` (admins).
+Identity: `GET /api/internal/weather/prefs?username=` (includes `reminders`).
 
 ## Operations
 
 ```bash
 docker logs --since 1h sharedllm_execution 2>&1 | grep '\[weather\]'
-docker exec -i sharedllm_redis redis-cli --scan --pattern 'weather:*'  # read-only look at the cache and day store
+docker exec -i sharedllm_redis redis-cli --scan --pattern 'weather:*'  # read-only look at the cache, state and day store
+docker exec -i sharedllm_redis redis-cli HGETALL weather:event_state  # announced storm and event spells
+docker exec -i sharedllm_redis redis-cli HGETALL weather:alert_state  # official warnings already announced
+docker exec -i sharedllm_redis redis-cli HGETALL weather:outlook_sent  # each person's last outlook date
 docker exec -i sharedllm_redis redis-cli XREVRANGE weather:events + - COUNT 5  # the latest events
 ```
 
 Tests: `services/common/tests/test_weather_forecast.py`,
 `services/common/tests/test_weather_client.py`,
 `services/execution/tests/test_weather_reminders.py`,
+`services/execution/tests/test_weather_notifications.py`,
 `services/execution/tests/test_weather_metrics_bus.py`,
 `services/gateway/tests/test_weather_routes.py`,
 `services/identity/tests/test_telemetry_weather.py`,

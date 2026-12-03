@@ -129,7 +129,9 @@ Every service keeps calling telemetry; nobody else talks to ntfy.
   preferences switch on and off. Categories:
   `chat`, `call`, `family_presence`, `family_safety`, `leave_by`, `calendar`,
   `timers`, `bible`, `games`, `reports`, `home`, `jobs`, `raven`, `app_updates`,
-  `health`, `admin` (admins only).
+  `health`, `weather`, `weather_warning`, `admin` (admins only). Official
+  warnings use `weather_warning`, so they can have their own high-importance
+  Android channel.
 - `priority` 1 to 5 (ntfy's scale; 5 = urgent, used for SOS and leaks).
 - `audience` is `"all"` (everyone, the default) or `"parents"`: a parents-only
   notice is never delivered to a minor (`child` or `teen`, identity's
@@ -276,7 +278,7 @@ Targets, by sender (the item in brackets is the focus):
 | place reminder | its note, else Notes |
 | home alert | Cameras (doorbell, motion), else the device's history |
 | HA automation (companion app) | its Jarvis page when it named one, else the entity's history, else the dashboard |
-| weather | the dashboard |
+| weather, weather warning | `/weather?day=today`, or `/weather?alert=<id>` for one official warning |
 | garden digest, weather alert | the plant (one), else the garden `[plant-<id>]` |
 | valve, auto-water | the garden |
 | song, picture | Family > Create |
@@ -551,7 +553,8 @@ All in `services/ui/android/app/src/main/java/com/jarvisos/app/`.
 | games | gateway, the score proxy and the games encouragement loop | encouraging notices for family game nights, a personal best or top rank, rematches after a dethrone, and an open multiplayer room to join |
 | reports | telemetry `deliver_notice` | scheduled report ready or failed |
 | home | execution `home_alerts` (Home Assistant) | doorbell, motion while nobody is home, garage open too long, door unlocked at night, washer or dryer done, water leak (priority 5); only entities mapped in the `home_alert_entities` setting, to everyone or the people listed |
-| weather | execution `weather` (Open-Meteo, docs/WEATHER.md) | a `weather_reminders` rule met within its window (rain, snow, freeze, heat, wind), once per episode, to the people listed or everyone; tag per rule (Open goes to the dashboard) |
+| weather | execution `weather` (Open-Meteo, docs/WEATHER.md) | a `weather_reminders` rule met within its window (rain, snow, freeze, heat, wind), once per episode, to the people listed or everyone; a built-in storm or event spell (thunderstorms, heavy rain, snow, freezing rain, high gusts, extreme heat or cold, a big temperature drop), with one changed or all-clear notice when it moves by more than two hours or goes away; and each person's morning outlook once a day; tags per rule or event |
+| weather_warning | execution `weather` (US National Weather Service, docs/WEATHER.md) | an active official warning at home: Extreme, Severe and Moderate are announced, Minor and Unknown are held for the morning outlook; one notice per alert id, again on an upgrade, and one quiet ended note when it expires or is cancelled. An Extreme warning bypasses quiet hours; the others wait until 7 AM |
 | jobs | gateway `notices` / execution | song generated, picture improved, audiobook converted (Open) |
 | raven | gateway `notices` | mission finished (to its owner), mission needs approval (to `@admins`: Approve, Reject) |
 | app_updates | gateway `notices` | new APK published (once per build; `audience: parents`) |
@@ -567,6 +570,79 @@ Admin notices replace by tag: `admin:service:<name>`, `admin:desktop`,
 `admin:errors:<fingerprint>`, `admin:disk:<disk>`, `admin:deploy`,
 `admin:network:<check>`. Details in
 `docs/BACKGROUND_JOBS.md` (Admin alerts).
+
+## Event journal
+
+Telemetry keeps a small persisted journal of Jarvis's own recent events: every
+notice sent (time, recipients, category, title, bounded body, deep link, sender
+module and audience) plus the other Jarvis events that flow through it: family
+game scores and high scores, Raven missions started, finished or failed, app
+updates published, weather notices, reminders, chores and calendar notices, and
+device-control notices.
+
+- Every notice passes through `POST /api/telemetry/notify`, so each notice that
+  reaches a person's outbox is journaled. `JarvisEventsQuery` (the assistant's
+  `JarvisEventsQuery` tool) reads the journal with filters for kind, time range,
+  person and game name.
+- Private Chat and Beloved are never stored and never queryable: they are
+  filtered out by category, sender module and the private/beloved flags on the
+  notice, and there is a test that proves it.
+- Retention is bounded: rows older than 30 days are purged, and each journal set
+  is capped at the most recent rows.
+
+### Audiences
+
+Every journaled row has one audience. The notice kind is checked first, then the
+sender module, then the category. Anything unlisted is `personal`, so a new
+notice is private to its recipients until someone classifies it.
+
+| Audience | Who sees it |
+| --- | --- |
+| `family` | Every family member, children included. |
+| `personal` | Only the notice's recipients. |
+| `parents` | Only parents (the identity family role `father` or `mother`). |
+| `admin` | Only administrators. |
+
+| Category | Audience |
+| --- | --- |
+| `games`, `bible`, `calendar`, `weather`, `weather_warning`, `home` | `family` |
+| `admin`, `app_updates`, `raven` | `admin` |
+| `chat`, `call`, `family_presence`, `family_safety`, `garden`, `health`, `jobs`, `leave_by`, `reports`, `timers`, `general` | `personal` |
+
+| Kind | Audience |
+| --- | --- |
+| `game_score`, `game_rematch`, `game_invite`, `game_suggest` | `family` |
+| `bible_reminder`, `bible_study`, `bible_group_invite`, `bible_quiz_nudge`, `bible_reengage` | `family` |
+| `chore_done`, `chore_answer` | `family` |
+| `calendar`, `weather`, `weather_alert`, `weather_event`, `rain`, `home` | `family` |
+| `weather_outlook` | `personal` |
+| `concern`, `blocked_site`, `app_flag`, `recap`, `talk`, `tamper` | `parents` |
+| `guardian_request`, `guardian_alert`, `unlock_request`, `screen_time_request` | `parents` |
+| `chore_check`, `chore_voice` | `parents` |
+| `admin`, `app_update` | `admin` |
+| Every other kind, including `find_phone`, `device`, `unlock_decision`, `guardian_decision`, `screen_time_bonus`, `screen_time_decision`, `screen_time_refresh`, `fast_shared`, `fast_complete`, `fast_prayer`, `garden_*` and `timer` | `personal` |
+
+The sender `telemetry.guardian` is also `parents`. This is the one mapping the
+code uses (`services/telemetry/store.py`, `JOURNAL_AUDIENCE_KINDS`,
+`JOURNAL_AUDIENCE_SENDERS` and `JOURNAL_AUDIENCE_CATEGORIES`).
+
+Visibility when a person queries the journal:
+
+- Everyone sees `family` events plus their own `personal` ones.
+- A parent also sees `parents` events.
+- An administrator also sees `admin` events.
+- A child sees family events (a sibling's score, the Bible reading reminder)
+  and their own personal events, never another person's personal events, never
+  parents events and never admin events.
+- `person` narrows the query to one person, and only the viewer themselves or an
+  administrator may name someone else.
+
+Game questions read the live board too. Score events exist only when a score
+notice was sent, and people can turn those notices off, so a question about who
+has the high score in a game (or a query with `kind: game_scores` or a `game`)
+also reads the current family game leaderboards and returns them as current
+standings alongside the journal events.
+
 
 Scripts and cron jobs on the server notify admins with
 `scripts/notify_admins.sh "<title>" "<body>" [priority] [tag]`. It posts

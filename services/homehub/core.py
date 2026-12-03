@@ -25,6 +25,9 @@ log = logging.getLogger("homehub")
 
 UNAVAILABLE = "unavailable"
 UNKNOWN = "unknown"
+
+#: How many service calls the hub keeps for its device history.
+JOURNAL_MAX = 200
 #: HA's UpdateEntityFeature.INSTALL: the integration can really install the latest version.
 UPDATE_INSTALL = 1
 #: The update services the hub answers itself (a skipped version is the hub's record, not the device's).
@@ -514,6 +517,8 @@ class ServiceCall:
     entity_ids: list[str]
     context_id: str = field(default_factory=new_context_id)
     return_response: bool = False
+    #: Who asked (``X-Jarvis-Origin``), for the device history; None for the hub's own calls.
+    origin: str | None = None
 
 
 ServiceHandler = Callable[["Hub", ServiceCall], Awaitable[Any]]
@@ -736,6 +741,9 @@ class Hub:
         #: Combined mains whose last command the fallback carried out: the fallback's state is the true one until
         #: the main says something new.
         self.fallback_active: set[str] = set()
+        #: The most recent service calls, newest last: who asked (``X-Jarvis-Origin``), what, and which entities.
+        #: The device history: a person, a routine, a weather rule or the hub itself.
+        self.journal: list[dict[str, Any]] = []
 
     # -- registry -----------------------------------------------------------
     def entity_area_id(self, entity_id: str) -> str | None:
@@ -1212,6 +1220,13 @@ class Hub:
                 out.append(i)
         return out
 
+    def _journal(self, domain: str, service: str, entity_ids: list[str], origin: str | None) -> None:
+        """Keep the last ``JOURNAL_MAX`` service calls, for "who changed this?"."""
+        self.journal.append({"ts": utcnow().isoformat(), "origin": origin, "domain": domain,
+                             "service": service, "entity_ids": entity_ids})
+        if len(self.journal) > JOURNAL_MAX:
+            del self.journal[: len(self.journal) - JOURNAL_MAX]
+
     async def call_service(self, domain: str, service: str, data: dict[str, Any] | None = None, *,
                            context_id: str | None = None, return_response: bool = False,
                            origin: Origin | dict[str, Any] | str | None = None,
@@ -1229,7 +1244,17 @@ class Hub:
         """
         data = dict(data or {})
         targets = self.resolve_targets(data, domain)
-        call = ServiceCall(domain, service, data, targets, context_id or new_context_id(), return_response)
+        if isinstance(origin, str):
+            origin_label: str | None = origin.strip()[:120] or None
+        elif isinstance(origin, Origin):
+            origin_label = (origin.detail or origin.automation_name or origin.user_name or origin.user_id or origin.kind or "").strip()[:120] or None
+        elif isinstance(origin, dict):
+            _parsed_lbl = Origin.parse(origin)
+            origin_label = (_parsed_lbl.detail or _parsed_lbl.automation_name or _parsed_lbl.user_name or _parsed_lbl.user_id or _parsed_lbl.kind or "").strip()[:120] or None
+        else:
+            origin_label = None
+        call = ServiceCall(domain, service, data, targets, context_id or new_context_id(), return_response,
+                           origin_label)
         changed: list[State] = []
 
         if origin is None:
@@ -1256,11 +1281,12 @@ class Hub:
 
         unsub = self.bus.subscribe(note, "state_changed")
         response: Any = None
+        self._journal(domain, service, list(targets), call.origin)
         try:
             # entity_ids: the entities the call resolved to (areas, devices and labels
             # included), so a listener need not resolve targets itself.
             self.bus.fire("call_service", {"domain": domain, "service": service, "service_data": data,
-                                           "entity_ids": list(targets)})
+                                           "entity_ids": list(targets), "origin": call.origin})
             handler = self.services.get((domain, service))
             if handler is not None:
                 response = await handler(self, call)

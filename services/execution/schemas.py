@@ -1379,7 +1379,15 @@ class BibleRequest(BaseRequest):
 
     user_context: UserContext
     action: Literal["read", "search", "study_notes", "votd", "catalogue"]
-    ref: str | None = Field(None, description="Passage reference; required for read and study_notes (for example: John 3:16, Romans 1:16-18, Psalm 23)")
+    ref: str | None = Field(
+        None,
+        description="Passage reference for read or study_notes (for example: John 3:16, Romans 1:16-18, Psalm 23); pass refs instead to read multiple passages in one call",
+    )
+    refs: list[str] | None = Field(
+        None,
+        max_length=30,
+        description="Multiple passage references to fetch in a single action=read call (up to 30, e.g. ['Psalm 23:1-3', 'John 3:16']); alternative to ref",
+    )
     q: str | None = Field(None, description="Verse search text, at least 2 characters; required for action=search")
     version: str | None = Field(None, description="Translation code (for example: nkjv, kjv); catalogue lists what is installed")
     edition: str | None = Field(None, description="Study Bible edition code for study_notes (for example: nkjv-tmn); catalogue lists them")

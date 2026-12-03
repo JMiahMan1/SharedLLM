@@ -26,6 +26,7 @@ default and logs one line.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 from datetime import UTC, datetime, timedelta
@@ -35,7 +36,6 @@ from sqlmodel import Session, select
 
 from services.common import notify
 from services.common import weather_client as weather
-from services import config
 from services.garden import clock
 from services.garden.cadence import heat_factor
 from services.garden.models import (
@@ -476,6 +476,53 @@ def _parse_due(value: str | None) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
+async def pause_watering(session: Session, *, hours: float, reason: str, performed_by: str,
+                         actions: list[str] | None = None, plant_ids: list[str] | None = None) -> dict:
+    """Skip care rules for a weather window: they resume when it ends.
+
+    Sets each rule's ``snoozed_until`` (the same field a person's snooze uses,
+    honoured by ``/today`` and the notices), so the schedule carries on by
+    itself once the window passes. Writes a ``weather_pause`` care log naming
+    the rule that asked, so the plant's history says why it was skipped.
+    """
+    now = datetime.now(UTC)
+    until = now + timedelta(hours=max(0.25, min(float(hours), 168.0)))
+    wanted = {str(a).strip().lower() for a in (actions or ["water"]) if str(a).strip()}
+    wanted.discard("all")
+    rules = session.exec(select(CareRule)).all()
+    paused: list[dict] = []
+    for rule in rules:
+        if rule.paused:
+            continue
+        if wanted and rule.action not in wanted:
+            continue
+        if plant_ids and rule.plant_id not in plant_ids:
+            continue
+        current = _parse_due(rule.snoozed_until)
+        if current is not None and current >= until:
+            continue  # already paused at least this long
+        rule.snoozed_until = until.isoformat()
+        rule.updated_at = utcnow()
+        session.add(rule)
+        session.add(
+            CareLog(
+                plant_id=rule.plant_id,
+                action="weather_pause",
+                performed_by=(performed_by or "weather rule")[:128],
+                source="weather_rule",
+                notes=(f"Paused until {until.isoformat()} by {performed_by or 'a weather rule'}"
+                       + (f": {reason}" if reason else "")),
+                created_at=now.isoformat(),
+            )
+        )
+        paused.append({"plant_id": rule.plant_id, "action": rule.action, "snoozed_until": rule.snoozed_until})
+    if paused:
+        session.commit()
+        log.info("[Garden weather] %s paused %d care rule(s) until %s", performed_by or "a weather rule",
+                 len(paused), until.isoformat())
+    return {"paused": len(paused), "until": until.isoformat(), "hours": float(hours), "rules": paused}
+
+
 def rain_skipped_today(session: Session) -> list[dict]:
     """The rain skips already applied today (household day), read-only, for ``/today``."""
     day_start, day_end = clock.day_bounds_utc()
@@ -757,10 +804,8 @@ async def build_weather_summary(session: Session, seed_get, *, apply_skips: bool
     if temp is None:
         temp = current.get("temperature")
     if units == "metric" and temp is not None:
-        try:
+        with contextlib.suppress(TypeError, ValueError):
             temp = round(_c_to_f(float(temp)), 1)
-        except (TypeError, ValueError):
-            pass
     summary = f"{label}, {temp}°" if (label or temp) else None
 
     profile = session.exec(select(GardenProfile).where(GardenProfile.user_id == "household")).first()
@@ -843,7 +888,7 @@ async def dispatch_weather_notices(
             await _send_urgent_notice(
                 member,
                 "Frost alert: cover or bring inside",
-                f"Forecast low {alert.get('min_temp_f')}°F: {names}. {alert.get('safe_names') and 'Safe: ' + ', '.join(alert['safe_names']) or ''}".strip(),
+                f"Forecast low {alert.get('min_temp_f')}°F: {names}. {(alert.get('safe_names') and 'Safe: ' + ', '.join(alert['safe_names'])) or ''}".strip(),
                 key,
                 _plants_link(alert.get("plant_ids")),
             )
@@ -892,7 +937,6 @@ async def weather_poller(session_factory, get_family, seed_get, poll_s: int = 30
     Disabled under pytest.  ``session_factory`` returns a SQLAlchemy engine
     (like ``services.garden.main._db``), not a Session.
     """
-    import os
 
     if "PYTEST_CURRENT_TEST" in os.environ:
         log.info("[Garden weather] poller disabled under pytest")
