@@ -35,7 +35,7 @@ const TILE_ICON = {
  */
 const TILE_LABEL: Partial<Record<MetricKey, string>> = {
   precip: 'Precip',
-  sun: 'Sunrise',
+  sun: 'Sun',
   aqi: 'Air quality',
 };
 
@@ -72,6 +72,7 @@ export default function DetailTiles({
           const info = metricInfo(key, data, use24h);
           const Icon = TILE_ICON[key];
           const label = TILE_LABEL[key] ?? info.label;
+          const missing = info.value === '-';
           return (
             <button
               key={key}
@@ -80,50 +81,63 @@ export default function DetailTiles({
               aria-haspopup="dialog"
               aria-label={`${info.label} details`}
               data-testid={`tile-${key}`}
-              className="glass-panel flex min-h-[112px] w-full flex-col gap-1 rounded-2xl p-3 text-left transition-colors hover:border-sky-400/30 hover:bg-white/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+              className="glass-panel group flex min-h-[118px] w-full flex-col gap-1.5 rounded-2xl p-3 text-left transition-colors hover:border-sky-400/30 hover:bg-white/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
             >
               <span className="flex items-center justify-between gap-2">
-                <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  <Icon size={13} className="shrink-0 text-sky-300" aria-hidden="true" />
+                <span className="flex min-w-0 items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-sky-400/10 ring-1 ring-inset ring-sky-400/15">
+                    <Icon size={12} className="text-sky-300" aria-hidden="true" />
+                  </span>
                   <span className="truncate">{label}</span>
                 </span>
-                <ChevronRight size={14} className="shrink-0 text-slate-500" aria-hidden="true" />
+                <ChevronRight
+                  size={14}
+                  className="shrink-0 text-slate-500 transition-transform group-hover:translate-x-0.5"
+                  aria-hidden="true"
+                />
               </span>
 
               {key === 'sun' ? (
-                <span className="block text-white">
+                <span className="block flex-1 pt-0.5 text-white">
                   <SunArc
                     sunriseIso={today?.sunrise ?? null}
                     sunsetIso={today?.sunset ?? null}
                     nowTs={nowTs}
                     offsetSeconds={offset}
                     use24h={use24h}
+                    labelClassName="text-[11px] text-slate-300"
                   />
                 </span>
               ) : key === 'moon' ? (
-                <span className="flex items-center gap-2">
+                <span className="flex flex-1 items-center gap-2.5">
                   <WeatherGlyph
                     icon="clear"
                     isDay={false}
-                    size={28}
+                    size={34}
                     moonPhase={moonPhase}
                     label={moonPhase?.phase ?? 'Moon phase'}
                   />
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-bold text-white">{info.value}</span>
-                    <span className="block text-[11px] text-slate-400">{info.sub}</span>
+                    <span className="block text-sm font-bold leading-tight text-white">{info.value}</span>
+                    <span className="mt-0.5 block text-[11px] leading-snug text-slate-400">{info.sub}</span>
                   </span>
+                </span>
+              ) : missing ? (
+                <span className="flex flex-1 items-center">
+                  <span className="block text-sm font-semibold text-slate-300">Not reported</span>
                 </span>
               ) : (
                 <span className="block">
-                  <span className="block break-words text-xl font-bold leading-tight tracking-tight text-white tabular-nums">
+                  <span className="block break-words text-[22px] font-bold leading-none tracking-tight text-white tabular-nums">
                     {info.value}
                   </span>
-                  <span className="block text-[11px] text-slate-400">{info.sub}</span>
+                  <span className="mt-1 block text-[11px] leading-snug text-slate-400">{info.sub}</span>
                 </span>
               )}
 
-              <span className="mt-auto line-clamp-2 text-[11px] leading-snug text-slate-400">{info.hint}</span>
+              <span className="mt-auto line-clamp-2 text-[11px] leading-snug text-slate-400">
+                {key === 'sun' ? (missing ? info.sub : `${info.value} of daylight.`) : info.hint}
+              </span>
             </button>
           );
         })}

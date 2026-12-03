@@ -61,7 +61,7 @@ export default function TodayPlanner({
             return (
               <li
                 key={hint}
-                className="inline-flex max-w-full items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-slate-200"
+                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs leading-snug text-slate-200"
               >
                 <Icon size={13} className="shrink-0 text-sky-300" aria-hidden="true" />
                 {hint}
@@ -74,19 +74,20 @@ export default function TodayPlanner({
       </ul>
 
       <div
-        className="flex touch-pan-x gap-2 overflow-x-auto pb-1"
+        className="flex touch-pan-x gap-2 overflow-x-auto pb-1 [mask-image:linear-gradient(to_right,#000_calc(100%-20px),transparent)] min-[1200px]:flex-wrap min-[1200px]:overflow-visible min-[1200px]:pb-0 min-[1200px]:[mask-image:none]"
         data-testid="weather-hourly-strip"
         role="group"
         aria-label="Next 24 hours"
       >
-        {items.map((item) => {
+        {items.length === 0 && <p className="py-2 text-xs text-slate-400">No hour-by-hour forecast yet.</p>}
+        {items.map((item, index) => {
           if (item.kind === 'sun') {
             const isRise = item.event === 'sunrise';
             return (
               <div
                 key={`sun-${item.event}-${item.ts}`}
                 data-testid={isRise ? 'hourly-sunrise-marker' : 'hourly-sunset-marker'}
-                className="flex min-h-[76px] min-w-[64px] shrink-0 flex-col items-center justify-between rounded-xl border border-amber-400/20 bg-amber-500/10 px-2 py-2.5 text-center"
+                className="flex min-h-[84px] min-w-[64px] shrink-0 flex-col items-center justify-between rounded-xl border border-amber-400/20 bg-amber-500/10 px-2 py-2.5 text-center min-[1200px]:grow"
               >
                 <span className="text-[11px] font-medium text-amber-200">
                   {formatClock(item.ts, offset, use24h)}
@@ -105,16 +106,25 @@ export default function TodayPlanner({
           const hour = item.hour;
           const hourIsDay = hour.is_day == null ? true : Boolean(hour.is_day);
           const time = formatClock(hour.ts, offset, use24h);
+          const isNow = index === 0;
           return (
             <button
               key={hour.ts}
               type="button"
               onClick={() => onSelectHour(hour)}
               aria-label={`${hour.label} at ${time}, ${round(hour.temp)} degrees`}
+              aria-current={isNow ? 'time' : undefined}
               data-testid={`hour-${hour.ts}`}
-              className="relative flex min-h-[76px] min-w-[62px] shrink-0 flex-col items-center justify-between gap-1.5 rounded-xl border border-white/5 bg-white/[0.03] px-2 py-2.5 text-center hover:bg-white/10"
+              className={`relative flex min-h-[84px] min-w-[62px] shrink-0 flex-col items-center justify-between gap-1.5 rounded-xl border px-2 py-2.5 text-center transition-colors min-[1200px]:grow ${
+                isNow
+                  ? 'border-sky-400/40 bg-sky-400/10 ring-1 ring-inset ring-sky-400/20'
+                  : 'border-white/5 bg-white/[0.03] hover:bg-white/10'
+              }`}
             >
-              <span className="text-[11px] text-slate-400">{time}</span>
+              <span className={`flex items-center gap-1 text-[11px] ${isNow ? 'font-semibold text-sky-200' : 'text-slate-400'}`}>
+                {time}
+                {isNow && <span className="h-1 w-1 rounded-full bg-sky-300" aria-hidden="true" />}
+              </span>
               <WeatherGlyph icon={hour.icon} isDay={hourIsDay} size={18} moonPhase={moonPhase} />
               <span className="text-sm font-semibold text-white">{round(hour.temp)}°</span>
               {(hour.precip_prob ?? 0) > 0 ? (

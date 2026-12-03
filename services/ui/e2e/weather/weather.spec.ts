@@ -43,17 +43,23 @@ function forecast() {
     utc_offset_seconds: -new Date().getTimezoneOffset() * 60,
     units: { system: 'imperial', temp: '°F', wind: 'mph', precip: 'in' },
     current: { ts: now, temp: 61.4, feels_like: 59, humidity: 83, precip: 0, code: 2, label: 'Partly cloudy',
-      icon: 'partly_cloudy', wind: 4, gust: 16, is_day: true },
+      icon: 'partly_cloudy', wind: 4, gust: 16, is_day: true, wind_dir: 180, uv: 5, pressure: 1016,
+      visibility: 16093, dew_point: 49 },
     hourly: Array.from({ length: 48 }, (_, i) => ({
       time: '', ts: hour + i * 3600, temp: 55 + (i % 12), precip_prob: i % 7 === 3 ? 85 : 10, precip: 0, snow: 0,
       code: 1, label: i % 7 === 3 ? 'Rain' : 'Mostly clear', icon: i % 7 === 3 ? 'rain' : 'clear', wind: 5, gust: 12,
+      humidity: 70 + (i % 10), uv: i % 24 < 7 || i % 24 > 18 ? 0 : 4, visibility: 16093, dew_point: 48,
+      is_day: (() => { const h = new Date((hour + i * 3600) * 1000).getHours(); return h >= 7 && h < 19; })(),
     })),
-    daily: Array.from({ length: 7 }, (_, i) => {
+    daily: Array.from({ length: 10 }, (_, i) => {
       const d = new Date();
       d.setDate(d.getDate() + i);
       return { date: ymd(d), ts: 0, high: 78 - i * 3, low: 57 - i * 4, precip: i === 2 ? 0.7 : 0,
-        precip_prob: i === 2 ? 82 : 5, snow: 0, gust: 20, code: 0, label: labels[i], icon: icons[i],
-        sunrise: null, sunset: null };
+        precip_prob: i === 2 ? 82 : 5, snow: 0, gust: 20, code: 0, label: labels[i % labels.length],
+        icon: icons[i % icons.length], sunrise: `${ymd(d)}T06:42`, sunset: `${ymd(d)}T21:18`,
+        daylight: 52560, uv_max: 5, precip_hours: i === 2 ? 3 : 0,
+        moon_phase: i === 0 ? 'Waxing Crescent' : 'Waxing Gibbous', moon_illumination: 38 + i * 3,
+        moon_age_days: 4.2 + i };
     }),
     fetched_at: now,
     personal: false,

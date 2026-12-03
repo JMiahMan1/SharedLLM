@@ -46,13 +46,16 @@ export function WeatherAlerts({
   if (items.length === 0) return null;
   return (
     <section
-      className="space-y-2 rounded-2xl border border-amber-400/30 bg-amber-500/10 p-3.5"
+      className="space-y-2.5 rounded-2xl border border-amber-400/25 bg-amber-500/[0.08] p-3.5 shadow-[inset_3px_0_0_0_rgba(251,191,36,0.55)]"
       aria-label="Weather alerts"
       data-testid="weather-alerts-banner"
     >
       <div className="flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-200">
-          <AlertTriangle size={14} aria-hidden="true" /> Weather alerts
+        <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-200">
+          <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-amber-400/15 ring-1 ring-inset ring-amber-400/25">
+            <AlertTriangle size={13} aria-hidden="true" />
+          </span>
+          Weather alerts
         </h2>
         <Link
           to={isAdmin ? '/admin' : '/settings'}
@@ -61,10 +64,13 @@ export function WeatherAlerts({
           Weather reminders
         </Link>
       </div>
-      <ul className="space-y-1.5">
+      <ul className="space-y-2">
         {items.map((item) => (
-          <li key={item.id} className="text-xs text-amber-100">
-            <span className="font-semibold">{item.title}:</span> {item.body}
+          <li key={item.id} className="flex gap-2 text-xs leading-relaxed text-amber-100">
+            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-300" aria-hidden="true" />
+            <span>
+              <span className="font-semibold">{item.title}:</span> {item.body}
+            </span>
           </li>
         ))}
       </ul>

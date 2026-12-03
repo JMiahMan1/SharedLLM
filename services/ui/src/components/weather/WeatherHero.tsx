@@ -31,24 +31,30 @@ export default function WeatherHero({
 
   return (
     <section
-      className={`glass-panel relative overflow-hidden rounded-[28px] ${desktop ? 'min-h-[320px] max-w-[720px]' : 'min-h-[268px]'}`}
+      className={`glass-panel @container relative h-full overflow-hidden rounded-[28px] ${
+        desktop ? 'min-h-[340px] max-w-[720px]' : 'min-h-[280px]'
+      }`}
       data-testid="weather-hero"
       aria-label="Current conditions"
     >
       <WeatherScene forecast={data} now={nowTs} />
-      {/* A soft floor scrim keeps the reading crisp over a bright horizon. */}
+      {/* Soft scrims top and bottom keep the reading crisp over a bright sky. */}
       <div
-        className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/45 via-black/10 to-transparent"
+        className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/30 to-transparent"
         aria-hidden="true"
       />
-      <div className="relative z-10 flex min-h-[268px] flex-col justify-between gap-5 p-4 sm:p-6">
+      <div
+        className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/50 via-black/10 to-transparent"
+        aria-hidden="true"
+      />
+      <div className="relative z-10 flex h-full min-h-[280px] flex-col justify-between gap-6 p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <MapPin size={16} className="shrink-0 on-scene-accent" aria-hidden="true" />
-            <h1 className="truncate text-base font-semibold on-scene sm:text-lg">{place}</h1>
-            <span className="on-scene-card shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider on-scene-muted">
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] on-scene-subtle">
+              <MapPin size={12} className="shrink-0 on-scene-accent" aria-hidden="true" />
               {data.personal ? 'My place' : 'Household'}
-            </span>
+            </p>
+            <h1 className="mt-0.5 truncate text-lg font-semibold on-scene sm:text-xl">{place}</h1>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <button
@@ -71,19 +77,21 @@ export default function WeatherHero({
 
         <div className="flex items-end justify-between gap-3">
           <div className="min-w-0">
-            <p className="flex items-baseline gap-1 on-scene">
-              <span className="text-7xl font-black leading-[0.85] tracking-tighter tabular-nums sm:text-8xl">
+            <p className="flex items-start gap-1 on-scene">
+              <span className="text-7xl font-black leading-[0.82] tracking-[-0.04em] tabular-nums @[340px]:text-8xl">
                 {round(current.temp)}
               </span>
-              <span className="text-2xl font-semibold on-scene-muted sm:text-3xl">{units.temp}</span>
+              <span className="mt-1.5 text-2xl font-semibold on-scene-muted @[340px]:mt-2 @[340px]:text-3xl">
+                {units.temp}
+              </span>
             </p>
-            <p className="mt-2 text-lg font-semibold on-scene sm:text-xl">{current.label}</p>
+            <p className="mt-2 text-lg font-semibold leading-tight on-scene @[380px]:text-2xl">{current.label}</p>
             <p className="mt-1 text-xs on-scene-muted sm:text-sm">
               Feels like {round(current.feels_like)}
               {units.temp}
             </p>
             {today && (
-              <p className="mt-0.5 text-xs on-scene-muted sm:text-sm">
+              <p className="mt-1 text-xs font-medium on-scene-muted sm:text-sm">
                 High {round(today.high)}° | Low {round(today.low)}°
               </p>
             )}
@@ -97,7 +105,10 @@ export default function WeatherHero({
           />
         </div>
 
-        <p className="text-[11px] on-scene-subtle">Updated {formatAge(data.fetched_at)}</p>
+        <p className="flex items-center gap-1.5 text-[11px] on-scene-subtle">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-300/90" aria-hidden="true" />
+          Updated {formatAge(data.fetched_at)}
+        </p>
       </div>
     </section>
   );
