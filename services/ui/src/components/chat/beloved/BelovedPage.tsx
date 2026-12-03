@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, BookHeart, Cake, CalendarHeart, Heart, HeartHandshake, ImagePlus, Loader2, Moon, NotebookPen, Plus, Settings2, Smartphone, Sparkles, Trash2, X } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowLeft, BookHeart, Cake, CalendarHeart, Heart, HeartHandshake, ImagePlus, Loader2, Moon, NotebookPen, Plus, Settings2, ShieldHeart, Smartphone, Sparkles, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
 import { IMAGE_TYPES, type PrivateVault } from '../../../lib/privateChatCrypto';
@@ -19,7 +20,7 @@ import { errorText } from '../privateChatModel';
 import { noSave, usePrivatePicture } from '../usePrivatePicture';
 import { Lily, Pomegranate, Vine } from './BelovedArt';
 import { BelovedStudyBooks } from './BelovedStudyBooks';
-import { DatesSection, DaysSection, NotesSection, TodaySection } from './BelovedSections';
+import { DatesSection, DaysSection, NotesSection, SupportSection, TodaySection } from './BelovedSections';
 import { JustUsSection } from './JustUsSection';
 import { Card, Field } from './BelovedUi';
 import { useBeloved, useVerse, type BelovedData } from './useBeloved';
@@ -27,9 +28,9 @@ import { dailyTip, type BelovedTipTarget } from '../../../lib/beloved/tips';
 import type { BelovedPrefs } from '../../../lib/beloved/activity';
 import { HeartBackButton, TipCard, TodayStrip } from './BelovedHighlights';
 
-export type Tab = 'home' | 'days' | 'today' | 'notes' | 'dates' | 'justus';
+export type Tab = 'home' | 'days' | 'today' | 'notes' | 'dates' | 'justus' | 'support';
 
-const TABS: ReadonlyArray<{ id: Tab; label: string; icon: typeof Heart }> = [
+const BASE_TABS: ReadonlyArray<{ id: Tab; label: string; icon: typeof Heart }> = [
   { id: 'home', label: 'Us', icon: Heart },
   { id: 'days', label: 'Days', icon: CalendarHeart },
   { id: 'today', label: 'Today', icon: BookHeart },
@@ -70,6 +71,17 @@ export default function BelovedPage({
 }) {
   const data = useBeloved(token, vault);
   const [tab, setTab] = useState<Tab>(initialTab ?? 'home');
+  const supportQuery = useQuery({
+    queryKey: ['beloved-cycle-support', token],
+    queryFn: () => api.getBelovedCycleSupport(token),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const showSupport = Boolean(supportQuery.data?.available);
+  const tabs = useMemo(
+    () => (showSupport ? [...BASE_TABS, { id: 'support' as Tab, label: 'Support', icon: ShieldHeart }] : [...BASE_TABS]),
+    [showSupport],
+  );
 
   // A tap that names a section while Beloved is already open walks to it: the
   // person asked for Notes, not for the page they were already on.
@@ -189,6 +201,8 @@ export default function BelovedPage({
             <NotesSection data={data} />
           ) : tab === 'dates' ? (
             <DatesSection data={data} />
+          ) : tab === 'support' ? (
+            <SupportSection token={token} spouseName={data.spouse?.display_name ?? 'your spouse'} />
           ) : (
             <JustUsSection
               data={data}
@@ -208,10 +222,10 @@ export default function BelovedPage({
       {/* The sections live at the bottom, where a thumb reaches them: six 11px
           columns across the top were a strip to squint at, not a way around. */}
       <nav
-        className="grid shrink-0 grid-cols-6 gap-1.5 border-t border-rose-300/10 bg-slate-950/70 px-1.5 pt-1.5 pb-[max(0.375rem,var(--safe-bottom))] backdrop-blur"
+        className={`grid shrink-0 ${tabs.length === 7 ? "grid-cols-7" : "grid-cols-6"} gap-1.5 border-t border-rose-300/10 bg-slate-950/70 px-1.5 pt-1.5 pb-[max(0.375rem,var(--safe-bottom))] backdrop-blur`}
         aria-label="Beloved sections"
       >
-        {TABS.map(({ id, label, icon: Icon }) => {
+        {tabs.map(({ id, label, icon: Icon }) => {
           const on = tab === id;
           return (
             <button
