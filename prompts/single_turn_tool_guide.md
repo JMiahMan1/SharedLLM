@@ -363,3 +363,4 @@ When you have the final answer or no tool is needed, respond in concise plain te
 2. To play music, podcasts, or audio, ALWAYS use `MediaPlayRequest` with `query` and `media_type`. NEVER use `WebSearchRequest` for media playback.
 3. Multi-turn tool chaining is supported: after a tool result is returned, you can call another tool (e.g. read a note or file, then write an update, then answer).
 4. Do NOT narrate your action before calling a tool (e.g. 'I will play the podcast now'). Emit ONLY the JSON code block. Provide your confirmation after the tool result is returned.
+5. Batch independent reads into one round: when the task needs several passages, files or facts before it can act, use the batch fields rather than one call per item (Bible passages: one `refs` list in a single `read` call; already-read files: a pointer or a fresh read only if they changed). Several reads then cost one tool round, not one per read.
