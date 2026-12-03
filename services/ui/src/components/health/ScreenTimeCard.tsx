@@ -84,6 +84,7 @@ export default function ScreenTimeCard({ onOpen }: { onOpen?: () => void }) {
       caption={status.locked ? 'The phone is resting for now.' : status.remaining_min !== null ? 'Time left today' : 'No daily limit today.'}
       onOpen={onOpen}
       openLabel="Open screen time"
+      interactiveChildren
     >
       {status.locked ? (
         <p className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-3 text-sm text-slate-200" data-testid="screen-time-locked">{lockedLine(status)}</p>

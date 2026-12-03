@@ -76,6 +76,7 @@ export default function FamilyChallengeCard({ onOpen }: { onOpen?: () => void })
       caption={data ? `${formatDayLabel(data.week_start)} - ${formatDayLabel(data.week_end)}` : undefined}
       onOpen={onOpen}
       openLabel="Open family challenge"
+      interactiveChildren
     >
       {isError || !data ? (
         <div className="mt-2 flex items-center gap-3" data-testid="family-challenge-error">

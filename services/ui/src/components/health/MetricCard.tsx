@@ -20,6 +20,8 @@ interface Props {
   openLabel?: string;
   /** Edit-mode buttons, kept outside the tap target. */
   editControls?: ReactNode;
+  /** Keep children/footer outside the tap-target button when they contain interactive controls. */
+  interactiveChildren?: boolean;
   className?: string;
   testId?: string;
 }
@@ -43,37 +45,40 @@ export default function MetricCard({
   onOpen,
   openLabel,
   editControls,
+  interactiveChildren = false,
   className = '',
   testId,
 }: Props) {
   const headingId = useId();
 
+  const summary = (value != null || caption != null || onOpen != null) && (
+    <div className="flex items-start justify-between gap-2">
+      <div className="min-w-0">
+        {value != null && (
+          <p className="text-4xl font-bold leading-none tracking-tight tabular-nums text-white">
+            {value}
+            {unit && <span className="ml-1.5 text-sm font-medium text-slate-400">{unit}</span>}
+          </p>
+        )}
+        {caption != null && (
+          <p className={`text-xs leading-snug text-slate-400 ${value != null ? 'mt-1.5' : ''}`}>
+            {caption}
+          </p>
+        )}
+      </div>
+      {onOpen && (
+        <ChevronRight
+          size={18}
+          aria-hidden
+          className="mt-0.5 shrink-0 text-slate-500 transition-colors group-hover:text-slate-300"
+        />
+      )}
+    </div>
+  );
+
   const body = (
     <div className="mt-2 flex min-w-0 flex-1 flex-col gap-3">
-      {(value != null || caption != null || onOpen != null) && (
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            {value != null && (
-              <p className="text-4xl font-bold leading-none tracking-tight tabular-nums text-white">
-                {value}
-                {unit && <span className="ml-1.5 text-sm font-medium text-slate-400">{unit}</span>}
-              </p>
-            )}
-            {caption != null && (
-              <p className={`text-xs leading-snug text-slate-400 ${value != null ? 'mt-1.5' : ''}`}>
-                {caption}
-              </p>
-            )}
-          </div>
-          {onOpen && (
-            <ChevronRight
-              size={18}
-              aria-hidden
-              className="mt-0.5 shrink-0 text-slate-500 transition-colors group-hover:text-slate-300"
-            />
-          )}
-        </div>
-      )}
+      {summary}
       {children}
       {footer}
     </div>
@@ -100,7 +105,7 @@ export default function MetricCard({
         {editControls}
       </div>
 
-      {onOpen ? (
+      {onOpen && !interactiveChildren ? (
         <button
           type="button"
           onClick={onOpen}
@@ -109,6 +114,19 @@ export default function MetricCard({
         >
           {body}
         </button>
+      ) : onOpen && interactiveChildren ? (
+        <div className="mt-2 flex min-w-0 flex-1 flex-col gap-3">
+          <button
+            type="button"
+            onClick={onOpen}
+            aria-label={openLabel ?? `Open ${title}`}
+            className="group flex min-h-11 w-full flex-col rounded-lg text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/50 pointer-coarse:min-h-11"
+          >
+            {summary}
+          </button>
+          {children}
+          {footer}
+        </div>
       ) : (
         <div className="flex min-h-11 flex-1 flex-col">{body}</div>
       )}

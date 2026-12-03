@@ -143,6 +143,7 @@ export default function FastingCard({ onOpen }: { onOpen?: () => void }) {
       caption={active ? 'A fast is running' : 'Start one below when you are ready.'}
       onOpen={onOpen}
       openLabel="Open fasting"
+      interactiveChildren
     >
       {isError || !data ? (
         <div className="mt-2 flex items-center gap-3">
