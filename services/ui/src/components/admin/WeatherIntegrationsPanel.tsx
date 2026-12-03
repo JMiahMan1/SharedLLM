@@ -210,7 +210,7 @@ export const WeatherIntegrationsPanel: FC = () => {
               <button
                 type="button"
                 onClick={() => remove(m.label, () => saveMetrics.mutate(metrics.filter((x) => x.name !== m.name), { onSuccess: () => done(`${m.label} removed`) }))}
-                className="shrink-0 rounded-xl p-2 text-slate-400 hover:bg-red-500/10 hover:text-red-300 pointer-coarse:min-h-11"
+                className="flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-xl p-2 text-slate-400 hover:bg-red-500/10 hover:text-red-300 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                 aria-label={`Stop tracking ${m.label}`}
               >
                 <Trash2 size={14} />
@@ -292,7 +292,7 @@ export const WeatherIntegrationsPanel: FC = () => {
               <button
                 type="button"
                 onClick={() => remove(`${h.service}${h.path}`, () => saveHookList.mutate(hooks.filter((x) => x.id !== h.id), { onSuccess: () => done('Hook removed') }))}
-                className="shrink-0 rounded-xl p-2 text-slate-400 hover:bg-red-500/10 hover:text-red-300 pointer-coarse:min-h-11"
+                className="flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-xl p-2 text-slate-400 hover:bg-red-500/10 hover:text-red-300 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                 aria-label={`Remove hook ${h.service}${h.path}`}
               >
                 <Trash2 size={14} />

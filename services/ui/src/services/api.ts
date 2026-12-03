@@ -22,7 +22,7 @@ import type {
   GardenCustomSpeciesIn,
 } from '../types/api';
 import type {
-  MyWeatherPrefs, WeatherCorrelations, WeatherEnergyReport, WeatherIntegrations, WeatherReminder, WeatherResponse,
+  MyWeatherPrefs, WeatherAlert, WeatherCorrelations, WeatherEnergyReport, WeatherIntegrations, WeatherReminder, WeatherResponse,
 } from '../lib/weather';
 import { storageGetSync, storageSet } from '../lib/storage';
 import { carriedKey, isKeyRefusal, recordSignOutReason, signOutReasonFor } from '../lib/signOutNotice';
@@ -253,6 +253,7 @@ import type {
   FoodEntry,
   FoodSearchItem,
   NutritionDay,
+  NutritionHistory,
   HealthMetricHistory,
   HealthMetricSample,
   HealthShare,
@@ -716,6 +717,7 @@ function myWeather(data: Partial<MyWeatherPrefs> | undefined): MyWeatherPrefs {
     live: data?.live === true,
     notifications: data?.notifications,
     outlook_time: data?.outlook_time,
+    reminders: data?.reminders ?? [],
   };
 }
 
@@ -3072,6 +3074,13 @@ export const api = {
 
   async getNutritionDay(day: string): Promise<NutritionDay> {
     const resp = await apiClient.get(`/api/health/nutrition/day?day=${encodeURIComponent(day)}`);
+    return resp.data;
+  },
+
+  async getNutritionHistory(days = 30, end?: string): Promise<NutritionHistory> {
+    const params = new URLSearchParams({ days: String(days) });
+    if (end) params.set('end', end);
+    const resp = await apiClient.get(`/api/health/nutrition/history?${params.toString()}`);
     return resp.data;
   },
 
@@ -7351,6 +7360,12 @@ export const api = {
   /** Admins: what a hook, action or sensor metric may name (events, services, modes, metrics). */
   async getWeatherIntegrations(): Promise<WeatherIntegrations> {
     const resp = await apiClient.get('/api/weather/integrations');
+    return resp.data;
+  },
+
+  /** Active official weather alerts for the home location. */
+  async getWeatherAlerts(): Promise<{ items: WeatherAlert[]; unavailable?: boolean }> {
+    const resp = await apiClient.get('/api/weather/alerts');
     return resp.data;
   },
 

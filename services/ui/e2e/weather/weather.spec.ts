@@ -21,9 +21,10 @@ type Scenario = 'ok' | 'error' | 'unset' | 'slow' | 'empty';
 type Size = 'small' | 'medium' | 'wide' | 'tall';
 
 const VIEWPORTS = [
-  { name: 'phone-375', width: 375, height: 667, mobile: true },
+  { name: 'phone-390', width: 390, height: 844, mobile: true },
   { name: 'pixel-412', width: 412, height: 915, mobile: true },
   { name: 'ipad-768', width: 768, height: 1024, mobile: true },
+  { name: 'desktop-1024', width: 1024, height: 768, mobile: false },
   { name: 'ipad-1180', width: 1180, height: 820, mobile: true },
   { name: 'desktop-1440', width: 1440, height: 900, mobile: false },
 ];
@@ -42,17 +43,23 @@ function forecast() {
     utc_offset_seconds: -new Date().getTimezoneOffset() * 60,
     units: { system: 'imperial', temp: '°F', wind: 'mph', precip: 'in' },
     current: { ts: now, temp: 61.4, feels_like: 59, humidity: 83, precip: 0, code: 2, label: 'Partly cloudy',
-      icon: 'partly_cloudy', wind: 4, gust: 16, is_day: true },
+      icon: 'partly_cloudy', wind: 4, gust: 16, is_day: true, wind_dir: 180, uv: 5, pressure: 1016,
+      visibility: 16093, dew_point: 49 },
     hourly: Array.from({ length: 48 }, (_, i) => ({
       time: '', ts: hour + i * 3600, temp: 55 + (i % 12), precip_prob: i % 7 === 3 ? 85 : 10, precip: 0, snow: 0,
       code: 1, label: i % 7 === 3 ? 'Rain' : 'Mostly clear', icon: i % 7 === 3 ? 'rain' : 'clear', wind: 5, gust: 12,
+      humidity: 70 + (i % 10), uv: i % 24 < 7 || i % 24 > 18 ? 0 : 4, visibility: 16093, dew_point: 48,
+      is_day: (() => { const h = new Date((hour + i * 3600) * 1000).getHours(); return h >= 7 && h < 19; })(),
     })),
-    daily: Array.from({ length: 7 }, (_, i) => {
+    daily: Array.from({ length: 10 }, (_, i) => {
       const d = new Date();
       d.setDate(d.getDate() + i);
       return { date: ymd(d), ts: 0, high: 78 - i * 3, low: 57 - i * 4, precip: i === 2 ? 0.7 : 0,
-        precip_prob: i === 2 ? 82 : 5, snow: 0, gust: 20, code: 0, label: labels[i], icon: icons[i],
-        sunrise: null, sunset: null };
+        precip_prob: i === 2 ? 82 : 5, snow: 0, gust: 20, code: 0, label: labels[i % labels.length],
+        icon: icons[i % icons.length], sunrise: `${ymd(d)}T06:42`, sunset: `${ymd(d)}T21:18`,
+        daylight: 52560, uv_max: 5, precip_hours: i === 2 ? 3 : 0,
+        moon_phase: i === 0 ? 'Waxing Crescent' : 'Waxing Gibbous', moon_illumination: 38 + i * 3,
+        moon_age_days: 4.2 + i };
     }),
     fetched_at: now,
     personal: false,
@@ -62,6 +69,23 @@ function forecast() {
     ],
   };
 }
+
+const ALERT = {
+  id: 'storm-1',
+  event: 'Severe Thunderstorm Warning',
+  severity: 'Severe',
+  urgency: 'Immediate',
+  headline: 'Severe thunderstorm warning for the home area',
+  description: 'A severe thunderstorm is approaching the home area with damaging wind and heavy rain.',
+  instruction: 'Move indoors and stay away from windows until the storm passes.',
+  area: 'Northern Williamson County and Davidson County',
+  onset: Math.floor(Date.now() / 1000) - 3600,
+  ends: Math.floor(Date.now() / 1000) + 14400,
+  title: 'Severe thunderstorm warning',
+  body: 'Damaging wind and heavy rain are possible.',
+  cancelled: false,
+  link: '/weather?alert=storm-1',
+};
 
 const ENERGY = {
   units: '°F', days: [], model: { baseline_kwh: 10, kwh_per_degree_day: 0.8, r2: 0.9, days: 12 },
@@ -77,6 +101,15 @@ const WIDGETS = ['weather', 'climate', 'energy_insights', 'ambient_timer', 'quic
 async function mockAll(page: Page, scenario: Scenario, size: Size = 'medium') {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  if (scenario === 'ok') {
+    page.on('console', (message) => {
+      const text = message.text();
+      // Background polling can be cancelled while a dashboard test navigates away.
+      if (message.type() === 'error' && !text.includes('[API] Response error: canceled')) {
+        errors.push(`console: ${text}`);
+      }
+    });
+  }
 
   const catchAll = async (route: Route) => {
     const req = route.request();
@@ -87,6 +120,7 @@ async function mockAll(page: Page, scenario: Scenario, size: Size = 'medium') {
     // Hub widgets (Climate, devices, energy) mount only when a home hub is reported on:
     // an empty body here silently removed the Climate widget from the dashboard.
     if (p === INTEGRATIONS_STATUS_PATH) return route.fulfill({ json: integrationsStatus() });
+    if (p === '/api/users/security/sign-in-reset/last') return route.fulfill({ json: null });
     if (/\/api\/telemetry\//.test(p)) return route.fulfill({ json: { notifications: [], jobs: [] } });
     return route.fulfill({ json: [] });
   };
@@ -121,6 +155,8 @@ async function mockAll(page: Page, scenario: Scenario, size: Size = 'medium') {
     if (scenario === 'slow') return new Promise<void>(() => { /* never answers */ });
     return route.fulfill({ status: 502, json: { detail: 'The weather service did not answer' } });
   });
+  await page.route('**/api/weather/alerts', (route) =>
+    route.fulfill({ json: { items: scenario === 'ok' ? [ALERT] : [] } }));
   await page.route('**/api/weather/energy**', (route) =>
     scenario === 'ok' ? route.fulfill({ json: ENERGY }) : route.fulfill({ status: 502, json: {} }));
   await page.route('**/api/weather/integrations', (route) => scenario === 'ok'
@@ -252,6 +288,116 @@ test.describe('weather across form factors', () => {
         expect(errors).toEqual([]);
       });
 
+      test('weather page: phone-first layout, sheets and tap targets', async ({ page }) => {
+        const errors = await mockAll(page, 'ok');
+        await page.goto('/weather');
+        const pageEl = page.getByTestId('weather-page');
+        await expect(pageEl).toBeVisible();
+        await expect(page.getByTestId('weather-hero')).toContainText('Home');
+        await expect(page.getByTestId('weather-hero')).toContainText('61°F');
+        await expect(page.getByTestId('weather-planning-hints')).toBeVisible();
+        await expect(page.getByTestId('weather-hourly-strip')).toBeVisible();
+        await expect(page.getByTestId('weather-daily-list')).toBeVisible();
+        await expect(page.getByTestId('weather-detail-tiles')).toBeVisible();
+        for (const metric of ['uv', 'wind', 'humidity', 'pressure', 'visibility', 'precip', 'sun', 'moon']) {
+          await expect(page.getByTestId(`tile-${metric}`)).toBeVisible();
+        }
+        await page.screenshot({ path: shotPath(`weather-viewport-${vp.name}`) });
+        await expect(page.getByTestId(/^day-row-/)).toHaveCount(7);
+        await page.getByTestId('toggle-days').click();
+        await expect(page.getByTestId(/^day-row-/)).toHaveCount(10);
+        await expect(page.getByTestId('toggle-days')).toHaveText('Show 7 days');
+        await expect(page.getByTestId('weather-active-alerts')).toContainText('Severe thunderstorm warning');
+
+        const facts = await page.evaluate(() => {
+          const pageNode = document.querySelector<HTMLElement>('[data-testid="weather-page"]');
+          const targets = Array.from(pageNode?.querySelectorAll<HTMLElement>('button, a') ?? [])
+            .filter((node) => node.offsetParent && node.getBoundingClientRect().width > 0)
+            .map((node) => {
+              const box = node.getBoundingClientRect();
+              return {
+                label: (node.getAttribute('aria-label') || node.textContent || node.tagName).trim().slice(0, 40),
+                w: Math.round(box.width),
+                h: Math.round(box.height),
+              };
+            })
+            .filter((target) => target.h < 44 || target.w < 44);
+          const strip = document.querySelector<HTMLElement>('[data-testid="weather-hourly-strip"]');
+          const hero = document.querySelector<HTMLElement>('[data-testid="weather-hero"]');
+          const tiles = document.querySelector<HTMLElement>('[data-testid="weather-detail-tiles"]');
+          const planner = document.querySelector<HTMLElement>('[data-testid="weather-today-planner"]')?.getBoundingClientRect();
+          const daily = document.querySelector<HTMLElement>('[data-testid="weather-daily-list"]')?.getBoundingClientRect();
+          const plannerDailyOverlap = planner && daily
+            ? Math.max(0, Math.min(planner.bottom, daily.bottom) - Math.max(planner.top, daily.top))
+            : 0;
+          let columns = 'single';
+          if (hero && tiles) {
+            const hb = hero.getBoundingClientRect();
+            const tb = tiles.getBoundingClientRect();
+            const verticalOverlap = Math.min(hb.bottom, tb.bottom) - Math.max(hb.top, tb.top);
+            // Side-by-side: vertical overlap with horizontally separated columns.
+            if (verticalOverlap > 40 && Math.abs(hb.left - tb.left) > 60) columns = 'multi';
+          }
+          return {
+            pageOverflow: pageNode ? pageNode.scrollWidth - pageNode.clientWidth : 0,
+            docOverflow: document.documentElement.scrollWidth - window.innerWidth,
+            nestedInteractive: pageNode?.querySelectorAll('button button, button a, a button, a a').length ?? 0,
+            plannerDailyOverlap,
+            targets,
+            stripScrolls: strip ? strip.scrollWidth > strip.clientWidth : false,
+            columns,
+          };
+        });
+        expect(facts.pageOverflow, 'weather page scrolls sideways').toBeLessThanOrEqual(1);
+        expect(facts.docOverflow, 'document scrolls sideways').toBeLessThanOrEqual(0);
+        expect(facts.nestedInteractive, 'nested interactive elements').toBe(0);
+        expect(facts.plannerDailyOverlap, 'today plan and forecast overlap').toBe(0);
+        expect(facts.targets, 'tap targets under 44px').toEqual([]);
+        expect(facts.columns, `${vp.name}: expected ${vp.width >= 1024 ? 'multi' : 'single'}-column layout`).toBe(
+          vp.width >= 1024 ? 'multi' : 'single'
+        );
+        // Phone and tablet: the 24 hours scroll inside their own strip. Wide desktop: they wrap.
+        expect(facts.stripScrolls, `${vp.name}: hourly strip scroll`).toBe(vp.width < 1200);
+        await pageEl.screenshot({ path: shotPath(`weather-page-${vp.name}`) });
+
+        const uv = page.getByTestId('tile-uv');
+        await uv.click();
+        const sheet = page.getByTestId('weather-detail-sheet');
+        await expect(sheet).toContainText('UV index');
+        await expect(sheet.getByRole('button', { name: 'Close sheet' })).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(sheet).toHaveCount(0);
+        await expect(uv).toBeFocused();
+
+        const hour = page.getByTestId(/^hour-\d+$/).first();
+        await hour.click();
+        await expect(page.getByTestId(/^hour-detail-/)).toBeVisible();
+        await page.getByRole('button', { name: 'Close sheet' }).click();
+        await expect(sheet).toHaveCount(0);
+
+        await page.getByTestId(/^day-row-/).first().click();
+        await expect(page.getByTestId(/^day-detail-/)).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(sheet).toHaveCount(0);
+
+        await page.getByRole('button', { name: /Severe thunderstorm warning/ }).click();
+        const alertDetail = page.getByTestId('weather-alert-detail');
+        await expect(alertDetail).toContainText('Move indoors and stay away from windows');
+        await expect(page).toHaveURL(/\/weather\?alert=storm-1$/);
+        await page.getByRole('button', { name: 'Close alert details' }).click();
+        await expect(alertDetail).toHaveCount(0);
+
+        await page.goto('/weather?alert=storm-1');
+        await expect(alertDetail).toContainText('Severe thunderstorm warning');
+        await expect(alertDetail).toContainText('Northern Williamson County and Davidson County');
+        await page.screenshot({ path: shotPath(`weather-alert-${vp.name}`) });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+          'alert detail scrolls the document sideways').toBeLessThanOrEqual(0);
+        await page.getByRole('button', { name: 'Close alert details' }).click();
+        await expect(alertDetail).toHaveCount(0);
+        expect(errors).toEqual([]);
+      });
+
       test('settings and admin panels fit', async ({ page }) => {
         const errors = await mockAll(page, 'ok');
         await page.goto('/settings');
@@ -293,3 +439,32 @@ test.describe('weather across form factors', () => {
     });
   }
 });
+
+for (const scheme of ['dark', 'light'] as const) {
+  for (const width of [390, 412, 768, 1024, 1440]) {
+    test(`local weather capture ${scheme} ${width}`, async ({ page }) => {
+      await page.addInitScript((mode) => {
+        localStorage.setItem('jarvis_theme_mode', mode);
+        localStorage.setItem('jarvis_site_theme_id', mode === 'light' ? 'clean-athletic' : 'aurora');
+      }, scheme);
+      // A tall viewport so the app shell's inner scroll area is not needed and
+      // one shot holds the whole page.
+      await page.setViewportSize({ width, height: 2400 });
+      await mockAll(page, 'ok');
+      await page.goto('/weather');
+      await expect(page.getByTestId('weather-hero')).toBeVisible();
+      await page.screenshot({ path: shotPath(`weather-visual-${scheme}-${width}`), fullPage: true });
+      console.log('weather-capture', scheme, width, await page.evaluate(() => {
+        const pageBox = document.querySelector('[data-testid="weather-page"]')?.getBoundingClientRect();
+        const mainBox = document.querySelector('main')?.getBoundingClientRect();
+        return {
+          innerWidth: window.innerWidth,
+          clientWidth: document.documentElement.clientWidth,
+          page: pageBox ? { x: pageBox.x, width: pageBox.width, height: pageBox.height } : null,
+          main: mainBox ? { x: mainBox.x, width: mainBox.width } : null,
+          scheme: document.documentElement.dataset.themeScheme,
+        };
+      }));
+    });
+  }
+}

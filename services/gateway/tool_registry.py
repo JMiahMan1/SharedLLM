@@ -841,11 +841,13 @@ _RAVEN_TOOL_TABLE: tuple[tuple, ...] = (
      "Audiobookshelf: libraries, search, status.",
      "payload fields: action, query, book_id, episode_id, entity_id, library_id, limit."),
     ("BibleRequest", SVC_EXECUTION, "POST", "/execute/bible", False,
-     "Holy Bible, read-only: action=\"read\" fetches verbatim Scripture; "
+     "Holy Bible, read-only: action=\"read\" fetches verbatim Scripture (pass "
+     "refs=[...] with up to 30 references to fetch many passages in a single "
+     "call instead of looping one by one, or ref for one passage); "
      "action=\"study_notes\" reads installed local study Bible commentary "
      "(use action=\"catalogue\" to see installed versions/editions). Also "
      "supports search and verse of the day. No state or mark writes exist.",
-     "payload fields: action, ref, q, version, edition, kind, cross_version, book, limit, day, scope."),
+     "payload fields: action, ref, refs, q, version, edition, kind, cross_version, book, limit, day, scope."),
     ("CalibreRequest", SVC_EXECUTION, "POST", "/execute/calibre", False,
      "Calibre library for local books, commentaries, and reference texts "
      "instead of web search: list or search the shelf, fetch one book's "

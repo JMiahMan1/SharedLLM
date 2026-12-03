@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from sqlalchemy import func
 from sqlmodel import Session, delete, select
 
 from services.bible.books import BOOK_BY_OSIS, book
@@ -115,8 +116,8 @@ def available_kinds(
     cross_version: bool = False,
 ) -> dict[str, int]:
     """How many notes of each kind are installed, so callers can explain gaps."""
-    require_version(session, version)
-    resolved = _edition_filter(session, version, edition, cross_version)
+    resolved_version = require_version(session, version)
+    resolved = _edition_filter(session, resolved_version, edition, cross_version)
     rows = session.exec(select(StudyNote.kind, StudyNote.id).where(*resolved)).all()
     counts: dict[str, int] = {}
     for kind, _id in rows:
@@ -132,16 +133,17 @@ def editions_with_notes(session: Session, version: str) -> list[dict]:
     """
     from services.bible.corpus import list_editions
 
+    clean_version = str(version or "").strip().lower()
     rows = session.exec(
         select(StudyNote.edition_code, StudyNote.id).where(
-            StudyNote.version_code == version
+            func.lower(StudyNote.version_code) == clean_version
         )
     ).all()
     counts: dict[str, int] = {}
     for edition_code, _id in rows:
         counts[edition_code] = counts.get(edition_code, 0) + 1
     entries = []
-    for entry in list_editions(session, version):
+    for entry in list_editions(session, clean_version):
         entry["note_count"] = counts.get(entry["code"], 0)
         entries.append(entry)
     return entries
@@ -168,9 +170,10 @@ def versions_with_notes(session: Session, *, exclude: str = "") -> list[dict]:
         for row in session.exec(select(BibleEdition)).all()
     }
     names = {row.code: row.name for row in session.exec(select(BibleVersion)).all()}
+    exclude_clean = str(exclude or "").strip().lower()
     out: list[dict] = []
     for (version_code, edition_code), count in sorted(counts.items()):
-        if version_code == exclude:
+        if exclude_clean and version_code.lower() == exclude_clean:
             continue
         out.append(
             {
@@ -199,10 +202,11 @@ def _edition_filter(
     clauses = []
     if cross_version:
         return clauses
-    resolved = edition or default_edition(session, version)
-    clauses.append(StudyNote.version_code == version)
+    clean_edition = str(edition or "").strip().lower() or None
+    resolved = clean_edition or default_edition(session, version)
+    clauses.append(func.lower(StudyNote.version_code) == str(version or "").strip().lower())
     if resolved:
-        clauses.append(StudyNote.edition_code == resolved)
+        clauses.append(func.lower(StudyNote.edition_code) == resolved.lower())
     return clauses
 
 
@@ -214,8 +218,8 @@ def has_notes(
     cross_version: bool = False,
 ) -> bool:
     """Whether any study material is installed for this choice."""
-    require_version(session, version)
-    clauses = _edition_filter(session, version, edition, cross_version)
+    resolved_version = require_version(session, version)
+    clauses = _edition_filter(session, resolved_version, edition, cross_version)
     return bool(session.exec(select(StudyNote.id).where(*clauses).limit(1)).first())
 
 
@@ -244,7 +248,7 @@ def import_notes(
     from another over the same translation, and a file that moves leaves its
     old notes behind until the edition is removed with ``corpus.remove_edition``.
     """
-    require_version(session, version)
+    version = require_version(session, version)
     if not source:
         raise StudyNoteError("study notes need a source name so a reader can tell where they came from")
     edition_code = str(edition or "").strip().lower() or ensure_default_edition(session, version)
@@ -404,8 +408,8 @@ def notes_for_span(
     are labelled, never merged, because they are not commentary on the words the
     reader is looking at.
     """
-    require_version(session, version)
-    clauses = _edition_filter(session, version, edition, cross_version)
+    resolved_version = require_version(session, version)
+    clauses = _edition_filter(session, resolved_version, edition, cross_version)
     rows = session.exec(
         select(StudyNote)
         .where(*clauses)
@@ -453,8 +457,8 @@ def notes_for_verse(
     cross_version: bool = False,
 ) -> list[StudyNoteRecord]:
     """Every stored note for a single verse, plus that chapter's own material."""
-    require_version(session, version)
-    clauses = _edition_filter(session, version, edition, cross_version)
+    resolved_version = require_version(session, version)
+    clauses = _edition_filter(session, resolved_version, edition, cross_version)
     rows = session.exec(
         select(StudyNote)
         .where(*clauses)

@@ -132,9 +132,10 @@ Search, browse, play, resume, or check listening progress in the family's Audiob
 ### BibleRequest
 Read-only access to the installed Bible corpus: scripture text, verse search, study notes by edition, verse of the day, and the catalogue of installed translations. Scripture text is NOT in RAG (`calibre_files` holds books, not the installed translations), so use this tool for any Bible quote and `study_notes` for commentary.
 - Fields: `tool`, `action` (`read`, `search`, `study_notes`, `votd`, `catalogue`).
-- Optional: `ref` (passage, required for read/study_notes), `q` (search text, min 2 chars), `version` (e.g. `nkjv`), `edition` (e.g. `nkjv-tmn`), `kind`, `book`, `day` (ISO date), `cross_version` (bool), `limit` (1-200), `scope` (`all`/`ot`/`nt`).
+- Optional: `ref` (single passage, for read/study_notes), `refs` (list of up to 30 passages for a single batch `read` call instead of repeating calls), `q` (search text, min 2 chars), `version` (e.g. `nkjv`, case-insensitive), `edition` (e.g. `nkjv-tmn`), `kind`, `book`, `day` (ISO date), `cross_version` (bool), `limit` (1-200), `scope` (`all`/`ot`/`nt`).
 - Examples:
   - `{"tool": "BibleRequest", "action": "read", "ref": "John 3:16", "version": "nkjv"}`
+  - `{"tool": "BibleRequest", "action": "read", "refs": ["Psalm 23:1-3", "John 3:16"], "version": "nkjv"}`
   - `{"tool": "BibleRequest", "action": "study_notes", "ref": "Romans 1:16", "edition": "nkjv-tomholland"}`
   - `{"tool": "BibleRequest", "action": "catalogue"}`
 - Quote scripture only from this tool's text and cite `{reference} ({version})`. This tool has NO write action; reading position and marks belong to the person reading.
@@ -362,3 +363,4 @@ When you have the final answer or no tool is needed, respond in concise plain te
 2. To play music, podcasts, or audio, ALWAYS use `MediaPlayRequest` with `query` and `media_type`. NEVER use `WebSearchRequest` for media playback.
 3. Multi-turn tool chaining is supported: after a tool result is returned, you can call another tool (e.g. read a note or file, then write an update, then answer).
 4. Do NOT narrate your action before calling a tool (e.g. 'I will play the podcast now'). Emit ONLY the JSON code block. Provide your confirmation after the tool result is returned.
+5. Batch independent reads into one round: when the task needs several passages, files or facts before it can act, use the batch fields rather than one call per item (Bible passages: one `refs` list in a single `read` call; already-read files: a pointer or a fresh read only if they changed). Several reads then cost one tool round, not one per read.

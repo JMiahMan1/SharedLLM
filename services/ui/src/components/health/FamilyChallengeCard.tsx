@@ -24,7 +24,7 @@ const TARGETS = [1, 2, 3, 4, 5, 6, 7];
  * could not be read says so instead of showing zero. No calories or weight,
  * so the card is the same for a child.
  */
-export default function FamilyChallengeCard() {
+export default function FamilyChallengeCard({ onOpen }: { onOpen?: () => void }) {
   const queryClient = useQueryClient();
   const day = useMemo(() => localDay(), []);
   const lookup = useFamilyDirectory();
@@ -74,6 +74,9 @@ export default function FamilyChallengeCard() {
       title="Family challenge"
       icon={Trophy}
       caption={data ? `${formatDayLabel(data.week_start)} - ${formatDayLabel(data.week_end)}` : undefined}
+      onOpen={onOpen}
+      openLabel="Open family challenge"
+      interactiveChildren
     >
       {isError || !data ? (
         <div className="mt-2 flex items-center gap-3" data-testid="family-challenge-error">
