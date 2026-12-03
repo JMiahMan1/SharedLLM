@@ -64,21 +64,31 @@ from services.gateway.config import (
     WORKSPACE_RUNTIME_SVC,
 )
 from services.gateway.deliverable_sections import (
+    NamedEvidence,
     SectionProgressStall,
+    _evidence_key,
     cut_off_section_correction,
+    deliverable_descriptions,
     deliverable_progress,
     deliverable_stall_steps,
     deliverable_title_from_path,
     deliverable_write_too_large,
+    evidence_batch_nudge,
+    extract_named_evidence,
     first_pending_section,
+    first_section_research_notice,
     is_write_mode_deliverable_read,
     merge_pending_section_bodies,
+    named_evidence_in_text,
     next_section_step,
     progress_notice,
     record_workspace_read,
+    remaining_named_evidence,
     render_skeleton,
+    required_first_fetch_cap,
     salvage_deliverables,
     section_evidence_hint,
+    section_guidance_digest,
     section_patch_guidance,
     section_progress_stall_notice,
     section_progress_stall_steps,
@@ -8116,6 +8126,24 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     _write_read_history: dict[str, dict] = {}
     _clone_records: list[repo_clone_sources.CloneRecord] = []
 
+    # --- NAMED EVIDENCE FROM THE BRIEF ------------------------------------
+    # The brief names passages, terms, URLs and files it expects the mission to
+    # fetch. Track which were fetched so a one-call-per-step model gets a batch
+    # nudge, and so first fetches of named items are progress within a cap.
+    _named_evidence: list[NamedEvidence] = extract_named_evidence(
+        query,
+        exclude=(
+            list(_required_deliverable_paths) + sorted(_PSEUDO_DELIVERABLE_PATHS)
+        ),
+    )
+    _fetched_evidence_keys: set[str] = set()
+    _last_step_first_fetches = 0
+    _evidence_nudge: str | None = None
+    _evidence_nudge_key: tuple | None = None
+    # The stall may arm before any section exists; its first section's named
+    # research is allowed through once.
+    _first_section_research_allowed = True
+
     # --- PLANNING PHASE ---
     try:
         raven_plan = hub_tool_prompt(await load_prompt(get_http_client(), PROMPT_RAVEN_PLAN))
@@ -8193,9 +8221,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
     # Section-progress stall: count steps with a pending deliverable section
     # and no answered section, regardless of how many new sources arrive. New
-    # evidence is not progress; only a section body replaced is.
+    # evidence is not progress; only a section body replaced is. First fetches
+    # of items the brief names are the exception, within a bounded allowance.
+    _section_stall_steps = section_progress_stall_steps(max_iterations)
     _section_progress_stall = SectionProgressStall(
-        section_progress_stall_steps(max_iterations)
+        _section_stall_steps,
+        required_first_fetch_cap=required_first_fetch_cap(
+            len(_named_evidence), _section_stall_steps
+        ),
     )
 
     # Runtime hard wall-clock cap for a single mission. Operational config MUST be
@@ -8244,6 +8277,20 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         except Exception as _restore_err:
             log.warning(f"[AgentLoop] Could not restore persisted sources: {_restore_err}")
         await _persist_mission_query()
+
+    # A source restored from disk was already fetched. Do not let a brief-named
+    # item that happens to be cached count as a first fetch (the requirement is
+    # that re-reads and already-cached sources still advance the stall clock).
+    if _named_evidence:
+        _cached_haystack = "\n".join(
+            text
+            for key, text in _mission_sources.items()
+            if key != MISSION_SOURCE_KEY and isinstance(text, str)
+        )
+        _fetched_evidence_keys.update(
+            _evidence_key(text)
+            for text in named_evidence_in_text(_named_evidence, _cached_haystack)
+        )
 
     def _persisted_paths_note(text: object, *, limit: int = 5) -> str:
         """Point a citation-fix message at the persisted file for its sources."""
@@ -8828,6 +8875,153 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             )
 
 
+    def _write_mode_reason() -> str:
+        """Why write mode is on, for truthful logs and notices."""
+        if _write_truncated_notice:
+            return "cut-off write"
+        if _section_progress_stall.armed:
+            return "section-progress stall"
+        if _escalation_armed:
+            return "write-now point"
+        return "write mode"
+
+
+    async def _allow_first_section_research(call: object) -> str | None:
+        """Let one research fetch that names the pending first section through.
+
+        The section-progress stall can arm before any section exists; the first
+        section then needs the fetch its own heading names.  Consume the
+        one-shot allowance only when the fetch is actually allowed.
+        """
+        nonlocal _first_section_research_allowed
+        if not (
+            _first_section_research_allowed
+            and _section_progress_stall.armed
+            and not any(_deliverable_answered.values())
+        ):
+            return None
+        if not isinstance(call, dict):
+            return None
+        notice = first_section_research_notice(
+            _normalized_action(call),
+            _call_payload(call),
+            pending_sections=_section_pending_titles,
+            reason=_write_mode_reason(),
+            num_predict=_live_num_predict(),
+        )
+        if not notice:
+            return None
+        _first_section_research_allowed = False
+        log.info(
+            f"[AgentLoop] First-section research allowed once at "
+            f"iteration {iter_num}/{max_iterations}: {notice}"
+        )
+        action_log.append(f"ITERATION {iter_num}: {notice}")
+        await stream_event("system", f"ITERATION {iter_num}: {notice}")
+        return notice
+
+
+    def _note_named_evidence_fetch(
+        action_name: object, payload: object, result: object = None
+    ) -> list[str]:
+        """Mark brief-named items this successful call fetched, first time only."""
+        nonlocal _last_step_first_fetches
+        if not _named_evidence:
+            return []
+        if not _is_read_only_call({"action": str(action_name or "")}):
+            return []
+        if isinstance(result, dict):
+            status = str(result.get("status") or "").upper()
+            if status and status not in ("SUCCESS", "OK", "PARTIAL"):
+                return []
+        haystack = json.dumps(payload or {}, ensure_ascii=False, default=str)
+        remaining = remaining_named_evidence(
+            _named_evidence, _fetched_evidence_keys
+        )
+        newly = named_evidence_in_text(remaining, haystack)
+        for text in newly:
+            _fetched_evidence_keys.add(_evidence_key(text))
+        if newly:
+            _last_step_first_fetches += len(newly)
+        return newly
+
+
+    def _maybe_evidence_nudge(
+        template_call: object,
+        fetched: list[str],
+        *,
+        returned_calls: int,
+    ) -> None:
+        """Nudge a one-call-per-step model to batch the remaining named items."""
+        nonlocal _evidence_nudge, _evidence_nudge_key
+        if returned_calls != 1 or not fetched:
+            return
+        fetched_key = _evidence_key(fetched[0])
+        kind = next(
+            (
+                item.kind
+                for item in _named_evidence
+                if _evidence_key(item.text) == fetched_key
+            ),
+            None,
+        )
+        remaining = remaining_named_evidence(
+            _named_evidence, _fetched_evidence_keys
+        )
+        if kind:
+            same_kind = [item for item in remaining if item.kind == kind]
+            if len(same_kind) >= 2:
+                remaining = same_kind
+        if len(remaining) < 2:
+            return
+        key = (
+            str((template_call or {}).get("action") or ""),
+            tuple(sorted(_evidence_key(item.text) for item in remaining)),
+        )
+        if key == _evidence_nudge_key:
+            return
+        nudge = evidence_batch_nudge(template_call, fetched[0], remaining)
+        if not nudge:
+            return
+        _evidence_nudge = nudge
+        _evidence_nudge_key = key
+        action_log.append(
+            f"BATCH NUDGE: {len(remaining)} named item(s) remain; fetch them "
+            "together in one reply."
+        )
+
+
+    def _section_digest(path: str, section: str) -> str | None:
+        """Cached-source excerpts the pending section or deliverable references."""
+        if not _mission_sources or not section:
+            return None
+        # The stored mission query is not a fetched source; it would match every
+        # term the brief names and crowd out the real excerpts.
+        cached_sources = {
+            key: text
+            for key, text in _mission_sources.items()
+            if key != MISSION_SOURCE_KEY
+        }
+        if not cached_sources:
+            return None
+        required = (
+            required_items_for_file(_required_items, path) if path else []
+        )
+        if path:
+            description = deliverable_descriptions(
+                query, _required_deliverable_paths
+            ).get(str(path).strip(), "")
+            if description:
+                required = [*required, description]
+        return section_guidance_digest(
+            section,
+            required,
+            cached_sources,
+            source_files=_source_files,
+            exclude=_required_deliverable_paths,
+        )
+
+
     async def _compress_context() -> tuple[str, str]:
         """Compress action_log into a summary + recent entries to prevent context bloat.
 
@@ -9257,6 +9451,16 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         file_count=len(_progress),
                         max_chars=section_write_max_chars(_live_num_predict()),
                     )
+                    _pending_section_title = (
+                        _section_pending_titles[0]
+                        if _section_pending_titles
+                        else ""
+                    )
+                    _digest_text = _section_digest(
+                        _section_pending_path, _pending_section_title
+                    )
+                    if _digest_text:
+                        _progress_notice = f"{_progress_notice}\n\n{_digest_text}"
                     _stream_key = (_section_pending_path, _total_all, _answered_all)
                     if _deliverable_streams.get(_section_pending_path) != (_total_all, _answered_all):
                         _deliverable_streams[_section_pending_path] = (_total_all, _answered_all)
@@ -9303,10 +9507,15 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     # sources but never answers a section is still stalled.
                     # Counted independently of the source fingerprint above, so
                     # new web/Bible results cannot reset it; cached re-reads
-                    # add nothing and therefore also count as no progress.
+                    # add nothing and therefore also count as no progress. A
+                    # step that first-fetched brief-named items is exempt,
+                    # within the stall's own cap.
                     _section_stall_tripped = _section_progress_stall.observe(
-                        _answers_now, pending=True
+                        _answers_now,
+                        pending=True,
+                        required_first_fetch=_last_step_first_fetches > 0,
                     )
+                    _last_step_first_fetches = 0
                     if _section_stall_tripped:
                         _first_section = (
                             _section_pending_titles[0]
@@ -9351,6 +9560,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         if _progress_notice
                         else _write_truncated_notice
                     )
+            # The previous step's first-fetch count is consumed by the stall
+            # observation above; never let it leak into an idle mission.
+            _last_step_first_fetches = 0
             _guidance = build_adaptive_guidance(
                 workspace_id=workspace_id,
                 files_written=len(_written_files),
@@ -9376,6 +9588,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 _pending_research_redirect = None
             if _guidance:
                 user_content += "\n\n" + _guidance
+            if _evidence_nudge:
+                user_content += "\n\n" + _evidence_nudge
+                _evidence_nudge = None
             _objectives_line = _discipline.line()
             if _objectives_line:
                 user_content += "\n\n" + _objectives_line
@@ -9671,6 +9886,13 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             # is executed; anything else (reads, shells, patches of other
             # files) is refused here, before the batch members fan out.
             _gate_call = batch[0] if batch else None
+            # If the section-progress stall armed before any section existed,
+            # let the first section's own named research through exactly once,
+            # then enforce write mode for everything after it.  The helper is
+            # called again for a single-object reply, which is not a batch.
+            _first_section_fetch_notice = await _allow_first_section_research(
+                _gate_call
+            )
             if _gate_due and _gate_missing and _gate_call is not None:
                 _gate_refusal = deliverable_deadline_gate(
                     deadline_due=True,
@@ -9697,8 +9919,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             # Section escalation: past the write-now point with pending
             # sections (or past the hard deadline with the file written but
             # still pending), research is refused until a section gets filled.
-            if _gate_call is not None and not (_gate_due and _gate_missing) and (
-                _escalation_armed or (_gate_due and _section_pending_titles)
+            if (
+                _gate_call is not None
+                and not _first_section_fetch_notice
+                and not (_gate_due and _gate_missing)
+                and (_escalation_armed or (_gate_due and _section_pending_titles))
             ):
                     _gate_normalized = _normalized_action(_gate_call)
                     if (
@@ -9731,6 +9956,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         _gate_refusal = await _with_current_section_patch_anchor(
                             _gate_refusal
                         )
+                        _gate_digest = _section_digest(
+                            _section_pending_path,
+                            _section_pending_titles[0]
+                            if _section_pending_titles
+                            else "",
+                        )
+                        if _gate_digest:
+                            _gate_refusal = f"{_gate_refusal}\n\n{_gate_digest}"
                         log.warning(
                             f"[AgentLoop] Deliverable sections gate: refusing "
                             f"{_normalized_action(_gate_call)!r} at iteration "
@@ -9747,12 +9980,17 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         )
                         await stream_event("system", f"ITERATION {iter_num}: {_gate_refusal}")
                         continue
-            # Write-mode after a cut-off write: until one section is answered,
-            # re-reading an already-read file and new external research are
-            # refused so the next reply writes the named section instead.
-            if _write_mode and _gate_call is not None:
+            # Write-mode: until one section is answered, re-reading an
+            # already-read file and new external research are refused so the
+            # next reply writes the named section instead.
+            if (
+                _write_mode
+                and _gate_call is not None
+                and not _first_section_fetch_notice
+            ):
                 _wm_action = _normalized_action(_gate_call)
                 _wm_payload = _call_payload(_gate_call)
+                _wm_reason = _write_mode_reason()
                 _wm_patch_anchor = await _current_section_patch_anchor()
                 _wm_deliverable_read = bool(
                     _wm_patch_anchor
@@ -9768,13 +10006,22 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     num_predict=_live_num_predict(),
                     patch_anchor=_wm_patch_anchor,
                     previous_refusal=_last_write_mode_refusal,
+                    write_mode_reason=_wm_reason,
                 )
                 if _wm_refusal:
+                    _wm_digest = _section_digest(
+                        _section_pending_path,
+                        _section_pending_titles[0]
+                        if _section_pending_titles
+                        else "",
+                    )
+                    if _wm_digest:
+                        _wm_refusal = f"{_wm_refusal}\n\n{_wm_digest}"
                     _last_write_mode_refusal = (
                         None if _wm_deliverable_read else _wm_refusal
                     )
                     log.warning(
-                        f"[AgentLoop] Write-mode after a cut-off write: "
+                        f"[AgentLoop] Write-mode ({_wm_reason}): "
                         f"{'answering' if _wm_deliverable_read else 'refusing'} "
                         f"{_wm_action!r} at iteration "
                         f"{iter_num}/{max_iterations}: {_wm_refusal}"
@@ -9891,6 +10138,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             (_ro_res.get("detail") if isinstance(_ro_res, dict) else None),
                             iter_num,
                         )
+                        _note_named_evidence_fetch(_act, _ro_payload, _ro_res)
                         if (
                             isinstance(_ro_res, dict)
                             and str(_ro_res.get("status") or "").upper()
@@ -9999,6 +10247,16 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                 evidence_hint=_cut_off_hint,
                                 patch_anchor=_cut_off_patch_anchor,
                             )
+                            _cut_off_digest = _section_digest(
+                                _section_pending_path,
+                                _section_pending_titles[0]
+                                if _section_pending_titles
+                                else "",
+                            )
+                            if _cut_off_digest:
+                                _cut_off_correction = (
+                                    f"{_cut_off_correction}\n\n{_cut_off_digest}"
+                                )
                         _write_truncated_notice = truncated_write_notice(
                             _section_pending_path, next_step=_cut_off_next_step
                         )
@@ -10011,6 +10269,12 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     _extraction_meta["_correction_logged"] = True
             if not isinstance(tool_data, dict):
                 tool_data = None
+            if _first_section_fetch_notice is None and isinstance(tool_data, dict):
+                # A single-object reply is not a batch, so the allowance above
+                # saw no call; try the call the loop is about to execute.
+                _first_section_fetch_notice = await _allow_first_section_research(
+                    tool_data
+                )
 
             # Honest per-iteration observability: which guidance branch the pipeline
             # showed the model this turn, and how many tool calls it returned. Makes
@@ -10664,8 +10928,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         # calls): between the write-now point and the first section fill,
         # research is refused; past the hard deadline, everything but a
         # deliverable-targeting write/patch is refused, naming the sections.
-        if not (_gate_due and _gate_missing) and (
-            _escalation_armed or (_gate_due and _section_pending_titles)
+        if (
+            not (_gate_due and _gate_missing)
+            and not _first_section_fetch_notice
+            and (_escalation_armed or (_gate_due and _section_pending_titles))
         ):
                 _gate_normalized = _gate_write_actions(action_name)
                 if (
@@ -10711,9 +10977,10 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     )
                     continue
 
-        # Write-mode after a cut-off write: refuse an already-covered re-read
-        # or new external research until a section is written.
-        if _write_mode:
+        # Write-mode: refuse an already-covered re-read or new external research
+        # until a section is written. The one-shot first-section research
+        # allowance (above) also covers this second gate.
+        if _write_mode and not _first_section_fetch_notice:
             _wm_action = _gate_write_actions(action_name)
             _wm_payload = _call_payload(tool_data)
             _wm_patch_anchor = await _current_section_patch_anchor()
@@ -10722,6 +10989,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
             ) and is_write_mode_deliverable_read(
                 _wm_action, _wm_payload, _section_pending_path
             )
+            _wm_reason = _write_mode_reason()
             _wm_refusal = write_mode_refusal(
                 _wm_action,
                 _wm_payload,
@@ -10731,13 +10999,22 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 num_predict=_live_num_predict(),
                 patch_anchor=_wm_patch_anchor,
                 previous_refusal=_last_write_mode_refusal,
+                write_mode_reason=_wm_reason,
             )
             if _wm_refusal:
+                _wm_digest = _section_digest(
+                    _section_pending_path,
+                    _section_pending_titles[0]
+                    if _section_pending_titles
+                    else "",
+                )
+                if _wm_digest:
+                    _wm_refusal = f"{_wm_refusal}\n\n{_wm_digest}"
                 _last_write_mode_refusal = (
                     None if _wm_deliverable_read else _wm_refusal
                 )
                 log.warning(
-                    f"[AgentLoop] Write-mode after a cut-off write: "
+                    f"[AgentLoop] Write-mode ({_wm_reason}): "
                     f"{'answering' if _wm_deliverable_read else 'refusing'} "
                     f"{_wm_action!r} at iteration {iter_num}/{max_iterations}: "
                     f"{_wm_refusal}"
@@ -11996,6 +12273,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         payload,
                         (exec_data.get("detail") if isinstance(exec_data, dict) else None),
                         iter_num,
+                    )
+                    _fetched_named = _note_named_evidence_fetch(
+                        lookup_action, payload, exec_data
+                    )
+                    _maybe_evidence_nudge(
+                        {"action": lookup_action, "payload": payload},
+                        _fetched_named,
+                        returned_calls=_returned_calls,
                     )
                     if (
                         lookup_action in _WEB_READ_ACTIONS
