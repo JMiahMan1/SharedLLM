@@ -41,7 +41,7 @@ _AREA_TITLES = dict(AREAS)
 TOOL_AREAS: dict[str, str] = {
     # home
     "LightControlRequest": "home", "NightLightRequest": "home", "ClimateRequest": "home", "SecurityRequest": "home",
-    "HAServiceRequest": "home", "EntitySearchRequest": "home", "LogbookRequest": "home",
+    "HAServiceRequest": "home", "EntitySearchRequest": "home", "LogbookRequest": "home", "HomeEventsQueryRequest": "home",
     "AnnouncementRequest": "home", "DocumentBroadcastRequest": "home", "NightModeRequest": "home",
     "DropInRequest": "home",
     "TodoListRequest": "home",

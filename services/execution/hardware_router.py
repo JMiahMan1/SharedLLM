@@ -258,6 +258,8 @@ async def execute_device_command(
     entity_id: str,
     service_data: dict | None = None,
     service_name: str = "ha_service",
+    origin: dict | str | None = None,
+    source_device: str | None = None,
 ) -> ExecutionResult:
     """Route one device command: HA first, direct ESPHome when HA is down."""
     login = hub_login(ctx)
@@ -268,7 +270,7 @@ async def execute_device_command(
             service=service_name,
             detail={"route": "none"},
         )
-    ha_result = await _call_ha(login, domain, service, entity_id, service_data)
+    ha_result = await _call_ha(login, domain, service, entity_id, service_data, origin=origin, source_device=source_device)
     if ha_result.get("ok"):
         return ExecutionResult(
             status="SUCCESS",
@@ -293,12 +295,14 @@ async def execute_device_command(
 
 
 async def _call_ha(login: tuple[str, str], domain: str, service: str, entity_id: str,
-                   service_data: dict | None) -> dict:
+                   service_data: dict | None, origin: dict | str | None = None,
+                   source_device: str | None = None) -> dict:
     """Call HA, tolerating a missing client session dependency at import time."""
     from services.execution import ha_client
 
     try:
-        return await ha_client.call_service(login[0], login[1], domain, service, entity_id, service_data)
+        return await ha_client.call_service(login[0], login[1], domain, service, entity_id, service_data,
+                                            origin=origin, source_device=source_device)
     except aiohttp.ClientError as e:
         # ha_client already converts these, but keep the router self-sufficient
         return {"ok": False, "error": f"Home Assistant is unreachable: {e}"}

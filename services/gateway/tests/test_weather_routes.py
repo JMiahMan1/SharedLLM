@@ -33,7 +33,7 @@ def calls(monkeypatch):
             raise HTTPException(status_code=403, detail="Admin only")
         return user
 
-    async def call(method, path, *, params=None, json=None):
+    async def call(method, path, *, params=None, json=None, request=None):
         seen.append((method, path, params, json))
         if path == "/forecast":
             own = bool(params and params.get("user") == "jordan")

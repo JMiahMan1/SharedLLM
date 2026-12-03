@@ -114,7 +114,7 @@ def _hub_routes(monkeypatch):
             return "parent"
         raise HTTPException(status_code=403, detail="Admin only")
 
-    async def call(method, path, *, params=None, json=None, timeout=None):
+    async def call(method, path, *, params=None, json=None, timeout=None, request=None):
         seen.append((method, path, json))
         return 200, {"groups": [], "integrations": [], "changed": []}
 

@@ -98,14 +98,16 @@ def _hub_login(creds: dict[str, Any], personal: bool) -> tuple[str, str]:
 
 
 async def _hub_get(creds: dict[str, Any], path: str, params: dict[str, str] | None = None, *,
-                   personal: bool = False) -> Any:
+                   personal: bool = False, request: Request | None = None) -> Any:
     """A read from the hub with the caller's own HA credentials (or the hub's, see _hub_login)."""
+    from services.gateway.client_origin import hub_origin_headers
     from services.gateway.main import shared_http_client
 
     base, token = _hub_login(creds, personal)
+    headers = {"Authorization": f"Bearer {token}", **hub_origin_headers(request, creds)}
     try:
         async with shared_http_client() as client, client.get(
-            f"{base}{path}", params=params or None, headers={"Authorization": f"Bearer {token}"}, timeout=_TIMEOUT
+            f"{base}{path}", params=params or None, headers=headers, timeout=_TIMEOUT
         ) as resp:
             body = await resp.json(content_type=None) if resp.status == 200 or resp.status in (400, 404, 503) else None
             status = resp.status
@@ -122,13 +124,16 @@ async def _hub_get(creds: dict[str, Any], path: str, params: dict[str, str] | No
 
 
 async def _hub_admin(method: str, path: str, *, json: Any = None,
-                     timeout: aiohttp.ClientTimeout = _TIMEOUT) -> Any:
+                     timeout: aiohttp.ClientTimeout = _TIMEOUT,
+                     request: Request | None = None, creds: dict[str, Any] | None = None) -> Any:
     """An admin call to the hub with the internal secret; the hub's own words pass through."""
+    from services.gateway.client_origin import hub_origin_headers
     from services.gateway.main import shared_http_client
 
+    headers = {"Authorization": f"Bearer {INTERNAL_SECRET}", **hub_origin_headers(request, creds)}
     try:
         async with shared_http_client() as client, client.request(
-            method, f"{_homehub_base()}{path}", json=json, headers={"Authorization": f"Bearer {INTERNAL_SECRET}"},
+            method, f"{_homehub_base()}{path}", json=json, headers=headers,
             timeout=timeout,
         ) as resp:
             try:
@@ -327,12 +332,13 @@ _AREA_ID = re.compile(r"^[a-z0-9_]+$")
 
 @router.get("/logbook")
 async def logbook(request: Request, entity_ids: str | None = None, area_id: str | None = None,
-                  start: str | None = None, end: str | None = None):
-    """What changed, newest first, over at most 31 days: ``{entries: [{when, entity_id, name, state}], truncated}``.
+                  start: str | None = None, end: str | None = None, user: str | None = None):
+    """What changed, newest first, over at most 31 days: ``{entries: [...], truncated}``.
 
     The same rules as History: an entity the caller may not see is left out as
     if it never changed. ``entity_ids`` and ``area_id`` narrow it further (an
     area is the entities the Rooms page lists in it, so its permissions too).
+    Each entry includes who/from where attribution when known.
     """
     ids = _ids(entity_ids, _ENTITY_ID)
     if len(ids) > MAX_HISTORY_ENTITIES:
@@ -350,7 +356,7 @@ async def logbook(request: Request, entity_ids: str | None = None, area_id: str 
     perms = await _permissions(creds)
     wanted: set[str] | None = set(ids) if ids else None
     if area_id:
-        rooms_data = await _hub_get(creds, "/api/homehub/dashboard/rooms")
+        rooms_data = await _hub_get(creds, "/api/homehub/dashboard/rooms", request=request)
         area = next((a for a in rooms_data.get("areas") or [] if a.get("area_id") == area_id), None)
         if area is None:
             raise HTTPException(status_code=404, detail="Area not found")
@@ -363,14 +369,23 @@ async def logbook(request: Request, entity_ids: str | None = None, area_id: str 
     params = {"end_time": end_dt.isoformat()}
     if wanted is not None and len(wanted) == 1:
         params["entity"] = next(iter(wanted))
-    data = await _hub_get(creds, f"/api/logbook/{start_dt.isoformat()}", params)
+    data = await _hub_get(creds, f"/api/logbook/{start_dt.isoformat()}", params, request=request)
     entries = []
     for row in data if isinstance(data, list) else []:
         eid = str((row or {}).get("entity_id") or "")
         if not eid or (wanted is not None and eid not in wanted) or not can_view(perms, eid):
             continue
-        entries.append({"when": row.get("when"), "entity_id": eid, "name": row.get("name") or eid,
-                        "state": row.get("state")})
+        if user and str(row.get("context_user_id") or "") != user:
+            continue
+        entries.append({
+            "when": row.get("when"), "entity_id": eid, "name": row.get("name") or eid, "state": row.get("state"),
+            "context_user_id": row.get("context_user_id"), "context_origin": row.get("context_origin"),
+            "context_kind": row.get("context_kind"), "context_client": row.get("context_client"),
+            "context_source_device": row.get("context_source_device") or row.get("source_device"),
+            "context_automation_name": row.get("context_automation_name"),
+            "context_service": row.get("context_service"), "context_domain": row.get("context_domain"),
+            "context_event_type": row.get("context_event_type"),
+        })
     entries.sort(key=lambda e: str(e["when"] or ""), reverse=True)
     return {"entries": entries[:MAX_LOGBOOK_ENTRIES], "truncated": len(entries) > MAX_LOGBOOK_ENTRIES}
 

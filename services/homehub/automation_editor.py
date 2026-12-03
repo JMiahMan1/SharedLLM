@@ -717,7 +717,7 @@ class Editor:
             scene = self.engine.scenes.get(item_id)
             if scene is None:
                 raise EditorError("No such scene", 404)
-            await self.hub.call_service("scene", "turn_on", {"entity_id": scene.entity_id})
+            await self.hub.call_service("scene", "turn_on", {"entity_id": scene.entity_id}, origin={"kind":"user","client":"web"})
             return
         item = self._pool(kind).get(item_id)
         if item is None:

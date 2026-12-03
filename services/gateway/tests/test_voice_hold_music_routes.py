@@ -26,7 +26,7 @@ def admin(monkeypatch):
 def hub(monkeypatch):
     seen = []
 
-    async def call(method, path, *, creds=None, params=None, json=None, timeout=None):
+    async def call(method, path, *, creds=None, params=None, json=None, timeout=None, request=None):
         seen.append((method, path, json))
         if json and json.get("source") == "jazz":
             return 400, {"message": "source must be one of gameshow, builtin, upload"}

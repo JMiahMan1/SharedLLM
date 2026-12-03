@@ -42,6 +42,7 @@ def index_capabilities():
         "EntitySearchRequest": "Searches Home Assistant entities by name, domain, area, or state when entity_id is unknown.",
         "HAConfigRequest": "Inspects Home Assistant integrations, entity domains, and configuration snapshots.",
         "LogbookRequest": "Queries recent Home Assistant entity state history / logbook events (1-7 days).",
+        "HomeEventsQueryRequest": "Queries the device command journal timeline: who used a device, when, by what means, manual vs commanded, durations, camera clips and caveats.",
         "LocationRequest": "Queries family location, Home Assistant zones, travel speed, dwell time, frequented places, ETA, closest person, or vehicle/fuel cost.",
         "AnnouncementRequest": "Broadcasts a text-to-speech message to a speaker.",
         "TVCastRequest": "Powers on a TV and casts media content.",

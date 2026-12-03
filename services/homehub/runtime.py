@@ -356,6 +356,12 @@ class Runtime:
                     log.info("pruned %d history rows", n)
             except Exception:
                 log.exception("history prune failed")
+            try:
+                rec = self.recorder
+                if rec is not None and hasattr(rec, "check_sensor_health"):
+                    await asyncio.to_thread(rec.check_sensor_health)
+            except Exception:
+                log.exception("sensor health check failed")
 
     async def shutdown(self) -> None:
         for entry_id in list(self._tasks):
