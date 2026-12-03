@@ -832,15 +832,17 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
         <legend className="px-1 text-[11px] font-semibold text-slate-300">
           Pause garden watering <span className="text-slate-500">(optional)</span>
         </legend>
-        <label className="flex min-h-11 items-center gap-2 text-xs text-slate-400">
-          <input
-            type="checkbox"
-            checked={draft.pauseGarden}
-            onChange={(e) => setDraft((d) => ({ ...d, pauseGarden: e.target.checked }))}
-            aria-label="Weather reminder pauses garden watering"
-            className="h-4 w-4 accent-sky-500"
-          />
-          Skip watering schedules for
+        <div className="flex min-h-11 flex-wrap items-center gap-2 text-xs text-slate-400">
+          <label className="inline-flex min-h-11 items-center gap-2">
+            <input
+              type="checkbox"
+              checked={draft.pauseGarden}
+              onChange={(e) => setDraft((d) => ({ ...d, pauseGarden: e.target.checked }))}
+              aria-label="Weather reminder pauses garden watering"
+              className="h-4 w-4 accent-sky-500"
+            />
+            Skip watering schedules for
+          </label>
           <input
             type="number"
             min={1}
@@ -850,8 +852,8 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
             aria-label="Weather reminder pause hours"
             className="glass-input w-20 bg-black/30"
           />
-          hours, then resume by itself
-        </label>
+          <span>hours, then resume by itself</span>
+        </div>
         {draft.pauseGarden && (
           <input
             value={draft.pauseReason}
@@ -876,15 +878,17 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
           />
           Add an Acknowledge button
         </label>
-        <label className="flex min-h-11 items-center gap-2 text-xs text-slate-400">
-          <input
-            type="checkbox"
-            checked={draft.followupOn}
-            onChange={(e) => setDraft((d) => ({ ...d, followupOn: e.target.checked }))}
-            aria-label="Weather reminder follow-up"
-            className="h-4 w-4 accent-sky-500"
-          />
-          Ask again after
+        <div className="flex min-h-11 flex-wrap items-center gap-2 text-xs text-slate-400">
+          <label className="inline-flex min-h-11 items-center gap-2">
+            <input
+              type="checkbox"
+              checked={draft.followupOn}
+              onChange={(e) => setDraft((d) => ({ ...d, followupOn: e.target.checked }))}
+              aria-label="Weather reminder follow-up"
+              className="h-4 w-4 accent-sky-500"
+            />
+            Ask again after
+          </label>
           <input
             type="number"
             min={1}
@@ -895,8 +899,8 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
             aria-label="Weather reminder follow-up hours"
             className="glass-input w-20 bg-black/30"
           />
-          hours if nobody acknowledged
-        </label>
+          <span>hours if nobody acknowledged</span>
+        </div>
         {draft.followupOn && (
           <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
             <input
