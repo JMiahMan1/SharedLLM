@@ -147,6 +147,26 @@ export async function getHardwareDevice(id: string): Promise<HardwareDetail> {
   return resp.data;
 }
 
+export interface DeviceUsageRow {
+  id?: number; time: string; domain?: string; service?: string; entity_ids?: string[];
+  data_summary?: string | null; user?: string | null; source_device?: string | null;
+  client?: string | null; kind?: string | null; origin?: string | null;
+  automation_name?: string | null; trigger?: string | null;
+}
+export interface DeviceUsageSummary {
+  entity_id: string | null; entity_ids?: string[]; uses: number; last_used?: string | null;
+  last_used_by?: string | null; last_used_means?: string | null;
+  uses_by_person: Record<string, number>; uses_by_means: Record<string, number>;
+  uses_by_person_7d: Record<string, number>; uses_by_person_30d: Record<string, number>;
+  uses_by_means_7d: Record<string, number>; uses_by_means_30d: Record<string, number>;
+  recent: DeviceUsageRow[];
+}
+
+export async function getHardwareDeviceUsage(id: string, params?: { start?: string; end?: string; user?: string; means?: string }): Promise<DeviceUsageSummary> {
+  const resp = await apiClient.get(`/api/homehub/hardware/${encodeURIComponent(id)}/usage`, { params });
+  return resp.data;
+}
+
 export async function getIntegrations(): Promise<IntegrationRow[]> {
   const resp = await apiClient.get('/api/homehub/integrations');
   return resp.data.integrations || [];

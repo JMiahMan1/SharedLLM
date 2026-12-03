@@ -136,7 +136,7 @@ async def install(hub: Any, entity_id: str) -> dict[str, Any]:
     """Install the offered version on one update entity, through the hub's own update service."""
     if not entity_id:
         raise DeviceUnavailable("firmware: install needs an entity_id")
-    result = await hub.call_service("update", "install", {"entity_id": entity_id})
+    result = await hub.call_service("update", "install", {"entity_id": entity_id}, origin={"kind":"system","client":"firmware"})
     return {"entity_id": entity_id, "started": True, "changed": len(result.get("changed_states") or [])}
 
 

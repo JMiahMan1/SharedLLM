@@ -46,7 +46,7 @@ def hub(monkeypatch):
             return "parent"
         raise HTTPException(status_code=403 if auth else 401, detail="Admin only")
 
-    async def call(method, path, *, params=None, json=None, timeout=None):
+    async def call(method, path, *, params=None, json=None, timeout=None, request=None):
         seen.append((method, path, params, json))
         return answers.get(path, (200, REPORT))
 

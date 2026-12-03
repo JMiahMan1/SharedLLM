@@ -23,7 +23,7 @@ def hub(monkeypatch):
             return "parent"
         raise HTTPException(status_code=403 if auth else 401, detail="Admin only")
 
-    async def call(method, path, *, json=None):
+    async def call(method, path, *, json=None, request=None):
         seen.append((method, path, json))
         return answers.get((method, path), (200, {"phones": [PHONE], "settings": {}}))
 

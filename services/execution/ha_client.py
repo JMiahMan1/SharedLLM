@@ -107,6 +107,8 @@ async def call_service(
     entity_id: str = "",
     service_data: dict | None = None,
     return_response: bool = False,
+    origin: str | dict | None = None,
+    source_device: str | None = None,
 ) -> dict:
     """Call a Home Assistant service and return the response JSON."""
     if not ha_url:
@@ -114,6 +116,11 @@ async def call_service(
         return {"ok": False, "error": "Home Assistant URL not configured for this user."}
 
     headers = {"Authorization": f"Bearer {ha_token}", "Content-Type": "application/json"}
+    if origin:
+        import json as _json
+        headers["X-Jarvis-Origin"] = _json.dumps(origin) if isinstance(origin, dict) else str(origin)
+    if source_device:
+        headers["X-Jarvis-Source-Device"] = str(source_device)
     url = f"{ha_url.rstrip('/')}/api/services/{domain}/{service}"
     if return_response:
         url += "?return_response"
@@ -343,6 +350,27 @@ async def get_logbook(ha_url: str, ha_token: str, entity_id: str, days: int = 1)
             _note(ha_url, e)
             log.error(f"[ha_client] get_logbook({entity_id}) failed: {ha_health.describe(e)}")
             return []
+
+
+async def hub_get_json(ha_url: str, ha_token: str, path: str, params: dict | None = None) -> dict | list | None:
+    """GET a JSON endpoint from the home hub (HomeHub or HA)."""
+    if not ha_url:
+        return None
+    headers = {"Authorization": f"Bearer {ha_token}"}
+    url = f"{ha_url.rstrip('/')}{path}"
+    if ha_health.skip_reason(ha_url):
+        return None
+    async with _ha_session(ha_url) as client:
+        try:
+            async with client.get(url, headers=headers, params=params, timeout=_TIMEOUT) as resp:
+                _note(ha_url)
+                if resp.status >= 400:
+                    return None
+                return await resp.json(content_type=None)
+        except Exception as e:
+            _note(ha_url, e)
+            log.error(f"[ha_client] hub_get_json({path}) failed: {ha_health.describe(e)}")
+            return None
 
 _AREA_TEMPLATE = """
     [

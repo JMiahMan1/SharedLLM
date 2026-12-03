@@ -65,7 +65,7 @@ def calls(monkeypatch):
 
     # The mock _call: returns different responses based on path and method,
     # exercising 200, 201, 204, 403, 409 passthrough.
-    async def call(method, path, *, params=None, json=None, headers=None):
+    async def call(method, path, *, params=None, json=None, headers=None, request=None):
         seen.append((method, path, params, json, dict(headers or {})))
         if path == "/health":
             return {"status": "ok", "service": "garden", "seed_present": True}

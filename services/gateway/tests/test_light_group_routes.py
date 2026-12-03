@@ -20,7 +20,7 @@ def hub(monkeypatch):
     async def acting(request):
         return PEOPLE.get(request.headers.get("Authorization") or "")
 
-    async def call(method, path, *, params=None, json=None, timeout=None):
+    async def call(method, path, *, params=None, json=None, timeout=None, request=None):
         seen.append((method, path, json))
         if method == "POST" and not (json or {}).get("entities"):
             return 400, {"status": "error", "message": "Choose at least two lights"}

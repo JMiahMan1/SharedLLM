@@ -47,11 +47,12 @@ async def _admin(request: Request) -> str:
     return await gateway._require_admin(request)
 
 
-async def _hub(method: str, path: str, *, json: Any = None) -> tuple[int, Any]:
+async def _hub(method: str, path: str, *, json: Any = None, request: Request | None = None) -> tuple[int, Any]:
     """One call to the hub; ``(status, body)``. 502 when it does not answer."""
+    from services.gateway.client_origin import hub_origin_headers
     from services.gateway.main import shared_http_client
 
-    headers = {"Authorization": f"Bearer {INTERNAL_SECRET}"}
+    headers = {"Authorization": f"Bearer {INTERNAL_SECRET}", **hub_origin_headers(request)}
     try:
         async with shared_http_client() as client, client.request(
             method, f"{_homehub_base()}{path}", json=json, headers=headers, timeout=_TIMEOUT
@@ -98,7 +99,7 @@ def _entry(entry_id: str) -> str:
 async def phones(request: Request):
     """Every phone with its sensors, plus the settings."""
     await _admin(request)
-    listing = _answer(*await _hub("GET", "/hub/mobile_app/phones"))
+    listing = _answer(*await _hub("GET", "/hub/mobile_app/phones", request=request))
     if not isinstance(listing, dict) or not isinstance(listing.get("phones"), list):
         return listing
     # Each phone's last room-beacon report from the Jarvis app (room_presence.py).
@@ -121,13 +122,13 @@ async def add_phone(request: Request):
     if not str(body.get("jarvis_user") or "").strip():
         raise HTTPException(status_code=400, detail="Choose whose phone it is")
     payload = {k: body[k] for k in ("jarvis_user", "device_name") if body.get(k)}
-    return _answer(*await _hub("POST", "/hub/mobile_app/phones", json=payload))
+    return _answer(*await _hub("POST", "/hub/mobile_app/phones", json=payload, request=request))
 
 
 @router.get("/settings")
 async def settings(request: Request):
     await _admin(request)
-    return _answer(*await _hub("GET", "/hub/mobile_app/settings"))
+    return _answer(*await _hub("GET", "/hub/mobile_app/settings", request=request))
 
 
 @router.put("/settings")
@@ -135,7 +136,7 @@ async def save_settings(request: Request):
     await _admin(request)
     body = await _json(request)
     return _answer(*await _hub("PUT", "/hub/mobile_app/settings",
-                               json={k: v for k, v in body.items() if k in _SETTINGS}))
+                               json={k: v for k, v in body.items() if k in _SETTINGS}, request=request))
 
 
 @router.patch("/{entry_id}")
@@ -144,10 +145,10 @@ async def update_phone(entry_id: str, request: Request):
     await _admin(request)
     body = await _json(request)
     payload = {k: body[k] for k in ("jarvis_user", "jarvis_fallback") if k in body}
-    return _answer(*await _hub("PATCH", f"/hub/mobile_app/phones/{_entry(entry_id)}", json=payload))
+    return _answer(*await _hub("PATCH", f"/hub/mobile_app/phones/{_entry(entry_id)}", json=payload, request=request))
 
 
 @router.delete("/{entry_id}")
 async def remove_phone(entry_id: str, request: Request):
     await _admin(request)
-    return _answer(*await _hub("DELETE", f"/hub/mobile_app/phones/{_entry(entry_id)}"))
+    return _answer(*await _hub("DELETE", f"/hub/mobile_app/phones/{_entry(entry_id)}", request=request))

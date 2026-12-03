@@ -217,7 +217,7 @@ def admin_hub(monkeypatch):
             return "parent"
         raise HTTPException(status_code=403 if auth else 401, detail="Admin only")
 
-    async def call(method, path, json_body=None):
+    async def call(method, path, json_body=None, request=None):
         seen.append((method, path, json_body))
         return {"configured": True}
 

@@ -579,7 +579,7 @@ def test_marking_a_place_important_goes_to_homehub(safety_client, monkeypatch):
     client, answers = safety_client
     calls = []
 
-    async def hub(method, path, *, params=None, json=None, timeout=None):
+    async def hub(method, path, *, params=None, json=None, timeout=None, request=None):
         calls.append((method, path, params, json))
         if method == "GET":
             return 200, {"zones": [{"id": "school1", "entity_id": "zone.school", "name": "School"}]}

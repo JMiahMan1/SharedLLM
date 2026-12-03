@@ -118,7 +118,7 @@ def build_router(runtime: Any, auth: Auth) -> APIRouter:
 
     @router.post("/hub/helpers/{domain}/{helper_id}/call")
     async def call(domain: str, helper_id: str, request: Request) -> Any:
-        admin(request)
+        p = admin(request)
         body = await body_of(request)
         m = manager()
         try:
@@ -129,7 +129,10 @@ def build_router(runtime: Any, auth: Auth) -> APIRouter:
             data = body.get("data") or {}
             if not isinstance(data, dict):
                 raise HelperError("data must be an object")
-            await runtime.hub.call_service(domain, service, {**data, "entity_id": h.entity_id})
+            origin = {"kind": "user", "client": "web",
+                      "user_id": str(getattr(p, "user_id", "") or getattr(p, "id", "") or ""),
+                      "user_name": str(getattr(p, "name", "") or getattr(p, "username", "") or "")}
+            await runtime.hub.call_service(domain, service, {**data, "entity_id": h.entity_id}, origin=origin)
         except HubError as exc:
             return failure(exc)
         return one(m, domain, helper_id)

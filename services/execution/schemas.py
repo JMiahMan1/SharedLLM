@@ -363,6 +363,8 @@ class HAServiceRequest(BaseRequest):
     service: str         # e.g. "turn_on", "play_media"
     entity_id: str
     service_data: dict[str, Any] | None = None
+    origin: dict[str, Any] | None = None
+    source_device: str | None = None
 
 class ClimateRequest(BaseRequest):
     user_context: UserContext
@@ -378,6 +380,21 @@ class LogbookRequest(BaseRequest):
     user_context: UserContext
     entity_id: str
     days: int = Field(1, ge=1, le=7)
+
+
+class HomeEventsQueryRequest(BaseRequest):
+    """Query the home device command journal and history timeline."""
+    user_context: UserContext
+    entity_id: str | None = None
+    device: str | None = None
+    area: str | None = None
+    query: str | None = None
+    start: str | None = None
+    end: str | None = None
+    days: int = Field(1, ge=1, le=30)
+    kind: str | None = None
+    who: str | None = None
+    limit: int = Field(100, ge=1, le=500)
 
 
 class TodoListRequest(BaseRequest):

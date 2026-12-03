@@ -177,15 +177,20 @@ def test_rest_and_logbook_read_new_rows_like_before(client, setup):  # noqa: F81
 def test_settings_are_validated():
     s = validate_settings({"keep_days": 10, "exclude": {"domains": ["Weather "], "entity_globs": ["sensor.*_rssi"],
                                                        "entities": ["sensor.noisy"]}})
-    assert s == {"keep_days": 10, "exclude": {"domains": ["weather"], "entity_globs": ["sensor.*_rssi"],
-                                              "entities": ["sensor.noisy"]}}
+    assert s["keep_days"] == 10
+    assert s["exclude"] == {"domains": ["weather"], "entity_globs": ["sensor.*_rssi"], "entities": ["sensor.noisy"]}
+    assert s["protected"]["keep_days"] is None
+    assert "cover" in s["protected"]["domains"]
     for bad in ({"keep_days": 0}, {"keep_days": "7"}, {"keep_days": True}, {"nope": 1},
                 {"exclude": {"domains": ["not a domain"]}}, {"exclude": {"entities": ["noperiod"]}},
-                {"exclude": {"other": []}}, {"exclude": {"domains": "sensor"}}, []):
+                {"exclude": {"other": []}}, {"exclude": {"domains": "sensor"}},
+                {"protected": {"keep_days": 0}}, {"protected": {"domains": ["Not A Domain"]}}, []):
         with pytest.raises(ValueError):
             validate_settings(bad)
     # A partial change keeps the rest.
-    assert validate_settings({"keep_days": 5}, s)["exclude"]["entities"] == ["sensor.noisy"]
+    kept = validate_settings({"keep_days": 5}, s)
+    assert kept["exclude"]["entities"] == ["sensor.noisy"]
+    assert kept["protected"]["keep_days"] is None
 
 
 def test_excluded_entities_keep_their_restore_state_but_no_history(hub_store):
@@ -232,7 +237,7 @@ def _aged(store: Store, eid: str, days_ago: float, attrs: dict | None = None) ->
 
     c = canonical_attrs(attrs or {"k": eid})
     with store._lock:
-        store.write_history(store._db, [(eid, "x", c, attrs_hash(c), ts, ts, 1)])
+        store.write_history(store._db, [(eid, "x", c, attrs_hash(c), ts, ts, 1, None)])
 
 
 def test_purge_keeps_the_retention_and_drops_orphaned_attributes(hub_store):
