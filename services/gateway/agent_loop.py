@@ -620,6 +620,26 @@ def record_bible_source(
     if not message.strip():
         return queued
     args = payload if isinstance(payload, dict) else {}
+    passages = detail.get("passages")
+    if isinstance(passages, dict) and passages:
+        default_version = _source_slug(
+            detail.get("version") or args.get("version"), default="default"
+        )
+        for req_ref, entry in passages.items():
+            if not isinstance(entry, dict) or entry.get("error"):
+                continue
+            passage_text = str(entry.get("text") or "").strip()
+            if not passage_text:
+                continue
+            ver = _source_slug(entry.get("version") or default_version, default="default")
+            ref_slug = _source_slug(entry.get("reference") or req_ref, default="")
+            if not ref_slug:
+                continue
+            key = f"bible://{ver}/{ref_slug}"
+            stored = record_source(sources, key, passage_text)
+            if stored is not None:
+                _remember_persisted_source(persisted, key, stored)
+        return queued
     key = _bible_source_key(args, detail)
     if not key:
         return queued
@@ -799,6 +819,63 @@ def compress_action_log(
     if ledger:
         summary_parts.extend(["", ledger])
     return "\n".join(summary_parts), "\n".join(recent)
+
+
+def _compact_unchanged_workspace_read(
+    exec_data: object,
+    cache: dict[str, dict[str, Any]],
+    step: int,
+) -> Any:
+    """Replace an unchanged same-file re-read with a short note plus pointer.
+
+    A mission that reads the same unchanged file again and again should not get
+    another full re-read in context. If the content is identical to the last read
+    of the same path and window, return a compact "unchanged since step N" note
+    while keeping the content pointer. If the file changed, keep the real read.
+    """
+    if not isinstance(exec_data, dict):
+        return exec_data
+    detail = exec_data.get("detail")
+    if not isinstance(detail, dict):
+        return exec_data
+    path = str(detail.get("path") or "").strip()
+    content = detail.get("content")
+    if not path or not isinstance(content, str):
+        return exec_data
+    key = path.replace("\\", "/").strip("/").lower()
+    content_hash = hashlib.sha256(content.encode("utf-8", errors="replace")).hexdigest()
+    start = detail.get("start_line")
+    end = detail.get("end_line")
+    total = detail.get("total_lines")
+    cached = cache.get(key)
+    if (
+        cached
+        and cached.get("hash") == content_hash
+        and cached.get("start") == start
+        and cached.get("end") == end
+    ):
+        prev_step = int(cached.get("step") or step)
+        note = (
+            f"File {path} unchanged since step {prev_step} "
+            f"(lines {start}-{end} of {total}). "
+            "Use the content already read; re-read only if you need a different range."
+        )
+        compact_detail = {k: v for k, v in detail.items() if k != "content"}
+        compact_detail["unchanged_since_step"] = prev_step
+        compact_detail["note"] = note
+        compact_detail["content_sha256"] = content_hash[:12]
+        compacted = dict(exec_data)
+        compacted["message"] = note
+        compacted["detail"] = compact_detail
+        return compacted
+    cache[key] = {
+        "hash": content_hash,
+        "step": step,
+        "start": start,
+        "end": end,
+        "total": total,
+    }
+    return exec_data
 
 
 def record_workspace_read_sources(
@@ -7841,6 +7918,31 @@ def _hard_compact_conversation(
     return _no_consecutive_user([system_msg, pinned, *hard_kept])
 
 
+_WORKSPACE_CREATE_PLAN_STEP = re.compile(r"^[ \t]*(\d+)[.)]?[ \t]+WORKSPACE_CREATE\b", re.IGNORECASE)
+
+
+def _plan_avoid_duplicate_workspace(plan: str, workspace_id: str | None) -> str:
+    """Rewrite a generated plan so it never creates a workspace it already has.
+
+    A mission that already has a workspace (dispatched from a workspace chat, or a
+    chain inheriting the parent's) must plan against that workspace: the runtime
+    resolves it and forbids a second create. The planner's generic rule covers the
+    prose; this check keeps a drifted generated plan from reintroducing a create
+    step that would spawn a throwaway ``raven-<project>`` workspace instead of
+    working in the workspace the mission already belongs to.
+    """
+    if not workspace_id or "WORKSPACE_CREATE" not in plan.upper():
+        return plan
+    kept: list[str] = []
+    for line in plan.splitlines():
+        step = _WORKSPACE_CREATE_PLAN_STEP.match(line)
+        if step:
+            kept.append(f"{step.group(1)}. Use the assigned workspace '{workspace_id}' for this step; do NOT create another.")
+            continue
+        kept.append(line)
+    return "\n".join(kept)
+
+
 async def AgentLoop(query: str, selected_model: str, full_system: str, short_term: list, rag_user: str, creds: ResolvedCredentials, mission_id: int | None = None, rag_context: str = "", show_thinking: bool = False, workspace_id: str | None = None, history_log: str | None = None) -> Any:
     full_audit_log: list[dict] = []
     events = MissionEventStream(mission_id, full_audit_log)
@@ -8253,6 +8355,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     _write_mode = False
     _last_write_mode_refusal: str | None = None
     _write_read_history: dict[str, dict] = {}
+    # Same-file re-read compaction: an unchanged file returns a short note plus a
+    # pointer instead of another full read; a changed file is read normally.
+    _workspace_read_cache: dict[str, dict[str, Any]] = {}
     _clone_records: list[repo_clone_sources.CloneRecord] = []
 
     # --- NAMED EVIDENCE FROM THE BRIEF ------------------------------------
@@ -8292,6 +8397,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         )
         generated_plan = plan_data.get("message", {}).get("content", "").strip()
         if generated_plan:
+            # A mission that already has a workspace plans against it, never against
+            # a second one: the planner rules say so, this check holds a drifted plan
+            # to the same line.
+            if workspace_id:
+                generated_plan = _plan_avoid_duplicate_workspace(generated_plan, workspace_id)
             action_log.append(f"PLAN GENERATED:\n{generated_plan}")
             log.info(f"[AgentLoop] Planning phase complete. Plan:\n{generated_plan[:500]}")
             await stream_event(
@@ -10270,6 +10380,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     )
                     _closed_web_budget = max(0, _closed_web_budget)
                     _ro_results = (_ro_combined.get("detail") or {}).get(_BATCH_RESULTS_KEY) or []
+                    # Compact unchanged same-file re-reads before they enter context:
+                    # a changed file keeps the real read, an unchanged one gets a short
+                    # "unchanged since step N" note plus the content pointer.
+                    for _ri, (_rcall, _rres) in enumerate(zip(_ro_group, _ro_results, strict=False)):
+                        if _normalized_action(_rcall) == "workspacefilereadrequest":
+                            _ro_results[_ri] = _compact_unchanged_workspace_read(
+                                _rres, _workspace_read_cache, iter_num,
+                            )
                     _ro_successes = [r for r in _ro_results if not is_tool_failure(r)]
                     successful_tool_calls += len(_ro_successes)
                     if _ro_combined.get("all_repeated"):
@@ -12426,6 +12544,14 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                 await _persist_sections_state(_total_all, _answered_all)
                         except Exception as _ps_e:
                             log.warning(f"[AgentLoop] Failed to refresh section state after write: {_ps_e}")
+
+                    # Compact unchanged same-file re-reads before they enter context:
+                    # a changed file keeps the real read, an unchanged one gets a short
+                    # "unchanged since step N" note plus the content pointer.
+                    if lookup_action == "workspacefilereadrequest":
+                        exec_data = _compact_unchanged_workspace_read(
+                            exec_data, _workspace_read_cache, iter_num,
+                        )
 
                     # Record sources BEFORE scrubbing so full_content survives for
                     # persistence; sanitize only after that point.
