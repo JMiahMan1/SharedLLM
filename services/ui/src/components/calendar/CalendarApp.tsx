@@ -301,7 +301,7 @@ const EventCard = ({ ev, size = 'md', onSelect, people }: { ev: CalendarEvent; s
         style={{ backgroundColor: color, color: textOn(color) }}
       >
         {/* A block, so the ellipsis is cut at the card's edge (an inline span ran past it in a narrow week column). */}
-        <span className="block truncate">{ev.summary}</span>
+        <span className="block truncate [overflow-wrap:anywhere]">{ev.summary}</span>
         <span className="mt-0.5 block truncate text-[11px] font-semibold opacity-80">{calendarLabel(ev.calendar, people)}</span>
       </button>
     );
@@ -316,9 +316,9 @@ const EventCard = ({ ev, size = 'md', onSelect, people }: { ev: CalendarEvent; s
       >
       <span className="pointer-events-none absolute inset-y-0 left-0 w-1.5" style={{ backgroundColor: color }} aria-hidden="true" />
       <div className="flex items-center gap-1.5">
-        <span className={`font-extrabold ${size === 'lg' ? 'text-base' : 'text-[13px]'}`} style={{ color }}>{formatTime(ev.start_time)}</span>
+        <span className={`font-extrabold ${size === 'lg' ? 'text-base' : 'text-[13px]'}`} style={{ color: 'var(--os-ember)' }}>{formatTime(ev.start_time)}</span>
       </div>
-      <div className={`font-bold ${size === 'lg' ? 'line-clamp-2 text-base sm:text-xl' : 'truncate text-[15px]'}`} style={{ color: 'var(--os-ink)' }}>{ev.summary}</div>
+      <div className={`font-bold [overflow-wrap:anywhere] ${size === 'lg' ? 'line-clamp-2 text-base sm:text-xl' : 'truncate text-[15px]'}`} style={{ color: 'var(--os-ink)' }}>{ev.summary}</div>
       <div className="text-[11px] font-semibold" style={{ color }}>{calendarLabel(ev.calendar, people)}</div>
       {size === 'lg' && ev.location && (
         <div className="mt-1 flex items-center gap-1 text-sm font-semibold" style={{ color: 'var(--os-ink-soft)' }}>
@@ -846,7 +846,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
                         <span key={idx} role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setEditing(ev); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setEditing(ev); } }} title={calendarLabel(ev.calendar, people)} className={`relative cursor-pointer truncate overflow-hidden rounded-md py-0.5 pl-2.5 pr-1.5 text-xs font-bold ${ad ? '' : ''}`} style={ad ? { background: c, color: textOn(c) } : { background: 'transparent', color: 'var(--os-ink)' }}>
                           {!ad && <span className="pointer-events-none absolute inset-y-0 left-0 w-1" style={{ backgroundColor: c }} aria-hidden="true" />}
                           {/* A block, so the ellipsis is cut at the cell's edge (an inline span ran past it). */}
-                          <span className="block truncate">{ev.summary}</span>
+                          <span className="block truncate [overflow-wrap:anywhere]">{ev.summary}</span>
                         </span>
                       );
                     })}

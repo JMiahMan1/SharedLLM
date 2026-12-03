@@ -51,11 +51,8 @@ export default function NotificationPreferencesPanel() {
   };
 
   return (
-    <section className="glass-panel rounded-2xl p-4 space-y-1" aria-labelledby="notification-kinds-heading">
-      <h2 id="notification-kinds-heading" className="text-sm font-semibold text-slate-400 uppercase tracking-wider px-3 pt-1 mb-1">
-        Notifications
-      </h2>
-      <p className="px-3 text-xs text-slate-400 mb-2">
+    <section className="glass-panel rounded-2xl p-4 space-y-1" aria-label="Notifications">
+      <p className="px-3 pt-1 text-xs text-slate-400 mb-2">
         Choose what Jarvis tells you about. Applies everywhere you are signed in.
       </p>
       {isError && (
