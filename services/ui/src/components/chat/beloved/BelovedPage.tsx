@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, BookHeart, Cake, CalendarHeart, Heart, HeartHandshake, ImagePlus, Loader2, Moon, NotebookPen, Plus, Settings2, ShieldHeart, Smartphone, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowLeft, BookHeart, Cake, CalendarHeart, Heart, HeartHandshake, ImagePlus, Loader2, Moon, NotebookPen, Plus, Settings2, Smartphone, Sparkles, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
 import { IMAGE_TYPES, type PrivateVault } from '../../../lib/privateChatCrypto';
@@ -79,7 +79,7 @@ export default function BelovedPage({
   });
   const showSupport = Boolean(supportQuery.data?.available);
   const tabs = useMemo(
-    () => (showSupport ? [...BASE_TABS, { id: 'support' as Tab, label: 'Support', icon: ShieldHeart }] : [...BASE_TABS]),
+    () => (showSupport ? [...BASE_TABS, { id: 'support' as Tab, label: 'Support', icon: HeartHandshake }] : [...BASE_TABS]),
     [showSupport],
   );
 
