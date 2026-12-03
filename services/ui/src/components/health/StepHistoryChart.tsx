@@ -37,17 +37,26 @@ export default function StepHistoryChart({ buckets, partial = 0, goal = 0, class
 
   return (
     <figure data-testid="step-history-chart" className={className}>
-      <div className="relative">
+      <div className={goalPercent !== null ? 'relative mt-4' : 'relative'}>
         {goalPercent !== null && (
-          <div
-            data-testid="step-history-goal-line"
-            className="pointer-events-none absolute inset-x-0 border-t border-dashed border-slate-400/45"
-            style={{ bottom: `${goalPercent}%` }}
-            aria-hidden
-          />
+          <>
+            <div
+              data-testid="step-history-goal-line"
+              className="pointer-events-none absolute inset-x-0 border-t border-dashed border-slate-400/45"
+              style={{ bottom: `${goalPercent}%` }}
+              aria-hidden
+            />
+            <span
+              data-testid="step-history-goal-label"
+              className="pointer-events-none absolute right-0 -translate-y-full whitespace-nowrap rounded bg-slate-900/85 px-1 pb-0.5 pt-0.5 text-[9px] font-semibold uppercase tracking-wider text-slate-400"
+              style={{ bottom: `${goalPercent}%` }}
+            >
+              Goal {goal.toLocaleString()}
+            </span>
+          </>
         )}
         <div
-          className="flex items-end gap-[2px] h-24 sm:h-32"
+          className="flex items-end justify-center gap-[2px] h-24 sm:h-32"
           role="group"
           aria-label={`Daily steps for ${buckets.length} ${buckets.length === 1 ? 'day' : 'days'}`}
         >
@@ -59,7 +68,7 @@ export default function StepHistoryChart({ buckets, partial = 0, goal = 0, class
               key={b.start}
               data-testid={`bar-${b.start}`}
               data-gap={gap ? 'true' : 'false'}
-              className="flex-1 min-w-[3px] flex flex-col justify-end h-full"
+              className="flex-1 min-w-[3px] max-w-[64px] flex flex-col justify-end h-full"
               title={bucketAriaLabel(b)}
             >
               <div
@@ -84,7 +93,7 @@ export default function StepHistoryChart({ buckets, partial = 0, goal = 0, class
         {partial > 0 && (
           <div
             data-testid="bar-partial"
-            className="flex-1 min-w-[3px] flex flex-col justify-end h-full"
+            className="flex-1 min-w-[3px] max-w-[64px] flex flex-col justify-end h-full"
             title="Today, still counting"
           >
             <div
@@ -96,16 +105,16 @@ export default function StepHistoryChart({ buckets, partial = 0, goal = 0, class
       </div>
       </div>
 
-      <figcaption className="flex items-center justify-between mt-2 text-[10px] text-slate-500">
-        <span>{buckets[0]?.label}</span>
+      <figcaption className="mt-2 flex items-center justify-between gap-2 text-[10px] text-slate-500">
+        <span className="shrink-0">{buckets[0]?.label}</span>
         {gapCount > 0 ? (
-          <span data-testid="chart-gap-note" className="text-amber-300/80">
+          <span data-testid="chart-gap-note" className="min-w-0 truncate text-center text-amber-300/80">
             {gapCount} {gapCount === 1 ? 'day has' : 'days have'} no reading
           </span>
         ) : (
-          <span>Every day has a reading</span>
+          <span className="min-w-0 truncate text-center">Every day has a reading</span>
         )}
-        <span>{buckets[buckets.length - 1]?.label}</span>
+        <span className="shrink-0">{buckets[buckets.length - 1]?.label}</span>
       </figcaption>
 
       {/* The bars are decorative; the facts they draw are listed for anyone

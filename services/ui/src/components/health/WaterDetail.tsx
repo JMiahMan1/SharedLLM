@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
-import DetailHeader from './DetailHeader';
+import DetailPage from './DetailPage';
 import HealthRangePanel from './HealthRangePanel';
 import EventTimeline from './EventTimeline';
 import { formatCount } from '../../lib/healthMetrics';
@@ -48,9 +48,13 @@ export default function WaterDetail() {
   };
 
   return (
-    <section className="space-y-4 sm:space-y-5 px-1 sm:px-0 pb-12" data-testid="water-detail">
-      <DetailHeader title="Water" rangeLabel="Today" onBack={() => navigate(-1)} />
-
+    <DetailPage
+      title="Water"
+      rangeLabel="Today"
+      onBack={() => navigate(-1)}
+      testId="water-detail"
+      aside={<EventTimeline userId={currentUsername} days={30} />}
+    >
       <div className="space-y-4 sm:space-y-5">
         {/* Big value: water today vs goal. */}
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="water-detail-value">
@@ -68,6 +72,9 @@ export default function WaterDetail() {
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Logged</p>
               <p className="text-sm font-medium text-white">{water?.logged ? 'Yes' : 'Not yet'}</p>
             </div>
+          </div>
+          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/10">
+            <div className="h-full rounded-full bg-gradient-to-r from-sky-500 to-sky-400" style={{ width: `${Math.min(100, percent)}%` }} />
           </div>
         </section>
 
@@ -137,9 +144,7 @@ export default function WaterDetail() {
             testId="water-detail"
           />
         </section>
-
-        <EventTimeline userId={currentUsername} days={30} />
       </div>
-    </section>
+    </DetailPage>
   );
 }

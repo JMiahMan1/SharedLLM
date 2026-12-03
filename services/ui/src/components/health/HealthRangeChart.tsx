@@ -42,7 +42,7 @@ export default function HealthRangeChart({
 
   return (
     <figure data-testid="health-range-chart" className={className}>
-      <div className="relative">
+      <div className={goalPercent !== null ? 'relative mt-4' : 'relative'}>
         {goalPercent !== null && (
           <>
             <div
@@ -52,7 +52,8 @@ export default function HealthRangeChart({
               aria-hidden
             />
             <span
-              className="pointer-events-none absolute right-0 -translate-y-full pb-0.5 text-[9px] font-semibold uppercase tracking-wider text-slate-500"
+              data-testid="health-range-goal-label"
+              className="pointer-events-none absolute right-0 -translate-y-full whitespace-nowrap rounded bg-slate-900/85 px-1 pb-0.5 pt-0.5 text-[9px] font-semibold uppercase tracking-wider text-slate-400"
               style={{ bottom: `${goalPercent}%` }}
             >
               Goal {formatValue(goal)}
@@ -60,7 +61,7 @@ export default function HealthRangeChart({
           </>
         )}
         <div
-          className="flex h-24 items-end gap-[2px] sm:h-32"
+          className="flex h-24 items-end justify-center gap-[2px] sm:h-32"
           role="group"
           aria-label={`${label}, ${buckets.length} buckets`}
         >
@@ -71,7 +72,7 @@ export default function HealthRangeChart({
               <div
                 key={bucket.key}
                 data-testid={`health-range-bar-${bucket.key}`}
-                className="flex h-full min-w-[3px] flex-1 flex-col justify-end"
+                className="flex h-full min-w-[3px] max-w-[64px] flex-1 flex-col justify-end"
                 title={`${bucket.label}: ${formatValue(bucket.value)}`}
               >
                 <div
@@ -86,10 +87,10 @@ export default function HealthRangeChart({
         </div>
       </div>
 
-      <figcaption className="mt-2 flex items-center justify-between text-[10px] text-slate-500">
-        <span>{buckets[0]?.label}</span>
-        <span className="text-slate-400">{label}</span>
-        <span>{buckets[buckets.length - 1]?.label}</span>
+      <figcaption className="mt-2 flex items-center justify-between gap-2 text-[10px] text-slate-500">
+        <span className="shrink-0">{buckets[0]?.label}</span>
+        <span className="min-w-0 truncate text-center text-slate-400">{label}</span>
+        <span className="shrink-0">{buckets[buckets.length - 1]?.label}</span>
       </figcaption>
 
       <ul className="sr-only">
