@@ -19646,6 +19646,73 @@ async def proxy_bible_devotional_cadence(request: Request, book_id: int):
     )
 
 
+# --- Beloved cycle support (wife opt-in, husband-only view) ------------------
+
+async def _beloved_couple_for_user(user: str) -> tuple[str, dict[str, Any], dict[str, dict[str, Any]]] | None:
+    """Return (token, chat, people) for the user's Beloved couple, or None."""
+    try:
+        from services.gateway import private_chat as _pc
+        people = await _pc._people()
+        person = people.get(user)
+        if not _pc.is_parent(person):
+            return None
+        for chat in _pc.get_store().all():
+            members = chat.get("members") or []
+            if user in members and _pc.is_couple(chat, people):
+                return str(chat["token"]), chat, people
+    except Exception:
+        return None
+    return None
+
+
+@app.get("/api/beloved/cycle-support-status")
+async def beloved_cycle_support_status(request: Request):
+    ident = await _acting_identity(request)
+    if not ident:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    user = ident["user"]
+    found = await _beloved_couple_for_user(user)
+    if not found:
+        return {"available": False}
+    token, chat, people = found
+    role = str((people.get(user) or {}).get("family_role") or "").strip().lower()
+    wife = None
+    for member in chat.get("members", []):
+        mrole = str((people.get(member) or {}).get("family_role") or "").strip().lower()
+        if mrole == "mother":
+            wife = member
+    if role != "mother" or not wife or wife != user:
+        # Husband can see status? brief says wife opts in; husband sees support view in Beloved.
+        return {"available": False, "role": role, "token": token}
+    prefs = await asyncio.to_thread(beloved_routes.load_prefs, token)
+    wife_prefs = beloved_routes.prefs_for(prefs, user)
+    return {"available": True, "role": role, "token": token, "opted_in": bool(wife_prefs.get("cycle_support"))}
+
+
+@app.put("/api/beloved/cycle-support-status")
+async def beloved_cycle_support_set(request: Request):
+    ident = await _acting_identity(request)
+    if not ident:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    user = ident["user"]
+    body = await request.json()
+    opted_in = body.get("opted_in")
+    if not isinstance(opted_in, bool):
+        raise HTTPException(status_code=422, detail="opted_in must be true or false.")
+    found = await _beloved_couple_for_user(user)
+    if not found:
+        raise HTTPException(status_code=404, detail="Not available.")
+    token, chat, people = found
+    role = str((people.get(user) or {}).get("family_role") or "").strip().lower()
+    if role != "mother":
+        raise HTTPException(status_code=403, detail="Only the wife can change this setting.")
+    prefs = await asyncio.to_thread(beloved_routes.load_prefs, token)
+    current = beloved_routes.prefs_for(prefs, user)
+    current["cycle_support"] = opted_in
+    await asyncio.to_thread(beloved_routes.set_prefs, token, user, current)
+    return {"available": True, "role": role, "token": token, "opted_in": opted_in}
+
+
 # --- Health hub -------------------------------------------------------------
 # The health service owns profiles, sleep, check-ins, nutrition and the open
 # metric store. Activity stays in geo. Every route acts as the authenticated

@@ -3425,16 +3425,40 @@ export interface HealthCycleLog {
   updated_at: string;
 }
 
+export interface HealthCycleGuidanceItem {
+  text: string;
+  confidence: 'well_supported' | 'may_help';
+  links?: { label: string; href: string }[];
+}
+
+export interface HealthCycleGuidanceSection {
+  key: string;
+  label: string;
+  items: HealthCycleGuidanceItem[];
+}
+
+export interface HealthCycleGuidance {
+  phase: string;
+  title: string;
+  teen: boolean;
+  age_band: string | null;
+  disclaimer: string;
+  sections: HealthCycleGuidanceSection[];
+}
+
 export interface HealthCycleState {
-  /** False for a male profile: the UI hides the whole section. */
+  /** False when not applicable: the UI hides the whole section. */
   applicable: boolean;
   enabled: boolean;
   is_minor: boolean;
+  age_band?: string | null;
   age_known?: boolean;
   average_cycle_length: number | null;
   average_period_length: number | null;
   guardian_username: string | null;
+  show_fertile_window?: boolean;
   summary: HealthCycleSummary | null;
+  guidance?: HealthCycleGuidance | null;
   periods: HealthCyclePeriod[];
   logs: HealthCycleLog[];
   reason?: string;
