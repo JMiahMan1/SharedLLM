@@ -20,6 +20,8 @@ interface Props {
   openLabel?: string;
   /** Edit-mode buttons, kept outside the tap target. */
   editControls?: ReactNode;
+  /** Keep children/footer outside the tap-target button when they contain interactive controls. */
+  interactiveChildren?: boolean;
   className?: string;
   testId?: string;
 }
@@ -43,37 +45,40 @@ export default function MetricCard({
   onOpen,
   openLabel,
   editControls,
+  interactiveChildren = false,
   className = '',
   testId,
 }: Props) {
   const headingId = useId();
 
+  const summary = (value != null || caption != null || onOpen != null) && (
+    <div className="flex items-start justify-between gap-2">
+      <div className="min-w-0">
+        {value != null && (
+          <p className="text-4xl font-bold leading-none tracking-tight tabular-nums text-white">
+            {value}
+            {unit && <span className="ml-1.5 text-sm font-medium text-slate-400">{unit}</span>}
+          </p>
+        )}
+        {caption != null && (
+          <p className={`text-xs leading-snug text-slate-400 ${value != null ? 'mt-1.5' : ''}`}>
+            {caption}
+          </p>
+        )}
+      </div>
+      {onOpen && (
+        <ChevronRight
+          size={18}
+          aria-hidden
+          className="mt-0.5 shrink-0 text-slate-500 transition-colors group-hover:text-slate-300"
+        />
+      )}
+    </div>
+  );
+
   const body = (
     <div className="mt-2 flex min-w-0 flex-1 flex-col gap-3">
-      {(value != null || caption != null || onOpen != null) && (
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            {value != null && (
-              <p className="text-3xl font-bold leading-none tabular-nums text-white">
-                {value}
-                {unit && <span className="ml-1 text-sm font-medium text-slate-400">{unit}</span>}
-              </p>
-            )}
-            {caption != null && (
-              <p className={`text-[11px] leading-snug text-slate-500 ${value != null ? 'mt-1' : ''}`}>
-                {caption}
-              </p>
-            )}
-          </div>
-          {onOpen && (
-            <ChevronRight
-              size={18}
-              aria-hidden
-              className="mt-0.5 shrink-0 text-slate-500 transition-colors group-hover:text-slate-300"
-            />
-          )}
-        </div>
-      )}
+      {summary}
       {children}
       {footer}
     </div>
@@ -81,22 +86,26 @@ export default function MetricCard({
 
   return (
     <section
-      className={`glass-panel flex h-full flex-col rounded-2xl border border-white/5 p-4 ${className}`}
+      className={`glass-panel flex h-full flex-col rounded-2xl border border-white/10 p-4 sm:p-5 ${className}`}
       aria-labelledby={headingId}
       data-testid={testId}
     >
       <div className="flex items-start justify-between gap-2">
         <h3
           id={headingId}
-          className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+          className="flex min-w-0 items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400"
         >
-          {Icon && <Icon size={13} aria-hidden className="shrink-0 text-slate-300" />}
+          {Icon && (
+            <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-white/10 text-slate-200">
+              <Icon size={14} aria-hidden />
+            </span>
+          )}
           <span className="truncate">{title}</span>
         </h3>
         {editControls}
       </div>
 
-      {onOpen ? (
+      {onOpen && !interactiveChildren ? (
         <button
           type="button"
           onClick={onOpen}
@@ -105,6 +114,19 @@ export default function MetricCard({
         >
           {body}
         </button>
+      ) : onOpen && interactiveChildren ? (
+        <div className="mt-2 flex min-w-0 flex-1 flex-col gap-3">
+          <button
+            type="button"
+            onClick={onOpen}
+            aria-label={openLabel ?? `Open ${title}`}
+            className="group flex min-h-11 w-full flex-col rounded-lg text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/50 pointer-coarse:min-h-11"
+          >
+            {summary}
+          </button>
+          {children}
+          {footer}
+        </div>
       ) : (
         <div className="flex min-h-11 flex-1 flex-col">{body}</div>
       )}

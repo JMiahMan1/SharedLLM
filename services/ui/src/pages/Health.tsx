@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { HeartPulse } from 'lucide-react';
 import HealthTabs, { type HealthTab } from '../components/health/HealthTabs';
@@ -54,6 +54,7 @@ const Health = () => {
     return (['today', 'fitness', 'sleep', 'nutrition', 'health'] as const).find((t) => t === asked) ?? 'today';
   });
   const day = useMemo(() => localDay(), []);
+  const navigate = useNavigate();
   // The per-metric switches (Health > Health > Cards). A card the person
   // turned off is not rendered at all; while the profile loads, none are.
   const profileQuery = useQuery({ queryKey: ['health-profile'], queryFn: () => api.getHealthProfile() });
@@ -66,17 +67,17 @@ const Health = () => {
   const kid = isKidMode(profileQuery.data);
 
   const cards: Partial<Record<HealthDashboardCardKey, ReactNode>> = {
-    rings: <RingsCard onOpen={() => setTab('fitness')} />,
-    steps: on('steps') ? <StepsCard onOpen={() => setTab('fitness')} /> : undefined,
-    active_minutes: on('active_minutes') ? <ActiveMinutesCard onOpen={() => setTab('fitness')} /> : undefined,
-    sleep: on('sleep') ? <SleepCard onOpen={() => setTab('sleep')} /> : undefined,
-    nutrition: on('nutrition') ? <NutritionCard onOpen={() => setTab('nutrition')} /> : undefined,
-    water: on('water') ? <WaterCard onOpen={() => setTab('nutrition')} /> : undefined,
-    fasting: on('fasting') ? <FastingCard /> : undefined,
-    cycle: <CycleCard onOpen={() => setTab('health')} />,
-    screen_time: <ScreenTimeCard />,
-    family_challenge: on('family_challenge') ? <FamilyChallengeCard /> : undefined,
-    shared_with_you: familyQuery.data?.people.length ? (
+    rings: <RingsCard onOpen={() => navigate('/fitness/rings')} />,
+    steps: on('steps') ? <StepsCard onOpen={() => navigate('/fitness/steps')} /> : undefined,
+    active_minutes: on('active_minutes') ? <ActiveMinutesCard onOpen={() => navigate('/fitness/active_minutes')} /> : undefined,
+    sleep: on('sleep') ? <SleepCard onOpen={() => navigate('/fitness/sleep')} /> : undefined,
+    nutrition: on('nutrition') ? <NutritionCard onOpen={() => navigate('/fitness/nutrition')} /> : undefined,
+    water: on('water') ? <WaterCard onOpen={() => navigate('/fitness/water')} /> : undefined,
+    fasting: on('fasting') ? <FastingCard onOpen={() => navigate('/fitness/fasting')} /> : undefined,
+    cycle: <CycleCard onOpen={() => navigate('/fitness/cycle')} />,
+    screen_time: <ScreenTimeCard onOpen={() => navigate('/fitness/screen_time')} />,
+    family_challenge: on('family_challenge') ? <FamilyChallengeCard onOpen={() => navigate('/fitness/family_challenge')} /> : undefined,
+    shared_with_you: familyQuery.data?.people?.length ? (
       <SharedWithYouCard
         people={familyQuery.data.people}
         error={familyQuery.isError ? errorText(familyQuery.error, 'Could not load what your family shared') : null}
@@ -98,14 +99,14 @@ const Health = () => {
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-6xl space-y-3 px-1 pb-12 sm:space-y-4 sm:px-0" data-testid="health-page">
-      <header className="glass-panel rounded-2xl border border-white/10 p-4 sm:p-5">
-        <div className="flex items-center gap-3">
-          <div className="shrink-0 rounded-xl border border-purple-500/20 bg-purple-500/10 p-2.5">
-            <HeartPulse size={24} className="text-purple-400" />
+      <header className="glass-panel rounded-2xl border border-white/10 p-4 sm:p-6">
+        <div className="flex items-center gap-3 sm:gap-4">
+          <div className="shrink-0 rounded-xl border border-purple-500/20 bg-purple-500/10 p-2.5 sm:p-3">
+            <HeartPulse size={26} className="text-purple-400" />
           </div>
           <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-bold text-white sm:text-2xl">Health</h1>
-            <p className="mt-0.5 text-xs text-slate-400">
+            <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">Health</h1>
+            <p className="mt-1 max-w-2xl text-xs text-slate-400 sm:text-sm">
               Readiness, sleep, food and the activity your phone records, arranged the way you check them.
             </p>
           </div>

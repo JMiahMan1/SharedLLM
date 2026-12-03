@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Health from '../pages/Health';
 import { DEFAULT_DASHBOARD } from '../lib/healthDashboard';
@@ -194,6 +194,25 @@ function renderHealth() {
   );
 }
 
+function MetricRouteStub() {
+  const { metric } = useParams();
+  return <div data-testid="metric-route-stub">{metric}</div>;
+}
+
+function renderHealthWithRoutes() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/fitness']}>
+        <Routes>
+          <Route path="/fitness" element={<Health />} />
+          <Route path="/fitness/:metric" element={<MetricRouteStub />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.getHealthProfile).mockResolvedValue(profile);
@@ -245,6 +264,13 @@ describe('the Health dashboard keeps the whole inventory reachable', () => {
     expect(today).toBeInTheDocument();
   });
 
+  it('keeps the dashboard usable when family sharing has no people payload', async () => {
+    vi.mocked(api.getHealthFamily).mockResolvedValue({ viewer: 'alex', day: '2026-10-22' } as never);
+    renderHealth();
+    expect(await screen.findByTestId('dashboard-grid')).toBeInTheDocument();
+    expect(screen.queryByTestId('health-family-today')).not.toBeInTheDocument();
+  });
+
   it('keeps the day actions, meal logging, sharing and the guardian link', async () => {
     renderHealth();
     expect(await screen.findByTestId('share-my-day')).toBeInTheDocument();
@@ -263,6 +289,28 @@ describe('the Health dashboard keeps the whole inventory reachable', () => {
     }
     fireEvent.click(screen.getByTestId('health-tab-sleep'));
     expect(await screen.findByText('Log a night')).toBeInTheDocument();
+  });
+
+  it('taps every metric card through to its detail route', async () => {
+    const routes: Array<[RegExp, string]> = [
+      [/Open activity rings/i, 'rings'],
+      [/Open step history/i, 'steps'],
+      [/Open activity and workouts/i, 'active_minutes'],
+      [/Open sleep/i, 'sleep'],
+      [/Open nutrition and meal logging/i, 'nutrition'],
+      [/Open food and water/i, 'water'],
+      [/Open fasting/i, 'fasting'],
+      [/Open cycle log and sharing/i, 'cycle'],
+      [/Open screen time/i, 'screen_time'],
+      [/Open family challenge/i, 'family_challenge'],
+    ];
+    for (const [label, route] of routes) {
+      renderHealthWithRoutes();
+      const button = await screen.findByRole('button', { name: label });
+      fireEvent.click(button);
+      expect(await screen.findByTestId('metric-route-stub'), `${route} opens from its card`).toHaveTextContent(route);
+      cleanup();
+    }
   });
 
   it('walks the design inventory and finds a home for every row', async () => {
@@ -314,10 +362,10 @@ describe('the Health dashboard keeps the whole inventory reachable', () => {
         document.documentElement.setAttribute('data-theme-scheme', theme);
         renderHealth();
         const grid = await screen.findByTestId('dashboard-cards');
-        // One column on a phone, two on a tablet, four on a desktop. The e2e
-        // sweep checks the real geometry and the absence of sideways scroll.
+        // One column on phone and tablet portrait, two on tablet landscape, four on desktop.
+        // The e2e sweep checks the real geometry and the absence of sideways scroll.
         expect(grid.className).toContain('grid-cols-1');
-        expect(grid.className).toContain('md:grid-cols-2');
+        expect(grid.className).toContain('lg:grid-cols-2');
         expect(grid.className).toContain('xl:grid-cols-4');
         expect(await screen.findByTestId('dashboard-card-readiness')).toBeInTheDocument();
         expect(document.documentElement.getAttribute('data-theme-scheme')).toBe(theme);

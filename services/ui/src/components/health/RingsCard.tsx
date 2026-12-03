@@ -99,12 +99,15 @@ export default function RingsCard({ onOpen }: Props) {
       openLabel="Open activity rings"
     >
       {rings.length > 0 && (
-        <ActivityRings
-          rings={rings}
-          size={88}
-          showThinNote={false}
-          baselineMinDays={null}
-        />
+        <div className="flex w-full flex-1 items-center justify-center">
+          <ActivityRings
+            rings={rings}
+            size={88}
+            showThinNote={false}
+            baselineMinDays={null}
+            fit
+          />
+        </div>
       )}
     </MetricCard>
   );
