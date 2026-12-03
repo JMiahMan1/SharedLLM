@@ -524,6 +524,18 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
       }
       // A notice button tapped in the bell (a Home question's Confirm).
       if (p === '/api/push/action') return json({ status: 'SUCCESS', message: 'Sent.' });
+      const wakeVoiceWrite = /^\/api\/users\/([^/]+)\/wake-voice$/.exec(p);
+      if (wakeVoiceWrite && (method === 'PUT' || method === 'POST')) {
+        const username = decodeURIComponent(wakeVoiceWrite[1]);
+        const enabled = (body as { settings?: { enabled?: boolean } } | null)?.settings?.enabled === true;
+        return json({ username, settings: { enabled }, managed_by_parent: false, can_change: true, retention_days: 30, max_clips_per_person: 500 });
+      }
+      // The wake word models an Echo installs: HomeHub reloads the entry with the new list.
+      if (method === 'POST' && /^\/api\/homehub\/wake-models\/[^/]+\/select$/.test(p)) {
+        const entryId = decodeURIComponent(p.split('/')[4]);
+        const models = (body as { echo_wake_models?: unknown } | null)?.echo_wake_models;
+        return json({ status: 'SUCCESS', entry_id: entryId, options: { echo_wake_models: models }, state: 'reloading' });
+      }
       if (p === '/api/homehub/bluetooth/map/sessions') {
         return json({ session_id: 'map-1', area_id: 'bedroom', tracker: 'sensor.robin_s_phone', ends_at: iso(1) });
       }
@@ -533,6 +545,20 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
     // The shell's own calls.
     if (p === '/api/users/me') return json(profile);
     if (p === '/api/users/me/theme') return json({ theme: 'dark' });
+    const wakeVoiceSetting = /^\/api\/users\/([^/]+)\/wake-voice$/.exec(p);
+    if (wakeVoiceSetting) {
+      const username = decodeURIComponent(wakeVoiceSetting[1]);
+      return json({
+        username,
+        settings: { enabled: false },
+        managed_by_parent: false,
+        can_change: true,
+        retention_days: 30,
+        max_clips_per_person: 500,
+      });
+    }
+    if (p === '/api/wake-voice/summary') return json({ counts: {}, seconds: {}, targets: {}, retention_days: 30, max_clips_per_person: 500 });
+    if (p === '/api/wake-voice/clips') return json({ clips: [] });
     if (p === '/api/telemetry/notifications') return json({ notifications: [] });
     if (p === '/api/communication/calls') return json({ calls: [] });
     if (p === '/api/media/token') return json({ token: 'test-media-token', expires_at: 4102444800, user: profile.username });
@@ -543,6 +569,8 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
     if (p === '/api/users') return json([profile]);
     if (p === '/api/users/service-defaults') return json({});
     if (p === '/api/info') return json({ service: 'jarvis-ui', version: 'e2e', git_sha: 'e2e' });
+    if (p === '/api/workspaces/storage/summary') return json({ status: 'ok', workspaces: [], users: [] });
+    if (p === '/api/media/music-assistant/users') return json({ status: 'SUCCESS', server: null, users: [] });
 
     // The home pages.
     // The Devices page's ESPHome devices section reads hardware and device details; no ESPHome
@@ -708,27 +736,24 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
     if (p === '/api/homehub/devices/duplicates') return json({ groups: [], integrations: [], rules: [] });
     // Identity device duplicates (admin); shape matches DeviceDuplicates in services/identity/schemas.py.
     if (p === '/api/admin/devices/duplicates') return json({ pairs: [] });
-    // Wake word models (admin), the shape HomeHub /hub/wake_models returns through the gateway.
+    // Wake word models (admin): HomeHub /hub/wake_models lists the models it ships, then the household's own.
     if (p === '/api/homehub/wake-models') {
       return json({
-        status: "SUCCESS",
+        status: 'SUCCESS',
         models: [
-          { id: "hey_jarvis", wake_word: "Hey Jarvis", source: "official", label: "Official" },
-          { id: "alexa", wake_word: "Alexa", source: "official", label: "Official" },
-          { id: "hey_jarvis_family", wake_word: "Hey Jarvis Family", source: "household", label: "Household" },
-        ]
+          { id: 'hey_jarvis', wake_word: 'Hey Jarvis', source: 'official', label: 'Official' },
+          { id: 'okay_nabu', wake_word: 'Okay Nabu', source: 'official', label: 'Official' },
+          { id: 'hey_mycroft', wake_word: 'Hey Mycroft', source: 'official', label: 'Official' },
+          { id: 'alexa', wake_word: 'Alexa', source: 'official', label: 'Official' },
+          { id: 'hey_jarvis_family', wake_word: 'Hey Jarvis Family', source: 'household', label: 'Household' },
+        ],
       });
     }
-    // Satellite URL for a specific wake model (admin), the shape /hub/wake_models/{id}/satellite_url returns.
-    if (p.match(/^\/api\/homehub\/wake-models\/[^\/]+\/satellite-url$/)) {
-      const modelId = decodeURIComponent(p.split("/").pop() || "");
+    // The satellite-ready manifest URL for a local household model (admin): HomeHub's LAN address, never loopback.
+    if (/^\/api\/homehub\/wake-models\/[^/]+\/satellite-url$/.test(p)) {
+      const modelId = decodeURIComponent(p.split('/')[4]);
       const path = `/api/wake_models/test-token/${modelId}.json`;
-      return json({
-        status: "SUCCESS",
-        model_id: modelId,
-        path,
-        url: `http://localhost:8123${path}`,
-      });
+      return json({ status: 'SUCCESS', model_id: modelId, path, url: `http://192.168.10.11:8123${path}` });
     }
     // A device's Restarts section (ESPHome only): hidden unless a spec mocks it (e2e/home/devices-restarts.spec.ts).
     const restarts = /^\/api\/homehub\/devices\/([^/]+)\/restarts$/.exec(p);

@@ -172,7 +172,7 @@ test.describe('chat home-screen shortcuts on every form factor', () => {
     await add.click();
     await expect.poll(() => page.evaluate(() => window.__pinned?.length ?? 0)).toBe(1);
     const pinned = (await page.evaluate(() => window.__pinned![0])) as Record<string, string>;
-    expect(pinned).toMatchObject({ id: `chat:${PRIVATE}`, label: 'Robin', path: `/family?chat=${PRIVATE}` });
+    expect(pinned).toMatchObject({ id: `chat:${PRIVATE}`, label: 'Robin', path: `/family?chat=${PRIVATE}&private=1` });
     // Robin's built-in picture, drawn to a PNG.
     expect(Buffer.from(pinned.icon, 'base64').subarray(1, 4).toString()).toBe('PNG');
     expect(JSON.stringify(pinned)).not.toContain('Encrypted message');
