@@ -206,6 +206,12 @@ never wakes a battery camera; a live view does, every frame. Live Reolink video
 is snapshots rather than the RTSP/FLV stream, because relaying H.264 to a
 browser would need ffmpeg in the image.
 
+### Camera state sensors (`camera_state_sensor.py`)
+
+On Devices, Add devices, Camera state sensors, an admin can use a camera to tell whether a door, gate or shutter is open. Choose the camera, draw the region that shows the door, then use Capture as Open and Capture as Closed. Capture several references in daylight and darkness so the camera's night mode is covered too. The 64x64 grayscale thumbnails stay in `<data>/camera-state-sensors`; they are not sent to another service and are deleted with the sensor. Changing its camera or region also deletes references that no longer match.
+
+Every 30 seconds by default, and when that camera reports motion, the hub compares the region with the references by brightness and structure. A clear match must win two checks before `binary_sensor.<name>_visual` changes. Its attributes include confidence, the matched reference, the last snapshot time and the reason for an unknown result. An optional wired contact enables a stuck-sensor admin warning after 24 hours of continuous disagreement, sent once per disagreement episode.
+
 ## Media and speech notes
 
 - `media_player.join` / `unjoin` group Music Assistant players (MA's `players/cmd/set_members`). A member may be

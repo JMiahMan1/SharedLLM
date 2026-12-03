@@ -61,6 +61,10 @@ class DeviceActionMissing(ServiceNotFound):
 #: The item whose run is executing, so a failing step can name it in its repair notice.
 _current_item: contextvars.ContextVar[Any] = contextvars.ContextVar("homehub_automation_item", default=None)
 
+#: The trigger variables of the run currently executing, so journal rows can say what started it.
+_run_trigger: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
+    "homehub_automation_trigger", default=None)
+
 #: Repair notices for a device action a run could not reach: ``persistent_notification.<prefix><item>``.
 DEVICE_REPAIR_PREFIX = "homehub_device_action_"
 
@@ -535,6 +539,20 @@ class AutomationEngine:
             self.tz = ZoneInfo(getattr(hub, "time_zone", None) or "UTC")
         except Exception:
             self.tz = ZoneInfo("UTC")
+        # The engine tells the journal who ran a service call: the automation or script whose
+        # run is on the stack (see ``_current_item`` / ``_run_trigger``), else nothing (None).
+        hub.run_origin = self.run_origin
+
+    def run_origin(self) -> dict[str, Any] | None:
+        """The origin of the run executing on this task: who started it is answered by the caller upstream."""
+        item = _current_item.get()
+        if item is None:
+            return None
+        trig = _run_trigger.get() or {}
+        trigger = str(trig.get("description") or trig.get("alias") or trig.get("platform") or "") or None
+        return {"kind": "script" if item.kind == "script" else "automation",
+                "automation_id": item.id, "automation_name": item.alias,
+                "trigger": trigger}
 
     # -- public API ----------------------------------------------------------
     async def load(self, automations: list[dict], scripts: dict[str, dict], scenes: list[dict],
@@ -1066,6 +1084,14 @@ class AutomationEngine:
     async def _handle_trigger(self, item: Item, trig_vars: dict[str, Any], *, skip_condition: bool = False,
                               extra: dict[str, Any] | None = None) -> asyncio.Task | None:
         """Check the conditions and start a run; returns the run, or None when none started."""
+        trigger_token = _run_trigger.set(dict(trig_vars))
+        try:
+            return await self._handle_trigger_logged(item, trig_vars, skip_condition=skip_condition, extra=extra)
+        finally:
+            _run_trigger.reset(trigger_token)
+
+    async def _handle_trigger_logged(self, item: Item, trig_vars: dict[str, Any], *, skip_condition: bool = False,
+                                     extra: dict[str, Any] | None = None) -> asyncio.Task | None:
         variables: dict[str, Any] = {"this": templating.wrap_state(self.hub, self.hub.states.get(item.entity_id)),
                                      "trigger": trig_vars}
         variables.update(self._render_variables(item.trigger_variables, variables))
@@ -2192,19 +2218,25 @@ class AutomationEngine:
             scene = by_entity.get(eid)
             if scene is None:
                 continue
-            await self.apply_scene(scene.entities, call.data.get("transition"))
+            await self.apply_scene(scene.entities, call.data.get("transition"),
+                                   origin=self._scene_origin(scene))
             scene.last_activated = self.clock.now()
             self._publish_scene(scene)
 
     async def _svc_scene_apply(self, hub: Any, call: ServiceCall) -> None:
         await self.apply_scene(call.data.get("entities") or {}, call.data.get("transition"))
 
-    async def apply_scene(self, entities: dict[str, Any], transition: Any = None) -> None:
+    def _scene_origin(self, scene: Any) -> dict[str, Any]:
+        """The journal origin for the calls that reproduce a scene's entities."""
+        return {"kind": "scene", "automation_id": scene.id, "automation_name": scene.name}
+
+    async def apply_scene(self, entities: dict[str, Any], transition: Any = None, *,
+                          origin: dict[str, Any] | None = None) -> None:
         """Reproduce each entity's state with the domain's own services (HA's reproduce_state)."""
         jobs = []
         for eid, spec in entities.items():
             for domain, service, data in _reproduce(eid, spec, transition):
-                jobs.append(self.hub.call_service(domain, service, data))
+                jobs.append(self.hub.call_service(domain, service, data, origin=origin))
         results = await asyncio.gather(*jobs, return_exceptions=True)
         for r in results:
             if isinstance(r, BaseException):
@@ -2426,7 +2458,7 @@ class AutomationEngine:
             if eid:
                 data["entity_id"] = eid
             try:
-                await self.hub.call_service(domain, service, data)
+                await self.hub.call_service(domain, service, data, origin={"kind":"scheduler","client":"schedule","automation_id": s.id, "automation_name": s.name})
             except Exception as exc:
                 errors.append(f"{svc} {eid}: {exc}")
         s.last_error = "; ".join(errors) or None

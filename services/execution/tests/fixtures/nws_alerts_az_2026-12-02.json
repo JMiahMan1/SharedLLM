@@ -1,0 +1,689 @@
+{
+    "@context": [
+        "https://geojson.org/geojson-ld/geojson-context.jsonld",
+        {
+            "@version": "1.1",
+            "wx": "https://api.weather.gov/ontology#",
+            "@vocab": "https://api.weather.gov/ontology#"
+        }
+    ],
+    "type": "FeatureCollection",
+    "features": [
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.aa519c596123e081a9e29e7866d681794e5c7fc8.001.1",
+            "type": "Feature",
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [
+                            -112.01,
+                            34.35
+                        ],
+                        [
+                            -112.01,
+                            34.34
+                        ],
+                        [
+                            -112.05,
+                            34.34
+                        ],
+                        [
+                            -112.07,
+                            34.32
+                        ],
+                        [
+                            -112.08,
+                            34.32
+                        ],
+                        [
+                            -112.08,
+                            34.33
+                        ],
+                        [
+                            -112.06,
+                            34.34
+                        ],
+                        [
+                            -112.05,
+                            34.35
+                        ],
+                        [
+                            -112.01,
+                            34.35
+                        ]
+                    ]
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.aa519c596123e081a9e29e7866d681794e5c7fc8.001.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.aa519c596123e081a9e29e7866d681794e5c7fc8.001.1",
+                "areaDesc": "Yavapai, AZ",
+                "geocode": {
+                    "SAME": [
+                        "004025"
+                    ],
+                    "UGC": [
+                        "AZC025"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/county/AZC025"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.6071230717d5d2706ae042337385f5004d9f54e4.001.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.6071230717d5d2706ae042337385f5004d9f54e4.001.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-02T13:13:00-07:00"
+                    }
+                ],
+                "sent": "2026-12-02T14:56:00-07:00",
+                "effective": "2026-12-02T14:56:00-07:00",
+                "onset": "2026-12-02T14:56:00-07:00",
+                "expires": "2026-12-02T16:15:00-07:00",
+                "ends": "2026-12-02T16:15:00-07:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Severe",
+                "certainty": "Likely",
+                "urgency": "Immediate",
+                "event": "Flash Flood Warning",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Flagstaff AZ",
+                "headline": "Flash Flood Warning issued December 2 at 2:56PM MST until December 2 at 4:15PM MST by NWS Flagstaff AZ",
+                "description": "At 256 PM MST, A gauge on Sycamore Creek near Dugas (SNDA3) has\nreported a peak around 8.23 feet and has started to decrease over the\npast 45 minutes, but remains elevated and will be slow to decrease.\nFlash flooding is ongoing or expected to begin shortly.\n\nHAZARD...Life threatening flash flooding. Heavy rain producing flash\nflooding.\n\nSOURCE...Radar indicated.\n\nIMPACT...Life threatening flash flooding of creeks and streams,\nnormally dry washes, urban areas, highways, streets and\nunderpasses.\n\nSome locations that will experience flash flooding include...\nMainly rural areas of Yavapai County.\n\nThis includes the following creeks, washes and rivers...\nAsh Creek, Agua Fria River and Sycamore Creek.",
+                "instruction": "Flooding of washes and creeks will occur, some dirt roads will become\nmuddy and impassable. Paved roads and underpasses could become\nflooded as well.",
+                "response": "Avoid",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "FFSFGZ"
+                    ],
+                    "WMOidentifier": [
+                        "WGUS75 KFGZ 022156"
+                    ],
+                    "NWSheadline": [
+                        "FLASH FLOOD WARNING REMAINS IN EFFECT UNTIL 415 PM MST THIS AFTERNOON FOR YAVAPAI COUNTY"
+                    ],
+                    "flashFloodDetection": [
+                        "RADAR INDICATED"
+                    ],
+                    "flashFloodDamageThreat": [
+                        "CONSIDERABLE"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "EAS-ORG": [
+                        "WXR"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KFGZ.FF.W.0223.000000T0000Z-261202T2315Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-02T16:15:00-07:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "FFS"
+                    ],
+                    "NationalWeatherService": [
+                        "FFW"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.b6c2d40194e29fcd36d2c98a644129843f69a0ca.001.1",
+            "type": "Feature",
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [
+                            -111.71,
+                            33.39
+                        ],
+                        [
+                            -111.68,
+                            33.58
+                        ],
+                        [
+                            -111.47,
+                            33.75
+                        ],
+                        [
+                            -111.37,
+                            33.76
+                        ],
+                        [
+                            -111.31,
+                            33.65
+                        ],
+                        [
+                            -111.28,
+                            33.59
+                        ],
+                        [
+                            -111.43,
+                            33.45
+                        ],
+                        [
+                            -111.71,
+                            33.39
+                        ]
+                    ]
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.b6c2d40194e29fcd36d2c98a644129843f69a0ca.001.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.b6c2d40194e29fcd36d2c98a644129843f69a0ca.001.1",
+                "areaDesc": "Gila, AZ; Maricopa, AZ; Pinal, AZ",
+                "geocode": {
+                    "SAME": [
+                        "004007",
+                        "004013",
+                        "004021"
+                    ],
+                    "UGC": [
+                        "AZC007",
+                        "AZC013",
+                        "AZC021"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/county/AZC007",
+                    "https://api.weather.gov/zones/county/AZC013",
+                    "https://api.weather.gov/zones/county/AZC021"
+                ],
+                "references": [],
+                "sent": "2026-12-02T14:52:00-07:00",
+                "effective": "2026-12-02T14:52:00-07:00",
+                "onset": "2026-12-02T14:52:00-07:00",
+                "expires": "2026-12-02T18:45:00-07:00",
+                "ends": "2026-12-02T18:45:00-07:00",
+                "status": "Actual",
+                "messageType": "Alert",
+                "category": "Met",
+                "severity": "Severe",
+                "certainty": "Likely",
+                "urgency": "Immediate",
+                "event": "Flash Flood Warning",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Phoenix AZ",
+                "headline": "Flash Flood Warning issued December 2 at 2:52PM MST until December 2 at 6:45PM MST by NWS Phoenix AZ",
+                "description": "FFWPSR\n\nThe National Weather Service in Phoenix has issued a\n\n* Flash Flood Warning for...\nGila County in east central Arizona...\nMaricopa County in south central Arizona...\nPinal County in southeastern Arizona...\n\n* Until 645 PM MST.\n\n* At 252 PM MST, Doppler radar indicated thunderstorms producing\nheavy rain across the warned area. Between 1 and 2 inches of rain\nhave fallen. Additional rainfall amounts of 0.5 to 1 inch are\npossible in the warned area. Flash flooding is ongoing or expected\nto begin shortly.\n\nHAZARD...Life threatening flash flooding. Thunderstorms producing\nflash flooding.\n\nSOURCE...Radar indicated.\n\nIMPACT...Life threatening flash flooding of creeks and streams,\nurban areas, highways, streets and underpasses.\n\n* Some locations that will experience flash flooding include...\nMesa, Apache Junction, Sugarloaf Mountain, East Mesa, Saguaro Lake,\nCanyon Lake, Salt River Tubing Recreation Area, Goldfield Ranch,\nGoldfield, Lost Dutchman State Park, Usery Mountain Park and\nTortilla Flat.",
+                "instruction": "Turn around, don't drown when encountering flooded roads. Most flood\ndeaths occur in vehicles.\n\nFlooding is occurring or is imminent. It is important to know where\nyou are relative to streams, rivers, or creeks which can become\nkillers in heavy rains. Campers and hikers should avoid streams or\ncreeks.",
+                "response": "Avoid",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "FFWPSR"
+                    ],
+                    "WMOidentifier": [
+                        "WGUS55 KPSR 022152"
+                    ],
+                    "flashFloodDetection": [
+                        "RADAR INDICATED"
+                    ],
+                    "flashFloodDamageThreat": [
+                        "CONSIDERABLE"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM"
+                    ],
+                    "EAS-ORG": [
+                        "WXR"
+                    ],
+                    "VTEC": [
+                        "/O.NEW.KPSR.FF.W.0098.261202T2152Z-261203T0145Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-02T18:45:00-07:00"
+                    ],
+                    "WEAHandling": [
+                        "Imminent Threat"
+                    ],
+                    "CMAMtext": [
+                        "NWS: FLASH FLOOD WARNING this area til 6:45 PM MST. Avoid flooded areas."
+                    ],
+                    "CMAMlongtext": [
+                        "National Weather Service: A FLASH FLOOD WARNING is in effect for this area until 6:45 PM MST. This is a dangerous and life-threatening situation. Do not attempt to travel unless you are fleeing an area subject to flooding or under an evacuation order."
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "FFW"
+                    ],
+                    "NationalWeatherService": [
+                        "FFW"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.c0e32fee26cc95285576514a86ff1d82e5fbf12f.001.1",
+            "type": "Feature",
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [
+                            -111.99,
+                            33.93
+                        ],
+                        [
+                            -112.1,
+                            33.96
+                        ],
+                        [
+                            -112.12,
+                            33.83
+                        ],
+                        [
+                            -112.14,
+                            33.81
+                        ],
+                        [
+                            -112.13,
+                            33.73
+                        ],
+                        [
+                            -112.11,
+                            33.74
+                        ],
+                        [
+                            -112.12,
+                            33.8
+                        ],
+                        [
+                            -112.07,
+                            33.85
+                        ],
+                        [
+                            -112.02,
+                            33.89
+                        ],
+                        [
+                            -111.99,
+                            33.93
+                        ]
+                    ]
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.c0e32fee26cc95285576514a86ff1d82e5fbf12f.001.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.c0e32fee26cc95285576514a86ff1d82e5fbf12f.001.1",
+                "areaDesc": "Maricopa, AZ",
+                "geocode": {
+                    "SAME": [
+                        "004013"
+                    ],
+                    "UGC": [
+                        "AZC013"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/county/AZC013"
+                ],
+                "references": [],
+                "sent": "2026-12-02T14:21:00-07:00",
+                "effective": "2026-12-02T14:21:00-07:00",
+                "onset": "2026-12-02T14:21:00-07:00",
+                "expires": "2026-12-02T18:15:00-07:00",
+                "ends": "2026-12-02T18:15:00-07:00",
+                "status": "Actual",
+                "messageType": "Alert",
+                "category": "Met",
+                "severity": "Severe",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Flood Warning",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Phoenix AZ",
+                "headline": "Flood Warning issued December 2 at 2:21PM MST until December 2 at 6:15PM MST by NWS Phoenix AZ",
+                "description": "* WHAT...Small stream flooding caused by excessive rainfall is\nexpected.\n\n* WHERE...Maricopa County in south central Arizona...\n\n* WHEN...Until 615 PM MST.\n\n* IMPACTS...Flooding of rivers, creeks, streams, and other low-lying\nand flood-prone locations is imminent or occurring. Low-water\ncrossings are inundated with water and may not be passable.\n\n* ADDITIONAL DETAILS...\n- At 207 PM MST, gauge reports indicated elevated flows in Skunk\nCreek due to earlier rainfall. As a result, unbridged road\ncrossings along Desert Hills Drive, 19th Avenue, and Dove Valley\nRoad are likely being impacted.\n- Some locations that will experience flooding include...\nNew River.\n- http://www.weather.gov/safety/flood",
+                "instruction": "Turn around, don't drown when encountering flooded roads. Most flood\ndeaths occur in vehicles.",
+                "response": "Avoid",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "FLWPSR"
+                    ],
+                    "WMOidentifier": [
+                        "WGUS45 KPSR 022121"
+                    ],
+                    "NWSheadline": [
+                        "FLOOD WARNING IN EFFECT UNTIL 615 PM MST THIS EVENING"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "EAS-ORG": [
+                        "WXR"
+                    ],
+                    "VTEC": [
+                        "/O.NEW.KPSR.FA.W.0046.261202T2121Z-261203T0115Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-02T18:15:00-07:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "FLW"
+                    ],
+                    "NationalWeatherService": [
+                        "FAW"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.b738dcfe6233e529c730154c689b8a7bd42a778f.001.1",
+            "type": "Feature",
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [
+                            -112.12,
+                            34.12
+                        ],
+                        [
+                            -112.1,
+                            34.08
+                        ],
+                        [
+                            -112.15,
+                            34.05
+                        ],
+                        [
+                            -112.16,
+                            34.05
+                        ],
+                        [
+                            -112.16,
+                            34.04
+                        ],
+                        [
+                            -112.17,
+                            34.03
+                        ],
+                        [
+                            -112.16,
+                            34.02
+                        ],
+                        [
+                            -112.17,
+                            34.02
+                        ],
+                        [
+                            -112.18,
+                            34.01
+                        ],
+                        [
+                            -112.18,
+                            34
+                        ],
+                        [
+                            -112.19,
+                            34
+                        ],
+                        [
+                            -112.19,
+                            33.98
+                        ],
+                        [
+                            -112.2,
+                            33.97
+                        ],
+                        [
+                            -112.17,
+                            34.08
+                        ],
+                        [
+                            -112.14,
+                            34.09
+                        ],
+                        [
+                            -112.12,
+                            34.12
+                        ]
+                    ]
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.b738dcfe6233e529c730154c689b8a7bd42a778f.001.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.b738dcfe6233e529c730154c689b8a7bd42a778f.001.1",
+                "areaDesc": "Yavapai, AZ",
+                "geocode": {
+                    "SAME": [
+                        "004025"
+                    ],
+                    "UGC": [
+                        "AZC025"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/county/AZC025"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.6f2bc7d8be0dea9286e0da2e76a4c6459c53a1b4.001.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.6f2bc7d8be0dea9286e0da2e76a4c6459c53a1b4.001.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-02T12:14:00-07:00"
+                    }
+                ],
+                "sent": "2026-12-02T14:21:00-07:00",
+                "effective": "2026-12-02T14:21:00-07:00",
+                "onset": "2026-12-02T14:21:00-07:00",
+                "expires": "2026-12-02T16:00:00-07:00",
+                "ends": "2026-12-02T16:00:00-07:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Severe",
+                "certainty": "Likely",
+                "urgency": "Immediate",
+                "event": "Flash Flood Warning",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Flagstaff AZ",
+                "headline": "Flash Flood Warning issued December 2 at 2:21PM MST until December 2 at 4:00PM MST by NWS Flagstaff AZ",
+                "description": "FFWFGZ\n\nThe National Weather Service in Flagstaff has extended the\n\n* Flash Flood Warning for...\nThe Agua Fria River in...\nYavapai County in west central Arizona...\n\n* Until 400 PM MST.\n\n* At 221 PM MST, a river gauge on the Agua Fria River at Old Black\nCanyon Highway (AFBA3) has shown a rise of over 3 feet in the past\nhour from heavy rain over the Agua Fria River. Between 2 and 4\ninches of rain have fallen since overnight. Flash flooding is\nongoing.\n\nHAZARD...Life threatening flash flooding. Heavy rain producing\nflash flooding in and around the Agua Fria River.\n\nSOURCE...River gauge reported.\n\nIMPACT...Life threatening flash flooding of areas in and around the\nAgua Fria River.\n\n* Some locations that will experience flash flooding include...\nBlack Canyon City and Rock Springs.\n\nThis includes Interstate 17 between mile markers 242 and 244.\n\nThis includes the following recreation areas and campgrounds...\nBlack Canyon Campground.\n\nThis includes the following creeks, washes and rivers...\nBlack Canyon Creek, Slate Creek, Agua Fria River and Squaw Creek.",
+                "instruction": "Turn Around, Don't Drown! Avoid driving across the Squaw Valley Road\nlow water crossing in Black Canyon City. Flash flooding of the Agua\nFria is imminent or occurring.\n\nLow water crossings will become dangerous in heavy rain. Do not\nattempt to cross flooded roads. Find an alternate route.",
+                "response": "Avoid",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "FFWFGZ"
+                    ],
+                    "WMOidentifier": [
+                        "WGUS55 KFGZ 022121"
+                    ],
+                    "flashFloodDamageThreat": [
+                        "CONSIDERABLE"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM"
+                    ],
+                    "EAS-ORG": [
+                        "WXR"
+                    ],
+                    "VTEC": [
+                        "/O.EXT.KFGZ.FF.W.0222.000000T0000Z-261202T2300Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-02T16:00:00-07:00"
+                    ],
+                    "WEAHandling": [
+                        "Imminent Threat"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.0b76899cf1bca0d40dec2208313913c6d07dca92.001.1,2026-12-02T11:31:00-07:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.37b7654ae0550d5c12d3b59b044d045884363f1c.001.1,2026-12-02T09:36:00-07:00"
+                    ],
+                    "CMAMtext": [
+                        "NWS: FLASH FLOOD WARNING this area til 4:00 PM MST. Avoid flooded areas."
+                    ],
+                    "CMAMlongtext": [
+                        "National Weather Service: A FLASH FLOOD WARNING is in effect for this area until 4:00 PM MST. This is a dangerous and life-threatening situation. Do not attempt to travel unless you are fleeing an area subject to flooding or under an evacuation order."
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "FFW"
+                    ],
+                    "NationalWeatherService": [
+                        "FFW"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.55eaacc68d356dd79e87b55e56d8b0461567ccc1.001.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.55eaacc68d356dd79e87b55e56d8b0461567ccc1.001.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.55eaacc68d356dd79e87b55e56d8b0461567ccc1.001.1",
+                "areaDesc": "Cave Creek/New River; New River Mesa; Rio Verde/Salt River; Superior; Tonto Basin; Mazatzal Mountains; Pinal/Superstition Mountains; San Carlos; Dripping Springs; Globe/Miami; Southeast Gila County",
+                "geocode": {
+                    "SAME": [
+                        "004013",
+                        "004021",
+                        "004007"
+                    ],
+                    "UGC": [
+                        "AZZ541",
+                        "AZZ545",
+                        "AZZ547",
+                        "AZZ552",
+                        "AZZ556",
+                        "AZZ557",
+                        "AZZ558",
+                        "AZZ560",
+                        "AZZ561",
+                        "AZZ562",
+                        "AZZ563"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/AZZ541",
+                    "https://api.weather.gov/zones/forecast/AZZ545",
+                    "https://api.weather.gov/zones/forecast/AZZ547",
+                    "https://api.weather.gov/zones/forecast/AZZ552",
+                    "https://api.weather.gov/zones/forecast/AZZ556",
+                    "https://api.weather.gov/zones/forecast/AZZ557",
+                    "https://api.weather.gov/zones/forecast/AZZ558",
+                    "https://api.weather.gov/zones/forecast/AZZ560",
+                    "https://api.weather.gov/zones/forecast/AZZ561",
+                    "https://api.weather.gov/zones/forecast/AZZ562",
+                    "https://api.weather.gov/zones/forecast/AZZ563"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.b382e154f6a056944338555dabea951132b16cb7.001.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.b382e154f6a056944338555dabea951132b16cb7.001.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-02T00:57:00-07:00"
+                    }
+                ],
+                "sent": "2026-12-02T14:05:00-07:00",
+                "effective": "2026-12-02T14:05:00-07:00",
+                "onset": "2026-12-02T14:05:00-07:00",
+                "expires": "2026-12-02T17:00:00-07:00",
+                "ends": "2026-12-02T17:00:00-07:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Severe",
+                "certainty": "Possible",
+                "urgency": "Future",
+                "event": "Flood Watch",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Phoenix AZ",
+                "headline": "Flood Watch issued December 2 at 2:05PM MST until December 2 at 5:00PM MST by NWS Phoenix AZ",
+                "description": "* WHAT...Flooding caused by excessive rainfall continues to be\npossible.\n\n* WHERE...The foothills and higher terrain areas of Gila, Maricopa,\nand Pinal Counties, including Cave Creek/New River, Globe/Miami,\nMazatzal Mountains, New River Mesa, Pinal/Superstition Mountains,\nRio Verde/Salt River, San Carlos, Southeast Gila County, Superior\nand Tonto Basin.\n\n* WHEN...Until 5 PM MST this afternoon.\n\n* IMPACTS...Excessive runoff may result in flooding of rivers,\ncreeks, streams, and other low-lying and flood-prone locations.\nLow-water crossings may be flooded.\n\n* ADDITIONAL DETAILS...\n- Excessive rainfall and runoff from storms will lead to areas of\nflooding, with localized Flash Flooding possible.\n- http://www.weather.gov/safety/flood",
+                "instruction": "You should monitor later forecasts and be alert for possible Flood\nWarnings. Those living in areas prone to flooding should be prepared\nto take action should flooding develop.",
+                "response": "Prepare",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "FFAPSR"
+                    ],
+                    "WMOidentifier": [
+                        "WGUS65 KPSR 022105"
+                    ],
+                    "NWSheadline": [
+                        "FLOOD WATCH REMAINS IN EFFECT UNTIL 5 PM MST THIS AFTERNOON"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "EAS-ORG": [
+                        "WXR"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KPSR.FA.A.0013.000000T0000Z-261203T0000Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-02T17:00:00-07:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.a1d98e2e5eb0769d901b2f17ef660cb84e2bd4e0.001.1,2026-12-01T13:04:00-07:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.ae0430d4297a9b4dfb8d32450d3112f2e9af1e91.001.1,2026-12-01T00:29:00-07:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.2e21a1dd8e1400f4a7c184d2d8bf9136ad0d8a11.001.1,2026-11-30T10:58:00-07:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "FFA"
+                    ],
+                    "NationalWeatherService": [
+                        "FAA"
+                    ]
+                }
+            }
+        }
+    ],
+    "title": "Watches, warnings, and advisories for Arizona",
+    "updated": "2026-12-02T21:57:22+00:00",
+    "pagination": {
+        "next": "https://api.weather.gov/alerts?area%5B0%5D=AZ&limit=5&cursor=eyJ0IjoxNzk2MjQ1NTAwLCJpIjoidXJuOm9pZDoyLjQ5LjAuMS44NDAuMC41NWVhYWNjNjhkMzU2ZGQ3OWU4N2I1NWU1NmQ4YjA0NjE1NjdjY2MxLjAwMS4xIn0%3D"
+    }
+}

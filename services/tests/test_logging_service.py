@@ -148,6 +148,9 @@ async def test_log_event_stores_in_redis_and_publishes():
 
     mock_redis = AsyncMock()
     mock_redis.pubsub.return_value = AsyncMock()
+    # The INFO budget check reads these; an int and None keep it under budget.
+    mock_redis.zcard.return_value = 0
+    mock_redis.get.return_value = None
 
     entry = LogEntry(user_id="test", service="gateway", level="INFO", message="test log")
 
@@ -156,7 +159,8 @@ async def test_log_event_stores_in_redis_and_publishes():
         response = await log_event(entry, x_internal_secret="test-secret")
 
     assert response["status"] == "success"
-    mock_redis.zadd.assert_called_once()
+    # Once in the main set and once in the INFO index.
+    assert mock_redis.zadd.call_count == 2
     mock_redis.publish.assert_called_once()
 
     # Verify published data contains expected fields

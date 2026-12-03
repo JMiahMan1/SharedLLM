@@ -2401,12 +2401,17 @@ class SatelliteVoice:
         return ent, normalized, scale, val
 
     async def _apply_volume(self, entity: Any, value: float) -> None:
+        sat_name = str(getattr(self.driver, "device_name", None) or self.name or "voice satellite")
+        origin = {"kind": "voice", "client": "voice-satellite", "detail": sat_name,
+                  "user_name": "voice"}
         if entity.domain == "number":
             await self.hub.call_service("number", "set_value",
-                                        {"entity_id": entity.entity_id, "value": value})
+                                        {"entity_id": entity.entity_id, "value": value},
+                                        origin=origin, source_device=sat_name)
         else:
             await self.hub.call_service("media_player", "volume_set",
-                                        {"entity_id": entity.entity_id, "volume_level": value})
+                                        {"entity_id": entity.entity_id, "volume_level": value},
+                                        origin=origin, source_device=sat_name)
 
     # -- whisper mode ---------------------------------------------------------------------
     def _whisper_settings(self, settings: VoiceSettings) -> voice_whisper.WhisperSettings:

@@ -24,36 +24,43 @@ import json
 import logging
 import os
 import re
-import sqlite3
 from collections.abc import Iterator
 from contextlib import asynccontextmanager, suppress
-from pathlib import Path as FilePath
 from datetime import UTC, datetime, timedelta
+from pathlib import Path as FilePath
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Path as PathParam, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Path as PathParam
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from sqlmodel import Session, SQLModel, create_engine, select
 
+from services.common import household_tz
+from services.common import weather_client as weather
 from services.common.secrets import secret_matches
 from services.common.sqlite import add_missing_columns, apply_sqlite_pragmas
 from services.config import INTERNAL_SECRET
-from services.garden import plant_seed
+from services.garden import clock, household, plant_seed, weather_care
+from services.garden import homehub_hardware as hardware
+from services.garden import hub_rooms as rooms_hub
+from services.garden import preservation as pantry
+from services.garden.achievements import evaluate as evaluate_achievements
 from services.garden.cadence import (
     auto_seed_care_rules,
     compute_interval,
-    heat_factor,
     nudge_calibration,
     placement_fit,
 )
 from services.garden.models import (
+    MAX_DAILY_RUNS_LIMIT,
+    MAX_RUN_MINUTES_LIMIT,
+    VALVE_MODES,
     CareLog,
     CareLogIn,
     CareRule,
     CareRuleIn,
     CustomSpecies,
-    CustomSpeciesIn,
     GardenPlan,
     GardenPlanIn,
     GardenPlanOut,
@@ -63,10 +70,10 @@ from services.garden.models import (
     GardenProfileOut,
     HarvestLog,
     HarvestLogIn,
+    HarvestLogOut,
     HomeHubBinding,
     HomeHubBindingIn,
     HomeHubBindingOut,
-    HarvestLogOut,
     Location,
     LocationIn,
     LocationOut,
@@ -81,26 +88,27 @@ from services.garden.models import (
     PantryGoalPatch,
     PlanCell,
     PlanCellIn,
-    PlanCellOut,
     Plant,
     PlantIn,
-    PlantOut,
     PlantPhoto,
     PlantPhotoIn,
     PlantPhotoOut,
     ValveRun,
     ValveRunIn,
-    VALVE_MODES,
     utcnow,
 )
-from services.garden.achievements import evaluate as evaluate_achievements
-from services.garden import homehub_hardware as hardware
-from services.garden import hub_rooms as rooms_hub
-from services.garden import preservation as pantry
-from services.common import household_tz
-from services.garden import clock, household, weather_care
-from services.garden.models import MAX_DAILY_RUNS_LIMIT, MAX_RUN_MINUTES_LIMIT
-from services.garden.notices import collect_due_tasks, build_digest, digest_loop, send_digest_to_member
+from services.garden.notices import build_digest, collect_due_tasks, digest_loop
+from services.garden.planner import (
+    auto_arrange_bed,
+    check_plan,
+    default_frost_dates,
+    detect_zone_for_location,
+    mmdd_sort_key,
+    pantry_goal_backcalc,
+    planting_milestones,
+    season_length_days,
+    simple_sizing,
+)
 from services.garden.skylight_sync import mirror_care_log
 from services.garden.species_lookup import (
     handle_species_custom,
@@ -109,25 +117,13 @@ from services.garden.species_lookup import (
     resolve_species,
 )
 from services.garden.weather_care import (
-    build_weather_summary,
-    dispatch_weather_notices,
-    handle_weather_webhook,
-    weather_poller,
     _is_outdoor_uncovered as _is_outdoor_uncovered_location,
 )
-from services.common import weather_client as weather
-from services.garden.planner import (
-    auto_arrange_bed,
-    check_plan,
-    crop_family,
-    default_frost_dates,
-    detect_zone_for_location,
-    mmdd_sort_key,
-    planting_milestones,
-    pantry_goal_backcalc,
-    season_length_days,
-    simple_sizing,
-    sqft_for_plants,
+from services.garden.weather_care import (
+    build_weather_summary,
+    handle_weather_webhook,
+    pause_watering,
+    weather_poller,
 )
 from services.shared.info_endpoint import info_router
 
@@ -135,6 +131,10 @@ logging.basicConfig(
     level=logging.INFO, format="%(asctime)s [%(levelname)s] [%(name)s] %(message)s"
 )
 log = logging.getLogger("garden")
+
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("garden")
 
 DEFAULT_DATABASE_URL = "sqlite:////data/garden.db"
 DEFAULT_SEED_PATH = "/app/plants-seed.db"
@@ -677,7 +677,6 @@ async def species_lookup(
     """
     _require_admin_or_adult(request)
     body = await request.json()
-    from services.garden.species_lookup import handle_species_lookup
 
     _require_admin_or_adult(request)
     return await handle_species_lookup(
@@ -694,7 +693,7 @@ async def species_custom(
     """Save a user-reviewed custom species permanently (adults and admins only)."""
     _require_admin_or_adult(request)
     body = await request.json()
-    from services.garden.species_lookup import handle_species_custom, CustomSpeciesIn
+    from services.garden.species_lookup import CustomSpeciesIn
 
     try:
         validated = CustomSpeciesIn.model_validate(body)
@@ -714,7 +713,6 @@ async def species_custom_delete(
 ):
     """Delete a custom species (adults and admins only)."""
     _require_admin_or_adult(request)
-    from services.garden.species_lookup import handle_species_custom_delete
 
     return await handle_species_custom_delete(
         session, key, _user(request), _is_admin(request),
@@ -736,6 +734,47 @@ async def hooks_weather(request: Request):
     if not _verify_internal_secret(secret):
         return JSONResponse(status_code=403, content={"detail": "Forbidden"})
     return await handle_weather_webhook(_db, _family_list, _resolve_seed_get)
+
+
+@app.post("/internal/weather/pause")
+async def internal_weather_pause(request: Request, session: Session = Depends(get_session)):
+    """Pause care schedules for a weather rule (X-Internal-Secret authenticated).
+
+    The scheduler resumes on its own once the snooze window ends.
+    """
+    if not _verify_internal_secret(request.headers.get("X-Internal-Secret")):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=422, detail="The body is not valid JSON.") from None
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=422, detail="The body must be a JSON object.")
+    reason = str(body.get("reason") or "weather rule").strip()[:200]
+    origin = str(body.get("origin") or request.headers.get("X-Jarvis-Origin") or "weather rule").strip()
+    raw_actions = body.get("actions")
+    if raw_actions is None:
+        actions = ["water"]
+    elif isinstance(raw_actions, str):
+        actions = [raw_actions]
+    elif isinstance(raw_actions, list):
+        actions = [str(item) for item in raw_actions if str(item).strip()]
+    else:
+        raise HTTPException(status_code=422, detail="actions must be a list of care actions.")
+    raw_plants = body.get("plant_ids")
+    plant_ids = [str(item) for item in raw_plants] if isinstance(raw_plants, list) else None
+    try:
+        hours = float(body.get("hours") or 24)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="hours must be a number.") from None
+    return await pause_watering(
+        session,
+        hours=hours,
+        reason=reason,
+        performed_by=origin or "weather rule",
+        actions=actions,
+        plant_ids=plant_ids,
+    )
 
 
 # --------------------------------------------------------------------------- Skylight chore completion
@@ -1412,12 +1451,11 @@ async def create_plant(
     # Auto-enable rain_skip_enabled for outdoor uncovered plants so rain-skip
     # applies to them (Phase 3).  Indoor rooms, greenhouses, and covered pots
     # never rain-skip.
-    rain_skip_enabled = False
     location = None
     if body.location_id:
         location = await _place(session, body.location_id)
     if location and _is_outdoor_uncovered_location(location):
-        rain_skip_enabled = True
+        pass
 
     row = Plant(**body.model_dump(exclude_unset=True))
     session.add(row)
@@ -1907,7 +1945,6 @@ async def test_notice(
     user = _user(request)
     # Build a minimal digest: just the caller's due tasks.
     from services.common import notify
-    from services.garden.notices import collect_due_tasks, build_digest
     tasks = collect_due_tasks(session, user, room_names=_room_names(await rooms_hub.list_rooms()))
     digest = build_digest(user, tasks)
     if digest is None:
@@ -1996,7 +2033,7 @@ def snooze_plant(
     if plant is None:
         raise HTTPException(status_code=404, detail="Plant not found")
 
-    species = resolve_species(session, plant.species_ref)
+    resolve_species(session, plant.species_ref)
 
     # Snooze the water care rule: postpone next_due_at to now + postpone_days,
     # nudge calibration_factor upward if still_damp.
@@ -2321,7 +2358,7 @@ def list_harvests(
     session: Session = Depends(get_session),
 ):
     """Harvest log history with optional filters + per-crop seasonal yield totals."""
-    user = _user(request)
+    _user(request)
     query = select(HarvestLog)
     if plant_id:
         query = query.where(HarvestLog.plant_id == plant_id)
@@ -2418,7 +2455,7 @@ def harvest_ready(
     """
     from datetime import UTC, datetime, timedelta
 
-    user = _user(request)
+    _user(request)
     now = datetime.now(UTC)
     plants = session.exec(
         select(Plant).where(Plant.category.in_(("herb", "vegetable", "fruit")), Plant.status == "active")

@@ -466,7 +466,10 @@ class ClimateManager:
         for act in setpoint_actions(eid, sp):
             domain, service = act["service"].split(".", 1)
             try:
-                await self.hub.call_service(domain, service, {"entity_id": eid, **act["service_data"]})
+                await self.hub.call_service(
+                    domain, service, {"entity_id": eid, **act["service_data"]},
+                    origin={"kind": "scheduler", "client": "climate_schedule", "detail": f"schedule {eid}"},
+                )
             except Exception as exc:
                 log.warning("%s %s: %s", act["service"], eid, exc)
 

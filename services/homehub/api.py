@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import csv
 import hashlib
 import hmac
+import io
 import ipaddress
 import json
 import logging
@@ -30,6 +32,7 @@ from services.homehub import (  # HA companion apps: login, webhooks, pushes
     bluetooth_api,  # /hub/bluetooth: scanners, devices heard, the room map
     camera_recording,
     camera_recording_api,
+    camera_state_sensor_api,  # /hub/camera-state-sensors: open/closed from a camera picture
     capabilities_api,  # the capability index: which devices can do what
     conversation,  # /hub/conversation/triggers: HA sentence triggers, asked by Jarvis first
     dashboard_api,
@@ -60,7 +63,7 @@ from services.homehub import (  # HA companion apps: login, webhooks, pushes
     voice_api,  # /hub/voice: the voice satellites and their runs
 )
 from services.homehub.auth import Auth, Principal, bearer
-from services.homehub.core import DeviceUnavailable, HubError, State, camera_rotation
+from services.homehub.core import DeviceUnavailable, HubError, Origin, State, camera_rotation
 from services.homehub.mobile_app_webhook import registry_view  # hides phones' webhook ids from non-admins
 from services.homehub.runtime import Runtime
 
@@ -116,6 +119,36 @@ def parse_time(raw: str | None) -> datetime | None:
 
 def _error(status: int, message: str) -> JSONResponse:
     return JSONResponse({"message": message}, status_code=status)
+
+
+def _origin_from_request(request: Request, p: Principal) -> Origin:
+    """Who asked and from where: the forwarded ``X-Jarvis-Origin`` header,
+    falling back to the authenticated user and a best-guess client family."""
+    header = request.headers.get("x-jarvis-origin")
+    parsed = Origin.parse(header) if header else Origin()
+    # ``Origin()`` defaults to kind "unknown", so treat an unset/explicit "unknown"
+    # as "no kind forwarded" and fall back to the authenticated caller.
+    kind = parsed.kind if parsed.kind and parsed.kind != "unknown" else ("user" if p is not None else "api")
+    client = parsed.client or _client_kind(request)
+    user_id = parsed.user_id or (p.user_id if p is not None else None)
+    user_name = parsed.user_name or (p.name if p is not None else None)
+    return Origin(kind=kind, client=client, user_id=user_id, user_name=user_name,
+                  detail=parsed.detail, automation_id=parsed.automation_id,
+                  automation_name=parsed.automation_name, trigger=parsed.trigger)
+
+
+def _client_kind(request: Request) -> str:
+    """Best-guess client family from the User-Agent when nothing forwards one."""
+    ua = (request.headers.get("user-agent") or "").lower()
+    if "homekit" in ua or "siri" in ua:
+        return "homekit"
+    if "android" in ua:
+        return "android-app"
+    if any(token in ua for token in ("iphone", "ipad", "ios", "cfnetwork")):
+        return "ios-app"
+    if any(token in ua for token in ("mozilla", "chrome", "safari", "firefox", "edge")):
+        return "web"
+    return "unknown"
 
 
 def _is_lan_client(request: Request) -> bool:
@@ -231,6 +264,186 @@ def config_payload(runtime: Runtime) -> dict[str, Any]:
         "currency": loc.get("currency", "USD"), "country": loc.get("country"), "language": loc.get("language", "en"),
         "safe_mode": False, "debug": False, "homehub": True,
     }
+
+
+def _entity_device_name(hub: Any, entity_id: str) -> str | None:
+    """The device a hub entity belongs to, by the name people use (one phone, one garage opener)."""
+    ent = hub.entities.get(entity_id)
+    if ent is None or not ent.device_id:
+        return None
+    dev = hub.devices.get(ent.device_id)
+    if dev is None:
+        return None
+    return dev.name_by_user or dev.name or None
+
+
+def _entity_ids_for_device(hub: Any, entity_or_device: str) -> list[str]:
+    """All entity_ids for a device id, or [entity_id] if it is an entity."""
+    if entity_or_device in hub.entities:
+        ent = hub.entities.get(entity_or_device)
+        if ent is not None and ent.device_id and ent.device_id in hub.devices:
+            return [e.entity_id for e in hub.entities.values() if e.device_id == ent.device_id]
+        return [entity_or_device]
+    if entity_or_device in hub.devices:
+        return [e.entity_id for e in hub.entities.values() if e.device_id == entity_or_device]
+    return [entity_or_device]
+
+
+def _resolve_query_entities(hub: Any, entity: str | None, device: str | None, area: str | None) -> list[str]:
+    out: list[str] = []
+    if entity:
+        if entity in hub.entities:
+            out.extend(_entity_ids_for_device(hub, entity))
+        else:
+            out.extend(_fuzzy_entities(hub, entity))
+    if device:
+        dev = hub.devices.get(device)
+        if dev is not None:
+            out.extend([e.entity_id for e in hub.entities.values() if e.device_id == device])
+        else:
+            # fuzzy device name
+            q = device.lower()
+            for d in hub.devices.values():
+                name = (d.name_by_user or d.name or "").lower()
+                if q in name or name in q:
+                    out.extend([e.entity_id for e in hub.entities.values() if e.device_id == d.id])
+    if area:
+        aid = area
+        if aid not in hub.areas:
+            q = area.lower()
+            for a in hub.areas.values():
+                if q in (a.name or "").lower() or (a.name or "").lower() in q:
+                    aid = a.area_id
+                    break
+        out.extend([e.entity_id for e in hub.entities.values() if e.area_id == aid])
+    # dedupe, keep order
+    seen: set[str] = set()
+    res = []
+    for e in out:
+        if e not in seen:
+            seen.add(e)
+            res.append(e)
+    return res
+
+
+def _fuzzy_entities(hub: Any, query: str) -> list[str]:
+    q = query.lower().strip()
+    if not q:
+        return []
+    scored: list[tuple[int, str]] = []
+    for eid, ent in hub.entities.items():
+        name = (ent.name or ent.original_name or eid).lower()
+        score = 0
+        if q == eid.lower() or q == name:
+            score = 100
+        elif q in eid.lower() or q in name:
+            score = 50
+        elif any(tok and tok in name for tok in q.replace("_", " ").split()):
+            score = 10
+        if score:
+            scored.append((score, eid))
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    return [eid for _, eid in scored[:20]]
+
+
+def _query_caveats(runtime: Any, entity_ids: list[str], start: datetime) -> list[str]:
+    caveats: list[str] = []
+    store = runtime.store
+    for eid in entity_ids:
+        h = store.sensor_health(eid)
+        if h and h.get("status") in {"stuck", "reconnect_only"}:
+            name = eid
+            ent = runtime.hub.entities.get(eid)
+            if ent is not None:
+                name = ent.name or eid
+            caveats.append(h.get("reason") or f"{name} may be stuck; its state may not be reliable.")
+    # unknown origin before journal existed: if there are history rows before earliest journal row
+    try:
+        rows, _ = store.device_events_page(limit=1, offset=0)
+        if rows:
+            pass  # journal exists; pre-journal history may have unknown origin
+    except Exception:
+        pass
+    return caveats
+
+
+def _query_timeline(runtime: Any, entity_ids: list[str], start: datetime, end: datetime,
+                    user: str | None, kind: str | None, limit: int) -> list[dict[str, Any]]:
+    store = runtime.store
+    start_s = start.isoformat()
+    end_s = end.isoformat()
+    # Command journal rows for these entities
+    cmd_rows = store.device_events_for_entities(entity_ids, start=start_s, end=end_s, limit=limit)
+    if user:
+        cmd_rows = [r for r in cmd_rows if (r.get("user") or "").lower() == user.lower()]
+    if kind:
+        k = kind.lower()
+        cmd_rows = [r for r in cmd_rows if k in (r.get("service") or "").lower() or k in (r.get("kind") or "").lower()]
+    # History state changes
+    try:
+        hist_rows, _ = store.history_page(entity_ids, start, end, significant_only=True, limit=limit)
+    except Exception:
+        hist_rows = []
+    # Build timeline items
+    items: list[dict[str, Any]] = []
+    seen_ctx: set[str] = set()
+    for r in cmd_rows:
+        ctx = r.get("context_id")
+        if ctx:
+            seen_ctx.add(ctx)
+        items.append({
+            "time": r.get("time"), "type": "command", "entity_ids": r.get("entity_ids"),
+            "service": f"{r.get('domain')}.{r.get('service')}", "user": r.get("user"),
+            "origin": r.get("origin"), "client": r.get("client"), "source_device": r.get("source_device"),
+            "kind": r.get("kind"), "automation_name": r.get("automation_name"),
+            "trigger": r.get("trigger"), "data_summary": r.get("data_summary"), "context_id": ctx,
+        })
+    for h in hist_rows:
+        ctx = h.get("context_id")
+        if ctx and ctx in seen_ctx:
+            continue
+        eid = h.get("entity_id")
+        name = (h.get("attributes") or {}).get("friendly_name") or eid
+        items.append({
+            "time": h.get("last_changed"), "type": "state", "entity_id": eid, "name": name,
+            "state": h.get("state"), "context_id": ctx,
+        })
+    # sort desc
+    items.sort(key=lambda r: str(r.get("time") or ""), reverse=True)
+    # durations for on/off/open/closed pairs in ascending order
+    asc = list(reversed(items[:limit]))
+    last_on: dict[str, str] = {}
+    for it in asc:
+        eid = it.get("entity_id") or (it.get("entity_ids") or [None])[0]
+        st = str(it.get("state") or "").lower()
+        if not eid:
+            continue
+        if st in {"on", "open", "unlocked", "playing", "home"}:
+            last_on[eid] = it.get("time")
+        if st in {"off", "closed", "locked", "idle", "not_home"} and eid in last_on:
+            try:
+                t1 = datetime.fromisoformat(last_on[eid].replace("Z", "+00:00"))
+                t2 = datetime.fromisoformat(str(it.get("time")).replace("Z", "+00:00"))
+                dur = int((t2 - t1).total_seconds())
+                if dur >= 0:
+                    it["duration_s"] = dur
+            except Exception:
+                pass
+            last_on.pop(eid, None)
+    # re-sort desc
+    asc.sort(key=lambda r: str(r.get("time") or ""), reverse=True)
+    # attach caveats for stuck sensors
+    caveats_by_entity = {}
+    for eid in entity_ids:
+        h = store.sensor_health(eid)
+        if h and h.get("status") in {"stuck", "reconnect_only"}:
+            caveats_by_entity[eid] = h.get("reason")
+    for it in asc:
+        eids = it.get("entity_ids") or ([it.get("entity_id")] if it.get("entity_id") else [])
+        for eid in eids:
+            if eid in caveats_by_entity:
+                it.setdefault("caveats", []).append(caveats_by_entity[eid])
+    return asc[:limit]
 
 
 def logbook_continuous(entity_id: str, attributes: dict[str, Any] | None) -> bool:
@@ -389,8 +602,14 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
         if refused:
             return _error(403, refused)
         want_response = "return_response" in request.query_params
+        origin = _origin_from_request(request, p)
+        source_device = (request.headers.get("x-jarvis-source-device")
+                         or origin.detail or None)
         try:
-            result = await hub.call_service(domain, service, data, return_response=want_response)
+            result = await hub.call_service(domain, service, data, return_response=want_response,
+                                            origin=origin, source_device=source_device,
+                                            caller_address=(request.client.host if request.client else None),
+                                            caller_token=bearer(request.headers.get("authorization")))
         except DeviceUnavailable as exc:
             return _error(500, str(exc))
         except HubError as exc:
@@ -407,6 +626,16 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
     async def list_events(request: Request) -> list[dict[str, Any]]:
         principal(request)
         return [{"event": "state_changed", "listener_count": 1}, {"event": "call_service", "listener_count": 1}]
+
+    @api.get("/api/hub/journal")
+    async def get_journal(request: Request, limit: int = 50) -> list[dict[str, Any]]:
+        """The most recent service calls, newest first, with who asked for each.
+
+        The origin comes from ``X-Jarvis-Origin`` (a person, a routine, a
+        weather rule); the hub's own calls carry none.
+        """
+        admin(request)
+        return list(reversed(hub.journal[-max(1, min(limit, 200)):]))
 
     @api.post("/api/events/{event_type}")
     async def fire_event(event_type: str, request: Request) -> dict[str, str]:
@@ -484,6 +713,13 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
         ids = [q["entity"]] if q.get("entity") else None
         rows, truncated = await asyncio.to_thread(runtime.store.history_page, ids, start_dt, end_dt,
                                                   changes_only=True)
+        # Enrich logbook rows with command-journal attribution (who, from where, what service).
+        by_context: dict[str, dict[str, Any] | None] = {}
+        for r in rows:
+            cid = r.get("context_id")
+            if cid and cid not in by_context:
+                by_context[cid] = await asyncio.to_thread(
+                    runtime.store.device_event_for_context, cid)
         out = []
         for r in rows:
             eid = r["entity_id"]
@@ -492,9 +728,146 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
             cur = hub.states.get(eid)
             if logbook_continuous(eid, r["attributes"]) or (cur is not None and logbook_continuous(eid, cur.attributes)):
                 continue  # HA's logbook leaves measurements out, asked for by name or not
-            out.append({"when": r["last_changed"], "state": r["state"], "entity_id": eid,
-                        "name": r["attributes"].get("friendly_name") or eid})
+            evt = by_context.get(r.get("context_id")) if r.get("context_id") else None
+            row = {"when": r["last_changed"], "state": r["state"], "entity_id": eid,
+                   "name": r["attributes"].get("friendly_name") or eid}
+            if evt:
+                row["context_user_id"] = evt.get("user")
+                row["context_origin"] = evt.get("origin")
+                row["context_kind"] = evt.get("kind")
+                row["context_client"] = evt.get("client")
+                row["context_source_device"] = evt.get("source_device")
+                row["source_device"] = evt.get("source_device")
+                row["context_automation_name"] = evt.get("automation_name")
+                row["context_event_type"] = "call_service"
+                row["context_domain"] = evt.get("domain")
+                row["context_service"] = evt.get("service")
+                targets = evt.get("entity_ids") or []
+                row["context_entity_id"] = targets[0] if targets else eid
+                row["context_name"] = r["attributes"].get("friendly_name") or eid
+            else:
+                # No command caused this change: someone used the device itself (a wall switch,
+                # the garage remote, the lock's keypad). Say so, with the device it was.
+                row["context_origin"] = "device"
+                row["context_kind"] = "device"
+                row["context_event_type"] = "state_changed"
+                row["context_entity_id"] = eid
+                row["context_name"] = r["attributes"].get("friendly_name") or eid
+                if device_name := _entity_device_name(hub, eid):
+                    row["context_source_device"] = device_name
+                    row["source_device"] = device_name
+            out.append(row)
         return JSONResponse(out, headers={TRUNCATED_HEADER: "true"} if truncated else None)
+
+    @api.get("/hub/device_events")
+    async def list_device_events(request: Request) -> Response:
+        """Paged command-journal rows (newest first), filtered to devices the caller may view."""
+        p = principal(request)
+        q = request.query_params
+        entity_id = q.get("entity_id") or None
+        if entity_id is not None and not p.may_view(entity_id):
+            return _error(403, "You cannot see that device.")
+        try:
+            limit = min(int(q.get("limit") or "100"), 1000)
+            offset = int(q.get("offset") or "0")
+        except ValueError:
+            return _error(400, "limit and offset must be integers.")
+        rows, truncated = await asyncio.to_thread(
+            runtime.store.device_events_page,
+            entity_id=entity_id, domain=q.get("domain") or None,
+            service=q.get("service") or None, user=q.get("user") or None,
+            kind=q.get("kind") or None, origin=q.get("origin") or None,
+            start=q.get("start") or None, end=q.get("end") or None,
+            limit=limit, offset=offset)
+        rows = [r for r in rows
+                if not r["entity_ids"] or all(p.may_view(e) for e in r["entity_ids"])]
+        return JSONResponse({"events": rows, "truncated": truncated})
+
+    @api.get("/hub/devices/{entity_id}/usage")
+    async def device_usage_endpoint(entity_id: str, request: Request) -> Response:
+        """Per-device usage summary from the same journal (who, how, when)."""
+        p = principal(request)
+        if not p.may_view(entity_id):
+            return _error(403, "You cannot see that device.")
+        q = request.query_params
+        start = q.get("start") or None
+        end = q.get("end") or None
+        user = q.get("user") or None
+        means = q.get("means") or q.get("client") or None
+        ids = _entity_ids_for_device(hub, entity_id)
+        summary = await asyncio.to_thread(runtime.store.device_usage, ids or [entity_id],
+                                          user=user, means=means, start=start, end=end)
+        summary["entity_id"] = entity_id
+        return JSONResponse(summary)
+
+    @api.get("/hub/device_events/query")
+    async def device_events_query(request: Request) -> Response:
+        """Merged timeline for Jarvis: command journal + history + camera evidence, with caveats."""
+        p = principal(request)
+        q = request.query_params
+        entity = q.get("entity_id") or q.get("entity") or None
+        device = q.get("device") or q.get("device_id") or None
+        area = q.get("area") or None
+        user = q.get("user") or q.get("who") or None
+        kind = q.get("kind") or None
+        start = parse_time(q.get("start"))
+        end = parse_time(q.get("end"))
+        if end is None:
+            end = datetime.now(UTC)
+        if start is None:
+            start = end - timedelta(hours=24)
+        limit = min(int(q.get("limit") or "200"), 500)
+        entity_ids = await asyncio.to_thread(_resolve_query_entities, hub, entity, device, area)
+        entity_ids = [eid for eid in entity_ids if p.may_view(eid)]
+        if not entity_ids:
+            return JSONResponse({"events": [], "caveats": ["No matching device was found or visible."], "start": start.isoformat(), "end": end.isoformat()})
+        events = await asyncio.to_thread(_query_timeline, runtime, entity_ids, start, end, user, kind, limit)
+        caveats = await asyncio.to_thread(_query_caveats, runtime, entity_ids, start)
+        return JSONResponse({"events": events, "caveats": caveats, "start": start.isoformat(), "end": end.isoformat(), "entity_ids": entity_ids[:50]})
+
+    @api.post("/hub/device_events/export")
+    async def export_device_events(request: Request) -> Response:
+        """Admin export of the command journal (JSON or CSV)."""
+        p = admin(request)  # noqa: F841 (intentional auth side effect)
+        raw = await request.body()
+        body = json.loads(raw) if raw else {}
+        if not isinstance(body, dict):
+            body = {}
+        q = request.query_params
+        entity_id = body.get("entity_id") or q.get("entity_id") or None
+        start = body.get("start") or q.get("start") or None
+        end = body.get("end") or q.get("end") or None
+        fmt = (body.get("format") or q.get("format") or "json").lower()
+        rows = await asyncio.to_thread(runtime.store.device_events_export,
+                                       entity_id=entity_id, start=start, end=end)
+        if fmt == "csv":
+            buf = io.StringIO()
+            writer = csv.DictWriter(buf, fieldnames=[
+                "id", "time", "domain", "service", "entity_ids", "data_summary", "context_id",
+                "origin", "user", "source_device", "client", "kind", "automation_id",
+                "automation_name", "trigger", "caller_address", "token"])
+            writer.writeheader()
+            for r in rows:
+                rw = dict(r)
+                rw["entity_ids"] = ",".join(rw.get("entity_ids") or [])
+                writer.writerow(rw)
+            return StreamingResponse(iter([buf.getvalue().encode()]), media_type="text/csv",
+                                     headers={"Content-Disposition": 'attachment; filename="device_events.csv"'})
+        return JSONResponse({"events": rows})
+
+    @api.post("/hub/device_events/prune")
+    async def prune_device_events_endpoint(request: Request) -> Response:
+        """Admin-only explicit prune of journal rows older than ``before`` (ISO time). Nothing is automatic."""
+        p = admin(request)  # noqa: F841 (intentional auth side effect)
+        raw = await request.body()
+        body = json.loads(raw) if raw else {}
+        if not isinstance(body, dict):
+            return _error(400, "Body should be a JSON object.")
+        before = body.get("before")
+        if not before:
+            return _error(400, "before (ISO time) is required.")
+        n = await asyncio.to_thread(runtime.store.prune_device_events, before)
+        return JSONResponse({"pruned": n})
 
     async def _camera_driver(entity_id: str) -> tuple[Any, Any]:
         ent = hub.entities.get(entity_id)
@@ -1034,6 +1407,7 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
     app.include_router(capabilities_api.build_router(runtime, auth))
     app.include_router(live_video_api.build_router(runtime, auth))  # real-time camera video (go2rtc)
     app.include_router(camera_recording_api.build_router(runtime, auth))  # motion recording to Nextcloud
+    app.include_router(camera_state_sensor_api.build_router(runtime, auth))  # open/closed from a camera picture
     app.include_router(statistics_api.build_router(runtime, auth))  # long-term statistics, energy
     app.include_router(recorder.build_router(runtime, auth))  # recorder settings, size report (admins)
     app.include_router(dashboard_api.build_router(runtime, auth))  # Jarvis's Home/Climate pages
@@ -1413,8 +1787,28 @@ class WSConnection:
                 if refused:
                     await self.error(mid, "unauthorized", refused)
                     return
+                ws_origin = None
+                raw_origin = self.ws.headers.get("x-jarvis-origin")
+                if raw_origin:
+                    try:
+                        ws_origin = json.loads(raw_origin)
+                    except ValueError:
+                        ws_origin = {"kind": "user", "client": raw_origin}
+                p = self.principal
+                if ws_origin is None and p is not None:
+                    ws_origin = {
+                        "kind": "user",
+                        "client": "websocket",
+                        "user_id": str(getattr(p, "id", "") or ""),
+                        "user_name": str(getattr(p, "name", "") or getattr(p, "username", "") or ""),
+                    }
+                ws_source = self.ws.headers.get("x-jarvis-source-device")
+                caller = self.ws.client.host if self.ws.client else None
+                caller_token = bearer(self.ws.headers.get("authorization")) or self.ws.query_params.get("token")
                 res = await hub.call_service(msg["domain"], msg["service"], data,
-                                             return_response=bool(msg.get("return_response")))
+                                             return_response=bool(msg.get("return_response")),
+                                             origin=ws_origin, source_device=ws_source,
+                                             caller_address=caller, caller_token=caller_token)
                 await self.result(mid, {"context": {"id": mid, "parent_id": None, "user_id": None},
                                         "response": jsonable(res["response"])})
             elif kind == "subscribe_events":

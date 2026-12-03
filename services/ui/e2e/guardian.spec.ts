@@ -1,6 +1,7 @@
 import { test, expect as baseExpect, type Page, type Route } from '@playwright/test';
 import { INTEGRATIONS_STATUS_PATH, integrationsStatus, isServerCall } from './fixtures/serverCalls';
 import { REQUEST_VETTING, appVettingAnswer } from './fixtures/appVettingMocks';
+import { guardianCollectorHealth, guardianInsights, guardianLocks } from './fixtures/guardianMocks';
 import { audit, isPhone } from './fixtures/screenAudit';
 
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -143,6 +144,11 @@ async function mockApi(page: Page, viewer: Viewer) {
     if (p.startsWith('/api/guardian/recap/')) {
       return json({ status: 'SUCCESS', recap: { week: { start: day(-6), end: day() }, has_data: false, screen: null, top_apps: [], media: [], web: { top: [], blocked: [] }, comms: { calls: 0, call_contacts: 0, messages: 0, message_contacts: 0 }, faith: { bible_days: 0 }, concerns: [], highlights: [] } });
     }
+    // The Time & limits card's metrics (identity's /api/guardian/insights/<username>).
+    if (p.startsWith('/api/guardian/locks/')) return json(guardianLocks(decodeURIComponent(p.split('/').pop() || '')));
+    if (p.startsWith('/api/guardian/collector-health/')) return json(guardianCollectorHealth());
+    if (p.startsWith('/api/guardian/comms/')) return json({ days: 7, events: [] });
+    if (p.startsWith('/api/guardian/insights/')) return json(guardianInsights(decodeURIComponent(p.split('/').pop() || '')));
     if (p.startsWith('/api/guardian/journal/')) return json({ notes: [] });
     if (p.startsWith('/api/guardian/apps/')) return json(appVettingAnswer(p, route.request().method()));
     if (p.startsWith('/api/guardian/activity/')) return json(ACTIVITY);

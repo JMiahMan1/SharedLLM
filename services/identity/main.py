@@ -15,7 +15,7 @@ import secrets
 import threading
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, date, datetime, timedelta
 from datetime import datetime as dt
 from typing import Any
@@ -34,6 +34,7 @@ from sqlmodel import Session, SQLModel, create_engine, select
 
 from services.common import app_vetting, book_metadata, device_noun, ha_redirect, household_tz, video_calls
 from services.common import concern_monitor as concern_levels
+from services.common.audit import audit as central_audit
 from services.common.http import get_client, get_client_insecure
 from services.common.screen_time import (
     LOCKED_SECTIONS,
@@ -181,6 +182,10 @@ from services.shared.info_endpoint import info_router
 # Config
 
 log = logging.getLogger("identity")
+
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("identity")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [%(name)s] %(message)s")
 
 
@@ -4275,6 +4280,7 @@ def login(req: LoginRequest, request: Request, session: Session = Depends(get_se
         len(_recent_failures(user_key, now)) >= _LOGIN_MAX_PER_USER
         or len(_recent_failures(ip_key, now)) >= _LOGIN_MAX_PER_IP
     ):
+        central_audit("auth.sign_in_blocked", user=req.username, origin=ip, service="identity", reason="too_many_attempts")
         raise HTTPException(
             status_code=429,
             detail="Too many sign-in attempts. Wait fifteen minutes, then try again.",
@@ -4284,15 +4290,18 @@ def login(req: LoginRequest, request: Request, session: Session = Depends(get_se
     if not user or not user.password_hash:
         _recent_failures(user_key, now).append(now)
         _recent_failures(ip_key, now).append(now)
+        central_audit("auth.sign_in_failed", user=req.username, origin=ip, service="identity", reason="unknown_user")
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
     if not verify_password(req.password, user.password_hash):
         _recent_failures(user_key, now).append(now)
         _recent_failures(ip_key, now).append(now)
+        central_audit("auth.sign_in_failed", user=user.username, origin=ip, service="identity", reason="bad_password")
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
     _LOGIN_FAILURES.pop(user_key, None)
     _LOGIN_FAILURES.pop(ip_key, None)
+    central_audit("auth.sign_in", user=user.username, origin=ip, service="identity")
 
     session_key = _get_user_api_key(user)
     if not session_key:
@@ -5435,12 +5444,14 @@ _MODEL_KEYS = {
 @app.post("/api/settings")
 def update_settings_bulk(
     body: dict[str, str],
+    request: Request = None,
     session: Session = Depends(get_session),
     auth: bool = Depends(require_admin_or_internal)
 ):
     """
     Securely accept raw keys and commit them to the database without logging the raw payload.
     """
+    changed_keys: list[str] = []
     for key, value in body.items():
         if key in _MODEL_KEYS and not (value or "").strip():
             raise HTTPException(
@@ -5455,8 +5466,21 @@ def update_settings_bulk(
         else:
             setting.value = value
         session.add(setting)
+        changed_keys.append(key)
 
     session.commit()
+    # Names only: a value can be a credential, so it never reaches the audit
+    # streams. One event per key keeps "who changed which setting" searchable.
+    if request is not None:
+        for key in changed_keys:
+            _audit(
+                request,
+                session,
+                "setting.update",
+                key,
+                changes=[{"field": "value", "change": "changed"}],
+                note="bulk settings save",
+            )
     return {"status": "SUCCESS"}
 
 @app.get("/api/settings/{key}", response_model=GlobalSettingRead)
@@ -5479,7 +5503,7 @@ def get_setting(
     return setting
 
 @app.patch("/api/settings/{key}", response_model=GlobalSettingRead)
-def update_setting(key: str, body: GlobalSettingUpdate, session: Session = Depends(get_session), auth: bool = Depends(require_admin_or_internal)):
+def update_setting(key: str, body: GlobalSettingUpdate, request: Request = None, session: Session = Depends(get_session), auth: bool = Depends(require_admin_or_internal)):
     if key in _MODEL_KEYS and not (body.value or "").strip():
         raise HTTPException(
             status_code=400,
@@ -5500,6 +5524,14 @@ def update_setting(key: str, body: GlobalSettingUpdate, session: Session = Depen
     session.add(setting)
     session.commit()
     session.refresh(setting)
+    if request is not None:
+        _audit(
+            request,
+            session,
+            "setting.update",
+            key,
+            changes=[{"field": "value", "change": "changed"}],
+        )
     if key in _MASKED_SETTINGS:
         return GlobalSettingRead(key=key, value="***" if setting.value else "", description=setting.description)
     return setting
@@ -6262,6 +6294,98 @@ WEATHER_LIVE_MAX_AGE_S = 6 * 3600
 #: What each person may switch off for weather notices (docs/WEATHER.md).
 WEATHER_NOTIFICATION_KEYS = ("storms", "warnings", "outlook", "reminders")
 WEATHER_OUTLOOK_TIME = "06:30"
+#: The weather events a personal reminder may watch (the execution rule kinds).
+WEATHER_REMINDER_KINDS = frozenset({
+    "rain", "snow", "freeze", "heat", "wind", "thunderstorm", "heavy_rain",
+    "freezing_rain", "cold", "temperature_drop", "combined", "warning",
+})
+WEATHER_CONDITION_OPS = frozenset({">=", "<=", "==", "!=", ">", "<", "is", "is_not"})
+WEATHER_MAX_REMINDERS = 20
+
+
+def _clean_weather_reminder(item: object) -> dict | None:
+    """One personal reminder: the fields the execution rules understand.
+
+    Personal reminders only ever notify their owner, so recipient and action
+    fields are deliberately not stored here (docs/WEATHER.md).
+    """
+    if not isinstance(item, dict):
+        return None
+    kind = str(item.get("kind") or "").strip()
+    if kind not in WEATHER_REMINDER_KINDS:
+        return None
+    out: dict = {"kind": kind}
+    rid = str(item.get("id") or "").strip()
+    if rid:
+        out["id"] = rid[:40]
+    title = str(item.get("title") or "").strip()
+    if title:
+        out["title"] = title[:80]
+    note = str(item.get("note") or "").strip()
+    if note:
+        out["note"] = note[:200]
+    for key, low, high in (("hours", 1, 168), ("lead_time", 0, 168), ("priority", 1, 5)):
+        value = item.get(key)
+        if value in (None, ""):
+            continue
+        try:
+            out[key] = max(low, min(int(value), high))
+        except (TypeError, ValueError):
+            continue
+    threshold = item.get("threshold")
+    if threshold not in (None, ""):
+        with suppress(TypeError, ValueError):
+            out["threshold"] = float(threshold)
+    for key in ("when_started", "acknowledge", "quiet_hours"):
+        if isinstance(item.get(key), bool):
+            out[key] = item[key]
+    conditions = item.get("conditions")
+    if isinstance(conditions, dict):
+        items = []
+        for cond in conditions.get("items") if isinstance(conditions.get("items"), list) else []:
+            if not isinstance(cond, dict):
+                continue
+            field = str(cond.get("field") or "").strip().lower()[:24]
+            op = str(cond.get("op") or "").strip()
+            value = cond.get("value")
+            if not field or op not in WEATHER_CONDITION_OPS or value is None:
+                continue
+            if isinstance(value, bool):
+                items.append({"field": field, "op": op, "value": value})
+                continue
+            try:
+                items.append({"field": field, "op": op, "value": float(value)})
+            except (TypeError, ValueError):
+                continue
+        if items:
+            out["conditions"] = {"match": "any" if conditions.get("match") == "any" else "all", "items": items[:12]}
+    followup = item.get("followup")
+    if isinstance(followup, dict):
+        try:
+            hours = float(followup.get("hours") or 3)
+        except (TypeError, ValueError):
+            hours = 3.0
+        out["followup"] = {"hours": max(0.25, min(hours, 72)),
+                           "title": str(followup.get("title") or "").strip()[:80],
+                           "note": str(followup.get("note") or "").strip()[:200]}
+    warning_event = str(item.get("warning_event") or item.get("event_type") or "").strip()
+    if warning_event:
+        out["warning_event"] = warning_event[:120]
+    warning_severity = str(item.get("warning_severity") or item.get("min_severity") or "").strip().title()
+    if warning_severity in {"Minor", "Moderate", "Severe", "Extreme"}:
+        out["warning_severity"] = warning_severity
+    return out
+
+
+def _clean_weather_reminders(raw: object) -> list[dict]:
+    out = []
+    for item in raw if isinstance(raw, list) else []:
+        cleaned = _clean_weather_reminder(item)
+        if cleaned is not None:
+            out.append(cleaned)
+        if len(out) >= WEATHER_MAX_REMINDERS:
+            break
+    return out
 
 
 def _weather_prefs(session: Session, username: str) -> dict:
@@ -6284,7 +6408,8 @@ def _weather_prefs(session: Session, username: str) -> dict:
     if not isinstance(outlook_time, str) or not _valid_outlook_time(outlook_time):
         outlook_time = WEATHER_OUTLOOK_TIME
     return {"location": data.get("location"), "units": data.get("units"), "follow": data.get("follow") is True,
-            "notifications": notifications, "outlook_time": outlook_time}
+            "notifications": notifications, "outlook_time": outlook_time,
+            "reminders": _clean_weather_reminders(data.get("reminders"))}
 
 
 def _valid_outlook_time(value: str) -> bool:
@@ -6403,6 +6528,14 @@ def update_user_weather(body: dict, session: Session = Depends(get_session), use
             data["outlook_time"] = value
         else:
             raise HTTPException(status_code=422, detail="outlook_time must be HH:MM")
+    if "reminders" in body:
+        raw = body["reminders"]
+        if raw is None:
+            data.pop("reminders", None)
+        elif not isinstance(raw, list):
+            raise HTTPException(status_code=422, detail="reminders must be a list")
+        else:
+            data["reminders"] = _clean_weather_reminders(raw)
     row.data = json.dumps(data)
     session.add(row)
     session.commit()

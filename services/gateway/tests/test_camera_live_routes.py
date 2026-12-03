@@ -217,7 +217,7 @@ def admin_hub(monkeypatch):
             return "parent"
         raise HTTPException(status_code=403 if auth else 401, detail="Admin only")
 
-    async def call(method, path, json_body=None):
+    async def call(method, path, json_body=None, request=None):
         seen.append((method, path, json_body))
         return {"configured": True}
 
@@ -254,3 +254,29 @@ def test_motion_recording_settings_are_for_admins(admin_hub):
     assert c.put(url, json="x", headers=admin).status_code == 400
     assert admin_hub == [("GET", "/hub/camera-recording", None),
                          ("PUT", "/hub/camera-recording", {"account": "household"})]
+
+
+def test_camera_state_sensors_are_for_admins(admin_hub):
+    c = TestClient(gateway_main.app, raise_server_exceptions=False)
+    url = "/api/admin/cameras/state-sensors"
+    assert c.get(url, headers={"Authorization": "Bearer kid"}).status_code == 403
+    assert c.post(url, json={}).status_code == 401
+    assert admin_hub == []
+    admin = {"Authorization": "Bearer admin-key"}
+    assert c.get(url, headers=admin).json() == {"configured": True}
+    assert c.post(url, headers=admin, json={"name": "Garage door"}).status_code == 200
+    assert c.post(url, headers=admin, json="x").status_code == 400
+    assert c.put(f"{url}/s1", headers=admin, json={"name": "Gate"}).status_code == 200
+    assert c.post(f"{url}/s1/references", headers=admin, json={"label": "open"}).status_code == 200
+    assert c.post(f"{url}/s1/detect", headers=admin).status_code == 200
+    assert c.delete(f"{url}/s1/references/r1", headers=admin).status_code == 200
+    assert c.delete(f"{url}/s1", headers=admin).status_code == 200
+    assert admin_hub == [
+        ("GET", "/hub/camera-state-sensors", None),
+        ("POST", "/hub/camera-state-sensors", {"name": "Garage door"}),
+        ("PUT", "/hub/camera-state-sensors/s1", {"name": "Gate"}),
+        ("POST", "/hub/camera-state-sensors/s1/references", {"label": "open"}),
+        ("POST", "/hub/camera-state-sensors/s1/detect", None),
+        ("DELETE", "/hub/camera-state-sensors/s1/references/r1", None),
+        ("DELETE", "/hub/camera-state-sensors/s1", None),
+    ]
