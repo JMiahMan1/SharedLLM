@@ -11,7 +11,6 @@ import aiohttp
 
 from services.common.backend_health import is_suspect, is_unreachable
 from services.gateway import local_ai, reasoning_effort
-from services.gateway.config import OLLAMA_SLOT_POLL_INTERVAL, OLLAMA_SLOT_POLL_MAX
 
 log = logging.getLogger("gateway.providers")
 
@@ -208,14 +207,16 @@ class OllamaProvider(BaseLLMProvider):
         return False
 
     async def _wait_for_slot(self, client: aiohttp.ClientSession, model: str = "", timeout: float | None = None) -> bool:
-        """Poll /api/ps until a slot is available or timeout.
+        """Check /api/ps for an available slot and fail fast when busy.
+
         If /api/ps has no slot info, returns immediately (no slot mgmt).
         If /api/ps is unreachable, returns True (graceful degradation).
         If model name is provided, waits for model to be loaded first.
-        ``timeout`` overrides ``self.slot_wait_timeout`` for a single call."""
-        loop = asyncio.get_running_loop()
-        wait_timeout = self.slot_wait_timeout if timeout is None else timeout
 
+        Callers own retry/budget policy. Blocking here for the full slot wait
+        would hide kill/preemption checks from the agent loop, so a busy slot is
+        reported immediately and the caller decides when to retry.
+        """
         # Wait for model to be loaded before checking slots
         if model:
             loaded = await self._wait_for_model(client, model)
@@ -233,20 +234,7 @@ class OllamaProvider(BaseLLMProvider):
             slots = data.get("slots", {})
             if slots.get("available", 0) > 0:
                 return True
-            # Slots are busy; poll until one opens (capped exponential backoff)
-            deadline = loop.time() + wait_timeout
-            poll_interval = OLLAMA_SLOT_POLL_INTERVAL
-            while loop.time() < deadline:
-                await asyncio.sleep(poll_interval)
-                poll_interval = min(poll_interval * 2, OLLAMA_SLOT_POLL_MAX)
-                resp2 = await client.get(f"{self.base_url}/api/ps", timeout=_probe_timeout())
-                if resp2.status == 200:
-                    d2 = await resp2.json()
-                    s2 = d2.get("slots", {})
-                    if s2.get("available", 0) > 0:
-                        log.info("[OllamaProvider] Slot available after waiting")
-                        return True
-            log.warning(f"[OllamaProvider] Timed out waiting for slot after {wait_timeout}s")
+            log.info("[OllamaProvider] No slot available; failing fast so caller can retry")
             return False
         except Exception as e:
             if is_unreachable(e):
