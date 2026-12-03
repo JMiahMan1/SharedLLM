@@ -150,6 +150,49 @@ async def test_every_tool_call_carries_the_workspace(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_workspace_quick_pass_gets_a_budget_that_covers_reads_plus_a_write(monkeypatch):
+    """A task needing ~10 reads plus one write is one quick job, not a long one.
+
+    The quick pass used to run on the small shared single-turn budget, so it spent
+    its whole round budget on reads and handed the task to a mission that redid the
+    work. The workspace harness now keeps the quick-pass budget.
+    """
+    replies = [SEARCH] * 10 + ["Here are the verses, formatted."]
+    _seen, calls = _scripted(monkeypatch, replies)
+
+    answer = await _run(workspace_id="sermon", harness="workspace")
+
+    assert answer == "Here are the verses, formatted."
+    assert len(calls) == 10, "ten reads plus a concluding answer must fit the quick-pass budget"
+
+
+@pytest.mark.asyncio
+async def test_a_workspace_turn_is_given_the_quick_pass_budget(monkeypatch):
+    seen: dict = {}
+
+    async def fake_inference(**kwargs):
+        seen.update(kwargs)
+        return "THE ANSWER"
+
+    monkeypatch.setattr(orchestrator, "_single_turn_inference", fake_inference)
+    monkeypatch.setattr(orchestrator, "_fetch_rag_context", AsyncMock(return_value=""))
+    monkeypatch.setattr(gateway_main, "_workspace_context", AsyncMock(return_value=""))
+    monkeypatch.setattr(gateway_main, "_resolve_identity_from_request", AsyncMock(return_value={"user": "u", "is_admin": False}))
+    monkeypatch.setattr(gateway_main, "select_system_instruction_for_query", lambda q, m: "SYSTEM")
+    monkeypatch.setattr(gateway_main, "get_assistant_model", AsyncMock(return_value="assistant-model"))
+
+    response = TestClient(app).post(
+        "/api/workspaces/sermon/ask",
+        json={"query": "add the full verses please", "mode": "single_task"},
+        headers={"Authorization": "Bearer t"},
+    )
+
+    assert response.status_code == 200
+    assert seen["harness"] == "workspace"
+    assert seen["max_turns"] == orchestrator.WORKSPACE_QUICK_PASS_TURNS
+
+
+@pytest.mark.asyncio
 async def test_the_workspace_files_reach_the_dynamic_context_not_the_system_prompt(monkeypatch):
     seen, _ = _scripted(monkeypatch, ["An answer."])
 

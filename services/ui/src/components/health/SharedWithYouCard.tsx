@@ -87,8 +87,8 @@ export default function SharedWithYouCard({
           const fastingLine = sharedFastingLine(person.fasting, now);
           const nothing = !person.sleep && !person.nutrition && !cycle && !digital && !fastingLine;
           return (
-            <li key={person.user_id} className="space-y-1.5 py-2.5 text-xs" data-testid={`shared-${person.user_id}`}>
-              <p className="font-semibold text-slate-200">{name}</p>
+            <li key={person.user_id} className="min-w-0 space-y-1.5 py-2.5 text-xs" data-testid={`shared-${person.user_id}`}>
+              <p className="break-words font-semibold text-slate-200">{name}</p>
               {person.sleep && (
                 <p className="flex min-w-0 items-center gap-1.5 text-[11px] text-slate-400">
                   <Moon size={12} className="shrink-0 text-sky-300" aria-hidden />

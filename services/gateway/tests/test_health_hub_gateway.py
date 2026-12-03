@@ -55,6 +55,7 @@ def client():
         ("POST", "/api/health/fasting/stop", {}, "/fasting/stop"),
         ("DELETE", "/api/health/fasting/3", None, "/fasting/3"),
         ("POST", "/api/health/food/estimate", {"ingredients": ["2 cups broccoli"]}, "/food/estimate"),
+        ("GET", "/api/health/nutrition/history", None, "/nutrition/history"),
     ],
 )
 def test_routes_forward_as_the_caller(client, calls, method, path, body, upstream):

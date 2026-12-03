@@ -135,8 +135,9 @@ def build_outline_prompt(
     scripture: str,
 ) -> str:
     """The first call: a labelled outline the rest of the pipeline can follow."""
+    ref = f"{passage} ({translation})" if translation else passage
     lines = [
-        f"Write a sermon outline on {passage} ({translation}) for {audience}.",
+        f"Write a sermon outline on {ref} for {audience}.",
         f"Tone: {tone}.",
     ]
     if theme:
@@ -186,7 +187,10 @@ def build_point_prompt(
 def render_markdown(sermon: Sermon) -> str:
     """The file that lands in the workspace: readable on a phone, honest about sources."""
     parts: list[str] = [f"# {sermon.title}", ""]
-    meta = [f"**Text:** {sermon.passage} ({sermon.translation})"]
+    text_ref = (
+        f"{sermon.passage} ({sermon.translation})" if sermon.translation else sermon.passage
+    )
+    meta = [f"**Text:** {text_ref}"]
     if sermon.series:
         meta.append(f"**Series:** {sermon.series}")
     if sermon.theme:
@@ -277,7 +281,7 @@ async def compose_sermon(
     passage: str,
     title: str = "",
     theme: str = "",
-    translation: str = "kjv",
+    translation: str = "",
     audience: str = "a Sunday congregation",
     tone: str = "warm and expository",
     points: int = 3,

@@ -86,6 +86,20 @@ VOICE_RAG_HITS = 6
 VOICE_HISTORY_MESSAGES = 4
 VOICE_HISTORY_CHARS = 400
 
+#: Tool rounds a single-turn inference may spend before concluding. A caller may
+#: ask for more (capped below); the small default is the cheap satellite chat/voice
+#: answer, one job with a few quick tool calls.
+DEFAULT_SINGLE_TURN_TURNS = 3
+#: Hard ceiling on a single-turn inference's tool rounds, whatever the caller
+#: asked for: read-only delegation (the Explorer subagent) may not go past it.
+SINGLE_TURN_MAX_TURNS = 6
+#: The workspace chat / ask quick pass may spend its whole budget on reads and a
+#: single write before concluding. A task needing ~10 scripture passages plus one
+#: formatted file is one quick job, not a long one, and used to stop after the first
+#: passage because the shared default was only three rounds.
+WORKSPACE_QUICK_PASS_TURNS = 16
+WORKSPACE_QUICK_PASS_MAX_TURNS = 24
+
 
 #: The place a request ends on: "... on the den speaker", "... in the sunroom" (any wording a household uses).
 _TRAILING_PLACE_RE = re.compile(r"\b(?:on|to|in|via|using)\s+the\s+([A-Za-z][A-Za-z' ]*?)\s*[.!?]*\s*$", re.IGNORECASE)
@@ -2921,6 +2935,14 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
     asking from; without it the executor guesses from the wording of the query.
     ``workspace_context`` (that workspace's file listing) is shown to the model
     so it can name files instead of searching their contents for them.
+
+    The tool budget defaults to ``DEFAULT_SINGLE_TURN_TURNS``, or to
+    ``WORKSPACE_QUICK_PASS_TURNS`` when the turn belongs to the workspace harness
+    (a chat / ask quick pass), which may spend that many rounds on reads plus one
+    write before concluding. Read-only delegation caps at ``SINGLE_TURN_MAX_TURNS``
+    however much it asks for; an explicit ``max_turns`` is honoured up to
+    ``WORKSPACE_QUICK_PASS_MAX_TURNS`` for workspace turns and
+    ``SINGLE_TURN_MAX_TURNS`` elsewhere.
     """
     if len(rag_context) > MAX_RAG_CONTEXT_CHARS:
         log.warning(
@@ -3030,10 +3052,11 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
     if ws_text:
         context_parts.append(
             f"Workspace:\n{ws_text}\n"
-            "This turn allows only a few quick tool calls. A long job -- transcribing "
-            "audio or video, converting media, a multi-step build -- cannot finish "
-            "here: say so plainly, name the file it would use, and suggest sending "
-            "it to Raven as a mission."
+            "This turn is a quick pass: its tool budget covers reads plus a single "
+            "write within one task. A long job -- transcribing audio or video, "
+            "converting media, a multi-step build -- cannot finish here: say so "
+            "plainly, name the file it would use, and suggest sending it to Raven as "
+            "a mission, passing along what this turn already fetched."
         )
     question = "[Context for this question]\n" + "\n\n".join(context_parts) + f"\n\n[Question]\n{query}"
     log.info(f"[_single_turn_inference] RAG context length: {len(rag_context)} chars")
@@ -3109,8 +3132,12 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
         return forward
 
     MAX_INFERENCE_RETRIES = 3
-    # The Explorer subagent asks for at most six; everything else keeps three.
-    MAX_TURNS = max(1, min(int(max_turns or 3), 6))
+    # The turn budget: the Explorer subagent caps its read-only delegation at
+    # SINGLE_TURN_MAX_TURNS however much it asks for, while a workspace turn keeps
+    # the quick-pass budget (see WORKSPACE_QUICK_PASS_TURNS).
+    default_turns = WORKSPACE_QUICK_PASS_TURNS if harness == "workspace" else DEFAULT_SINGLE_TURN_TURNS
+    ceiling = WORKSPACE_QUICK_PASS_MAX_TURNS if harness == "workspace" else SINGLE_TURN_MAX_TURNS
+    MAX_TURNS = max(1, min(int(max_turns) if max_turns else default_turns, ceiling))
 
     from services.gateway.agent_loop import extract_action_json
 

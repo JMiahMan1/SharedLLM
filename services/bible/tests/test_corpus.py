@@ -261,3 +261,35 @@ def test_fetch_chapter_returns_every_verse(loaded):
 def test_whole_book_reference_returns_every_chapter(loaded):
     verses = corpus.fetch_passage(loaded, "kjv", [parse_one("gen")])
     assert len(verses) == 50 * 3
+
+
+def test_version_and_edition_lookups_are_case_insensitive(loaded, corpus_file, tmp_path):
+    corpus.import_corpus(
+        loaded,
+        code="tr1",
+        name="Test Rendering One",
+        source_path=corpus_file,
+    )
+    assert corpus.require_version(loaded, "TR1") == "tr1"
+    assert corpus.require_version(loaded, " Tr1 ") == "tr1"
+    assert corpus.require_version(loaded, "tr1") == "tr1"
+
+    chapter = corpus.fetch_chapter(loaded, "TR1", "gen", 1)
+    assert [v["verse"] for v in chapter] == [1, 2, 3]
+    span_verses = corpus.fetch_span(loaded, "Tr1", parse_one("Gen 1:1-2"))
+    assert len(span_verses) == 2
+    hits = corpus.search_verses(loaded, "TR1", "in Gen")
+    assert hits and hits[0]["version"] == "tr1"
+    books = corpus.list_books(loaded, "TR1")
+    assert len(books) == 66
+
+    corpus.register_edition(loaded, code="tr1-notes", version="TR1", name="Test Notes")
+    assert corpus.require_edition(loaded, "TR1", "TR1-NOTES") == "tr1-notes"
+    assert corpus.ensure_default_edition(loaded, "TR1") == "tr1"
+    edition_codes = {entry["code"] for entry in corpus.list_editions(loaded, "TR1")}
+    assert {"tr1", "tr1-notes"}.issubset(edition_codes)
+
+    manifest = _unbacked_manifest(tmp_path)
+    with pytest.raises(ReferenceError) as exc:
+        corpus.require_version(loaded, "XYZ", manifest_path=manifest)
+    assert "'xyz' is not installed" in str(exc.value)
