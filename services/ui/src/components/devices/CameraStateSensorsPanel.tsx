@@ -137,19 +137,22 @@ export default function CameraStateSensorsPanel() {
   });
 
   const data = settings.data;
-  const current = sensorId ? data?.sensors.find((s) => s.id === sensorId) : undefined;
+  const sensors = Array.isArray(data?.sensors) ? data.sensors : [];
+  const cameras = Array.isArray(data?.cameras) ? data.cameras : [];
+  const twins = Array.isArray(data?.twins) ? data.twins : [];
+  const current = sensorId ? sensors.find((s) => s.id === sensorId) : undefined;
   const shown = preview ?? current?.current ?? null;
 
   const store = (next: StateSensorSettings) => queryClient.setQueryData(STATE_SENSORS_KEY, next);
 
   const openEditor = (sensor: StateSensor | null = null) => {
     if (!data) return;
-    if (!sensor && !data.cameras.length) {
+    if (!sensor && !cameras.length) {
       toast.error('Add a camera first. It shows up here once it is set up.');
       return;
     }
     setSensorId(sensor?.id ?? null);
-    setDraft(draftOf(sensor, data.defaults, data.cameras[0]?.entity_id));
+    setDraft(draftOf(sensor, data.defaults, cameras[0]?.entity_id));
     setPreview(null);
     setTried(false);
   };
@@ -257,15 +260,15 @@ export default function CameraStateSensorsPanel() {
           <p className="text-sm text-rose-300">The camera state sensors could not be loaded. {errorText(settings.error)}</p>
         )}
 
-        {data && data.sensors.length === 0 && !draft && (
+        {data && sensors.length === 0 && !draft && (
           <p className="rounded-xl border border-dashed border-white/10 p-4 text-sm text-slate-400">
             No camera state sensors yet. Add one to see whether a door is open even when its wired sensor is stuck.
           </p>
         )}
 
-        {data && data.sensors.length > 0 && (
+        {data && sensors.length > 0 && (
           <ul className="space-y-2" data-testid="camera-state-sensor-list">
-            {data.sensors.map((sensor) => (
+            {sensors.map((sensor) => (
               <li key={sensor.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-3">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-white">{sensor.name}</p>
@@ -297,7 +300,7 @@ export default function CameraStateSensorsPanel() {
                 <select className={INPUT} value={draft.camera_entity_id}
                   onChange={(e) => setDraft({ ...draft, camera_entity_id: e.target.value })}>
                   <option value="">Choose a camera</option>
-                  {data.cameras.map((camera) => <option key={camera.entity_id} value={camera.entity_id}>{camera.name}</option>)}
+                  {cameras.map((camera) => <option key={camera.entity_id} value={camera.entity_id}>{camera.name}</option>)}
                 </select>
               </label>
               <label className={FIELD}>It is a
@@ -313,7 +316,7 @@ export default function CameraStateSensorsPanel() {
                 <select className={INPUT} value={draft.twin_sensor_entity_id ?? ''}
                   onChange={(e) => setDraft({ ...draft, twin_sensor_entity_id: e.target.value || null })}>
                   <option value="">None</option>
-                  {data.twins.map((twin) => <option key={twin.entity_id} value={twin.entity_id}>{twin.name}</option>)}
+                  {twins.map((twin) => <option key={twin.entity_id} value={twin.entity_id}>{twin.name}</option>)}
                 </select>
               </label>
               <label className={FIELD}>Check every (seconds)

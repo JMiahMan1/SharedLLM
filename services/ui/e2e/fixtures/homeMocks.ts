@@ -920,6 +920,30 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
       return json({ username: key, settings: { ...saved }, managed_by_parent: minor,
         can_change: self ? !minor : minor && role === 'admin', always_on: minor ? ['parent_link'] : [] });
     }
+    // Camera state sensors (admin Devices > Add devices panel; shape matches camera_state_sensor_api.py).
+    if (p === '/api/admin/cameras/state-sensors') {
+      return json({
+        configured: false,
+        enabled: false,
+        state: null,
+        reason: null,
+        cameras: [],
+        twins: [],
+        defaults: {
+          region: { x: 0.2, y: 0.2, width: 0.6, height: 0.6 },
+          poll_interval: 30,
+          debounce_checks: 2,
+          device_class: 'door',
+          twin_sensor_entity_id: null,
+        },
+        limits: {
+          poll_interval: [5, 3600],
+          debounce_checks: [1, 10],
+          device_classes: ['door', 'garage_door', 'opening', 'window'],
+        },
+        sensors: [],
+      });
+    }
     // No deploy under way (the "Jarvis is updating" flag, served from a file: 404 when there is none).
     if (p === '/api/deploy-status') return route.fulfill({ status: 404, body: '' });
     // The local AI is up (the offline banner's status; local-ai-offline.spec.ts answers it itself).
