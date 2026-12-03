@@ -77,7 +77,7 @@ const Health = () => {
     cycle: <CycleCard onOpen={() => navigate('/fitness/cycle')} />,
     screen_time: <ScreenTimeCard onOpen={() => navigate('/fitness/screen_time')} />,
     family_challenge: on('family_challenge') ? <FamilyChallengeCard onOpen={() => navigate('/fitness/family_challenge')} /> : undefined,
-    shared_with_you: familyQuery.data?.people.length ? (
+    shared_with_you: familyQuery.data?.people?.length ? (
       <SharedWithYouCard
         people={familyQuery.data.people}
         error={familyQuery.isError ? errorText(familyQuery.error, 'Could not load what your family shared') : null}
