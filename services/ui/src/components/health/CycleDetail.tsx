@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, ChevronLeft, ChevronRight, Droplets, Loader2, Lock, Plus, Save, Share2, Trash2, X } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Loader2, Lock, Plus, Save, Share2, Trash2, X } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
@@ -54,10 +54,6 @@ function buildMonthDays(year: number, month: number): Array<string | null> {
   for (let d = 1; d <= daysInMonth; d += 1) cells.push(toIsoDay(new Date(year, month, d)));
   while (cells.length % 7 !== 0) cells.push(null);
   return cells;
-}
-
-function isBetween(day: string, start: string, end: string): boolean {
-  return day >= start && day <= end;
 }
 
 function computePredictedDays(summary: HealthCycleState['summary'], periods: HealthCycleState['periods']): Set<string> {
@@ -564,10 +560,10 @@ export default function CycleDetail() {
           <div className={`mt-3 space-y-4 ${showSettings ? '' : 'hidden sm:block'}`}>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="text-[10px] text-slate-500">Average cycle (days)
-                <input type="number" min={15} max={90} value={avgCycle || (data.average_cycle_length ? String(data.average_cycle_length) : '')} onChange={(e) => setAvgCycle(e.target.value)} placeholder="learned" className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10" />
+                <input type="number" min={15} max={90} value={avgCycle || (data?.average_cycle_length ? String(data.average_cycle_length) : '')} onChange={(e) => setAvgCycle(e.target.value)} placeholder="learned" className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10" />
               </label>
               <label className="text-[10px] text-slate-500">Average period (days)
-                <input type="number" min={1} max={20} value={avgPeriod || (data.average_period_length ? String(data.average_period_length) : '')} onChange={(e) => setAvgPeriod(e.target.value)} placeholder="learned" className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10" />
+                <input type="number" min={1} max={20} value={avgPeriod || (data?.average_period_length ? String(data.average_period_length) : '')} onChange={(e) => setAvgPeriod(e.target.value)} placeholder="learned" className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10" />
               </label>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -592,12 +588,12 @@ export default function CycleDetail() {
               </div>
             </div>
 
-            {!data.is_minor && (
+            {!data?.is_minor && (
               <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
                 <h3 className="text-[11px] font-semibold text-slate-300">Fertile window (adults only)</h3>
                 <p className="mt-1 text-[10px] text-slate-500">Off by default. Estimate, not contraception.</p>
                 <label className="mt-2 flex items-center gap-2 text-xs text-slate-300">
-                  <input type="checkbox" checked={Boolean(data.show_fertile_window)} onChange={(e) => settingsMutation.mutate({ show_fertile_window: e.target.checked })} />
+                  <input type="checkbox" checked={Boolean(data?.show_fertile_window)} onChange={(e) => settingsMutation.mutate({ show_fertile_window: e.target.checked })} />
                   Show fertile window estimate
                 </label>
               </div>
@@ -606,10 +602,10 @@ export default function CycleDetail() {
             <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
               <h3 className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-300"><Share2 size={13} /> Sharing</h3>
               <p className="mt-1 text-[10px] text-slate-500">Off by default. A shared person sees only the current phase and next-period estimate, never symptoms, flow, or notes.</p>
-              {data.is_minor ? (
+              {data?.is_minor ? (
                 <div className="mt-2 space-y-2">
                   <label className="block text-[10px] text-slate-500">Mother / trusted adult
-                    <input value={guardian || data.guardian_username || ''} onChange={(e) => setGuardian(e.target.value)} placeholder="username" className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10" />
+                    <input value={guardian || data?.guardian_username || ''} onChange={(e) => setGuardian(e.target.value)} placeholder="username" className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10" />
                   </label>
                   <button type="button" onClick={() => settingsMutation.mutate({ guardian_username: guardian.trim() || null })} disabled={settingsMutation.isPending} className="glass-button inline-flex min-h-9 items-center px-3 text-xs font-semibold disabled:opacity-50">Save guardian</button>
                   <p className="text-[10px] text-slate-500">Choose a mother or trusted adult above before sharing.</p>
@@ -637,7 +633,7 @@ export default function CycleDetail() {
               )}
             </div>
 
-            {belovedSupportStatus.data?.available && belovedSupportStatus.data?.role === 'mother' && !data.is_minor && (
+            {belovedSupportStatus.data?.available && belovedSupportStatus.data?.role === 'mother' && !data?.is_minor && (
               <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3" data-testid="cycle-beloved-support-optin">
                 <h3 className="text-[11px] font-semibold text-slate-300">Beloved husband support</h3>
                 <p className="mt-1 text-[10px] text-slate-500">Off by default. If you turn this on, your husband sees gentle phase words and support suggestions only. He never sees raw logs, symptoms, flow, temperature, or notes. You can pause or stop anytime.</p>
