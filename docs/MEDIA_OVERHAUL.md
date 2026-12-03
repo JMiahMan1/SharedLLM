@@ -1,15 +1,15 @@
 # Media Overhaul: Remaining Backlog
 
-> **Status 2026-10-15.** Phases 0-2 are done (P0-T3 … P2-T34 in `git log`:
-> test infrastructure, all security bugs BUG-01…09, backend bugs BUG-10…33,
+> **Status 2026-10-15.** Phases 0-2 are done (P0-T3 ... P2-T34 in `git log`:
+> test infrastructure, all security bugs BUG-01...09, backend bugs BUG-10...33,
 > the unified `/api/media/*` endpoints, the event stream and the schema
 > contract). Their detailed ledgers were removed from this doc; the shipped
 > design is documented in `docs/MEDIA_PLAYER.md`. **BUG-40** (playback stops
 > when leaving the page) is fixed by the app-wide `MediaPlayerContext` and,
 > on Android, `MediaPlaybackService` + `JarvisMediaPlugin` (lock-screen
-> controls) rather than the §6 design.
+> controls) rather than the Section 6 design.
 >
-> **Audit 2026-10-15** (Media + Remote, without the §6 rewrite): the Media page
+> **Audit 2026-10-15** (Media + Remote, without the Section 6 rewrite): the Media page
 > was split into `components/media/*` with one play path (Audiobookshelf items
 > always resolved to an MA URI; the web player used to guess an unplayable
 > one), a deduped device picker, real error states, and a web player that
@@ -35,16 +35,16 @@ This is the plan for the redesign of the **Media** feature of Jarvis OS (repo ro
 
 ### Hard rules
 1. **Temp files:** use `<repo>/.tmp/` for scratch files, screenshots, downloads, and logs, never `/tmp` or `/var/folders` (see CONTRIBUTING.md).
-2. **One task = one commit.** Each task below has an ID (for example `P1-T3`). Commit message format: `fix(media): P1-T3 <short summary>` or `feat(media): …`. Do not batch tasks.
+2. **One task = one commit.** Each task below has an ID (for example `P1-T3`). Commit message format: `fix(media): P1-T3 <short summary>` or `feat(media): ...`. Do not batch tasks.
 3. **Tests before fixes (TDD for bugs).** For every bug ID (`BUG-xx`), first write a test that FAILS on current code, run it, and confirm it fails. Then fix the bug and confirm the test passes. Paste both run outputs into the commit body (just the summary lines).
-4. **Gate after every task.** All of these must pass before you commit (see §9.1 for the exact commands):
+4. **Gate after every task.** All of these must pass before you commit (see Section 9.1 for the exact commands):
    - UI: `npm run lint`, `npx tsc -b`, `npm test`
    - Backend: `pytest` for any service you touched
    If anything fails, fix it before moving on. Never mark a task done while it is red.
 5. **Never delete an existing test to make things pass.** If an existing test encodes a behavior that this doc marks as a bug (for example `test_proxy_media_status_falls_back_to_first_user`), rewrite the test to assert the new correct behavior, and say so in the commit.
-6. **Verify upstream APIs before coding against them.** Items marked **(VERIFY)** involve Music Assistant (MA), Audiobookshelf (ABS), or Home Assistant (HA) API shapes that were not confirmed against a live server. Before implementing, confirm the command or endpoint with the procedure in §10 and record the real request and response in `docs/MEDIA_UPSTREAM_API_NOTES.md`. If reality differs from this doc, reality wins. Write the difference down.
+6. **Verify upstream APIs before coding against them.** Items marked **(VERIFY)** involve Music Assistant (MA), Audiobookshelf (ABS), or Home Assistant (HA) API shapes that were not confirmed against a live server. Before implementing, confirm the command or endpoint with the procedure in Section 10 and record the real request and response in `docs/MEDIA_UPSTREAM_API_NOTES.md`. If reality differs from this doc, reality wins. Write the difference down.
 7. **Do not touch unrelated features** (Family/Talk, Geo, Chat, and so on). Never `git add -A`; stage files explicitly.
-8. **Small files.** New components go in `services/ui/src/features/media/…` (layout in §6.2). No file over ~400 lines. `Media.tsx` (currently 2,311 lines) must end up as a thin route shell.
+8. **Small files.** New components go in `services/ui/src/features/media/...` (layout in Section 6.2). No file over ~400 lines. `Media.tsx` (currently 2,311 lines) must end up as a thin route shell.
 9. **If you are stuck for more than 3 attempts on the same failure, stop.** Write what you tried in `docs/PENDING_TASKS.md` (Media player) and move to the next independent task.
 
 ### Glossary
@@ -71,7 +71,7 @@ Media is one of the most-used surfaces in Jarvis OS on both desktop and the Andr
 - The backend has **critical security holes**: a client-supplied identity is trusted, there is SSRF in the image proxy, and tokens show up in logs. Several ABS features are silently broken because of wrong API paths and wrong credential keys.
 - Tests mostly run against a live LAN server with sleeps and conditional skips, so they don't really prove anything.
 
-**Goal:** an award-caliber listening experience that works identically on phone, tablet, desktop, and the Android APK. Every change must be proven by automated tests plus the manual device checklist in §9.4.
+**Goal:** an award-caliber listening experience that works identically on phone, tablet, desktop, and the Android APK. Every change must be proven by automated tests plus the manual device checklist in Section 9.4.
 
 ---
 
@@ -81,13 +81,13 @@ Media is one of the most-used surfaces in Jarvis OS on both desktop and the Andr
 Browser / Capacitor WebView
  └─ pages/Media.tsx (2311 lines; all state in useState)
      ├─ useMAWebPlayer()  lib/maWebPlayer.ts (1127 lines)
-     │    ├─ WS /api/sendspin?token=…      → gateway → MA sendspin (audio)
-     │    └─ WS /api/ma-jsonrpc?token=…    → gateway → MA JSON-RPC (dumb pipe, any command)
-     ├─ poll every 3s: POST /execute/media/status → gateway → execution → HA /api/states (full read, no cache)
-     ├─ every 5s while playing: POST /execute/media/state/sync (web player state → SQLite)
+     │    ├─ WS /api/sendspin?token=...      -> gateway -> MA sendspin (audio)
+     │    └─ WS /api/ma-jsonrpc?token=...    -> gateway -> MA JSON-RPC (dumb pipe, any command)
+     ├─ poll every 3s: POST /execute/media/status -> gateway -> execution -> HA /api/states (full read, no cache)
+     ├─ every 5s while playing: POST /execute/media/state/sync (web player state -> SQLite)
      ├─ react-query: /api/media/music-assistant/{playlists,recent,search}, /api/media/audiobookshelf/{libraries,library/{id},search,last-played}
      ├─ GET /api/media/detail?uri=, POST /api/media/favorite
-     └─ <img src="/api/media/imageproxy?path=…&token=…">
+     └─ <img src="/api/media/imageproxy?path=...&token=...">
  └─ components/widgets/ActiveMediaWidget.tsx (dashboard; separate 5s poll, duplicate logic)
  └─ components/LocalAudioPlayer.tsx (dead code, only imported by a test; since deleted)
  └─ lib/webPlayer.ts (multi-tab coordination: effectively inert; since deleted)
@@ -107,7 +107,7 @@ Every row must be fixed **and** get a regression test (Rule 3). Severity: **P0**
 
 ### 3.1-3.2 Backend (Phases 1-2): done
 
-BUG-01 … BUG-33 are fixed with regression tests (see `git log --grep BUG-`).
+BUG-01 ... BUG-33 are fixed with regression tests (see `git log --grep BUG-`).
 One part remains open:
 
 - **BUG-31 (partial)**: `/execute/media/status` still reads all of HA's
@@ -119,79 +119,79 @@ Paths are relative to `services/ui/src/`.
 
 | ID | Sev | Where | Problem | Fix / required test |
 |---|---|---|---|---|
-| BUG-40 | P1 | page lifecycle | **Fixed 2026-10-15** (`dd9e8df2`): the MA web player lives in `context/MediaPlayerContext.tsx` above the router; Media replays its state on return | Done (`538315bc`): the global mini player ships and `e2e/media/persistence.spec.ts` proves play → navigate → still playing with the mini player and a single Sendspin connection (18 passed / 2 skipped on desktop + Pixel; iPhone/WebKit not run locally) |
-| BUG-41 | P1 | `Media.tsx:288-293` `formatTime` | No hours: a 10h audiobook shows `605:12` | Shared `formatDuration()` → `H:MM:SS` when ≥1h. Unit test: 0, 59, 3600, 36012, NaN |
-| BUG-42 | P1 | `Media.tsx:705-738,814,852,877,949` | **Fixed 2026-10-15**: explorer rows await the play and show their own spinner. Explorer spinner can never show: async calls are not awaited (the `finally` clears immediately) and the keys never match (`ma-${uri}` vs `uri`) | Await the promise; one `itemKey()` helper. Component test: click → spinner visible until the promise resolves |
-| BUG-43 | P1 | `Media.tsx:992-993` | **Fixed 2026-10-15** (play) **and 2026-10-24** (episodes): a podcast opens to its episode list in Browse media (search or a podcast library), newest first with date, length and played state; `GET /api/media/podcast-episodes` (`ma_library.list_podcast_episodes`, MA's `music/podcasts/podcast_episodes`) returns each episode's MA provider URI, which plays like any other. ABS **podcast** passed as `'playlist'` → plays a raw podcast id via MA (broken) | Podcasts open the Podcast detail view (episode list); play an episode. Component test |
+| BUG-40 | P1 | page lifecycle | **Fixed 2026-10-15** (`dd9e8df2`): the MA web player lives in `context/MediaPlayerContext.tsx` above the router; Media replays its state on return | Done (`538315bc`): the global mini player ships and `e2e/media/persistence.spec.ts` proves play -> navigate -> still playing with the mini player and a single Sendspin connection (18 passed / 2 skipped on desktop + Pixel; iPhone/WebKit not run locally) |
+| BUG-41 | P1 | `Media.tsx:288-293` `formatTime` | No hours: a 10h audiobook shows `605:12` | Shared `formatDuration()` -> `H:MM:SS` when ≥1h. Unit test: 0, 59, 3600, 36012, NaN |
+| BUG-42 | P1 | `Media.tsx:705-738,814,852,877,949` | **Fixed 2026-10-15**: explorer rows await the play and show their own spinner. Explorer spinner can never show: async calls are not awaited (the `finally` clears immediately) and the keys never match (`ma-${uri}` vs `uri`) | Await the promise; one `itemKey()` helper. Component test: click -> spinner visible until the promise resolves |
+| BUG-43 | P1 | `Media.tsx:992-993` | **Fixed 2026-10-15** (play) **and 2026-10-24** (episodes): a podcast opens to its episode list in Browse media (search or a podcast library), newest first with date, length and played state; `GET /api/media/podcast-episodes` (`ma_library.list_podcast_episodes`, MA's `music/podcasts/podcast_episodes`) returns each episode's MA provider URI, which plays like any other. ABS **podcast** passed as `'playlist'` -> plays a raw podcast id via MA (broken) | Podcasts open the Podcast detail view (episode list); play an episode. Component test |
 | BUG-44 | P1 | `Media.tsx:1428` | **Fixed 2026-10-15**: labels come from `friendly_name` via `formatDeviceLabel`. `availablePlayers.find(...)?.name`, but `MediaStatus` has `friendly_name`, not `name` | Use `friendly_name`. Unit test on the label selector |
-| BUG-45 | P1 | `Media.tsx:1329-1334` | **Fixed 2026-10-15**: a new track (position jump ≥ 3 s, or a new `media_content_id`) resets the clock. Remote position ignores `pos===0` while playing, so a new track keeps counting from the old position | Reset when `media_content_id` or title changes. Extrapolate with `media_position_updated_at` (backend adds this field, §7.1). Unit test |
-| BUG-46 | P1 | `maWebPlayer.ts:402,492,568-590` | **Fixed 2026-10-15**: one shared connection promise; `play()` awaits it. connect/play race → "JSON-RPC WebSocket not connected" | `connect()` returns a single shared promise; `play()` awaits it. Unit test with fake sockets |
+| BUG-45 | P1 | `Media.tsx:1329-1334` | **Fixed 2026-10-15**: a new track (position jump ≥ 3 s, or a new `media_content_id`) resets the clock. Remote position ignores `pos===0` while playing, so a new track keeps counting from the old position | Reset when `media_content_id` or title changes. Extrapolate with `media_position_updated_at` (backend adds this field, Section 7.1). Unit test |
+| BUG-46 | P1 | `maWebPlayer.ts:402,492,568-590` | **Fixed 2026-10-15**: one shared connection promise; `play()` awaits it. connect/play race -> "JSON-RPC WebSocket not connected" | `connect()` returns a single shared promise; `play()` awaits it. Unit test with fake sockets |
 | BUG-47 | P1 | `maWebPlayer.ts:509-513,613` | **Fixed 2026-10-15**: volume read from a ref on (re)connect. Stale closure resets volume to 70 on reconnect | Read from a ref/store. Unit test |
 | BUG-48 | P1 | `maWebPlayer.ts:372-374` | **Fixed 2026-10-24**: a timed-out call removes its listener (2026-10-15), and calls still waiting when the connection closes are rejected at once (`pendingRpcRef`, `maWebPlayer.rpc.test.ts`). JSON-RPC timeout leaks listeners; pending calls are never rejected on close | Pending map keyed by `message_id`; reject all on close. Unit test |
-| BUG-49 | P1 | `maWebPlayer.ts:437-440,498-504,602-612,1019-1027` | **Fixed 2026-10-15**: one teardown closes both sockets and removes the `<audio>` element. `<audio>` element leaked on every retry/disconnect; Sendspin WS left open on failure | Exactly one audio element, owned by the engine. Unit test: 3 connect/disconnect cycles → 1 `<audio>` in the DOM |
-| BUG-50 | P1 | `maWebPlayer.ts:521-561` | **Fixed 2026-10-15**: backoff reconnect drives `CONNECTING/CONNECTED/RECONNECTING/FAILED` (`test/maWebPlayer.test.ts`). No auto-reconnect; `connectionState` only ever becomes CONNECTED | Exponential backoff reconnect (1s, 2s, 4s … max 30s, with jitter) that drives `CONNECTING/CONNECTED/RECONNECTING/FAILED`. Unit test with fake timers |
+| BUG-49 | P1 | `maWebPlayer.ts:437-440,498-504,602-612,1019-1027` | **Fixed 2026-10-15**: one teardown closes both sockets and removes the `<audio>` element. `<audio>` element leaked on every retry/disconnect; Sendspin WS left open on failure | Exactly one audio element, owned by the engine. Unit test: 3 connect/disconnect cycles -> 1 `<audio>` in the DOM |
+| BUG-50 | P1 | `maWebPlayer.ts:521-561` | **Fixed 2026-10-15**: backoff reconnect drives `CONNECTING/CONNECTED/RECONNECTING/FAILED` (`test/maWebPlayer.test.ts`). No auto-reconnect; `connectionState` only ever becomes CONNECTED | Exponential backoff reconnect (1s, 2s, 4s ... max 30s, with jitter) that drives `CONNECTING/CONNECTED/RECONNECTING/FAILED`. Unit test with fake timers |
 | BUG-51 | P1 | `maWebPlayer.ts:285-288,313-314,291` | Previous track's art/title sticks; favorite never applied (`null` vs `undefined`) | Replace metadata wholesale on a track change. Unit tests on the event reducer |
 | BUG-52 | P1 | `maWebPlayer.ts:262,268` | Player-id filter uses `includes` both ways | Strict equality. Unit test |
-| BUG-53 | P1 | `maWebPlayer.ts:726,744,762,787,804` | Transport sends with `expectResult=false` → MA errors are swallowed | Await results; surface a toast. Unit test |
+| BUG-53 | P1 | `maWebPlayer.ts:726,744,762,787,804` | Transport sends with `expectResult=false` -> MA errors are swallowed | Await results; surface a toast. Unit test |
 | BUG-54 | P1 | `ActiveMediaWidget.tsx:129-145,246-252,55-58` | **Partly fixed 2026-10-15**: seek and volume drags are debounced (200 ms, only the settled value is sent), a zero position from a new track is applied, and when the active player is this app's web player the widget drives it directly through `useOptionalWebPlayer()` (`context/webPlayerContext.ts`); the widget is not yet on a shared store or `<Scrubber>`. Seek fires a request on every pointermove; volume on every step; position never resets | Widget uses the shared store and `<Scrubber>`/`<VolumeSlider>` (commit on release, debounce 150ms) |
 | BUG-55 | P1 | `android/.../widgets/MediaWidget.java:39-61` | **Fixed** (P8-T3, 2026-10-24): `MediaStatus.java` parses `detail.active`, and reads fields with `EntityNames.text` instead of `optString`, which on a phone turned the handler's JSON nulls into the word "null" (an idle chosen speaker showed "null"). `MediaStatusTest` (10 JVM tests) covers both with an Android-like `optString` stand-in. Parses `detail.player`, but the API returns `detail.active` | Parse `detail.active`. Manual device check + a JUnit test if the Android test harness exists (it probably doesn't, so use the manual checklist) |
-| BUG-56 | P1 | `maWebPlayer.ts:116-127,1062-1098` | Lock-screen artwork uses the raw MA path (broken); no `setPositionState`/seek/stop handlers; stale session after unmount | Full MediaSession (§6.7). Unit test with a mocked `navigator.mediaSession` |
+| BUG-56 | P1 | `maWebPlayer.ts:116-127,1062-1098` | Lock-screen artwork uses the raw MA path (broken); no `setPositionState`/seek/stop handlers; stale session after unmount | Full MediaSession (Section 6.7). Unit test with a mocked `navigator.mediaSession` |
 | BUG-57 | P2 | `Media.tsx:1151-1163` | **Fixed**: the web player connects on first play only. Web player auto-connects on every page visit (it registers an MA player speculatively) | Connect lazily: first time the Web Player is chosen as output, or when restoring a session that was playing |
-| BUG-58 | P2 | `Media.tsx:1839` | **Fixed 2026-10-15**: the local mirror state was removed; the page reads the shared player. Side effect inside a state updater (`setLocalVolume(prev => { setLocalIsPlaying(true) … })`) | Removed by the store rewrite |
+| BUG-58 | P2 | `Media.tsx:1839` | **Fixed 2026-10-15**: the local mirror state was removed; the page reads the shared player. Side effect inside a state updater (`setLocalVolume(prev => { setLocalIsPlaying(true) ... })`) | Removed by the store rewrite |
 | BUG-59 | P2 | `Media.tsx:2237-2239,2278` | **Fixed 2026-10-15**: per-row pending key. Every card shows a spinner whenever *anything* loads; `isDisabled` always false | Per-item pending state from the store's `pendingAction` |
 | BUG-60 | P2 | `Media.tsx:2250-2255` | **Fixed 2026-10-15**: error state with Try again. Playlists "Refresh" shows a spinning icon when *not* loading | Proper error state with a Retry button |
-| BUG-61 | P2 | `Media.tsx:749-751` modal; `components/ui/Modal.tsx` | **Partly fixed 2026-10-15**: `role=dialog`, Esc, `dvh`, safe-area; no focus trap or scroll lock yet. No `role=dialog`, no Esc, no focus trap, no scroll lock; `92vh` breaks under the mobile URL bar | New `<Sheet>` primitive (§6.4) using `dvh` |
+| BUG-61 | P2 | `Media.tsx:749-751` modal; `components/ui/Modal.tsx` | **Partly fixed 2026-10-15**: `role=dialog`, Esc, `dvh`, safe-area; no focus trap or scroll lock yet. No `role=dialog`, no Esc, no focus trap, no scroll lock; `92vh` breaks under the mobile URL bar | New `<Sheet>` primitive (Section 6.4) using `dvh` |
 | BUG-62 | P2 | `Media.tsx:681-687` | Search fires per keystroke with `retry: 2` | Use the existing `hooks/useDebounce.ts` (250ms), `retry: 1`, `placeholderData: keepPreviousData` |
-| BUG-63 | P2 | `Media.tsx:689,1393` | The same query key `['ma-playlists']` with different options | Central query-key factory + options (§6.3) |
-| BUG-64 | P2 | `Media.tsx:300`, `maWebPlayer.ts:99,111` | **`<img>` half fixed 2026-10-24**: cover art uses `?mt=&user=` and media routes refuse `?token=` (§7.4). The WS half (Sendspin, MA JSON-RPC) still sends the API key. API token in `<img>` and WS URLs | Signed short-lived media token (§7.4) for img/stream; WS auth via the first message or `Sec-WebSocket-Protocol` (§7.4) |
-| BUG-65 | P2 | device list | **Fixed 2026-10-15**: MA players with an HA entity (`ma_player_id`) and our own web player are listed once. The same speaker appears twice (HA entity from the MA integration + `ma:` player) | Dedupe by the MA player id ↔ HA entity mapping (`services/shared/ma_player.py`). Unit test |
-| BUG-66 | P2 | `lib/webPlayer.ts` (deleted) | **Fixed 2026-10-15**: `lib/webPlayer.ts` deleted (multi-tab lock not reimplemented: last tab to connect wins). Multi-tab coordination is dead code; `destroy()` permanently nulls the BroadcastChannel handler | Rewrite as `features/media/engine/tabLock.ts` (§6.6) |
+| BUG-63 | P2 | `Media.tsx:689,1393` | The same query key `['ma-playlists']` with different options | Central query-key factory + options (Section 6.3) |
+| BUG-64 | P2 | `Media.tsx:300`, `maWebPlayer.ts:99,111` | **`<img>` half fixed 2026-10-24**: cover art uses `?mt=&user=` and media routes refuse `?token=` (Section 7.4). The WS half (Sendspin, MA JSON-RPC) still sends the API key. API token in `<img>` and WS URLs | Signed short-lived media token (Section 7.4) for img/stream; WS auth via the first message or `Sec-WebSocket-Protocol` (Section 7.4) |
+| BUG-65 | P2 | device list | **Fixed 2026-10-15**: MA players with an HA entity (`ma_player_id`) and our own web player are listed once. The same speaker appears twice (HA entity from the MA integration + `ma:` player) | Dedupe by the MA player id <-> HA entity mapping (`services/shared/ma_player.py`). Unit test |
+| BUG-66 | P2 | `lib/webPlayer.ts` (deleted) | **Fixed 2026-10-15**: `lib/webPlayer.ts` deleted (multi-tab lock not reimplemented: last tab to connect wins). Multi-tab coordination is dead code; `destroy()` permanently nulls the BroadcastChannel handler | Rewrite as `features/media/engine/tabLock.ts` (Section 6.6) |
 | BUG-67 | P2 | `main.tsx:43` | `CapacitorApp.removeAllListeners()` removes everyone's listeners | Keep handles; remove only its own |
 | BUG-68 | P2 | `ActiveMediaWidget.tsx`, `LocalAudioPlayer.tsx`, `Modal.tsx` | **Partly fixed 2026-10-15**: `LocalAudioPlayer.tsx` (unused) deleted; Media and Remote meet 44 px; `ActiveMediaWidget` not reviewed here. Missing aria-labels, keyboard support, and touch targets under 44px | Covered by the new components + axe tests |
-| BUG-69 | P2 | Hard-coded `cyan/purple/pink/amber` classes | Media ignores the active theme | Use `var(--site-*)` tokens + dynamic artwork accent (§6.5) |
-| BUG-70 | P2 | `maWebPlayer.ts` (256, 471, …) and `Media.tsx` | **Mostly fixed 2026-10-15**: hot-path `console.log`s removed from `maWebPlayer.ts` and `Media.tsx`. Dozens of `console.log` calls on hot paths | A `mediaLog` helper gated by `localStorage['jarvis_debug_media']==='1'` |
+| BUG-69 | P2 | Hard-coded `cyan/purple/pink/amber` classes | Media ignores the active theme | Use `var(--site-*)` tokens + dynamic artwork accent (Section 6.5) |
+| BUG-70 | P2 | `maWebPlayer.ts` (256, 471, ...) and `Media.tsx` | **Mostly fixed 2026-10-15**: hot-path `console.log`s removed from `maWebPlayer.ts` and `Media.tsx`. Dozens of `console.log` calls on hot paths | A `mediaLog` helper gated by `localStorage['jarvis_debug_media']==='1'` |
 | BUG-71 | P2 | `vite.config.ts:40-46` | **Fixed**: `src/ma-stream-test.ts` and `e2e/ma-stream.spec.ts` are gone and `vite.config.ts` has no `ma-stream-test` entry. The `ma-stream-test` debug harness ships in the production build | Remove it from `rollupOptions.input`; delete `src/ma-stream-test.ts` and `e2e/ma-stream.spec.ts` once the new tests cover streaming |
 | BUG-72 | P2 | `services/ui/debug-media*.mjs` (deleted) | **Fixed 2026-10-15**: `debug-media.mjs` and `debug-media-console.mjs` deleted. Hard-coded LAN IP + credentials; write to `/tmp` | Delete them |
-| BUG-73 | P1 | `e2e/web-player-sendspin.spec.ts:15-36` | **Fixed**: missing `UI_URL`/`TEST_USER`/`TEST_PASS` now `test.skip` inside the suite. Throws at module load when env vars are missing, which breaks collection of the **whole** Playwright suite | Replace with `test.skip(!process.env.X, …)` inside `describe`; move it to the `@live` project (§9.3) |
+| BUG-73 | P1 | `e2e/web-player-sendspin.spec.ts:15-36` | **Fixed**: missing `UI_URL`/`TEST_USER`/`TEST_PASS` now `test.skip` inside the suite. Throws at module load when env vars are missing, which breaks collection of the **whole** Playwright suite | Replace with `test.skip(!process.env.X, ...)` inside `describe`; move it to the `@live` project (Section 9.3) |
 | BUG-74 | P1 | `maWebPlayer.ts` `openConnection` | **Fixed 2026-10-24**: playing on this phone right after the player connects failed with Music Assistant's "The player is not available": MA lists a new Sendspin player about 2 s after the handshake and the play went out 100 ms in. Since 5152f317 (remote speakers go through the gateway) nothing connects the phone's player early, so every first play hit it. A new connection now waits (up to 8 s) for `players/get` to report the player available | Done; `maWebPlayer.test.ts` "waits for MA to list the new player" |
-| BUG-75 | P1 | `handlers/media.py` `handle_media_transport` | **Fixed 2026-10-24**: Next/Previous on a Cast TV playing Music Assistant (Master Bedroom TV) answered 400 Bad Request: the Cast entity cannot skip, its MA twin (`…_2`) holds the queue. Queue commands (play, pause, stop, next, previous, seek, shuffle, repeat) go to the MA twin while MA drives the device or when the device cannot do them; volume and remote buttons stay on the device | Done; `test_media_transport_routing.py` |
+| BUG-75 | P1 | `handlers/media.py` `handle_media_transport` | **Fixed 2026-10-24**: Next/Previous on a Cast TV playing Music Assistant (Master Bedroom TV) answered 400 Bad Request: the Cast entity cannot skip, its MA twin (`..._2`) holds the queue. Queue commands (play, pause, stop, next, previous, seek, shuffle, repeat) go to the MA twin while MA drives the device or when the device cannot do them; volume and remote buttons stay on the device | Done; `test_media_transport_routing.py` |
 | BUG-76 | P1 | `handlers/media.py` `play_music`, `handlers/roku.py` | **Fixed 2026-10-24**: a playlist (any MA item) picked for a Samsung TV was handed to the TV as an audio URL instead of filling its MA queue, and Roku searched MA for the URI text as if it were a name. An MA item now always goes to the speaker's MA queue with the requested enqueue; queueing on a Roku no longer relaunches its channel | Done; `test_media_ma_item_queue.py` |
 | BUG-77 | P1 | Media page, `MediaExplorer.tsx` | **Fixed 2026-10-24**: there was no way to queue anything. Browse rows have Play next and Add to queue, filling the selected device's queue: this phone's own queue, an MA speaker's, or a Home Assistant speaker's MA queue | Done; `MediaQueueTargets.test.tsx` |
-| BUG-78 | P2 | `maWebPlayer.ts` `clientName` | **Fixed 2026-10-24**: a stored profile could become the player's name, so MA and HA listed a player named after a whole user record (URLs and emails). Only a short plain name is used now. The stale MA player `{"id":1,…}'s Web Player (Desktop)` and its HA entity still need removing by hand in Music Assistant | Code done; remove the stale player in MA → Settings → Players |
-| BUG-79 | P1 | `OutputSheet.tsx` grouping | **Fixed 2026-10-24**: a group led by this device (the web player synced with Office TV) was invisible to the output picker, which never treated the web player as a leader, so the speaker could not be removed; and any MA speaker was offered for grouping, though MA only keeps players it lists in `can_group_with` in sync. The leader is now whichever player MA reports as synced with others (this device included), else this device when it has something loaded, else a playing speaker. Only `can_group_with` players get "Group with …"; the leader shows its members, each with Remove, plus Ungroup all and one group volume. Add and remove use `players/cmd/set_members`, volume `players/cmd/group_volume` (both verified against MA 2.10.7's `/api-docs/commands.json` and allowlisted; the player scope checks `player_ids_to_add`/`player_ids_to_remove`, and MA's Home Assistant players are checked as their own entity) | Done; `OutputSheet.test.tsx`, `output.spec.ts`, `test_ma_player_scope.py` |
+| BUG-78 | P2 | `maWebPlayer.ts` `clientName` | **Fixed 2026-10-24**: a stored profile could become the player's name, so MA and HA listed a player named after a whole user record (URLs and emails). Only a short plain name is used now. The stale MA player `{"id":1,...}'s Web Player (Desktop)` and its HA entity still need removing by hand in Music Assistant | Code done; remove the stale player in MA -> Settings -> Players |
+| BUG-79 | P1 | `OutputSheet.tsx` grouping | **Fixed 2026-10-24**: a group led by this device (the web player synced with Office TV) was invisible to the output picker, which never treated the web player as a leader, so the speaker could not be removed; and any MA speaker was offered for grouping, though MA only keeps players it lists in `can_group_with` in sync. The leader is now whichever player MA reports as synced with others (this device included), else this device when it has something loaded, else a playing speaker. Only `can_group_with` players get "Group with ..."; the leader shows its members, each with Remove, plus Ungroup all and one group volume. Add and remove use `players/cmd/set_members`, volume `players/cmd/group_volume` (both verified against MA 2.10.7's `/api-docs/commands.json` and allowlisted; the player scope checks `player_ids_to_add`/`player_ids_to_remove`, and MA's Home Assistant players are checked as their own entity) | Done; `OutputSheet.test.tsx`, `output.spec.ts`, `test_ma_player_scope.py` |
 
 ### 3.4 UI/UX issue ledger (every item must be resolved; none is optional)
 These are the design and usability problems in the current UI: `pages/Media.tsx`, `ActiveMediaWidget.tsx`, and the explorer modal. "Resolved by" points to the section or task that fixes it. "Verify" is how you prove it. **P6-T5** (below) is a dedicated pass that walks this whole table.
 
 | ID | Current problem (where) | Resolved by | Verify |
 |---|---|---|---|
-| UX-01 | The device selector is the first thing on the page and dominates it. It's a horizontal pill strip titled "Select Device" (Media.tsx:120-221) | Output chip in the header + Output sheet (§4.2) | Visual baseline; E2E output.spec |
+| UX-01 | The device selector is the first thing on the page and dominates it. It's a horizontal pill strip titled "Select Device" (Media.tsx:120-221) | Output chip in the header + Output sheet (Section 4.2) | Visual baseline; E2E output.spec |
 | UX-02 | The Web Player tile always shows a **green "online" dot**, even when disconnected or failed (Media.tsx:141) | Output rows show the real `connection.web` state (connecting/connected/reconnecting/failed) | Component test for each state |
-| UX-03 | Jargon for users: "Browser / Android App", "(HA/MA Device)", "Connected to MA", "Music Assistant" as a tab name, "Identity service" (Media.tsx:144,174,542,568,770,2206) | Copy rules (§3.5): plain language only ("This device", "Kitchen Speaker", "Music", "Audiobooks") | `grep -rn "HA/MA\|Identity service\|Music Assistant" src/features/media` finds only settings links |
+| UX-03 | Jargon for users: "Browser / Android App", "(HA/MA Device)", "Connected to MA", "Music Assistant" as a tab name, "Identity service" (Media.tsx:144,174,542,568,770,2206) | Copy rules (Section 3.5): plain language only ("This device", "Kitchen Speaker", "Music", "Audiobooks") | `grep -rn "HA/MA\|Identity service\|Music Assistant" src/features/media` finds only settings links |
 | UX-04 | Broken copy: "Web Player Connection Failed" was followed by a dangling dash (Media.tsx:544) | StateViews error copy + Retry button | Component test |
 | UX-05 | A "Select a device above to enable playback" warning shows even though the Web Player is a valid default (Media.tsx:557-563) | There is always an active output (defaults to this device), so the message is removed | Component test: no warning on first load |
-| UX-06 | The empty state shows a big **Play icon that isn't a button** ("No Active Playback"). It looks clickable and does nothing (Media.tsx:399-403,431) | Nothing loaded → no mini-player. Listen Now shelves are the call to action | Visual baseline |
-| UX-07 | Cover art is tiny (64-80px) with no hero moment (Media.tsx:393) | Now Playing sheet with large art + blurred backdrop (§4.2) | Visual baseline |
-| UX-08 | Mobile layout stacks art → text → transport → volume with borders between them; controls are not thumb-reachable | Mini-player (bottom) + Now Playing with controls in the lower third (§4.2) | Mobile visual baseline |
-| UX-09 | A red **Stop** square sits next to Next. It looks destructive, is rarely needed, and is easy to mis-tap (Media.tsx:453-458) | Stop moves to the Now Playing "…" menu; mini-player has only play/pause + next | Component test |
+| UX-06 | The empty state shows a big **Play icon that isn't a button** ("No Active Playback"). It looks clickable and does nothing (Media.tsx:399-403,431) | Nothing loaded -> no mini-player. Listen Now shelves are the call to action | Visual baseline |
+| UX-07 | Cover art is tiny (64-80px) with no hero moment (Media.tsx:393) | Now Playing sheet with large art + blurred backdrop (Section 4.2) | Visual baseline |
+| UX-08 | Mobile layout stacks art -> text -> transport -> volume with borders between them; controls are not thumb-reachable | Mini-player (bottom) + Now Playing with controls in the lower third (Section 4.2) | Mobile visual baseline |
+| UX-09 | A red **Stop** square sits next to Next. It looks destructive, is rarely needed, and is easy to mis-tap (Media.tsx:453-458) | Stop moves to the Now Playing "..." menu; mini-player has only play/pause + next | Component test |
 | UX-10 | The volume readout shows "M" when muted, in monospace (Media.tsx:473) | `VolumeSlider`: icon state + `aria-valuetext`; no cryptic letters | Component test |
-| UX-11 | The desktop scrubber thumb is invisible until hover. Keyboard seek uses a stale `currentTime` and 5s steps with no Shift modifier (Media.tsx:492-516) | Radix `Scrubber`: visible thumb on focus/hover, time bubble while dragging, ←/→ 5s, Shift 30s | Component test + shortcuts.spec |
+| UX-11 | The desktop scrubber thumb is invisible until hover. Keyboard seek uses a stale `currentTime` and 5s steps with no Shift modifier (Media.tsx:492-516) | Radix `Scrubber`: visible thumb on focus/hover, time bubble while dragging, <-/-> 5s, Shift 30s | Component test + shortcuts.spec |
 | UX-12 | A "LIVE" badge shows whenever duration ≤ 0, including while a normal track is still loading (Media.tsx:526-535) | `isLive` comes from the item kind (radio/stream), not from duration; loading shows a skeleton scrubber | Reducer test |
-| UX-13 | No shuffle, repeat, queue view, play-next, or add-to-queue anywhere | §4.2 Now Playing, Queue sheet, ItemContextMenu | queue.spec, journeys 4/5 |
+| UX-13 | No shuffle, repeat, queue view, play-next, or add-to-queue anywhere | Section 4.2 Now Playing, Queue sheet, ItemContextMenu | queue.spec, journeys 4/5 |
 | UX-14 | "Jump Back In" shows **only 3** items, icon-only (no artwork). Its Refresh button shows only *while loading* (Media.tsx:2194-2201,1463) | "Continue listening" + "Recently played" shelves with artwork and See all | Component tests |
 | UX-15 | Playlists and all lists are text rows with a generic icon and no artwork (Media.tsx:616-636) | `MediaCard` / `TrackRow` with `Artwork` | Visual baseline |
-| UX-16 | Setup hints are jargon with **no link** to where to fix it (Media.tsx:2206,2260) | Empty state CTA button → `/settings` identity section (confirm the route in `App.tsx`) | Component test clicks the CTA |
-| UX-17 | "Browse All Media" hides the real library behind a modal that duplicates the home page | Real routes: Library, Search, and detail pages (§4.1); modal removed | E2E journeys 3/4 |
+| UX-16 | Setup hints are jargon with **no link** to where to fix it (Media.tsx:2206,2260) | Empty state CTA button -> `/settings` identity section (confirm the route in `App.tsx`) | Component test clicks the CTA |
+| UX-17 | "Browse All Media" hides the real library behind a modal that duplicates the home page | Real routes: Library, Search, and detail pages (Section 4.1); modal removed | E2E journeys 3/4 |
 | UX-18 | You can't browse by artist or album; the ABS library is capped at 50 with no paging (Media.tsx:667) | Library tabs + infinite scroll + detail pages | LibraryPage tests |
 | UX-19 | Search result count reads "(0)" while loading (Media.tsx:803,967) | Skeleton rows while loading; no count until results | Component test |
 | UX-20 | Author results are **disabled** when no device is picked, although tapping one only runs a search (Media.tsx:1007) | Author opens a search/author view; it's never disabled | Component test |
 | UX-21 | Errors show as a red text banner at the top with raw technical messages, mixed with toasts (Media.tsx:2124-2129) | One pattern: inline `ErrorRetry` for data, `toast.error` for failed actions, both with human copy naming the service | Component tests; grep that there's no top banner |
 | UX-22 | Playing an item from the explorer gives **no feedback**: the modal stays open, no spinner (BUG-42), no confirmation | Tapping an item shows pending on that item, then the mini-player updates, with a polite live-region announcement | Journey 1 |
 | UX-23 | Items are disabled with **no explanation** when there's no target (Media.tsx:812,852,875) | Never disabled; there's always an output | Component test |
-| UX-24 | Play affordances are **hover-only** (`opacity-0 group-hover:opacity-100`), so they're invisible on touch (Media.tsx:612,634,824…) | The whole card is the play target; a visible play button overlay on the art for touch (`@media (hover: none)`) | Mobile visual baseline |
-| UX-25 | Weak hierarchy: a plain `h1 Media`, uppercase 10-12px section labels everywhere | Typography scale (§6.5): page title, shelf titles 18-20px semibold, sentence case | Visual baseline |
+| UX-24 | Play affordances are **hover-only** (`opacity-0 group-hover:opacity-100`), so they're invisible on touch (Media.tsx:612,634,824...) | The whole card is the play target; a visible play button overlay on the art for touch (`@media (hover: none)`) | Mobile visual baseline |
+| UX-25 | Weak hierarchy: a plain `h1 Media`, uppercase 10-12px section labels everywhere | Typography scale (Section 6.5): page title, shelf titles 18-20px semibold, sentence case | Visual baseline |
 | UX-26 | Emoji in the UI ("🎧 Browser Audio") (Media.tsx:125) | Removed; lucide icons only | grep for emoji in `features/media` |
-| UX-27 | A constant `animate-pulse` on the Web Player tile and banners distracts and ignores reduced-motion (Media.tsx:138,540) | Motion only on state change; honor reduced motion (§4.4) | Reduced-motion E2E |
+| UX-27 | A constant `animate-pulse` on the Web Player tile and banners distracts and ignores reduced-motion (Media.tsx:138,540) | Motion only on state change; honor reduced motion (Section 4.4) | Reduced-motion E2E |
 | UX-28 | The same Music icon is used for tracks, albums, artists, and playlists; type is only a tiny pill | Artwork + kind-specific fallback icons + round art for artists | Visual baseline |
 | UX-29 | **Contrast failures:** `text-slate-500/600` at 10px on near-black (Media.tsx:125,144,520, etc.) | Minimum 12px text; muted text uses `--site-text-muted`, checked ≥4.5:1 | axe color-contrast rule (not disabled) |
 | UX-30 | Choosing a device only changes which device the controls drive. It doesn't move the music, and nothing says so | Output sheet offers "Play here" (transfer) vs "Control" for a busy device, with clear labels | output.spec |
@@ -202,33 +202,33 @@ These are the design and usability problems in the current UI: `pages/Media.tsx`
 | UX-35 | Desktop wastes space: a single `max-w-4xl` column | Responsive grid: shelves widen to 6 columns, desktop dock player, and at ≥1440px an optional right-side queue panel that stays open | Desktop visual baseline |
 | UX-36 | Unknown times render as "0:00" | Render "--:--" when unknown | format test |
 | UX-37 | Device chips don't show **what each device is playing**, only an online dot | "Playing in your home" strip + Output rows show the current title | Journey 2 |
-| UX-38 | The remote volume slider snaps back because of the poll, and fires a request per step | Optimistic volume, 150ms debounce, 1.5s grace (§6.3) | Store tests |
-| UX-39 | `heavy` haptics on every play feel harsh | Haptics map (§4.4) | Unit test on the haptic calls |
+| UX-38 | The remote volume slider snaps back because of the poll, and fires a request per step | Optimistic volume, 150ms debounce, 1.5s grace (Section 6.3) | Store tests |
+| UX-39 | `heavy` haptics on every play feel harsh | Haptics map (Section 4.4) | Unit test on the haptic calls |
 | UX-40 | A first-run user with nothing configured sees three empty sections stacked | A single onboarding empty state for Listen Now: "Connect your music" with the CTA | Component test (`empty-library` + not-configured scenario) |
 | UX-41 | Remote playback UI lags up to 3s behind real state after an action | Optimistic state + event stream (≤1s) | Journey 2/6 timing assertion (`expect.poll` within 1500ms) |
 | UX-42 | The explorer resets its tab and search every time it closes, so context is lost | Routes preserve state; search query in the URL (`?q=`) | E2E back/forward keeps the query |
 | UX-43 | The ABS header shows "Loading..." forever when `status` is missing (Media.tsx:936) | StateViews driven by query state, not payload fields | Component test |
 | UX-44 | Audiobook lists have no cover, duration, or progress | `MediaCard` with `ProgressRing` + "2h 13m left" | Component test |
-| UX-45 | **"Reconnecting…" toast spam**: status polling goes through the axios retry interceptor with toasts (api.ts:242-296) | Background requests (polling, the event-stream fallback, heartbeats) pass an axios config flag `silent: true` that skips the retry toast. Show the single offline banner (§4.5) instead | Vitest on the interceptor; E2E `offline` sees 0 toasts |
-| UX-46 | Failures are labelled "Jarvis server" because `describeFailedTarget` doesn't know `/execute/media/*` (api.ts:230) | Add media prefixes → "Media service" | Unit test |
-| UX-47 | BottomNav already has 7-8 cramped items. The mini-player must not make the bottom of the screen claustrophobic | Mini-player floats with an 8px gap and rounded corners, auto-hides on scroll down in long lists and reappears on scroll up, and never overlaps the FAB/toasts (z-scale §6.4) | Mobile visual baseline + scroll E2E |
+| UX-45 | **"Reconnecting..." toast spam**: status polling goes through the axios retry interceptor with toasts (api.ts:242-296) | Background requests (polling, the event-stream fallback, heartbeats) pass an axios config flag `silent: true` that skips the retry toast. Show the single offline banner (Section 4.5) instead | Vitest on the interceptor; E2E `offline` sees 0 toasts |
+| UX-46 | Failures are labelled "Jarvis server" because `describeFailedTarget` doesn't know `/execute/media/*` (api.ts:230) | Add media prefixes -> "Media service" | Unit test |
+| UX-47 | BottomNav already has 7-8 cramped items. The mini-player must not make the bottom of the screen claustrophobic | Mini-player floats with an 8px gap and rounded corners, auto-hides on scroll down in long lists and reappears on scroll up, and never overlaps the FAB/toasts (z-scale Section 6.4) | Mobile visual baseline + scroll E2E |
 | UX-48 | Landscape phones and tablets are not considered | Now Playing switches to a two-column layout (art left, controls right) when `aspect-ratio > 1` and height < 500px | Visual baseline at 844×390 |
 | UX-49 | No visible focus styles on custom buttons | Global `:focus-visible` ring using `--site-accent-focus` in `features/media` | Keyboard E2E + visual |
-| UX-50 | Inconsistent naming ("Jump Back In", "Browse All Media", "Select Device", "Explorer") | Copy table (§3.5) | grep |
-| UX-51 | No "resume where I left off" after an app restart; the page forgets the last output and item | Persisted slice (§6.3) → mini-player restores in a paused state with the last item | E2E reload |
+| UX-50 | Inconsistent naming ("Jump Back In", "Browse All Media", "Select Device", "Explorer") | Copy table (Section 3.5) | grep |
+| UX-51 | No "resume where I left off" after an app restart; the page forgets the last output and item | Persisted slice (Section 6.3) -> mini-player restores in a paused state with the last item | E2E reload |
 | UX-52 | The web player's album name is never shown (`displayAlbum` is undefined for web; Media.tsx:305) | Store `item.album` for every output | Reducer test |
-| UX-53 | Favorite, seek, volume, and mute failures on remote players are silently ignored (`catch { /* ignore */ }`, Media.tsx:2076,2080,2094,2098) | Rollback + toast (§6.3 rules) | Store tests with a failing adapter |
+| UX-53 | Favorite, seek, volume, and mute failures on remote players are silently ignored (`catch { /* ignore */ }`, Media.tsx:2076,2080,2094,2098) | Rollback + toast (Section 6.3 rules) | Store tests with a failing adapter |
 
 ### 3.5 Copy guide (UX-03/50)
 
 | Old | New |
 |---|---|
-| Select Device / Web Player / Browser Audio | **Playing on** · **This device** |
-| HA/MA Device, Music Assistant (tab) | *(room/device name)* · **Music** |
+| Select Device / Web Player / Browser Audio | **Playing on** - **This device** |
+| HA/MA Device, Music Assistant (tab) | *(room/device name)* - **Music** |
 | Jump Back In | **Continue listening** / **Recently played** |
 | Browse All Media | **Library** |
 | No Active Playback | *(no mini-player; Listen Now is the call to action)* |
-| Requires … Identity service | **Connect your music services** → [Open settings] |
+| Requires ... Identity service | **Connect your music services** -> [Open settings] |
 | Web Player Connection Failed (with a trailing dash) | **Couldn't connect this device.** [Try again] |
 | Failed to load playlists. Check your server connection. | **Couldn't load playlists from your music server.** [Retry] |
 
@@ -241,7 +241,7 @@ Sentence case everywhere. No emoji. No product or protocol names in primary UI (
 ### Principles
 
 1. **Music never stops because of the UI.** Navigation, rotation, backgrounding, and reconnects are invisible.
-2. **One tap to sound.** From opening the app to audio in ≤ 2 taps (Home → a "Jump back in" card).
+2. **One tap to sound.** From opening the app to audio in ≤ 2 taps (Home -> a "Jump back in" card).
 3. **The room is the interface.** You always know *where* audio is playing and can move it anywhere (like Spotify Connect / AirPlay).
 4. **Artwork-first, calm chrome.** Big art, dynamic color, glass surfaces, generous spacing, no walls of pills.
 5. **Instant feedback.** Every control reacts in <100ms (optimistic), reconciles with the server, and rolls back with a toast on failure.
@@ -273,7 +273,7 @@ All detail routes are deep-linkable, and the browser/Android back button works.
 5. **Your playlists**: horizontal shelf.
 6. **Favorites**: shelf (tracks/albums).
 7. **Radio**: shelf (if MA has radio items).
-Each shelf has a "See all" → the matching Library tab. Loading = `.skeleton` tiles with the exact card dimensions (no layout shift). Error = inline card with a message + Retry. Empty = friendly illustration-free message + CTA ("Connect Music Assistant in Settings → Identity").
+Each shelf has a "See all" -> the matching Library tab. Loading = `.skeleton` tiles with the exact card dimensions (no layout shift). Error = inline card with a message + Retry. Empty = friendly illustration-free message + CTA ("Connect Music Assistant in Settings -> Identity").
 
 #### Mini-player (global, every route, when anything is loaded)
 - Mobile: floats **above BottomNav** (bottom offset = BottomNav height + safe area + 8px), height 64px, rounded `--radius-card`, glass with an artwork-tinted background. Content: 44px art, title/artist (marquee on overflow is **not** allowed; use truncation), play/pause, next. A 2px progress line along the bottom edge.
@@ -282,9 +282,9 @@ Each shelf has a "See all" → the matching Library tab. Loading = `.skeleton` t
 - Page content must get bottom padding so the mini-player never covers content.
 
 #### Now Playing (full-screen sheet)
-- Background: artwork blurred (`filter: blur(60px) saturate(1.4)`) + a dark scrim; the accent color is extracted from the art (§6.5).
+- Background: artwork blurred (`filter: blur(60px) saturate(1.4)`) + a dark scrim; the accent color is extracted from the art (Section 6.5).
 - Large square art (max 420px desktop / `min(86vw, 52dvh)` mobile) with a shared-element transition from the mini-player art (framer-motion `layoutId="np-art"`).
-- Title (large), artist (tap → artist page), album (tap → album page), heart.
+- Title (large), artist (tap -> artist page), album (tap -> album page), heart.
 - Scrubber (big hit area, a time bubble while dragging, commit on release). Elapsed / **remaining** (`-3:12`).
 - Transport: shuffle, previous, **play/pause (72px)**, next, repeat (off/all/one). For audiobooks/podcasts, replace shuffle/repeat with **−15s / +30s** and show a **speed** button (0.75×, 1×, 1.25×, 1.5×, 1.75×, 2×) **(VERIFY MA supports playback speed for the target; if not, show speed only for the Web Player via `audio.playbackRate`)**.
 - Bottom row: output chip (device name + icon), **sleep timer** (15/30/45/60 min, end of chapter/track), queue button, lyrics button (only if lyrics metadata exists **(VERIFY MA exposes lyrics)**).
@@ -296,20 +296,20 @@ Each shelf has a "See all" → the matching Library tab. Loading = `.skeleton` t
 
 **Output picker sheet**: grouped sections: "This device" (Web Player), "Speakers", "TVs", "Groups". Each row: icon, name, room, state (playing title if busy), availability dot, per-row volume slider for the active/grouped ones, a **checkbox to add to group** (sync) for MA players **(VERIFY `players/cmd/group_many` / `players/cmd/ungroup`)**. A "Transfer" action moves the current queue to the chosen player **(VERIFY `player_queues/transfer`)**. Deduped (BUG-65). Unavailable players are shown dimmed with "Offline".
 
-**Search (`/media/search`)**: autofocus input, debounced 250ms, results grouped **Top result** (big card), **Songs**, **Artists**, **Albums**, **Playlists**, **Audiobooks**, **Podcasts**, **Authors**, merging MA and ABS searches in parallel. A filter chip row limits to one type. Recent searches (last 10, localStorage with try/catch). Full keyboard: ↑/↓ moves, Enter plays/opens. Desktop `⌘K`/`Ctrl+K` and `/` focus search from any media route.
+**Search (`/media/search`)**: autofocus input, debounced 250ms, results grouped **Top result** (big card), **Songs**, **Artists**, **Albums**, **Playlists**, **Audiobooks**, **Podcasts**, **Authors**, merging MA and ABS searches in parallel. A filter chip row limits to one type. Recent searches (last 10, localStorage with try/catch). Full keyboard: ^/v moves, Enter plays/opens. Desktop `⌘K`/`Ctrl+K` and `/` focus search from any media route.
 
-**Album / Playlist / Artist**: hero with large art + dynamic gradient, "Play" and "Shuffle" buttons, track list (number, title, artists, duration, heart, "…" menu: Play next, Add to queue, Go to artist/album, Add to playlist **(VERIFY playlist add API)**). Artist: top tracks, albums grid, singles.
+**Album / Playlist / Artist**: hero with large art + dynamic gradient, "Play" and "Shuffle" buttons, track list (number, title, artists, duration, heart, "..." menu: Play next, Add to queue, Go to artist/album, Add to playlist **(VERIFY playlist add API)**). Artist: top tracks, albums grid, singles.
 
 **Audiobook detail**: cover, title, author, narrator, series, duration, progress bar + "Resume at 3:12:44", chapters list (tap = play from chapter), "Mark finished" **(VERIFY ABS API)**, description.
 
 **Podcast detail**: cover, episodes list (newest first) with per-episode progress and a played state, "Play latest".
 
 ### 4.3 Desktop keyboard shortcuts (when focus is not in a text input)
-`Space` play/pause · `←/→` seek −5/+5s (`Shift` = −30/+30) · `↑/↓` volume ±5 · `M` mute · `N` next · `P` previous · `S` shuffle · `R` repeat cycle · `Q` queue · `F` Now Playing · `/` search · `?` shortcut help dialog.
+`Space` play/pause - `<-/->` seek −5/+5s (`Shift` = −30/+30) - `^/v` volume ±5 - `M` mute - `N` next - `P` previous - `S` shuffle - `R` repeat cycle - `Q` queue - `F` Now Playing - `/` search - `?` shortcut help dialog.
 
 ### 4.4 Motion and haptics
 - framer-motion for sheets (spring `stiffness: 400, damping: 40`), the shared art transition, and list item enter (stagger 20ms, max 10 items).
-- `prefers-reduced-motion: reduce` → no spring or blur transitions (fade only), no marquee, no parallax.
+- `prefers-reduced-motion: reduce` -> no spring or blur transitions (fade only), no marquee, no parallax.
 - Haptics via the existing `hooks/useHaptics.ts`: `light` for transport/toggles, `medium` for output change, `heavy` never (it's too strong for frequent actions).
 
 ### 4.5 States that must exist for every data view
@@ -327,14 +327,14 @@ Add, pinned to latest stable at implementation time (check with `npm view <pkg> 
 | `@dnd-kit/core`, `@dnd-kit/sortable` | Accessible drag-to-reorder for the queue (keyboard support built in) |
 | `@radix-ui/react-dialog`, `@radix-ui/react-slider`, `@radix-ui/react-dropdown-menu` | Accessible sheet/dialog (focus trap, Esc, aria), sliders (keyboard, aria-valuetext), context menus. Style them with our tokens |
 | `vaul` | Mobile bottom-sheet with drag-to-dismiss (built on Radix Dialog) |
-| `colorthief` (or `fast-average-color`) | Artwork accent extraction (§6.5) |
+| `colorthief` (or `fast-average-color`) | Artwork accent extraction (Section 6.5) |
 | dev: `msw` | API mocking for vitest component tests |
 | dev: `@axe-core/playwright` | Automated a11y checks in E2E |
 | dev: `mock-socket` | Fake WebSocket for maWebPlayer/engine unit tests (or hand-roll a `FakeWebSocket` in `src/test/fakes/`) |
 
 Backend (Python): no new framework. Use existing `aiohttp` and FastAPI `StreamingResponse` for SSE. If `aioresponses` is not already in `requirements-test.txt`, add it for HTTP mocking.
 
-Android: a new native `MediaSessionPlugin` (§6.8). No third-party Capacitor media plugin, because compatibility with Capacitor 8 is unverified.
+Android: a new native `MediaSessionPlugin` (Section 6.8). No third-party Capacitor media plugin, because compatibility with Capacitor 8 is unverified.
 
 Do **not** add Redux, styled-components, or another router. Keep zustand + react-query + Tailwind v4.
 
@@ -347,28 +347,28 @@ Do **not** add Redux, styled-components, or another router. Keep zustand + react
 <App>
   <QueryClientProvider>
     <AuthProvider>
-      <MediaEngineProvider>         ← NEW: mounted ONCE, above <Routes>, survives navigation
-        <AppShell>                  ← NEW: single persistent shell (Sidebar/Header or MobileShell)
-          <Routes/>                 ← pages render inside the shell
-          <MiniPlayer/>             ← global
-          <NowPlayingSheet/> <QueueSheet/> <OutputSheet/>   ← global overlays
+      <MediaEngineProvider>         <- NEW: mounted ONCE, above <Routes>, survives navigation
+        <AppShell>                  <- NEW: single persistent shell (Sidebar/Header or MobileShell)
+          <Routes/>                 <- pages render inside the shell
+          <MiniPlayer/>             <- global
+          <NowPlayingSheet/> <QueueSheet/> <OutputSheet/>   <- global overlays
         </AppShell>
       </MediaEngineProvider>
 ```
 - **`useMediaStore` (zustand)** is the ONLY source of truth for playback state. Components read with selectors. No component keeps its own copy of position, volume, and so on.
 - **PlayerAdapter interface.** One implementation per backend kind. The UI calls `store.actions.play(item)`, and the store routes to the adapter for the current output. This removes the 3× duplication in `Media.tsx`.
-- **Events, not polling.** The store is fed by (a) Web Player events from Sendspin/JSON-RPC and (b) the new server **media event stream** (§7.2) for all remote players. Polling remains only as a fallback (every 10s, and only while the event stream is disconnected).
+- **Events, not polling.** The store is fed by (a) Web Player events from Sendspin/JSON-RPC and (b) the new server **media event stream** (Section 7.2) for all remote players. Polling remains only as a fallback (every 10s, and only while the event stream is disconnected).
 
 ### 6.2 File layout (create exactly this)
 ```
 services/ui/src/features/media/
   index.ts                         # public exports
-  types.ts                         # MediaItem, Player, QueueItem, PlaybackState, RepeatMode, OutputKind…
+  types.ts                         # MediaItem, Player, QueueItem, PlaybackState, RepeatMode, OutputKind...
   format.ts                        # formatDuration, formatRemaining, formatTimeAgo, normalizePlayedAt (moved from Media.tsx)
   log.ts                           # mediaLog (BUG-70)
   api/
     keys.ts                        # react-query key factory
-    queries.ts                     # useRecent, usePlaylists, useSearch, useAlbum, useArtist, useBook, usePodcast, useFavorites, useContinueListening…
+    queries.ts                     # useRecent, usePlaylists, useSearch, useAlbum, useArtist, useBook, usePodcast, useFavorites, useContinueListening...
     client.ts                      # thin typed wrappers around services/api.ts media methods (move media methods here; api.ts re-exports for back-compat)
   store/
     mediaStore.ts                  # zustand store (6.3)
@@ -412,7 +412,7 @@ services/ui/src/features/media/
 services/ui/src/components/ui/Sheet.tsx     # generic vaul/Radix sheet, reused by Media and later other features
 services/ui/src/components/layout/AppShell.tsx
 ```
-`pages/Media.tsx` becomes: `export { default } from '../features/media/pages/MediaRoutes'`, which holds the nested `<Routes>` for §4.1.
+`pages/Media.tsx` becomes: `export { default } from '../features/media/pages/MediaRoutes'`, which holds the nested `<Routes>` for Section 4.1.
 Delete when replaced: `lib/maWebPlayer.ts` (after the engine takes over). Already gone: `components/LocalAudioPlayer.tsx`, `lib/webPlayer.ts`, `src/test/MediaPlayback.test.tsx`, `src/ma-stream-test.ts`.
 
 ### 6.3 Store contract (implement exactly; extend only if needed)
@@ -473,15 +473,15 @@ export interface PlayerAdapter {
   setVolume(outputId: string, v: number): Promise<void>; setMute(outputId: string, m: boolean): Promise<void>;
   setShuffle?(outputId: string, on: boolean): Promise<void>; setRepeat?(outputId: string, m: RepeatMode): Promise<void>;
   setSpeed?(outputId: string, x: number): Promise<void>;
-  getQueue?(outputId: string): Promise<QueueItem[]>; queueMove?(…): Promise<void>; queueRemove?(…): Promise<void>; queueClear?(…): Promise<void>;
+  getQueue?(outputId: string): Promise<QueueItem[]>; queueMove?(...): Promise<void>; queueRemove?(...): Promise<void>; queueClear?(...): Promise<void>;
   transfer?(fromId: string, toId: string): Promise<void>; group?(leaderId: string, memberIds: string[]): Promise<void>;
   capabilities(outputId: string): Capabilities;  // UI hides controls the output can't do
 }
 ```
 - `webPlayerAdapter`: wraps `SendspinEngine` + `maRpc` with `queue_id = webPlayerId`.
-- `maPlayerAdapter`: `maRpc` commands (§7.3).
-- `haPlayerAdapter`: `POST /execute/media/transport|play` and the new queue/shuffle/repeat commands (§7.1); `capabilities` come from HA `supported_features`.
-- ABS items: on MA-backed outputs, play the MA ABS URI **(VERIFY the format: the current code uses both `audiobookshelf://<id>` in Media.tsx and `library://audiobookshelf/book/<id>` in maWebPlayer.ts:672-685; test both against MA, keep the one that works, and delete the other)**. Progress write-back is §7.5.
+- `maPlayerAdapter`: `maRpc` commands (Section 7.3).
+- `haPlayerAdapter`: `POST /execute/media/transport|play` and the new queue/shuffle/repeat commands (Section 7.1); `capabilities` come from HA `supported_features`.
+- ABS items: on MA-backed outputs, play the MA ABS URI **(VERIFY the format: the current code uses both `audiobookshelf://<id>` in Media.tsx and `library://audiobookshelf/book/<id>` in maWebPlayer.ts:672-685; test both against MA, keep the one that works, and delete the other)**. Progress write-back is Section 7.5.
 
 Query-key factory (`api/keys.ts`):
 ```ts
@@ -491,7 +491,7 @@ export const mediaKeys = {
   playlists: () => [...mediaKeys.all, 'playlists'] as const,
   search: (q: string, type?: string) => [...mediaKeys.all, 'search', q, type ?? 'all'] as const,
   album: (p: string, id: string) => [...mediaKeys.all, 'album', p, id] as const,
-  // artist, playlist, book, podcast, favorites, continue, library(tab, page)…
+  // artist, playlist, book, podcast, favorites, continue, library(tab, page)...
 };
 ```
 Defaults: `staleTime: 60_000`, `retry: 1`, `refetchOnWindowFocus: false`, `placeholderData: keepPreviousData` for search and paging.
@@ -531,7 +531,7 @@ Why: Android System WebView does not turn `navigator.mediaSession` into a system
 2. `MediaSessionPlugin.java` (Capacitor `@CapacitorPlugin(name="MediaSession")`) with methods `update({title, artist, album, artworkUrl, durationMs, positionMs, playing, speed})` and `stop()`. Media button presses are sent to JS as `notifyListeners("action", {action})`. Register it in `MainActivity.java` next to the existing StepCounter/TokenBridge/ApkInstall plugins.
 3. Manifest: `<service android:name=".media.MediaPlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>` + `POST_NOTIFICATIONS` permission (Android 13+; request it at first playback).
 4. `src/plugins/mediaSession.ts`: `registerPlugin('MediaSession')` with a web no-op fallback. `mediaSession.ts` (6.7) calls it when `Capacitor.isNativePlatform()`.
-5. Artwork is loaded natively from the proxied URL with an `Authorization` header or signed token (§7.4).
+5. Artwork is loaded natively from the proxied URL with an `Authorization` header or signed token (Section 7.4).
 6. Fix BUG-55 (`MediaWidget.java` parses `detail.active`) and BUG-67 in the same phase.
 
 ---
@@ -539,10 +539,10 @@ Why: Android System WebView does not turn `navigator.mediaSession` into a system
 ## 7. BACKEND TARGET ARCHITECTURE
 
 ### 7.1 Enrich player status (execution)
-`handlers/media_status.py`: add to each player dict: `media_position_updated_at` (ISO, from the HA attribute), `media_content_id`, `shuffle`, `repeat`, `group_members`, `app_name`, `icon_kind` ('tv' if the device class is tv or the entity is a TV brand, else 'speaker'), and `ma_player_id` when it's an MA player (via `services/shared/ma_player.py`). Add schema fields in `execution/schemas.py`. Extend `MediaTransportRequest.command` Literal with `shuffle_set`, `repeat_set`, `join`, `unjoin` → HA services `media_player.shuffle_set` / `repeat_set` / `join` / `unjoin`.
+`handlers/media_status.py`: add to each player dict: `media_position_updated_at` (ISO, from the HA attribute), `media_content_id`, `shuffle`, `repeat`, `group_members`, `app_name`, `icon_kind` ('tv' if the device class is tv or the entity is a TV brand, else 'speaker'), and `ma_player_id` when it's an MA player (via `services/shared/ma_player.py`). Add schema fields in `execution/schemas.py`. Extend `MediaTransportRequest.command` Literal with `shuffle_set`, `repeat_set`, `join`, `unjoin` -> HA services `media_player.shuffle_set` / `repeat_set` / `join` / `unjoin`.
 
 ### 7.2 Real-time media event stream (NEW)
-- **Endpoint:** `GET /api/media/events` (gateway), Server-Sent Events, auth via signed media token `?mt=` (§7.4) because EventSource can't set headers. Also accept an `Authorization` header for native clients.
+- **Endpoint:** `GET /api/media/events` (gateway), Server-Sent Events, auth via signed media token `?mt=` (Section 7.4) because EventSource can't set headers. Also accept an `Authorization` header for native clients.
 - **Server:** one `MediaEventHub` per user (gateway module `services/gateway/media_events.py`):
   - Subscribes to **HA WebSocket** `subscribe_entities` filtered to `media_player.*` **(VERIFY the HA version supports `subscribe_entities`; if not, use `subscribe_events` with `event_type: state_changed` and filter)**.
   - Subscribes to **MA** events on a persistent `ma_ws_client` connection (fix the reconnect first, BUG-23): `player_updated`, `queue_updated`, `queue_items_updated`, `queue_time_updated`.
@@ -550,7 +550,7 @@ Why: Android System WebView does not turn `navigator.mediaSession` into a system
   - It keeps a **snapshot cache** of all players. The first SSE message is `event: snapshot` with the full player list. `/execute/media/status` reads from this cache when it's warm (BUG-31).
 - **Event shape** (TS in `features/media/types.ts`, Pydantic in `gateway/media_events.py`):
   ```json
-  {"type":"player","output_id":"media_player.kitchen","state":"playing","item":{"uri":"…","title":"…","artists":["…"],"album":"…","image":"…","duration":213},"position":42.1,"position_updated_at":"2026-09-26T12:00:00Z","volume":35,"muted":false,"shuffle":false,"repeat":"off","available":true,"group_members":[]}
+  {"type":"player","output_id":"media_player.kitchen","state":"playing","item":{"uri":"...","title":"...","artists":["..."],"album":"...","image":"...","duration":213},"position":42.1,"position_updated_at":"2026-09-26T12:00:00Z","volume":35,"muted":false,"shuffle":false,"repeat":"off","available":true,"group_members":[]}
   {"type":"queue","output_id":"ma:abcd","items_changed":true}
   {"type":"heartbeat"}   // every 15s
   ```
@@ -585,38 +585,38 @@ Put it in `services/gateway/ma_allowlist.py` as a `frozenset`, and unit-test tha
 
 | Method + path | Purpose | Implementation |
 |---|---|---|
-| `GET /api/media/home` | One call for Listen Now: `{recent, continue, playlists, favorites, radio, errors:{ma?:str, abs?:str}}` | Parallel `asyncio.gather` of the existing MA/ABS fetches with a timeout of 4s each; partial results + `errors` (§4.5 partial state) |
+| `GET /api/media/home` | One call for Listen Now: `{recent, continue, playlists, favorites, radio, errors:{ma?:str, abs?:str}}` | Parallel `asyncio.gather` of the existing MA/ABS fetches with a timeout of 4s each; partial results + `errors` (Section 4.5 partial state) |
 | `GET /api/media/search?q=&types=&limit=` | Unified search `{top, tracks, artists, albums, playlists, audiobooks, podcasts, authors}` | Parallel MA `music/search` + ABS server search (BUG-14); top result = best exact-title match, else the first MA track |
 | `GET /api/media/item?uri=` | Album/artist/playlist/book/podcast detail with children (tracks, albums, chapters, episodes) | MA: `item_by_uri` + `album_tracks`/`artist_albums`/`playlist_tracks`. ABS: `GET /api/items/{id}?expanded=1` |
 | `GET /api/media/library/{tab}?offset=&limit=&order_by=` | Paginated library | MA `*/library_items`; ABS libraries. Replaces the broken HA browse path (BUG-18) for MA |
 | `GET /api/media/favorites` | List favorites | MA `library_items` with `favorite=true` **(VERIFY the param)** |
 | `POST /api/media/abs/progress` | `{item_id, episode_id?, current_time, duration, is_finished?}` | ABS `PATCH /api/me/progress/{id}[/{episode}]`. The UI calls it every 15s while an ABS item plays on **any** output, and on pause/stop |
-| `GET /api/media/events` | SSE (§7.2) | new |
-| `POST /api/media/token` | §7.4 | new |
+| `GET /api/media/events` | SSE (Section 7.2) | new |
+| `POST /api/media/token` | Section 7.4 | new |
 
 Response models are Pydantic in `services/gateway/media_models.py`. Mirror them as TS types in `features/media/types.ts`. **Contract test:** a pytest that dumps each model's JSON schema to `services/ui/src/features/media/__generated__/schemas.json`, and a vitest test that validates fixture responses against those schemas (use `ajv` as a dev dependency). CI then fails if they drift.
 
 ### 7.6 Docs
-Done: `docs/MEDIA_PLAYER.md` describes the shipped architecture. Keep it and `docs/api_reference.md` (§7.5 endpoints) current as the remaining phases land.
+Done: `docs/MEDIA_PLAYER.md` describes the shipped architecture. Keep it and `docs/api_reference.md` (Section 7.5 endpoints) current as the remaining phases land.
 
 ---
 
 ## 8. PHASED DELIVERY PLAN (execute in order; each task = one commit)
 
-Each task lists **Do**, then **Done when**. "Gate" = §9.1 commands green.
+Each task lists **Do**, then **Done when**. "Gate" = Section 9.1 commands green.
 
 ### Phases 0-2: done
 
 Test infrastructure (hermetic Playwright projects, media mocks, msw, axe,
-gateway media fixtures), security (BUG-01…09, signed media tokens
-`services/shared/media_token.py`), backend correctness (BUG-10…33), status
+gateway media fixtures), security (BUG-01...09, signed media tokens
+`services/shared/media_token.py`), backend correctness (BUG-10...33), status
 enrichment, `MediaEventHub` + `GET /api/media/events`, the MA allowlist and
 player scope, the unified endpoints and the schema contract test. Details:
 `docs/MEDIA_PLAYER.md` and `git log --grep "P[0-2]-T"`.
 
 ### Phase 3: Frontend foundations (no visual change yet)
 - P3-T1 `features/media/format.ts` + tests (BUG-41). Replace the `formatTime` copies in `Media.tsx` and `ActiveMediaWidget.tsx`. **Done 2026-10-24:** `format.ts` (`formatDuration` `H:MM:SS`/`--:--`, `formatRemaining`, `formatTimeLeft`, `spokenDuration`, `normalizePlayedAt`, `formatTimeAgo`) and `log.ts` (`mediaLog`, BUG-70) with `__tests__/format.test.ts`; the page, sheets, queue and dashboard widget use it.
-- P3-T2 `types.ts`, `api/keys.ts`, `api/client.ts`, `api/queries.ts` + tests with msw (BUG-62/63). **Done 2026-10-24:** `api/keys.ts` (one `mediaKeys` factory), `api/client.ts` (typed `home`/`search`/`item`/`library`/`favorites`/`abs/progress` wrappers on the shared axios client; the older per-service calls stay on `services/api.ts`), `api/queries.ts` (shared defaults, 250 ms debounced search with `keepPreviousData`, infinite library paging). The page and the explorer use them, so `['ma-playlists']` is one cache entry. The e2e/msw fixtures for the unified endpoints now carry the gateway's real shapes and are schema-checked in `__tests__/queries.test.tsx`. `types.ts` keeps the wire types; the §6.3 domain types arrive with the store (P3-T5).
+- P3-T2 `types.ts`, `api/keys.ts`, `api/client.ts`, `api/queries.ts` + tests with msw (BUG-62/63). **Done 2026-10-24:** `api/keys.ts` (one `mediaKeys` factory), `api/client.ts` (typed `home`/`search`/`item`/`library`/`favorites`/`abs/progress` wrappers on the shared axios client; the older per-service calls stay on `services/api.ts`), `api/queries.ts` (shared defaults, 250 ms debounced search with `keepPreviousData`, infinite library paging). The page and the explorer use them, so `['ma-playlists']` is one cache entry. The e2e/msw fixtures for the unified endpoints now carry the gateway's real shapes and are schema-checked in `__tests__/queries.test.tsx`. `types.ts` keeps the wire types; the Section 6.3 domain types arrive with the store (P3-T5).
 - P3-T3 `engine/maRpc.ts` + tests (BUG-46/48/50/52/53). **Done 2026-10-24:** `MaRpc` (shared connect promise, pending map with per-call timeouts, every waiting call failed on close, `onEvent` with MA's `object_id`, `onUnexpectedClose`) and `eventIsForPlayer` (strict ids, BUG-52) with `__tests__/maRpc.test.ts`. It is now the web player's only JSON-RPC code (the hook's own socket handling and `sameId` are gone), and transport commands wait for MA's answer and toast a refusal (BUG-53). Superseded detail: reconnect/backoff (BUG-50) stays in `useMAWebPlayer`, which must bring the control and audio sockets back together. Remote speakers keep `sendMaRemoteCommand`, which is REST through the gateway (`POST /api/media/ma-command`), not a second JSON-RPC client. Hermetic mocks now match server paths by pathname, because the `**/api/**` glob also caught Vite's `src/features/media/api/*.ts` modules.
 - P3-T4 `engine/sendspinEngine.ts` + `sendspinInternals.ts` + tests (BUG-47/49). **Done 2026-10-24:** `sendspinInternals.ts` is the only code touching sendspin-js private fields (`core.wsManager.ws`, `scheduler`), with a shape test against the real library (vitest now inlines it); `sendspinEngine.ts`'s `SendspinAudioOutput` owns the single `<audio>` element and the one `unlock()` (BUG-49: three connect/disconnect cycles leave one element). `@sendspin/sendspin-js` is pinned to exactly 3.2.0. Superseded detail: the connection lifecycle stays in `useMAWebPlayer` rather than moving into a non-React class; BUG-47 (volume from a ref on reconnect) was already fixed there.
 - P3-T5 `store/mediaStore.ts` + `ingest` reducer + tests. Include a table-driven test with ≥15 event sequences covering track change, position anchors (BUG-45), volume grace, metadata replacement (BUG-51), favorite, player going unavailable, and queue updates. **Done 2026-10-24:** `store/ingest.ts` (pure reducer for the status poll, MA player list, event-stream snapshot/player/queue events; position anchors with `livePosition`, 1.5 s volume grace, wholesale metadata on a track change, identical updates keep the same object), `store/mediaStore.ts` (zustand: active output, follow-a-playing-speaker until picked, pending keys, sheet flags, event-stream state, recent searches; persists only output choice and searches) and `store/selectors.ts` (`deviceOptions` dedupe, `playingElsewhere`). `__tests__/mediaStore.test.ts` has 18 table-driven sequences. The Media page's own device state, polling, 4 s volume grace and 1 s position tick are gone: it reads the store, `engine/statusFeed.ts` feeds it, and `engine/useLivePosition.ts` runs the clock. Superseded detail: this device's playback is not mirrored into `nowPlaying`; `useMAWebPlayer` stays its single source, and favorites live on Music Assistant (`/api/media/favorite`), not in the store.
@@ -628,45 +628,45 @@ player scope, the unified endpoints and the schema contract test. Details:
 **Phase done when:** coverage for `src/features/media/{engine,store,api,format}` is ≥ 90% lines (`npx vitest run --coverage src/features/media`; add `@vitest/coverage-v8` if it's missing).
 
 ### Phase 4: Persistent shell and global player (fixes BUG-40)
-- P4-T1 `AppShell` layout route (§6.4). E2E: navigate across 5 routes, and assert via a `data-testid="app-shell"` element identity check (`page.evaluate` storing a marker on it) that the shell did not remount.
+- P4-T1 `AppShell` layout route (Section 6.4). E2E: navigate across 5 routes, and assert via a `data-testid="app-shell"` element identity check (`page.evaluate` storing a marker on it) that the shell did not remount.
 - P4-T2 ~~Mount the player above the routes; remove the `destroyWebPlayer()` unmount~~: done via `MediaPlayerContext` (`dd9e8df2`); fold it into `MediaEngineProvider` when that exists.
 - P4-T3 `components/ui/Sheet.tsx` + a11y tests (BUG-61).
 - P4-T4 `MiniPlayer` (mobile floating + desktop dock) with the bottom padding vars and z-index scale. **Done 2026-10-21:** `components/media/MiniPlayer.tsx` (global, above routes, hidden on `/media`, title/artist, previous/play/pause/next, progress line, touches `/media`); live at `d22d1c75`.
-- P4-T5 `NowPlayingSheet` (shared art transition, dynamic accent, all controls in §4.2, reduced motion). **Done 2026-10-21:** `components/media/NowPlayingSheet.tsx`, global above the routes and opened by tapping the mini-player. Art is the shared `layoutId="np-art"` element; the background is the blurred cover plus an accent extracted in `hooks/useAccentColor.ts` (saturated-pixel average, lifted for contrast, house cyan when the cover is grey/cross-origin). 72px transport, shuffle/repeat through `player_queues/shuffle|repeat` seeded from `player_queues/get`, seek bubble + elapsed/remaining, volume/mute, audiobook −15/+30 with a speed cycle (`useMAWebPlayer` now exposes `playbackRate`/`setPlaybackRate`), and a sleep timer (15/30/45/60/end of track) that survives closing the sheet. Esc, swipe-down and the close button dismiss; reduced motion drops the spring. The output picker (P4-T6), queue (P4-T7) and lyrics (MA exposes no lyrics metadata yet) are still separate tasks.
+- P4-T5 `NowPlayingSheet` (shared art transition, dynamic accent, all controls in Section 4.2, reduced motion). **Done 2026-10-21:** `components/media/NowPlayingSheet.tsx`, global above the routes and opened by tapping the mini-player. Art is the shared `layoutId="np-art"` element; the background is the blurred cover plus an accent extracted in `hooks/useAccentColor.ts` (saturated-pixel average, lifted for contrast, house cyan when the cover is grey/cross-origin). 72px transport, shuffle/repeat through `player_queues/shuffle|repeat` seeded from `player_queues/get`, seek bubble + elapsed/remaining, volume/mute, audiobook −15/+30 with a speed cycle (`useMAWebPlayer` now exposes `playbackRate`/`setPlaybackRate`), and a sleep timer (15/30/45/60/end of track) that survives closing the sheet. Esc, swipe-down and the close button dismiss; reduced motion drops the spring. The output picker (P4-T6), queue (P4-T7) and lyrics (MA exposes no lyrics metadata yet) are still separate tasks.
 - P4-T6 `OutputSheet` (dedupe BUG-65, group, transfer, per-row volume). **Done 2026-10-21:** `components/media/OutputSheet.tsx`, opened from the cast chip in the now-playing sheet's bottom row. Reads `api.mediaStatus().all_players` (plus `/players/all` for MA-only outputs) and dedupes HA/MA rows by `ma_player_id`, so a speaker exposed by both integrations appears once. Sections for this device, speakers, TVs and groups; offline rows are dimmed. "Play here" transfers the queue with `player_queues/transfer` and pauses the local web player; a busy device offers "Control", which deep-links to `/media?output=<id>`. Group checkboxes use `players/cmd/group_many`/`ungroup`, per-row volume uses `players/cmd/volume_set` (MA) or the HA `volume_set` transport command, debounced 200ms. Refreshes every 5s while open. Component coverage in `OutputSheet.test.tsx` and hermetic `output.spec.ts` (dedupe, transfer, group, volume).
 - P4-T7 `QueueSheet` (dnd-kit reorder, remove, clear, virtualized). **Done 2026-10-21:** `components/media/QueueSheet.tsx`, opened from the queue chip in the now-playing sheet. Shows the current item and everything after it from `player_queues/items` (`current_index` comes from `player_queues/get`, refreshed every 5s). Rows carry artwork, title, artist and duration; drag handles use dnd-kit's pointer and keyboard sensors and send `player_queues/move_item` with the relative `pos_shift`. Remove sends `player_queues/delete_item`, clear is a two-step confirmation and sends `player_queues/clear`. Lists over 100 items are windowed with `@tanstack/react-virtual`. Component coverage in `QueueSheet.test.tsx` and hermetic `queue.spec.ts` (pointer and keyboard reorder).
-- P4-T8 Keyboard shortcuts + the `?` help dialog. **Done 2026-10-21:** `components/media/MediaShortcuts.tsx`, mounted once above the routes. Space, ←/→ (Shift ±30s), ↑/↓ volume, M, N, P, S, R, Q, F, `/` and `?` follow §4.3; shuffle/repeat seed from `player_queues/get` before sending `player_queues/shuffle|repeat`. Shortcuts are ignored in inputs, textareas, selects and contenteditable, and Space leaves a focused button or link to that control; transport keys also do nothing until a title is loaded, so Space on an unrelated page cannot wake the player's old queue. `/` focuses the header's `[data-global-search]` field. `?` opens a help dialog that captures Escape so it closes the help rather than a sheet underneath. The queue moved out of `NowPlayingSheet` into a global `QueueSheet` in `App.tsx`, so Q works with or without Now Playing open. Component coverage in `MediaShortcuts.test.tsx` and hermetic `shortcuts.spec.ts` (every key plus the typing guard).
+- P4-T8 Keyboard shortcuts + the `?` help dialog. **Done 2026-10-21:** `components/media/MediaShortcuts.tsx`, mounted once above the routes. Space, <-/-> (Shift ±30s), ^/v volume, M, N, P, S, R, Q, F, `/` and `?` follow Section 4.3; shuffle/repeat seed from `player_queues/get` before sending `player_queues/shuffle|repeat`. Shortcuts are ignored in inputs, textareas, selects and contenteditable, and Space leaves a focused button or link to that control; transport keys also do nothing until a title is loaded, so Space on an unrelated page cannot wake the player's old queue. `/` focuses the header's `[data-global-search]` field. `?` opens a help dialog that captures Escape so it closes the help rather than a sheet underneath. The queue moved out of `NowPlayingSheet` into a global `QueueSheet` in `App.tsx`, so Q works with or without Now Playing open. Component coverage in `MediaShortcuts.test.tsx` and hermetic `shortcuts.spec.ts` (every key plus the typing guard).
 - P4-T9 Sleep timer. **Done 2026-10-21 as part of P4-T5:** the now-playing sheet's sleep menu offers 15/30/45/60 minutes or end of track. The deadline lives in `NowPlayingSheet` above the open/closed branches, so closing the sheet keeps the timer; on expiry it pauses the shared web player and resets. The bottom row keeps the armed label (`15 min` / `End of track`) visible while the timer runs.
 **Phase done when these E2E pass on all hermetic projects:**
-- `persistence.spec.ts`: play on the web player → go to `/`, `/calendar`, and back → the store status is still `playing`, the mocked Sendspin WS is still open (not closed/reopened), and the mini-player shows the same title.
-- `now-playing.spec.ts`: open via tap and via swipe-up (mobile); scrub by drag → exactly **one** seek command sent with the release position; Esc/back closes it.
+- `persistence.spec.ts`: play on the web player -> go to `/`, `/calendar`, and back -> the store status is still `playing`, the mocked Sendspin WS is still open (not closed/reopened), and the mini-player shows the same title.
+- `now-playing.spec.ts`: open via tap and via swipe-up (mobile); scrub by drag -> exactly **one** seek command sent with the release position; Esc/back closes it.
 - `output.spec.ts`: switching output sends the correct adapter commands; the duplicate speaker appears once.
-- `queue.spec.ts`: drag item 3 to position 1 → `player_queues/move_item` sent with the correct args; keyboard reorder works too.
-- `shortcuts.spec.ts`: each shortcut in §4.3 triggers the right action; shortcuts don't fire while typing in search.
+- `queue.spec.ts`: drag item 3 to position 1 -> `player_queues/move_item` sent with the correct args; keyboard reorder works too.
+- `shortcuts.spec.ts`: each shortcut in Section 4.3 triggers the right action; shortcuts don't fire while typing in search.
 
-**Phase 4 E2E delivered 2026-10-21.** All five specs live in `services/ui/e2e/media/` and pass on `hermetic-desktop` and `hermetic-mobile` (18 passed, 2 skipped: the swipe-up case is mobile-only and the search-typing case is desktop-only). The odd testid/state details are deliberate: the now-playing testid *is* the dialog, the player is addressed by a pinned `sendspin_webplayer_id`, and mock MA events use the real `{event, data}` envelope. `e2e/fixtures/mediaMocks.ts` now supports queue/player fixtures, REST `players/all`, pinned player ids, and Sendspin connection counting. The iPhone/WebKit project was not run locally because its browser binary is absent; run it in CI or after `npx playwright install webkit` before calling mobile coverage complete.
+**Phase 4 E2E delivered 2026-10-21.** Specs live in `services/ui/e2e/media/` (the directory has grown beyond the original five) and pass on `hermetic-desktop` and `hermetic-mobile` (18 passed, 2 skipped at delivery: the swipe-up case is mobile-only and the search-typing case is desktop-only). The odd testid/state details are deliberate: the now-playing testid *is* the dialog, the player is addressed by a pinned `sendspin_webplayer_id`, and mock MA events use the real `{event, data}` envelope. `e2e/fixtures/mediaMocks.ts` now supports queue/player fixtures, REST `players/all`, pinned player ids, and Sendspin connection counting. The iPhone/WebKit project was not run locally because its browser binary is absent; run it in CI or after `npx playwright install webkit` before calling mobile coverage complete.
 
 ### Phase 5: Screens
-- P5-T1 `ListenNowPage` using `/api/media/home` (all §4.5 states). **Done 2026-10-24:** `/media` is now `features/media/pages/MediaRoutes.tsx` (`pages/Media.tsx` re-exports it, App routes `/media/*`) inside `MediaScreen` (shared playback, device list, `?output=`, one error line). `ListenNowPage`: title + "Playing on …" chip (`OutputPicker`, replacing the `DeviceSelector` strip, which is deleted), the active output's card (`ActiveOutputCard`, moved out of the page), "Playing in your home", then Continue listening (books with progress ring and time left), Recently played, Your playlists, Favorites and Radio as artwork shelves (`MediaCard`, `Shelf`, `Artwork`, `StateViews`). Skeletons while loading, Retry when the media service fails, a notice per down service with the other's shelves kept, "Connect your music" for a first run. Tests: `__tests__/listenNow.test.tsx`, the rewritten `src/test/Media*.test.tsx`, `e2e/media/listen-now.spec.ts` (journeys 1, 2 and 11 on both projects). The hermetic mocks now answer the unified endpoints the gateway's way in `ma-down`/`abs-down` (200 with `errors`). "Browse all media" (the old explorer) stays until Search and Library replace it.
-- P5-T2 `SearchPage` (unified, grouped, keyboard, recent searches, ⌘K). **Done 2026-10-24:** `/media/search?q=&type=` over `/api/media/search`: top result, Songs (`TrackRow` with the item menu), Artists, Albums, Playlists, Audiobooks, Podcasts and Authors (an author re-searches their books), filter chips (client-side; the gateway's `types` takes MA's singular names, so filtering there would need a gateway change), five per group in All with See more. Query and filter live in the URL (back/forward keep them, UX-42); 250 ms debounce with the old results kept; the last ten searches (store, persisted) when the box is empty; ↓ from the box, ↑/↓ between results, Enter in the box plays or opens the top one. `/` focuses a media page's search field and ⌘K/Ctrl+K opens search from any media page (`MediaShortcuts`); Listen Now's header has the field (an icon on phones, `SearchEntry`). Skeletons while searching (no "(0)", UX-19), empty, partial and error states. Tests: `__tests__/searchPage.test.tsx`, `MediaShortcuts.test.tsx`, `e2e/media/search.spec.ts` (journey 3).
-- P5-T3 `LibraryPage` (tabs, infinite scroll with react-virtual). **Done 2026-10-24:** `/media/library/:tab` with Playlists, Artists, Albums, Songs, Audiobooks, Podcasts, Radio and Favorites as linkable tabs (unknown tab → playlists). Music Assistant tabs page 50 at a time from `/api/media/library/{tab}` as the list scrolls (IntersectionObserver, plus a Load more button), with no cap (UX-18); past 100 rows `ItemList` virtualizes against the shell's scroll area with `@tanstack/react-virtual`. Audiobooks lists the Audiobookshelf libraries, each opening (`?library=`) to its books, or podcasts for a podcast library. Favorites from `/api/media/favorites`. Every row has the item menu; loading, empty, partial, error and "connect your server" states. Listen Now's shelves link here with See all. Tests: `__tests__/libraryPage.test.tsx`, `e2e/media/library.spec.ts`.
+- P5-T1 `ListenNowPage` using `/api/media/home` (all Section 4.5 states). **Done 2026-10-24:** `/media` is now `features/media/pages/MediaRoutes.tsx` (`pages/Media.tsx` re-exports it, App routes `/media/*`) inside `MediaScreen` (shared playback, device list, `?output=`, one error line). `ListenNowPage`: title + "Playing on ..." chip (`OutputPicker`, replacing the `DeviceSelector` strip, which is deleted), the active output's card (`ActiveOutputCard`, moved out of the page), "Playing in your home", then Continue listening (books with progress ring and time left), Recently played, Your playlists, Favorites and Radio as artwork shelves (`MediaCard`, `Shelf`, `Artwork`, `StateViews`). Skeletons while loading, Retry when the media service fails, a notice per down service with the other's shelves kept, "Connect your music" for a first run. Tests: `__tests__/listenNow.test.tsx`, the rewritten `src/test/Media*.test.tsx`, `e2e/media/listen-now.spec.ts` (journeys 1, 2 and 11 on both projects). The hermetic mocks now answer the unified endpoints the gateway's way in `ma-down`/`abs-down` (200 with `errors`). "Browse all media" (the old explorer) stays until Search and Library replace it.
+- P5-T2 `SearchPage` (unified, grouped, keyboard, recent searches, ⌘K). **Done 2026-10-24:** `/media/search?q=&type=` over `/api/media/search`: top result, Songs (`TrackRow` with the item menu), Artists, Albums, Playlists, Audiobooks, Podcasts and Authors (an author re-searches their books), filter chips (client-side; the gateway's `types` takes MA's singular names, so filtering there would need a gateway change), five per group in All with See more. Query and filter live in the URL (back/forward keep them, UX-42); 250 ms debounce with the old results kept; the last ten searches (store, persisted) when the box is empty; v from the box, ^/v between results, Enter in the box plays or opens the top one. `/` focuses a media page's search field and ⌘K/Ctrl+K opens search from any media page (`MediaShortcuts`); Listen Now's header has the field (an icon on phones, `SearchEntry`). Skeletons while searching (no "(0)", UX-19), empty, partial and error states. Tests: `__tests__/searchPage.test.tsx`, `MediaShortcuts.test.tsx`, `e2e/media/search.spec.ts` (journey 3).
+- P5-T3 `LibraryPage` (tabs, infinite scroll with react-virtual). **Done 2026-10-24:** `/media/library/:tab` with Playlists, Artists, Albums, Songs, Audiobooks, Podcasts, Radio and Favorites as linkable tabs (unknown tab -> playlists). Music Assistant tabs page 50 at a time from `/api/media/library/{tab}` as the list scrolls (IntersectionObserver, plus a Load more button), with no cap (UX-18); past 100 rows `ItemList` virtualizes against the shell's scroll area with `@tanstack/react-virtual`. Audiobooks lists the Audiobookshelf libraries, each opening (`?library=`) to its books, or podcasts for a podcast library. Favorites from `/api/media/favorites`. Every row has the item menu; loading, empty, partial, error and "connect your server" states. Listen Now's shelves link here with See all. Tests: `__tests__/libraryPage.test.tsx`, `e2e/media/library.spec.ts`.
 - P5-T4 `AlbumPage`, `ArtistPage`, `PlaylistPage`. **Done 2026-10-24:** one `CollectionPage` serves `/media/album|artist|playlist/:provider/:id` (the route is the MA URI) from `/api/media/item`: artwork hero, title, artist and length, Play and Shuffle on the selected output (Shuffle turns shuffle on once the queue is filled), the item menu, then numbered tracks (album) or tracks with art (playlist), or the artist's albums as cards. Not found, failed, partial and loading states. Listen Now's collection cards now open these pages. Gateway fix: a child's `index` is its track number (it was `disc_number or track_number`, so every track on disc 1 read "1"; `test_album_tracks_are_numbered_by_track_not_disc`). Superseded detail: an artist shows albums only; the item endpoint returns `artist_albums`, and top tracks or singles would need another gateway call. Tests: `__tests__/collectionPage.test.tsx`, `e2e/media/collection.spec.ts` (journey 4, Go to artist).
 - P5-T5 `BookPage` (chapters, resume, progress write-back every 15s via `/api/media/abs/progress`, speed, −15/+30). **Done 2026-10-24:** `/media/book/:id` from `/api/media/item?uri=abs://id`: cover, author, series, length, a progress bar with time left (Audiobookshelf's last-played progress), Resume/Play on the selected output, chapters (each starts where the ones before end; a tap plays the book and seeks there), the description, and Mark finished (`abs/progress` with `is_finished`). While the book is what the selected output plays: −15 s / +30 s, and on this device the speed (0.75-2×). Progress write-back: starting a book records an `absSession` in the store; `engine/absProgress.ts` (mounted with the overlays, so on every page) saves the position every 15 s while it plays on any output, and at once on pause, and ends the session when that output moves on to something else. Superseded detail: "Resume at 3:12:44" is shown as percent and time left, because the gateway's last-played gives a progress fraction, not a position. Tests: `__tests__/bookPage.test.tsx`, `e2e/media/book.spec.ts` (journey 8).
 - P5-T6 `PodcastPage` (episodes, per-episode progress; fixes BUG-43). **Done 2026-10-24:** `/media/podcast/:id` (Audiobookshelf) takes the cover and description from `/api/media/item` and the episodes, newest first, from `/api/media/podcast-episodes` (Music Assistant's playable episode URIs) with date, played state or time left from MA's resume position, and Play latest; `/media/podcast/:provider/:id` (a Music Assistant podcast) lists its own episodes from the item endpoint. Episodes play on the selected output and carry the item menu. Search, Library and podcast libraries link here. Tests: `__tests__/podcastPage.test.tsx`, `e2e/media/podcast.spec.ts` (journey 9).
 - P5-T7 `ItemContextMenu` everywhere (Play next, Add to queue, Go to artist/album, Favorite). **Done 2026-10-24 (built before T2, since every list needs it):** `components/ItemContextMenu.tsx`, a keyboard-operable menu (arrows, Home/End, Escape returns focus, click outside closes) on every card and row: Play next and Add to queue go through `usePlayback().enqueue`, the same per-output routing as Play (this device's web player, `player_queues/play_media` for an MA speaker, `/execute/media/play` with `enqueue` for a Home Assistant speaker); Go to artist/album open their pages; Favorite toggles optimistically and rolls back with a toast. The gateway's `MediaItem` and `MediaItemChild` now carry `artist_uri`/`album_uri` (and children keep `artist`/`album`), from MA's own artist and album objects, so the menu links to real pages (`test_items_carry_artist_and_album_uris`, schemas regenerated). Tests: `__tests__/itemContextMenu.test.tsx`.
-- P5-T8 Replace `pages/Media.tsx` with the nested routes. Delete dead code (§6.2 list). (`debug-media*.mjs`, the `ma-stream-test` entry and `MediaPlayback.test.tsx` are already gone.) **Done 2026-10-24:** `pages/Media.tsx` is one line re-exporting `features/media/pages/MediaRoutes` (since P5-T1). Deleted: `components/media/MediaExplorer.tsx` and its test (the browse modal, UX-17; its search, ABS libraries and podcast flows are now the Search, Library and Podcast pages, whose tests cover them), `components/media/types.ts` (merged into `features/media/types.ts`), `DeviceSelector` (P5-T1), and the per-service browse calls nothing uses any more (`api.getMusicAssistantPlaylists/Recent`, `searchMusicAssistant`, `getAudiobookshelfLibraries/Library`, `searchAudiobookshelf`, their query hooks, keys, msw handlers and fixtures; the gateway routes stay for other callers). The remaining `components/media/*` (mini player, Now Playing, card, queue and output sheets, shortcuts, with their tests) moved to `features/media/components/`, so `components/media/` is gone. Listen Now links to the Library instead of the modal. Tests that went through the modal now go through the item menu (`MediaQueueTargets.test.tsx`) and search → podcast (`MediaWebPlayerPage.test.tsx`, BUG-43). `lib/maWebPlayer.ts` stays: it is the web player hook the engine wraps (§6.2's "delete when the engine takes over" is superseded, P3-T4). `docs/MEDIA_PLAYER.md` §3/§7 describe the new layout. `playwright.config.ts` takes `HERMETIC_PORT`, so parallel checkouts stop sharing one dev server.
+- P5-T8 Replace `pages/Media.tsx` with the nested routes. Delete dead code (Section 6.2 list). (`debug-media*.mjs`, the `ma-stream-test` entry and `MediaPlayback.test.tsx` are already gone.) **Done 2026-10-24:** `pages/Media.tsx` is one line re-exporting `features/media/pages/MediaRoutes` (since P5-T1). Deleted: `components/media/MediaExplorer.tsx` and its test (the browse modal, UX-17; its search, ABS libraries and podcast flows are now the Search, Library and Podcast pages, whose tests cover them), `components/media/types.ts` (merged into `features/media/types.ts`), `DeviceSelector` (P5-T1), and the per-service browse calls nothing uses any more (`api.getMusicAssistantPlaylists/Recent`, `searchMusicAssistant`, `getAudiobookshelfLibraries/Library`, `searchAudiobookshelf`, their query hooks, keys, msw handlers and fixtures; the gateway routes stay for other callers). The remaining `components/media/*` (mini player, Now Playing, card, queue and output sheets, shortcuts, with their tests) moved to `features/media/components/`, so `components/media/` is gone. Listen Now links to the Library instead of the modal. Tests that went through the modal now go through the item menu (`MediaQueueTargets.test.tsx`) and search -> podcast (`MediaWebPlayerPage.test.tsx`, BUG-43). `lib/maWebPlayer.ts` stays: it is the web player hook the engine wraps (Section 6.2's "delete when the engine takes over" is superseded, P3-T4). `docs/MEDIA_PLAYER.md` Section 3/Section 7 describe the new layout. `playwright.config.ts` takes `HERMETIC_PORT`, so parallel checkouts stop sharing one dev server.
 - P5-T9 Rebuild `ActiveMediaWidget` on the store + shared components (BUG-54, BUG-68). Keep its direct control of the in-app web player (today via `useOptionalWebPlayer()` in `context/webPlayerContext.ts`). **Done 2026-10-24:** the dashboard card reads the shared store and feed (`useMediaStatusFeed(web, { maPlayers: false })`: one status read, then the event stream; its own 5 s poll is gone) and acts through the output adapters: this device's player when it has something loaded (driven directly, as before), else the busiest speaker in the house, including a TV that only reports its app ("Playing on YouTube"). New shared `components/Scrubber.tsx` (`Scrubber`: native range, time bubble, seek once on release, 5 s / Shift 30 s keys, spoken `aria-valuetext`; `VolumeSlider`: state icon, "40 percent"/"muted", UX-10) replaced the three separate scrubbers and volume rows in the widget, `NowPlayingCard` and `NowPlayingSheet`; remote volume settles for 150 ms before it is sent. Superseded detail: another device's web player (the server's `web_player` record) is no longer shown on this dashboard: its buttons could only change the record, never that browser's audio. Two hermetic-suite fixes found here: `lib/mediaToken.ts` scheduled its refresh with a `setTimeout` past the 2³¹−1 ms limit for a far-off expiry, which fires at once and re-minted the token in a loop (clamped, `mediaToken.test.ts`), and the media mocks' catch-all let `/api/users/me/theme` fall through to the dev server's proxy, which sends it to the real gateway (now answered locally). Tests: `ActiveMediaWidgetWebPlayer.test.tsx`, `ActiveMediaWidgetClock.test.tsx`, `NowPlayingSheet.test.tsx`, the e2e now-playing/persistence/shortcuts specs.
 **Phase done when:** each page has a component test (msw) for loading/empty/error/partial/happy, and an E2E spec per page on all hermetic projects. **Status 2026-10-24:** every page has its component tests (`features/media/__tests__/{listenNow,searchPage,libraryPage,collectionPage,bookPage,podcastPage}.test.tsx`) and an e2e spec (`e2e/media/{listen-now,search,library,collection,book,podcast}.spec.ts`), all passing on `hermetic-desktop` and `hermetic-mobile`; the `hermetic-iphone` project was not run (no WebKit browser installed locally).
 
 ### Phase 6: Visual polish and theming
-- P6-T1 The ESLint color rule (§6.5) passes for `features/media/**`. **Done 2026-10-24:** `eslint.config.js` has a `no-restricted-syntax` rule for `src/features/media/**` that fails any string or template literal containing `cyan|purple|pink|amber|fuchsia|violet-<n>`; the 48 such classes in the moved player components (mini player, Now Playing, card, queue, output sheet, shortcuts) now use `var(--site-accent*)`, `var(--media-accent)` and surface tokens, and the favourite heart follows the artwork accent instead of fixed red (UX-31). `npm run lint` reports 0 errors.
+- P6-T1 The ESLint color rule (Section 6.5) passes for `features/media/**`. **Done 2026-10-24:** `eslint.config.js` has a `no-restricted-syntax` rule for `src/features/media/**` that fails any string or template literal containing `cyan|purple|pink|amber|fuchsia|violet-<n>`; the 48 such classes in the moved player components (mini player, Now Playing, card, queue, output sheet, shortcuts) now use `var(--site-accent*)`, `var(--media-accent)` and surface tokens, and the favourite heart follows the artwork accent instead of fixed red (UX-31). `npm run lint` reports 0 errors.
 - P6-T2 Dynamic accent + the `contrastRatio` util and tests. **Done 2026-10-24:** `engine/artworkColor.ts` (moved from `hooks/useAccentColor.ts`, which is gone): `relativeLuminance`/`contrastRatio` (WCAG), `ensureContrast` (moves HSL lightness until 4.5:1 against the surface, keeping the hue), `pickAccentColor` (saturated pixels only), `useArtworkAccent` (samples a 96 px proxied copy, cache of 100 by URL) and `accentStyle`, which sets `--media-accent`/`--media-accent-soft` on the Now Playing sheet and the mini player; the fallback is the theme accent, not a fixed cyan. Tests: `__tests__/artworkColor.test.ts`.
 - P6-T3 Visual regression: `e2e/media/visual.spec.ts` uses `toHaveScreenshot()` for Listen Now, Now Playing, Queue, Output, Album, Book, Search, on desktop + mobile, with deterministic fixtures, `animations: 'disabled'`, and fonts loaded (`await page.evaluate(() => document.fonts.ready)`). Commit the baselines. Run it under at least 2 theme packs (default + one other from `src/themes/packs`). **Done 2026-10-24:** `e2e/media/visual.spec.ts`: the seven screens under `aurora` (default, dark) and `clean-athletic` (light), on `hermetic-desktop` and `hermetic-mobile`, 28 baselines in `visual.spec.ts-snapshots/` (`*-darwin.png`: a Linux CI run needs its own set from `--update-snapshots`). Determinism: fixed clock, paused player at a fixed position, `animations: 'disabled'`, `document.fonts.ready`, Google Fonts blocked (the platform fallback is stable), no skeletons left, and the sheets opened from the fully mocked media page (another page's unmocked calls raise timing-dependent retry toasts). Two consecutive comparing runs pass.
-- P6-T5 **UX ledger pass.** Walk every row of §3.4 in order. For each UX-xx, confirm that its "Verify" item exists and passes, and add a line to `docs/MEDIA_OVERHAUL_QA.md` (`UX-xx | PASS | test name or screenshot path`). **Done 2026-10-26:** `docs/MEDIA_OVERHAUL_QA.md` walks every row of §3.4 with the result and the artifact that proves it (a vitest test name, a committed Playwright baseline, a hermetic spec or a source grep). All 53 rows PASS (`UX-12` fixed in `ingest.ts` + `NowPlayingCard.tsx`; `UX-32`, `UX-33`, `UX-41`, `UX-47`, `UX-48`, and `UX-51` verified across unit and hermetic Playwright suites).
+- P6-T5 **UX ledger pass.** Walk every row of Section 3.4 in order. For each UX-xx, confirm that its "Verify" item exists and passes, and add a line to `docs/MEDIA_OVERHAUL_QA.md` (`UX-xx | PASS | test name or screenshot path`). **Done 2026-10-26:** `docs/MEDIA_OVERHAUL_QA.md` walks every row of Section 3.4 with the result and the artifact that proves it (a vitest test name, a committed Playwright baseline, a hermetic spec or a source grep). All 53 rows PASS (`UX-12` fixed in `ingest.ts` + `NowPlayingCard.tsx`; `UX-32`, `UX-33`, `UX-41`, `UX-47`, `UX-48`, and `UX-51` verified across unit and hermetic Playwright suites).
 - P6-T4 Reduced motion: an E2E with `page.emulateMedia({ reducedMotion: 'reduce' })` asserts no transform animations on sheet open (check that the computed `transition-duration` is 0s or the framer `data-reduced` flag you add). **Done 2026-10-24:** the Now Playing, queue and output sheets carry `data-reduced-motion`, and `MediaOverlays` wraps them in framer's `MotionConfig reducedMotion="user"`, which also drops the shared-cover layout animation. `e2e/media/reduced-motion.spec.ts`: with `reduce`, the Now Playing panel and the queue sheet have no transform the moment they open; without it the panel is still mid-spring (both projects).
 
 ### Phase 7: Accessibility and performance
-- P7-T1 axe on every media route and every sheet open state → 0 serious/critical. **Done 2026-10-24:** `e2e/media/a11y.spec.ts` runs axe (all rules, colour contrast included) on Listen Now, Search (empty and with results), Library (songs, audiobook libraries, favorites), album, playlist, artist, book and podcast, and with the item menu, the Playing on picker, Now Playing, the queue, the output sheet and the shortcut help open: 0 serious/critical on both projects. Fix found: the shortcut list scrolls on a phone with nothing focusable in it (`scrollable-region-focusable`), so the list itself takes focus.
+- P7-T1 axe on every media route and every sheet open state -> 0 serious/critical. **Done 2026-10-24:** `e2e/media/a11y.spec.ts` runs axe (all rules, colour contrast included) on Listen Now, Search (empty and with results), Library (songs, audiobook libraries, favorites), album, playlist, artist, book and podcast, and with the item menu, the Playing on picker, Now Playing, the queue, the output sheet and the shortcut help open: 0 serious/critical on both projects. Fix found: the shortcut list scrolls on a phone with nothing focusable in it (`scrollable-region-focusable`), so the list itself takes focus.
 - P7-T2 Keyboard-only E2E: from `/media`, reach and play a track, open Now Playing, seek, change output, and reorder the queue, using only the keyboard. **Done 2026-10-24:** `e2e/media/keyboard.spec.ts` does all of it with Tab, Enter, Space, the arrows and the `F` shortcut (no mouse), on both projects, stable over ten runs. It found three real problems, now fixed: a card or row disabled itself while starting, which dropped keyboard focus to the page (they now stay enabled with `aria-busy` and ignore a repeat); `MediaShortcuts` copied the player into its ref after paint, so a key pressed just as a track appeared acted on the old state (`useLayoutEffect`); and the Now Playing sheet's history entry could be popped by the stale `back()` of React's dev double-run, closing the sheet as it opened (a popstate that lands on another sheet entry is ignored).
 - P7-T3 Screen-reader labels: every icon button has an `aria-label`; the scrubber has `aria-valuetext`; live region announces "Now playing `<title>` on `<output>`" (polite). **Done 2026-10-25:** `features/media/components/NowPlayingAnnouncer.tsx`, rendered once by `MediaOverlays`, is the polite `role="status"` live region: it announces "Now playing `<title>` on `<output>`" on a new track or output and "Playing/Paused `<title>` on `<output>`" on a state change, keyed on the track identity and status only (never the ticking position, so a running clock does not spam it). The scrubber's `aria-valuetext` and the volume slider's are in `Scrubber.tsx` (UX-10). Test: `features/media/components/NowPlayingAnnouncer.test.tsx`.
 - P7-T4 Performance budget:
@@ -679,14 +679,14 @@ player scope, the unified endpoints and the schema contract test. Details:
 ### Phase 8: Android native
 - P8-T1 ~~`MediaPlaybackService` + session plugin + manifest~~: done as `MediaPlaybackService` + `JarvisMediaPlugin` (`dd9e8df2`).
 - P8-T2 ~~JS bridge~~: done as `src/plugins/jarvisMedia.ts`, driven by `MediaPlayerContext`. **Native hand-off done 2026-10-24:** when the app is swiped away mid-song (`JarvisMediaPlugin.handleOnDestroy`, with `MediaPlaybackService.onTaskRemoved` as the backstop) the service becomes the phone's Music Assistant player itself: `NativeSendspinPlayer` connects to the same `/api/sendspin` gateway socket under the same Sendspin player id and name (reported with each `JarvisMedia.update`), asks for raw 16-bit PCM only (no decoder), keeps MA's clock with `client/time` bursts (shortest round trip wins, `SendspinProtocol.ClockSync`), writes each chunk to an `AudioTrack` when its server timestamp is due, and resumes the queue with a controller `play`. Notification, lock-screen and headset buttons go to it as controller commands while it runs; a partial wake lock and a Wi-Fi lock are held only then. Opening the app calls `JarvisMedia.reclaim()`: the native player says `client/goodbye` (`restart`) and the web player carries on. Verified on an Android 15 emulator against a mock Sendspin server (handshake, time sync, PCM playback through an active `AudioTrack`, play/next/pause from the notification, hand-back); `SendspinProtocolTest` covers the frames, chunk parsing and clock maths. **Still needs a real phone with the live server:** swipe the app away while music plays and confirm it carries on, then reopen it.
-- P8-T3 ~~BUG-55 (widget parsing) + move the widget to signed media tokens~~: done 2026-10-24. The widget parses `detail.active` and no longer prints JSON nulls as "null" (see BUG-55). It never carried a media URL: it reads `/execute/media/status` and sends transport commands over REST with the `Authorization` header (`WidgetApi.request`), and shows no artwork, so there is no `?token=` to move to `mt`. Still needs the §9.4 device check.
+- P8-T3 ~~BUG-55 (widget parsing) + move the widget to signed media tokens~~: done 2026-10-24. The widget parses `detail.active` and no longer prints JSON nulls as "null" (see BUG-55). It never carried a media URL: it reads `/execute/media/status` and sends transport commands over REST with the `Authorization` header (`WidgetApi.request`), and shows no artwork, so there is no `?token=` to move to `mt`. Still needs the Section 9.4 device check.
 - P8-T4 BUG-67: done (the background-task manager now removes only its own listener handles).
-- P8-T5 Build: `cd services/ui && npm run build && npx cap sync android && cd android && ./gradlew assembleDebug`. **Done when** the build succeeds and the §9.4 device checklist passes.
+- P8-T5 Build: `cd services/ui && npm run build && npx cap sync android && cd android && ./gradlew assembleDebug`. **Done when** the build succeeds and the Section 9.4 device checklist passes.
 
 ### Phase 9: Cleanup and release
-- ~~Remove `MEDIA_ALLOW_LEGACY_TOKEN` support **only after** the Android widget and every caller use `mt`. Confirm with `grep -rn "token=" services/ui/src services/ui/android`.~~ Done 2026-10-24 (see §7.4). The only media caller was the UI's cover art (`proxiedImage`), now on `mt`; the widget never used a media URL. The remaining `token=` hits are other mechanisms: the Sendspin and MA JSON-RPC sockets (`maWebPlayer.ts`, `MediaPlaybackService.sendspinUrl`), the log, terminal, Raven, calls and drawing sockets, and Talk room tokens.
+- ~~Remove `MEDIA_ALLOW_LEGACY_TOKEN` support **only after** the Android widget and every caller use `mt`. Confirm with `grep -rn "token=" services/ui/src services/ui/android`.~~ Done 2026-10-24 (see Section 7.4). The only media caller was the UI's cover art (`proxiedImage`), now on `mt`; the widget never used a media URL. The remaining `token=` hits are other mechanisms: the Sendspin and MA JSON-RPC sockets (`maWebPlayer.ts`, `MediaPlaybackService.sendspinUrl`), the log, terminal, Raven, calls and drawing sockets, and Talk room tokens.
 - Bump the UI version in `services/ui/package.json` (minor).
-- Final full gate + full hermetic E2E on all projects + the `live` project once against the dev server (`LIVE=1 UI_URL=… TEST_USER=… TEST_PASS=… npx playwright test --project=live`).
+- Final full gate + full hermetic E2E on all projects + the `live` project once against the dev server (`LIVE=1 UI_URL=... TEST_USER=... TEST_PASS=... npx playwright test --project=live`).
 
 ---
 
@@ -710,39 +710,39 @@ Outputs from failing runs go to `.tmp/` (for example `npx vitest run > .tmp/vite
 |---|---|---|
 | Unit | vitest | format, reducer/`ingest`, adapters, maRpc, sendspinEngine, tabLock, mediaSession, artworkColor/contrast, eventStream |
 | Component | vitest + RTL + msw | every component in `features/media/components` and every page: all states, interactions, aria |
-| Contract | pytest + vitest/ajv | backend Pydantic schemas ↔ UI fixtures |
-| Backend unit/integration | pytest + aioresponses | every bug in §3.1/3.2 and every endpoint in §7.5; auth + user isolation |
+| Contract | pytest + vitest/ajv | backend Pydantic schemas <-> UI fixtures |
+| Backend unit/integration | pytest + aioresponses | every bug in Section 3.1/3.2 and every endpoint in Section 7.5; auth + user isolation |
 | E2E hermetic | Playwright + route/routeWebSocket mocks | user journeys on desktop, Pixel, iPhone; axe; visual; reduced motion; keyboard |
-| E2E live | Playwright `@live` | smoke against the real dev server: login → play a playlist on the Web Player → navigate → still playing → pause; play on one real speaker only if `LIVE_SPEAKER` env names it (never hardcode "Office TV") |
-| Device | manual checklist (§9.4) | Android APK, iOS Safari, desktop Chrome/Firefox/Safari |
+| E2E live | Playwright `@live` | smoke against the real dev server: login -> play a playlist on the Web Player -> navigate -> still playing -> pause; play on one real speaker only if `LIVE_SPEAKER` env names it (never hardcode "Office TV") |
+| Device | manual checklist (Section 9.4) | Android APK, iOS Safari, desktop Chrome/Firefox/Safari |
 
 Rules for tests:
 - **No `waitForTimeout`** in new specs. Use `expect.poll`, `expect(locator).toHaveText`, or `page.waitForRequest`.
 - **No conditional `test.skip` based on data** in hermetic specs. Fixtures make the data deterministic.
 - Select elements by role/label (`getByRole('button', { name: 'Next track' })`), never by Tailwind class.
-- Each bug ID and UX ID appears in its test's name, for example `it('BUG-41 formats hours for long audiobooks', …)` or `it('UX-24 play button visible on touch devices', …)`, so `grep BUG-41` finds it.
+- Each bug ID and UX ID appears in its test's name, for example `it('BUG-41 formats hours for long audiobooks', ...)` or `it('UX-24 play button visible on touch devices', ...)`, so `grep BUG-41` finds it.
 
 ### 9.3 Required user-journey E2E list (hermetic, all projects)
-1. First visit, nothing playing → Listen Now shelves render → tap a Recently played card → web player plays → the mini-player appears.
-2. Something already playing in the Kitchen (event snapshot) → the "Playing in your home" card shows it → tap → controls drive the Kitchen.
-3. Search "beatles" → grouped results → Enter on the top result plays it.
-4. Open an album → Shuffle → the queue has the album's tracks, shuffled flag on.
+1. First visit, nothing playing -> Listen Now shelves render -> tap a Recently played card -> web player plays -> the mini-player appears.
+2. Something already playing in the Kitchen (event snapshot) -> the "Playing in your home" card shows it -> tap -> controls drive the Kitchen.
+3. Search "beatles" -> grouped results -> Enter on the top result plays it.
+4. Open an album -> Shuffle -> the queue has the album's tracks, shuffled flag on.
 5. Queue: reorder, remove, clear.
-6. Output: move playback from the Web Player to a speaker (transfer) → the web audio pauses, the speaker plays.
-7. Group two MA speakers → both show as grouped in the Output sheet.
-8. Audiobook: resume at the saved position → skip +30 → speed 1.5× → progress POST sent within 15s → a chapter tap seeks.
-9. Podcast: open → play latest episode.
+6. Output: move playback from the Web Player to a speaker (transfer) -> the web audio pauses, the speaker plays.
+7. Group two MA speakers -> both show as grouped in the Output sheet.
+8. Audiobook: resume at the saved position -> skip +30 -> speed 1.5× -> progress POST sent within 15s -> a chapter tap seeks.
+9. Podcast: open -> play latest episode.
 10. Favorite toggle optimistic + rollback on a 500.
-11. `abs-down` scenario → MA shelves render + an ABS notice; `ma-down` → the reverse.
-12. `offline` → offline banner; reconnect → snapshot resyncs the UI.
-13. Two tabs (two pages in one context) → the second tab playing pauses the first → "Take over" works.
+11. `abs-down` scenario -> MA shelves render + an ABS notice; `ma-down` -> the reverse.
+12. `offline` -> offline banner; reconnect -> snapshot resyncs the UI.
+13. Two tabs (two pages in one context) -> the second tab playing pauses the first -> "Take over" works.
 14. Persistence across navigation (Phase 4).
-15. Sleep timer 15 min with a fake clock (`page.clock.install()` / `page.clock.fastForward('15:00')`) → pauses.
+15. Sleep timer 15 min with a fake clock (`page.clock.install()` / `page.clock.fastForward('15:00')`) -> pauses.
 16. Android back button closes sheets (simulate via `window.dispatchEvent` on the Capacitor `backButton` listener hook you expose for tests).
 
 ### 9.4 Manual device checklist (record results in `docs/MEDIA_OVERHAUL_QA.md`: device, OS, build SHA, pass/fail, notes)
 **Android APK (a real phone):**
-- [ ] Play → lock the screen → the notification shows art, title, and controls; play/pause/next/seek work from the lock screen
+- [ ] Play -> lock the screen -> the notification shows art, title, and controls; play/pause/next/seek work from the lock screen
 - [ ] 15 minutes of screen-off playback without dropouts
 - [ ] Bluetooth headset buttons work
 - [ ] Incoming call / other app audio pauses us; resume works
@@ -758,13 +758,13 @@ Rules for tests:
 **Multi-room:** play on a speaker from the phone, then control the same speaker from desktop; both UIs update within 1s (event stream).
 
 ### 9.5 Definition of Done (whole project)
-- [x] Every UX-xx row in §3.4 is marked PASS in `docs/MEDIA_OVERHAUL_QA.md` with its evidence (test name or screenshot)
+- [x] Every UX-xx row in Section 3.4 is marked PASS in `docs/MEDIA_OVERHAUL_QA.md` with its evidence (test name or screenshot)
 - [ ] Every BUG-xx row has a passing test whose name contains its ID (`grep -rn "BUG-" services/ui/src services/ui/e2e services/*/tests | wc -l` ≥ number of bug rows)
-- [ ] All gates in §9.1 are green; no new lint warnings
-- [ ] All 16 journeys in §9.3 pass on 3 hermetic projects
+- [ ] All gates in Section 9.1 are green; no new lint warnings
+- [ ] All 16 journeys in Section 9.3 pass on 3 hermetic projects
 - [ ] axe: 0 serious/critical on all media routes and sheets
 - [ ] Visual baselines committed for 2 themes × 2 viewports
-- [ ] The §9.4 checklist is fully passed and recorded
+- [ ] The Section 9.4 checklist is fully passed and recorded
 - [ ] `pages/Media.tsx` < 30 lines; no file in `features/media` > 400 lines
 - [ ] No `console.log` in `features/media` except via `mediaLog`
 - [ ] No API key in any URL (`grep -rn "token=\${" services/ui/src` only finds the `mt=` media-token builder)
@@ -778,7 +778,7 @@ Rules for tests:
    # run in repo root; outputs go to .tmp/
    curl -s -H "Authorization: Bearer $JARVIS_ADMIN_KEY" "$UI_URL/api/ma-jsonrpc/debug/players" > .tmp/ma-players.json
    ```
-   For arbitrary commands, write a tiny script `.tmp/ma_cmd.py` that opens `ws(s)://<gateway>/api/ma-jsonrpc?token=<api key>` and sends `{"message_id":"1","command":"<cmd>","args":{…}}`. Record the request and response in `docs/MEDIA_UPSTREAM_API_NOTES.md`.
+   For arbitrary commands, write a tiny script `.tmp/ma_cmd.py` that opens `ws(s)://<gateway>/api/ma-jsonrpc?token=<api key>` and sends `{"message_id":"1","command":"<cmd>","args":{...}}`. Record the request and response in `docs/MEDIA_UPSTREAM_API_NOTES.md`.
 2. **ABS:** `curl -s -H "Authorization: Bearer $ABS_KEY" "$ABS_URL/api/<path>" > .tmp/abs-<name>.json`. Official reference: https://api.audiobookshelf.org.
 3. **HA:** REST `GET $HA_URL/api/states/<entity>`, and WebSocket via `.tmp/ha_ws.py` (auth message, then `subscribe_entities`).
 4. Turn every recorded response into a fixture under `e2e/fixtures/media/` or `services/*/tests/fixtures/`, so tests use **real** shapes.
@@ -797,7 +797,7 @@ If you have no access to live servers, stop at the first (VERIFY) that blocks yo
 
 ## Critical files (quick index)
 - UI: `services/ui/src/pages/Media.tsx`, `src/pages/Remote.tsx`, `src/components/media/*`, `src/lib/maWebPlayer.ts`, `src/context/MediaPlayerContext.tsx`, `src/context/webPlayerContext.ts`, `src/plugins/jarvisMedia.ts`, `src/components/widgets/ActiveMediaWidget.tsx`, `src/services/api.ts` (media methods), `src/App.tsx`, `src/components/layout/{MobileShell,BottomNav,Sidebar,Header}.tsx`, `src/index.css`, `src/themes/siteTheme.ts`, `src/hooks/{useHaptics,useDebounce}.ts`, `src/main.tsx`, `vite.config.ts`, `playwright.config.ts`
-- Android: `services/ui/android/app/src/main/java/com/jarvisos/app/MainActivity.java`, `…/MediaPlaybackService.java`, `…/JarvisMediaPlugin.java`, `…/widgets/MediaWidget.java`, `…/widgets/WidgetApi.java`, `android/app/src/main/AndroidManifest.xml`
+- Android: `services/ui/android/app/src/main/java/com/jarvisos/app/MainActivity.java`, `.../MediaPlaybackService.java`, `.../JarvisMediaPlugin.java`, `.../widgets/MediaWidget.java`, `.../widgets/WidgetApi.java`, `android/app/src/main/AndroidManifest.xml`
 - Gateway: `services/gateway/main.py` (the `/api/media/*` routes, `WS /api/sendspin`, `WS /api/ma-jsonrpc`), `services/gateway/ma_allowlist.py`, `services/gateway/ma_scope.py`, `services/gateway/media_events.py`, `services/gateway/media_models.py`, `services/gateway/ma_ws_client.py`, `services/gateway/media_device_cache.py`, `services/gateway/tool_registry.py`
 - Execution: `services/execution/main.py`, `handlers/{media,media_status,mass_client,mass_ha_client,audiobookshelf,android_tv,roku,video}.py`, `abs_client.py`, `ha_client.py`, `media_playback_service.py`, `media_playback_registry.py`, `schemas.py`
 - Shared: `services/shared/ma_player.py`, `services/shared/media_token.py`; identity keys in `services/identity/schemas.py:40-43`

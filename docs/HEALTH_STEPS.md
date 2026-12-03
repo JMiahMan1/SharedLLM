@@ -21,7 +21,7 @@
 4. **Health reports.** The telemetry service's scheduled `health` reports
    read `/steps` and `/workouts`; only workouts that started inside the
    report's window count. No schedules existed on the server on 2026-10-15
-   (Settings → Reports creates them).
+   (Settings -> Reports creates them).
 
 ## Endpoints
 
@@ -35,7 +35,7 @@
 | `PUT /api/geo/steps/goal` | set the goal (1000-100000) |
 | `GET /api/geo/workouts`, `POST /api/geo/workouts/start`, `GET /api/geo/workouts/active`, `POST /api/geo/workouts/stop`, `POST /api/geo/workouts/{id}/dismiss`, `GET /api/geo/workouts/{id}/route` | workout sessions, auto-detected candidates and routes |
 | `GET /api/geo/activity/summary?window=today\|week\|month\|all` | your own activity totals for a window |
-| `GET /api/geo/activity/feed?window=…` | opt-in activity of people who share with you |
+| `GET /api/geo/activity/feed?window=...` | opt-in activity of people who share with you |
 | `GET/PUT /api/users/me/activity-sharing` | private-by-default sharing settings (audience + scopes) |
 
 A background sweep turns recent walking, running and cycling breadcrumbs into pending workouts. It looks back 12 hours every five minutes, ignores anyone with an active workout or drive, and skips candidates that overlap an existing workout or trip. Auto-detected workouts are marked **Auto-detected** in Health and can be removed with **Not a workout**; that dismissal is remembered so the same walk is not suggested again. Only GPS speeds are used (no heart-rate or terrain), so mountain biking, dirt biking and horseback riding still require a manual start.
@@ -62,7 +62,7 @@ The goal is stored as `geo:steps_goal:{user}`; the default remains 10,000.
 | Wander | `pages/Wander.tsx` | family presence, places and trips only; steps/workouts moved to Health |
 | Dashboard Health widget | `components/widgets/HealthActivityWidget.tsx` | today + 7-day average, best day, estimated miles; all values real; tapping opens `/fitness` |
 | Android home-screen widget | `android/.../widgets/HealthWidget.java` | today, progress, 7-day average; tints from the active theme |
-| Settings → Sensors & Privacy | `pages/Settings.tsx` | enable/disable step + location sensors |
+| Settings -> Sensors & Privacy | `pages/Settings.tsx` | enable/disable step + location sensors |
 
 Widget tiles are derived from real data only: **7-day average**, **best day**,
 and **estimated miles** (steps × 0.7 m stride, labelled "est."). Stairs/active
@@ -71,7 +71,7 @@ inventing numbers would make the dashboard disagree with Wander.
 
 ## Family activity feed
 
-Sharing is opt-in and private by default: Settings → *Activity sharing*
+Sharing is opt-in and private by default: Settings -> *Activity sharing*
 (`components/settings/ActivitySharingPanel.tsx`) picks an audience (everyone in
 the circle, or specific people) and scopes (*totals*, *workouts*,
 *achievements*). Identity stores the row (`UserActivitySharing`); geo enforces
@@ -107,8 +107,7 @@ selection, backdrop tap or Escape.
   reading instead and the step-only service is stopped to avoid duplicate
   posts. Boot restarts the step service when it was on.
 - Distance is an estimate from stride length, not GPS.
-- Health Connect is not integrated yet (`health_connect` is only reserved as a
-  step source name).
+- Health Connect import (sleep, resting heart rate, HRV, weight, and walks/runs/rides) is built in the Android app but needs an APK build and real-device confirmation (see `docs/HEALTH_HUB.md`). The `health_connect` source name is used by that import path.
 
 ## Tests
 
