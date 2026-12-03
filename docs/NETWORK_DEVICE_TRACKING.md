@@ -1,8 +1,15 @@
 # Network Device Tracking & Email Integration Design
 
+## Status
+
+Historical design document (not kept in lockstep with implementation). For the
+current network monitoring and device-registry behavior, see
+[NETWORK.md](NETWORK.md). Parts of this design landed differently or remain
+unimplemented; verify claims below against code before treating them as current.
+
 ## Overview
 
-This document describes the implementation of:
+This document describes an earlier design for:
 1. **Per-account email integration** - Each user can configure their email for notifications
 2. **Network device tracking** - Detect when devices join/leave the network
 3. **Device naming/management** - Friendly names, user assignment, device types
