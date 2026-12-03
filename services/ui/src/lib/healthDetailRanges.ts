@@ -34,6 +34,15 @@ export const DETAIL_RANGE_LABEL: Record<StepRange, string> = {
   Y: 'this year',
 };
 
+/** Short title-case label for a detail page header, e.g. "3 Months". */
+export const DETAIL_RANGE_TITLE: Record<StepRange, string> = {
+  D: 'Day',
+  W: 'Week',
+  M: 'Month',
+  '3M': '3 Months',
+  Y: 'Year',
+};
+
 export interface DetailBucket {
   /** Stable key, e.g. a day, an hour or a month. */
   key: string;

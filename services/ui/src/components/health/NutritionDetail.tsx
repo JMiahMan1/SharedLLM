@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
@@ -9,6 +9,8 @@ import DetailHistory from './DetailHistory';
 import EventTimeline from './EventTimeline';
 import { formatCount } from '../../lib/healthMetrics';
 import { nutritionProgress } from '../../lib/healthHub';
+import { DETAIL_RANGE_TITLE } from '../../lib/healthDetailRanges';
+import type { StepRange } from '../../types/api';
 
 /**
  * Nutrition detail page: today's calories and macros against the target, plus
@@ -17,6 +19,7 @@ import { nutritionProgress } from '../../lib/healthHub';
 export default function NutritionDetail() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [range, setRange] = useState<StepRange>('W');
   const currentUsername = (user?.username || '').toLowerCase() || undefined;
 
   const summaryQuery = useQuery({
@@ -57,7 +60,7 @@ export default function NutritionDetail() {
   return (
     <DetailPage
       title="Nutrition"
-      rangeLabel="Today"
+      rangeLabel={DETAIL_RANGE_TITLE[range]}
       onBack={() => navigate(-1)}
       testId="nutrition-detail"
       aside={<EventTimeline userId={currentUsername} days={30} />}
@@ -72,11 +75,20 @@ export default function NutritionDetail() {
                 {formatCount(totals.calories)}
               </p>
               <p className="mt-1 text-[11px] text-slate-500">
-                {progress.available ? formatCount(progress.remaining ?? 0) + ' left of the guide' : 'Nothing logged yet'}
+                {progress.available
+                  ? progress.over
+                    ? `${formatCount(Math.max(0, Math.round(totals.calories - (target?.max ?? 0))))} kcal over the top of the range`
+                    : `${formatCount(progress.remaining ?? 0)} kcal left today`
+                  : 'Nothing logged yet'}
               </p>
               {logged && (
                 <p className="mt-1 text-[11px] text-slate-400">
                   {entriesQuery.data?.entries.length ?? 0} entr{entriesQuery.data?.entries.length === 1 ? 'y' : 'ies'} logged
+                </p>
+              )}
+              {target?.min != null && target?.max != null && (
+                <p className="mt-1 text-[11px] text-slate-500 sm:hidden">
+                  Target {formatCount(target.min)}-{formatCount(target.max)} kcal
                 </p>
               )}
             </div>
@@ -107,7 +119,8 @@ export default function NutritionDetail() {
             goal={calorieGoal}
             accent="emerald"
             ranges={['D', 'W', 'M', '3M', 'Y']}
-            initialRange="W"
+            range={range}
+            onRangeChange={setRange}
             loading={historyQuery.isLoading && !historyQuery.data}
             error={historyQuery.isError}
           />

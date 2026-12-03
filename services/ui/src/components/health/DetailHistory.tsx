@@ -35,6 +35,10 @@ interface Props {
   ranges?: StepRange[];
   /** The range shown first. */
   initialRange?: StepRange;
+  /** Controlled selected range. Omit to let the panel own it. */
+  range?: StepRange;
+  /** Called when the person picks another range. */
+  onRangeChange?: (range: StepRange) => void;
   loading?: boolean;
   error?: boolean;
 }
@@ -58,10 +62,17 @@ export default function DetailHistory({
   bucketNoun = 'day',
   ranges,
   initialRange = 'W',
+  range: controlledRange,
+  onRangeChange,
   loading = false,
   error = false,
 }: Props) {
-  const [range, setRange] = useState<StepRange>(initialRange);
+  const [ownRange, setOwnRange] = useState<StepRange>(initialRange);
+  const range = controlledRange ?? ownRange;
+  const setRange = (next: StepRange) => {
+    setOwnRange(next);
+    onRangeChange?.(next);
+  };
   const days = DETAIL_RANGE_DAYS[range];
   const endDay = useMemo(() => localDay(), []);
   const currentStart = shiftDay(endDay, -(days - 1));
@@ -115,22 +126,22 @@ export default function DetailHistory({
       ) : (
         <div className="space-y-3">
           <div className="grid grid-cols-3 gap-1.5 sm:gap-3" data-testid={`${testId}-history-stats`}>
-            <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
+            <div className="min-w-0 rounded-xl border border-white/5 bg-white/[0.02] px-2 py-2 sm:px-3">
               <p className="text-[9px] uppercase tracking-wider text-slate-500">Total</p>
               <p
                 data-testid={`${testId}-history-total`}
-                className="mt-0.5 text-base font-bold tabular-nums text-white sm:text-lg"
+                className="mt-0.5 text-sm font-bold tabular-nums text-white sm:text-lg"
               >
                 {formatValue(stats.total)}
               </p>
             </div>
-            <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
+            <div className="min-w-0 rounded-xl border border-white/5 bg-white/[0.02] px-2 py-2 sm:px-3">
               <p className="text-[9px] uppercase tracking-wider text-slate-500">
                 {range === 'D' ? 'Busiest hour' : `Average ${unitNoun}`}
               </p>
               <p
                 data-testid={`${testId}-history-average`}
-                className="mt-0.5 text-base font-bold tabular-nums text-white sm:text-lg"
+                className="mt-0.5 text-sm font-bold tabular-nums text-white sm:text-lg"
               >
                 {range === 'D'
                   ? stats.best?.label ?? '-'
@@ -139,13 +150,13 @@ export default function DetailHistory({
                     : '-'}
               </p>
             </div>
-            <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
+            <div className="min-w-0 rounded-xl border border-white/5 bg-white/[0.02] px-2 py-2 sm:px-3">
               <p className="text-[9px] uppercase tracking-wider text-slate-500">
                 {range === 'D' ? 'Peak' : `Best ${unitNoun}`}
               </p>
               <p
                 data-testid={`${testId}-history-best`}
-                className="mt-0.5 truncate text-base font-bold tabular-nums text-white sm:text-lg"
+                className="mt-0.5 truncate text-sm font-bold tabular-nums text-white sm:text-lg"
                 title={stats.best?.label}
               >
                 {stats.best ? formatValue(stats.best.value) : '-'}

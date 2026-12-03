@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../context/AuthContext';
@@ -7,8 +7,15 @@ import DetailPage from './DetailPage';
 import DetailHistory from './DetailHistory';
 import EventTimeline from './EventTimeline';
 import { formatDayLabel } from '../../lib/healthHub';
+
+function shortDayLabel(day: string): string {
+  const parsed = new Date(`${day}T12:00:00`);
+  if (Number.isNaN(parsed.getTime())) return day;
+  return parsed.toLocaleDateString(undefined, { weekday: 'short' });
+}
 import { formatCount } from '../../lib/healthMetrics';
-import { sampleDay } from '../../lib/healthDetailRanges';
+import { DETAIL_RANGE_TITLE, sampleDay } from '../../lib/healthDetailRanges';
+import type { StepRange } from '../../types/api';
 
 /**
  * Active minutes detail page: this week's active minutes against the target,
@@ -18,6 +25,7 @@ export default function ActiveMinutesDetail() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const currentUsername = (user?.username || '').toLowerCase() || undefined;
+  const [range, setRange] = useState<StepRange>('M');
 
   const query = useQuery({
     queryKey: ['health-active-minutes'],
@@ -52,7 +60,7 @@ export default function ActiveMinutesDetail() {
   return (
     <DetailPage
       title="Active minutes"
-      rangeLabel="This week"
+      rangeLabel={DETAIL_RANGE_TITLE[range]}
       onBack={() => navigate(-1)}
       testId="active-minutes-detail"
       aside={<EventTimeline userId={currentUsername} days={30} />}
@@ -119,7 +127,7 @@ export default function ActiveMinutesDetail() {
                         />
                       </div>
                       <p className="text-[10px] text-slate-500 truncate" title={formatDayLabel(day.day)}>
-                        {formatDayLabel(day.day)}
+                        {shortDayLabel(day.day)}
                       </p>
                       <p className="text-xs font-bold text-white tabular-nums">{formatCount(minutes)}</p>
                       {day.sources && day.sources.length > 0 && (
@@ -146,11 +154,12 @@ export default function ActiveMinutesDetail() {
             testId="active-minutes-detail"
             noun="active minutes"
             formatValue={(value) => `${formatCount(value)} min`}
-            goal={target / 7}
+            goal={Math.round(target / 7)}
             accent="amber"
             bucketNoun="day"
             ranges={['M', '3M', 'Y']}
-            initialRange="M"
+            range={range}
+            onRangeChange={setRange}
             loading={historyQuery.isLoading && !historyQuery.data}
             error={historyQuery.isError}
           />
