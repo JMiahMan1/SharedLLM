@@ -857,21 +857,42 @@ def _age_years(profile: HealthProfile | None) -> int | None:
     return date.today().year - profile.birth_year
 
 
-def _cycle_applicable(profile: HealthProfile | None) -> bool:
-    """Cycle controls are shown only for a profile explicitly marked female.
+def _cycle_age_band(profile: HealthProfile | None) -> str | None:
+    age = _age_years(profile)
+    if age is None:
+        return None
+    if age < 11:
+        return "under_11"
+    if age <= 15:
+        return "teen_11_15"
+    if age <= 17:
+        return "teen_11_17"
+    return "adult"
 
-    Male, unspecified and not-yet-set profiles all get ``applicable: false``:
-    the tracker appears once Female is chosen. Existing data is never deleted
-    just because the profile changed; it is simply not surfaced.
+
+def _cycle_applicable(profile: HealthProfile | None) -> bool:
+    """Cycle controls are shown only for a female profile age 11 or older.
+
+    Male, unspecified, under-11, and missing-birth-year profiles all get
+    ``applicable: false``. Existing data is never deleted just because the
+    profile changed; it is simply not surfaced.
     """
-    return profile is not None and profile.sex == "female"
+    if profile is None or profile.sex != "female":
+        return False
+    if profile.birth_year is None:
+        return False
+    return (date.today().year - profile.birth_year) >= 11
 
 
 def _cycle_hidden_reason(profile: HealthProfile | None) -> str:
     """Why the cycle panel is absent, in language the person can act on."""
     if profile is not None and profile.sex == "male":
         return "Cycle tracking is not shown for a male profile."
-    return "Choose Female in your profile to use cycle tracking."
+    if profile is None or profile.sex != "female":
+        return "Choose Female in your profile to use cycle tracking."
+    if profile.birth_year is None:
+        return "Add your birth year in your profile to use cycle tracking."
+    return "Cycle tracking is available for ages 11 and older."
 
 
 def _cycle_is_minor(profile: HealthProfile | None) -> bool:
@@ -988,6 +1009,7 @@ def get_cycle(
             "applicable": False,
             "enabled": False,
             "is_minor": False,
+            "age_band": _cycle_age_band(profile),
             "average_cycle_length": None,
             "average_period_length": None,
             "guardian_username": None,
@@ -1013,6 +1035,7 @@ def get_cycle(
         "applicable": True,
         "enabled": enabled,
         "is_minor": _cycle_is_minor(profile),
+        "age_band": _cycle_age_band(profile),
         "age_known": _age_years(profile) is not None,
         "average_cycle_length": settings.average_cycle_length if settings else None,
         "average_period_length": settings.average_period_length if settings else None,
