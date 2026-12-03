@@ -681,6 +681,7 @@ class CycleSettingsUpdate(BaseModel):
     average_cycle_length: int | None = Field(default=None, ge=15, le=90)
     average_period_length: int | None = Field(default=None, ge=1, le=20)
     guardian_username: str | None = Field(default=None, max_length=80)
+    show_fertile_window: bool | None = None
 
 
 class CyclePeriodIn(BaseModel):
@@ -1031,16 +1032,30 @@ def get_cycle(
         if enabled
         else []
     )
+    summary = _cycle_summary(session, user, day, settings)
+    age_band = _cycle_age_band(profile)
+    is_minor = _cycle_is_minor(profile)
+    show_fertile_window = bool(settings and settings.show_fertile_window and not is_minor)
+    if summary and not show_fertile_window:
+        summary = dict(summary)
+        summary["estimated_ovulation_day"] = None
+        if summary.get("phase") == "ovulation":
+            summary["phase"] = "follicular"
+            summary["phase_label"] = cycle.PHASE_LABELS["follicular"]
+            summary["detail"] = str(summary.get("detail", "")).replace("Estimated ovulation", "Follicular")
+    phase = (summary or {}).get("phase") or "unknown"
     return {
         "applicable": True,
         "enabled": enabled,
-        "is_minor": _cycle_is_minor(profile),
-        "age_band": _cycle_age_band(profile),
+        "is_minor": is_minor,
+        "age_band": age_band,
         "age_known": _age_years(profile) is not None,
         "average_cycle_length": settings.average_cycle_length if settings else None,
         "average_period_length": settings.average_period_length if settings else None,
         "guardian_username": settings.guardian_username if settings else None,
-        "summary": _cycle_summary(session, user, day, settings),
+        "show_fertile_window": show_fertile_window,
+        "summary": summary,
+        "guidance": cycle.phase_guidance(phase, age_band=age_band),
         "periods": [_cycle_period_out(row) for row in periods],
         "logs": [_cycle_log_out(row) for row in logs],
     }
@@ -1071,6 +1086,12 @@ def put_cycle_settings(
             if guardian == user:
                 raise HTTPException(status_code=422, detail="You cannot be your own guardian")
         changes["guardian_username"] = guardian
+
+    if changes.get("show_fertile_window") is True and _cycle_is_minor(profile):
+        raise HTTPException(
+            status_code=422,
+            detail="Fertile window features are not available for minors.",
+        )
 
     settings = _cycle_settings(session, user)
     if settings is None:
@@ -2090,7 +2111,14 @@ def family_summary(
             }
         if "cycle" in scopes:
             owner_profile = session.get(HealthProfile, owner)
-            shared = _cycle_summary(session, owner, day)
+            owner_settings = _cycle_settings(session, owner)
+            shared = _cycle_summary(session, owner, day, owner_settings)
+            owner_minor = _cycle_is_minor(owner_profile)
+            show_fertile_window = bool(owner_settings and owner_settings.show_fertile_window and not owner_minor)
+            if shared and not show_fertile_window and shared.get("phase") == "ovulation":
+                shared = dict(shared)
+                shared["phase"] = "follicular"
+                shared["phase_label"] = cycle.PHASE_LABELS["follicular"]
             # Support ideas travel with the share the owner chose to make.
             support = cycle.partner_support(shared["phase"]) if shared else None
             entry["cycle"] = {
