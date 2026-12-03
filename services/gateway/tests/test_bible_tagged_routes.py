@@ -20,7 +20,7 @@ def _setup(monkeypatch, ident):
         async def json(self, content_type=None):
             return {"status": "succeeded", "message": "ok", "log": []}
 
-    async def call(method, path, *, params=None, json=None, timeout=None):
+    async def call(method, path, *, params=None, json=None, timeout=None, request=None):
         calls.append((method, path, json))
         return Resp()
 

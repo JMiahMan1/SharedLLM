@@ -56,7 +56,7 @@ def env(monkeypatch):
     async def fake_redis(r=None):
         yield redis
 
-    async def hub(method, path, *, json=None):
+    async def hub(method, path, *, json=None, request=None):
         seen.append((method, path, json))
         return answers.get((method, path), (200, {"phones": PHONES, "settings": {}}))
 

@@ -14,7 +14,7 @@ def hub(monkeypatch):
     seen = []
     answers = {}
 
-    async def call(method, path, *, creds=None, params=None, json=None, timeout=None):
+    async def call(method, path, *, creds=None, params=None, json=None, timeout=None, request=None):
         seen.append((method, path, "secret" if creds is None else "caller", json))
         if path in answers:
             return answers[path]

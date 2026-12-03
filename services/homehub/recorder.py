@@ -38,7 +38,8 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from typing import Any, ClassVar
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -104,44 +105,83 @@ _ENTITY_RE = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 _GLOB_RE = re.compile(r"^[a-z0-9_.*?\[\]!-]+$")
 
 
+#: Device history these entities must keep at least as long as the journal (covers, locks,
+#: door/window/contact/garage/alarm). ``keep_days`` is null: never purged automatically.
+DEFAULT_PROTECTED = {
+    "keep_days": None,
+    "domains": ["cover", "lock", "alarm_control_panel"],
+    "entity_globs": ["binary_sensor.*door*", "binary_sensor.*window*", "binary_sensor.*contact*",
+                     "binary_sensor.*garage*", "binary_sensor.*lock*"],
+    "entities": [],
+}
+
+
 def default_settings() -> dict[str, Any]:
-    return {"keep_days": DEFAULT_KEEP_DAYS, "exclude": {"domains": [], "entity_globs": [], "entities": []}}
+    return {"keep_days": DEFAULT_KEEP_DAYS,
+            "exclude": {"domains": [], "entity_globs": [], "entities": []},
+            "protected": json.loads(json.dumps(DEFAULT_PROTECTED))}
+
+
+def _validate_filter(ex: Any, name: str) -> dict[str, Any]:
+    if not isinstance(ex, dict):
+        raise ValueError(f"{name} must be an object with domains, entity_globs and entities")
+    unknown = set(ex) - {"domains", "entity_globs", "entities"}
+    if unknown:
+        raise ValueError(f"Unknown {name} key: {sorted(unknown)[0]}")
+    checks = {"domains": (_DOMAIN_RE, "a domain such as sensor"),
+              "entity_globs": (_GLOB_RE, "a glob such as sensor.*_signal"),
+              "entities": (_ENTITY_RE, "an entity id such as sensor.example")}
+    out: dict[str, Any] = {}
+    for key, (pattern, what) in checks.items():
+        if key not in ex:
+            continue
+        items = ex[key]
+        if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
+            raise ValueError(f"{name}.{key} must be a list of strings")
+        cleaned = list(dict.fromkeys(i.strip().lower() for i in items if i.strip()))
+        bad = [i for i in cleaned if not pattern.match(i)]
+        if bad:
+            raise ValueError(f"{name}.{key}: {bad[0]!r} is not {what}")
+        out[key] = cleaned
+    return out
 
 
 def validate_settings(raw: Any, current: dict[str, Any] | None = None) -> dict[str, Any]:
     """A full settings document from a (partial) change; raises ValueError naming what is wrong."""
     if not isinstance(raw, dict):
         raise ValueError("The settings must be a JSON object")
-    unknown = set(raw) - {"keep_days", "exclude"}
+    unknown = set(raw) - {"keep_days", "exclude", "protected"}
     if unknown:
         raise ValueError(f"Unknown setting: {sorted(unknown)[0]}")
     out = json.loads(json.dumps(current or default_settings()))
+    # Back-compat: older settings had no protected block.
+    if "protected" not in out:
+        out["protected"] = json.loads(json.dumps(DEFAULT_PROTECTED))
     if "keep_days" in raw:
         days = raw["keep_days"]
         if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= MAX_KEEP_DAYS:
             raise ValueError(f"keep_days must be a whole number of days from 1 to {MAX_KEEP_DAYS}")
         out["keep_days"] = days
     if "exclude" in raw:
-        ex = raw["exclude"]
-        if not isinstance(ex, dict):
-            raise ValueError("exclude must be an object with domains, entity_globs and entities")
-        unknown = set(ex) - {"domains", "entity_globs", "entities"}
+        out["exclude"] = {**out["exclude"], **_validate_filter(raw["exclude"], "exclude")}
+    if "protected" in raw:
+        prot = raw["protected"]
+        if not isinstance(prot, dict):
+            raise ValueError("protected must be an object")
+        unknown = set(prot) - {"keep_days", "domains", "entity_globs", "entities"}
         if unknown:
-            raise ValueError(f"Unknown exclude key: {sorted(unknown)[0]}")
-        checks = {"domains": (_DOMAIN_RE, "a domain such as sensor"),
-                  "entity_globs": (_GLOB_RE, "a glob such as sensor.*_signal"),
-                  "entities": (_ENTITY_RE, "an entity id such as sensor.example")}
-        for key, (pattern, what) in checks.items():
-            if key not in ex:
-                continue
-            items = ex[key]
-            if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
-                raise ValueError(f"exclude.{key} must be a list of strings")
-            cleaned = list(dict.fromkeys(i.strip().lower() for i in items if i.strip()))
-            bad = [i for i in cleaned if not pattern.match(i)]
-            if bad:
-                raise ValueError(f"exclude.{key}: {bad[0]!r} is not {what}")
-            out["exclude"][key] = cleaned
+            raise ValueError(f"Unknown protected key: {sorted(unknown)[0]}")
+        merged = dict(out.get("protected") or DEFAULT_PROTECTED)
+        if "keep_days" in prot:
+            pk = prot["keep_days"]
+            if pk is None:
+                merged["keep_days"] = None
+            elif isinstance(pk, bool) or not isinstance(pk, int) or not 1 <= pk <= MAX_KEEP_DAYS:
+                raise ValueError(f"protected.keep_days must be null or a whole number of days from 1 to {MAX_KEEP_DAYS}")
+            else:
+                merged["keep_days"] = pk
+        merged.update(_validate_filter(prot, "protected"))
+        out["protected"] = merged
     return out
 
 
@@ -340,6 +380,10 @@ class Recorder:
         self.settings = settings
         ex = settings["exclude"]
         self._excluded = entity_matcher(ex["entities"], ex["domains"], ex["entity_globs"])
+        prot = settings.get("protected") or DEFAULT_PROTECTED
+        self._protected_match = entity_matcher(prot.get("entities") or [], prot.get("domains") or [],
+                                               prot.get("entity_globs") or [])
+        self._protected_keep_days = prot.get("keep_days", None)
 
     def save_settings(self, settings: dict[str, Any]) -> None:
         self.store.set_kv(SETTINGS_KEY, settings)
@@ -348,6 +392,36 @@ class Recorder:
     @property
     def keep_days(self) -> int:
         return int(self.settings["keep_days"])
+
+    @property
+    def protected_keep_days(self) -> int | None:
+        v = getattr(self, "_protected_keep_days", None)
+        return None if v is None else int(v)
+
+    def protected_entity_ids(self) -> set[str]:
+        match = getattr(self, "_protected_match", None)
+        if match is None:
+            return set()
+        ids: set[str] = set()
+        hub = getattr(self, "hub", None)
+        if hub is not None:
+            for eid, ent in getattr(hub, "entities", {}).items():
+                if match(eid):
+                    ids.add(eid)
+                    continue
+                # Door/window/contact/garage/lock sensors and alarm panels: keep their history as
+                # long as the journal, even if the name does not match a glob.
+                st = hub.states.get(eid)
+                dc = str((getattr(ent, "capabilities", None) or {}).get("device_class")
+                         or ((st.attributes or {}).get("device_class") if st is not None else None)
+                         or "")
+                if eid.startswith("binary_sensor.") and dc in {
+                    "door", "window", "garage_door", "opening", "lock", "contact", "tamper", "safety",
+                }:
+                    ids.add(eid)
+                if eid.startswith("alarm_control_panel."):
+                    ids.add(eid)
+        return ids
 
     def is_excluded(self, entity_id: str) -> bool:
         return self._excluded(entity_id)
@@ -396,6 +470,62 @@ class Recorder:
         except Exception:
             log.exception("recording %s failed", new.entity_id)
 
+    #: How long after a command a state change still counts as caused by it (per domain).
+    PHYSICAL_WINDOW_S: ClassVar[dict[str, float]] = {
+        "cover": 10.0, "lock": 10.0, "garage_door": 10.0, "switch": 10.0, "light": 10.0,
+        "fan": 10.0, "valve": 10.0, "siren": 10.0, "alarm_control_panel": 10.0,
+    }
+    PHYSICAL_WINDOW_DEFAULT_S: float = 10.0
+
+    def _physical_window(self, entity_id: str) -> float:
+        domain = entity_id.split(".", 1)[0]
+        return self.PHYSICAL_WINDOW_S.get(domain, self.PHYSICAL_WINDOW_DEFAULT_S)
+
+    def _record_physical_change(self, new: State) -> None:
+        """A real state change with no recent command: changed at the device / outside Jarvis."""
+        eid = new.entity_id
+        if new.state in (None, "", "unknown", "unavailable"):
+            return
+        window = self._physical_window(eid)
+        when = new.last_changed.isoformat() if hasattr(new.last_changed, "isoformat") else datetime.now(UTC).isoformat()
+        try:
+            if self.store.has_recent_command(eid, within_s=window, before=when):
+                return
+        except Exception:
+            log.exception("physical-change check failed for %s", eid)
+            return
+        try:
+            event_id = self.store.append_device_event(
+                time=when,
+                domain=eid.split(".", 1)[0],
+                service="state_changed",
+                entity_ids=eid,
+                data_summary=f"state={new.state}",
+                context_id=new.context_id,
+                origin="device",
+                user="device",
+                source_device=None,
+                client="device",
+                kind="device",
+            )
+            self.store.link_event_targets(event_id, [eid])
+            self._link_physical_event(event_id, eid, when)
+        except Exception:
+            log.exception("physical-change journal failed for %s", eid)
+
+    def _link_physical_event(self, event_id: int, entity_id: str, when: str) -> None:
+        """Link a physical change to recent commands and nearby camera evidence."""
+        try:
+            cmds = self.store.recent_commands(entity_id, within_s=60.0, before=when)
+            cmd_ids = [int(r["id"]) for r in cmds if r.get("origin") != "device"]
+            if cmd_ids:
+                self.store.link_events(event_id, cmd_ids, "related")
+            hub = self.hub
+            if hub is not None and hasattr(hub, "_link_camera_evidence"):
+                hub._link_camera_evidence(event_id, [entity_id], when, 60.0)
+        except Exception:
+            log.exception("physical-event linking failed for %s", entity_id)
+
     def handle(self, new: State, old: State | None) -> None:
         eid = new.entity_id
         # The restore state keeps every attribute, excluded entity or not.
@@ -417,8 +547,9 @@ class Recorder:
         if prev == (new.state, digest):
             self.skipped += 1
             return
+        self._record_physical_change(new)
         row = (eid, new.state, canonical, digest, new.last_changed.timestamp(), new.last_updated.timestamp(),
-               int(old is None or old.state != new.state))
+               int(old is None or old.state != new.state), new.context_id)
         if self.writer is not None:
             if not self.writer.submit("row", row):
                 # Dropped (the queue is full): it was never recorded, so the next identical state must be.
@@ -443,11 +574,17 @@ class Recorder:
     async def purge(self, keep_days: float | None = None, *, repack: bool = False, apply_filter: bool = False) -> int:
         days = self.keep_days if keep_days is None else keep_days
         excluded = self._excluded
+        keep_entities = self.protected_entity_ids()
+        keep_entities_days = self.protected_keep_days
 
         def job(db: sqlite3.Connection | None) -> int:
-            n = self.store.prune_history(days, db)
+            n = self.store.prune_history(days, db, keep_entities=keep_entities,
+                                         keep_entities_days=keep_entities_days)
             if apply_filter:
-                n += self.store.purge_entities(excluded, 0, db)
+                # Never purge the entities whose history must outlive the journal.
+                def filt(eid: str) -> bool:
+                    return excluded(eid) and eid not in keep_entities
+                n += self.store.purge_entities(filt, 0, db)
             if repack:
                 self.store.repack(db)
             return n
@@ -464,6 +601,72 @@ class Recorder:
         for eid in [e for e in self._last if match(e)]:
             self._last.pop(eid, None)
         return n
+
+    def check_sensor_health(self) -> list[dict[str, Any]]:
+        """Flag binary sensors that look stuck or only flip on reconnects. One admin notice each."""
+        hub = self.hub
+        store = self.store
+        now = datetime.now(UTC)
+        stuck_after = timedelta(days=3)
+        relevant_dc = {"door", "window", "garage_door", "opening", "lock", "contact", "motion", "occupancy",
+                       "tamper", "safety", "presence"}
+        found: list[dict[str, Any]] = []
+        for eid, ent in list(getattr(hub, "entities", {}).items()):
+            if not eid.startswith("binary_sensor."):
+                continue
+            st = hub.states.get(eid)
+            if st is None or st.state in ("unknown", "unavailable", "", None):
+                continue
+            attrs = st.attributes or {}
+            dc = str(attrs.get("device_class") or "").lower()
+            if dc not in relevant_dc:
+                continue
+            last_changed = st.last_changed
+            if last_changed.tzinfo is None:
+                last_changed = last_changed.replace(tzinfo=UTC)
+            age = now - last_changed
+            if age < stuck_after:
+                # It changed recently: clear a previous stuck mark if it has recovered.
+                prev = store.sensor_health(eid)
+                if prev and prev.get("status") in {"stuck", "reconnect_only"}:
+                    store.clear_sensor_health(eid)
+                continue
+            # Compare with its own history: a sensor that never changed may be normal, but one that
+            # used to change and has been silent for days is suspect. The garage-door example is "stuck on".
+            try:
+                recent = store.history_rows((now - timedelta(days=30)).isoformat(), now.isoformat(),
+                                            [eid], significant_only=True, limit=20)
+            except Exception:
+                recent = []
+            prior_changes = len([r for r in recent if r.get("state") not in ("unknown", "unavailable")])
+            if prior_changes < 2 and age < timedelta(days=7):
+                continue
+            reason = (f"{ent.name or eid} has reported {st.state} for {int(age.total_seconds() // 86400)} days "
+                      f"with no change since {last_changed.date().isoformat()}.")
+            prev = store.sensor_health(eid)
+            notified_at = prev.get("notified_at") if prev else None
+            store.set_sensor_health(eid, "stuck", last_changed.isoformat(), reason, notified_at=notified_at)
+            health = store.sensor_health(eid) or {"entity_id": eid, "status": "stuck", "since": last_changed.isoformat(),
+                                                  "reason": reason, "notified_at": notified_at}
+            found.append(health)
+            if not notified_at:
+                self._notify_sensor_health(eid, ent.name or eid, reason)
+                store.set_sensor_health(eid, "stuck", last_changed.isoformat(), reason, notified_at=now.isoformat())
+        return found
+
+    def _notify_sensor_health(self, entity_id: str, name: str, reason: str) -> None:
+        """One admin notice per stuck sensor (persistent notification)."""
+        hub = self.hub
+        nid = "persistent_notification.sensor_health_" + re.sub(r"[^a-z0-9_]+", "_", entity_id.lower()).strip("_")
+        try:
+            hub.states.set(nid, "notifying", {
+                "title": "Sensor may be stuck",
+                "message": reason + " Check the sensor; automations that depend on it may not run.",
+                "entity_id": entity_id,
+                "friendly_name": f"Sensor health: {name}",
+            })
+        except Exception:
+            log.exception("sensor health notification failed for %s", entity_id)
 
     def stats(self) -> dict[str, Any]:
         w = self.writer

@@ -175,7 +175,7 @@ Generic Home Assistant service call, for anything no other tool covers.
 Where someone is, and how long it takes to get somewhere.
 - Fields: `tool`, `user` (name or person, e.g. "Alex", "Sam", "me"), optional `detail`.
 - `detail` is one of `summary` (default), `speed`, `dwell`, `frequented`, `cost`, `vehicle`, `eta`, `closest`.
-- For a journey (`detail: "eta"`): `to` is the destination and `origin` the starting place. Either may be a saved place, a Home Assistant zone, a street address, or `lat,lon`. With no `origin`, the person named in `user` travels. With an `origin`, no `user` is needed — that is a place-to-place question.
+- For a journey (`detail: "eta"`): `to` is the destination and `origin` the starting place. Either may be a saved place, a Home Assistant zone, a street address, or `lat,lon`. With no `origin`, the person named in `user` travels. With an `origin`, no `user` is needed  -  that is a place-to-place question.
 - `mode` is `driving` (default) or `walking`.
 - `detail: "closest"` with `to` says which family member is nearest a place.
 - Examples:
@@ -220,6 +220,11 @@ Echo-to-Echo Drop In: open a live audio channel to another room's Echo.
 What happened lately in Home Assistant.
 - Fields: `tool`, optional `entity_id`, optional `days` (default 1).
 
+### HomeEventsQueryRequest
+Who used a device, when, by what means (app, web, widget, voice, HomeKit, automation, API), and whether it was changed manually. Use it for "who opened", "was X open", "when did", "how long", "did anyone", "how was X turned on". It returns a merged timeline with durations, origin, linked camera clips and caveats (stuck sensor, unknown origin before the journal existed).
+- Fields: `tool`, optional `entity_id`, `device`, `area`, `query`, `start`, `end`, `days` (default 1), `kind`, `who`, `limit`.
+- The viewer is the signed-in user from server context, never from model arguments. Say honestly when origin is unknown.
+
 ### NightModeRequest
 The night-mode scene: lights down, house locks up, climate settles for sleep.
 - Fields: `tool`, optional `lights` (default `all`), `climate_entity`, `sleep_temp` (default 68), `media_entity`, `media_query` (quiet audio to fall asleep to).
@@ -229,7 +234,7 @@ A composite broadcast: a spoken announcement, the displays, and a lighting scene
 - Fields: `tool`, `input_path` (the document to read), `entity_id` (the lights scene), optional `summary`, optional `voice`.
 
 ### TTSRequest
-Synthesize speech to an audio file (not to a speaker — use `AnnouncementRequest` for that).
+Synthesize speech to an audio file (not to a speaker  -  use `AnnouncementRequest` for that).
 - Fields: `tool`, `text`, optional `voice`, `storybook`, `relative_path`.
 
 ### WebReadRequest
@@ -241,13 +246,13 @@ Scrape product or page data with a real browser, when a plain fetch is not enoug
 - Fields: `tool`, `query` or `urls`, optional `output_file`.
 
 ### ImageEditRequest
-Edit an existing image (img2img). The field is `image_path` — there is no `image` field.
+Edit an existing image (img2img). The field is `image_path`  -  there is no `image` field.
 - Fields: `tool`, `image_path`, `prompt`.
 - Optional `face_image_path` for a face swap (both images are then required), `output_path`, `size`, `model`.
 - To restage or restyle one photo and keep the people recognisable, use `image_path` alone and say so in `prompt`.
 
 ### AiCapabilitiesRequest
-Which AI abilities actually run on this machine — image editing, face swap, face-preserving generation, voice profiles, video.
+Which AI abilities actually run on this machine  -  image editing, face swap, face-preserving generation, voice profiles, video.
 - Fields: `tool`.
 - Each answer is true, false, or `null` (unconfirmed). Check before promising a capability.
 
@@ -258,7 +263,7 @@ Today's garden: which plants need care, frost/heat/rain alerts, what is ready to
 ### garden_log_care
 Record plant care.
 - Fields: `tool`, `target` (a plant's name, a species, or a room).
-- Optional `action` (`water` by default, `fertilize`, `mist`, `prune_pinch`, `clean_leaves`, `rotate`, `check_pests`), `still_damp` (snooze — the soil is still wet), `postpone_days` (default 2).
+- Optional `action` (`water` by default, `fertilize`, `mist`, `prune_pinch`, `clean_leaves`, `rotate`, `check_pests`), `still_damp` (snooze  -  the soil is still wet), `postpone_days` (default 2).
 
 ### garden_log_harvest
 Record a harvest.
@@ -273,7 +278,7 @@ Search the public internet for web information. (Do NOT use to play music or pod
 
 These five tools hand work to another Jarvis harness. They carry the caller's own
 identity; they never grant extra access. Use them only when the other harness is
-genuinely better at the job — not for a question you can answer right here.
+genuinely better at the job  -  not for a question you can answer right here.
 
 ### DelegateRavenRequest
 Start a longer autonomous mission in the background (multi-step coding, research,
@@ -310,7 +315,7 @@ findings summary that cites `path:line`. The intermediate reads and searches sta
 out of your context.
 - Fields: `tool`, `question`.
 - Optional `workspace_id`, `paths` (starting files or directories), `max_turns`
-  (1–6, default 6).
+  (1-6, default 6).
 - It may only read/search/list files, inspect git status/diff/log, and run lint
   checks. It cannot write, patch, run mutating shell commands, commit, push, or
   delegate further.

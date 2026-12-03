@@ -213,6 +213,8 @@ class HAServiceRequest(BaseModel):
     service: str
     entity_id: str
     service_data: dict[str, Any] | None = {}
+    origin: dict[str, Any] | None = None
+    source_device: str | None = None
 
 class WorkspaceBootstrapRequest(BaseModel):
     workspace_id: str | None = None

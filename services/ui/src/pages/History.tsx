@@ -11,7 +11,7 @@ import {
 } from 'recharts';
 import {
   DOMAIN_LABELS, HISTORY_PRESETS, MAX_HISTORY_ENTITIES, failureText, getEntities, getHistory, getLogbook, getRooms,
-  getStatistics, isNumericSeries, logbookByDay, logbookPhrase, mergeNumericSeries, numericPoints, parseEntityParam,
+  getStatistics, isNumericSeries, logbookAttribution, logbookByDay, logbookPhrase, mergeNumericSeries, numericPoints, parseEntityParam,
   rangeFromParams, seriesColour, stateColour, timelineSegments,
   type HistorySeries, type PickerEntity, type StatRow,
 } from '../lib/dashboards';
@@ -108,24 +108,42 @@ function Timeline({ name, points, startMs, endMs }: { name: string; points: Hist
 function Logbook({ selected, areaId, range, onArea }: {
   selected: string[]; areaId: string | null; range: { start: Date; end: Date; key: string }; onArea: (id: string | null) => void;
 }) {
+  const [person, setPerson] = useState<string>('');
   const { data: rooms } = useQuery({ queryKey: ['dashboard', 'rooms'], queryFn: getRooms });
   const areas = (rooms?.areas ?? []).filter((a) => a.entities.length > 0);
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['dashboard', 'logbook', selected.join(','), areaId ?? '', range.key,
+    queryKey: ['dashboard', 'logbook', selected.join(','), areaId ?? '', person, range.key,
       range.key === 'custom' ? range.start.toISOString() : '', range.key === 'custom' ? range.end.toISOString() : ''],
     refetchInterval: range.key === 'custom' ? false : 60_000,
-    queryFn: () => getLogbook({ entityIds: selected, areaId, start: range.start, end: range.end }),
+    queryFn: () => getLogbook({ entityIds: selected, areaId, start: range.start, end: range.end, user: person || null }),
   });
+  const people = useMemo(() => {
+    const seen = new Set<string>();
+    for (const e of data?.entries ?? []) {
+      const u = e.context_user_id;
+      if (u) seen.add(u);
+    }
+    return [...seen].sort((a, b) => a.localeCompare(b));
+  }, [data?.entries]);
   const days = logbookByDay(data?.entries ?? []);
   return (
     <section className="glass-card rounded-2xl p-4 space-y-3" aria-label="Logbook" data-testid="logbook">
-      <label className="flex flex-wrap items-center gap-2 text-xs text-slate-400">Room
-        <select value={areaId ?? ''} onChange={(e) => onArea(e.target.value || null)} aria-label="Room"
-          className="min-h-11 min-w-0 max-w-full flex-1 rounded-xl bg-white/5 border border-white/10 px-2 text-sm text-white">
-          <option value="">Whole house</option>
-          {areas.map((a) => <option key={a.area_id} value={a.area_id}>{a.name}</option>)}
-        </select>
-      </label>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="flex flex-col gap-1 text-xs text-slate-400">Room
+          <select value={areaId ?? ''} onChange={(e) => onArea(e.target.value || null)} aria-label="Room"
+            className="min-h-11 min-w-0 w-full rounded-xl bg-white/5 border border-white/10 px-2 text-sm text-white">
+            <option value="">Whole house</option>
+            {areas.map((a) => <option key={a.area_id} value={a.area_id}>{a.name}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-slate-400">Person
+          <select value={person} onChange={(e) => setPerson(e.target.value)} aria-label="Person"
+            className="min-h-11 min-w-0 w-full rounded-xl bg-white/5 border border-white/10 px-2 text-sm text-white">
+            <option value="">Anyone</option>
+            {people.map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
+        </label>
+      </div>
       {isLoading && <CardSkeletons count={1} className="grid" height="h-40" label="Loading the logbook" />}
       {error && <ErrorRetry title={failureText(error, 'Could not load the logbook')} onRetry={() => void refetch()} />}
       {data && data.entries.length === 0 && (
@@ -135,17 +153,21 @@ function Logbook({ selected, areaId, range, onArea }: {
         <div key={day}>
           <h3 className="text-xs font-black uppercase tracking-widest text-slate-500 py-2">{day}</h3>
           <ol className="divide-y divide-white/5">
-            {entries.map((e, i) => (
-              <li key={`${e.entity_id}-${e.when}-${i}`} className="flex gap-3 py-2 text-sm" data-testid="logbook-entry">
-                <time dateTime={e.when} className="w-16 shrink-0 text-xs text-slate-400 pt-0.5">
-                  {new Date(e.when).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
-                </time>
-                <span className="min-w-0 break-words">
-                  <span className="font-medium text-white">{e.name}</span>{' '}
-                  <span className="text-slate-300">{logbookPhrase(e.state)}</span>
-                </span>
-              </li>
-            ))}
+            {entries.map((e, i) => {
+              const attribution = logbookAttribution(e);
+              return (
+                <li key={`${e.entity_id}-${e.when}-${i}`} className="flex gap-3 py-2 text-sm" data-testid="logbook-entry">
+                  <time dateTime={e.when} className="w-16 shrink-0 text-xs text-slate-400 pt-0.5">
+                    {new Date(e.when).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                  </time>
+                  <span className="min-w-0 break-words">
+                    <span className="font-medium text-white">{e.name}</span>{' '}
+                    <span className="text-slate-300">{logbookPhrase(e.state)}</span>
+                    {attribution && <span className="block text-xs text-slate-400">{attribution}</span>}
+                  </span>
+                </li>
+              );
+            })}
           </ol>
         </div>
       ))}
@@ -155,6 +177,7 @@ function Logbook({ selected, areaId, range, onArea }: {
     </section>
   );
 }
+
 
 export default function History() {
   const isAdmin = Boolean(useAuth().user?.is_admin);

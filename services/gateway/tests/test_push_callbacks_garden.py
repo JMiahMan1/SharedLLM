@@ -27,7 +27,7 @@ def garden(monkeypatch):
     async def headers(_request):
         return {"X-User-Id": "mother"}
 
-    async def call(method, path, *, params=None, json=None, headers=None):
+    async def call(method, path, *, params=None, json=None, headers=None, request=None):
         seen.append((method, path, params, json))
         # A plant that is gone fails on its own; the flag fails every call.
         if reply_status["value"] >= 400 or "/gone/" in path:

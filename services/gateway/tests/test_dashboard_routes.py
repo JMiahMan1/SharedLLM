@@ -261,8 +261,11 @@ def test_logbook_is_newest_first_and_leaves_out_what_the_caller_cannot_see(clien
     assert resp.status_code == 200
     body = resp.json()
     assert [e["entity_id"] for e in body["entries"]] == ["switch.porch", "light.kitchen_main"]
-    assert body["entries"][0] == {"when": "2026-11-10T02:00:00+00:00", "entity_id": "switch.porch", "name": "Porch",
-                                  "state": "off"}
+    assert body["entries"][0]["when"] == "2026-11-10T02:00:00+00:00"
+    assert body["entries"][0]["entity_id"] == "switch.porch"
+    assert body["entries"][0]["name"] == "Porch"
+    assert body["entries"][0]["state"] == "off"
+    assert "context_user_id" in body["entries"][0]
     assert body["truncated"] is False
     assert TEST_HA_TOKEN not in resp.text
     (_url, kwargs), = _sent(upstream, f"{TEST_HA_URL}/api/logbook/")
