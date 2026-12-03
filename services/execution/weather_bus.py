@@ -110,8 +110,34 @@ def parse_hooks(raw: str | None) -> list[dict]:
     return out
 
 
+def _clean_condition(raw: Any) -> dict | None:
+    """A conditional action's ``if``: the state to expect and how old it may be."""
+    if not isinstance(raw, dict):
+        return None
+    entity = str(raw.get("entity_id") or "").strip()
+    if entity and "." not in entity:
+        return None
+    out: dict[str, Any] = {}
+    if entity:
+        out["entity_id"] = entity
+    if raw.get("state") not in (None, ""):
+        out["state"] = str(raw.get("state")).strip().lower()
+    try:
+        fresh = float(raw["fresh_s"]) if raw.get("fresh_s") not in (None, "") else None
+    except (TypeError, ValueError):
+        fresh = None
+    if fresh is not None:
+        out["fresh_s"] = max(60.0, fresh)
+    return out or None
+
+
 def parse_actions(raw: Any) -> list[dict]:
-    """A rule's ``actions`` as clean actions (``ha_service`` or ``call``)."""
+    """A rule's ``actions`` as clean actions (``ha_service``, ``call`` or ``garden_pause``).
+
+    A ``ha_service`` may carry ``if`` (``{"state": "open", "fresh_s": 600}``):
+    the action only runs when the device reports that state and the reading is
+    fresh. A ``garden_pause`` pauses watering for ``hours`` (or ``days``).
+    """
     out = []
     for item in raw if isinstance(raw, list) else []:
         if not isinstance(item, dict):
@@ -123,11 +149,30 @@ def parse_actions(raw: Any) -> list[dict]:
             if not _HA_SERVICE.match(service) or (entity and "." not in entity):
                 continue
             data = item.get("data") if isinstance(item.get("data"), dict) else {}
-            out.append({"type": "ha_service", "service": service, "entity_id": entity, "data": data})
+            action = {"type": "ha_service", "service": service, "entity_id": entity, "data": data}
+            cond = _clean_condition(item.get("if") or item.get("if_state"))
+            if cond:
+                action["if"] = cond
+            out.append(action)
         elif kind == "call":
             target = _clean_target(item)
             if target:
                 out.append({"type": "call", **target})
+        elif kind == "garden_pause":
+            try:
+                hours = float(item["hours"]) if item.get("hours") not in (None, "") else None
+            except (TypeError, ValueError):
+                hours = None
+            if hours is None:
+                try:
+                    hours = float(item.get("days") or 1) * 24
+                except (TypeError, ValueError):
+                    hours = 24.0
+            acts = item.get("actions")
+            actions = [str(a).strip().lower()[:32] for a in acts if str(a).strip()] if isinstance(acts, list) else []
+            out.append({"type": "garden_pause", "hours": max(0.25, min(hours, 168.0)),
+                        "reason": str(item.get("reason") or "").strip()[:200],
+                        "actions": actions or ["water"]})
     return out
 
 
@@ -190,12 +235,102 @@ async def publish(event: str, data: dict, *, redis=None, hooks: list[dict] | Non
     return stream_id
 
 
+#: The header HomeHub records as who asked for a device change.
+ORIGIN_HEADER = "X-Jarvis-Origin"
+_UNKNOWN_STATES = {"", "unknown", "unavailable", "none"}
+
+
+def _state_age_s(state: dict, now: float) -> float | None:
+    """How old the reading is (seconds), from ``last_updated``; None when unknown."""
+    from datetime import datetime
+
+    for key in ("last_updated", "last_changed"):
+        value = state.get(key)
+        if isinstance(value, str) and value.strip():
+            try:
+                return now - datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                continue
+    return None
+
+
+def check_state(state: dict | None, condition: dict, now: float) -> tuple[str, str]:
+    """("ok" | "skip" | "unknown", why) for a conditional action.
+
+    ``ok``: the reading is fresh and matches. ``skip``: it is fresh but says
+    something else (the door is already closed). ``unknown``: missing, stale or
+    unavailable, so acting would be a blind toggle; the people are told why.
+    """
+    if not state:
+        return "unknown", "its state could not be read"
+    value = str(state.get("state") or "").strip().lower()
+    if value in _UNKNOWN_STATES:
+        return "unknown", f"it reports {value or 'nothing'}"
+    fresh = condition.get("fresh_s")
+    if fresh is not None:
+        age = _state_age_s(state, now)
+        if age is None:
+            return "unknown", "its reading has no time"
+        if age > float(fresh):
+            return "unknown", f"its reading is {int(age // 60)} min old"
+    want = condition.get("state")
+    if want and value != want:
+        return "skip", f"it reports {value}, not {want}"
+    return "ok", ""
+
+
+async def _tell_people(event: dict, title: str, body: str) -> int:
+    """Tell the people a rule concerns why an action was not taken."""
+    from services.common import notice_links, notify
+
+    people = [str(p) for p in event.get("people") or [] if str(p).strip()]
+    if not people:
+        return 0
+    note = {
+        "category": "weather",
+        "kind": f"weather_{event.get('kind') or 'action'}",
+        "title": title[:120],
+        "body": body[:400],
+        "priority": 3,
+        "tag": f"weather:{event.get('rule') or 'action'}:skipped",
+        "data": {"link": notice_links.link("weather", day="today"), "rule": event.get("rule"),
+                 "action_skipped": True},
+    }
+    return await notify.send_many(people, lambda user, note=note: {"user": user, **note})
+
+
+async def _pause_garden(action: dict, event: dict, origin: str) -> bool:
+    """Pause (or skip) watering in the garden service; it resumes when the window ends."""
+    from services.common.http import get_client
+    from services.config import GARDEN_SVC_URL, INTERNAL_SECRET
+
+    payload = {"hours": action.get("hours") or 24, "reason": action.get("reason") or
+               f"Weather rule {event.get('title') or event.get('rule') or ''}".strip(),
+               "actions": action.get("actions") or ["water"], "origin": origin}
+    try:
+        async with get_client().post(f"{GARDEN_SVC_URL.rstrip('/')}/internal/weather/pause", json=payload,
+                                     headers={"X-Internal-Secret": INTERNAL_SECRET, ORIGIN_HEADER: origin},
+                                     timeout=_TIMEOUT) as resp:
+            if resp.status < 300:
+                body = await resp.json(content_type=None)
+                log.info(f"[weather] garden pause: {body.get('paused', 0)} rule(s) until {body.get('until')}")
+                return True
+            log.warning(f"[weather] garden pause answered HTTP {resp.status}")
+    except Exception as e:
+        log.warning(f"[weather] garden pause failed: {type(e).__name__}: {e}")
+    return False
+
+
 async def run_actions(actions: list[dict], event: dict) -> int:
     """Run a rule's actions for one ``alert.started`` event; how many succeeded."""
     done = 0
+    origin = str(event.get("origin") or f"weather rule {event.get('title') or event.get('rule') or ''}").strip()
     for action in actions:
         if action["type"] == "call":
             done += await call_service(action, {"event": "alert.started", "data": event, "ts": time.time()})
+            continue
+        if action["type"] == "garden_pause":
+            done += await _pause_garden(action, event, origin)
             continue
         from services import config
         from services.execution import ha_client, hardware_router
@@ -208,12 +343,33 @@ async def run_actions(actions: list[dict], event: dict) -> int:
         if not hub_url or not hub_token:
             log.warning("[weather] %s Action skipped.", hardware_router.NO_HUB_MESSAGE)
             continue
+        condition = action.get("if")
+        if condition:
+            sensor = condition.get("entity_id") or action.get("entity_id")
+            if not sensor or "." not in sensor:
+                log.warning("[weather] %s: conditional action names no device; skipped", action["service"])
+                continue
+            state = await ha_client.get_state(hub_url, hub_token, sensor, account="weather rule")
+            verdict, why = check_state(state, condition, time.time())
+            if verdict == "skip":
+                log.info(f"[weather] {event.get('rule')}: {sensor} {why}; not running {action['service']}")
+                continue
+            if verdict == "unknown":
+                # Never toggle a momentary relay blind: say why instead.
+                name = (state or {}).get("attributes", {}).get("friendly_name") or sensor
+                await _tell_people(
+                    event, f"Did not run: {action['service']}",
+                    f"I did not run {action['service']} on {name} because {why}. "
+                    "Check it yourself if it matters.")
+                log.warning(f"[weather] {event.get('rule')}: {sensor} {why}; told the people instead")
+                continue
         domain, service = action["service"].split(".", 1)
         result = await ha_client.call_service(hub_url, hub_token, domain, service,
-                                              action["entity_id"], service_data=action.get("data") or None)
+                                              action["entity_id"], service_data=action.get("data") or None,
+                                              origin=origin)
         if (result or {}).get("ok"):
             done += 1
-            log.info(f"[weather] {event.get('rule')}: ran {action['service']} {action['entity_id']}")
+            log.info(f"[weather] {event.get('rule')}: ran {action['service']} {action['entity_id']} ({origin})")
         else:
             log.warning(f"[weather] action {action['service']} failed: {(result or {}).get('error')}")
     return done
