@@ -6243,6 +6243,29 @@ async def _is_kill_flag_set(mission_id: int) -> bool:
     return await _redis_flag_active(f"raven:mission:kill:{mission_id}")
 
 
+def mission_preempted_key(mission_id) -> str:
+    """The Redis key holding the seconds a mission has spent preempted."""
+    return f"raven:mission:preempted_s:{mission_id}"
+
+
+async def _publish_preempted_seconds(mission_id, seconds: float) -> None:
+    """Publish how many seconds this mission has spent preempted.
+
+    The worker enforces the mission's hard deadline by wall clock, so the
+    preempted seconds have to be visible outside the loop: time the mission
+    spent waiting for the household is not time it spent working. The worker
+    adds these seconds to the time it allows the mission, so a mission
+    preempted for longer than its remaining time still finishes.
+    """
+    if not mission_id:
+        return
+    try:
+        r = await _get_redis_cmd()
+        await r.set(mission_preempted_key(mission_id), f"{max(0.0, float(seconds)):.3f}")
+    except Exception as e:
+        log.warning(f"[AgentLoop] Could not publish the preempted seconds of mission {mission_id}: {e}")
+
+
 #: How often a paused mission re-checks its pause and kill keys.
 PAUSE_POLL_SECONDS = 5.0
 
@@ -6271,6 +6294,7 @@ async def _mission_pause_requested(mission_id: int, pause_key: str) -> bool:
 async def _await_mission_resume(
     mission_id: int,
     stream_event: Callable[[str, str], Awaitable[Any]],
+    preempted_base: float = 0.0,
 ) -> bool:
     """Block until a mission is resumed (or killed).
 
@@ -6282,6 +6306,9 @@ async def _await_mission_resume(
     observed, and any signal published after subscribe is delivered.
 
     ``stream_event`` is passed in (it is a closure nested inside AgentLoop).
+    ``preempted_base`` is the time the mission was preempted before this
+    pause; the seconds spent waiting here are published while the mission
+    waits, so the worker's deadline does not count them.
     """
     from services.gateway.messaging import mission_pause_event
 
@@ -6307,6 +6334,8 @@ async def _await_mission_resume(
             return False
         log.warning(f"[AgentLoop] MISSION PAUSED for {mission_id}. Waiting for resume signal.")
         await stream_event("system", "Mission paused, waiting for LLM access to become available.")
+        loop = asyncio.get_running_loop()
+        paused_at = loop.time()
         # Poll rather than listen forever: the pause key expires (an hour) with
         # nothing published, and listen() then never returned, holding the one
         # worker every chat reply waits on. A missing key counts as resumed.
@@ -6335,6 +6364,9 @@ async def _await_mission_resume(
                 log.warning(f"[AgentLoop] MISSION KILL SIGNAL RECEIVED while paused for {mission_id}. Terminating.")
                 await stream_event("system", "Mission terminated by user.")
                 return True
+            # The wait is time the mission did not work: publish it so the
+            # worker's deadline keeps counting the work, not the wait.
+            await _publish_preempted_seconds(mission_id, preempted_base + (loop.time() - paused_at))
         log.info(f"[AgentLoop] Mission {mission_id} resumed.")
         await stream_event("system", "Mission resumed.")
         return False
@@ -6353,6 +6385,7 @@ async def _wait_for_preemption_clear(
     mission_id: int,
     stream_event: Callable[[str, str], Awaitable[Any]],
     cap_seconds: float,
+    preempted_base: float = 0.0,
 ) -> tuple[bool, float]:
     """Wait for a preemption to lift, backing off from 5 s up to 60 s.
 
@@ -6360,6 +6393,9 @@ async def _wait_for_preemption_clear(
     preemption ended; False when the mission stayed preempted for longer than
     ``cap_seconds`` (continuous preemption) and the caller should pause it
     cleanly instead of failing it. Kill signals are honoured while waiting.
+
+    The seconds spent waiting are published while the mission waits, so the
+    worker does not count the preemption against the mission's deadline.
     """
     from services.gateway.messaging import PREEMPTED, mission_pause_event
 
@@ -6395,6 +6431,10 @@ async def _wait_for_preemption_clear(
                 log.info(f"[AgentLoop] Mission {mission_id} resumed after household preemption ({waited:.1f}s).")
                 await stream_event("system", "Mission resumed.")
             return True, waited
+
+        # The preemption is time the mission did not work: publish it so the
+        # worker's deadline keeps counting the work, not the wait.
+        await _publish_preempted_seconds(mission_id, preempted_base + waited)
 
         if not announced:
             log.info(f"[AgentLoop] Mission {mission_id} paused for a household request.")
@@ -8080,6 +8120,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
     RAVEN_AUDIT_CHECKPOINT_EVERY = 5
     loop_start = asyncio.get_event_loop().time()
     preempted_total_seconds = 0.0
+    #: The value last published to Redis, so the worker only hears real changes.
+    preempted_published = 0.0
     exec_data = None
     ans = ""
     successful_tool_calls = 0
@@ -9145,8 +9187,11 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         if mission_id:
             try:
                 _pause_started = asyncio.get_event_loop().time()
-                killed_while_paused = await _await_mission_resume(mission_id, stream_event)
+                killed_while_paused = await _await_mission_resume(mission_id, stream_event, preempted_total_seconds)
                 preempted_total_seconds += max(0.0, asyncio.get_event_loop().time() - _pause_started)
+                if preempted_total_seconds > preempted_published:
+                    preempted_published = preempted_total_seconds
+                    await _publish_preempted_seconds(mission_id, preempted_total_seconds)
                 if killed_while_paused:
                     await _clear_checkpoint()
                     return "MISSION TERMINATED: User requested cancellation via control plane."
@@ -9617,8 +9662,12 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                     mission_id,
                                     stream_event,
                                     RAVEN_PREEMPTION_WAIT_CAP_SECONDS,
+                                    preempted_total_seconds,
                                 )
                                 preempted_total_seconds += waited
+                                if preempted_total_seconds > preempted_published:
+                                    preempted_published = preempted_total_seconds
+                                    await _publish_preempted_seconds(mission_id, preempted_total_seconds)
                                 if not cleared:
                                     try:
                                         if await _is_kill_flag_set(mission_id):
