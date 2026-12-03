@@ -15,6 +15,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { seedAuth } from '../fixtures/mediaMocks';
 import { shotPath } from '../fixtures/climateMocks';
+import { guardianCollectorHealth, guardianInsights, guardianLocks } from '../fixtures/guardianMocks';
 
 const VIEWPORTS = [
   { name: 'phone-375', width: 375, height: 667, mobile: true },
@@ -62,6 +63,10 @@ async function mockAll(page: Page): Promise<Board> {
     if (p.startsWith('/api/guardian/recap/')) return route.fulfill({ json: { status: 'SUCCESS', recap: { week: { start: '', end: '' }, has_data: false,
       screen: null, top_apps: [], media: [], web: { top: [], blocked: [] }, comms: { calls: 0, call_contacts: 0, messages: 0, message_contacts: 0 },
       faith: { bible_days: 0 }, concerns: [], highlights: [] } } });
+    if (p.startsWith('/api/guardian/locks/')) return route.fulfill({ json: guardianLocks(decodeURIComponent(p.split('/').pop() || '')) });
+    if (p.startsWith('/api/guardian/collector-health/')) return route.fulfill({ json: guardianCollectorHealth() });
+    if (p.startsWith('/api/guardian/comms/')) return route.fulfill({ json: { days: 7, events: [] } });
+    if (p.startsWith('/api/guardian/insights/')) return route.fulfill({ json: guardianInsights(decodeURIComponent(p.split('/').pop() || '')) });
     if (p.startsWith('/api/guardian/journal/')) return route.fulfill({ json: { notes: [] } });
     if (p.startsWith('/api/guardian/activity/')) return route.fulfill({ json: { status: 'SUCCESS', events: [] } });
     if (p.startsWith('/api/usage/')) return route.fulfill({ json: { status: 'SUCCESS', days: [] } });

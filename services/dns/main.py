@@ -24,6 +24,10 @@ from services.common.secrets import secret_matches
 logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
+from services.common.central_log import install_central_logging  # noqa: E402
+
+install_central_logging("dns")
+
 _BACKGROUND_TASKS: set[asyncio.Task] = set()
 
 

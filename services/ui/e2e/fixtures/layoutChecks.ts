@@ -51,6 +51,7 @@ export async function expectClearOfBottomBar(page: Page): Promise<void> {
     const kids = content ? Array.from(content.querySelectorAll<HTMLElement>('*')) : [];
     let bottom = 0;
     for (const k of kids) {
+      if (k.closest('.sr-only')) continue;
       const b = k.getBoundingClientRect();
       if (b.height > 0 && getComputedStyle(k).position !== 'fixed') bottom = Math.max(bottom, b.bottom);
     }

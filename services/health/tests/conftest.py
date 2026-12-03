@@ -7,6 +7,7 @@ seed rows before the first request.
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,9 @@ from fastapi.testclient import TestClient
 from sqlmodel import SQLModel, create_engine
 
 from services.health import main as health_main
+from services.health.tests import frozen_clock
+
+TESTS_DIR = Path(__file__).resolve().parent
 
 
 def write_mini_seed(root: Path) -> Path:
@@ -107,6 +111,30 @@ def write_mini_seed(root: Path) -> Path:
     out = root / "fdc-seed.db"
     build_seed(out, foundation, sr, fndds_path, expect={"foundation": 2, "sr_legacy": 1, "fndds": 1})
     return out
+
+
+def _is_health_module(module) -> bool:
+    name = getattr(module, "__name__", "")
+    if name == "services.health" or name.startswith("services.health."):
+        return True
+    path = getattr(module, "__file__", None)
+    return bool(path) and Path(path).resolve().parent == TESTS_DIR
+
+
+@pytest.fixture(autouse=True)
+def frozen_clock_fixture(monkeypatch):
+    """Freeze the date seen by the health service and its tests.
+
+    The service reads the real clock in several modules, and so do the tests.
+    Patching each loaded module's imported ``date``/``datetime`` keeps both
+    sides on the same day, so a run that crosses midnight cannot split them.
+    """
+    frozen_clock.reset()
+    for module in list(sys.modules.values()):
+        if module is None or module is frozen_clock:
+            continue
+        if _is_health_module(module):
+            frozen_clock.freeze_module(module, monkeypatch)
 
 
 @pytest.fixture

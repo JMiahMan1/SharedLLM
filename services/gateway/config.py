@@ -165,6 +165,10 @@ SYSTEM_IDENTITY = "raven_system"
 # for an hour. Overridable via RAVEN_MAX_TOTAL_SECONDS env if a legitimately long
 # mission needs more time. Mirrors services/config.py's 1800s default.
 RAVEN_MAX_TOTAL_SECONDS = _safe_int("RAVEN_MAX_TOTAL_SECONDS", 1800)
+# If a mission is preempted continuously for longer than this cap, the agent
+# pauses it cleanly instead of failing it. The preemption itself never consumes
+# an inference retry.
+RAVEN_PREEMPTION_WAIT_CAP_SECONDS = _safe_int("RAVEN_PREEMPTION_WAIT_CAP_SECONDS", 1800)
 RAVEN_ITERATION_TIMEOUT = _safe_int("RAVEN_ITERATION_TIMEOUT", 600)
 RAVEN_HEARTBEAT_INTERVAL = _safe_int("RAVEN_HEARTBEAT_INTERVAL", 30)
 RAVEN_HUNG_THRESHOLD = _safe_int("RAVEN_HUNG_THRESHOLD", 600)

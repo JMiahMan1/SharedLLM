@@ -14,9 +14,11 @@ class _Redis:
     def __init__(self, entries):
         self.entries = entries
         self.num = None
+        self.key = None
 
     async def zrevrangebyscore(self, key, hi, lo, start=0, num=None):
         self.num = num
+        self.key = key
         return [json.dumps(e) for e in self.entries][:num]
 
 
@@ -35,7 +37,8 @@ def test_level_filter_keeps_only_matching_levels(monkeypatch):
     entries += [{"level": "WARNING", "message": "RESPONSE GET /a -> 401"}, {"level": "ERROR", "message": "RESPONSE GET /b -> 502"}]
     out, fake = _run(monkeypatch, entries, user_id="admin", limit=10, levels="warning,error")
     assert [e["level"] for e in out] == ["WARNING", "ERROR"]
-    assert fake.num == logging_main.LOG_MAX_ENTRIES
+    # A warning filter reads the protected index, not the INFO-filled main set.
+    assert fake.key == logging_main.IMPORTANT_KEY
 
 
 def test_warn_alias_and_no_filter(monkeypatch):
@@ -44,6 +47,7 @@ def test_warn_alias_and_no_filter(monkeypatch):
     assert [e["message"] for e in out] == ["a"]
     out, fake = _run(monkeypatch, entries, user_id="admin", limit=10)
     assert len(out) == 2 and fake.num == 100
+    assert fake.key == logging_main.ENTRIES_KEY
 
 
 def test_stored_entries_are_masked_again_on_the_way_out(monkeypatch):

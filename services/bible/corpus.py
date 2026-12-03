@@ -659,14 +659,21 @@ def require_version(session: Session, code: str, *, manifest_path: Path | None =
 
     A reading app that quietly serves the wrong translation is worse than one
     that says it has nothing, so this never falls back to a default.
+    Matching is case-insensitive and trims surrounding whitespace.
     """
-    row = session.exec(select(BibleVersion).where(BibleVersion.code == code)).first()
+    clean = str(code or "").strip().lower()
+    row = session.exec(
+        select(BibleVersion).where(func.lower(BibleVersion.code) == clean)
+    ).first()
     if row is not None:
         return row.code
-    known = {entry["code"]: entry for entry in catalogue(session, manifest_path=manifest_path)}
-    if code in known:
+    known = {
+        entry["code"].lower(): entry
+        for entry in catalogue(session, manifest_path=manifest_path)
+    }
+    if clean in known:
         raise ReferenceError(
-            f"Bible version {code!r} is not installed. {known[code]['note']}"
+            f"Bible version {known[clean]['code']!r} is not installed. {known[clean]['note']}"
         )
     available = ", ".join(
         entry["code"] for entry in known.values() if entry["installed"]
@@ -705,14 +712,14 @@ def register_edition(
         )
     if not str(name or "").strip():
         raise CorpusError(f"study edition {clean!r} needs a name")
-    require_version(session, version)
+    resolved_version = require_version(session, version)
     row = session.exec(
-        select(BibleEdition).where(BibleEdition.code == clean)
+        select(BibleEdition).where(func.lower(BibleEdition.code) == clean)
     ).first()
     if row is None:
-        row = BibleEdition(code=clean, version_code=version)
+        row = BibleEdition(code=clean, version_code=resolved_version)
         session.add(row)
-    row.version_code = version
+    row.version_code = resolved_version
     row.name = str(name).strip()
     row.publisher = str(publisher or "").strip()
     row.language = str(language or "en").strip() or "en"
@@ -733,34 +740,37 @@ def ensure_default_edition(session: Session, version: str) -> str:
     notes *against*. The row is named after the translation, which is honest: it
     is the text with nobody's commentary on it.
     """
+    clean_version = str(version or "").strip().lower()
     existing = session.exec(
         select(BibleEdition.code)
-        .where(BibleEdition.version_code == version)
+        .where(func.lower(BibleEdition.version_code) == clean_version)
         .order_by(BibleEdition.code)
         .limit(1)
     ).first()
     if existing:
-        return str(existing[0])
+        return existing if isinstance(existing, str) else str(existing[0])
     version_row = session.exec(
-        select(BibleVersion).where(BibleVersion.code == version)
+        select(BibleVersion).where(func.lower(BibleVersion.code) == clean_version)
     ).first()
-    name = version_row.name if version_row else version
+    resolved = version_row.code if version_row else clean_version
+    name = version_row.name if version_row else resolved
     license_class = version_row.license_class if version_row else "public_domain"
     register_edition(
         session,
-        code=version,
-        version=version,
+        code=resolved,
+        version=resolved,
         name=f"{name} (text only)",
         license_class=license_class,
     )
-    return version
+    return resolved
 
 
 def list_editions(session: Session, version: str | None = None) -> list[dict]:
     """Installed editions, richest first so the default needs no extra flag."""
     statement = select(BibleEdition)
     if version:
-        statement = statement.where(BibleEdition.version_code == version)
+        clean_version = str(version).strip().lower()
+        statement = statement.where(func.lower(BibleEdition.version_code) == clean_version)
     rows = session.exec(
         statement.order_by(
             BibleEdition.note_count.desc(), BibleEdition.code
@@ -800,23 +810,24 @@ def default_edition(session: Session, version: str) -> str:
 
 def require_edition(session: Session, version: str, edition: str | None = None) -> str:
     """Resolve a requested study edition, or fail naming the ones installed."""
-    require_version(session, version)
+    resolved_version = require_version(session, version)
     if edition:
+        clean_edition = str(edition).strip().lower()
         row = session.exec(
-            select(BibleEdition).where(BibleEdition.code == str(edition).strip().lower())
+            select(BibleEdition).where(func.lower(BibleEdition.code) == clean_edition)
         ).first()
         if row is None:
             available = ", ".join(entry["code"] for entry in list_editions(session))
             raise ReferenceError(
                 f"Study edition {edition!r} is not installed. Installed editions for "
-                f"{version}: {available or 'none'}."
+                f"{resolved_version}: {available or 'none'}."
             )
-        if row.version_code != version:
+        if row.version_code.lower() != resolved_version.lower():
             raise ReferenceError(
-                f"Study edition {row.code!r} explains {row.version_code}, not {version}."
+                f"Study edition {row.code!r} explains {row.version_code}, not {resolved_version}."
             )
         return row.code
-    return default_edition(session, version)
+    return default_edition(session, resolved_version)
 
 
 def edition_install_route(edition: dict) -> dict:
@@ -840,10 +851,11 @@ def edition_catalogue(session: Session, version: str | None = None) -> list[dict
     catalogued but not installed is listed with how an administrator adds it, so
     its absence reads as a task rather than a bug.
     """
-    installed = {entry["code"]: entry for entry in list_editions(session, version)}
+    clean_version = str(version).strip().lower() if version else None
+    installed = {entry["code"]: entry for entry in list_editions(session, clean_version)}
     entries: list[dict] = []
     for edition in load_editions():
-        if version and edition["version"] != version:
+        if clean_version and edition["version"].lower() != clean_version:
             continue
         row = installed.pop(edition["code"], None)
         entry = dict(edition)
@@ -855,7 +867,7 @@ def edition_catalogue(session: Session, version: str | None = None) -> list[dict
         entry["note"] = "" if row else edition_reader_note(edition)
         entries.append(entry)
     for _code, row in sorted(installed.items()):
-        if version and row["version"] != version:
+        if clean_version and row["version"].lower() != clean_version:
             continue
         entry = dict(row)
         entry["installed"] = True
@@ -909,9 +921,10 @@ def notes_summary(session: Session, code: str) -> dict:
     A column select through ``Session.exec`` yields bare values, not one-tuples,
     so each row is the kind itself.
     """
+    clean = str(code or "").strip().lower()
     kinds: dict[str, int] = {}
     for kind in session.exec(
-        select(StudyNote.kind).where(StudyNote.edition_code == code)
+        select(StudyNote.kind).where(func.lower(StudyNote.edition_code) == clean)
     ):
         key = str(kind)
         kinds[key] = kinds.get(key, 0) + 1
@@ -924,8 +937,9 @@ def record_edition_notes(session: Session, code: str, count: int | None = None, 
     Pass neither and the real figures are recounted from the stored rows, which
     is what a code rename needs: the notes moved, the summary did not.
     """
+    clean = str(code or "").strip().lower()
     row = session.exec(
-        select(BibleEdition).where(BibleEdition.code == code)
+        select(BibleEdition).where(func.lower(BibleEdition.code) == clean)
     ).first()
     if row is None:
         return
@@ -972,20 +986,22 @@ def remove_edition(session: Session, code: str) -> dict:
     from services.bible.models import StudyNote
 
     clean = str(code or "").strip().lower()
-    row = session.exec(select(BibleEdition).where(BibleEdition.code == clean)).first()
+    row = session.exec(
+        select(BibleEdition).where(func.lower(BibleEdition.code) == clean)
+    ).first()
     if row is None:
         raise ReferenceError(f"Study edition {clean!r} is not installed.")
-    if clean == row.version_code:
+    if clean == row.version_code.lower():
         raise ReferenceError(
             f"{clean!r} is the text-only edition for {row.version_code}; a translation "
             "is not a study Bible and cannot be removed."
         )
     removed = session.exec(
-        delete(StudyNote).where(StudyNote.edition_code == clean)
+        delete(StudyNote).where(func.lower(StudyNote.edition_code) == clean)
     ).rowcount
-    session.exec(delete(BibleEdition).where(BibleEdition.code == clean))
+    session.exec(delete(BibleEdition).where(func.lower(BibleEdition.code) == clean))
     session.commit()
-    return {"edition": clean, "notes_removed": int(removed or 0)}
+    return {"edition": row.code, "notes_removed": int(removed or 0)}
 
 
 def rename_edition(session: Session, old: str, new: str, *, name: str = "") -> dict:
@@ -1007,12 +1023,12 @@ def rename_edition(session: Session, old: str, new: str, *, name: str = "") -> d
     if source == target:
         raise CorpusError(f"{source!r} and {target!r} are the same study edition.")
     row = session.exec(
-        select(BibleEdition).where(BibleEdition.code == source)
+        select(BibleEdition).where(func.lower(BibleEdition.code) == source)
     ).first()
     if row is None:
         raise CorpusError(f"Study edition {source!r} is not installed.")
     clash = session.exec(
-        select(BibleEdition).where(BibleEdition.code == target)
+        select(BibleEdition).where(func.lower(BibleEdition.code) == target)
     ).first()
     if clash is not None:
         raise CorpusError(
@@ -1042,8 +1058,11 @@ def rename_edition(session: Session, old: str, new: str, *, name: str = "") -> d
 
 
 def list_books(session: Session, version: str) -> list[dict]:
+    clean_version = str(version or "").strip().lower()
     rows = session.exec(
-        select(BibleBook).where(BibleBook.version_code == version).order_by(BibleBook.order)
+        select(BibleBook)
+        .where(func.lower(BibleBook.version_code) == clean_version)
+        .order_by(BibleBook.order)
     ).all()
     return [
         {"osis": row.osis, "name": row.name, "chapters": row.chapters, "order": row.order}
@@ -1071,7 +1090,7 @@ def fetch_chapter(session: Session, version: str, osis: str, chapter: int) -> li
     the reader typed or tapped, and a lowercase "gen" must reach Genesis rather
     than come back as "gen is not in version kjv".
     """
-    require_version(session, version)
+    resolved = require_version(session, version)
     osis = resolve_book(osis) or ""
     if not osis:
         raise ReferenceError(f"{osis!r} is not one of the 66 canonical books")
@@ -1080,7 +1099,7 @@ def fetch_chapter(session: Session, version: str, osis: str, chapter: int) -> li
     rows = session.exec(
         select(BibleVerse)
         .where(
-            BibleVerse.version_code == version,  # type: ignore[arg-type]
+            BibleVerse.version_code == resolved,  # type: ignore[arg-type]
             BibleVerse.osis == osis,  # type: ignore[arg-type]
             BibleVerse.chapter == chapter,  # type: ignore[arg-type]
         )
@@ -1089,13 +1108,13 @@ def fetch_chapter(session: Session, version: str, osis: str, chapter: int) -> li
     if not rows:
         book_row = session.exec(
             select(BibleBook).where(
-                BibleBook.version_code == version, BibleBook.osis == osis  # type: ignore[arg-type]
+                BibleBook.version_code == resolved, BibleBook.osis == osis  # type: ignore[arg-type]
             )
         ).first()
         if book_row is None:
-            raise ReferenceError(f"{osis} is not in version {version}")
+            raise ReferenceError(f"{osis} is not in version {resolved}")
         raise ReferenceError(
-            f"{book_row.name} {chapter} is not in version {version} "
+            f"{book_row.name} {chapter} is not in version {resolved} "
             f"(that version has {book_row.chapters} chapters)"
         )
     return [_verse_payload(row) for row in rows]
@@ -1103,10 +1122,11 @@ def fetch_chapter(session: Session, version: str, osis: str, chapter: int) -> li
 
 def fetch_span(session: Session, version: str, span: VerseSpan) -> list[dict]:
     """Every verse a span covers, in canonical order."""
+    resolved = require_version(session, version)
     end_chapter = span.resolved_chapter_end
     out: list[dict] = []
     for chapter in range(span.chapter_start, end_chapter + 1):
-        for payload in fetch_chapter(session, version, span.book, chapter):
+        for payload in fetch_chapter(session, resolved, span.book, chapter):
             if payload["verse"] < span.verse_start:
                 continue
             if chapter == end_chapter and span.verse_end is not None and payload["verse"] > span.verse_end:
@@ -1114,7 +1134,7 @@ def fetch_span(session: Session, version: str, span: VerseSpan) -> list[dict]:
             out.append(payload)
     if not out:
         raise ReferenceError(
-            f"{span.display()} has no verses in version {version}"
+            f"{span.display()} has no verses in version {resolved}"
         )
     return out
 
@@ -1141,7 +1161,7 @@ def search_verses(
     problem than an honest answer. ``sanitize_like`` stops a reader typing
     ``%`` from matching the whole Bible.
     """
-    require_version(session, version)
+    resolved = require_version(session, version)
     cleaned = terms.strip()
     if not cleaned:
         raise ReferenceError("search text is empty")
@@ -1149,7 +1169,7 @@ def search_verses(
     statement = (
         select(BibleVerse)
         .where(
-            BibleVerse.version_code == version,  # type: ignore[arg-type]
+            BibleVerse.version_code == resolved,  # type: ignore[arg-type]
             BibleVerse.text.like(pattern, escape="\\"),  # type: ignore[attr-defined]
         )
         .order_by(BibleVerse.osis, BibleVerse.chapter, BibleVerse.verse)
