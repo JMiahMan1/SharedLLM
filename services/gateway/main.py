@@ -19791,6 +19791,15 @@ async def get_health_nutrition_day(request: Request, day: str | None = None):
     return await _health_json("GET", "/nutrition/day", request, params={"day": day})
 
 
+@app.get("/api/health/nutrition/history")
+async def get_health_nutrition_history(
+    request: Request, days: int = 30, end: str | None = None
+):
+    return await _health_json(
+        "GET", "/nutrition/history", request, params={"days": days, "end": end}
+    )
+
+
 @app.get("/api/health/food")
 async def get_health_food(request: Request, day: str | None = None, days: int = 0):
     return await _health_json("GET", "/food", request, params={"day": day, "days": days})
