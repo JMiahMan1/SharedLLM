@@ -12,9 +12,9 @@ Source: `../alpaca/arcade/app.py` (Flask, port 5001, container
 | Thing | Where | Notes |
 |---|---|---|
 | Games index (HTML) | `app.py` `"/"` (377) | renders `list_games()` cards |
-| Games index (JSON) | `app.py` `"/api/games"` (673) | `{success, games: [card…]}` with `?category=` filter; each card includes `"rating": _rating_stats(d)` (342), `plays`, `top_score`; regression-tested in `../alpaca` `20cf10c` |
+| Games index (JSON) | `app.py` `"/api/games"` (673) | `{success, games: [card...]}` with `?category=` filter; each card includes `"rating": _rating_stats(d)` (342), `plays`, `top_score`; regression-tested in `../alpaca` `20cf10c` |
 | Game detail (JSON) | `app.py` `"/api/games/<slug>"` (679) | card + full `scores` list + `prompt`: what the Jarvis Games tab should list |
-| Star ratings | `app.py:95-99` | `ratings.json` per game: votes with `stars` 1-5 → `{count, average}`; votes arrive at `POST /api/games/<slug>/rate` (902) |
+| Star ratings | `app.py:95-99` | `ratings.json` per game: votes with `stars` 1-5 -> `{count, average}`; votes arrive at `POST /api/games/<slug>/rate` (902) |
 | Scores / bests | per game dir (`scores.json`, `bests.json`) | top-five tables; scoring contract writes `/tmp/alpaca_score.json` on every finished run |
 | Web game | `/game/<slug>/index.html` (471) | HTML5/three.js games |
 | Desktop game | `/game/<slug>/game.py` (490) | launched via `/api/games/<slug>/launch` (498) and streamed; `/api/games/<slug>/stop` (540) |
@@ -35,7 +35,7 @@ re-implement.
   JSON slug array in the Identity `GlobalSetting` `arcade_featured_games`;
   Identity enforces admin rights on the forwarded credentials), else
   the six highest-rated games with ≥1 vote, else best benchmark score.
-- **UI**: `services/ui/src/components/family/ArcadeGames.tsx` on the Family →
+- **UI**: `services/ui/src/components/family/ArcadeGames.tsx` on the Family ->
   Games tab: featured shelf, full list, star ratings, plays, play links.
 - **Config**: `ALPACA_ARCADE_URL` (required, no default; set it in `.env`, e.g. `http://llm-host.local:5001`)
   is the gateway's server-side fetch target; `ALPACA_ARCADE_PUBLIC_URL`
@@ -92,7 +92,7 @@ re-implement.
 ## Family Games (phone-first collection)
 
 Benchmark games are whatever a model wrote. **Family Games** are a separate
-collection made for phones, shown first on Family → Games
+collection made for phones, shown first on Family -> Games
 (`services/ui/src/components/family/FamilyGames.tsx`):
 
 - **Where they come from.** (1) Hand-built games shipped with the arcade
@@ -149,13 +149,13 @@ it never touches a running, paused or restarting game.
    - If unset, fall back to **top-N by average rating** with a minimum vote
      count (so one 5★ vote cannot outrank a well-played game), N default 6.
    - Stored with the other global settings so it is managed from
-     Settings → Integrations and survives restarts.
+     Settings -> Integrations and survives restarts.
 2. **Gateway passthrough.** `/api/arcade/games` (read-only list: slug, label,
    rating, votes, kind web|desktop, thumbnail/screenshot), plus
    `/api/arcade/games/{slug}/launch|stop` passthrough for desktop titles, all
    behind the normal Jarvis auth and the internal secret. The arcade never
    needs to be exposed publicly.
-3. **Family → Games tab** shows two groups:
+3. **Family -> Games tab** shows two groups:
    - **Family games** (ours, later slices): Bible Trivia, Bible Memory Verses,
      Family Trivia, Draw & Guess. State lives in Talk rooms, scores feed the
      points ledger.
@@ -181,7 +181,7 @@ it never touches a running, paused or restarting game.
 1. Read-only arcade list + admin curation setting + Games tab display.
 2. Embed play for web games (mobile-first sizing). **Shipped**: the Play link
    opens `/play/<slug>?embed=1` in a modal inside the Family hub.
-3. Score bridge → points ledger → Talk message ("X scored N on Y").
+3. Score bridge -> points ledger -> Talk message ("X scored N on Y").
    **Shipped** for playable and desktop games: the embedded arcade posts the
    detected score and capture id to the Family page, which saves it under the
    signed-in member.
@@ -190,6 +190,12 @@ it never touches a running, paused or restarting game.
    `ratings.json` (same endpoint the arcade already uses). **Shipped**: the
    signed-in user's initials are sent through the authenticated gateway route,
    so a client cannot vote as someone else.
+
+## Android launcher icons and notification dots
+
+- **Per-icon notification dots**: Android notifications carry the shortcut id for the section/game they open when possible (`NotificationSections.java`, `NotificationShortcuts.java`). Launchers that attribute notifications to shortcuts (for example Pixel/Launcher3) can badge only that icon instead of the whole app.
+- **Game home-screen icons**: family/arcade games can be added as home-screen shortcuts. The Android app includes full-bleed game icon art (`GameIconArt.java`), a game shortcut picker/intent path (`GameShortcutPickerActivity.java`, `GameShortcutIntent.java`), and shortcut support for adding a game icon from the app. Home screen icons added from settings get their own notification dot on launchers that support shortcut badging.
+- **Badged game shortcut**: the launcher picker includes a Jarvis game shortcut entry so a game can be pinned as its own icon; notifications for that game/section can badge that shortcut where the launcher supports it.
 
 ## Open questions for the arcade side
 
