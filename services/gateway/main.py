@@ -206,6 +206,7 @@ from services.gateway.media_models import (
 from services.gateway.member_page import strip_technical
 from services.gateway.messaging import InferenceJobQueue, JobStatus
 from services.gateway.orchestrator import (
+    WORKSPACE_QUICK_PASS_TURNS,
     _get,
     call_ollama,  # noqa: F401 - tests patch main.call_ollama
     get_all_settings,
@@ -13340,6 +13341,9 @@ async def _run_workspace_turn(
             show_thinking=True,
             budget_path="workspace",
             harness="workspace",
+            # The quick pass is one task: enough rounds to read ~10 sources plus
+            # write one file, then conclude. Longer work hands off to a mission.
+            max_turns=WORKSPACE_QUICK_PASS_TURNS if mode == "single_task" else None,
         )
     finally:
         tool_cache.CONVERSATION.reset(conv_token)
