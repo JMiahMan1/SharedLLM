@@ -943,6 +943,435 @@ def stall_notice(path: str, pending: list[str]) -> str:
     )
 
 
+# ---------------------------------------------------------------------------
+# Named evidence: the items a brief or skeleton names explicitly
+# ---------------------------------------------------------------------------
+#
+# A brief often names the passages, terms, URLs and files it expects the
+# mission to fetch.  These helpers pull those names out generically so the loop
+# can tell which were fetched, nudge the model to batch the rest, and excuse a
+# bounded number of first fetches from the section-progress stall.
+
+#: One reply normally carries about this many evidence calls when the model
+#: batches them; used to size the first-fetch allowance.
+EVIDENCE_BATCH_SIZE = 4
+
+#: Cap on the cached-source digest attached to section guidance.
+SOURCE_DIGEST_EXCERPT_CHARS = 400
+SOURCE_DIGEST_TOTAL_CHARS = 1200
+
+_URL_RE = re.compile(r"https?://[^\s<>\"'`)\]]+", re.IGNORECASE)
+_QUOTED_RE = re.compile(r"`([^`\n]{2,120})`|\"([^\"\n]{2,120})\"|'([^'\n]{2,120})'")
+_PATH_RE = re.compile(
+    r"(?<![\w/])(?:\.{0,2}/)?(?:[\w.-]+/)*[\w.-]+\.(?:md|markdown|txt|json|csv|tsv|"
+    r"pdf|docx|doc|xlsx|xls|html?|xml|ya?ml|py|js|jsx|ts|tsx|go|rs|java|rb|sh|sql|"
+    r"toml|ini|cfg|conf|log)(?![\w])",
+    re.IGNORECASE,
+)
+_REFERENCE_RE = re.compile(
+    r"\b(?:[Cc]hapter|[Ss]ection|[Pp]art|[Aa]ppendix|[Ff]igure|[Tt]able|"
+    r"[Aa]rticle|[Cc]lause|[Rr]ule|[Ss]tep|[Pp]hase|[Vv]ersion|[Vv]olume|"
+    r"[Ii]ssue)\s+[0-9IVXLC][\w.:-]*"
+    r"|\b[A-Z]{2,6}[-\s]?\d{2,5}\b"
+    r"|\b[A-Z][A-Za-z0-9]+(?:\s+[A-Z0-9][\w-]*){0,3}\s+\d+:\d+(?:-\d+)?\b"
+)
+_EVIDENCE_FIELD_ORDER = (
+    "ref",
+    "reference",
+    "query",
+    "q",
+    "term",
+    "topic",
+    "title",
+    "path",
+    "file_path",
+    "url",
+)
+
+
+@dataclass(frozen=True)
+class NamedEvidence:
+    """One item the brief names explicitly, with the shape that named it."""
+
+    text: str
+    kind: str  # "url" | "path" | "term" | "reference"
+
+
+def _evidence_key(text: object) -> str:
+    """Case- and whitespace-insensitive identity for a named evidence item."""
+    return (
+        re.sub(r"\s+", " ", str(text or ""))
+        .strip()
+        .strip(".,;:()[]{}<>\"'`")
+        .lower()
+    )
+
+
+def extract_named_evidence(
+    text: str, *, exclude: Iterable[str] = ()
+) -> list[NamedEvidence]:
+    """Pull the URLs, paths, quoted terms and reference-like tokens out of text.
+
+    Order is stable and duplicates collapse to the first (strongest) kind, so a
+    URL is not also reported as a bare path.  ``exclude`` drops deliverable
+    paths, which are named in the brief but are outputs, not evidence.
+    """
+    if not text:
+        return []
+    excluded = {_evidence_key(item) for item in exclude if str(item or "").strip()}
+    found: dict[str, NamedEvidence] = {}
+    url_spans: list[tuple[int, int]] = []
+
+    def add(raw: object, kind: str) -> None:
+        value = str(raw or "").strip().strip(".,;:()[]{}<>\"'`")
+        key = _evidence_key(value)
+        if len(key) < 2 or len(key) > 120 or key in found or key in excluded:
+            return
+        if key.isdigit():
+            return
+        found[key] = NamedEvidence(value, kind)
+
+    for match in _URL_RE.finditer(text):
+        add(match.group(0), "url")
+        url_spans.append(match.span())
+    for match in _PATH_RE.finditer(text):
+        if any(start <= match.start() < end for start, end in url_spans):
+            continue
+        add(match.group(0), "path")
+    for match in _QUOTED_RE.finditer(text):
+        add(next((group for group in match.groups() if group), ""), "term")
+    for match in _REFERENCE_RE.finditer(text):
+        add(match.group(0), "reference")
+    return list(found.values())
+
+
+def remaining_named_evidence(
+    items: Iterable[NamedEvidence], fetched: Iterable[str]
+) -> list[NamedEvidence]:
+    """The named items whose identity is not in ``fetched``."""
+    seen = {_evidence_key(item) for item in fetched}
+    return [item for item in items if _evidence_key(item.text) not in seen]
+
+
+def named_evidence_in_text(items: Iterable[NamedEvidence], text: object) -> list[str]:
+    """The named items whose text appears in ``text`` (payload or result)."""
+    haystack = _evidence_key(text)
+    if not haystack:
+        return []
+    return [item.text for item in items if _evidence_key(item.text) in haystack]
+
+
+def required_first_fetch_cap(named_count: object, stall_steps: object) -> int:
+    """How many first fetches of named items may skip the stall clock.
+
+    Sized by the number of named items divided by a typical batch size, or a
+    quarter of the stall budget, whichever is smaller.  A brief that names any
+    evidence always gets at least one exempt fetch.
+    """
+    try:
+        count = max(0, int(named_count))
+        budget = max(0, int(stall_steps))
+    except (TypeError, ValueError):
+        return 0
+    if count <= 0:
+        return 0
+    by_batch = count // max(1, EVIDENCE_BATCH_SIZE)
+    by_budget = max(1, budget // 4)
+    return max(1, min(by_batch or 1, by_budget))
+
+
+def _replace_in_strings(value: object, old_key: str, new_text: str) -> object:
+    if isinstance(value, str):
+        if not old_key:
+            return value
+        pattern = re.compile(re.escape(old_key), re.IGNORECASE)
+        return pattern.sub(new_text, value) if pattern.search(value) else value
+    if isinstance(value, list):
+        return [_replace_in_strings(item, old_key, new_text) for item in value]
+    if isinstance(value, dict):
+        return {
+            key: _replace_in_strings(item, old_key, new_text)
+            for key, item in value.items()
+        }
+    return value
+
+
+def evidence_batch_calls(
+    template_call: object,
+    fetched_item: object,
+    remaining: Iterable[NamedEvidence],
+    *,
+    max_calls: int = 16,
+) -> list[dict]:
+    """Clone the single evidence call once per remaining item, ready to batch.
+
+    The fetched item's text is substituted where it appeared in the template;
+    when the template carried no such text, the first recognised evidence field
+    (ref, query, path, url and so on) is set to the item instead.
+    """
+    template = template_call if isinstance(template_call, dict) else {}
+    action = str(template.get("action") or template.get("@type") or "").strip()
+    nested = template.get("payload")
+    payload = (
+        nested
+        if isinstance(nested, dict)
+        else {
+            key: value
+            for key, value in template.items()
+            if key not in ("action", "@type", "payload")
+        }
+    )
+    old_key = _evidence_key(fetched_item)
+    calls: list[dict] = []
+    for item in list(remaining)[: max(0, int(max_calls))]:
+        clone = json.loads(json.dumps(payload, default=str))
+        replaced = False
+        if old_key:
+            for key, value in list(clone.items()):
+                new_value = _replace_in_strings(value, old_key, item.text)
+                if new_value != value:
+                    clone[key] = new_value
+                    replaced = True
+        if not replaced:
+            field = next(
+                (name for name in _EVIDENCE_FIELD_ORDER if name in clone), None
+            )
+            clone[field or "query"] = item.text
+        calls.append({"action": action, **clone})
+    return calls
+
+
+def evidence_batch_nudge(
+    template_call: object,
+    fetched_item: object,
+    remaining: Iterable[NamedEvidence],
+    *,
+    max_calls: int = 16,
+) -> str | None:
+    """A ready JSON array that fetches every remaining named item in one reply."""
+    items = list(remaining)
+    if len(items) < 2:
+        return None
+    calls = evidence_batch_calls(
+        template_call, fetched_item, items, max_calls=max_calls
+    )
+    if not calls:
+        return None
+    shown = min(len(items), max(0, int(max_calls)))
+    names = ", ".join(item.text for item in items[:shown])
+    more = f" (and {len(items) - shown} more)" if len(items) > shown else ""
+    return (
+        f"BATCH NUDGE: you fetched one named item per reply. {len(items)} named "
+        f"item(s) remain: {names}{more}. Fetch them all in ONE reply as a JSON "
+        f"array of tool calls, one per item, instead of one call per step:\n"
+        f"{json.dumps(calls, ensure_ascii=False)}"
+    )
+
+
+_STOPWORDS = frozenset(
+    {
+        "about",
+        "after",
+        "again",
+        "also",
+        "and",
+        "are",
+        "because",
+        "been",
+        "before",
+        "between",
+        "both",
+        "but",
+        "can",
+        "could",
+        "does",
+        "each",
+        "from",
+        "have",
+        "how",
+        "into",
+        "its",
+        "more",
+        "most",
+        "not",
+        "now",
+        "other",
+        "our",
+        "over",
+        "same",
+        "should",
+        "some",
+        "such",
+        "than",
+        "that",
+        "the",
+        "their",
+        "them",
+        "then",
+        "there",
+        "these",
+        "they",
+        "this",
+        "those",
+        "through",
+        "under",
+        "until",
+        "very",
+        "was",
+        "were",
+        "what",
+        "when",
+        "where",
+        "which",
+        "while",
+        "who",
+        "why",
+        "will",
+        "with",
+        "would",
+        "your",
+    }
+)
+
+
+def _section_reference_tokens(text: str) -> set[str]:
+    """Words and named items a pending section refers to."""
+    tokens = {_evidence_key(item.text) for item in extract_named_evidence(text)}
+    for word in re.findall(r"[A-Za-z][A-Za-z0-9'-]{3,}", text or ""):
+        lowered = word.lower()
+        if lowered not in _STOPWORDS:
+            tokens.add(lowered)
+    return {token for token in tokens if len(token) >= 4}
+
+
+def first_section_research_notice(
+    action_name: object,
+    payload: object,
+    *,
+    pending_sections: Iterable[str],
+    reason: str | None = None,
+    num_predict: object = 3072,
+) -> str | None:
+    """Allow one research fetch that names an item in the pending section.
+
+    The section-progress stall can arm before any section exists, and the very
+    first section then needs the fetch its own heading names.  This returns a
+    notice (never a refusal) for that single fetch; the caller consumes the
+    one-shot allowance afterwards.
+    """
+    if _normalized_action(action_name) not in _EXTERNAL_RESEARCH_ACTIONS:
+        return None
+    section = _first_pending(pending_sections)
+    if not section:
+        return None
+    wanted = _section_reference_tokens(section)
+    if not wanted:
+        return None
+    haystack = _evidence_key(json.dumps(payload or {}, ensure_ascii=False, default=str))
+    if not any(token in haystack for token in wanted):
+        return None
+    limit = section_write_max_chars(num_predict)
+    label = f"WRITE MODE ({reason})" if reason else "WRITE MODE"
+    return (
+        f"{label}: this research names an item from the pending section "
+        f"'{section}', so the first fetch is allowed once. After it lands, "
+        f"write section '{section}' in the deliverable as one "
+        f"WorkspaceFilePatchRequest call (at most {limit} chars)."
+    )
+
+
+def section_guidance_digest(
+    section: str,
+    required_items: Iterable[str] = (),
+    sources: dict[str, str] | None = None,
+    *,
+    source_files: dict[str, str] | None = None,
+    exclude: Iterable[str] = (),
+    max_excerpt_chars: int = SOURCE_DIGEST_EXCERPT_CHARS,
+    max_total_chars: int = SOURCE_DIGEST_TOTAL_CHARS,
+) -> str | None:
+    """The cached-source digest a pending section's guidance should carry.
+
+    References come from the section heading and the brief items for its file,
+    so a second deliverable that quotes the same sources gets their excerpts
+    without the model re-reading its own cache.  Sources the section does not
+    name are never included.
+    """
+    if not section or not sources:
+        return None
+    ref_text = "\n".join(
+        [section]
+        + [str(item) for item in required_items if str(item or "").strip()]
+    )
+    references = [
+        item.text for item in extract_named_evidence(ref_text, exclude=exclude)
+    ]
+    if not references:
+        return None
+    return section_source_digest(
+        references,
+        sources,
+        source_files=source_files,
+        section=section,
+        max_excerpt_chars=max_excerpt_chars,
+        max_total_chars=max_total_chars,
+    )
+
+
+def section_source_digest(
+    references: Iterable[str],
+    sources: dict[str, str],
+    *,
+    source_files: dict[str, str] | None = None,
+    section: str = "",
+    max_excerpt_chars: int = SOURCE_DIGEST_EXCERPT_CHARS,
+    max_total_chars: int = SOURCE_DIGEST_TOTAL_CHARS,
+) -> str | None:
+    """Bounded verbatim excerpts from cached sources the section references.
+
+    Only sources whose key or text contains one of ``references`` are included,
+    so a section never sees evidence it did not name.  Each excerpt is capped,
+    the total is capped, and every entry names its cache file.
+    """
+    keys = [
+        _evidence_key(item)
+        for item in references
+        if len(_evidence_key(item)) >= 4
+    ]
+    if not keys or not sources:
+        return None
+    excerpt_cap = max(80, int(max_excerpt_chars))
+    total_cap = max(excerpt_cap, int(max_total_chars))
+    lines: list[str] = []
+    used = 0
+    for source_key, text in sources.items():
+        if not isinstance(text, str) or not text.strip():
+            continue
+        haystack = f"{source_key}\n{text}".lower()
+        hit = next((key for key in keys if key in haystack), None)
+        if hit is None:
+            continue
+        body = re.sub(r"\s+", " ", text).strip()
+        index = body.lower().find(hit)
+        start = max(0, index - excerpt_cap // 4) if index >= 0 else 0
+        excerpt = body[start : start + excerpt_cap].strip()
+        if not excerpt:
+            continue
+        label = str((source_files or {}).get(source_key) or source_key)
+        entry = f"- {label}: \"{excerpt}\""
+        if used + len(entry) > total_cap:
+            break
+        lines.append(entry)
+        used += len(entry) + 1
+    if not lines:
+        return None
+    where = f" for section '{section}'" if section else ""
+    return (
+        f"CACHED SOURCE DIGEST{where} (do not re-read these; quote from them):\n"
+        + "\n".join(lines)
+    )
+
+
 @dataclass
 class SectionProgressStall:
     """Steps taken with a pending section and no section answered.
@@ -952,14 +1381,26 @@ class SectionProgressStall:
     progress: only an answered section resets the clock.  ``observe`` returns
     True exactly on the step that arms the stall (once per trigger); the
     ``armed`` flag stays up until a section is answered.
+
+    ``required_first_fetch_cap`` exempts a bounded number of steps whose calls
+    fetched a brief-named item for the first time.  Re-reads and open-ended
+    searches pass ``required_first_fetch=False`` and still advance the clock.
     """
 
     threshold: int
     steps: int = 0
     answered_seen: int = 0
     armed: bool = False
+    required_first_fetch_cap: int = 0
+    required_first_fetch_steps: int = 0
 
-    def observe(self, answered_total: int, *, pending: bool = True) -> bool:
+    def observe(
+        self,
+        answered_total: int,
+        *,
+        pending: bool = True,
+        required_first_fetch: bool = False,
+    ) -> bool:
         """Record one step and return True when it trips the stall."""
         answered = max(0, int(answered_total or 0))
         if not pending:
@@ -974,6 +1415,14 @@ class SectionProgressStall:
             self.armed = False
             return False
         self.answered_seen = answered
+        if (
+            required_first_fetch
+            and self.required_first_fetch_steps < max(0, int(self.required_first_fetch_cap))
+        ):
+            # The brief named this evidence; fetching it first is progress,
+            # within a cap so the model cannot research forever.
+            self.required_first_fetch_steps += 1
+            return False
         self.steps += 1
         if self.steps >= max(1, int(self.threshold)):
             crossed = not self.armed
@@ -1172,17 +1621,22 @@ def write_mode_refusal(
     num_predict: object = 3072,
     patch_anchor: str | None = None,
     previous_refusal: str | None = None,
+    write_mode_reason: str | None = None,
 ) -> str | None:
     """Pause research and repeated source reads, but answer deliverable reads.
 
-    Write-mode starts when a reply is cut off mid-write and ends as soon as one
-    pending section is answered. Reading a file or range not read before stays
-    allowed, since that is legitimate evidence gathering for the named section.
+    Write-mode starts when a reply is cut off mid-write, when the
+    section-progress stall arms, or at the write-now point, and ends as soon as
+    one pending section is answered. Reading a file or range not read before
+    stays allowed, since that is legitimate evidence gathering for the named
+    section. ``write_mode_reason`` is echoed in the notice so the model knows
+    which trigger is active.
     """
     section = _first_pending(pending_sections)
     if not deliverable_path or not section:
         return None
     normalized = _normalized_action(action_name)
+    label = f"WRITE MODE ({write_mode_reason})" if write_mode_reason else "WRITE MODE"
     if (
         patch_anchor
         and is_write_mode_deliverable_read(normalized, payload, deliverable_path)
@@ -1192,7 +1646,7 @@ def write_mode_refusal(
     def anchored(message: str) -> str:
         candidate = _append_patch_anchor(message, patch_anchor)
         repeated = (
-            "WRITE MODE: this exact request was already refused; the anchor you "
+            f"{label}: this exact request was already refused; the anchor you "
             "need is below.\n\n"
         )
         if patch_anchor and previous_refusal in (candidate, repeated + candidate):
@@ -1202,7 +1656,7 @@ def write_mode_refusal(
     limit = section_write_max_chars(num_predict)
     if normalized in _EXTERNAL_RESEARCH_ACTIONS:
         return anchored(
-            f"WRITE MODE: new research is paused until a section is written. "
+            f"{label}: new research is paused until a section is written. "
             f"Write ONLY section '{section}' in {deliverable_path} now, as one "
             f"WorkspaceFilePatchRequest call (at most {limit} chars)."
         )
@@ -1211,7 +1665,7 @@ def write_mode_refusal(
         entry = reads.get(_norm_path(path)) if path else None
         if _window_already_read(entry, payload):
             return anchored(
-                f"WRITE MODE: {path} was already read at step "
+                f"{label}: {path} was already read at step "
                 f"{int(entry.get('step') or 0)}; write section '{section}' in "
                 f"{deliverable_path} now, as one WorkspaceFilePatchRequest call "
                 f"(at most {limit} chars) from what you already have."

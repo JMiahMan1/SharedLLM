@@ -58,6 +58,15 @@ async def weather(request: Request, household: bool = False):
     return {**forecast, "heads_up": heads}
 
 
+@router.get("/alerts")
+async def weather_alerts(request: Request):
+    """Active official weather alerts for the home location."""
+    from services.gateway import main as gateway
+
+    await gateway._require_authenticated(request)
+    return await _call("GET", "/alerts")
+
+
 @router.get("/energy")
 async def weather_energy(request: Request, days: int = 30):
     from services.gateway import main as gateway

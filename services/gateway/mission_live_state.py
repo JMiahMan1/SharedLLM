@@ -25,6 +25,9 @@ MISSION_KEY_KINDS = (
     "history",
     "loopstate",
     "sections",
+    # The seconds the mission spent preempted: the worker reads them so a
+    # preemption does not count against the mission's deadline.
+    "preempted_s",
 )
 
 

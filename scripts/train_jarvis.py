@@ -135,7 +135,7 @@ def main() -> None:
     sermon.add_argument("--passage", required=True)
     sermon.add_argument("--title", default="")
     sermon.add_argument("--theme", default="")
-    sermon.add_argument("--translation", default="kjv")
+    sermon.add_argument("--translation", default="")
     sermon.add_argument("--points", type=int, default=3)
     sermon.add_argument("--series", default="")
 

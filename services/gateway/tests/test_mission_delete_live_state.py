@@ -31,6 +31,7 @@ def _mission_keys(mission_id=MISSION_ID):
         f"raven:mission:history:{mission_id}",
         f"raven:mission:loopstate:{mission_id}",
         f"raven:mission:sections:{mission_id}",
+        f"raven:mission:preempted_s:{mission_id}",
         f"raven:checkpoint:{mission_id}",
     ]
 
@@ -161,6 +162,7 @@ def _seed_old_state(fake_redis, event='{"type": "action", "data": "old mission"}
     fake_redis.strings[f"raven:mission:steer:{mission_id}"] = "keep going"
     fake_redis.strings[f"raven:mission:loopstate:{mission_id}"] = "{}"
     fake_redis.strings[f"raven:mission:sections:{mission_id}"] = '{"total": 3, "answered": 3}'
+    fake_redis.strings[f"raven:mission:preempted_s:{mission_id}"] = "42.5"
     fake_redis.strings[f"raven:checkpoint:{mission_id}"] = '{"iteration": 9}'
     fake_redis.lists[f"raven:mission:history:{mission_id}"] = [event]
 
@@ -220,7 +222,7 @@ async def test_clearing_state_can_preserve_the_live_control_keys(world):
         MISSION_ID, preserve=("owner", "pause", "steer")
     )
 
-    assert removed == 5
+    assert removed == 6
     assert world.strings[f"raven:mission:owner:{MISSION_ID}"] == "old-job"
     assert world.strings[f"raven:mission:pause:{MISSION_ID}"] == "PAUSED"
     assert world.strings[f"raven:mission:steer:{MISSION_ID}"] == "keep going"
@@ -229,6 +231,7 @@ async def test_clearing_state_can_preserve_the_live_control_keys(world):
         f"raven:mission:history:{MISSION_ID}",
         f"raven:mission:loopstate:{MISSION_ID}",
         f"raven:mission:sections:{MISSION_ID}",
+        f"raven:mission:preempted_s:{MISSION_ID}",
         f"raven:checkpoint:{MISSION_ID}",
     ):
         assert key not in world.strings and key not in world.lists

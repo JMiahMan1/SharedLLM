@@ -82,6 +82,23 @@ export interface WeatherHeadsUp {
   starts_at: number;
 }
 
+export interface WeatherAlert {
+  id: string;
+  event: string;
+  severity: string;
+  urgency: string;
+  headline: string;
+  description: string;
+  instruction: string;
+  area: string;
+  onset: number | null;
+  ends: number | null;
+  title: string;
+  body: string;
+  cancelled: boolean;
+  link: string;
+}
+
 export interface WeatherResponse {
   source: string;
   location: { name: string; latitude: number | null; longitude: number | null };
@@ -454,6 +471,17 @@ export function removeReminder(list: WeatherReminder[], id: string): WeatherRemi
   return list.filter((r) => r.id !== id);
 }
 
+export interface WeatherNotifications {
+  /** Storms, heavy rain, snow, wind, heat, cold and big temperature drops. */
+  storms: boolean;
+  /** Official US National Weather Service warnings. */
+  warnings: boolean;
+  /** One morning outlook a day, at `outlook_time`. */
+  outlook: boolean;
+  /** The household's admin reminders that name this person. */
+  reminders: boolean;
+}
+
 /** A person's own weather preference; null fields follow the household default. */
 export interface MyWeatherPrefs {
   location: WeatherLocation | null;
@@ -462,6 +490,9 @@ export interface MyWeatherPrefs {
   follow?: boolean;
   /** Read only: they follow their phone and it reported recently enough to use. */
   live?: boolean;
+  notifications?: WeatherNotifications;
+  /** Local "HH:MM" for the morning outlook. */
+  outlook_time?: string;
 }
 
 export interface WeatherSettings {

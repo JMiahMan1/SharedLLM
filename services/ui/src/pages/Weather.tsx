@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
-import { CloudOff, RefreshCw } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { AlertTriangle, CloudOff, RefreshCw, X } from 'lucide-react';
 import { useWeather } from '../hooks/useWeather';
 import { useAuth } from '../context/AuthContext';
 import { useMediaQuery } from '../hooks/useMediaQuery';
@@ -12,6 +14,8 @@ import WeatherDetailSheet from '../components/weather/WeatherDetailSheet';
 import WeatherEnergyLine from '../components/weather/WeatherEnergyLine';
 import { prefers24Hour } from '../components/weather/format';
 import type { DetailTarget } from '../components/weather/types';
+import { api } from '../services/api';
+import { formatClock, type WeatherAlert } from '../lib/weather';
 
 /**
  * Breakpoints are viewport widths, but the app shell's sidebar already takes
@@ -38,6 +42,78 @@ export default function Weather() {
   const [target, setTarget] = useState<DetailTarget | null>(null);
   const use24h = useMemo(() => prefers24Hour(), []);
   const [fallbackNowTs] = useState(() => Math.floor(Date.now() / 1000));
+  const [searchParams, setSearchParams] = useSearchParams();
+  const alertId = searchParams.get('alert') || '';
+  const alertsQuery = useQuery({
+    queryKey: ['weather-alerts'],
+    queryFn: () => api.getWeatherAlerts(),
+    staleTime: 5 * 60 * 1000,
+    refetchInterval: 5 * 60 * 1000,
+    retry: 1,
+  });
+  const selectedAlert: WeatherAlert | null = alertId
+    ? (alertsQuery.data?.items || []).find((a) => a.id === alertId) ?? null
+    : null;
+
+  const alertDetail = alertId ? (
+    <section
+      className="space-y-3 rounded-2xl border border-amber-400/30 bg-amber-500/10 p-4 sm:p-5"
+      data-testid="weather-alert-detail"
+      aria-label="Weather alert details"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <p className="text-[11px] font-black uppercase tracking-widest text-amber-200">Weather alert</p>
+          <h2 className="text-lg font-bold leading-snug text-white sm:text-xl">
+            {selectedAlert?.title || selectedAlert?.event || 'Weather alert'}
+          </h2>
+          {selectedAlert?.area ? <p className="text-xs text-amber-100/90">{selectedAlert.area}</p> : null}
+        </div>
+        <button
+          type="button"
+          aria-label="Close alert details"
+          onClick={() => {
+            const next = new URLSearchParams(searchParams);
+            next.delete('alert');
+            setSearchParams(next, { replace: true });
+          }}
+          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-200 hover:bg-white/10"
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+      {alertsQuery.isLoading ? (
+        <p className="text-sm text-amber-100">Loading alert details...</p>
+      ) : selectedAlert ? (
+        <div className="space-y-3 text-sm text-amber-50">
+          {(selectedAlert.severity || selectedAlert.urgency || selectedAlert.ends) && (
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-amber-100/90">
+              {selectedAlert.severity ? <span>Severity: {selectedAlert.severity}</span> : null}
+              {selectedAlert.urgency ? <span>Urgency: {selectedAlert.urgency}</span> : null}
+              {selectedAlert.ends ? <span>Until {formatClock(selectedAlert.ends, data?.utc_offset_seconds || 0, use24h)}</span> : null}
+            </div>
+          )}
+          {selectedAlert.description ? (
+            <div>
+              <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-amber-200">What is happening</p>
+              <p className="whitespace-pre-wrap leading-relaxed">{selectedAlert.description}</p>
+            </div>
+          ) : null}
+          {selectedAlert.instruction ? (
+            <div>
+              <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-amber-200">What to do</p>
+              <p className="whitespace-pre-wrap leading-relaxed">{selectedAlert.instruction}</p>
+            </div>
+          ) : null}
+          {!selectedAlert.description && !selectedAlert.instruction ? (
+            <p className="leading-relaxed">{selectedAlert.body || selectedAlert.headline || selectedAlert.event}</p>
+          ) : null}
+        </div>
+      ) : (
+        <p className="text-sm text-amber-100">This alert is no longer active. Check the forecast below for current conditions.</p>
+      )}
+    </section>
+  ) : null;
 
   const isTablet = useMediaQuery(TABLET_QUERY);
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
@@ -46,6 +122,7 @@ export default function Weather() {
   if (isLoading) {
     return (
       <div className="mx-auto w-full max-w-4xl space-y-4 p-3 sm:p-5" aria-busy="true">
+        {alertDetail}
         <p className="sr-only" role="status">Loading forecast...</p>
         <div className="glass-panel relative min-h-[272px] overflow-hidden rounded-[28px]">
           <div className="absolute inset-0 bg-gradient-to-b from-sky-700/70 via-sky-900/80 to-slate-950" aria-hidden="true" />
@@ -72,6 +149,7 @@ export default function Weather() {
   if (error || !data) {
     return (
       <div className="mx-auto max-w-4xl space-y-4 p-3 sm:p-5">
+        {alertDetail}
         <div className="glass-panel relative flex min-h-[240px] flex-col items-center justify-center gap-3 overflow-hidden rounded-3xl p-6 text-center">
           <div
             className="absolute inset-0 bg-gradient-to-br from-sky-900/40 via-slate-900/30 to-slate-950/50"
@@ -108,6 +186,36 @@ export default function Weather() {
       className={`mx-auto w-full space-y-4 overflow-x-hidden p-3 sm:p-5 ${isDesktop ? 'max-w-[1240px]' : 'max-w-4xl'}`}
       data-testid="weather-page"
     >
+      {alertDetail}
+
+      {alertsQuery.data?.items && alertsQuery.data.items.length > 0 && (
+        <div
+          className="space-y-2 rounded-2xl border border-amber-400/25 bg-amber-500/10 p-3.5"
+          data-testid="weather-active-alerts"
+        >
+          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-200">
+            <AlertTriangle size={14} aria-hidden="true" /> Active weather alerts
+          </p>
+          <ul className="space-y-1.5">
+            {alertsQuery.data.items.map((a) => (
+              <li key={a.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = new URLSearchParams(searchParams);
+                    next.set('alert', a.id);
+                    setSearchParams(next, { replace: true });
+                  }}
+                  className="w-full rounded-lg px-2 py-1.5 text-left text-xs text-amber-100 hover:bg-white/5"
+                >
+                  <span className="font-semibold">{a.title || a.event}</span>
+                  {a.severity ? <span className="text-amber-200/80"> ({a.severity})</span> : null}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {data.stale && (
         <WeatherStaleBanner fetchedAt={data.fetched_at} isFetching={isFetching} onRefresh={() => refetch()} />
       )}

@@ -72,7 +72,7 @@ class SermonRequest(BaseModel):
     passage: str
     title: str = ""
     theme: str = ""
-    translation: str = "kjv"
+    translation: str = ""
     audience: str = "a Sunday congregation"
     tone: str = "warm and expository"
     points: int = Field(default=3, ge=1, le=6)

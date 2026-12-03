@@ -6,6 +6,7 @@ import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { appName, duration } from '../../lib/phoneUsageFormat';
 import { earnedLine, howToEarn, lockedLine } from '../../lib/screenTimeText';
+import MetricCard from './MetricCard';
 
 /**
  * A member's own screen time (Phase 11 step 4): what is left today, or why the
@@ -74,19 +75,14 @@ export default function ScreenTimeCard() {
   const pctLeft = totalToday && status.remaining_min !== null ? Math.max(0, Math.min(100, Math.round((status.remaining_min / Math.max(1, totalToday)) * 100))) : null;
 
   return (
-    <section className="glass-panel rounded-2xl border border-white/10 p-4 sm:p-5 space-y-3" data-testid="screen-time-card">
-      <div className="flex items-center justify-between gap-2 border-b border-white/5 pb-3">
-        <div className="flex items-center gap-2.5">
-          <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${status.locked ? 'border-amber-400/30 bg-amber-400/10 text-amber-300' : 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300'}`}>
-            <Icon size={16} />
-          </div>
-          <h3 className="text-sm font-semibold text-white">Screen time</h3>
-        </div>
-        <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${status.locked ? 'border-amber-400/30 bg-amber-400/10 text-amber-200' : 'border-emerald-400/30 bg-emerald-400/10 text-emerald-200'}`}>
-          {status.locked ? 'Locked' : 'Unlocked'}
-        </span>
-      </div>
-
+    <MetricCard
+      testId="screen-time-card"
+      title="Screen time"
+      icon={Icon}
+      value={status.locked ? 'Locked' : status.remaining_min !== null ? duration(status.remaining_min * 60000) : 'No limit'}
+      unit={!status.locked && status.remaining_min !== null ? 'left' : undefined}
+      caption={status.locked ? 'The phone is resting for now.' : status.remaining_min !== null ? 'Time left today' : 'No daily limit today.'}
+    >
       {status.locked ? (
         <p className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-3 text-sm text-slate-200" data-testid="screen-time-locked">{lockedLine(status)}</p>
       ) : status.remaining_min !== null ? (
@@ -222,6 +218,6 @@ export default function ScreenTimeCard() {
           {askError && <p className="text-xs text-amber-300">{askError}</p>}
         </div>
       )}
-    </section>
+    </MetricCard>
   );
 }
