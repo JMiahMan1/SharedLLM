@@ -301,8 +301,12 @@ async def _call_ha(login: tuple[str, str], domain: str, service: str, entity_id:
     from services.execution import ha_client
 
     try:
-        return await ha_client.call_service(login[0], login[1], domain, service, entity_id, service_data,
-                                            origin=origin, source_device=source_device)
+        extra: dict[str, object] = {}
+        if origin is not None:
+            extra["origin"] = origin
+        if source_device is not None:
+            extra["source_device"] = source_device
+        return await ha_client.call_service(login[0], login[1], domain, service, entity_id, service_data, **extra)
     except aiohttp.ClientError as e:
         # ha_client already converts these, but keep the router self-sufficient
         return {"ok": False, "error": f"Home Assistant is unreachable: {e}"}
