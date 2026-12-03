@@ -76,9 +76,21 @@ async function serve(page: Page, server: Server): Promise<void> {
       }
       return route.fulfill({ json: server.prefs });
     }
-    // Media events endpoint for beloved
+    // Media events endpoint for beloved: the gateway answers with a map of event id to event.
     if (p === `/api/private-chat/chats/${TOKEN}/beloved/media-events`) {
-      return route.fulfill({ json: { me: 'parent', events: [] } });
+      return route.fulfill({ json: { me: 'parent', events: {} } });
+    }
+    // The study picker in Our details: no books chosen, and a household with no Calibre.
+    if (p === `/api/private-chat/chats/${TOKEN}/beloved/study-sources`) {
+      const current = { enabled: false, books: [], chapter_index: 0, updated_at: SEC };
+      if (req.method() === 'PUT') return route.fulfill({ json: { ...current, ...(req.postDataJSON() as object) } });
+      return route.fulfill({ json: current });
+    }
+    if (p === `/api/private-chat/chats/${TOKEN}/beloved/calibre-books`) {
+      return route.fulfill({ json: { available: false, books: [], reason: 'Calibre is not available right now.' } });
+    }
+    if (p === `/api/private-chat/chats/${TOKEN}/beloved/study/today`) {
+      return route.fulfill({ json: { study: null, enabled: false, books_count: 0 } });
     }
     const beloved = new RegExp(`^/api/private-chat/chats/${TOKEN}/beloved(?:/([a-z]+))?(?:/([0-9a-f]{32}))?$`).exec(p);
     if (beloved) {
@@ -235,7 +247,7 @@ test.describe('Beloved on every form factor', () => {
     await home.getByTestId('beloved-heart').click();
     await expect.poll(() => server.records.filter((r) => r.kind === 'heart').length).toBe(1);
     expect(JSON.parse(server.sent.find((s) => s.path.endsWith('/heart'))!.body).notify).toBe(true);
-    await beloved.getByRole('button', { name: 'Close Beloved' }).click();
+    await beloved.getByTestId('beloved-back').click();
     await expect(beloved).toHaveCount(0);
     await expect(page.getByTestId('private-beloved-open')).toHaveAttribute('aria-label', 'Beloved');
     await expect(indicator).toHaveCount(0);
