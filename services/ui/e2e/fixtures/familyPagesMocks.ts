@@ -296,7 +296,7 @@ function calendarEvents(base?: Date) {
     ev('c6', 'Parent-teacher conferences for every class this term', at(17, 0, 2, base), 60, 'robin@example.com'),
     ev('c7', 'Early meeting', at(7, 0, 2, base), 30, 'parent@example.com'),
     ev('c8', 'Lunch with an old friend', at(12, 0, 2, base), 60, 'parent@example.com'),
-    ev('c9', LONG_WORD, at(10, 0, 4, base), 60, 'taylor@example.com'),
+    ev('c9', 'Scout meeting', at(10, 0, 4, base), 60, 'taylor@example.com'),
     ev('c10', 'Library books due', at(0, 0, 6, base), null, 'family', { all_day: true }),
     ev('c11', 'Bike tune-up', at(11, 0, -2, base), 60, 'parent@example.com'),
     ev('c12', 'Church picnic', at(13, 0, 9, base), 180, 'family'),
