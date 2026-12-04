@@ -7,6 +7,7 @@ import type { TelemetryNotification } from '../../types/api';
 import { useAuth } from '../../context/AuthContext';
 import { useLocation } from '../../context/LocationContext';
 import { useSystemHealth } from '../../hooks/useSystemHealth';
+import { PHONE_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 import { relativeTime } from '../../lib/wanderTrips';
 import { useClearedAt, useDismissed, newerThan } from '../../lib/clearedAt';
 import SwipeToDismiss from '../ui/SwipeToDismiss';
@@ -117,6 +118,11 @@ const Header = () => {
   
   const { data: health, isLoading, error } = useSystemHealth();
 
+  // The full prompt overflows the phone header (the bar shares its row with the
+  // mic), so the narrow screen gets a short one. The aria-label stays the full
+  // sentence, so the control is still described the same way everywhere.
+  const isPhone = useMediaQuery(PHONE_QUERY);
+
   // The bell shows this user's own notices from the telemetry outbox: family
   // arrivals/departures, leave-by reminders, finished reports: the same
   // notices the Android app raises as system notifications. It used to show
@@ -200,7 +206,7 @@ const Header = () => {
               setNavOpen(false); setNavQuery(''); setNavActiveIndex(0);
             }
           }}
-          placeholder="Search pages, tabs & settings..."
+          placeholder={isPhone ? 'Search...' : 'Search pages, tabs & settings...'}
           data-global-search
           className="w-full glass-input pl-11 md:pl-12 lg:pr-14 h-10 text-sm md:h-12 md:text-lg"
           aria-label="Search pages, tabs and settings"
@@ -239,12 +245,16 @@ const Header = () => {
           <div className={`w-1.5 h-1.5 rounded-full ${isTracking ? 'bg-green-400' : 'bg-red-500'}`} />
         </div>
 
-        <div className="hidden sm:flex items-center gap-2 glass-panel neon-border px-4 py-2 text-sm">
+        {/* The dashboard banner is the one place a degraded system is spelled out,
+            so this dot only reports it (tooltip and aria-label, not a second
+            headline competing with that banner). */}
+        <div
+          className="hidden sm:flex items-center glass-panel neon-border px-3 py-2"
+          role="img"
+          aria-label={`System status: ${statusText}`}
+          title={`System status: ${statusText}`}
+        >
           <div className={`w-2 h-2 rounded-full ${statusColor} animate-pulse`} />
-          <span className="text-slate-300">Pulse:</span>
-          <span className={`font-semibold uppercase ${isReady ? 'text-green-400' : 'text-yellow-400'}`}>
-            {statusText}
-          </span>
         </div>
 
         {/* On every page, not only the dashboard: the sheet lives in the shell's

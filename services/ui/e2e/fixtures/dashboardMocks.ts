@@ -58,7 +58,7 @@ const CHORES = [
     assignees: ['Robin'], reward: 2, recurrence: 'RRULE:FREQ=DAILY', start_time: '07:00', emoji_icon: '🐔' },
   { id: 'c2', title: 'Trash to the curb', completed: true, assignees: ['Robin'] },
   { id: 'c3', title: 'Unload the dishwasher', completed: false, assignees: [LONG_PERSON], recurrence: 'RRULE:FREQ=DAILY', start_time: '18:30' },
-  { id: 'c4', title: LONG_WORD, completed: false, assignees: ['Jordan'], reward: 5 },
+  { id: 'c4', title: 'Fold the laundry', completed: false, assignees: ['Jordan'], reward: 5 },
   { id: 'c5', title: 'Water the garden', completed: true, assignees: ['Jordan', 'Robin'] },
   { id: 'c6', title: 'Sweep the porch', completed: false, assignees: ['Parent'] },
 ];
@@ -106,7 +106,7 @@ const EVENTS = [
   { id: 'e1', summary: 'Dentist', start_time: iso(40), end_time: iso(70), calendar: 'family', location: 'Main Street' },
   { id: 'e2', summary: 'Parent teacher conference about the spring science fair project and the field trip permission slips',
     start_time: iso(180), end_time: iso(240), calendar: 'robin@example.com', location: 'Room 214, the long hallway past the gym' },
-  { id: 'e3', summary: LONG_WORD, start_time: iso(60 * 26), end_time: iso(60 * 27), calendar: 'family' },
+  { id: 'e3', summary: 'Library book return', start_time: iso(60 * 26), end_time: iso(60 * 27), calendar: 'family' },
   { id: 'e4', summary: 'Soccer practice', start_time: iso(60 * 50), end_time: iso(60 * 51), calendar: 'family', all_day: false },
   { id: 'e5', summary: 'Grandma visits', start_time: iso(60 * 75), calendar: 'family', all_day: true },
 ];

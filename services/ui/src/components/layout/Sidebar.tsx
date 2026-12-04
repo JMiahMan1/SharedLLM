@@ -172,15 +172,22 @@ const SystemStatusFooter = ({ compact }: { compact: boolean }) => {
       : down === 0
         ? ['bg-green-500', 'All services online']
         : ['bg-amber-500', `${down} service${down === 1 ? '' : 's'} degraded`];
+  // The dashboard banner is the one place a degraded system is spelled out, so
+  // a degraded footer drops its duplicate sentence and keeps the dot, with the
+  // count left to the tooltip (the compact form never had the sentence shown).
+  const visibleText = down > 0 && !isError && health ? '' : text;
+  const title = [visibleText && !compact ? '' : text, isAdmin && info?.git_sha && info.git_sha !== 'unknown' ? `Build ${info.git_sha}` : '']
+    .filter(Boolean)
+    .join(' | ') || undefined;
 
   return (
     <div className={cn('px-4 pb-4 pt-2 mt-auto hidden', compact ? 'md:flex md:justify-center md:px-2' : 'md:block')}>
       <div
         className={cn('glass-card text-xs text-slate-500 flex items-center gap-2', compact ? 'p-2.5 justify-center' : 'px-4 py-2.5')}
-        title={compact ? `${text}${isAdmin && info?.git_sha && info.git_sha !== 'unknown' ? ` | Build ${info.git_sha}` : ''}` : (isAdmin && info?.git_sha && info.git_sha !== 'unknown' ? `Build ${info.git_sha}` : undefined)}
+        title={title}
       >
         <div className={`w-2 h-2 rounded-full shrink-0 ${dot}`} />
-        {!compact && <span className="truncate">{text}</span>}
+        {!compact && visibleText && <span className="truncate">{visibleText}</span>}
         {/* The build hash is for whoever is looking after the server, not for
             the family using it. */}
         {!compact && isAdmin && info && info.git_sha && info.git_sha !== 'unknown' && (

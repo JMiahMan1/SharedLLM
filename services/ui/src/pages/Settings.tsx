@@ -75,7 +75,7 @@ const Settings = () => {
   const themeLabel = theme === 'system' ? 'System' : theme === 'dark' ? 'Dark' : 'Light';
 
   return (
-    <div className="space-y-6 max-w-2xl mx-auto">
+    <div className="space-y-6 max-w-2xl mx-auto pb-[calc(var(--bottom-bar,0px)+var(--safe-bottom,0px)+1rem)]">
       <h1 className="text-2xl font-bold text-white">Settings</h1>
 
       <div className="glass-panel rounded-2xl p-4">
