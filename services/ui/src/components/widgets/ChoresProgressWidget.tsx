@@ -554,9 +554,9 @@ const ChoresProgressWidget = ({ settingsButton }: IWidgetProps) => {
             />
             <defs>
               <linearGradient id="progressGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#10b981" />
-                <stop offset="50%" stopColor="#06b6d4" />
-                <stop offset="100%" stopColor="#8b5cf6" />
+                <stop offset="0%" stopColor="var(--site-accent)" />
+                <stop offset="50%" stopColor="var(--site-accent)" stopOpacity="0.85" />
+                <stop offset="100%" stopColor="var(--site-accent)" />
               </linearGradient>
             </defs>
           </svg>

@@ -62,7 +62,7 @@ export function sourceFiles(dir = path.join(UI, 'src')) {
 }
 
 const CLASS_RE = new RegExp(
-  String.raw`(?<![\w:-])((?:hover:|focus:|active:)?)(text|bg|border|from|via|to)-(${COLORS.join('|')})(?:-(\d{2,3}))?(?:\/(\d{1,3}|\[[\d.]+\]))?(?![\w\-/\[])`,
+  String.raw`(?<![\w:-])((?:hover:|focus:|active:)?)(text|bg|border(?:-[lrtb])?|from|via|to|stroke)-(${COLORS.join('|')})(?:-(\d{2,3}))?(?:\/(\d{1,3}|\[[\d.]+\]))?(?![\w\-/\[])`,
   'g',
 );
 
@@ -104,7 +104,8 @@ const solidAccent = (c) => ACCENT.includes(c.color) && (c.kind === 'bg' || c.kin
 function accentValue(c) {
   const { kind, shade, alpha } = c;
   if (kind === 'text') return mix(shade <= 400 ? 'var(--site-accent-text)' : 'var(--site-accent)', alpha);
-  if (kind === 'border') return mix('var(--site-accent)', Math.max(alpha, 0.3));
+  if (kind === 'border' || kind.startsWith('border-')) return mix('var(--site-accent)', Math.max(alpha, 0.3));
+  if (kind === 'stroke') return mix('var(--site-accent)', alpha);
   if (shade >= 800) return mix('var(--site-accent)', Math.min(alpha, 0.2));
   return mix('var(--site-accent)', alpha);
 }
@@ -130,11 +131,12 @@ function lightValue(c, pal) {
     if (CHROMA.includes(color) && shade >= 800) return mix(pal[color]['100'], Math.max(alpha, 0.6));
     return null;
   }
-  if (kind === 'border') {
+  if (kind === 'border' || kind.startsWith('border-')) {
     if (darkNeutral || color === 'white') return 'var(--color-border-soft)';
     if (CHROMA.includes(color) && shade >= 800) return pal[color]['200'];
     return null;
   }
+  if (kind === 'stroke') return null;
   // Gradient stops: Tailwind composes them from these variables.
   if (darkNeutral) return mix('var(--ht-surface)', Math.max(alpha, 0.6));
   if (CHROMA.includes(color) && shade >= 800) return mix(pal[color]['100'], Math.max(alpha, 0.6));
@@ -168,10 +170,11 @@ function darkValue(c, pal) {
     if (darkNeutral) return alpha >= 0.6 ? mix('var(--ht-surface)', alpha) : 'var(--site-card-bg)';
     return null;
   }
-  if (kind === 'border') {
+  if (kind === 'border' || kind.startsWith('border-')) {
     if (darkNeutral) return 'var(--color-border-soft)';
     return null;
   }
+  if (kind === 'stroke') return null;
   // Gradient stops: Tailwind composes them from these variables.
   if (darkNeutral) return mix('var(--ht-surface)', Math.max(alpha, 0.6));
   return null;
@@ -179,6 +182,9 @@ function darkValue(c, pal) {
 
 const PROP = {
   text: 'color', bg: 'background-color', border: 'border-color',
+  'border-l': 'border-left-color', 'border-r': 'border-right-color',
+  'border-t': 'border-top-color', 'border-b': 'border-bottom-color',
+  stroke: 'stroke',
   from: '--tw-gradient-from', via: '--tw-gradient-via', to: '--tw-gradient-to',
 };
 
