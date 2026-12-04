@@ -48,7 +48,8 @@ export default function MemberCard({ title, icon: Icon, tone = 'text-sky-300', t
       ) : error ? (
         <p className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-3 text-xs text-amber-300" data-testid={`${testId}-error`}>{error}</p>
       ) : empty ? (
-        <p className="rounded-xl border border-white/5 bg-white/[0.02] p-3 text-xs text-slate-400" data-testid={`${testId}-empty`}>{empty}</p>
+        // A quiet note, not another box: the card is already the box.
+        <p className="border-l-2 border-white/10 py-1 pl-3 pr-2 text-xs text-slate-400" data-testid={`${testId}-empty`}>{empty}</p>
       ) : (
         children
       )}

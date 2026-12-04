@@ -22,9 +22,40 @@ const THEMES = pack.themes.filter((t) => t.scope !== 'android_widget').map((t) =
 const PAGES = [
   '/', '/settings', '/notes', '/recipes', '/family', '/calendar', '/media',
   '/wander', '/fitness', '/bible', '/remote', '/knowledge', '/workspaces', '/docs', '/identity', '/admin',
+  '/profile', '/profile/robin',
 ];
 /** WCAG AA for large text; anything under it is hard to read for everyone. */
 const MIN_TEXT = 3;
+
+/**
+ * A full profile, so the profile pages are measured as they are drawn rather
+ * than as the state an empty answer would leave them in.
+ */
+const PROFILE_CARDS = [
+  { area: 'bible', state: 'ok', data: { streak_current: 6, days_read: 44, chapters_read: 120, books_read: 3, points: 260,
+    achievements: ['A week in the Word'], window: [{ day: '2026-05-09', count: 2 }, { day: '2026-05-10', count: 4 }], quiz_today: { correct: 7, total: 10 } } },
+  { area: 'activity', state: 'ok', data: { steps_today: 8123, steps_average: 9000, workout_count: 3, drive_distance_miles: 112, points: 220, achievements_earned: 4 } },
+  { area: 'health', state: 'ok', data: { habits: [{ key: 'water', title: 'Water goal', current: 3, best: 9, today_done: true }], week: { days_logged: 6, averages: { sleep_minutes: 436 } } } },
+  { area: 'garden', state: 'ok', data: { streak_current: 5, streak_longest: 5, care_logs: 9, achievements: ['Green thumb'], points: 25 } },
+  { area: 'recipes', state: 'ok', data: { times_cooked: 14, recipes_cooked: 5, ratings_given: 4, most_made: [{ id: 'cookbook/chili.md', title: 'Chili', made_by_me: 6, mine: 5, rating: 4.7 }], favourites: [{ id: 'cookbook/tacos.md', title: 'Tacos', made_by_me: 4, mine: 4, rating: 4.2 }] } },
+  { area: 'games', state: 'ok', data: { best_score: 15200, crowns: 2, podiums: 5, total_games: 31, bible_quiz_today: { correct: 7, total: 10 }, games: [{ slug: 'family-checkers', title: 'Checkers', collection: 'family', best: 900, rank: 1, plays: 12 }] } },
+  { area: 'jarvis_use', state: 'ok', data: { days: 30, total: 214, top: [{ label: 'Music, video and podcasts', count: 90 }, { label: 'Bible', count: 60 }] } },
+];
+
+function profile(username: string, own: boolean) {
+  const cards = own ? PROFILE_CARDS : PROFILE_CARDS.map((c) => (['activity', 'health', 'garden', 'recipes', 'jarvis_use'].includes(c.area)
+    ? { area: c.area, state: 'hidden', data: null }
+    : c));
+  return {
+    username, own, person: { username, display_name: own ? 'Test Admin' : 'Robin' },
+    cards,
+    sharing: {
+      areas: ['garden', 'recipes'], available: ['garden', 'recipes', 'jarvis_use'],
+      activity_sharing: { enabled: true, audience: 'circle', share: ['totals', 'bible'] },
+      health_shares: [{ viewer: 'robin', scope: 'sleep' }],
+    },
+  };
+}
 
 async function mockApi(page: Page, themeId: string) {
   await page.route((url: URL) => url.pathname.startsWith('/execute/'), (route: Route) => route.fulfill({ json: { status: 'SUCCESS' } }));
@@ -32,6 +63,13 @@ async function mockApi(page: Page, themeId: string) {
     const p = new URL(route.request().url()).pathname;
     if (p === '/api/users/me') return route.fallback();
     if (p === '/api/users/me/theme') return route.fulfill({ json: { theme_id: themeId, packs: [] } });
+    // The profile page's own answers, every area drawn.
+    if (p === '/api/profile/stats/me') return route.fulfill({ json: profile('admin', true) });
+    if (p === '/api/profile/stats/robin') return route.fulfill({ json: profile('robin', false) });
+    if (p === '/api/users/family-directory') return route.fulfill({ json: [
+      { username: 'admin', display_name: 'Test Admin', nextcloud_user: null, avatar: null },
+      { username: 'robin', display_name: 'Robin', nextcloud_user: null, avatar: null },
+    ] });
     // Endpoints whose real response is an object with a list inside.
     if (p === '/api/geo/stars') return route.fulfill({ json: { user_id: 'admin', stars: 0, grants: [] } });
     if (p === '/api/storage/learning') return route.fulfill({ json: { items: [] } });

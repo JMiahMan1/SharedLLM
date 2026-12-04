@@ -23,28 +23,37 @@ const HEALTH_WORDS: Record<string, string> = {
 export default function SharingPanel({ sharing }: { sharing: SharingState | null | undefined }) {
   const queryClient = useQueryClient();
   const [pending, setPending] = useState<ShareArea | null>(null);
+  // The switch answers before the server does, so it never appears stuck or
+  // snaps back; the draft holds that until the answer lands (and is dropped
+  // when it does, or when it fails and the switch must go back).
+  const [draft, setDraft] = useState<Partial<Record<ShareArea, boolean>>>({});
   const save = useMutation({
     mutationFn: (areas: ShareArea[]) => api.setProfileSharing(areas),
     onSuccess: (next) => {
       queryClient.setQueryData(['profile-stats', 'me'], (old: unknown) =>
         old && typeof old === 'object' ? { ...(old as object), sharing: next } : old);
       void queryClient.invalidateQueries({ queryKey: ['profile-stats'] });
+      setDraft({});
       toast.success('Saved');
     },
-    onError: () => toast.error('Could not save that just now'),
+    onError: () => {
+      setDraft({});
+      toast.error('Could not save that just now');
+    },
     onSettled: () => setPending(null),
   });
 
   if (!sharing) {
     return (
-      <section className="glass-panel rounded-2xl border border-white/10 p-4 text-sm text-amber-300" data-testid="profile-sharing">
+      <section id="profile-sharing" className="glass-panel rounded-2xl border border-white/10 p-4 text-sm text-amber-300" data-testid="profile-sharing">
         Your sharing choices could not be read just now.
       </section>
     );
   }
-  const on = new Set(sharing.areas ?? []);
+  const on = new Set<ShareArea>(sharing.available.filter((a) => (a in draft ? draft[a] : (sharing.areas ?? []).includes(a))));
   const toggle = (area: ShareArea, next: boolean) => {
     const areas = sharing.available.filter((a) => (a === area ? next : on.has(a)));
+    setDraft((d) => ({ ...d, [area]: next }));
     setPending(area);
     save.mutate(areas);
   };
@@ -62,7 +71,7 @@ export default function SharingPanel({ sharing }: { sharing: SharingState | null
       : 'Off.';
 
   return (
-    <section className="glass-panel space-y-3 rounded-2xl border border-white/10 p-4 sm:p-5" data-testid="profile-sharing" aria-labelledby="profile-sharing-title">
+    <section id="profile-sharing" className="glass-panel space-y-3 rounded-2xl border border-white/10 p-4 sm:p-5" data-testid="profile-sharing" aria-labelledby="profile-sharing-title">
       <div className="flex items-center gap-2.5">
         <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04]"><Eye size={16} className="text-purple-300" aria-hidden /></span>
         <div>
