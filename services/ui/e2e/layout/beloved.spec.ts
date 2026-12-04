@@ -76,6 +76,10 @@ async function serve(page: Page, server: Server): Promise<void> {
       }
       return route.fulfill({ json: server.prefs });
     }
+    // The couple's cycle support is off unless both opt in; keep the Support tab out of these tests.
+    if (p === `/api/private-chat/chats/${TOKEN}/beloved/cycle-support`) {
+      return route.fulfill({ json: { available: false } });
+    }
     // Media events endpoint for beloved: the gateway answers with a map of event id to event.
     if (p === `/api/private-chat/chats/${TOKEN}/beloved/media-events`) {
       return route.fulfill({ json: { me: 'parent', events: {} } });
