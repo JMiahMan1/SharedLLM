@@ -190,3 +190,42 @@ export function firstName(display: string): string {
 export function cardOf<T>(stats: ProfileStats | undefined, area: ProfileArea): ProfileCard<T> | undefined {
   return stats?.cards.find((c) => c.area === area) as ProfileCard<T> | undefined;
 }
+
+/** What each area's card needs before its numbers can be drawn at all. */
+const AREA_FIELDS: Record<ProfileArea, Record<string, 'number' | 'array'>> = {
+  bible: {
+    streak_current: 'number', days_read: 'number', chapters_read: 'number',
+    points: 'number', achievements: 'array', // the reading window is drawn only when it arrives
+  },
+  activity: {},                        // every number here is optional
+  health: { habits: 'array' },
+  garden: { streak_current: 'number', care_logs: 'number', points: 'number', achievements: 'array' },
+  recipes: {
+    times_cooked: 'number', recipes_cooked: 'number', ratings_given: 'number',
+    most_made: 'array', favourites: 'array',
+  },
+  games: { best_score: 'number', crowns: 'number', games: 'array' },
+  jarvis_use: { days: 'number', total: 'number', top: 'array' },
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * A card whose data the server never sent (or sent half of) reads as its empty
+ * state, never as a crash: the numbers a card would print are exactly the ones
+ * it has. A response that is not a profile at all does not reach here - the
+ * page checks that before drawing anything.
+ */
+export function shapeCard(card: ProfileCard): ProfileCard {
+  if (card.state !== 'ok') return card;
+  const data = card.data;
+  if (!isRecord(data)) return { ...card, state: 'empty', data: null };
+  for (const [key, kind] of Object.entries(AREA_FIELDS[card.area] ?? {})) {
+    if (kind === 'array' ? !Array.isArray(data[key]) : typeof data[key] !== 'number') {
+      return { ...card, state: 'empty', data: null };
+    }
+  }
+  return card;
+}

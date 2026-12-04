@@ -9,6 +9,8 @@ import {
   ExternalLink,
   Info
 } from 'lucide-react';
+import { ErrorReference } from './ui/StateViews';
+import { errorReference } from '../lib/errorRef';
 
 interface Props {
   children: ReactNode;
@@ -238,9 +240,13 @@ class ErrorBoundary extends Component<Props, State> {
             <ShieldAlert className="w-14 h-14 text-[var(--site-accent)] mx-auto mb-5" />
             <h1 className="text-2xl font-bold text-[var(--site-text)] mb-2">Something went wrong</h1>
 
-            <p className="text-[var(--site-text-muted)] mb-6">
+<p className="text-[var(--site-text-muted)] mb-6">
               Something went wrong. Try again.
             </p>
+
+            <div className="mb-4 flex justify-center">
+              <ErrorReference reference={errorReference(error)} />
+            </div>
 
             <div className="flex flex-col sm:flex-row gap-4 justify-center">
               <button

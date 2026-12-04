@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Check, Hash, RefreshCw } from 'lucide-react';
 import { HEADER_ACTION } from './PageHeader';
+import { copyReference } from '../../lib/errorRef';
 
 /**
  * Loading, error and empty states for the home pages, so each one looks and
@@ -50,11 +52,13 @@ export interface EmptyAction {
   onClick?: () => void;
 }
 
-export function EmptyState({ icon, title, detail, action, children }: {
+export function EmptyState({ icon, title, detail, action, children, testId = 'empty-state' }: {
   icon?: ReactNode; title: string; detail?: ReactNode; action?: EmptyAction | null; children?: ReactNode;
+  /** A page with more than one kind of empty names its own so tests can tell them apart. */
+  testId?: string;
 }) {
   return (
-    <div className="glass-panel rounded-2xl border border-white/10 p-6 text-center" data-testid="empty-state">
+    <div className="glass-panel rounded-2xl border border-white/10 p-6 text-center" data-testid={testId}>
       {icon && <div className="mx-auto mb-2 flex justify-center text-slate-500" aria-hidden>{icon}</div>}
       <p className="text-base font-medium text-slate-100">{title}</p>
       {detail ? <p className="mx-auto mt-1 max-w-md text-sm text-slate-400">{detail}</p> : null}
@@ -64,5 +68,34 @@ export function EmptyState({ icon, title, detail, action, children }: {
       )}
       {children}
     </div>
+  );
+}
+
+/**
+ * The reference an error shows so anyone reporting it has something exact to
+ * quote: a short code, copyable with one tap, that stays the same while the
+ * error stays the same.
+ */
+export function ErrorReference({ reference }: { reference: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      data-testid="error-reference"
+      aria-label={`Copy the error reference ${reference}`}
+      title="Copy this reference to quote in a report"
+      onClick={() => {
+        void copyReference(reference).then((ok) => {
+          if (!ok) return;
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 2000);
+        });
+      }}
+      className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1 font-mono text-xs text-slate-300 transition-colors hover:bg-white/10"
+    >
+      {copied ? <Check size={13} className="text-emerald-300" aria-hidden /> : <Hash size={13} className="text-slate-400" aria-hidden />}
+      <span data-testid="error-reference-value">{reference}</span>
+      <span className="text-slate-400">{copied ? 'Copied' : 'Copy'}</span>
+    </button>
   );
 }
