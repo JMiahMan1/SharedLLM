@@ -135,7 +135,7 @@ export default function BelovedPage({
 
   return (
     <div
-      className="fixed inset-0 z-[85] flex flex-col bg-gradient-to-b from-[#1a0b16] via-slate-950 to-slate-950"
+      className="fixed inset-0 z-[85] flex flex-col bg-[var(--ht-bg)]"
       role="dialog"
       aria-modal="true"
       aria-label="Beloved"

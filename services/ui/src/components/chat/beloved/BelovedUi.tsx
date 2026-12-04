@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 
 export function Card({ children, onClick, testId }: { children: ReactNode; onClick?: () => void; testId?: string }) {
-  const className = 'block w-full min-w-0 rounded-2xl border border-rose-300/10 bg-white/[0.04] p-3.5 text-left backdrop-blur';
+  const className = 'block w-full min-w-0 rounded-2xl border border-rose-300/10 bg-[var(--ht-surface)] p-3.5 text-left backdrop-blur';
   return onClick ? (
-    <button type="button" onClick={onClick} className={`${className} min-h-11 hover:bg-white/[0.07]`} data-testid={testId}>
+    <button type="button" onClick={onClick} className={`${className} min-h-11 hover:border-rose-300/30`} data-testid={testId}>
       {children}
     </button>
   ) : (
