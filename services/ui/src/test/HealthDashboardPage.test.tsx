@@ -207,6 +207,7 @@ function renderHealthWithRoutes() {
         <Routes>
           <Route path="/fitness" element={<Health />} />
           <Route path="/fitness/:metric" element={<MetricRouteStub />} />
+          <Route path="/cycle" element={<div data-testid="metric-route-stub">cycle</div>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -300,7 +301,7 @@ describe('the Health dashboard keeps the whole inventory reachable', () => {
       [/Open nutrition and meal logging/i, 'nutrition'],
       [/Open food and water/i, 'water'],
       [/Open fasting/i, 'fasting'],
-      [/Open cycle log and sharing/i, 'cycle'],
+      [/Open cycle calendar/i, 'cycle'],
       [/Open screen time/i, 'screen_time'],
       [/Open family challenge/i, 'family_challenge'],
     ];

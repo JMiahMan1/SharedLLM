@@ -30,6 +30,45 @@ const DIRECT_ROUTES = [
   { route: 'screen_time', testId: 'screen-time-detail', part: 'screen-time-detail-controls' },
 ];
 
+function isoDay(offset: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function enabledCycle() {
+  const lastStart = isoDay(-9);
+  const nextStart = isoDay(19);
+  return {
+    applicable: true, enabled: true, is_minor: false, age_band: 'adult', age_known: true,
+    average_cycle_length: 28, average_period_length: 5, guardian_username: null, show_fertile_window: true,
+    summary: {
+      has_data: true, phase: 'follicular', phase_label: 'Follicular', cycle_day: 10,
+      cycle_length_used: 28, cycle_length_source: 'observed', period_length_used: 5,
+      last_period_start: lastStart, next_period_start: nextStart, days_until_next_period: 19,
+      estimated_ovulation_day: 14, irregular: false, variation_days: 2, confidence: 'medium',
+      detail: 'Cycle day 10 of an estimated 28-day cycle.',
+      disclaimer: 'Estimates only, based on logged dates.',
+    },
+    guidance: {
+      phase: 'follicular', title: 'Follicular', teen: false, age_band: 'adult',
+      disclaimer: 'General health information, not a diagnosis.',
+      sections: [
+        { key: 'energy', label: 'Energy and exercise', items: [{ text: 'Steady energy is common in this phase.', confidence: 'may_help' }] },
+        { key: 'food', label: 'Food suggestions', items: [{ text: 'Build meals around vegetables and protein.', confidence: 'well_supported', links: [{ label: 'Nutrition logging', href: '/fitness/nutrition' }] }] },
+      ],
+    },
+    periods: [
+      { id: 2, start_day: lastStart, end_day: isoDay(-5), flow: 'medium', note: '', source: 'manual', external_id: null, created_at: `${lastStart}T00:00:00Z` },
+      { id: 1, start_day: isoDay(-37), end_day: isoDay(-33), flow: 'medium', note: '', source: 'manual', external_id: null, created_at: `${isoDay(-37)}T00:00:00Z` },
+    ],
+    logs: [
+      { id: 1, day: isoDay(-1), symptoms: ['cramps', 'fatigue'], mood: 3, energy: 4, bbt_c: null, ovulation_test: null, note: '', updated_at: `${isoDay(-1)}T09:00:00Z` },
+      { id: 2, day: isoDay(-2), symptoms: ['cramps'], mood: 4, energy: 3, bbt_c: null, ovulation_test: null, note: '', updated_at: `${isoDay(-2)}T09:00:00Z` },
+    ],
+  };
+}
+
 async function open(page: Page) {
   const home = await mockHome(page, 'admin');
   const unknownHealth = await mockHealth(page);
@@ -94,6 +133,25 @@ test.describe('health detail pages on every form factor', () => {
     expect(run.errors).toEqual([]);
     expect(run.unknownHealth).toEqual([]);
     expect(run.home.unmocked).toEqual([]);
+  });
+
+  test('the cycle calendar has its own page with a full month', async ({ page }) => {
+    const run = await open(page);
+    await page.route('**/api/health/cycle*', (route) => route.fulfill({ json: enabledCycle() }));
+    await page.goto('/cycle');
+    await expect(page.getByTestId('cycle-detail')).toBeVisible();
+    await expect(page.getByTestId('cycle-today-summary')).toBeVisible();
+    await expect(page.getByTestId('cycle-phase-ring')).toBeVisible();
+    await expect(page.getByTestId('cycle-calendar')).toBeVisible();
+    await expect(page.getByTestId(`cycle-day-${isoDay(0)}`)).toBeVisible();
+    await expect(page.getByTestId('cycle-log-panel')).toBeVisible();
+    await expect(page.getByTestId('cycle-predictions')).toBeVisible();
+    await expect(page.getByTestId('cycle-body-signals')).toBeVisible();
+    await expect(page.getByText('Predicted', { exact: true })).toBeVisible();
+    await expect(page.getByText('Fertile', { exact: true })).toBeVisible();
+
+    await expectDetailSound(page, 'cycle-detail', 'the cycle calendar page');
+    expect(run.errors).toEqual([]);
   });
 
   test('browser back returns to the dashboard', async ({ page }) => {

@@ -21,6 +21,7 @@ vi.mock('../services/api', async (importOriginal) => {
       getDailySteps: vi.fn(),
       getStepRanges: vi.fn(),
       getHealthSummary: vi.fn(),
+      getHealthWeekly: vi.fn(),
       getSleep: vi.fn(),
       getFoodEntries: vi.fn(),
       getNutritionHistory: vi.fn(),
@@ -183,6 +184,7 @@ beforeEach(() => {
   } as never);
   vi.mocked(api.getStepRanges).mockImplementation((async (_user: string, range: string) => stepRanges(range)) as never);
   vi.mocked(api.getHealthSummary).mockResolvedValue(summary as never);
+  vi.mocked(api.getHealthWeekly).mockResolvedValue({ averages: {}, days_logged: 0, changes: [], days: [] } as never);
   vi.mocked(api.getSleep).mockResolvedValue({ user_id: 'alex', sessions: [] } as never);
   vi.mocked(api.getFoodEntries).mockResolvedValue({ user_id: 'alex', entries: [] } as never);
   vi.mocked(api.getNutritionHistory).mockResolvedValue({

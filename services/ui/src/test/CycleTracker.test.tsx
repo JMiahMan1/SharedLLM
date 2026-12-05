@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import CycleDetail from '../components/health/CycleDetail';
@@ -16,10 +16,14 @@ vi.mock('../services/api', async (importOriginal) => {
     api: {
       ...(actual.api as Record<string, unknown>),
       getHealthCycle: vi.fn(),
+      getHealthSummary: vi.fn(),
+      getHealthWeekly: vi.fn(),
       getFamilyDirectory: vi.fn(),
       getHealthShares: vi.fn(),
       getBelovedCycleSupportStatus: vi.fn(),
+      getBelovedCycleSupport: vi.fn(),
       setBelovedCycleSupportStatus: vi.fn(),
+      addCalendarEvent: vi.fn(),
       updateHealthCycleSettings: vi.fn(),
       addHealthCyclePeriod: vi.fn(),
       deleteHealthCyclePeriod: vi.fn(),
@@ -104,6 +108,8 @@ describe('CycleTracker UI', () => {
     getFamilyDirectory.mockResolvedValue([]);
     getHealthShares.mockResolvedValue({ owner: 'alex', shares: [] });
     getBelovedCycleSupportStatus.mockResolvedValue({ available: false });
+    vi.mocked(api.getHealthSummary).mockResolvedValue({} as never);
+    vi.mocked(api.getHealthWeekly).mockResolvedValue({ averages: {}, days_logged: 0, changes: [], days: [] } as never);
   });
 
   it('hides cycle data when not applicable', async () => {
@@ -135,6 +141,17 @@ describe('CycleTracker UI', () => {
     renderPage();
     expect(await screen.findByText(/Teen-friendly/i)).toBeInTheDocument();
     expect(screen.queryByText(/Show fertile window estimate/i)).not.toBeInTheDocument();
+  });
+
+  it('adds the next period to the calendar', async () => {
+    getHealthCycle.mockResolvedValue(baseState as never);
+    vi.mocked(api.addCalendarEvent).mockResolvedValue({ status: 'SUCCESS', message: 'Added', service: 'calendar' } as never);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /Add next period to calendar/i }));
+    await waitFor(() => expect(api.addCalendarEvent).toHaveBeenCalledWith({
+      summary: 'Period expected',
+      start_time: '2026-10-29 9:00',
+    }));
   });
 
   it('shows Beloved husband opt-in for wife in beloved couple', async () => {

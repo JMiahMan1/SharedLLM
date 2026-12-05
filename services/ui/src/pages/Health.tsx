@@ -74,7 +74,7 @@ const Health = () => {
     nutrition: on('nutrition') ? <NutritionCard onOpen={() => navigate('/fitness/nutrition')} /> : undefined,
     water: on('water') ? <WaterCard onOpen={() => navigate('/fitness/water')} /> : undefined,
     fasting: on('fasting') ? <FastingCard onOpen={() => navigate('/fitness/fasting')} /> : undefined,
-    cycle: <CycleCard onOpen={() => navigate('/fitness/cycle')} />,
+    cycle: <CycleCard onOpen={() => navigate('/cycle')} />,
     screen_time: <ScreenTimeCard onOpen={() => navigate('/fitness/screen_time')} />,
     family_challenge: on('family_challenge') ? <FamilyChallengeCard onOpen={() => navigate('/fitness/family_challenge')} /> : undefined,
     shared_with_you: familyQuery.data?.people?.length ? (
