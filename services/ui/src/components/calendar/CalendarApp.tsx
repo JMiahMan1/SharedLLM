@@ -107,6 +107,15 @@ const formatEndTime = (ev: CalendarEvent): string | null => {
   return ymd(start) === ymd(end) ? formatTime(ev.end_time) : null;
 };
 
+/** A narrow time label for month cells: "9a", "2:30p". */
+const formatTimeCompact = (iso: string): string => {
+  const d = new Date(iso);
+  const minutes = d.getMinutes();
+  const hour = d.getHours() % 12 || 12;
+  const suffix = d.getHours() >= 12 ? 'p' : 'a';
+  return `${hour}${minutes ? `:${String(minutes).padStart(2, '0')}` : ''}${suffix}`;
+};
+
 
 type ViewKind = 'agenda' | 'day' | 'week' | 'month';
 
@@ -172,29 +181,35 @@ const MobileDayList = ({
     return <div className="mt-10 text-center os-display text-2xl" style={{ color: 'var(--os-ink-faint)' }}>Nothing scheduled</div>;
   }
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col">
       {items.map(({ day, key, evs }) => {
         const isToday = key === todayKey;
+        const fullDate = day.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
         return (
-          <div key={key} className="rounded-2xl p-3" style={isToday ? todayCell('1rem') : { background: 'var(--os-card)', boxShadow: 'var(--os-shadow)' }}>
+          <section key={key} className="pb-6">
             <button
               onClick={() => onSelectDay(key)}
-              className="mb-1 flex min-h-11 w-full items-center gap-2 text-left"
+              aria-label={`Open ${fullDate}`}
+              className="group flex min-h-11 w-full flex-wrap items-center gap-x-2 gap-y-1 border-b pb-2 text-left"
+              style={{ borderColor: 'var(--os-line)' }}
             >
-              <span className="os-display text-lg font-bold" style={{ color: isToday ? 'var(--os-ember-deep)' : 'var(--os-ink)' }}>{day.getDate()}</span>
-              <span className="text-xs font-extrabold uppercase" style={{ color: isToday ? 'var(--os-ember-deep)' : 'var(--os-ink-faint)' }}>{day.toLocaleDateString('en-US', { weekday: 'short' })}</span>
-              <span className="text-xs font-bold" style={{ color: 'var(--os-ink-soft)' }}>{day.toLocaleDateString('en-US', { month: 'short' })}</span>
-              <DayWeather dateKey={key} className="self-center" />
-              <span className="ml-auto text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--os-ink-faint)' }}>Open &gt;</span>
-            </button>
-            <div className="flex flex-col gap-2">
-              {evs.length === 0 ? (
-                <p className="text-xs" style={{ color: 'var(--os-ink-faint)' }}>No events</p>
-              ) : (
-                evs.map((ev, idx) => <EventCard key={`${ev.summary}-${idx}`} ev={ev} size="md" onSelect={onSelect} people={people} />)
+              {isToday && (
+                <span className="rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-widest" style={{ background: 'var(--os-ember)', color: 'var(--os-on-ember)' }}>Today</span>
               )}
-            </div>
-          </div>
+              <span className="os-display text-lg font-bold leading-none" style={{ color: 'var(--os-ink)' }}>{day.toLocaleDateString('en-US', { weekday: 'long' })}</span>
+              <span className="text-sm font-semibold leading-none" style={{ color: 'var(--os-ink-soft)' }}>{day.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</span>
+              <DayWeather dateKey={key} />
+              <span className="ml-auto text-[10px] font-semibold tabular-nums" style={{ color: 'var(--os-ink-faint)' }}>{evs.length} {evs.length === 1 ? 'event' : 'events'}</span>
+              <ChevronRight size={14} className="shrink-0 opacity-40 transition-opacity group-hover:opacity-100" style={{ color: 'var(--os-ink-faint)' }} aria-hidden="true" />
+            </button>
+            {evs.length === 0 ? (
+              <p className="mt-3 pl-1 text-xs" style={{ color: 'var(--os-ink-faint)' }}>No events</p>
+            ) : (
+              <div className="mt-2">
+                {evs.map((ev, idx) => <AgendaEventRow key={`${ev.summary}-${idx}`} ev={ev} onSelect={onSelect} people={people} />)}
+              </div>
+            )}
+          </section>
         );
       })}
     </div>
@@ -296,48 +311,6 @@ const buildByDay = (events: CalendarEvent[], rangeStart: Date, rangeEnd: Date) =
 };
 
 
-// Warm EventCard
-const EventCard = ({ ev, size = 'md', onSelect, people }: { ev: CalendarEvent; size?: 'md' | 'lg'; onSelect?: (ev: CalendarEvent) => void; people?: CalendarPerson[] }) => {
-  const color = calendarColor(ev.calendar, people);
-  const allDay = isAllDay(ev);
-  if (allDay) {
-    return (
-      <button
-        type="button"
-        onClick={() => onSelect?.(ev)}
-        className={`w-full text-left font-bold shadow-[0_1px_3px_rgba(72,60,38,0.07),0_10px_28px_-10px_rgba(72,60,38,0.16)] ${size === 'lg' ? 'min-h-14 rounded-2xl px-4 py-3 text-lg' : 'min-h-11 rounded-xl px-3 py-2 text-[15px]'}`}
-        style={{ backgroundColor: color, color: textOn(color) }}
-      >
-        {/* A block, so the ellipsis is cut at the card's edge (an inline span ran past it in a narrow week column). */}
-        <span className="block truncate [overflow-wrap:anywhere]">{ev.summary}</span>
-        <span className="mt-0.5 block truncate text-[11px] font-semibold opacity-80">{calendarLabel(ev.calendar, people)}</span>
-      </button>
-    );
-  }
-  return (
-      <button
-        type="button"
-        onClick={() => onSelect?.(ev)}
-        className={`relative w-full min-w-0 text-left overflow-hidden shadow-[0_1px_3px_rgba(72,60,38,0.07),0_10px_28px_-10px_rgba(72,60,38,0.16)] ${size === 'lg' ? 'rounded-2xl py-3 pr-3 pl-4 sm:py-4 sm:pr-4 sm:pl-5' : 'rounded-xl py-2 pr-3 pl-4'}`}
-        style={{ backgroundColor: 'var(--os-card)' }}
-        title={calendarLabel(ev.calendar, people)}
-      >
-      <span className="pointer-events-none absolute inset-y-0 left-0 w-1.5" style={{ backgroundColor: color }} aria-hidden="true" />
-      <div className="flex items-center gap-1.5">
-        <span className={`font-extrabold ${size === 'lg' ? 'text-base' : 'text-[13px]'}`} style={{ color: 'var(--os-ember)' }}>{formatTime(ev.start_time)}</span>
-      </div>
-      <div className={`font-bold [overflow-wrap:anywhere] ${size === 'lg' ? 'line-clamp-2 text-base sm:text-xl' : 'truncate text-[15px]'}`} style={{ color: 'var(--os-ink)' }}>{ev.summary}</div>
-      <div className="text-[11px] font-semibold" style={{ color }}>{calendarLabel(ev.calendar, people)}</div>
-      {size === 'lg' && ev.location && (
-        <div className="mt-1 flex items-center gap-1 text-sm font-semibold" style={{ color: 'var(--os-ink-soft)' }}>
-          <MapPin size={14} />
-          <span className="truncate">{ev.location}</span>
-        </div>
-      )}
-    </button>
-  );
-};
-
 // The agenda is the calendar's default view. Award-winning calendars
 // (Fantastical, Notion Calendar, Amie) all use the same quiet recipe: group by
 // day, keep a time gutter, use one color cue per event, and let type and
@@ -385,6 +358,36 @@ const AgendaEventRow = ({ ev, onSelect, people }: { ev: CalendarEvent; onSelect:
           )}
         </span>
       </span>
+    </button>
+  );
+};
+
+// Week columns are narrow, so their events use the same time-first idea in a
+// compact card: color dot, time, title. No shadow and no full-width color fill,
+// which is what made the week feel heavy.
+const WeekEventRow = ({ ev, onSelect, people }: { ev: CalendarEvent; onSelect: (ev: CalendarEvent) => void; people?: CalendarPerson[] }) => {
+  const color = calendarColor(ev.calendar, people);
+  const allDay = isAllDay(ev);
+  const label = calendarLabel(ev.calendar, people);
+  const when = allDay ? 'All day' : formatTime(ev.start_time);
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(ev)}
+      aria-label={`${when}: ${ev.summary}${label ? `, ${label}` : ''}`}
+      title={label}
+      className="w-full rounded-lg border px-2 py-1.5 text-left"
+      style={{
+        background: allDay ? `color-mix(in srgb, ${color} 14%, var(--os-card))` : 'var(--os-card)',
+        borderColor: allDay ? `color-mix(in srgb, ${color} 45%, var(--os-line))` : 'var(--os-line)',
+      }}
+    >
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden="true" />
+        <span className="truncate text-[10px] font-bold tabular-nums" style={{ color: 'var(--os-ink-soft)' }}>{when}</span>
+      </span>
+      <span className="mt-0.5 block truncate text-xs font-bold" style={{ color: 'var(--os-ink)' }}>{ev.summary}</span>
+      {ev.location && <span className="mt-0.5 block truncate text-[10px] font-semibold" style={{ color: 'var(--os-ink-faint)' }}>{ev.location}</span>}
     </button>
   );
 };
@@ -699,6 +702,8 @@ const CalendarApp = () => {
 
   const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const todayKey = ymd(new Date());
+  const dayKey = ymd(focused);
+  const dayEvents = byDay.get(dayKey) ?? [];
 
   // Agenda spans two months, so a single month label would hide the real range.
   const rangeLabel = useMemo(() => {
@@ -856,18 +861,36 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
 
       {view === 'day' && (
         <div className="mx-auto max-w-3xl">
-          <div className="os-display text-5xl mb-1">{focused.toLocaleDateString('en-US', { weekday: 'long' })}</div>
-          <div className="text-xl font-bold mb-1" style={{ color: 'var(--os-ink-soft)' }}>{focused.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}</div>
-          <div className="mb-4 min-h-1"><DayWeather dateKey={ymd(focused)} variant="full" /></div>
-          <div className="flex flex-col gap-3">
-            {(byDay.get(ymd(focused)) ?? []).map((ev, idx) => <EventCard key={`${ev.summary}-${idx}`} ev={ev} size="lg" onSelect={setEditing} people={people} />)}
-            {(byDay.get(ymd(focused)) ?? []).length === 0 && (
-              <div className="mt-12 flex flex-col items-center gap-4 text-center">
-                <div className="os-display text-3xl" style={{ color: 'var(--os-ink-faint)' }}>A clear day</div>
-                <button onClick={addOnFocusedDay} className="min-h-11 rounded-full px-5 py-2.5 text-sm font-bold text-[var(--os-on-ember)]" style={{ background: 'var(--os-ember)' }}><Plus size={16} className="inline mr-1" />Add something</button>
-              </div>
-            )}
+          <div className="mb-4 border-b pb-3" style={{ borderColor: 'var(--os-line)' }}>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              {dayKey === todayKey && (
+                <span className="rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-widest" style={{ background: 'var(--os-ember)', color: 'var(--os-on-ember)' }}>Today</span>
+              )}
+              <h4 className="os-display text-3xl font-bold leading-none" style={{ color: 'var(--os-ink)' }}>
+                {focused.toLocaleDateString('en-US', { weekday: 'long' })}
+              </h4>
+              <span className="text-sm font-semibold" style={{ color: 'var(--os-ink-soft)' }}>
+                {focused.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
+              </span>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <DayWeather dateKey={dayKey} variant="full" />
+              <span className="ml-auto text-[10px] font-semibold tabular-nums" style={{ color: 'var(--os-ink-faint)' }}>
+                {dayEvents.length} {dayEvents.length === 1 ? 'event' : 'events'}
+              </span>
+            </div>
           </div>
+          <div className="flex flex-col">
+            {dayEvents.map((ev, idx) => (
+              <AgendaEventRow key={`${ev.summary}-${idx}`} ev={ev} onSelect={setEditing} people={people} />
+            ))}
+          </div>
+          {dayEvents.length === 0 && (
+            <div className="mt-12 flex flex-col items-center gap-4 text-center">
+              <div className="os-display text-3xl" style={{ color: 'var(--os-ink-faint)' }}>A clear day</div>
+              <button onClick={addOnFocusedDay} className="min-h-11 rounded-full px-5 py-2.5 text-sm font-bold text-[var(--os-on-ember)]" style={{ background: 'var(--os-ember)' }}><Plus size={16} className="inline mr-1" />Add something</button>
+            </div>
+          )}
         </div>
       )}
 
@@ -880,15 +903,34 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
             const key = ymd(day);
             const evs = byDay.get(key) ?? [];
             const isToday = key === todayKey;
+            const fullDate = day.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
             return (
-              <div key={key} className={`flex min-h-0 flex-col rounded-[1.25rem] p-2 ${isToday ? '' : ''}`} style={isToday ? todayCell('1.25rem') : { background: 'var(--os-paper-deep)' }}>
-                <button onClick={() => openDay(key)} className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-xl px-2 py-1 text-left">
-                  <span className={`text-sm font-extrabold uppercase ${isToday ? 'text-[#bf4526]' : 'text-[var(--os-ink-faint)]'}`} style={isToday ? { color: 'var(--os-ember-deep)' } : undefined}>{day.toLocaleDateString('en-US', { weekday: 'short' })}</span>
-                  <span className={`os-display text-3xl ${isToday ? 'flex h-11 w-11 items-center justify-center rounded-full text-[var(--os-on-ember)]' : 'text-[var(--os-ink)]'}`} style={isToday ? todayNum : { color: 'var(--os-ink)' }}>{day.getDate()}</span>
-                  <DayWeather dateKey={key} className="basis-full" />
+              <div
+                key={key}
+                className="flex min-h-0 flex-col rounded-2xl border p-2"
+                style={isToday
+                  ? { background: 'var(--os-sun-soft)', borderColor: 'var(--os-ember)' }
+                  : { background: 'var(--os-card)', borderColor: 'var(--os-line)' }}
+              >
+                <button
+                  onClick={() => openDay(key)}
+                  aria-label={`Open ${fullDate}`}
+                  className="group mb-2 flex min-h-11 w-full flex-wrap items-center gap-x-1.5 gap-y-1 border-b pb-2 text-left"
+                  style={{ borderColor: isToday ? 'var(--os-sun)' : 'var(--os-line)' }}
+                >
+                  <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: isToday ? 'var(--os-ember-deep)' : 'var(--os-ink-faint)' }}>
+                    {day.toLocaleDateString('en-US', { weekday: 'short' })}
+                  </span>
+                  <span
+                    className={`flex h-7 min-w-7 items-center justify-center rounded-full px-1 os-display text-lg font-bold ${isToday ? 'text-[var(--os-on-ember)]' : ''}`}
+                    style={isToday ? todayNum : { color: 'var(--os-ink)' }}
+                  >
+                    {day.getDate()}
+                  </span>
+                  <DayWeather dateKey={key} className="ml-auto" />
                 </button>
-                <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
-                  {evs.map((ev, idx) => <EventCard key={`${ev.summary}-${idx}`} ev={ev} onSelect={setEditing} people={people} />)}
+                <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
+                  {evs.map((ev, idx) => <WeekEventRow key={`${ev.summary}-${idx}`} ev={ev} onSelect={setEditing} people={people} />)}
                 </div>
               </div>
             );
@@ -902,13 +944,13 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
           <MobileMonthGrid days={days} byDay={byDay} focused={focused} todayKey={todayKey} people={people} onSelectDay={(key) => openDay(key)} />
         ) : (
         <div className="flex flex-col">
-          <div className="mb-2 flex flex-wrap items-center gap-2">
+          <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
             {integrations.filter((i) => i.enabled).map((i) => {
               const meta = integrationMeta(i.type);
               const hard = i.available === false && !i.soft;
               const soft = i.available === false && i.soft;
               return (
-                <span key={i.type} className="flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-bold" style={{ background: 'var(--os-paper-deep)', color: hard || soft ? 'var(--os-ink-faint)' : 'var(--os-ink-soft)', opacity: soft ? 0.7 : 1 }}>
+                <span key={i.type} className="flex items-center gap-1.5 text-[10px] font-semibold" style={{ color: hard || soft ? 'var(--os-ink-faint)' : 'var(--os-ink-soft)', opacity: soft ? 0.7 : 1 }}>
                   <span className="h-1.5 w-1.5 rounded-full" style={{ background: hard ? 'var(--os-ink-faint)' : meta.color }} />
                   {meta.label}{soft ? ' | no data' : hard ? ' | unreachable' : ''}
                 </span>
@@ -916,7 +958,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
             })}
           </div>
           <div className="grid grid-cols-7 gap-x-2 pb-1">
-            {WEEKDAYS.map((w) => <div key={w} className="px-2 text-sm font-extrabold uppercase text-[var(--os-ink-faint)]" style={{ color: 'var(--os-ink-faint)' }}>{w}</div>)}
+            {WEEKDAYS.map((w) => <div key={w} className="px-2 text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--os-ink-faint)' }}>{w}</div>)}
           </div>
           <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6 gap-2">
             {days.map((day) => {
@@ -926,24 +968,46 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
               const inMonth = day.getMonth() === focused.getMonth();
               const overflow = evs.length - 3;
               return (
-                <button key={key} onClick={() => openDay(key)} className={`flex min-h-0 flex-col overflow-hidden rounded-2xl p-1.5 text-left ${isToday ? '' : ''}`} style={isToday ? todayCell('1rem') : inMonth ? { background: 'var(--os-card)', boxShadow: 'var(--os-shadow)' } : { background: 'var(--os-paper-deep)' }}>
+                <button
+                  key={key}
+                  onClick={() => openDay(key)}
+                  className="flex min-h-0 flex-col overflow-hidden rounded-xl border p-1.5 text-left"
+                  style={isToday
+                    ? { background: 'var(--os-sun-soft)', borderColor: 'var(--os-ember)' }
+                    : inMonth
+                      ? { background: 'var(--os-card)', borderColor: 'var(--os-line)' }
+                      : { background: 'var(--os-paper-deep)', borderColor: 'var(--os-line)', opacity: 0.65 }}
+                >
                   <span className="mb-1 flex flex-wrap items-center justify-between gap-1">
-                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full os-display text-lg ${isToday ? 'text-[var(--os-on-ember)]' : inMonth ? 'text-[var(--os-ink)]' : 'text-[var(--os-ink-faint)]'}`} style={isToday ? todayNum : { color: inMonth ? 'var(--os-ink)' : 'var(--os-ink-faint)' }}>{day.getDate()}</span>
+                    <span
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full os-display text-sm font-bold ${isToday ? 'text-[var(--os-on-ember)]' : ''}`}
+                      style={isToday ? todayNum : { color: inMonth ? 'var(--os-ink)' : 'var(--os-ink-faint)' }}
+                    >
+                      {day.getDate()}
+                    </span>
                     <DayWeather dateKey={key} />
                   </span>
-                  <span className="flex min-h-0 flex-col gap-1 overflow-hidden">
+                  <span className="flex min-h-0 flex-col gap-0.5 overflow-hidden">
                     {evs.slice(0, 3).map((ev, idx) => {
                       const ad = isAllDay(ev);
                       const c = calendarColor(ev.calendar, people);
                       return (
-                        <span key={idx} role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setEditing(ev); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setEditing(ev); } }} title={calendarLabel(ev.calendar, people)} className={`relative cursor-pointer truncate overflow-hidden rounded-md py-0.5 pl-2.5 pr-1.5 text-xs font-bold ${ad ? '' : ''}`} style={ad ? { background: c, color: textOn(c) } : { background: 'transparent', color: 'var(--os-ink)' }}>
-                          {!ad && <span className="pointer-events-none absolute inset-y-0 left-0 w-1" style={{ backgroundColor: c }} aria-hidden="true" />}
-                          {/* A block, so the ellipsis is cut at the cell's edge (an inline span ran past it). */}
-                          <span className="block truncate [overflow-wrap:anywhere]">{ev.summary}</span>
+                        <span
+                          key={idx}
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => { e.stopPropagation(); setEditing(ev); }}
+                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setEditing(ev); } }}
+                          title={calendarLabel(ev.calendar, people)}
+                          className="flex w-full cursor-pointer items-center gap-1 overflow-hidden rounded px-1 py-0.5 text-[10px] font-semibold hover:bg-[var(--os-paper-deep)]"
+                        >
+                          <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: c }} aria-hidden="true" />
+                          <span className="shrink-0 font-bold tabular-nums" style={{ color: 'var(--os-ink-faint)' }}>{ad ? 'All day' : formatTimeCompact(ev.start_time)}</span>
+                          <span className="truncate" style={{ color: 'var(--os-ink)' }}>{ev.summary}</span>
                         </span>
                       );
                     })}
-                    {overflow > 0 && <span className="px-1.5 text-xs font-extrabold text-[var(--os-ink-faint)]" style={{ color: 'var(--os-ink-faint)' }}>+{overflow} more</span>}
+                    {overflow > 0 && <span className="px-1 text-[10px] font-semibold" style={{ color: 'var(--os-ink-faint)' }}>+{overflow} more</span>}
                   </span>
                 </button>
               );
