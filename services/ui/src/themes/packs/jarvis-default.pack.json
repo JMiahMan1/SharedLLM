@@ -276,6 +276,36 @@
         "showCornerCut": false,
         "motif": "none"
       }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "earth",
+      "name": "Earth",
+      "icon": "🌍",
+      "description": "Light warm earth tones with terracotta accent",
+      "version": "1.0.0",
+      "tokens": {
+        "bg": "#F5EFE6",
+        "surface": "#FDFBF7",
+        "text": "#2B2118",
+        "textMuted": "#6E6257",
+        "border": "#DCD2C4",
+        "accent": "#C2410C",
+        "onAccent": "#FFFFFF",
+        "accentAlt": "#78350F",
+        "progress": "#C2410C",
+        "progressTrack": "#E5DACB",
+        "ring": "#C2410C",
+        "ring2": "#78350F",
+        "ring3": "#2B2118",
+        "glow": "#C2410C",
+        "radius": 16,
+        "scheme": "light",
+        "fontFamily": null,
+        "numberFontFamily": null,
+        "showCornerCut": false,
+        "motif": "none"
+      }
     }
   ]
 }

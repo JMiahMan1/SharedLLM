@@ -288,7 +288,7 @@ export default function PrivateGalleryViewer({
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex flex-col bg-black"
+      className="fixed inset-0 z-[90] flex flex-col bg-[var(--ht-bg)]"
       role="dialog"
       aria-modal="true"
       aria-label={item.video ? 'Video' : item.audio ? 'Voice note' : 'Photo'}

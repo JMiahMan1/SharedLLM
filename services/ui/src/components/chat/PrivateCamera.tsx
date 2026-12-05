@@ -166,7 +166,7 @@ export default function PrivateCamera({
   };
 
   return (
-    <div className="fixed inset-0 z-[90] flex flex-col bg-black" role="dialog" aria-modal="true" aria-label="Camera" data-testid="private-camera">
+    <div className="fixed inset-0 z-[90] flex flex-col bg-[var(--ht-bg)]" role="dialog" aria-modal="true" aria-label="Camera" data-testid="private-camera">
       <div className="flex shrink-0 items-center gap-2 px-3 pt-[max(0.75rem,var(--safe-top))]">
         <button type="button" onClick={onClose} aria-label="Close camera" className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white">
           <X size={20} />

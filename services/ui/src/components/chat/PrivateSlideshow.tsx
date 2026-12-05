@@ -435,7 +435,7 @@ export default function PrivateSlideshow({
   return (
     <div
       ref={rootRef}
-      className={`fixed inset-0 z-[95] overflow-hidden bg-black text-white ${shown ? '' : 'cursor-none'}`}
+      className={`fixed inset-0 z-[95] overflow-hidden bg-[var(--ht-bg)] text-white ${shown ? '' : 'cursor-none'}`}
       role="dialog"
       aria-modal="true"
       aria-label="Slideshow"
