@@ -256,7 +256,7 @@ export default function PrivateVideoRecorder({
   const recording = stage === 'recording';
   const left = Math.max(0, RECORD_LIMIT_S - elapsed);
   return (
-    <div className="fixed inset-0 z-[90] flex flex-col bg-black" role="dialog" aria-modal="true" aria-label="Record a video" data-testid="private-recorder">
+    <div className="fixed inset-0 z-[90] flex flex-col bg-[var(--ht-bg)]" role="dialog" aria-modal="true" aria-label="Record a video" data-testid="private-recorder">
       <div className="flex shrink-0 items-center gap-2 px-3 pt-[max(0.75rem,var(--safe-top))]">
         <button type="button" onClick={onClose} aria-label="Close the recorder" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-white">
           <X size={20} />

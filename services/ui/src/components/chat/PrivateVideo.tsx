@@ -200,7 +200,7 @@ export function PrivateVideoPlayer({
   };
 
   return (
-    <div className="fixed inset-0 z-[90] flex flex-col bg-black" role="dialog" aria-modal="true" aria-label={title} data-testid="private-video-player" {...noSave}>
+    <div className="fixed inset-0 z-[90] flex flex-col bg-[var(--ht-bg)]" role="dialog" aria-modal="true" aria-label={title} data-testid="private-video-player" {...noSave}>
       <div className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-[max(0.75rem,var(--safe-top))]">
         <p className="min-w-0 flex-1 truncate text-sm font-semibold text-white">{title}</p>
         {video.hasAudio === false && <NoSoundBadge testId="private-video-player-no-sound" />}

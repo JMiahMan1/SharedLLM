@@ -4,10 +4,10 @@ import { mockHome } from '../fixtures/homeMocks';
 import { mockHealth } from '../fixtures/healthMocks';
 import { mockDashboard } from '../fixtures/dashboardMocks';
 
-// Visual QA of the three new themes across EVERY app route.
+// Visual QA of the new themes across EVERY app route.
 // Captures desktop + mobile for each theme so a vision model can review them.
-const THEMES = ['porcelain', 'obsidian', 'sunset'];
-const SCHEME: Record<string, string> = { porcelain: 'light', obsidian: 'dark', sunset: 'dark' };
+const THEMES = ['porcelain', 'obsidian', 'sunset', 'earth'];
+const SCHEME: Record<string, string> = { porcelain: 'light', obsidian: 'dark', sunset: 'dark', earth: 'light' };
 const PAGES = [
   '/', '/admin', '/identity', '/notes', '/recipes', '/family', '/calendar',
   '/weather', '/media', '/wander', '/fitness', '/garden', '/guardian',

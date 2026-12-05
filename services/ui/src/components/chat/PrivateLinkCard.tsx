@@ -77,7 +77,7 @@ function GifClip({ preview, label, shell }: { preview: LinkPreview; label: strin
             disablePictureInPicture
             preload="auto"
             aria-label={label}
-            className="block aspect-video w-full bg-black object-contain"
+            className="block aspect-video w-full bg-[var(--ht-bg)] object-contain"
             data-testid="private-link-player"
           />
           <AnimationToggle paused={paused} onToggle={() => setAnimationChoice(key, paused ? 'playing' : 'paused')} />
@@ -135,14 +135,14 @@ export default function PrivateLinkCard({ preview, own }: { preview: LinkPreview
               autoPlay
               playsInline
               preload="none"
-              className="block aspect-video w-full bg-black"
+              className="block aspect-video w-full bg-[var(--ht-bg)]"
               data-testid="private-link-player"
             />
           ) : (
             <iframe
               src={playerUrl(embed)}
               title={label}
-              className="block aspect-video w-full border-0 bg-black"
+              className="block aspect-video w-full border-0 bg-[var(--ht-bg)]"
               allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
               allowFullScreen
               referrerPolicy="strict-origin-when-cross-origin"
