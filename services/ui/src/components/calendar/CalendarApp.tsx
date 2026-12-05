@@ -99,6 +99,14 @@ const formatTime = (iso: string): string => {
   return `${h}:${m.toString().padStart(2, '0')} ${period}`;
 };
 
+/** The end time, only when the event ends on the same day it starts. */
+const formatEndTime = (ev: CalendarEvent): string | null => {
+  if (!ev.end_time) return null;
+  const start = new Date(ev.start_time);
+  const end = new Date(ev.end_time);
+  return ymd(start) === ymd(end) ? formatTime(ev.end_time) : null;
+};
+
 
 type ViewKind = 'agenda' | 'day' | 'week' | 'month';
 
@@ -326,6 +334,57 @@ const EventCard = ({ ev, size = 'md', onSelect, people }: { ev: CalendarEvent; s
           <span className="truncate">{ev.location}</span>
         </div>
       )}
+    </button>
+  );
+};
+
+// The agenda is the calendar's default view. Award-winning calendars
+// (Fantastical, Notion Calendar, Amie) all use the same quiet recipe: group by
+// day, keep a time gutter, use one color cue per event, and let type and
+// whitespace carry the hierarchy instead of heavy boxes and shadows.
+const AgendaEventRow = ({ ev, onSelect, people }: { ev: CalendarEvent; onSelect: (ev: CalendarEvent) => void; people?: CalendarPerson[] }) => {
+  const color = calendarColor(ev.calendar, people);
+  const allDay = isAllDay(ev);
+  const end = allDay ? null : formatEndTime(ev);
+  const label = calendarLabel(ev.calendar, people);
+  const when = allDay ? 'All day' : formatTime(ev.start_time);
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(ev)}
+      aria-label={`${when}: ${ev.summary}${label ? `, ${label}` : ''}`}
+      className="grid w-full grid-cols-[4.5rem_minmax(0,1fr)] items-start gap-3 rounded-2xl px-1 py-1 text-left transition-colors hover:bg-[var(--os-paper-deep)] sm:grid-cols-[5.25rem_minmax(0,1fr)] sm:gap-4"
+    >
+      <span className="flex flex-col items-end gap-0.5 pt-2.5">
+        <span
+          className={`whitespace-nowrap ${allDay ? 'text-[10px] font-bold uppercase tracking-wider' : 'text-xs font-bold tabular-nums'}`}
+          style={{ color: allDay ? 'var(--os-ink-faint)' : 'var(--os-ink)' }}
+        >
+          {when}
+        </span>
+        {end && <span className="whitespace-nowrap text-[10px] font-semibold tabular-nums" style={{ color: 'var(--os-ink-faint)' }}>to {end}</span>}
+      </span>
+      <span
+        className="min-w-0 rounded-xl border px-3 py-2.5"
+        style={{
+          background: allDay ? `color-mix(in srgb, ${color} 14%, var(--os-card))` : 'var(--os-card)',
+          borderColor: allDay ? `color-mix(in srgb, ${color} 45%, var(--os-line))` : 'var(--os-line)',
+        }}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate text-sm font-bold" style={{ color: 'var(--os-ink)' }}>{ev.summary}</span>
+        </span>
+        <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 pl-4 text-[11px] font-semibold" style={{ color: 'var(--os-ink-soft)' }}>
+          <span className="truncate">{label}</span>
+          {ev.location && (
+            <span className="flex min-w-0 items-center gap-1">
+              <MapPin size={11} aria-hidden="true" />
+              <span className="truncate">{ev.location}</span>
+            </span>
+          )}
+        </span>
+      </span>
     </button>
   );
 };
@@ -641,6 +700,22 @@ const CalendarApp = () => {
   const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const todayKey = ymd(new Date());
 
+  // Agenda spans two months, so a single month label would hide the real range.
+  const rangeLabel = useMemo(() => {
+    const fmt = (d: Date, opts: Intl.DateTimeFormatOptions) => d.toLocaleDateString('en-US', opts);
+    if (view === 'agenda') {
+      const start = startOfDay(focused);
+      const end = addDays(start, 59);
+      return `${fmt(start, { month: 'short', day: 'numeric' })} – ${fmt(end, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+    }
+    if (view === 'week') {
+      const start = startOfWeek(focused);
+      const end = addDays(start, 6);
+      return `${fmt(start, { month: 'short', day: 'numeric' })} – ${fmt(end, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+    }
+    return focused.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  }, [view, focused]);
+
   const viewBtn = (key: ViewKind, label: string) => (
     <button
       key={key}
@@ -666,7 +741,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
 .os-calendar .os-card{ background:var(--os-card); box-shadow:var(--os-shadow); }
 `}</style>
 
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <CalIcon size={20} style={{ color: 'var(--os-ember)' }} />
           <h3 className="os-display text-2xl font-bold" style={{ color: 'var(--os-ink)' }}>Calendar</h3>
@@ -687,12 +762,12 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
         </div>
       </div>
 
-      <div className="mb-4 flex items-center gap-2">
+      <div className="mb-3 flex items-center gap-2">
         <button onClick={() => shift(-1)} aria-label="Previous" className="os-card flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition hover:opacity-80" style={{ color: 'var(--os-ink-soft)' }}><ChevronLeft size={18} /></button>
         <button onClick={goToday} className="min-h-11 shrink-0 rounded-full px-4 text-xs font-bold" style={{ background: 'var(--os-sun-soft)', color: 'var(--os-ember-deep)' }}>Today</button>
         <button onClick={() => shift(1)} aria-label="Next" className="os-card flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition hover:opacity-80" style={{ color: 'var(--os-ink-soft)' }}><ChevronRight size={18} /></button>
         <div className="ml-1 min-w-0 os-display text-lg font-semibold leading-tight" style={{ color: 'var(--os-ink-soft)' }}>
-          {focused.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+          {rangeLabel}
         </div>
       </div>
 
@@ -713,7 +788,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
       )}
 
       {/* Integration chips */}
-      <div className="mb-5 flex flex-wrap gap-2">
+      <div className="mb-4 flex flex-wrap gap-2">
         <button onClick={() => setActiveIntegration('all')} className={`min-h-11 rounded-full border px-4 text-xs font-bold transition ${activeIntegration === 'all' ? '' : 'hover:opacity-80'}`} style={activeIntegration === 'all' ? { background: 'var(--os-ember)', borderColor: 'var(--os-ember)', color: 'var(--os-on-ember)' } : { borderColor: 'var(--os-line)', color: 'var(--os-ink-soft)' }}>
           All
         </button>
@@ -731,33 +806,51 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
 
       {/* VIEWS */}
       {view === 'agenda' && (
-        <div className="max-w-3xl">
-          <div className="flex flex-col gap-2">
-            {days.map((day) => {
-              const key = ymd(day);
-              const evs = byDay.get(key) ?? [];
-              if (evs.length === 0) return null;
-              const isToday = key === todayKey;
-              return (
-                <div key={key} className="flex gap-2 py-2 sm:gap-4">
-                  <div className="flex shrink-0 flex-col items-center gap-1.5">
-                  <button onClick={() => openDay(key)} aria-label={`Open ${day.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}`} className="flex h-16 w-14 shrink-0 flex-col items-center justify-center rounded-2xl sm:h-20 sm:w-20" style={isToday ? { ...todayNum, boxShadow: 'var(--os-shadow)' } : { background: 'var(--os-paper-deep)', color: 'var(--os-ink)' }}>
-                    <span className={`text-xs font-extrabold uppercase ${isToday ? 'text-[var(--os-on-ember)]/80' : 'text-[var(--os-ink-faint)]'}`}>{day.toLocaleDateString('en-US', { weekday: 'short' })}</span>
-                    <span className="os-display text-2xl leading-none sm:text-3xl">{day.getDate()}</span>
-                    <span className={`text-xs font-bold ${isToday ? 'text-[var(--os-on-ember)]/80' : 'text-[var(--os-ink-faint)]'}`}>{day.toLocaleDateString('en-US', { month: 'short' })}</span>
-                  </button>
+        <div className="mx-auto max-w-3xl">
+          {days.map((day) => {
+            const key = ymd(day);
+            const evs = byDay.get(key) ?? [];
+            if (evs.length === 0) return null;
+            const isToday = key === todayKey;
+            const fullDate = day.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+            return (
+              <section key={key} className="pb-6">
+                <button
+                  onClick={() => openDay(key)}
+                  aria-label={`Open ${fullDate}`}
+                  className="group flex min-h-11 w-full flex-wrap items-center gap-x-2 gap-y-1 border-b pb-2 text-left"
+                  style={{ borderColor: 'var(--os-line)' }}
+                >
+                  {isToday && (
+                    <span className="rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-widest" style={{ background: 'var(--os-ember)', color: 'var(--os-on-ember)' }}>Today</span>
+                  )}
+                  <span className="os-display text-lg font-bold leading-none" style={{ color: 'var(--os-ink)' }}>
+                    {day.toLocaleDateString('en-US', { weekday: 'long' })}
+                  </span>
+                  <span className="text-sm font-semibold leading-none" style={{ color: 'var(--os-ink-soft)' }}>
+                    {day.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}
+                  </span>
                   <DayWeather dateKey={key} />
-                  </div>
-                  <div className="flex min-w-0 flex-1 flex-col gap-2">
-                    {evs.map((ev, idx) => <EventCard key={`${ev.summary}-${idx}`} ev={ev} size="lg" onSelect={setEditing} people={people} />)}
-                  </div>
+                  <span className="ml-auto text-[10px] font-semibold tabular-nums" style={{ color: 'var(--os-ink-faint)' }}>
+                    {evs.length} {evs.length === 1 ? 'event' : 'events'}
+                  </span>
+                  <ChevronRight size={14} className="shrink-0 opacity-40 transition-opacity group-hover:opacity-100" style={{ color: 'var(--os-ink-faint)' }} aria-hidden="true" />
+                </button>
+                <div className="mt-2">
+                  {evs.map((ev, idx) => (
+                    <AgendaEventRow key={`${ev.summary}-${idx}`} ev={ev} onSelect={setEditing} people={people} />
+                  ))}
                 </div>
-              );
-            })}
-            {visibleEvents.length === 0 && !isLoading && !error && (
-              <div className="mt-16 text-center os-display text-3xl" style={{ color: 'var(--os-ink-faint)' }}>Nothing coming up. Enjoy the quiet</div>
-            )}
-          </div>
+              </section>
+            );
+          })}
+          {visibleEvents.length === 0 && !isLoading && !error && (
+            <div className="mt-16 flex flex-col items-center gap-2 text-center">
+              <CalIcon size={28} aria-hidden="true" style={{ color: 'var(--os-ink-faint)' }} />
+              <p className="os-display text-2xl" style={{ color: 'var(--os-ink-faint)' }}>Nothing on the agenda</p>
+              <p className="text-sm" style={{ color: 'var(--os-ink-soft)' }}>Enjoy the quiet — or add something below.</p>
+            </div>
+          )}
         </div>
       )}
 
