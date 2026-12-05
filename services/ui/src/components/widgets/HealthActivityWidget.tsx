@@ -274,7 +274,7 @@ const HealthActivityWidget = ({ settingsButton, userSettings }: IWidgetProps) =>
               value: todayMiles == null ? null : todayMiles.toFixed(1),
               pct: todayMiles == null ? 0 : todayMiles / Math.max(0.1, goalMiles),
               icon: Footprints,
-              ring: cssVars['--ht-accent'],
+              ring: cssVars['--ht-progress'],
             },
           ].map((tile) => {
             const Icon = tile.icon;

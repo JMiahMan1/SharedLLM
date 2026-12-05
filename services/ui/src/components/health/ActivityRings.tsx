@@ -93,7 +93,9 @@ function Ring({
           r={radius}
           fill="none"
           strokeWidth={stroke}
-          className="stroke-white/10"
+          // The track has to be visible on light themes too: white/10 vanishes
+          // on a paper background, which made a barely-filled ring unreadable.
+          style={{ stroke: 'var(--ht-progress-track, rgba(255,255,255,0.10))' }}
         />
         <circle
           cx={size / 2}
