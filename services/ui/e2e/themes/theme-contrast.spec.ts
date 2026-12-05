@@ -21,7 +21,7 @@ fs.mkdirSync(OUT_DIR, { recursive: true });
 const THEMES = pack.themes.filter((t) => t.scope !== 'android_widget').map((t) => t.id);
 const PAGES = [
   '/', '/settings', '/notes', '/recipes', '/family', '/calendar', '/media',
-  '/wander', '/fitness', '/bible', '/remote', '/knowledge', '/workspaces', '/docs', '/identity', '/admin',
+  '/wander', '/fitness', '/cycle', '/fitness/cycle', '/bible', '/remote', '/knowledge', '/workspaces', '/docs', '/identity', '/admin',
   '/profile', '/profile/robin',
 ];
 /** WCAG AA for large text; anything under it is hard to read for everyone. */
