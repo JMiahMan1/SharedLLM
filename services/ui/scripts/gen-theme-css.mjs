@@ -105,7 +105,19 @@ function accentValue(c) {
   const { kind, shade, alpha } = c;
   if (kind === 'text') return mix(shade <= 400 ? 'var(--site-accent-text)' : 'var(--site-accent)', alpha);
   if (kind === 'border' || kind.startsWith('border-')) return mix('var(--site-accent)', Math.max(alpha, 0.3));
-  if (kind === 'stroke') return mix('var(--site-accent)', alpha);
+  if (kind === 'stroke') {
+    // Rings follow the theme's ring tokens, not the button accent: the accent is
+    // often a deep ink (e.g. a brown), which reads as a muddy ring on a light
+    // theme. Zones keep distinct colours: emerald -> ring, purple -> ring 2,
+    // sky -> ring 3.
+    const ring =
+      c.color === 'purple' || c.color === 'violet' || c.color === 'indigo' || c.color === 'blue'
+        ? 'var(--ht-ring-2, var(--site-accent))'
+        : c.color === 'sky' || c.color === 'cyan' || c.color === 'teal'
+          ? 'var(--ht-ring-3, var(--site-accent))'
+          : 'var(--ht-ring, var(--site-accent))';
+    return mix(ring, alpha);
+  }
   if (shade >= 800) return mix('var(--site-accent)', Math.min(alpha, 0.2));
   return mix('var(--site-accent)', alpha);
 }
