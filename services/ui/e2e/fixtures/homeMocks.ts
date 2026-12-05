@@ -597,6 +597,7 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
     if (p === '/api/communication/calls') return json({ calls: [] });
     if (p === '/api/media/token') return json({ token: 'test-media-token', expires_at: 4102444800, user: profile.username });
     if (p === '/api/health') return json({ status: 'ok', services: {} });
+    if (p === '/api/beloved/cycle-support-status') return json({ available: false, opted_in: false });
     if (p === '/api/admin/services/updates') return json({ checked: 0, updates_available: 0, services: [] });
     if (p === '/api/users/family') return json([]);
     // The Admin page reads the family and the shared-service defaults.

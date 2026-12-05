@@ -64,6 +64,7 @@ const Settings = lazy(() => import('./pages/Settings'));
 const Wander = lazy(() => import('./pages/Wander'));
 const Health = lazy(() => import('./pages/Health'));
 const HealthMetricDetail = lazy(() => import('./components/health/HealthMetricDetail'));
+const CycleDetail = lazy(() => import('./components/health/CycleDetail'));
 const Garden = lazy(() => import('./pages/Garden'));
 const PlantDetail = lazy(() => import('./pages/Garden').then((m) => ({ default: m.PlantDetail })));
 const Guardian = lazy(() => import('./pages/Guardian'));
@@ -229,6 +230,9 @@ function App() {
             <Route path="/fitness" element={<ProtectedRoute isMobile={isMobile}><Health /></ProtectedRoute>} />
             <Route path="/fitness/detail/:metric" element={<ProtectedRoute isMobile={isMobile}><HealthMetricDetail /></ProtectedRoute>} />
             <Route path="/fitness/:metric" element={<ProtectedRoute isMobile={isMobile}><HealthMetricDetail /></ProtectedRoute>} />
+            {/* The cycle log has its own page because it now carries a full
+                month calendar; `/fitness/cycle` keeps working for old links. */}
+            <Route path="/cycle" element={<ProtectedRoute isMobile={isMobile}><CycleDetail /></ProtectedRoute>} />
             <Route path="/garden" element={<ProtectedRoute isMobile={isMobile}><Garden /></ProtectedRoute>} />
             <Route path="/garden/plants/:id" element={<ProtectedRoute isMobile={isMobile}><PlantDetail /></ProtectedRoute>} />
             <Route path="/profile/:username?" element={<ProtectedRoute isMobile={isMobile}><Profile /></ProtectedRoute>} />

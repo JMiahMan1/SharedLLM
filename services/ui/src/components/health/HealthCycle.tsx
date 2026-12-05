@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import {
   CalendarDays,
   Droplets,
@@ -427,6 +428,10 @@ export default function HealthCycle() {
           </p>
         </div>
       )}
+
+      <Link to="/cycle" className="glass-button inline-flex min-h-9 items-center gap-1.5 self-start px-3 text-xs font-semibold">
+        <CalendarDays size={13} /> Open cycle calendar
+      </Link>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">

@@ -11,8 +11,8 @@ interface Props {
 
 /**
  * The cycle card appears only for someone who has turned cycle tracking on.
- * It shows the estimated phase and next period, and leaves the private period
- * log, symptoms and sharing choices on the Health tab.
+ * It shows the estimated phase and next period, and opens the dedicated cycle
+ * calendar where the private period log, symptoms and sharing live.
  */
 export default function CycleCard({ onOpen }: Props) {
   const today = useMemo(() => localDay(), []);
@@ -57,7 +57,7 @@ export default function CycleCard({ onOpen }: Props) {
           onClick={onOpen}
           className="flex min-h-11 w-full items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 text-xs font-semibold text-slate-300 hover:text-white"
         >
-          Open cycle log and sharing
+          Open cycle calendar
           <ChevronRight size={14} />
         </button>
       )}
