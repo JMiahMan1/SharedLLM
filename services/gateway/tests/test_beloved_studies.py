@@ -64,6 +64,7 @@ def _prepare(monkeypatch):
     monkeypatch.setattr(beloved_studies, "_library_path", library)
     monkeypatch.setattr(beloved_studies, "_calibre_excerpt", excerpt)
     monkeypatch.setattr(beloved_studies, "_scripture_passage", passage)
+    monkeypatch.setattr(beloved_studies, "_bible_search_once", lambda _params: asyncio.sleep(0, result=[]))
     monkeypatch.setattr(beloved_studies, "_llm_json", llm)
     monkeypatch.setattr(
         beloved_catalog,
@@ -603,3 +604,104 @@ async def test_llm_json_queues_transient_errors_and_reports_real_errors_with_mod
         await beloved_studies._llm_json([{"role": "user", "content": "study"}])
     assert not isinstance(err500.value, beloved_studies.StudyModelUnavailable)
     assert "HTTP 500: Jinja Exception: Unexpected reasoning effort" in str(err500.value)
+
+
+# --- Cross-book & Bible theme lookup -----------------------------------------
+
+
+def test_extract_theme_terms_boosts_chapter_title_and_ignores_stopwords():
+    terms = beloved_studies._extract_theme_terms(
+        "Choosing Forgiveness and Humility",
+        "When forgiveness enters a home, humility softens conflict and builds lasting trust. "
+        "Forgiveness is a daily choice of grace and patience.",
+    )
+    assert "forgiveness" in terms[:2]
+    assert "humility" in terms[:3]
+    assert "chapter" not in terms
+
+
+def test_generate_pulls_matching_passages_from_other_books_and_bible_search(studies, monkeypatch):
+    calls = _prepare(monkeypatch)
+    # Select 3 books; chapter_index=0 picks book 7 as primary and searches 8 & 9.
+    studies["client"].put(f"{BASE}/study-sources", json={
+        "enabled": True,
+        "books": [
+            {"id": 7, "title": "The Meaning of Marriage", "authors": "Timothy Keller"},
+            {"id": 8, "title": "Cherish", "authors": "Gary Thomas"},
+            {"id": 9, "title": "Love & Respect", "authors": "Emerson Eggerichs"},
+        ],
+    }, headers=_as("alex"))
+
+    found_queries: list[tuple[str, str]] = []
+
+    async def fake_storage(path, body, **_kw):
+        found_queries.append((path, body.get("text", "")))
+        if path == "/calibre/books/8/find":
+            return {
+                "matches": [
+                    {
+                        "title": "Chapter 4: Delighting in Grace",
+                        "number": 4,
+                        "passage": "Cherishing your spouse turns covenant grace into everyday tenderness.",
+                    }
+                ]
+            }
+        if path == "/calibre/books/9/find":
+            return {"matches": []}
+        return {}
+
+    bible_searches: list[dict] = []
+
+    async def fake_bible_search(params):
+        bible_searches.append(dict(params))
+        return [
+            {"reference": "Ephesians 5:25", "text": "Duplicate of primary should be skipped"},
+            {"reference": "Colossians 3:13", "text": "Bearing with one another and forgiving one another."},
+            {"reference": "1 Peter 4:8", "text": "Above all, keep loving one another earnestly."},
+        ]
+
+    monkeypatch.setattr(beloved_studies, "_storage_json", fake_storage)
+    monkeypatch.setattr(beloved_studies, "_bible_search_once", fake_bible_search)
+
+    resp = studies["client"].post(f"{BASE}/study/generate", json={"day": DAY}, headers=_as("alex"))
+    assert resp.status_code == 200, resp.text
+    study = resp.json()["study"]
+
+    # Prompt passed to the Librarian model includes both companion book passage and related Scripture.
+    user_msg = calls["llm"][0][1]["content"]
+    assert "Cherish by Gary Thomas (Chapter 4: Delighting in Grace)" in user_msg
+    assert "everyday tenderness" in user_msg
+    assert "Colossians 3:13: Bearing with one another" in user_msg
+    assert "1 Peter 4:8: Above all, keep loving" in user_msg
+
+    # Saved study keeps verified related books and related Scriptures (deduped against primary).
+    assert study["related_books"] == [
+        {
+            "book_id": 8,
+            "book_title": "Cherish",
+            "book_author": "Gary Thomas",
+            "section_label": "Chapter 4: Delighting in Grace",
+        }
+    ]
+    assert [s["ref"] for s in study["related_scriptures"]] == ["Colossians 3:13", "1 Peter 4:8"]
+    assert any(path == "/calibre/books/8/find" for path, _ in found_queries)
+    assert any(path == "/calibre/books/9/find" for path, _ in found_queries)
+    assert bible_searches and bible_searches[0]["match"] == "meaning"
+
+
+@pytest.mark.asyncio
+async def test_related_bible_passages_falls_back_from_meaning_to_keyword_search(monkeypatch):
+    seen: list[dict] = []
+
+    async def fake_search(params):
+        seen.append(dict(params))
+        if params.get("match") == "meaning":
+            return []
+        return [{"reference": "Proverbs 15:1", "text": "A soft answer turns away wrath."}]
+
+    monkeypatch.setattr(beloved_studies, "_bible_search_once", fake_search)
+    got = await beloved_studies._related_bible_passages(
+        "Gentle speech in conflict", ["gentle", "speech", "conflict"], exclude_ref="Ephesians 5:25"
+    )
+    assert [s["match"] for s in seen] == ["meaning", "any"]
+    assert got == [{"ref": "Proverbs 15:1", "text": "A soft answer turns away wrath."}]

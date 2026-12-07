@@ -42,6 +42,20 @@ export interface BelovedStudySourcesUpdate {
   chapter_index?: number;
 }
 
+/** One companion book that shared matching themes for today's study. */
+export interface RelatedStudyBook {
+  book_id: number;
+  book_title: string;
+  book_author: string;
+  section_label: string;
+}
+
+/** One verified companion Scripture verse that informed today's study. */
+export interface RelatedStudyScripture {
+  ref: string;
+  text: string;
+}
+
 /** One day's generated study, identical on both spouses' phones. */
 export interface BelovedStudy {
   day: string;
@@ -54,6 +68,8 @@ export interface BelovedStudy {
   reflection: string;
   discussion_questions: string[];
   prayer: string;
+  related_books?: RelatedStudyBook[];
+  related_scriptures?: RelatedStudyScripture[];
   generated_at: number;
 }
 
