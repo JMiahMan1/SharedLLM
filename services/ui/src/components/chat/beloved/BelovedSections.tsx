@@ -6,7 +6,7 @@ import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
 import { countdownLabel, dayLabel, localToday, type Ymd } from '../../../lib/beloved/dates';
 import { DATE_IDEAS, dailyContent, dateIdea } from '../../../lib/beloved/content';
-import type { BelovedTodayStudy } from '../../../lib/beloved/studies';
+import type { BelovedStudyQueued, BelovedTodayStudy } from '../../../lib/beloved/studies';
 import type { SpecialDay } from '../../../lib/beloved/days';
 import { markPrayed, prayedCount, type DevotionRecord, type IdeaRecord, type Opened, type PrayerRecord } from '../../../lib/beloved/records';
 import type { ReminderState } from '../../../plugins/belovedReminders';
@@ -134,6 +134,7 @@ export function TodaySection({ data, today }: { data: BelovedData; today: Ymd })
   const studyLoading = studyState === null;
   const [studyBusy, setStudyBusy] = useState(false);
   const [studyProblem, setStudyProblem] = useState<{ day: string; message: string } | null>(null);
+  const [studyQueued, setStudyQueued] = useState<BelovedStudyQueued | null>(null);
   const [catalogChoice, setCatalogChoice] = useState<{ day: string; on: boolean }>({ day: content.day, on: false });
   const preferCatalog = catalogChoice.day === content.day && catalogChoice.on;
   const showCatalog = () => setCatalogChoice({ day: content.day, on: true });
@@ -170,6 +171,31 @@ export function TodaySection({ data, today }: { data: BelovedData; today: Ymd })
     };
   }, [data.token, content.day]);
 
+  // While a study request is queued (the household model was down), keep
+  // polling for the finished study.
+  useEffect(() => {
+    if (!studyQueued) return;
+    let live = true;
+    const poll = async () => {
+      try {
+        const next = await api.getBelovedTodayStudy(data.token, content.day);
+        if (live && next.study) {
+          setStudyQueued(null);
+          setStudyView({ day: content.day, study: next });
+          setStudyProblem(null);
+        }
+      } catch {
+        // Keep polling; the study may still arrive.
+      }
+    };
+    void poll();
+    const interval = setInterval(() => void poll(), 5000);
+    return () => {
+      live = false;
+      clearInterval(interval);
+    };
+  }, [studyQueued, data.token, content.day]);
+
   const generate = async (advance = false, force = false) => {
     setStudyBusy(true);
     try {
@@ -178,8 +204,15 @@ export function TodaySection({ data, today }: { data: BelovedData; today: Ymd })
         ...(advance ? { advance: true } : {}),
         ...(force ? { force: true } : {}),
       });
+      if (made && 'queued' in made) {
+        // The model is down: the study is queued and will appear when the
+        // background job finishes. Keep polling for it.
+        setStudyQueued(made);
+        return;
+      }
       setStudyView({ day: content.day, study: { study: made.study, enabled: true, books_count: studyState?.books_count ?? 1 } });
       setStudyProblem(null);
+      setStudyQueued(null);
       showStudy();
     } catch (error) {
       setStudyProblem({
@@ -211,6 +244,11 @@ export function TodaySection({ data, today }: { data: BelovedData; today: Ymd })
 
   return (
     <div className="space-y-4" data-testid="beloved-today">
+      {studyQueued && (
+        <p role="status" className="rounded-xl bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-100" data-testid="beloved-study-queued">
+          {studyQueued.message}
+        </p>
+      )}
       {fallbackNotice && (
         <p role="status" className="rounded-xl bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-100" data-testid="beloved-study-fallback-notice">
           {fallbackNotice}

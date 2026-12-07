@@ -57,7 +57,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from services.common import household_tz, notify
 from services.common.sealed import is_sealed
-from services.gateway import beloved_catalog, beloved_studies, private_chat, private_chat_messages
+from services.gateway import beloved_catalog, beloved_studies, beloved_study_queue, private_chat, private_chat_messages
 
 log = logging.getLogger("gateway.beloved")
 
@@ -939,10 +939,27 @@ async def generate_today_study(token: str, request: Request):
     if not isinstance(advance, bool) or not isinstance(force, bool):
         raise HTTPException(status_code=422, detail="advance and force must be true or false.")
     day = _study_day(body.get("day"))
+    # A study for this day may already be queued or running (the model was
+    # down when it was asked for); say so instead of starting a second one.
+    if await beloved_study_queue.slot_exists(token, day):
+        return await beloved_study_queue.request(token, day, advance=advance, force=force)
+    if await beloved_study_queue.household_model_down():
+        # The study needs the local model, so queue it for when the model is
+        # back; the caller keeps polling for the finished study.
+        queued = await beloved_study_queue.request(token, day, advance=advance, force=force)
+        if queued is not None:
+            return queued
     try:
         study = await beloved_studies.generate(token, day, advance=advance, force=force)
     except beloved_studies.StudyUnavailable as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        if not isinstance(exc, beloved_studies.StudyModelUnavailable):
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        # The model could not write the study just now: queue the job for
+        # when the model is back, instead of answering with the model problem.
+        queued = await beloved_study_queue.request(token, day, advance=advance, force=force)
+        if queued is None:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return queued
     return {"study": study}
 
 

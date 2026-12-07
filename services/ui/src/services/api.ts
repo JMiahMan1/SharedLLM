@@ -37,6 +37,7 @@ import type { BelovedKind, BelovedOverview, SealedRecord } from '../lib/beloved/
 import type {
   BelovedStudy,
   BelovedStudyGenerateBody,
+  BelovedStudyQueued,
   BelovedStudySources,
   BelovedStudySourcesUpdate,
   BelovedTodayStudy,
@@ -5310,7 +5311,7 @@ export const api = {
   },
 
   /** Write today's study from the selected book and the Bible, or move to the next section. */
-  async generateBelovedTodayStudy(token: string, body: BelovedStudyGenerateBody = {}): Promise<{ study: BelovedStudy }> {
+  async generateBelovedTodayStudy(token: string, body: BelovedStudyGenerateBody = {}): Promise<{ study: BelovedStudy } | BelovedStudyQueued> {
     const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/study/generate`, body, {
       timeout: 320_000,
     });

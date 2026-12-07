@@ -1368,6 +1368,10 @@ class RavenWorker:
     async def _process_inference_job(self, job: dict[str, Any]):
         job_id = job["job_id"]
         payload = job["payload"]
+        from services.gateway.beloved_study_queue import JOB_KIND
+        if payload.get("job") == JOB_KIND:
+            await self._run_study_job(job)
+            return
         user_id = job.get("user_id", "")
         heartbeat_task = None
         #: Whether this job holds the mission's ownership claim (released below
@@ -1797,6 +1801,43 @@ class RavenWorker:
                     await self.job_queue.release_mission(payload.get("_mission_id"), job_id)
                 except Exception as e:
                     log.warning(f"[Worker] Could not release the claim of mission {mission_id}: {e}")
+
+    async def _run_study_job(self, job: dict[str, Any]) -> None:
+        """Run one queued Beloved study job.
+
+        The job carries the (token, day) from the route that queued it. The
+        study is cached by ``beloved_studies.generate`` itself, so the job
+        result is just the study for the queue record.
+        """
+        payload = job.get("payload") or {}
+        token = str(payload.get("token") or "")
+        day = str(payload.get("day") or "")
+        job_id = job["job_id"]
+        from services.gateway import beloved_studies
+
+        try:
+            study = await beloved_studies.generate(
+                token, day,
+                advance=bool(payload.get("advance", False)),
+                force=bool(payload.get("force", False)),
+            )
+        except Exception as exc:
+            if isinstance(exc, beloved_studies.StudyModelUnavailable):
+                # The model went down again: put the job back where the
+                # deferrable checks hold it until the model is back. The
+                # (token, day) slot stays claimed, so no duplicate is added.
+                await self.job_queue.requeue_job(job_id, note="Waiting for the household model.")
+                return
+            message = str(exc) or type(exc).__name__
+            await self.job_queue.fail_job(job_id, message)
+            from services.gateway import beloved_study_queue
+            await beloved_study_queue.release(token, day)
+            return
+        # The study was cached by generate; finish the job record.
+        await self.job_queue.complete_job(job_id, {"study": study})
+        # The (token, day) slot is spent once the job ended.
+        from services.gateway import beloved_study_queue
+        await beloved_study_queue.release(token, day)
 
     async def _mission_status(self, mission_id: Any) -> str | None:
         """The mission's status in Identity, or None when it cannot be read.
