@@ -131,5 +131,5 @@ async def request(
         return None
     log.info("[beloved-study] queued study for %s on %s", token, day)
     return _queued_response(
-        day, "The study is queued until the household model is back."
+        day, "The study is queued and waiting for the Librarian model."
     )

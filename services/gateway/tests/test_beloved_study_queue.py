@@ -1,11 +1,10 @@
-"""Queueing a Beloved study when the household model is unavailable."""
+"""Queueing a Beloved study when the Librarian model is unavailable."""
+import fakeredis
 import pytest
 
 from services.gateway import beloved_studies, beloved_study_queue, private_chat
+from services.gateway.tests.test_beloved_studies import BASE, DAY, TOKEN, _choose, _prepare
 from services.gateway.tests.test_private_chat import PEOPLE, _as, _create, env  # noqa: F401
-from services.gateway.tests.test_beloved_studies import BASE, DAY, TOKEN, _choose, _prepare  # noqa: F401
-
-import fakeredis
 
 
 @pytest.fixture
@@ -208,4 +207,22 @@ def test_a_study_already_queued_is_reported_even_when_the_model_is_up(
     assert data["queued"] is True
     assert data["day"] == DAY
     assert "message" in data
+    assert fake_job_queue.jobs == []
+
+
+def test_permanent_model_error_is_reported_immediately_instead_of_queued(
+    studies, monkeypatch, fake_redis, fake_job_queue, no_model_check,
+):
+    _prepare(monkeypatch)
+
+    async def missing_model(_messages):
+        raise beloved_studies.StudyUnavailable(
+            "Librarian model (Qwen4-bad) failed: HTTP 404: Model Qwen4-bad:latest not found"
+        )
+
+    monkeypatch.setattr(beloved_studies, "_llm_json", missing_model)
+    assert _choose(studies["client"]).status_code == 200
+    resp = studies["client"].post(f"{BASE}/study/generate", json={"day": DAY}, headers=_as("alex"))
+    assert resp.status_code == 503
+    assert "Librarian model (Qwen4-bad) failed: HTTP 404" in resp.json()["detail"]
     assert fake_job_queue.jobs == []

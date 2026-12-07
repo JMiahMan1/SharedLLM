@@ -1826,7 +1826,7 @@ class RavenWorker:
                 # The model went down again: put the job back where the
                 # deferrable checks hold it until the model is back. The
                 # (token, day) slot stays claimed, so no duplicate is added.
-                await self.job_queue.requeue_job(job_id, note="Waiting for the household model.")
+                await self.job_queue.requeue_job(job_id, note="Waiting for the Librarian model.")
                 return
             message = str(exc) or type(exc).__name__
             await self.job_queue.fail_job(job_id, message)

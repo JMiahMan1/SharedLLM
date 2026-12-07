@@ -498,3 +498,108 @@ def test_a_cached_study_from_another_day_is_not_today(studies):
         "reflection": "R", "discussion_questions": ["Q"], "prayer": "P", "generated_at": 1,
     })
     assert c.get(f"{BASE}/study/today?day={DAY}", headers=_as("alex")).json()["study"] is None
+
+
+@pytest.mark.asyncio
+async def test_llm_json_uses_librarian_model_with_queue_timeout(monkeypatch):
+    from services.gateway import llm_providers, main
+
+    seen = {}
+
+    class _Provider:
+        async def generate(self, model, messages, options=None, chunk_callback=None):
+            seen["model"] = model
+            seen["options"] = dict(options or {})
+            return json.dumps({
+                "title": "Grace",
+                "scripture_ref": "Ephesians 5:25",
+                "reflection": "Walk in love.",
+                "discussion_questions": ["How?"],
+                "prayer": "Amen.",
+            })
+
+    async def local_settings():
+        return {"active_llm_provider": "ollama"}
+
+    async def get_prov(_settings):
+        return _Provider()
+
+    async def get_librarian():
+        return "Qwen4-35B-A3B-UD-Q4_K_XL"
+
+    async def forbidden_assistant():
+        raise AssertionError("Assistant model should not be used when Librarian is configured")
+
+    monkeypatch.setattr(main, "get_llm_settings", local_settings)
+    monkeypatch.setattr(llm_providers, "get_provider", get_prov)
+    monkeypatch.setattr(main, "get_librarian_model", get_librarian)
+    monkeypatch.setattr(main, "get_assistant_model", forbidden_assistant)
+
+    result = await beloved_studies._llm_json([{"role": "user", "content": "study"}])
+    assert result["title"] == "Grace"
+    assert seen["model"] == "Qwen4-35B-A3B-UD-Q4_K_XL"
+    assert seen["options"]["queue_timeout"] == 120.0
+    assert seen["options"]["request_source"] == "shared-llm/beloved"
+
+
+@pytest.mark.asyncio
+async def test_llm_json_queues_transient_errors_and_reports_real_errors_with_model(monkeypatch):
+    from services.gateway import llm_providers, local_ai, main
+
+    async def local_settings():
+        return {"active_llm_provider": "ollama"}
+
+    async def get_librarian():
+        return "Qwen4-35B-A3B-UD-Q4_K_XL"
+
+    monkeypatch.setattr(main, "get_llm_settings", local_settings)
+    monkeypatch.setattr(main, "get_librarian_model", get_librarian)
+
+    def _failing_provider(exc):
+        class _Provider:
+            async def generate(self, model, messages, options=None, chunk_callback=None):
+                raise exc
+
+        async def get_prov(_settings):
+            return _Provider()
+
+        return get_prov
+
+    # Transient failures -> StudyModelUnavailable (so the route queues and waits).
+    for exc in (
+        llm_providers.SlotBusyError("No slots available"),
+        local_ai.LLM.unavailable(),
+        TimeoutError("timed out"),
+        RuntimeError('Ollama HTTP 503: {"detail":"No llama-server slots available"}'),
+    ):
+        monkeypatch.setattr(llm_providers, "get_provider", _failing_provider(exc))
+        with pytest.raises(beloved_studies.StudyModelUnavailable) as info:
+            await beloved_studies._llm_json([{"role": "user", "content": "study"}])
+        assert "Librarian model (Qwen4-35B-A3B-UD-Q4_K_XL)" in str(info.value)
+
+    # Permanent errors (404 model not found, 500 Jinja error) -> plain StudyUnavailable
+    # (NOT StudyModelUnavailable), naming the Librarian model and the real upstream detail.
+    monkeypatch.setattr(
+        llm_providers,
+        "get_provider",
+        _failing_provider(
+            RuntimeError('Ollama HTTP 404: {"detail":"Model Qwen4-bad:latest not found"}')
+        ),
+    )
+    with pytest.raises(beloved_studies.StudyUnavailable) as err404:
+        await beloved_studies._llm_json([{"role": "user", "content": "study"}])
+    assert not isinstance(err404.value, beloved_studies.StudyModelUnavailable)
+    assert "Librarian model (Qwen4-35B-A3B-UD-Q4_K_XL)" in str(err404.value)
+    assert "HTTP 404: Model Qwen4-bad:latest not found" in str(err404.value)
+
+    monkeypatch.setattr(
+        llm_providers,
+        "get_provider",
+        _failing_provider(
+            RuntimeError('Ollama HTTP 500: {"error":{"message":"Jinja Exception: Unexpected reasoning effort"}}')
+        ),
+    )
+    with pytest.raises(beloved_studies.StudyUnavailable) as err500:
+        await beloved_studies._llm_json([{"role": "user", "content": "study"}])
+    assert not isinstance(err500.value, beloved_studies.StudyModelUnavailable)
+    assert "HTTP 500: Jinja Exception: Unexpected reasoning effort" in str(err500.value)

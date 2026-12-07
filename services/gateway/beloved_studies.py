@@ -362,37 +362,122 @@ def _messages(
     ]
 
 
+def _is_transient_model_error(exc: BaseException) -> bool:
+    """Return True when the model is temporarily busy/offline and should be queued."""
+    from services.common.backend_health import BackendUnavailable
+    from services.gateway.llm_providers import SlotBusyError
+
+    if isinstance(exc, (SlotBusyError, BackendUnavailable, TimeoutError, aiohttp.ClientError)):
+        return True
+    msg = str(exc)
+    if re.search(r"\bHTTP\s+(?:429|502|503|504)\b", msg):
+        return True
+    lower = msg.lower()
+    return any(
+        token in lower
+        for token in (
+            "queue_timeout",
+            "no slots available",
+            "no llama-server slots",
+            "temporarily unavailable",
+            "waiting for model",
+            "model is currently loading",
+        )
+    )
+
+
+def _clean_model_error(exc: BaseException) -> str:
+    """Extract a concise, human-readable upstream error message (safe for UI)."""
+    raw = str(exc).strip()
+    if not raw:
+        return type(exc).__name__
+    prefix = ""
+    body = raw
+    match = re.match(r"^(?:Ollama|OpenAI|Anthropic)\s+(HTTP\s+\d+):\s*(.*)$", raw, re.DOTALL)
+    if match:
+        prefix = f"{match.group(1)}: "
+        body = match.group(2).strip()
+    if body.startswith("{"):
+        try:
+            parsed = json.loads(body)
+            if isinstance(parsed, dict):
+                err = parsed.get("error")
+                if isinstance(err, dict) and err.get("message"):
+                    body = str(err["message"])
+                elif parsed.get("detail"):
+                    body = str(parsed["detail"])
+                elif isinstance(err, str) and err:
+                    body = err
+        except ValueError:
+            pass
+    cleaned = re.sub(r"\s+", " ", f"{prefix}{body}").strip()
+    return cleaned[:240]
+
+
+async def _study_model() -> tuple[str, str]:
+    """Use the local Librarian model (Admin -> LLM Settings -> Librarian / RAG),
+    falling back to Assistant only when Librarian is unset."""
+    from services.gateway.main import get_assistant_model, get_librarian_model
+
+    try:
+        return await get_librarian_model(), "Librarian"
+    except RuntimeError:
+        pass
+    try:
+        return await get_assistant_model(), "Assistant"
+    except RuntimeError as exc:
+        raise StudyUnavailable(
+            "No local Librarian model is configured. Set Librarian / RAG in Admin -> LLM Settings."
+        ) from exc
+
+
 async def _llm_json(messages: list[dict[str, str]]) -> dict[str, Any]:
-    """One plain completion from the local household model, parsed as JSON."""
+    """One plain completion from the local Librarian model, parsed as JSON."""
     from services.gateway import local_ai
     from services.gateway.llm_providers import get_provider, strip_thinking_blocks
-    from services.gateway.main import _parse_llm_json_object, get_assistant_model, get_llm_settings
+    from services.gateway.main import _parse_llm_json_object, get_llm_settings
 
+    model = ""
+    role = "Librarian"
     try:
         settings = await get_llm_settings()
         if not local_ai.uses_local_llm(settings):
             raise StudyUnavailable(
-                "Choose the household's local model before generating a study; "
+                "Choose a local model in Admin -> LLM Settings before generating a study; "
                 "book excerpts are never sent to a cloud model."
             )
         provider = await get_provider(settings)
-        model = await get_assistant_model()
-        text = await provider.generate(model, messages,
-                                       options={"temperature": 0.35, "num_predict": 1800})
+        model, role = await _study_model()
+        text = await provider.generate(
+            model,
+            messages,
+            options={
+                "temperature": 0.35,
+                "num_predict": 1800,
+                "queue_timeout": 120.0,
+                "request_source": "shared-llm/beloved",
+            },
+        )
     except StudyUnavailable:
         raise
     except Exception as exc:
-        log.warning("[beloved] study model call failed: %s: %s", type(exc).__name__, exc)
-        raise StudyModelUnavailable("The household model could not write the study just now.") from exc
+        detail = _clean_model_error(exc)
+        label = f"{role} model ({model})" if model else f"{role} model"
+        log.warning("[beloved] %s call failed: %s: %s", label, type(exc).__name__, exc)
+        if _is_transient_model_error(exc):
+            raise StudyModelUnavailable(f"{label} is busy or unavailable ({detail}).") from exc
+        raise StudyUnavailable(f"{label} failed: {detail}") from exc
+
+    label = f"{role} model ({model})" if model else f"{role} model"
     content = strip_thinking_blocks(text or "").strip()
     if not content:
-        raise StudyModelUnavailable("The household model returned an empty study.")
+        raise StudyUnavailable(f"{label} returned an empty study.")
     try:
         parsed = _parse_llm_json_object(content)
     except (ValueError, TypeError) as exc:
-        raise StudyModelUnavailable("The household model's study was not readable.") from exc
+        raise StudyUnavailable(f"{label} returned an unreadable study.") from exc
     if not isinstance(parsed, dict):
-        raise StudyModelUnavailable("The household model's study was not readable.")
+        raise StudyUnavailable(f"{label} returned an unreadable study.")
     return parsed
 
 
@@ -545,7 +630,7 @@ async def generate(token: str, day: str, *, advance: bool = False, force: bool =
             "generated_at": int(time.time()),
         })
         if study is None:
-            raise StudyModelUnavailable("The household model's study was incomplete. Try again.")
+            raise StudyUnavailable("The Librarian model's study was incomplete. Try again.")
 
         if advance:
             await asyncio.to_thread(_update_section, token, index)

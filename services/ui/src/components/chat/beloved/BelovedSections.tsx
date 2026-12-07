@@ -215,11 +215,12 @@ export function TodaySection({ data, today }: { data: BelovedData; today: Ymd })
       setStudyQueued(null);
       showStudy();
     } catch (error) {
+      const detail = errorText(error, 'The book study could not be generated just now.');
       setStudyProblem({
         day: content.day,
-        message: 'The book study could not be generated just now. The regular daily devotion is still available below.',
+        message: `${detail} The regular daily devotion is still available below.`,
       });
-      toast.error(errorText(error, 'Could not make today\'s study'));
+      toast.error(detail);
     } finally {
       setStudyBusy(false);
     }

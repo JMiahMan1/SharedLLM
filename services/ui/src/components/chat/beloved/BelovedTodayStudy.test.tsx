@@ -157,4 +157,18 @@ describe('Today with a Calibre book and Bible study', () => {
       b: 'devotion', day, done: false, answer: 'Grace at breakfast.',
     }, { notify: true }));
   });
+
+  it('shows the actual backend error detail in the notice when generation fails', async () => {
+    getToday.mockResolvedValue({ study: null, enabled: true, books_count: 1 });
+    generate.mockRejectedValue({
+      response: { data: { detail: 'Librarian model (Qwen4-bad) failed: HTTP 404: Model not found' } },
+    });
+    open();
+    const button = await screen.findByTestId('beloved-study-generate');
+    fireEvent.click(button);
+
+    const notice = await screen.findByTestId('beloved-study-fallback-notice');
+    expect(notice.textContent).toContain('Librarian model (Qwen4-bad) failed: HTTP 404: Model not found');
+    expect(notice.textContent).toContain('regular daily devotion');
+  });
 });
