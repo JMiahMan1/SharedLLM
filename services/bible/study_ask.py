@@ -339,9 +339,13 @@ def _request(
         "stream": stream,
     }
     # A system-generated note (the Verse of the Day context) may wait behind
-    # people and benchmark work; a reader's own question does not.
+    # people and benchmark work; a reader's own question waits a shorter window
+    # in Alpaca's priority queue instead of failing instantly on a busy slot.
     if background:
         body["background"] = True
+        body["queue_timeout"] = 180.0
+    else:
+        body["queue_timeout"] = 60.0
     headers = {"X-Internal-Secret": internal_secret} if internal_secret else {}
     return f"{gateway_url.rstrip('/')}/v1/chat/completions", body, headers
 
@@ -402,9 +406,9 @@ async def ask(
                 raise StudyAskUnavailable(
                     "The model did not answer: the reply was not JSON."
                 ) from exc
-    except aiohttp.ClientError as exc:
+    except (aiohttp.ClientError, TimeoutError) as exc:
         raise StudyAskUnavailable(
-            f"Study help could not reach the language model: {exc}"
+            f"Study help could not reach the language model: {exc or type(exc).__name__}"
         ) from exc
 
     answer = _extract_answer(data)
@@ -457,11 +461,19 @@ async def ask_stream(
                 text = delta.get("content") or ""
                 if isinstance(chunk, dict) and chunk.get("offline") and not wrote:
                     raise StudyAskOffline(text.strip() or "Jarvis's local AI is offline right now.")
+                if not wrote and (
+                    (isinstance(chunk, dict) and chunk.get("error_code"))
+                    or text.lstrip().startswith("[ERROR]:")
+                ):
+                    detail = text.lstrip().removeprefix("[ERROR]:").strip() or "The model did not answer."
+                    raise StudyAskUnavailable(detail)
                 if text:
                     wrote = True
                     yield text
-    except aiohttp.ClientError as exc:
-        raise StudyAskUnavailable(f"Study help could not reach the language model: {exc}") from exc
+    except (aiohttp.ClientError, TimeoutError) as exc:
+        raise StudyAskUnavailable(
+            f"Study help could not reach the language model: {exc or type(exc).__name__}"
+        ) from exc
     if not wrote:
         raise StudyAskUnavailable("The model returned an empty answer.")
 

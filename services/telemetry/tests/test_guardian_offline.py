@@ -130,3 +130,16 @@ def test_guardian_never_reaches_the_online_fallback_even_wide_open(offline, monk
         "user": "kid", "feature": "sms", "item": "Unknown", "action": "incoming", "at": "2026-10-21T10:00:00Z",
         "detail": {"body": "meet me after school"}})
     assert online == []
+
+
+def test_unparseable_vision_reply_returns_503_instead_of_clean_photo(offline, monkeypatch):
+    client, sent, _calls = offline
+
+    async def garbled(_session, _url, _payload, _timeout, **_kw):
+        return "not valid json"
+
+    monkeypatch.setattr(llm, "chat_content", garbled)
+    resp = client.post("/api/telemetry/media/scan", headers=HEADERS, json=PHOTO)
+    assert resp.status_code == 503
+    assert resp.json()["scanned"] is False
+    assert sent == []

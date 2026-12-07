@@ -71,7 +71,12 @@ def test_it_sends_only_the_callers_messages(model):
     assert resp.json() == {"content": "{\"common_name\": \"Fern\"}", "model": "assistant-model"}
     (_model, sent, options), = seen
     assert sent == messages
-    assert options == {"temperature": 0.1, "num_predict": 4096}
+    assert options == {
+        "temperature": 0.1,
+        "num_predict": 4096,
+        "queue_timeout": 60.0,
+        "request_source": "shared-llm/internal",
+    }
 
 
 def test_a_model_failure_is_a_502(model):
@@ -83,3 +88,20 @@ def test_a_model_failure_is_a_502(model):
 
     assert resp.status_code == 502
     assert "RuntimeError" in resp.json()["detail"]
+
+
+def test_transient_busy_failure_is_a_503_with_retry_after(model):
+    from services.gateway.llm_providers import SlotBusyError
+
+    client, _, state = model
+    state["raises"] = SlotBusyError("No slots available within 60.0s")
+
+    resp = client.post(
+        URL,
+        json={"messages": [{"role": "user", "content": "x"}], "queue_timeout": 45.0, "source": "shared-llm/garden"},
+        headers={"X-Internal-Secret": INTERNAL_SECRET},
+    )
+
+    assert resp.status_code == 503
+    assert resp.headers.get("Retry-After") == "15"
+    assert "busy or unavailable" in resp.json()["detail"]

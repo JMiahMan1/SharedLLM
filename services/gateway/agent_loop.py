@@ -5106,6 +5106,25 @@ def mission_inference_options(
     return options
 
 
+def _is_capacity_busy_error(error: BaseException) -> bool:
+    """True when the local model server refused a call due to busy slots or a benchmark."""
+    text = str(error or "").lower()
+    if any(
+        token in text
+        for token in (
+            "benchmark_busy",
+            "running a benchmark",
+            "queue_timeout",
+            "no slots available",
+            "no llama-server slots",
+            "model is currently loading",
+            "waiting for model",
+        )
+    ):
+        return True
+    return bool(re.search(r"\bhttp\s+(?:429|503)\b", text) and ("slot" in text or "busy" in text or "benchmark" in text))
+
+
 def _mission_phase_options(*, include_reasoning: bool = False, **base: Any) -> dict[str, Any]:
     """Options for Raven's short plan/summary/reflection utility calls.
 
@@ -5117,6 +5136,8 @@ def _mission_phase_options(*, include_reasoning: bool = False, **base: Any) -> d
     """
     options = dict(base)
     options["enable_thinking"] = False
+    options.setdefault("queue_timeout", float(options.get("slot_wait_timeout") or 120.0))
+    options.setdefault("request_source", "shared-llm/raven-phase")
     if include_reasoning:
         options["include_reasoning"] = False
     return options
@@ -10069,6 +10090,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         except SlotBusyError:
                             raise  # propagate to outer while-loop; does NOT consume a retry
                         except Exception as e:
+                            if _is_capacity_busy_error(e):
+                                raise SlotBusyError(str(e)) from e
                             if _is_preempted_provider_error(e) and mission_id:
                                 log.info(
                                     f"[AgentLoop] Inference preempted for mission {mission_id} on attempt {retry_count + 1}; waiting for resume."
@@ -13302,6 +13325,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                     _salvage_content = str(
                         (_salvage_data.get("message") or {}).get("content") or ""
                     )
+                except BackendUnavailable:
+                    raise
                 except Exception as _sw_e:
                     _salvage_content = ""
                     log.warning(f"[AgentLoop] Salvage inference failed: {_sw_e}")

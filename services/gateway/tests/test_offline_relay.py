@@ -41,6 +41,11 @@ class FakeRedis:
     async def mget(self, keys):
         return [self.data.get(k) for k in keys]
 
+    async def delete(self, *keys):
+        for k in keys:
+            self.data.pop(k, None)
+        return len(keys)
+
 
 @pytest.fixture
 def env(monkeypatch):
@@ -155,6 +160,26 @@ def test_reply_text_reads_every_answer_shape():
     assert offline_relay.reply_text({"message": {"content": "yes"}}) == "yes"
     assert offline_relay.reply_text({"choices": [{"message": {"content": "sure"}}]}) == "sure"
     assert offline_relay.reply_text({"status": "ERROR"}) is None
+
+
+def test_transient_ai_outage_returns_retry_later_without_sealing_failure(env, monkeypatch):
+    async def offline_act(_key, _sender, _kind, _payload):
+        return {"ok": False, "retryable": True, "text": "The local AI is offline."}
+
+    monkeypatch.setattr(offline_relay, "act_as_sender", offline_act)
+    req = request("pat", req_id="d" * 32)
+    first = submit("alex", req)["d" * 32]
+    assert first["status"] == "retry_later"
+
+    # Once the AI recovers, resubmitting the same request ID succeeds instead of returning a sealed failure.
+    async def ok_act(_key, _sender, _kind, _payload):
+        return {"ok": True, "text": "Yes, pat."}
+
+    monkeypatch.setattr(offline_relay, "act_as_sender", ok_act)
+    second = submit("alex", req)["d" * 32]
+    assert second["status"] == "answered"
+    _, pat_seal = offline_relay.derive_keys(KEYS["pat"])
+    assert offline_relay.open_sealed(pat_seal, second["answer"])["ok"] is True
 
 
 def test_edits_are_applied_in_the_order_they_were_made(env):

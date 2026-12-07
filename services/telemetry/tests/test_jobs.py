@@ -248,3 +248,32 @@ def test_report_notices_carry_the_reports_category():
     assert note["category"] == "reports" and note["user"] == "alex"
     assert note["tag"] == "report:health:daily"
     assert note["data"]["report_id"] == "r1" and note["data"]["report_type"] == "health"
+
+
+async def test_transient_503_during_generate_defers_without_disabling_job(rc, monkeypatch):
+    job = make_job()
+    job["max_attempts"] = 2
+    await store.save_job(rc, job)
+    await store.enqueue(rc, job["id"])
+
+    async def idle(_model=None):
+        return False, "idle"
+
+    async def busy_503(*_args, **_kwargs):
+        raise RuntimeError('analysis failed HTTP 503: {"error":{"code":"queue_timeout"}}')
+
+    monkeypatch.setattr("services.telemetry.main.is_busy", idle)
+    monkeypatch.setattr("services.telemetry.main.generate_report", busy_503)
+
+    for _ in range(3):
+        assert await process_job(job["id"]) == "deferred"
+        stored = await store.get_job(rc, job["id"])
+        assert stored["attempts"] == 0
+        assert stored["enabled"] is True
+        assert stored["last_status"] == "deferred_busy"
+        assert job["id"] in rc.zsets[store.QUEUE]
+
+
+def test_evaluate_slots_supports_api_ps_summary_shape():
+    assert evaluate_slots({"slots": {"available": 0, "total": 2}})[0] is True
+    assert evaluate_slots({"slots": {"available": 1, "total": 2}})[0] is False

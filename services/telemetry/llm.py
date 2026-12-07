@@ -4,12 +4,61 @@ local model at ``llm_local_url``)."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 
 import aiohttp
 
 from services.common.backend_health import BackendHealth, Settings
+
+_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+_TRANSIENT_STATUS_RE = re.compile(r"\bHTTP\s+(?:429|502|503|504)\b", re.IGNORECASE)
+_TRANSIENT_TOKENS = (
+    "queue_timeout",
+    "benchmark_busy",
+    "running a benchmark",
+    "no slots available",
+    "no llama-server slots",
+    "model is currently loading",
+    "waiting for model",
+    "temporarily unavailable",
+    "local ai is offline",
+    "local ai just now",
+)
+
+
+class ModelBusyError(RuntimeError):
+    """The local model server is reachable but temporarily busy or loading.
+
+    Callers with a retry queue should defer and retry without counting this as
+    a permanent failure of the item or job.
+    """
+
+
+def strip_thinking(text: str) -> str:
+    """Remove <think>...</think> blocks if a reasoning model emitted them."""
+    if not text or "<think" not in text.lower():
+        return text
+    cleaned = _THINK_BLOCK_RE.sub("", text).strip()
+    if "<think>" in cleaned.lower():
+        # Truncated mid-thought with no closing tag: drop the partial thought.
+        cleaned = re.split(r"<think>", cleaned, maxsplit=1, flags=re.IGNORECASE)[0].strip()
+    return cleaned
+
+
+def is_transient_capacity_error(exc: BaseException) -> bool:
+    """True when an AI error is a transient busy/loading/outage condition."""
+    from services.common.backend_health import BackendUnavailable
+
+    if isinstance(exc, (BackendUnavailable, ModelBusyError, TimeoutError, aiohttp.ClientError)):
+        return True
+    text = str(exc or "")
+    if _TRANSIENT_STATUS_RE.search(text):
+        return True
+    lower = text.lower()
+    return any(token in lower for token in _TRANSIENT_TOKENS)
+
 
 #: The household's GPU box as telemetry reaches it directly (the local model and
 #: the vision model at ``llm_local_url`` / ``vision_ocr_proxy_url``), for the
@@ -50,6 +99,7 @@ async def local_chat_content(
     what: str = "the model",
     *,
     background: bool = False,
+    queue_timeout: float | None = None,
 ) -> str:
     """``chat_content`` for the household's GPU box, through ``LOCAL_MODEL``'s breaker.
 
@@ -59,25 +109,35 @@ async def local_chat_content(
     that can wait (``X-Priority: low``): voice pre-empts it and it queues behind people.
 
     Raises ``BackendUnavailable`` at once while the machine is known to be off,
-    and when this call could not connect (which marks it off, logged once). Any
-    other failure is raised as ``chat_content`` raises it.
+    and when this call could not connect (which marks it off, logged once).
+    Raises ``ModelBusyError`` when Alpaca reports busy slots, a benchmark, a
+    503/429/502/504, or a read timeout. Any other failure is raised as
+    ``chat_content`` raises it.
     """
     LOCAL_MODEL.set_url(url.split("/v1/", 1)[0])
     LOCAL_MODEL.check()
     headers = {"X-Request-Source": "shared-llm/guardian"}
+    effective_payload = payload
     if background:
         headers["X-Priority"] = "low"
+        effective_qt = queue_timeout if queue_timeout is not None else min(120.0, max(15.0, float(timeout_s) - 10.0))
+        if isinstance(payload, dict) and "queue_timeout" not in payload and effective_qt > 0:
+            effective_payload = {**payload, "queue_timeout": effective_qt}
+    elif queue_timeout is not None and isinstance(payload, dict) and "queue_timeout" not in payload and queue_timeout > 0:
+        effective_payload = {**payload, "queue_timeout": queue_timeout}
     try:
         if what == "the model":
-            content = await chat_content(session, url, payload, timeout_s, headers=headers)
+            content = await chat_content(session, url, effective_payload, timeout_s, headers=headers)
         else:
-            content = await chat_content(session, url, payload, timeout_s, what=what, headers=headers)
+            content = await chat_content(session, url, effective_payload, timeout_s, what=what, headers=headers)
     except Exception as exc:
         if LOCAL_MODEL.record_failure(exc):
             raise LOCAL_MODEL.unavailable() from exc
+        if is_transient_capacity_error(exc):
+            raise ModelBusyError(str(exc) or type(exc).__name__) from exc
         raise
     LOCAL_MODEL.record_success()
-    return content
+    return strip_thinking(content)
 
 
 async def _post(session, url, payload, headers, timeout):

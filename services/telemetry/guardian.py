@@ -277,6 +277,8 @@ async def scan_media_item(
         "temperature": 0,
         "max_tokens": 200,
         "stream": False,
+        "think": False,
+        "enable_thinking": False,
     }
     try:
         content = await llm.local_chat_content(
@@ -333,8 +335,8 @@ async def scan_media_item(
         }
         return concern
     except Exception as exc:
-        log.warning("media scan error for %s (%s): %s", child.get("username"), file_name, exc)
-        return None
+        log.warning("media scan parse error for %s (%s): %s", child.get("username"), file_name, exc)
+        raise MediaScanUnavailable(f"the vision model returned an unreadable verdict: {exc}") from exc
 
 
 _AUDIO_SUFFIX = {
@@ -506,10 +508,16 @@ async def verify_media_frame(session, category: str, image_b64: str) -> dict[str
         "temperature": 0,
         "max_tokens": 120,
         "stream": False,
+        "think": False,
+        "enable_thinking": False,
     }
     try:
         content = await llm.local_chat_content(
-            session, f"{url.rstrip('/')}/v1/chat/completions", payload, MODEL_TIMEOUT_SECONDS
+            session,
+            f"{url.rstrip('/')}/v1/chat/completions",
+            payload,
+            MEDIA_MODEL_TIMEOUT_SECONDS,
+            background=True,
         )
         check = concern_review.parse_media_check(content)
     except Exception as exc:
@@ -664,6 +672,8 @@ async def _ask_model(session, url: str, model: str, concern: dict[str, Any], tex
         "temperature": 0,
         "max_tokens": 200,
         "stream": False,
+        "think": False,
+        "enable_thinking": False,
     }
     content = await llm.local_chat_content(session, f"{url.rstrip('/')}/v1/chat/completions", payload, MODEL_TIMEOUT_SECONDS,
                                            background=True)

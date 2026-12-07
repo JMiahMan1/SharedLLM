@@ -51,8 +51,10 @@ log = logging.getLogger("garden.species_lookup")
 #: Wikipedia REST summary endpoint (public HTTPS only).
 WIKIPEDIA_SUMMARY_URL = "https://en.wikipedia.org/api/rest_v1/page/summary/{title}"
 
-#: Strict timeout for any external HTTP call in this module.
+#: Strict timeout for external public HTTP lookups in this module.
 _LOOKUP_TIMEOUT = aiohttp.ClientTimeout(total=12.0)
+#: Local AI draft may wait in Alpaca's slot queue or cold-load the model.
+_LLM_DRAFT_TIMEOUT = aiohttp.ClientTimeout(total=65.0, sock_connect=5.0)
 _UA = "Jarvis-OS/1.0 (garden species lookup; self-hosted)"
 
 #: Care-profile schema enums the LLM draft must respect.
@@ -201,6 +203,8 @@ async def _draft_via_llm(name: str, category: str | None, wiki_summary: str | No
             },
         ],
         "temperature": 0.3,
+        "queue_timeout": 45.0,
+        "source": "shared-llm/garden",
     }
     try:
         from services.common.http import get_client
@@ -213,7 +217,7 @@ async def _draft_via_llm(name: str, category: str | None, wiki_summary: str | No
         async with client.post(f"{gateway.rstrip('/')}/api/internal/llm/complete",
                                json=body,
                                headers={"X-Internal-Secret": config.INTERNAL_SECRET},
-                               timeout=_LOOKUP_TIMEOUT) as resp:
+                               timeout=_LLM_DRAFT_TIMEOUT) as resp:
             if resp.status != 200:
                 detail = (await resp.text())[:200]
                 log.warning("[Garden lookup] LLM draft HTTP %s: %s", resp.status, detail)

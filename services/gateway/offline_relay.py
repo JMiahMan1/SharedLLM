@@ -205,11 +205,18 @@ async def act_as_sender(api_key: str, sender: str, kind: str, payload: dict) -> 
         text = " ".join(str(payload.get("text") or "").split())[:TEXT_MAX]
         if not text:
             return {"ok": False, "text": "The request was empty."}
-        code, resp = await _call_self("POST", "/api/chat", api_key, {"query": text, "stream": False})
+        code, resp = await _call_self(
+            "POST", "/api/chat", api_key, {"query": text, "stream": False, "queue_timeout": 120.0}
+        )
         answer = reply_text(resp)
         if code == 200 and answer:
             return {"ok": True, "text": answer}
-        return {"ok": False, "text": answer or "Jarvis could not answer that just now."}
+        retryable = code in (429, 502, 503, 504) or (isinstance(resp, dict) and bool(resp.get("offline")))
+        return {
+            "ok": False,
+            "retryable": retryable,
+            "text": answer or "Jarvis could not answer that just now.",
+        }
     if kind == "location":
         try:
             lat, lon = float(payload["lat"]), float(payload["lon"])
@@ -321,6 +328,11 @@ async def handle(conn, req: Any, now: float) -> dict:
     except Exception as e:
         log.warning(f"[offline-relay] request failed: {type(e).__name__}")
         result = {"ok": False, "text": "Jarvis could not do that just now."}
+    if result.get("retryable"):
+        # The household AI is temporarily offline or at capacity: release the
+        # dedupe claim instead of sealing a 24h failure so the relay retries.
+        await conn.delete(_req_key(req_id))
+        return {"status": "retry_later", "reason": result["text"]}
     answer = {"to": sender, "answer": seal(seal_key, {"id": req_id, "ok": result["ok"], "text": result["text"],
                                                        "answered_at": int(now)})}
     await conn.set(_ans_key(req_id), json.dumps(answer), ex=ANSWER_TTL_S)

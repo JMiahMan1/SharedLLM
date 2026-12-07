@@ -157,6 +157,7 @@ async def analyze(
             {"role": "user", "content": build_prompt(report_type, period, stats, start, end)},
         ],
         "rag_user": user,
+        "grounded": True,
         "think": False,
         "enable_thinking": False,
         # A scheduled report may wait behind people and benchmark work.

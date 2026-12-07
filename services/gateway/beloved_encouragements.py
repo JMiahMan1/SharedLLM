@@ -363,14 +363,29 @@ async def check_once(client, *, identity: str, secret: str, now: float | None = 
             if (devotion_body and study is None and sources.get("enabled") and sources.get("books")
                     and await asyncio.to_thread(
                         _claim_once, r, token, "couple", today, kind="study-generation")):
-                try:
-                    study = await asyncio.wait_for(beloved_studies.generate(token, today), timeout=120)
-                except (beloved_studies.StudyUnavailable, HTTPException, TimeoutError):
-                    pass
+                from services.gateway import beloved_study_queue, local_ai
+
+                if local_ai.LLM.is_down():
+                    try:
+                        await beloved_study_queue.request(token, today)
+                    except Exception:
+                        await asyncio.to_thread(_release_claim, r, token, "couple", today, kind="study-generation")
                 else:
-                    devotion_body = await asyncio.to_thread(
-                        choose_devotion_message, prefs=pref, other_name=other_name, now=at, tz=tz,
-                        sent_today=devotion_sent, study=study)
+                    try:
+                        study = await asyncio.wait_for(beloved_studies.generate(token, today), timeout=120)
+                    except (beloved_studies.StudyModelUnavailable, TimeoutError):
+                        try:
+                            await beloved_study_queue.request(token, today)
+                        except Exception:
+                            await asyncio.to_thread(
+                                _release_claim, r, token, "couple", today, kind="study-generation"
+                            )
+                    except (beloved_studies.StudyUnavailable, HTTPException):
+                        pass
+                    else:
+                        devotion_body = await asyncio.to_thread(
+                            choose_devotion_message, prefs=pref, other_name=other_name, now=at, tz=tz,
+                            sent_today=devotion_sent, study=study)
             if devotion_body and await asyncio.to_thread(_claim_once, r, token, spouse, today, kind="devotion"):
                 if await _send(token, spouse, devotion_body, client=client, secret=secret,
                                tag=f"beloved-devotion:{token}", beloved="today"):

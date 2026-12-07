@@ -376,6 +376,8 @@ def _is_transient_model_error(exc: BaseException) -> bool:
     return any(
         token in lower
         for token in (
+            "benchmark_busy",
+            "running a benchmark",
             "queue_timeout",
             "no slots available",
             "no llama-server slots",

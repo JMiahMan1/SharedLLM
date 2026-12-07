@@ -40,7 +40,11 @@ async def fetch_librarian_model() -> str:
     """Fetches the designated Librarian model from Identity Service GlobalSettings."""
     from services.gateway.orchestrator import _get, get_all_settings
     settings = await get_all_settings()
-    return _get(settings, "ollama_librarian_model", "")
+    return (
+        _get(settings, "librarian_model", "")
+        or _get(settings, "ollama_librarian_model", "")
+        or _get(settings, "assistant_model", "")
+    )
 
 async def get_history(user_id: str) -> list:
     """Retrieves conversation history as a list of dicts."""
@@ -244,14 +248,22 @@ Return ONLY a bulleted list of facts, or 'NONE'.
     async with shared_http_client() as client:
         resp = await client.post(
             f"{ollama_url}/api/generate",
-            json={"model": model, "prompt": prompt, "stream": False},
-            headers={"x-request-source": "background"},
-            timeout=aiohttp.ClientTimeout(total=60.0),
+            json={
+                "model": model,
+                "prompt": prompt,
+                "stream": False,
+                "think": False,
+                "queue_timeout": 60.0,
+            },
+            headers={"X-Request-Source": "shared-llm/fact-extract", "X-Priority": "low"},
+            timeout=aiohttp.ClientTimeout(total=60.0, sock_connect=5.0),
         )
         if resp.status != 200:
             raise RuntimeError(f"fact extraction model answered HTTP {resp.status}")
         data = await resp.json()
-        text = str(data.get("response", "") or "").strip()
+        from services.gateway.llm_providers import strip_thinking_blocks
+
+        text = strip_thinking_blocks(str(data.get("response", "") or "")).strip()
         # Exact marker, not a substring: a real fact may contain the letters
         # "none" ("User has none of the...") and must not be dropped.
         if not text or text.strip().upper() == "NONE":
@@ -334,19 +346,20 @@ async def extract_and_store_user_facts(user_id: str, history: list):
         return
 
     try:
+        from services.gateway import local_ai
         from services.gateway.main import shared_http_client
         from services.gateway.orchestrator import _get, get_all_settings
 
         settings = await get_all_settings()
         librarian_model = (
-            _get(settings, "ollama_librarian_model")
-            or _get(settings, "librarian_model")
+            _get(settings, "librarian_model")
+            or _get(settings, "ollama_librarian_model")
             or _get(settings, "assistant_model")
         )
         ollama_url = _get(settings, "llm_local_url")
         rag_svc = _get(settings, "rag_svc_url")
         facts: list[str] = []
-        if librarian_model and ollama_url:
+        if librarian_model and ollama_url and local_ai.uses_local_llm(settings) and not local_ai.LLM.is_down():
             try:
                 extracted = await _llm_facts(history, librarian_model, ollama_url)
             except Exception as e:

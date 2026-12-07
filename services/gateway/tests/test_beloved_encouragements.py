@@ -609,3 +609,30 @@ def test_claim_released_on_send_failure(couple, monkeypatch):
     # claim should be released so retry is possible
     today = datetime.fromtimestamp(SEVEN_PM, TZ).strftime("%Y-%m-%d")
     assert not redis.get(f"beloved:encourage:{TOKEN}:alex:{today}")
+
+
+def test_scheduled_study_queues_when_model_unavailable(couple, monkeypatch):
+    from services.gateway import beloved_studies, beloved_study_queue, local_ai
+
+    _enroll()
+    beloved_studies.save_sources(TOKEN, {
+        "enabled": True,
+        "books": [{"id": 1, "title": "Cherish", "authors": "Gary Thomas"}],
+        "chapter_index": 0,
+    })
+    queued: list[tuple[str, str]] = []
+
+    async def busy_generate(token, day, **_kw):
+        raise beloved_studies.StudyModelUnavailable("Librarian model is busy")
+
+    async def fake_queue(token, day, **_kw):
+        queued.append((token, day))
+        return {"queued": True}
+
+    monkeypatch.setattr(local_ai.LLM, "is_down", lambda: False)
+    monkeypatch.setattr(beloved_studies, "generate", busy_generate)
+    monkeypatch.setattr(beloved_study_queue, "request", fake_queue)
+
+    eight = datetime(2026, 1, 15, 8, 0, tzinfo=TZ).timestamp()
+    _run(monkeypatch, eight)
+    assert queued == [(TOKEN, "2026-01-15")]
