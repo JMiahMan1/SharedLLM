@@ -307,8 +307,21 @@ class OllamaProvider(BaseLLMProvider):
         # Per-call slot_wait_timeout: pop BEFORE _wait_for_slot so it is not
         # forwarded to the backend in ``options``.
         slot_wait_timeout = opts.pop("slot_wait_timeout", None)
+        # A caller with a durable queue (scheduled reports, a background AI
+        # assist) sets queue_timeout: let Alpaca hold the request for its whole
+        # queue window instead of failing fast on the /api/ps probe. The probe
+        # says "no slot" even when Alpaca can queue the request.
+        raw_queue_timeout = opts.pop("queue_timeout", None)
+        queue_timeout: float | None = None
+        if raw_queue_timeout is not None:
+            try:
+                queue_timeout = float(raw_queue_timeout)
+            except (TypeError, ValueError):
+                queue_timeout = None
+            if queue_timeout is not None and queue_timeout <= 0:
+                queue_timeout = None
 
-        if priority_int is None or priority_int < PRIORITY_HIGH:
+        if (priority_int is None or priority_int < PRIORITY_HIGH) and not queue_timeout:
             async with shared_http_client() as slot_client:
                 effective_timeout = slot_wait_timeout if slot_wait_timeout is not None else self.slot_wait_timeout
                 if not await self._wait_for_slot(slot_client, model=model, timeout=slot_wait_timeout):
@@ -330,10 +343,8 @@ class OllamaProvider(BaseLLMProvider):
         reasoning_effort.attach_chat_template_effort(payload, effort)
         # Let Alpaca's shared slot queue absorb the wait instead of failing fast
         # when every slot is busy (background report runs set this explicitly).
-        queue_timeout = opts.get("queue_timeout")
         if queue_timeout:
-            payload["queue_timeout"] = float(queue_timeout)
-        opts.pop("queue_timeout", None)
+            payload["queue_timeout"] = queue_timeout
         if harness_thinks:
             # The harness opted into reasoning. show_thinking only decides
             # whether that reasoning is shown to the user, never whether the

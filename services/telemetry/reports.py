@@ -159,6 +159,8 @@ async def analyze(
         "rag_user": user,
         "think": False,
         "enable_thinking": False,
+        # A scheduled report may wait behind people and benchmark work.
+        "background": True,
         "queue_timeout": LLM_QUEUE_TIMEOUT_SECONDS,
     }
     return await llm.chat_content(

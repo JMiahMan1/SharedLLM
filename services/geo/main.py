@@ -6273,6 +6273,9 @@ async def _llm_trends_analysis(prompt: str, user: str) -> str | None:
             "model": "assistant",
             "messages": [{"role": "user", "content": prompt}],
             "rag_user": user,
+            # A trends insight is a system AI assist: it can wait behind people
+            # and benchmark work instead of failing while the slots are full.
+            "background": True,
             # Reasoning models blend their  trace into `content` unless the
             # caller opts out; that put the model's thinking straight into the
             # Wander AI Insight card. We want the conclusion only.

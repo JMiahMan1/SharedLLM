@@ -266,7 +266,20 @@ async def test_the_question_goes_to_the_gateway_with_thinking_turned_off(monkeyp
     assert body["messages"][0]["role"] == "system"
     assert "Quote only the text given to you" in body["messages"][0]["content"]
     assert body["messages"][1]["content"].startswith("Passage: John 3:16")
+    assert "background" not in body  # a reader's own question is not deferrable
     assert headers == {"X-Internal-Secret": "s3cret"}
+
+
+async def test_a_background_ask_is_marked_for_the_gateway_queue(monkeypatch):
+    session = _patch(monkeypatch, _Session(_answer()))
+    await study_ask.ask(
+        prompt="Verse of the Day: Genesis 1:1",
+        user="alex",
+        gateway_url="http://gateway:11435",
+        internal_secret="s3cret",
+        background=True,
+    )
+    assert session.calls[0][1]["background"] is True
 
 
 async def test_a_custom_persona_replaces_the_study_helper(monkeypatch):

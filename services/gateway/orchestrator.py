@@ -1160,7 +1160,7 @@ async def process_full_orchestration(job_payload: dict[str, Any], chunk_callback
 
         job_priority = infer_priority_from_payload(job_payload)
         chapter_kw: dict[str, Any] = {"book_chapter": book_chapter} if book_chapter else {}
-        ans = await _single_turn_inference(query, model, full_system, rag_context, short_term, creds, chunk_callback, show_thinking=show_thinking, grounded=grounded, turn_note=turn_note, speech_stream=bool(job_payload.get("speech_stream")), context_sections=sections, budget_path="voice" if is_voice else "chat", priority=job_priority, persona=bool(job_payload.get("persona")), **chapter_kw)
+        ans = await _single_turn_inference(query, model, full_system, rag_context, short_term, creds, chunk_callback, show_thinking=show_thinking, grounded=grounded, turn_note=turn_note, speech_stream=bool(job_payload.get("speech_stream")), context_sections=sections, budget_path="voice" if is_voice else "chat", priority=job_priority, persona=bool(job_payload.get("persona")), queue_timeout=job_payload.get("queue_timeout"), **chapter_kw)
 
     return ans
 
@@ -2847,6 +2847,8 @@ def _is_capacity_refusal(error: Exception) -> bool:
         "queue_timeout" in text
         or "no slots available" in text
         or "no llama-server slots" in text
+        or "benchmark_busy" in text
+        or "running a benchmark" in text
     )
 
 
@@ -2959,7 +2961,7 @@ def _assistant_persona() -> str:
         return ""
 
 
-async def _single_turn_inference(query: str, model: str, system_prompt: str, rag_context: str, history: list[dict[str, str]], creds: ResolvedCredentials, chunk_callback: Callable[[str], Awaitable[None]] | None = None, show_thinking: bool = False, grounded: bool = False, workspace_id: str | None = None, workspace_context: str = "", event_callback: Callable[[dict], Awaitable[None]] | None = None, turn_note: str = "", speech_stream: bool = False, context_sections: dict[str, int] | None = None, budget_path: str = "chat", priority: int | None = None, persona: bool = False, book_chapter: str = "", harness: str = "satellite", read_only: bool = False, max_turns: int | None = None, reasoning_effort: float | str | None = None) -> str:
+async def _single_turn_inference(query: str, model: str, system_prompt: str, rag_context: str, history: list[dict[str, str]], creds: ResolvedCredentials, chunk_callback: Callable[[str], Awaitable[None]] | None = None, show_thinking: bool = False, grounded: bool = False, workspace_id: str | None = None, workspace_context: str = "", event_callback: Callable[[dict], Awaitable[None]] | None = None, turn_note: str = "", speech_stream: bool = False, context_sections: dict[str, int] | None = None, budget_path: str = "chat", priority: int | None = None, persona: bool = False, book_chapter: str = "", harness: str = "satellite", read_only: bool = False, max_turns: int | None = None, reasoning_effort: float | str | None = None, queue_timeout: float | None = None) -> str:
     """Answer ``query`` in at most MAX_TURNS tool calls plus one closing turn.
 
     ``book_chapter`` is a chapter the gateway read for this question
@@ -3170,6 +3172,10 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
         # chat_template_kwargs before the request leaves the gateway.
         "reasoning_effort": effort,
     }
+    if queue_timeout is not None:
+        # The provider forwards this to Alpaca instead of failing fast when
+        # the slot probe says every slot is busy.
+        options["queue_timeout"] = queue_timeout
 
     def _step_stream(step: int | str):
         """Forward a step's thinking and text deltas as events."""

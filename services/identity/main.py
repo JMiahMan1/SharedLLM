@@ -10387,6 +10387,9 @@ async def trigger_telemetry_analysis(analysis_data: dict, x_internal_secret: str
             "model": "telemetry",
             "messages": [{"role": "user", "content": prompt}],
             "rag_user": rag_user,
+            # A stored insight is a system AI assist: it can wait behind people
+            # and benchmark work instead of failing while the slots are full.
+            "background": True,
             # Reasoning models blend their <think> trace into `content` unless
             # the caller opts out, which put the model's thinking straight into
             # the stored insight text. We want the conclusion only.

@@ -184,8 +184,14 @@ async def generate(
     gateway_url: str,
     internal_secret: str,
     username: str = "default",
+    background: bool = False,
 ) -> dict:
-    """Ask the model for the context note and return the fields to store."""
+    """Ask the model for the context note and return the fields to store.
+
+    ``background`` is for the daily warm-up pass, not a reader pressing Get
+    context: the gateway may park it behind a benchmark and a person should not
+    wait that long for an on-demand note.
+    """
     window, span = _window(session, verse)
     edition = corpus.default_edition(session, str(verse["version"]))
     records = study.notes_for_span(
@@ -203,6 +209,8 @@ async def generate(
         gateway_url=gateway_url,
         internal_secret=internal_secret,
         system=CONTEXT_SYSTEM_PROMPT,
+        background=background,
+        timeout=study_ask.BACKGROUND_ASK_TIMEOUT if background else study_ask.STUDY_ASK_TIMEOUT,
     )
     return {
         "body": body,
@@ -221,11 +229,13 @@ async def ensure(
     internal_secret: str,
     refresh: bool = False,
     username: str = "default",
+    background: bool = False,
 ) -> VerseContext:
     """Return the cached note, or write one now.
 
     A refresh keeps the old row until the new answer has arrived: a model that
-    fails must not erase a note the reader could still read.
+    fails must not erase a note the reader could still read. ``background`` is
+    only for the daily warm-up pass; a reader's on-demand note stays foreground.
     """
     existing = cached(session, verse)
     if existing is not None and not refresh:
@@ -237,6 +247,7 @@ async def ensure(
         gateway_url=gateway_url,
         internal_secret=internal_secret,
         username=username,
+        background=background,
     )
     row = existing or VerseContext(key=_key_for(verse))
     row.version_code = str(verse["version"])
@@ -284,6 +295,7 @@ async def ensure_daily_loop(
                         verse,
                         gateway_url=gateway_url,
                         internal_secret=internal_secret,
+                        background=True,
                     )
         except asyncio.CancelledError:
             raise

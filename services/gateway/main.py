@@ -5958,6 +5958,14 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
         # A voice satellite speaking the answer as it is written: only safe whole sentences are
         # streamed (speech_stream.py), and the end of the stream says what is left to say.
         "speech_stream": speech_stream,
+        # A service-to-service AI assist (the Verse of the Day context, a
+        # scheduled telemetry report) can wait behind people. The worker leaves
+        # it queued while every model slot is busy, and LOW priority keeps a
+        # person's question ahead of it.
+        "background": bool(body.get("background")),
+        # Let Alpaca's slot queue hold a background request for this long
+        # instead of failing fast on the /api/ps probe.
+        "queue_timeout": body.get("queue_timeout"),
     }
     # How this request goes is counted when its job ends (voice_outcomes).
     carried = voice_outcomes.defer()
