@@ -27,7 +27,13 @@ def _origin(url: str) -> str:
 
 
 def redirects(raw: str | None = None) -> dict[str, str]:
-    raw = os.getenv("HA_URL_REDIRECTS", "") if raw is None else raw
+    if raw is None:
+        # Lazy lookup avoids circular import when services/config.py imports ha_redirect.
+        import sys
+
+        cfg = sys.modules.get("services.config")
+        runtime_fn = getattr(cfg, "runtime_value", None) if cfg is not None else None
+        raw = runtime_fn("HA_URL_REDIRECTS", "HA_URL_REDIRECTS", "") if callable(runtime_fn) else os.getenv("HA_URL_REDIRECTS", "")
     out: dict[str, str] = {}
     for pair in raw.split(","):
         src, sep, dst = pair.partition("=")

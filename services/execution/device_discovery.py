@@ -97,8 +97,10 @@ DEFAULT_SUBNET = get_local_subnet()
 
 def _get_local_self_ips() -> set[str]:
     """Return local host IPs so port scanning never misidentifies the SharedLLM server as a TV."""
+    from services import config as cfg
+
     ips = {"127.0.0.1", "0.0.0.0"}
-    ext_host = (os.environ.get("EXECUTION_EXTERNAL_HOST") or "").strip()
+    ext_host = cfg.runtime_value("EXECUTION_EXTERNAL_HOST", "EXECUTION_EXTERNAL_HOST", "")
     if ext_host:
         ips.add(ext_host)
     with contextlib.suppress(Exception):

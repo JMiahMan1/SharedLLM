@@ -71,12 +71,28 @@ def clip(token: str) -> bytes | None:
     return item[1] if item else None
 
 
+def _runtime_str(name: str) -> str:
+    import sys
+
+    cfg = sys.modules.get("services.config")
+    runtime_fn = getattr(cfg, "runtime_value", None) if cfg is not None else None
+    if callable(runtime_fn):
+        return runtime_fn(name, name, "")
+    return (os.getenv(name) or "").strip()
+
+
+def refresh_from_runtime_config() -> None:
+    """Refresh ``ALPACA_WEB_URL`` from Identity-loaded ``services.config``."""
+    global ALPACA_WEB_URL
+    ALPACA_WEB_URL = _runtime_str("ALPACA_WEB_URL").rstrip("/")
+
+
 def _base_url() -> str:
     """The hub's address as a speaker on the LAN sees it (never loopback: the speaker fetches the clip)."""
-    explicit = os.getenv("HOMEHUB_EXTERNAL_URL")
+    explicit = _runtime_str("HOMEHUB_EXTERNAL_URL")
     if explicit:
         return explicit.rstrip("/")
-    host = os.getenv("EXECUTION_EXTERNAL_HOST")
+    host = _runtime_str("EXECUTION_EXTERNAL_HOST")
     if not host:
         raise HubError("text to speech needs HOMEHUB_EXTERNAL_URL or EXECUTION_EXTERNAL_HOST (this host's LAN "
                        "address) so a speaker can fetch the spoken audio from the hub")
@@ -107,7 +123,7 @@ def is_kokoro_voice(voice: str | None) -> bool:
 def _alpaca_url() -> str:
     if not ALPACA_WEB_URL:
         raise HubError("a cloned voice is spoken by alpaca's audio server, and ALPACA_WEB_URL is not set "
-                       "(set it in .env to alpaca's dashboard, e.g. http://<llm-host>:5000, and restart the hub)")
+                       "(set alpaca_web_url in Identity settings, e.g. http://<llm-host>:5000, and restart the hub)")
     return ALPACA_WEB_URL
 
 

@@ -45,10 +45,19 @@ from services.gateway.trainer.curriculum import DEFAULT_SYSTEM, Case
 log = logging.getLogger("gateway.trainer.teacher")
 
 #: Accounts besides admins that may post traces (a dedicated agent account).
-#: Read once at startup, like every other setting the gateway takes from env.
+#: Resolved from Identity's ``trainer_teacher_uploaders`` setting at startup (env fallback).
 UPLOADERS = frozenset(
     name.strip() for name in os.getenv("TRAINER_TEACHER_UPLOADERS", "").split(",") if name.strip()
 )
+
+
+def sync_runtime_config() -> None:
+    """Refresh ``UPLOADERS`` after ``services.config.resolve_runtime_config()``."""
+    global UPLOADERS
+    from services import config as cfg
+
+    raw = cfg.runtime_value("TRAINER_TEACHER_UPLOADERS", "TRAINER_TEACHER_UPLOADERS", "")
+    UPLOADERS = frozenset(name.strip() for name in raw.split(",") if name.strip())
 
 MAX_TRACES_PER_UPLOAD = 200
 MAX_TRACE_BYTES = 400_000

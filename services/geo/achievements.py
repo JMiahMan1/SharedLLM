@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -357,7 +356,9 @@ async def announce_awards(earned: list[Earned]) -> None:
     """
     if not earned:
         return
-    token = os.getenv("FAMILY_CHAT_TOKEN", "").strip()
+    from services import config as cfg
+
+    token = cfg.runtime_value("FAMILY_CHAT_TOKEN", "FAMILY_CHAT_TOKEN", "")
     if not token:
         return
     try:

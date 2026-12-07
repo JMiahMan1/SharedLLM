@@ -100,7 +100,7 @@ async def _write_to_workspace(req, relative_path: str, content_b64: str) -> tupl
 
 _NO_WEB_URL = (
     "ALPACA_WEB_URL is not set, so there is no alpaca dashboard to render with. "
-    "Set ALPACA_WEB_URL in .env (e.g. http://<llm-host>:5000) and restart execution."
+    "Set alpaca_web_url in Identity settings (e.g. http://<llm-host>:5000) and restart execution."
 )
 
 

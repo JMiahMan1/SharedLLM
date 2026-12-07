@@ -152,8 +152,19 @@ BACKENDS: dict[str, BackendHealth] = {b.name: b for b in (LLM, ARCADE, AUDIO, IM
 STILL_WORKING = ["home control", "time and date", "weather", "timers", "music playback", "chat with family"]
 
 
-def configure(*, llm_url: str = "", arcade_url: str = "", audio_url: str = "") -> None:
-    """Point each backend at its configured address (from settings and .env, never a literal)."""
+def configure(
+    *,
+    llm_url: str = "",
+    arcade_url: str = "",
+    audio_url: str = "",
+    api_key: str | None = None,
+) -> None:
+    """Point each backend at its configured address (from Identity settings, never a literal)."""
+    global _PROXY_KEY
+    if api_key is not None:
+        _PROXY_KEY = api_key.strip()
+        if READY_PATH:
+            LLM._probe = http_probe(proxy_ready, headers={"X-API-Key": _PROXY_KEY} if _PROXY_KEY else None)
     for health, url in ((LLM, llm_url), (IMAGES, llm_url), (ARCADE, arcade_url), (AUDIO, audio_url)):
         if url:
             health.set_url(url)

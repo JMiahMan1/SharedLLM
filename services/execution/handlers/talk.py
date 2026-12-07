@@ -3,7 +3,6 @@ import base64
 import binascii
 import json
 import logging
-import os
 import re
 import time
 import urllib.parse
@@ -47,8 +46,8 @@ def _jarvis_bot() -> Any | None:
     """
     from services import config
 
-    user = os.getenv("JARVIS_BOT_NC_USER")
-    password = os.getenv("JARVIS_BOT_NC_PASS")
+    user = config.runtime_value("JARVIS_BOT_NC_USER", "JARVIS_BOT_NC_USER", "")
+    password = config.runtime_value("JARVIS_BOT_NC_PASS", "JARVIS_BOT_NC_PASS", "")
     if not (config.NEXTCLOUD_URL and user and password):
         return None
     try:

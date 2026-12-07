@@ -877,6 +877,7 @@ async def lifespan(app: FastAPI):
             log.info("[lifespan] Home Assistant integration is off (ha_url / HA_URL blank); its logins are not used")
         _warn_about_sign_in(session)
         await _ensure_default_settings(session)
+        _apply_identity_runtime_settings(session)
         _migrate_api_key_material(session)
         _migrate_device_kinds(session)
         _migrate_unchosen_voices(session)
@@ -1521,6 +1522,35 @@ def normalize_abs_url(value: str | None) -> str | None:
         if url.lower().endswith(suffix):
             url = url[: -len(suffix)].rstrip("/")
     return url or None
+
+
+def _apply_identity_runtime_settings(session: Session) -> None:
+    """Apply Identity-stored settings that Identity itself reads at runtime."""
+    global HOUSEHOLD_PHONE_COUNTRY_CODE
+    from services import config as _config
+
+    rows = {
+        row.key: (row.value or "").strip()
+        for row in session.exec(
+            select(GlobalSetting).where(
+                GlobalSetting.key.in_(
+                    ["household_phone_country_code", "ha_url_redirects", "jarvis_host"]
+                )
+            )
+        ).all()
+    }
+    phone_cc = rows.get("household_phone_country_code", "").lstrip("+")
+    if phone_cc and phone_cc.isdigit() and 1 <= len(phone_cc) <= 3:
+        HOUSEHOLD_PHONE_COUNTRY_CODE = phone_cc
+        _config.HOUSEHOLD_PHONE_COUNTRY_CODE = phone_cc
+    redirects_val = rows.get("ha_url_redirects", "")
+    if redirects_val:
+        _config.HA_URL_REDIRECTS = redirects_val
+    jarvis_host = rows.get("jarvis_host", "").rstrip("/")
+    if jarvis_host:
+        _config.JARVIS_HOST = jarvis_host
+        if jarvis_host != "*" and jarvis_host not in IDENTITY_CORS_ORIGINS:
+            IDENTITY_CORS_ORIGINS.append(jarvis_host)
 
 
 def _coerce_profile_value(key: str, value):
@@ -5428,7 +5458,16 @@ def get_settings(
 #: write of "***" back (an editor saving the masked value) keeps the secret.
 #: malwarebazaar_auth_key is the household default abuse.ch key now, but its row
 #: stays until identity has moved it (_RETIRED_SETTINGS), so it stays masked.
-_MASKED_SETTINGS = {"spotify_client_secret", "malwarebazaar_auth_key"}
+_MASKED_SETTINGS = {
+    "spotify_client_secret",
+    "malwarebazaar_auth_key",
+    "arcade_admin_token",
+    "alpaca_api_key",
+    "jarvis_bot_nc_pass",
+    "bible_api_key",
+    "git_webhook_secret",
+    "mail_pass",
+}
 
 
 def _keeps_masked(key: str, value: str | None) -> bool:

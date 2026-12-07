@@ -19,7 +19,6 @@ from __future__ import annotations
 import base64
 import json
 import logging
-import os
 from datetime import datetime
 
 import requests
@@ -32,8 +31,10 @@ GITHUB_API = "https://api.github.com"
 
 
 def _config() -> tuple[str, str] | None:
-    repo = os.getenv("GITHUB_REPOSITORY", "").strip()
-    branch = os.getenv("OSRM_MAP_BRANCH", "").strip()
+    from services import config as cfg
+
+    repo = cfg.runtime_value("GITHUB_REPOSITORY", "GITHUB_REPOSITORY", "")
+    branch = cfg.runtime_value("OSRM_MAP_BRANCH", "OSRM_MAP_BRANCH", "")
     if not repo or not branch:
         return None
     return repo, branch

@@ -22,7 +22,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import time
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
@@ -2947,7 +2946,9 @@ async def _post_cards(cards: list[dict]) -> dict:
     """
     if not cards:
         return {"posted": 0, "status": "nothing to announce"}
-    token = os.getenv("FAMILY_CHAT_TOKEN", "").strip()
+    from services import config as cfg
+
+    token = cfg.runtime_value("FAMILY_CHAT_TOKEN", "FAMILY_CHAT_TOKEN", "")
     if not token:
         return {"posted": 0, "status": "FAMILY_CHAT_TOKEN is not set; no family chat card posted"}
     if not EXECUTION_SVC_URL:

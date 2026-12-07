@@ -355,6 +355,29 @@ AUDIOBOOKSHELF_PASS = os.getenv("AUDIOBOOKSHELF_PASS")
 # No default on purpose: unset, the podcast handlers fail naming this variable
 # instead of probing a guessed host.
 ALPACA_WEB_URL = (os.getenv("ALPACA_WEB_URL") or "").rstrip("/")
+ALPACA_ARCADE_URL = (os.getenv("ALPACA_ARCADE_URL") or "").rstrip("/")
+ALPACA_ARCADE_PUBLIC_URL = (os.getenv("ALPACA_ARCADE_PUBLIC_URL") or "").rstrip("/")
+ARCADE_ADMIN_TOKEN = os.getenv("ARCADE_ADMIN_TOKEN", "")
+ALPACA_AUDIO_URL = (os.getenv("ALPACA_AUDIO_URL") or "").rstrip("/")
+ALPACA_API_KEY = (os.getenv("ALPACA_API_KEY") or "").strip()
+ALPACA_BENCHMARKS_PATH = (os.getenv("ALPACA_BENCHMARKS_PATH") or "").strip()
+ALPACA_BENCHMARK_RESULTS_DIR = (os.getenv("ALPACA_BENCHMARK_RESULTS_DIR") or "").strip()
+ALPACA_SHARED_BENCHMARK_RESULTS_DIR = (os.getenv("ALPACA_SHARED_BENCHMARK_RESULTS_DIR") or "").strip()
+HA_URL_REDIRECTS = (os.getenv("HA_URL_REDIRECTS") or "").strip()
+JARVIS_BOT_NC_USER = (os.getenv("JARVIS_BOT_NC_USER") or "").strip()
+JARVIS_BOT_NC_PASS = (os.getenv("JARVIS_BOT_NC_PASS") or "").strip()
+FAMILY_CHAT_TOKEN = (os.getenv("FAMILY_CHAT_TOKEN") or "").strip()
+VOICE_STT_UPSTREAM = (os.getenv("VOICE_STT_UPSTREAM") or "").strip()
+PIPER_TTS = (os.getenv("PIPER_TTS") or "").strip()
+HOMEHUB_VOICE_STT = (os.getenv("HOMEHUB_VOICE_STT") or "").strip()
+HOMEHUB_VOICE_JARVIS_URL = (os.getenv("HOMEHUB_VOICE_JARVIS_URL") or "").strip().rstrip("/")
+HOMEHUB_VOICE_JARVIS_TIMEOUT_S = (os.getenv("HOMEHUB_VOICE_JARVIS_TIMEOUT_S") or "").strip()
+HOMEHUB_VOICE_VAD_MIN_RMS = (os.getenv("HOMEHUB_VOICE_VAD_MIN_RMS") or "").strip()
+HOMEHUB_EXTERNAL_URL = (os.getenv("HOMEHUB_EXTERNAL_URL") or "").strip().rstrip("/")
+GITHUB_REPOSITORY = (os.getenv("GITHUB_REPOSITORY") or "").strip()
+OSRM_MAP_BRANCH = (os.getenv("OSRM_MAP_BRANCH") or "").strip()
+THINKING_HARNESSES = (os.getenv("THINKING_HARNESSES") or "").strip()
+TRAINER_TEACHER_UPLOADERS = (os.getenv("TRAINER_TEACHER_UPLOADERS") or "").strip()
 
 # --- ntfy push server (docs/PUSH.md) ---
 # Telemetry publishes notices and the gateway proxies phone streams through it
@@ -394,6 +417,38 @@ _INT_SETTINGS = frozenset({
 })
 
 
+_URL_STRIP_VARS = frozenset({
+    "HOMEHUB_URL",
+    "SPEECH_SERVER_URL",
+    "ALPACA_WEB_URL",
+    "ALPACA_ARCADE_URL",
+    "ALPACA_ARCADE_PUBLIC_URL",
+    "ALPACA_AUDIO_URL",
+    "JARVIS_HOST",
+    "HOMEHUB_EXTERNAL_URL",
+    "HOMEHUB_VOICE_JARVIS_URL",
+    "OSRM_URL",
+    "OSRM_FOOT_URL",
+    "NOMINATIM_URL",
+})
+
+
+def runtime_value(attr: str, env_name: str, default: str = "") -> str:
+    """Resolve a runtime setting preferring Identity-loaded config over env.
+
+    Once ``resolve_runtime_config()`` has loaded Identity settings, the module
+    attribute in ``services.config`` is authoritative (falling back to env only
+    when blank). Before Identity loads (e.g. unit tests using monkeypatch.setenv
+    or monkeypatch.delenv), the live environment variable is returned directly.
+    """
+    env_str = (os.getenv(env_name) or "").strip()
+    if RUNTIME_CONFIG_LOADED:
+        cfg_val = globals().get(attr)
+        cfg_str = str(cfg_val).strip() if cfg_val is not None else ""
+        return cfg_str or env_str or default
+    return env_str or default
+
+
 def _apply_settings(settings: dict, settings_map: dict[str, str]) -> None:
     """Write Identity's settings over the .env values, once, at startup.
 
@@ -401,6 +456,12 @@ def _apply_settings(settings: dict, settings_map: dict[str, str]) -> None:
     integration switches in ``_BLANK_CLEARS``: a ``homehub_url`` or ``ha_url``
     saved blank turns that integration off even when .env names one.
     """
+    # Apply ha_url_redirects first so _ha_redirect(ha_url) uses Identity's redirects.
+    if "ha_url_redirects" in settings:
+        redir_val = str(settings["ha_url_redirects"] or "").strip()
+        if redir_val:
+            globals()["HA_URL_REDIRECTS"] = redir_val
+
     for setting_key, var_name in settings_map.items():
         if setting_key not in settings:
             continue
@@ -415,9 +476,17 @@ def _apply_settings(settings: dict, settings_map: dict[str, str]) -> None:
             value = float(value)
         elif var_name == "HA_URL":
             # Like the env value: a retired HA host answers through homehub.
-            value = _ha_redirect(str(value).strip())
-        elif var_name == "HOMEHUB_URL":
+            value = _ha_redirect(str(value).strip(), globals().get("HA_URL_REDIRECTS") or None)
+        elif var_name == "HOUSEHOLD_PHONE_COUNTRY_CODE":
+            raw_cc = str(value).strip().lstrip("+")
+            if raw_cc and not (raw_cc.isdigit() and 1 <= len(raw_cc) <= 3):
+                log.warning("Ignoring invalid household_phone_country_code setting: %r", value)
+                continue
+            value = raw_cc
+        elif var_name in _URL_STRIP_VARS:
             value = str(value).strip().rstrip("/")
+        elif isinstance(value, str):
+            value = value.strip()
         globals()[var_name] = value
 
 
@@ -492,8 +561,11 @@ async def resolve_runtime_config(
         f"{NETWORK_MODE}_workspace_runtime_svc_url": "WORKSPACE_RUNTIME_SVC_URL",
         f"{NETWORK_MODE}_bible_svc_url": "BIBLE_SVC_URL",
         f"{NETWORK_MODE}_health_svc_url": "HEALTH_SVC_URL",
-        f"{NETWORK_MODE}_searxng_url": "SEARXNG_URL",
         "geo_svc_url": "GEO_SVC_URL",
+        f"{NETWORK_MODE}_geo_svc_url": "GEO_SVC_URL",
+        f"{NETWORK_MODE}_telemetry_svc_url": "TELEMETRY_SVC_URL",
+        f"{NETWORK_MODE}_garden_svc_url": "GARDEN_SVC_URL",
+        f"{NETWORK_MODE}_searxng_url": "SEARXNG_URL",
         "blb_base_url": "BLB_BASE_URL",
         "bible_devotional_dir": "BIBLE_DEVOTIONAL_DIR",
         "bible_import_dir": "BIBLE_IMPORT_DIR",
@@ -501,6 +573,7 @@ async def resolve_runtime_config(
         "bible_provider_cache": "BIBLE_PROVIDER_CACHE",
         "bible_provider_call_budget": "BIBLE_PROVIDER_CALL_BUDGET",
         "control_plane_url": "CONTROL_PLANE_URL",
+        "ha_url_redirects": "HA_URL_REDIRECTS",
         "ha_url": "HA_URL",
         "ha_token": "HA_TOKEN",
         "homehub_url": "HOMEHUB_URL",
@@ -511,6 +584,12 @@ async def resolve_runtime_config(
         "git_url": "GIT_URL",
         "git_user": "GIT_USER",
         "git_token": "GIT_TOKEN",
+        "git_webhook_secret": "GIT_WEBHOOK_SECRET",
+        "osrm_url": "OSRM_URL",
+        "osrm_foot_url": "OSRM_FOOT_URL",
+        "nominatim_url": "NOMINATIM_URL",
+        "github_repository": "GITHUB_REPOSITORY",
+        "osrm_map_branch": "OSRM_MAP_BRANCH",
         # redis_url is infrastructure-dependent (Docker vs host networking), so read it from env only
         "log_retention_days": "LOG_RETENTION_DAYS",
         "log_max_entries": "LOG_MAX_ENTRIES",
@@ -534,12 +613,16 @@ async def resolve_runtime_config(
         "assistant_model": "ASSISTANT_MODEL",
         "coding_model": "CODING_MODEL",
         "librarian_model": "LIBRARIAN_MODEL",
+        "ollama_timeout": "OLLAMA_TIMEOUT",
         "default_tts_voice": "DEFAULT_TTS_VOICE",
         "speech_server_url": "SPEECH_SERVER_URL",
         # The key the Settings voice picker saves (Admin > Raven > Spoken replies).
         "system_default_tts_voice": "DEFAULT_TTS_VOICE",
         "workspace_root": "WORKSPACE_ROOT",
         "workspace_runtime_root": "WORKSPACE_RUNTIME_ROOT",
+        "workspace_runtime_file_read_limit": "WORKSPACE_RUNTIME_FILE_READ_LIMIT",
+        "workspace_runtime_pytest_timeout_seconds": "WORKSPACE_RUNTIME_PYTEST_TIMEOUT_SECONDS",
+        "local_notes_root": "LOCAL_NOTES_ROOT",
         "models_dir": "MODELS_DIR",
         "phrasebook_path": "PHRASEBOOK_PATH",
         "announcement_blacklist": "ANNOUNCEMENT_BLACKLIST",
@@ -556,6 +639,29 @@ async def resolve_runtime_config(
         "fast_path_threshold": "FAST_PATH_THRESHOLD",
         "temp_media_dir": "TEMP_MEDIA_DIR",
         "execution_external_host": "EXECUTION_EXTERNAL_HOST",
+        "jarvis_host": "JARVIS_HOST",
+        "household_phone_country_code": "HOUSEHOLD_PHONE_COUNTRY_CODE",
+        "alpaca_web_url": "ALPACA_WEB_URL",
+        "alpaca_arcade_url": "ALPACA_ARCADE_URL",
+        "alpaca_arcade_public_url": "ALPACA_ARCADE_PUBLIC_URL",
+        "arcade_admin_token": "ARCADE_ADMIN_TOKEN",
+        "alpaca_audio_url": "ALPACA_AUDIO_URL",
+        "alpaca_api_key": "ALPACA_API_KEY",
+        "alpaca_benchmarks_path": "ALPACA_BENCHMARKS_PATH",
+        "alpaca_benchmark_results_dir": "ALPACA_BENCHMARK_RESULTS_DIR",
+        "alpaca_shared_benchmark_results_dir": "ALPACA_SHARED_BENCHMARK_RESULTS_DIR",
+        "jarvis_bot_nc_user": "JARVIS_BOT_NC_USER",
+        "jarvis_bot_nc_pass": "JARVIS_BOT_NC_PASS",
+        "family_chat_token": "FAMILY_CHAT_TOKEN",
+        "voice_stt_upstream": "VOICE_STT_UPSTREAM",
+        "piper_tts": "PIPER_TTS",
+        "homehub_voice_stt": "HOMEHUB_VOICE_STT",
+        "homehub_voice_jarvis_url": "HOMEHUB_VOICE_JARVIS_URL",
+        "homehub_voice_jarvis_timeout_s": "HOMEHUB_VOICE_JARVIS_TIMEOUT_S",
+        "homehub_voice_vad_min_rms": "HOMEHUB_VOICE_VAD_MIN_RMS",
+        "homehub_external_url": "HOMEHUB_EXTERNAL_URL",
+        "thinking_harnesses": "THINKING_HARNESSES",
+        "trainer_teacher_uploaders": "TRAINER_TEACHER_UPLOADERS",
     }
 
     import asyncio
@@ -589,6 +695,12 @@ async def resolve_runtime_config(
                 globals()["GEO_SVC"] = globals()["GEO_SVC_URL"]
                 globals()["BIBLE_SVC"] = globals()["BIBLE_SVC_URL"]
                 globals()["HEALTH_SVC"] = globals()["HEALTH_SVC_URL"]
+                globals()["TELEMETRY_SVC"] = globals()["TELEMETRY_SVC_URL"]
+                globals()["GARDEN_SVC"] = globals()["GARDEN_SVC_URL"]
+                CONFIG["assistant_model"] = globals().get("ASSISTANT_MODEL") or ""
+                CONFIG["librarian_model"] = globals().get("LIBRARIAN_MODEL") or ""
+                CONFIG["coding_model"] = globals().get("CODING_MODEL") or ""
+                CONFIG["mass_config_entry_id"] = globals().get("MASS_CONFIG_ENTRY_ID") or ""
 
                 # .env is bootstrap/seed-only, never read or written at runtime.
                 RUNTIME_CONFIG_LOADED = True

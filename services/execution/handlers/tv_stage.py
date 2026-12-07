@@ -760,7 +760,9 @@ def lan_host_for(peer_ip: str = "") -> str:
     interface routes to the TV (a UDP ``connect`` sends nothing), so the
     answer is right on a multi-homed host and needs no configuration.
     """
-    configured = (os.getenv("EXECUTION_EXTERNAL_HOST") or "").strip()
+    from services import config as cfg
+
+    configured = cfg.runtime_value("EXECUTION_EXTERNAL_HOST", "EXECUTION_EXTERNAL_HOST", "")
     if configured:
         return configured
     target = peer_ip or "192.0.2.1"  # TEST-NET-1: only used to pick the default route

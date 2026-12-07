@@ -1048,12 +1048,14 @@ def _forward_host() -> str:
     execution service builds its stream URLs from the same value -- and when it
     is unset we say so instead of guessing.
     """
-    host = (os.environ.get("EXECUTION_EXTERNAL_HOST") or "").strip()
+    from services import config as cfg
+
+    host = cfg.runtime_value("EXECUTION_EXTERNAL_HOST", "EXECUTION_EXTERNAL_HOST", "")
     if not host:
         raise RuntimeError(
             "EXECUTION_EXTERNAL_HOST is not set, so a workspace port cannot be "
-            "given a reachable URL. Set it to this host's LAN address (see "
-            ".env.example) and retry."
+            "given a reachable URL. Set execution_external_host in Identity settings "
+            "to this host's LAN address and retry."
         )
     return host
 

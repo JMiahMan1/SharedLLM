@@ -185,6 +185,12 @@ def _seed() -> plant_seed.PlantSeed:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    try:
+        from services.config import resolve_runtime_config
+
+        await resolve_runtime_config(max_retries=2, retry_delay=1.0, timeout=5.0)
+    except Exception as exc:
+        log.warning("[Garden] could not resolve runtime config from Identity: %s", exc)
     engine = _db()
     SQLModel.metadata.create_all(engine)
     added = add_missing_columns(engine, SQLModel.metadata)

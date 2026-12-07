@@ -237,11 +237,17 @@ def _self_rss_mib() -> int:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global conn, adapter, embedder, EMBEDDING_MODEL, EMBEDDING_DIM, BACKEND, RERANK_MODEL
+    global BENCHMARKS_PATH, BENCHMARK_RESULTS_DIR
     from services import config as cfg
     from services.config import resolve_runtime_config
 
     # Resolve runtime config (sets cfg.EMBEDDING_MODEL/RERANK_MODEL from Identity).
     await resolve_runtime_config()
+
+    if cfg.ALPACA_BENCHMARKS_PATH:
+        BENCHMARKS_PATH = cfg.ALPACA_BENCHMARKS_PATH
+    if cfg.ALPACA_BENCHMARK_RESULTS_DIR:
+        BENCHMARK_RESULTS_DIR = cfg.ALPACA_BENCHMARK_RESULTS_DIR
 
     EMBEDDING_MODEL = str(cfg.EMBEDDING_MODEL or "").strip()
     RERANK_MODEL = str(cfg.RERANK_MODEL or "").strip()
