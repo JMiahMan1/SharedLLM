@@ -590,9 +590,7 @@ async def resolve_runtime_config(
                 globals()["BIBLE_SVC"] = globals()["BIBLE_SVC_URL"]
                 globals()["HEALTH_SVC"] = globals()["HEALTH_SVC_URL"]
 
-                # Check if special variables were updated in UI and sync to .env
-                _sync_special_vars_to_env()
-
+                # .env is bootstrap/seed-only, never read or written at runtime.
                 RUNTIME_CONFIG_LOADED = True
                 return True
         except Exception as e:
@@ -631,67 +629,8 @@ async def keep_resolving_runtime_config(
 
 
 def _sync_special_vars_to_env():
-    """Sync special variables (INTERNAL_SECRET, FERNET_KEY) from database to .env file.
-
-    If these values were changed in the UI, update the .env file to match.
-    This ensures the values are available for services that read from .env.
-    """
-    import os
-
-    import dotenv
-
-    # Try to find and update .env file
-    # Search in common locations
-    env_paths = [
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".env"),  # project root
-        os.path.join(os.getcwd(), ".env"),  # current directory
-    ]
-
-    for env_path in env_paths:
-        if os.path.exists(env_path):
-            # Load current .env values
-            env_vals = dotenv.dotenv_values(env_path)
-
-            # Check if special vars in database differ from .env
-            changes_made = False
-            for var in ["INTERNAL_SECRET", "FERNET_KEY"]:
-                db_value = globals().get(var)
-                env_value = env_vals.get(var)
-
-                if db_value and env_value and db_value != env_value:
-                    log.info(f"Special variable {var} differs between database and .env. Updating .env.")
-                    changes_made = True
-                    break
-
-            if changes_made:
-                # Re-write .env with updated values (preserve comments and order)
-                _update_env_file(env_path, {"INTERNAL_SECRET": globals().get("INTERNAL_SECRET"), "FERNET_KEY": globals().get("FERNET_KEY")})
-                log.info("Special variables synced to .env file")
-            break
-
-
-def _update_env_file(filepath: str, updates: dict):
-    """Update specific keys in a .env file while preserving comments and structure."""
-    try:
-        with open(filepath) as f:
-            lines = f.readlines()
-
-        updated = False
-        new_lines = []
-        for line in lines:
-            for key in updates:
-                if line.strip().startswith(f"{key}="):
-                    new_lines.append(f"{key}={updates[key]}\n")
-                    updated = True
-                    break
-            else:
-                new_lines.append(line)
-
-        if updated:
-            with open(filepath, "w") as f:
-                f.writelines(new_lines)
-    except Exception as e:
-        log.error(f"Failed to update .env file {filepath}: {e}")
+    """Deprecated no-op: .env is bootstrap/seed-only and never touched at runtime."""
+    return None
 
 CONFIG = {
     "assistant_model": ASSISTANT_MODEL or "",

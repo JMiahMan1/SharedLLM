@@ -94,8 +94,12 @@ def extend(needed: list[dict], token: str) -> list[str]:
     return names
 
 
+_workflow_missing_logged = False
+
+
 def latest_build_finished_at(token: str) -> datetime | None:
     """When the newest successful map build finished, or None."""
+    global _workflow_missing_logged
     cfg = _config()
     if not cfg:
         return None
@@ -103,7 +107,15 @@ def latest_build_finished_at(token: str) -> datetime | None:
     resp = requests.get(f"{GITHUB_API}/repos/{repo}/actions/workflows/{WORKFLOW_FILE}/runs",
                         params={"branch": branch, "status": "success", "per_page": 1},
                         headers=_headers(token), timeout=15)
+    if resp.status_code == 404:
+        # Either the workflow is not yet registered on the default branch or the
+        # repo is private and GITHUB_TOKEN lacks Actions read access: log once.
+        if not _workflow_missing_logged:
+            _workflow_missing_logged = True
+            log.info("[osrm-map] workflow %s not found on %s (HTTP 404); skipping map auto-deploy check", WORKFLOW_FILE, repo)
+        return None
     resp.raise_for_status()
+    _workflow_missing_logged = False
     runs = resp.json().get("workflow_runs") or []
     if not runs:
         return None

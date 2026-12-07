@@ -520,3 +520,39 @@ async def test_a_camera_is_watched_by_single_pictures_never_its_stream(tmp_path)
         if len(got) == 3:
             break
     assert len(got) == 3 and cam.i == 3
+
+
+async def test_nextcloud_507_insufficient_storage_backs_off_clip_uploads(tmp_path):
+    _hub, drv = recording_hub(tmp_path, "https://cloud.example.test")
+    clip = drv.pending_path("camera.garage", "20261207-080000_10s_motion.mp4")
+    clip.parent.mkdir(parents=True, exist_ok=True)
+    clip.write_bytes(b"fake-mp4")
+
+    calls = {"n": 0}
+
+    async def full_upload(_remote, _local):
+        calls["n"] += 1
+        raise rec.NextcloudError("Nextcloud answered HTTP 507 to uploading", 507)
+
+    drv.nextcloud.upload = full_upload
+    assert await drv.upload_one("camera.garage", clip.name) is False
+    assert calls["n"] == 1
+    assert drv._storage_full_failures == 1
+
+    # Calling upload_pending() during the backoff window must not hammer Nextcloud again.
+    await drv.upload_pending()
+    assert calls["n"] == 1
+    assert clip.exists()
+
+    # Once backoff expires and Nextcloud accepts uploads again, clip uploads and backoff resets.
+    drv._storage_full_until = 0.0
+
+    async def ok_upload(_remote, _local):
+        calls["n"] += 1
+
+    drv.nextcloud.upload = ok_upload
+    await drv.upload_pending()
+    assert calls["n"] == 2
+    assert not clip.exists()
+    assert drv._storage_full_failures == 0
+    assert drv._storage_full_until == 0.0

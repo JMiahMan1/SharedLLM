@@ -431,3 +431,18 @@ def test_without_a_writer_thread_a_failed_write_is_not_taken_as_recorded(tmp_pat
     rec.handle(new, old)
     assert [r["state"] for r in history_rows(store, "sensor.meter")] == ["7"]
     store.close()
+
+
+def test_store_sets_busy_timeout_on_primary_and_worker_connections(tmp_path):
+    store = Store(str(tmp_path / "busy.db"))
+    try:
+        primary_timeout = store._db.execute("PRAGMA busy_timeout").fetchone()[0]
+        worker_conn = store.connect()
+        try:
+            worker_timeout = worker_conn.execute("PRAGMA busy_timeout").fetchone()[0]
+        finally:
+            worker_conn.close()
+        assert primary_timeout >= 30000
+        assert worker_timeout >= 30000
+    finally:
+        store.close()

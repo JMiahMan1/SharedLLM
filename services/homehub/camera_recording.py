@@ -559,6 +559,8 @@ class CameraRecordingDriver(Driver):
         self.uploading: set[str] = set()
         self.last_error: str | None = None
         self.last_prune = 0.0
+        self._storage_full_until = 0.0
+        self._storage_full_failures = 0
         self._tasks: set[asyncio.Task] = set()
 
     # -- lifecycle ------------------------------------------------------------
@@ -714,21 +716,35 @@ class CameraRecordingDriver(Driver):
         key = f"{camera_id}/{name}"
         if key in self.uploading or not local.exists():
             return False
+        now = time.monotonic()
+        if self._storage_full_until > now:
+            return False
         self.uploading.add(key)
         try:
             await self.nextcloud.upload(self.remote_path(camera_id, name), local)
         except Exception as exc:
             self.last_error = f"Upload failed, kept on the hub for now: {exc or type(exc).__name__}"
-            self.log.info("%s: %s", key, self.last_error)
+            if isinstance(exc, NextcloudError) and exc.status == 507:
+                self._storage_full_failures += 1
+                wait_s = min(300 * (2 ** (self._storage_full_failures - 1)), 3600)
+                self._storage_full_until = time.monotonic() + wait_s
+                self.log.warning(
+                    "%s: Nextcloud storage full (HTTP 507); pausing clip uploads for %ds (%s)",
+                    key, wait_s, self.last_error,
+                )
+            else:
+                self.log.info("%s: %s", key, self.last_error)
             return False
         finally:
             self.uploading.discard(key)
         local.unlink(missing_ok=True)
         self.last_error = None
+        self._storage_full_failures = 0
+        self._storage_full_until = 0.0
         return True
 
     async def upload_pending(self) -> None:
-        if not self.pending_dir.exists():
+        if not self.pending_dir.exists() or self._storage_full_until > time.monotonic():
             return
         for folder in sorted(p for p in self.pending_dir.iterdir() if p.is_dir()):
             for clip in sorted(folder.glob("*.mp4")):
