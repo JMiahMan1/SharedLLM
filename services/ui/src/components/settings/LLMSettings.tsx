@@ -205,7 +205,7 @@ const LLMSettings: React.FC = () => {
                 {[
                   { label: 'Assistant', key: 'assistant_model', icon: Brain },
                   { label: 'Coding / Repair', key: 'coding_model', icon: Code },
-                  { label: 'Librarian / RAG', key: 'librarian_model', icon: Library },
+                  { label: 'Librarian / RAG', key: 'librarian_model', icon: Library, hint: 'RAG, library & Beloved Bible studies' },
                   // Health & power reports (telemetry service); blank falls back to Librarian.
                   { label: 'Reports', key: 'telemetry_model', icon: Activity },
                   { label: 'Vision OCR', key: 'vision_ocr_model', icon: Eye },
@@ -215,9 +215,14 @@ const LLMSettings: React.FC = () => {
                   { label: 'Family Monitoring', key: 'guardian_monitor_model', icon: ShieldHalf }
                 ].map(role => (
                   <div key={role.key} className="glass-card p-4 bg-white/5">
-                    <div className="flex items-center gap-2 mb-3">
-                      <role.icon size={14} className="text-slate-500" />
-                      <label htmlFor={`llm-local-${role.key}`} className="text-[10px] font-black uppercase tracking-widest text-slate-400">{role.label}</label>
+                    <div className="flex items-center justify-between gap-2 mb-3">
+                      <div className="flex items-center gap-2">
+                        <role.icon size={14} className="text-slate-500" />
+                        <label htmlFor={`llm-local-${role.key}`} className="text-[10px] font-black uppercase tracking-widest text-slate-400">{role.label}</label>
+                      </div>
+                      {'hint' in role && role.hint && (
+                        <span className="text-[10px] text-slate-500">{role.hint}</span>
+                      )}
                     </div>
                     <select
                       id={`llm-local-${role.key}`}
