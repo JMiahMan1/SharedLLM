@@ -48,3 +48,17 @@ def test_deploy_only_after_a_newer_build():
     assert osrm_map.needs_deploy("2026-10-07T05:00:00.123456789Z", built)
     assert not osrm_map.needs_deploy("2026-10-07T07:00:00.1Z", built)
     assert not osrm_map.needs_deploy("2026-10-07T05:00:00Z", None)
+
+
+def test_missing_workflow_404_returns_none_without_raising(monkeypatch):
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    monkeypatch.setenv("OSRM_MAP_BRANCH", "microservices")
+
+    class Resp:
+        status_code = 404
+
+        def raise_for_status(self):
+            raise AssertionError("404 must return None, not raise")
+
+    monkeypatch.setattr(osrm_map.requests, "get", lambda *a, **kw: Resp())
+    assert osrm_map.latest_build_finished_at("tok") is None

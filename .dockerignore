@@ -9,10 +9,13 @@ __pycache__/
 
 # Ignore local virtual environments
 
-# Ignore local virtual environments
+# Ignore local virtual environments and host .env secrets (.env is bootstrap-only
+# via docker-compose env_file, never baked into container images)
 .venv/
 venv/
-.env.docker
+.env
+.env.*
+!.env.example
 
 # Ignore editor files
 *.swp
