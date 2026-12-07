@@ -171,4 +171,29 @@ describe('Today with a Calibre book and Bible study', () => {
     expect(notice.textContent).toContain('Librarian model (Qwen4-bad) failed: HTTP 404: Model not found');
     expect(notice.textContent).toContain('regular daily devotion');
   });
+
+  it('renders companion books and related Scripture when the study draws across books', async () => {
+    getToday.mockResolvedValue({
+      study: {
+        ...study,
+        related_books: [
+          { book_id: 8, book_title: 'Cherish', book_author: 'Gary Thomas', section_label: 'Chapter 4' },
+        ],
+        related_scriptures: [
+          { ref: 'Colossians 3:13', text: 'Bearing with one another and forgiving one another.' },
+        ],
+      },
+      enabled: true,
+      books_count: 2,
+    });
+    open();
+
+    const books = await screen.findByTestId('beloved-study-related-books');
+    expect(books.textContent).toContain('Also drawing from:');
+    expect(books.textContent).toContain('Cherish (Chapter 4)');
+
+    const scriptures = screen.getByTestId('beloved-study-related-scriptures');
+    expect(scriptures.textContent).toContain('Colossians 3:13');
+    expect(scriptures.textContent).toContain('Bearing with one another');
+  });
 });

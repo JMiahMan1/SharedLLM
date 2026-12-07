@@ -38,6 +38,14 @@ DEFAULT_STUDY_SOURCES = {"enabled": False, "books": [], "chapter_index": 0, "upd
 MAX_STUDY_BOOKS = 20
 #: Enough of a chapter for a study, never the whole book.
 MAX_EXCERPT_CHARS = 14_000
+#: How many other selected books may contribute related theme passages.
+MAX_COMPANION_BOOKS = 3
+#: How many other selected books to scan per generation (keeps large lists fast).
+MAX_COMPANION_SCAN_BOOKS = 6
+#: Concise matching passage budget per companion book.
+MAX_COMPANION_EXCERPT_CHARS = 1_200
+#: How many related Bible passages may accompany the primary Scripture.
+MAX_RELATED_SCRIPTURES = 3
 #: How many verses/questions are accepted from the model.
 MAX_QUESTIONS = 8
 #: The prompt is a repository file, never a string in Python.
@@ -207,6 +215,34 @@ def normalize_study(raw: Any) -> dict[str, Any] | None:
     ][:MAX_QUESTIONS]
     if not (title and ref and reflection and prayer and questions):
         return None
+    related_books: list[dict[str, Any]] = []
+    for item in (raw.get("related_books") if isinstance(raw.get("related_books"), list) else []):
+        if not isinstance(item, dict):
+            continue
+        rb_title = str(item.get("book_title") or "").strip()[:300]
+        if not rb_title:
+            continue
+        related_books.append({
+            "book_id": item.get("book_id"),
+            "book_title": rb_title,
+            "book_author": str(item.get("book_author") or "").strip()[:300],
+            "section_label": str(item.get("section_label") or "").strip()[:200],
+        })
+        if len(related_books) >= MAX_COMPANION_BOOKS:
+            break
+    related_scriptures: list[dict[str, str]] = []
+    seen_refs: set[str] = {ref.casefold()}
+    for item in (raw.get("related_scriptures") if isinstance(raw.get("related_scriptures"), list) else []):
+        if not isinstance(item, dict):
+            continue
+        rs_ref = str(item.get("ref") or "").strip()[:160]
+        rs_text = str(item.get("text") or "").strip()[:1500]
+        if not (rs_ref and rs_text) or rs_ref.casefold() in seen_refs:
+            continue
+        seen_refs.add(rs_ref.casefold())
+        related_scriptures.append({"ref": rs_ref, "text": rs_text})
+        if len(related_scriptures) >= MAX_RELATED_SCRIPTURES:
+            break
     return {
         "day": day,
         "title": title,
@@ -218,6 +254,8 @@ def normalize_study(raw: Any) -> dict[str, Any] | None:
         "reflection": reflection[:8000],
         "discussion_questions": questions,
         "prayer": prayer,
+        "related_books": related_books,
+        "related_scriptures": related_scriptures,
         "generated_at": int(raw.get("generated_at") or 0),
     }
 
@@ -328,6 +366,250 @@ def _prompt() -> tuple[str, str]:
     return system.strip(), user.strip()
 
 
+_THEME_STOPWORDS = frozenset({
+    "about", "after", "again", "against", "almost", "already", "also", "always",
+    "another", "around", "because", "become", "before", "being", "between", "book",
+    "books", "both", "came", "cannot", "chapter", "come", "could", "does", "doing",
+    "done", "down", "during", "each", "either", "enough", "even", "ever", "every",
+    "feel", "find", "first", "from", "gave", "give", "goes", "going", "good", "great",
+    "have", "having", "here", "herself", "himself", "into", "just", "keep", "know",
+    "last", "less", "life", "like", "little", "long", "look", "made", "make", "many",
+    "maybe", "might", "more", "most", "much", "must", "myself", "need", "never",
+    "next", "nothing", "often", "only", "other", "others", "ours", "ourselves",
+    "over", "page", "part", "people", "person", "place", "point", "rather", "read",
+    "really", "right", "said", "same", "saying", "says", "section", "seem", "seen",
+    "should", "show", "since", "some", "someone", "something", "sometimes", "still",
+    "story", "such", "sure", "take", "tell", "than", "that", "their", "them", "then",
+    "there", "these", "they", "thing", "things", "think", "this", "those", "though",
+    "three", "through", "time", "times", "today", "together", "told", "toward",
+    "towards", "true", "turn", "under", "until", "upon", "used", "very", "want",
+    "ways", "well", "went", "were", "what", "when", "where", "whether", "which",
+    "while", "will", "with", "within", "without", "word", "words", "work", "world",
+    "would", "year", "years", "your", "yourself", "yourselves",
+})
+_GENERIC_SECTION_RE = re.compile(r"^(?:chapter|section|part|day)\s+\d+\b", re.IGNORECASE)
+_WORD_RE = re.compile(r"[A-Za-z]{4,}")
+
+
+def _extract_theme_terms(section_label: str, excerpt: str, *, limit: int = 5) -> list[str]:
+    """Extract distinctive theme words from the primary chapter title and excerpt."""
+    scores: dict[str, int] = {}
+    if section_label and not _GENERIC_SECTION_RE.match(section_label.strip()):
+        for word in _WORD_RE.findall(section_label.lower()):
+            if word not in _THEME_STOPWORDS:
+                scores[word] = scores.get(word, 0) + 5
+    for word in _WORD_RE.findall((excerpt or "")[:6000].lower()):
+        if word not in _THEME_STOPWORDS:
+            scores[word] = scores.get(word, 0) + 1
+    ranked = sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+    return [word for word, _score in ranked[:limit]]
+
+
+def _bible_theme_query(section_label: str, excerpt: str, terms: list[str]) -> str:
+    """Build a concise natural-language theme query for Bible meaning search."""
+    parts: list[str] = []
+    label = (section_label or "").strip()
+    if label and not _GENERIC_SECTION_RE.match(label):
+        parts.append(label)
+    clean_excerpt = re.sub(r"\s+", " ", (excerpt or "").strip())
+    if clean_excerpt:
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean_excerpt) if len(s.strip()) >= 25]
+        if sentences:
+            parts.append(" ".join(sentences[:2]))
+        else:
+            parts.append(clean_excerpt[:180])
+    query = ". ".join(parts).strip()
+    if not query:
+        query = " ".join(terms[:5])
+    return query[:240]
+
+
+async def _find_in_book(
+    library_path: str,
+    book: dict[str, Any],
+    terms: list[str],
+) -> dict[str, Any] | None:
+    """Search one companion book for a passage matching any of today's themes."""
+    for term in terms[:3]:
+        try:
+            data = await _storage_json(
+                f"/calibre/books/{int(book['id'])}/find",
+                {
+                    "library_path": library_path,
+                    "text": term,
+                    "limit": 1,
+                    "max_chars": MAX_EXCERPT_CHARS,
+                },
+                timeout=12.0,
+            )
+        except Exception:
+            continue
+        matches = data.get("matches") if isinstance(data, dict) else None
+        if not isinstance(matches, list) or not matches:
+            continue
+        first = matches[0]
+        if not isinstance(first, dict):
+            continue
+        passage = str(first.get("passage") or "").strip()
+        if not passage:
+            continue
+        label = str(first.get("title") or "").strip()
+        if not label:
+            number = first.get("number")
+            label = f"Chapter {number}" if isinstance(number, int) else "Related passage"
+        return {
+            "book_id": book["id"],
+            "book_title": book["title"],
+            "book_author": book.get("authors") or "",
+            "section_label": label[:200],
+            "passage": passage[:MAX_COMPANION_EXCERPT_CHARS],
+            "theme": term,
+        }
+    return None
+
+
+async def _companion_book_passages(
+    library_path: str,
+    primary_book: dict[str, Any],
+    books: list[dict[str, Any]],
+    terms: list[str],
+) -> list[dict[str, Any]]:
+    """Find matching theme passages from the couple's other selected Calibre books."""
+    other_books = [b for b in books if b.get("id") != primary_book.get("id")][:MAX_COMPANION_SCAN_BOOKS]
+    if not other_books or not terms:
+        return []
+    found = await asyncio.gather(
+        *(_find_in_book(library_path, book, terms) for book in other_books),
+        return_exceptions=True,
+    )
+    companions: list[dict[str, Any]] = []
+    for item in found:
+        if isinstance(item, dict) and item.get("passage"):
+            companions.append(item)
+        if len(companions) >= MAX_COMPANION_BOOKS:
+            break
+    return companions
+
+
+async def _bible_search_once(params: dict[str, Any]) -> list[dict[str, Any]]:
+    """Run one read-only GET /search call against the household Bible service."""
+    async with (
+        aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8.0, sock_connect=2.0)) as client,
+        client.get(
+            f"{BIBLE_SVC}/search",
+            params=params,
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+        ) as resp,
+    ):
+        if resp.status != 200:
+            return []
+        body = await resp.json(content_type=None)
+    rows = body.get("results") if isinstance(body, dict) else None
+    return rows if isinstance(rows, list) else []
+
+
+async def _related_bible_passages(
+    query: str,
+    terms: list[str],
+    *,
+    exclude_ref: str = "",
+) -> list[dict[str, str]]:
+    """Search the household Bible for verses matching today's chapter themes.
+
+    Tries semantic meaning search first (match=meaning) and falls back to ranked
+    keyword search (match=any) when meaning search is unavailable or empty.
+    Never raises: a missing search index simply leaves the study with the primary verse.
+    """
+    rows: list[dict[str, Any]] = []
+    try:
+        if len(query.strip()) >= 4:
+            rows = await _bible_search_once({"q": query.strip(), "match": "meaning", "limit": 6})
+        if not rows and terms:
+            kw_query = " ".join(terms[:4]).strip()
+            if len(kw_query) >= 2:
+                rows = await _bible_search_once({"q": kw_query, "match": "any", "sort": "rank", "limit": 6})
+    except Exception as exc:
+        log.debug("[beloved] related Bible search skipped: %s", exc)
+        return []
+
+    out: list[dict[str, str]] = []
+    seen: set[str] = {exclude_ref.strip().casefold()} if exclude_ref.strip() else set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        ref = str(row.get("reference") or "").strip()[:160]
+        text = str(row.get("text") or "").strip()[:1500]
+        if not (ref and text):
+            continue
+        key = ref.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"ref": ref, "text": text})
+        if len(out) >= MAX_RELATED_SCRIPTURES:
+            break
+    return out
+
+
+def _format_companion_books(companion_books: list[dict[str, Any]]) -> str:
+    if not companion_books:
+        return "None for this study."
+    lines = ["--- BEGIN COMPANION BOOKS ---"]
+    for item in companion_books:
+        author = f" by {item['book_author']}" if item.get("book_author") else ""
+        section = f" ({item['section_label']})" if item.get("section_label") else ""
+        lines.append(f"- {item['book_title']}{author}{section}: {item['passage']}")
+    lines.append("--- END COMPANION BOOKS ---")
+    return "\n".join(lines)
+
+
+def _format_related_scriptures(related_scriptures: list[dict[str, str]]) -> str:
+    if not related_scriptures:
+        return "None for this study."
+    lines = ["--- BEGIN RELATED SCRIPTURE ---"]
+    for item in related_scriptures:
+        lines.append(f"- {item['ref']}: {item['text']}")
+    lines.append("--- END RELATED SCRIPTURE ---")
+    return "\n".join(lines)
+
+
+async def _verify_related_scriptures(
+    raw_refs: Any,
+    fetched: list[dict[str, str]],
+    primary_ref: str,
+) -> list[dict[str, str]]:
+    """Verify any related Scripture references named by the model against real Bible text."""
+    by_key = {item["ref"].casefold(): item for item in fetched}
+    seen: set[str] = {primary_ref.strip().casefold()}
+    verified: list[dict[str, str]] = []
+    if isinstance(raw_refs, list):
+        for candidate in raw_refs:
+            ref = str(candidate or "").strip()[:160]
+            if not ref or ref.casefold() in seen:
+                continue
+            cached = by_key.get(ref.casefold())
+            if cached:
+                verified.append(cached)
+                seen.add(ref.casefold())
+            else:
+                try:
+                    text = await _scripture_passage(ref)
+                except (_ScriptureNotFound, StudyUnavailable):
+                    continue
+                verified.append({"ref": ref, "text": text[:1500]})
+                seen.add(ref.casefold())
+            if len(verified) >= MAX_RELATED_SCRIPTURES:
+                break
+    if not verified:
+        for item in fetched:
+            if item["ref"].casefold() not in seen:
+                verified.append(item)
+                seen.add(item["ref"].casefold())
+            if len(verified) >= MAX_RELATED_SCRIPTURES:
+                break
+    return verified
+
+
 def _messages(
     *,
     book: dict[str, Any],
@@ -336,6 +618,8 @@ def _messages(
     excerpt: str,
     scripture_ref: str,
     scripture_text: str,
+    companion_books: list[dict[str, Any]] | None = None,
+    related_scriptures: list[dict[str, str]] | None = None,
 ) -> list[dict[str, str]]:
     """Render the file's system and user templates without recursive substitution."""
     values = {
@@ -346,6 +630,8 @@ def _messages(
         "scripture_text": scripture_text,
         "day": day,
         "excerpt": excerpt,
+        "companion_books_block": _format_companion_books(companion_books or []),
+        "related_scriptures_block": _format_related_scriptures(related_scriptures or []),
     }
 
     def render(template: str) -> str:
@@ -591,6 +877,13 @@ async def generate(token: str, day: str, *, advance: bool = False, force: bool =
         except _ScriptureNotFound as exc:
             raise StudyUnavailable("Today's Scripture passage is not available in the household Bible.") from exc
 
+        theme_terms = _extract_theme_terms(section_label, excerpt)
+        bible_query = _bible_theme_query(section_label, excerpt, theme_terms)
+        companion_books, related_scriptures = await asyncio.gather(
+            _companion_book_passages(library_path, book, books, theme_terms),
+            _related_bible_passages(bible_query, theme_terms, exclude_ref=suggested_ref),
+        )
+
         def messages(ref: str, text: str) -> list[dict[str, str]]:
             return _messages(
                 book=book,
@@ -599,6 +892,8 @@ async def generate(token: str, day: str, *, advance: bool = False, force: bool =
                 excerpt=excerpt,
                 scripture_ref=ref,
                 scripture_text=text,
+                companion_books=companion_books,
+                related_scriptures=related_scriptures,
             )
 
         # The first answer is grounded in the catalog passage. If the model names
@@ -607,16 +902,29 @@ async def generate(token: str, day: str, *, advance: bool = False, force: bool =
         answer = await _llm_json(messages(suggested_ref, suggested_text))
         ref = str(answer.get("scripture_ref") or "").strip()[:160]
         if ref and ref.casefold() != suggested_ref.casefold():
-            try:
-                selected_text = await _scripture_passage(ref)
-            except _ScriptureNotFound:
-                log.info("[beloved] %s: study ref %r not in the Bible service; using %r",
-                         token, ref, suggested_ref)
-                ref = suggested_ref
+            matched_related = next(
+                (item["text"] for item in related_scriptures if item["ref"].casefold() == ref.casefold()),
+                None,
+            )
+            if matched_related is not None:
+                answer = await _llm_json(messages(ref, matched_related))
             else:
-                answer = await _llm_json(messages(ref, selected_text))
+                try:
+                    selected_text = await _scripture_passage(ref)
+                except _ScriptureNotFound:
+                    log.info("[beloved] %s: study ref %r not in the Bible service; using %r",
+                             token, ref, suggested_ref)
+                    ref = suggested_ref
+                else:
+                    answer = await _llm_json(messages(ref, selected_text))
         elif not ref:
             ref = suggested_ref
+
+        verified_related_scriptures = await _verify_related_scriptures(
+            answer.get("related_scriptures"),
+            related_scriptures,
+            ref,
+        )
 
         study = normalize_study({
             "day": day,
@@ -629,6 +937,16 @@ async def generate(token: str, day: str, *, advance: bool = False, force: bool =
             "reflection": answer.get("reflection"),
             "discussion_questions": answer.get("discussion_questions"),
             "prayer": answer.get("prayer"),
+            "related_books": [
+                {
+                    "book_id": item["book_id"],
+                    "book_title": item["book_title"],
+                    "book_author": item["book_author"],
+                    "section_label": item["section_label"],
+                }
+                for item in companion_books
+            ],
+            "related_scriptures": verified_related_scriptures,
             "generated_at": int(time.time()),
         })
         if study is None:

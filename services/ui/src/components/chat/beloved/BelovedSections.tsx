@@ -288,11 +288,37 @@ export function TodaySection({ data, today }: { data: BelovedData; today: Ymd })
             From <span className="font-semibold text-rose-100">{study.book_title}</span>
             {study.book_author ? <> by {study.book_author}</> : null}
           </p>
+          {study.related_books && study.related_books.length > 0 && (
+            <p className="mt-1 text-xs text-slate-400" data-testid="beloved-study-related-books">
+              Also drawing from:{' '}
+              {study.related_books.map((rb, idx) => (
+                <span key={`${rb.book_id}-${idx}`}>
+                  {idx > 0 ? ', ' : null}
+                  <span className="font-medium text-rose-100/90">{rb.book_title}</span>
+                  {rb.section_label ? ` (${rb.section_label})` : ''}
+                </span>
+              ))}
+            </p>
+          )}
           <blockquote className="mt-3 border-l-2 border-rose-400/50 pl-3 font-serif text-[15px] leading-relaxed text-rose-50" data-testid="beloved-verse-text">
             {verse.loading ? 'Loading...' : verse.failed ? 'The verse could not be loaded; open the Bible to read it.' : verse.text}
             <cite className="mt-1 block text-xs font-semibold not-italic text-rose-200" data-testid="beloved-study-ref">{study.scripture_ref}</cite>
           </blockquote>
           <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-slate-200" data-testid="beloved-study-reflection">{study.reflection}</p>
+          {study.related_scriptures && study.related_scriptures.length > 0 && (
+            <div className="mt-3 rounded-xl bg-white/5 px-3 py-2.5" data-testid="beloved-study-related-scriptures">
+              <span className="block text-[11px] font-semibold uppercase tracking-wide text-amber-200/80">
+                Related Scripture
+              </span>
+              <ul className="mt-1.5 space-y-2">
+                {study.related_scriptures.map((item) => (
+                  <li key={item.ref} className="text-xs leading-relaxed text-rose-50/90">
+                    <span className="font-semibold text-rose-200">{item.ref}:</span> {item.text}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <p className="mt-3 text-sm italic text-rose-100" data-testid="beloved-study-prayer">Pray together: {study.prayer}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" disabled={studyBusy} onClick={() => void generate(true)} data-testid="beloved-study-next" className={quiet}>
