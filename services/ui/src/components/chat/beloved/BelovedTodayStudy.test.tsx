@@ -131,6 +131,21 @@ describe('Today with a Calibre book and Bible study', () => {
     expect(screen.getByTestId('beloved-answer')).toBeTruthy();
   });
 
+  it('shows a queued message and keeps polling when the model is unavailable', async () => {
+    getToday.mockResolvedValueOnce({ study: null, enabled: true, books_count: 1 })
+      .mockResolvedValue({ study, enabled: true, books_count: 1 });
+    generate.mockResolvedValue({ queued: true, day, message: 'The study is queued until the household model is back.' });
+    open();
+    const button = await screen.findByTestId('beloved-study-generate');
+    fireEvent.click(button);
+
+    const queued = await screen.findByTestId('beloved-study-queued');
+    expect(queued.textContent).toContain('The study is queued until the household model is back.');
+    expect(generate).toHaveBeenCalledWith('tok', { day });
+    await screen.findByTestId('beloved-study-title');
+    expect((await screen.findByTestId('beloved-study-title')).textContent).toBe('A Covenant of Grace');
+  });
+
   it('still saves the answer end-to-end encrypted under a generated study', async () => {
     getToday.mockResolvedValue({ study, enabled: true, books_count: 1 });
     const data = open();

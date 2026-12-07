@@ -68,3 +68,10 @@ export interface BelovedStudyGenerateBody {
   advance?: boolean;
   force?: boolean;
 }
+
+/** The generate answer when the study is queued until the household model is back. */
+export interface BelovedStudyQueued {
+  queued: true;
+  day: string;
+  message: string;
+}

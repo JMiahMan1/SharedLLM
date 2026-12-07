@@ -52,6 +52,14 @@ class StudyUnavailable(Exception):
     """A study could not be built now; the reason is safe to show the couple."""
 
 
+class StudyModelUnavailable(StudyUnavailable):
+    """The household model could not write the study.
+
+    The route queues the request as a background job instead of answering
+    with the model problem, because the model may come back.
+    """
+
+
 class _SectionMissing(StudyUnavailable):
     """The selected book does not have the requested chapter."""
 
@@ -375,16 +383,16 @@ async def _llm_json(messages: list[dict[str, str]]) -> dict[str, Any]:
         raise
     except Exception as exc:
         log.warning("[beloved] study model call failed: %s: %s", type(exc).__name__, exc)
-        raise StudyUnavailable("The household model could not write the study just now.") from exc
+        raise StudyModelUnavailable("The household model could not write the study just now.") from exc
     content = strip_thinking_blocks(text or "").strip()
     if not content:
-        raise StudyUnavailable("The household model returned an empty study.")
+        raise StudyModelUnavailable("The household model returned an empty study.")
     try:
         parsed = _parse_llm_json_object(content)
     except (ValueError, TypeError) as exc:
-        raise StudyUnavailable("The household model's study was not readable.") from exc
+        raise StudyModelUnavailable("The household model's study was not readable.") from exc
     if not isinstance(parsed, dict):
-        raise StudyUnavailable("The household model's study was not readable.")
+        raise StudyModelUnavailable("The household model's study was not readable.")
     return parsed
 
 
@@ -537,7 +545,7 @@ async def generate(token: str, day: str, *, advance: bool = False, force: bool =
             "generated_at": int(time.time()),
         })
         if study is None:
-            raise StudyUnavailable("The household model's study was incomplete. Try again.")
+            raise StudyModelUnavailable("The household model's study was incomplete. Try again.")
 
         if advance:
             await asyncio.to_thread(_update_section, token, index)
