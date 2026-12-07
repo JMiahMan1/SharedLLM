@@ -662,3 +662,27 @@ async def test_openai_compatible_provider_awaits_stream_error_and_strips_thinkin
     # 3. Empty choices does not raise IndexError
     monkeypatch.setattr(gateway_main, "shared_http_client", lambda: _Client(_EmptyChoicesResp()))
     assert await provider.generate("m", [{"role": "user", "content": "hi"}]) == ""
+
+
+def test_agent_loop_treats_benchmark_and_queue_timeout_503_as_capacity_busy():
+    from services.gateway import agent_loop
+
+    assert agent_loop._is_capacity_busy_error(RuntimeError("Ollama HTTP 503: benchmark_busy")) is True
+    assert agent_loop._is_capacity_busy_error(RuntimeError("Ollama HTTP 503: queue_timeout")) is True
+    assert agent_loop._is_capacity_busy_error(RuntimeError("Ollama HTTP 500: syntax error")) is False
+
+    opts = agent_loop._mission_phase_options(temperature=0.0, num_predict=512, slot_wait_timeout=300)
+    assert opts["enable_thinking"] is False
+    assert opts["queue_timeout"] == 300.0
+    assert opts["request_source"] == "shared-llm/raven-phase"
+
+
+async def test_history_fetch_librarian_model_prefers_canonical_key(monkeypatch):
+    from services.gateway import history, orchestrator
+
+    monkeypatch.setattr(
+        orchestrator,
+        "get_all_settings",
+        AsyncMock(return_value={"librarian_model": "qwen4", "ollama_librarian_model": "legacy"}),
+    )
+    assert await history.fetch_librarian_model() == "qwen4"

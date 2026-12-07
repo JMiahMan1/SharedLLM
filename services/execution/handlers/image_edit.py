@@ -83,7 +83,9 @@ def _explain_backend_failure(status: int, body: str, sent_donor: bool, bucket: s
     raw = (body or "").strip()
     if sent_donor:
         looks_rejected = any(m in raw.lower() for m in _DONOR_REJECTED_MARKERS)
-        if looks_rejected or status in (500, 502, 503, 400):
+        # Never poison face_swap capability on a transient 503 (busy/loading/benchmark)
+        # unless the backend explicitly reported donor rejection in its body.
+        if looks_rejected or status in (500, 502, 400):
             # Learn the answer rather than re-attempting it on every swap.
             try:
                 from services.execution import ai_caps

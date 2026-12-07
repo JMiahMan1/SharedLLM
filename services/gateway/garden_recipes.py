@@ -24,6 +24,7 @@ from services.gateway.main import shared_http_client
 log = logging.getLogger("garden_recipes")
 
 _TIMEOUT = aiohttp.ClientTimeout(total=30)
+_LLM_DRAFT_TIMEOUT = aiohttp.ClientTimeout(total=120)
 
 #: How many cookbook recipes are read at once when matching produce.
 _READ_CONCURRENCY = 8
@@ -328,10 +329,20 @@ async def recipe_draft(
                         {"role": "user", "content": prompt},
                     ],
                     "temperature": 0.7,
+                    "grounded": True,
+                    "think": False,
+                    "enable_thinking": False,
+                    "queue_timeout": 90.0,
                 },
                 headers=llm_headers,
-                timeout=_TIMEOUT,
+                timeout=_LLM_DRAFT_TIMEOUT,
             )
+            if resp.status == 503:
+                raise HTTPException(
+                    status_code=503,
+                    detail="The local AI is busy or offline right now. Try again in a moment.",
+                    headers={"Retry-After": "15"},
+                )
             if resp.status != 200:
                 raise HTTPException(
                     status_code=502,

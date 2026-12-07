@@ -226,3 +226,28 @@ async def test_resolve_on_a_plain_server_uses_the_setting_but_never_an_image_mod
     assert await llm.resolve_model({**HOST, "coding_model": "coder:14b"}) == "coder:14b"
     with pytest.raises(llm.LocalModelUnavailable, match="picture model"):
         await llm.resolve_model({**HOST, "coding_model": "sdxl-turbo"})
+
+
+async def test_complete_passes_queue_timeout_and_classifies_slot_busy(monkeypatch):
+    from services.gateway.llm_providers import SlotBusyError
+
+    seen_options: list[dict] = []
+
+    class _BusyProvider:
+        async def generate(self, model, messages, options=None):
+            seen_options.append(dict(options or {}))
+            raise SlotBusyError("No slots available")
+
+    async def fake_resolve(_model):
+        return _BusyProvider(), "coder:14b", dict(HOST)
+
+    async def fake_admit(_settings):
+        return None
+
+    monkeypatch.setattr(llm, "_resolve", fake_resolve)
+    monkeypatch.setattr(llm, "_admit", fake_admit)
+
+    with pytest.raises(llm.LocalModelBusy, match="is busy"):
+        await llm.complete("write a test")
+
+    assert seen_options and seen_options[0]["queue_timeout"] == 60.0

@@ -329,11 +329,14 @@ async def _get_talk_model_from_settings() -> str:
             f"{IDENTITY_SVC}/api/settings",
             headers={"X-Internal-Secret": INTERNAL_SECRET}
         ) as resp:
+            settings: dict[str, Any] = {}
             if resp.status == 200:
                 settings = {item["key"]: item["value"] for item in await resp.json()}
-            model = (settings.get("ollama_librarian_model") or
-                    settings.get("librarian_model") or
-                    settings.get("assistant_model"))
+            model = (
+                settings.get("librarian_model")
+                or settings.get("ollama_librarian_model")
+                or settings.get("assistant_model")
+            )
             if model:
                 return model
     except Exception as e:
@@ -456,6 +459,7 @@ async def run_jarvis_orchestration(query: str, token: str, user_context: Any, re
             "system": system_prompt,
             "show_thinking": False,
             "include_curriculum": False,
+            "queue_timeout": 120.0,
         }
 
         # Invoke the execution loop orchestrator

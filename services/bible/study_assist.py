@@ -101,6 +101,7 @@ async def assist(document: Document, *, llm_url: str, model: str) -> dict:
         "stream": False,
         "format": "json",
         "think": False,
+        "queue_timeout": 90.0,
         "options": {"temperature": 0, "num_predict": 400},
         "messages": [
             {"role": "system", "content": _PROMPT},
@@ -111,8 +112,8 @@ async def assist(document: Document, *, llm_url: str, model: str) -> dict:
         async with aiohttp.ClientSession() as client, client.post(
             f"{llm_url.rstrip('/')}/api/chat",
             json=body,
-            headers={"X-Request-Source": "bible-study-import"},
-            timeout=aiohttp.ClientTimeout(total=TIMEOUT_S),
+            headers={"X-Request-Source": "shared-llm/bible-import", "X-Priority": "low"},
+            timeout=aiohttp.ClientTimeout(total=TIMEOUT_S, sock_connect=5.0),
         ) as resp:
             if resp.status >= 400:
                 return {"status": "failed", "reason": f"the local model answered HTTP {resp.status}"}

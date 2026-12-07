@@ -676,3 +676,48 @@ async def test_jarvis_is_never_looked_up_anywhere(wired):
         await _step(wired)
     assert wired["fetched"] == [] and wired["mb_calls"] == [] and wired["csm_calls"] == []
     assert (await app_catalog.merged_apps(wired["redis"], "kid"))[0] == []
+
+
+async def test_busy_model_503_queues_and_pauses_reviews_without_marking_failed(wired, monkeypatch):
+    """HTTP 503 queue_timeout or ModelBusyError pauses the review queue without
+    burning attempts or overwriting the app's review with status=failed."""
+    wired["pages"]["com.roblox.client"] = (200, _page("com.roblox.client"))
+    wired["pages"]["com.kiloo.subwaysurf"] = (200, _page("com.kiloo.subwaysurf"))
+
+    calls = {"n": 0}
+
+    async def busy_chat(_session, _url, payload, _timeout, **_kw):
+        calls["n"] += 1
+        assert payload["think"] is False
+        assert payload["enable_thinking"] is False
+        raise llm.ModelBusyError('the local model failed HTTP 503: {"error":{"code":"queue_timeout"}}')
+
+    monkeypatch.setattr(llm, "local_chat_content", busy_chat)
+
+    await app_catalog.queue_lookups(wired["redis"], ["com.roblox.client"])
+    await app_catalog.step(wired["redis"], None, wired["deliver"])
+
+    # Review was NOT marked failed and package is still queued in REVIEW_DUE.
+    assert await wired["redis"].get(f"{app_catalog.REVIEW_PREFIX}com.roblox.client") is None
+    assert "com.roblox.client" in wired["redis"].zsets[app_catalog.REVIEW_DUE]
+    assert await wired["redis"].get(app_catalog.REVIEW_BUSY_KEY) is not None
+
+    # Queue another due review while busy pause is active: step() must NOT hammer the model.
+    await wired["redis"].zadd(app_catalog.REVIEW_DUE, {"com.kiloo.subwaysurf": wired["clock"]["now"] + 1})
+    before_calls = calls["n"]
+    await app_catalog.step(wired["redis"], None, wired["deliver"])
+    assert calls["n"] == before_calls
+
+    # Once the pause expires and the model returns JSON (even wrapped in <think>), review succeeds.
+    wired["clock"]["now"] += app_catalog.REVIEW_BUSY_PAUSE_S + 5
+
+    async def ok_chat(_session, _url, _payload, _timeout, **_kw):
+        return f"<think>reasoning</think>{json.dumps(REVIEW)}"
+
+    monkeypatch.setattr(llm, "local_chat_content", ok_chat)
+    # First pops com.kiloo.subwaysurf (no listing yet), then com.roblox.client.
+    await app_catalog.step(wired["redis"], None, wired["deliver"])
+    assert await app_catalog.step(wired["redis"], None, wired["deliver"]) == "reviewed"
+    review = json.loads(await wired["redis"].get(f"{app_catalog.REVIEW_PREFIX}com.roblox.client"))
+    assert review["status"] == "ready"
+    assert await wired["redis"].get(app_catalog.REVIEW_BUSY_KEY) is None

@@ -695,3 +695,44 @@ async def test_sources_that_fail_are_left_out_and_cited_references_are_looked_up
     )
     assert out["library"] == [] and out["web"][0]["snippet"] == "Compare Micah 5:2."
     assert looked_up == ["Isaiah 7:14", "Isaiah 9:6", "Micah 5:2"]
+
+
+async def test_timeout_error_in_ask_and_stream_raises_study_ask_unavailable(monkeypatch):
+    class _TimeoutSession:
+        def post(self, url, json=None, headers=None):
+            raise TimeoutError("timed out")
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    _patch(monkeypatch, _TimeoutSession())
+    with pytest.raises(study_ask.StudyAskUnavailable, match="could not reach"):
+        await study_ask.ask(
+            prompt="Passage: John 3:16",
+            user="alex",
+            gateway_url="http://gateway:11435",
+            internal_secret="s3cret",
+        )
+    with pytest.raises(study_ask.StudyAskUnavailable, match="could not reach"):
+        async for _chunk in study_ask.ask_stream(
+            prompt="Passage: John 3:16",
+            user="alex",
+            gateway_url="http://gateway:11435",
+            internal_secret="s3cret",
+        ):
+            pass
+
+
+def test_request_sets_queue_timeout_for_foreground_and_background():
+    _, fg_body, _ = study_ask._request(
+        prompt="p", user="u", gateway_url="http://g", internal_secret="s", depth="adult", stream=False, background=False
+    )
+    _, bg_body, _ = study_ask._request(
+        prompt="p", user="u", gateway_url="http://g", internal_secret="s", depth="adult", stream=False, background=True
+    )
+    assert fg_body["queue_timeout"] == 60.0
+    assert bg_body["queue_timeout"] == 180.0
+    assert bg_body["background"] is True

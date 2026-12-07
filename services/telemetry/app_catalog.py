@@ -94,6 +94,7 @@ WAITING_PREFIX = "tel:apps:waiting:"
 NOTIFIED_PREFIX = "tel:apps:notified:"
 LOOKUP_DUE = "tel:apps:due"
 REVIEW_DUE = "tel:apps:review-due"
+REVIEW_BUSY_KEY = "tel:apps:review-busy"
 BACKOFF_KEY = "tel:apps:backoff"
 LAST_FETCH_KEY = "tel:apps:last-fetch"
 MORE_REVIEWS_DUE = "tel:apps:more-reviews-due"
@@ -132,6 +133,9 @@ IDLE_TICK_S = 30.0
 #: A failed review is tried again after this, doubling, up to a day.
 REVIEW_RETRY_BASE_S = 900
 REVIEW_RETRY_MAX_S = 86400
+#: When the local model is temporarily busy/full, pause the whole review queue
+#: briefly instead of hammering every queued app and burning its attempt count.
+REVIEW_BUSY_PAUSE_S = 60
 REVIEW_MAX_TOKENS = 900
 
 _fetch_session: aiohttp.ClientSession | None = None
@@ -804,19 +808,35 @@ async def refresh_review(rc, session, package: str) -> dict[str, Any] | None:
         "temperature": 0,
         "max_tokens": REVIEW_MAX_TOKENS,
         "stream": False,
+        "think": False,
+        "enable_thinking": False,
     }
     try:
         content = await llm.local_chat_content(
             session, f"{url.rstrip('/')}/v1/chat/completions", payload, APP_REVIEW_TIMEOUT_S, what="the local model",
             background=True,
         )
-        parsed = app_review.parse(content, listing)
+        parsed = app_review.parse(llm.strip_thinking(content), listing)
     except BackendUnavailable:
         # The local model is offline: not this listing's failure. Keep its attempts
-        # and look again after the first retry interval.
+        # and pause the review queue briefly instead of burning every queued app.
+        await rc.set(REVIEW_BUSY_KEY, json.dumps({"until": now + REVIEW_BUSY_PAUSE_S, "reason": "offline"}),
+                     ex=REVIEW_BUSY_PAUSE_S)
         await rc.zadd(REVIEW_DUE, {package: now + REVIEW_RETRY_BASE_S})
         return previous or None
     except Exception as exc:
+        if llm.is_transient_capacity_error(exc):
+            # Model slots are busy (benchmark, voice, chat) or loading: keep attempts
+            # intact, do not mark the app as failed, and pause the review queue briefly.
+            reason = str(exc) or type(exc).__name__
+            already_paused = await rc.get(REVIEW_BUSY_KEY)
+            await rc.set(REVIEW_BUSY_KEY, json.dumps({"until": now + REVIEW_BUSY_PAUSE_S, "reason": reason[:200]}),
+                         ex=REVIEW_BUSY_PAUSE_S)
+            await rc.zadd(REVIEW_DUE, {package: now + REVIEW_BUSY_PAUSE_S})
+            if not already_paused:
+                log.info("App reviews paused %ss while local model is busy (%s): %s",
+                         REVIEW_BUSY_PAUSE_S, package, reason[:180])
+            return previous or None
         attempts += 1
         review = {"status": "failed", "listing_hash": entry["hash"], "model": model, "at": _iso(now),
                   "reason": str(exc) or type(exc).__name__, "attempts": attempts}
@@ -824,6 +844,7 @@ async def refresh_review(rc, session, package: str) -> dict[str, Any] | None:
         await rc.zadd(REVIEW_DUE, {package: now + min(REVIEW_RETRY_BASE_S * 2 ** (attempts - 1), REVIEW_RETRY_MAX_S)})
         log.warning("App review of %s failed (%s): %s", package, attempts, review["reason"])
         return review
+    await rc.delete(REVIEW_BUSY_KEY)
     review = {"status": "ready", "listing_hash": entry["hash"], "model": model, "at": _iso(now), **parsed}
     await rc.set(f"{REVIEW_PREFIX}{package}", json.dumps(review))
     return review
@@ -1198,7 +1219,9 @@ async def step(rc, session, deliver: Deliver) -> str:
     Media, MalwareBazaar). Returns "fetched" (a request went out),
     "reviewed" or "idle"."""
     now = _now()
-    reviews = await rc.zrangebyscore(REVIEW_DUE, 0, now, start=0, num=1)
+    busy_state = await _get_json(rc, REVIEW_BUSY_KEY)
+    review_paused = bool(busy_state and float(busy_state.get("until") or 0) > now)
+    reviews = [] if review_paused else await rc.zrangebyscore(REVIEW_DUE, 0, now, start=0, num=1)
     if reviews:
         package = reviews[0]
         await rc.zrem(REVIEW_DUE, package)

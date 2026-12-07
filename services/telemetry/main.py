@@ -297,12 +297,20 @@ async def process_job(job_id: str) -> str:
             log.info("Job %s deferred, alpaca busy (%s)", job_id, reason)
             return "deferred"
 
-        # 2. Generate. A failure here is retried with backoff.
+        # 2. Generate. Transient AI busy/outage errors defer without burning an
+        #    attempt or disabling the job; permanent errors retry with backoff.
         try:
             report = await generate_report(
                 _client(), job["user"], job["type"], job["period"], job.get("timezone")
             )
         except Exception as e:
+            if llm.is_transient_capacity_error(e):
+                await store.enqueue(rc, job_id, available_at=time.time() + BUSY_DEFER_SECONDS)
+                job["last_status"] = "deferred_busy"
+                job["last_error"] = f"model unavailable: {type(e).__name__}: {e}"[:500]
+                await store.save_job(rc, job)
+                log.info("Job %s deferred, local AI busy/unavailable (%s: %s)", job_id, type(e).__name__, e)
+                return "deferred"
             await _handle_failure(rc, job, f"{type(e).__name__}: {e}")
             return "error"
 

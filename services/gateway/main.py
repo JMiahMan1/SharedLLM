@@ -5844,8 +5844,8 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
     # Everything below needs the local AI. When it is known to be offline, say so
     # now (well under a second) instead of queueing a turn that would wait out a
     # retry ladder against a machine that is off. Fast paths above still answered;
-    # Raven missions above were queued and wait for it.
-    if local_ai.llm_down(await get_all_settings()):
+    # Raven missions above and background=True service assists are queued and wait for it.
+    if not body.get("background") and local_ai.llm_down(await get_all_settings()):
         return _offline_chat_reply(selected_model, is_openai, voice=bool(voice_context), user=user_id)
 
     # Agentic path: standard OpenAI/Ollama clients that send `tools` (or
@@ -5965,7 +5965,11 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
         "background": bool(body.get("background")),
         # Let Alpaca's slot queue hold a background request for this long
         # instead of failing fast on the /api/ps probe.
-        "queue_timeout": body.get("queue_timeout"),
+        "queue_timeout": (
+            body.get("queue_timeout")
+            if body.get("queue_timeout") is not None
+            else (180.0 if body.get("background") else None)
+        ),
     }
     # How this request goes is counted when its job ends (voice_outcomes).
     carried = voice_outcomes.defer()
@@ -6048,11 +6052,12 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
                             chunk = _make_openai_chunk(text, selected_model, 'stop')
                             if fail.get("offline"):
                                 chunk["offline"] = fail.get("offline")
-                                if fail.get("code"):
-                                    chunk["error_code"] = fail.get("code")
-                                if fail.get("error_id"):
-                                    chunk["error_id"] = fail.get("error_id")
+                            if fail.get("code"):
+                                chunk["error_code"] = fail.get("code")
+                            if fail.get("error_id"):
+                                chunk["error_id"] = fail.get("error_id")
                             yield f"data: {json.dumps(chunk)}\n\n"
+                            yield "data: [DONE]\n\n"
                         else:
                             yield json.dumps(_make_ollama_chunk(
                                 text, selected_model, True, error_code=fail.get("code"), error_id=fail.get("error_id"),
@@ -6085,7 +6090,11 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
             while True:
                 job = await job_queue.get_job_status(job_id)
                 if not job:
-                    break
+                    return _chat_failure(
+                        "The queued request expired before the local AI answered.",
+                        selected_model,
+                        is_openai,
+                    )
                 if job["status"] == JobStatus.COMPLETED:
                     ans = job["result"]
                     thinking = ""
@@ -25178,8 +25187,11 @@ async def internal_llm_complete(request: Request):
     try:
         temperature = float(body.get("temperature", 0.3))
         max_tokens = min(int(body.get("max_tokens", 1024)), _RAW_COMPLETE_MAX_TOKENS)
+        raw_qt = body.get("queue_timeout", 60.0)
+        queue_timeout = max(1.0, min(float(raw_qt), 300.0)) if raw_qt is not None else 60.0
     except (TypeError, ValueError):
-        raise HTTPException(status_code=422, detail="temperature and max_tokens must be numbers.") from None
+        raise HTTPException(status_code=422, detail="temperature, max_tokens and queue_timeout must be numbers.") from None
+    request_source = str(body.get("source") or "shared-llm/internal").strip()[:80] or "shared-llm/internal"
     try:
         settings = await get_llm_settings()
         provider = await get_provider(settings)
@@ -25187,10 +25199,23 @@ async def internal_llm_complete(request: Request):
         text = await provider.generate(
             model,
             [{"role": m["role"], "content": m["content"]} for m in messages],
-            options={"temperature": temperature, "num_predict": max_tokens},
+            options={
+                "temperature": temperature,
+                "num_predict": max_tokens,
+                "queue_timeout": queue_timeout,
+                "request_source": request_source,
+            },
         )
     except Exception as exc:
+        from services.gateway.beloved_studies import _is_transient_model_error
+
         log.warning("[internal complete] model call failed: %s: %s", type(exc).__name__, exc)
+        if _is_transient_model_error(exc):
+            raise HTTPException(
+                status_code=503,
+                detail=f"The local model is busy or unavailable ({type(exc).__name__}).",
+                headers={"Retry-After": "15"},
+            ) from exc
         raise HTTPException(status_code=502, detail=f"The model did not answer ({type(exc).__name__}).") from exc
     content = strip_thinking_blocks(text or "")
     if not content:

@@ -31,7 +31,6 @@ from services.common.secrets import secret_matches
 from services.config import (
     IDENTITY_SVC_URL,
     INTERNAL_SECRET,
-    LLM_URL,
     TEMP_MEDIA_DIR,
 )
 
@@ -4186,11 +4185,12 @@ async def execute_llm_info(req: LLMInfoRequest):
         return _fail("model is required for 'show' action", "llm_info")
 
     try:
+        base = ollama_url.rstrip("/")
         async with get_client() as client:
             if payload:
-                resp = await client.post(f"{LLM_URL}{endpoint}", json=payload, timeout=aiohttp.ClientTimeout(total=10.0))
+                resp = await client.post(f"{base}{endpoint}", json=payload, timeout=aiohttp.ClientTimeout(total=10.0))
             else:
-                resp = await client.get(f"{LLM_URL}{endpoint}", timeout=aiohttp.ClientTimeout(total=10.0))
+                resp = await client.get(f"{base}{endpoint}", timeout=aiohttp.ClientTimeout(total=10.0))
 
             if resp.status == 200:
                 data = await resp.json()
@@ -4213,7 +4213,8 @@ async def execute_llm_info(req: LLMInfoRequest):
                     }
                     return _ok(f"Model: {details['name']} ({details['parameters']}, {details['quantization']})", "llm_info", details)
             else:
-                return _fail(f"Alpaca returned {resp.status}: {resp.text[:200]}", "llm_info")
+                body = (await resp.text())[:200]
+                return _fail(f"Alpaca returned {resp.status}: {body}", "llm_info")
     except Exception as e:
         return _fail(f"Failed to query Alpaca: {e}", "llm_info")
 

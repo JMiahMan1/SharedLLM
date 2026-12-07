@@ -230,6 +230,7 @@ async def complete(
         "temperature": temperature,
         "num_predict": max(16, int(max_tokens)),
         "priority": PRIORITY_LOW,
+        "queue_timeout": 60.0,
         "request_source": "shared-llm/trainer",
     }
     if harness:
@@ -248,6 +249,14 @@ async def complete(
             f"The local model ({chosen}) did not answer within {timeout:.0f}s."
         ) from exc
     except Exception as exc:  # a trainer run must report this, not crash
+        from services.gateway.llm_providers import SlotBusyError
+
+        lower = str(exc).lower()
+        if isinstance(exc, SlotBusyError) or any(
+            token in lower
+            for token in ("benchmark_busy", "queue_timeout", "no slots available", "no llama-server slots")
+        ):
+            raise LocalModelBusy(f"The local model ({chosen}) is busy: {exc}") from exc
         raise LocalModelUnavailable(f"The local model ({chosen}) failed: {exc}") from exc
 
     text = (raw or "").strip()

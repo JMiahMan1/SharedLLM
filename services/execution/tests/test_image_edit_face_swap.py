@@ -432,3 +432,14 @@ async def test_a_plain_edit_failure_keeps_the_ordinary_api_error_shape(tmpdir, m
     assert result.status == "FAILURE"
     assert "Image edit API error 400" in result.message
     assert "face_swap_donor_field" not in result.message
+
+
+def test_transient_503_does_not_poison_face_swap_capability(monkeypatch):
+    recorded: list[tuple] = []
+
+    from services.execution import ai_caps
+
+    monkeypatch.setattr(ai_caps, "record_observation", lambda *a, **kw: recorded.append((a, kw)))
+    msg = image_edit_mod._explain_backend_failure(503, '{"error":{"code":"queue_timeout"}}', sent_donor=True)
+    assert "Image edit API error 503" in msg
+    assert recorded == []

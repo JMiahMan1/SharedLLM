@@ -10362,6 +10362,7 @@ async def trigger_telemetry_analysis(analysis_data: dict, x_internal_secret: str
     prompt = "\n".join(prompt_lines)
 
     analysis_text: str | None = None
+    used_model: str = "telemetry"
     try:
         from services.config import GATEWAY_INTERNAL_URL
         from services.config import INTERNAL_SECRET as _INTERNAL_SECRET
@@ -10374,11 +10375,11 @@ async def trigger_telemetry_analysis(analysis_data: dict, x_internal_secret: str
             ).first()
             if enrollment:
                 rag_user = (json.loads(enrollment.value) or {}).get("rag_user")
-        if not rag_user:
-            admin = session.exec(select(User).where(User.is_admin == True)).first()  # noqa: E712
-            if admin is None:
-                admin = session.exec(select(User).where(User.username == "default")).first()
-            rag_user = admin.username if admin else "default"
+            if not rag_user:
+                admin = session.exec(select(User).where(User.is_admin == True)).first()  # noqa: E712
+                if admin is None:
+                    admin = session.exec(select(User).where(User.username == "default")).first()
+                rag_user = admin.username if admin else "default"
 
         import aiohttp
         body = {
@@ -10387,15 +10388,18 @@ async def trigger_telemetry_analysis(analysis_data: dict, x_internal_secret: str
             "model": "telemetry",
             "messages": [{"role": "user", "content": prompt}],
             "rag_user": rag_user,
+            "grounded": True,
             # A stored insight is a system AI assist: it can wait behind people
             # and benchmark work instead of failing while the slots are full.
             "background": True,
+            "queue_timeout": 180.0,
             # Reasoning models blend their <think> trace into `content` unless
             # the caller opts out, which put the model's thinking straight into
             # the stored insight text. We want the conclusion only.
             "think": False,
+            "enable_thinking": False,
         }
-        timeout = aiohttp.ClientTimeout(total=90.0)
+        timeout = aiohttp.ClientTimeout(total=300.0)
         async with aiohttp.ClientSession() as client, client.post(
             f"{gateway_url.rstrip('/')}/v1/chat/completions",
             json=body,
@@ -10404,6 +10408,8 @@ async def trigger_telemetry_analysis(analysis_data: dict, x_internal_secret: str
         ) as resp:
             if resp.status == 200:
                 data = await resp.json()
+                if isinstance(data, dict) and data.get("model"):
+                    used_model = str(data["model"])
                 choices = data.get("choices") or []
                 if choices:
                     analysis_text = (choices[0].get("message") or {}).get("content")
@@ -10418,19 +10424,29 @@ async def trigger_telemetry_analysis(analysis_data: dict, x_internal_secret: str
     except Exception as e:
         log.warning(f"[telemetry] LLM analysis failed for {entity_id}: {e}")
 
-    insight = {
-        "entity_id": entity_id,
-        "generated_at": _time.time(),
-        "window_hours": hours,
-        "stats": stats,
-        "analysis": analysis_text,
-        "analysis_available": analysis_text is not None,
-        "model": "assistant",
-    }
-
     insight_key = f"telemetry_insight:{entity_id}"
     with Session(engine) as session:
         existing = session.exec(select(GlobalSetting).where(GlobalSetting.key == insight_key)).first()
+        prior = {}
+        if existing and existing.value:
+            try:
+                parsed_prior = json.loads(existing.value)
+                if isinstance(parsed_prior, dict):
+                    prior = parsed_prior
+            except ValueError:
+                prior = {}
+        # Never wipe a previously good stored insight with None when the local AI
+        # was temporarily offline or busy; keep the latest stats alongside it.
+        kept_analysis = analysis_text if analysis_text is not None else prior.get("analysis")
+        insight = {
+            "entity_id": entity_id,
+            "generated_at": _time.time(),
+            "window_hours": hours,
+            "stats": stats,
+            "analysis": kept_analysis,
+            "analysis_available": kept_analysis is not None,
+            "model": used_model if analysis_text is not None else (prior.get("model") or used_model),
+        }
         if existing:
             existing.value = json.dumps(insight)
         else:

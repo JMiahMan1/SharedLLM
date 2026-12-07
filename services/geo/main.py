@@ -6273,10 +6273,12 @@ async def _llm_trends_analysis(prompt: str, user: str) -> str | None:
             "model": "assistant",
             "messages": [{"role": "user", "content": prompt}],
             "rag_user": user,
+            "grounded": True,
             # A trends insight is a system AI assist: it can wait behind people
             # and benchmark work instead of failing while the slots are full.
             "background": True,
-            # Reasoning models blend their  trace into `content` unless the
+            "queue_timeout": 180.0,
+            # Reasoning models blend their trace into `content` unless the
             # caller opts out; that put the model's thinking straight into the
             # Wander AI Insight card. We want the conclusion only.
             "think": False,
@@ -6303,12 +6305,7 @@ async def _llm_trends_analysis(prompt: str, user: str) -> str | None:
                 return strip_thinking_blocks(content) or None
             msg = choices[0].get("message", {})
             # Never surface chain-of-thought as the insight itself.
-            raw = (
-                msg.get("content")
-                or msg.get("reasoning_content")
-                or msg.get("reasoning")
-                or ""
-            )
+            raw = msg.get("content") or ""
             if not isinstance(raw, str) or not raw.strip():
                 return None
             return strip_thinking_blocks(raw) or None

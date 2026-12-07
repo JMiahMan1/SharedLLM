@@ -421,7 +421,14 @@ async def _assist_settings() -> tuple[str, str]:
 
     live = await _live_settings()
     url = str(live.get("llm_local_url") or cfg.LLM_URL or "").strip()
-    model = str(live.get("bible_import_model") or live.get("default_model") or cfg.DEFAULT_MODEL or "").strip()
+    model = str(
+        live.get("bible_import_model")
+        or live.get("librarian_model")
+        or live.get("assistant_model")
+        or live.get("default_model")
+        or cfg.DEFAULT_MODEL
+        or ""
+    ).strip()
     return url, model
 
 

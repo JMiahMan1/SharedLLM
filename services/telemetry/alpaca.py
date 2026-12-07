@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 
 import aiohttp
 
@@ -22,6 +23,8 @@ from services.telemetry.config import INTERNAL_SECRET
 log = logging.getLogger("telemetry.alpaca")
 
 _client: aiohttp.ClientSession | None = None
+_url_cache: tuple[float, str] | None = None
+_URL_CACHE_SECONDS = 60.0
 
 
 def _get_client() -> aiohttp.ClientSession:
@@ -38,6 +41,25 @@ def base_url() -> str:
         or "http://localhost:11434"
     ).rstrip("/")
     return url
+
+
+async def _resolve_base_url(client: aiohttp.ClientSession) -> str:
+    """Resolve llm_local_url from Identity settings (cached 60s), falling back to env."""
+    global _url_cache
+    if _url_cache and _url_cache[0] > time.monotonic():
+        return _url_cache[1]
+    resolved = ""
+    try:
+        from services.telemetry import notices
+
+        found = await notices.identity_settings(client, ("llm_local_url",))
+        resolved = str((found or {}).get("llm_local_url") or "").strip().rstrip("/")
+    except Exception:
+        resolved = ""
+    if not resolved:
+        resolved = base_url()
+    _url_cache = (time.monotonic() + _URL_CACHE_SECONDS, resolved)
+    return resolved
 
 
 def _slots_from_payload(payload) -> list[dict]:
@@ -70,6 +92,17 @@ def _slot_is_busy(slot: dict) -> bool:
 
 def evaluate_slots(payload) -> tuple[bool, str]:
     """Return (busy, reason) for an /admin/slots or /slots payload."""
+    if isinstance(payload, dict):
+        slots_obj = payload.get("slots")
+        if isinstance(slots_obj, dict) and "available" in slots_obj:
+            try:
+                avail = int(slots_obj["available"])
+                total = int(slots_obj.get("total") or 0)
+                if avail > 0:
+                    return False, f"{avail}/{total} slots free" if total else "slots idle"
+                return True, f"0/{total} slots free" if total else "no slots available"
+            except (TypeError, ValueError):
+                pass
     slots = _slots_from_payload(payload)
     if not slots:
         # Unknown/absent slot info: treat as busy so we defer rather than
@@ -82,17 +115,48 @@ def evaluate_slots(payload) -> tuple[bool, str]:
 
 async def is_busy(model: str | None = None) -> tuple[bool, str]:
     """Ask Alpaca whether it can accept work right now."""
-    url = f"{base_url()}/admin/slots"
-    if model:
-        url = f"{url}?model={model}"
+    client = _get_client()
+    base = await _resolve_base_url(client)
+    headers: dict[str, str] = {"X-Internal-Secret": INTERNAL_SECRET}
+    api_key = os.getenv("ALPACA_API_KEY") or ""
+    if api_key:
+        headers["X-API-Key"] = api_key
     try:
-        async with _get_client().get(
+        try:
+            async with client.get(
+                f"{base}/admin/benchmark/active",
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=3.0),
+            ) as bench_resp:
+                if bench_resp.status == 200:
+                    bench = await bench_resp.json(content_type=None)
+                    state = bench.get("benchmark") if isinstance(bench, dict) else None
+                    if isinstance(state, dict) and state.get("active"):
+                        return True, "benchmark active"
+        except Exception:
+            pass
+
+        url = f"{base}/admin/slots"
+        if model:
+            url = f"{url}?model={model}"
+        async with client.get(
             url,
-            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            headers=headers,
             timeout=aiohttp.ClientTimeout(total=5.0),
         ) as resp:
-            if resp.status != 200:
+            if resp.status == 200:
+                return evaluate_slots(await resp.json(content_type=None))
+            if resp.status not in (401, 403, 404):
                 return True, f"slots endpoint returned {resp.status}"
-            return evaluate_slots(await resp.json(content_type=None))
+
+        # Fallback to /api/ps when /admin/slots is unavailable or protected.
+        async with client.get(
+            f"{base}/api/ps",
+            headers=headers,
+            timeout=aiohttp.ClientTimeout(total=5.0),
+        ) as ps_resp:
+            if ps_resp.status != 200:
+                return True, f"ps endpoint returned {ps_resp.status}"
+            return evaluate_slots(await ps_resp.json(content_type=None))
     except Exception as e:
         return True, f"could not reach alpaca slots endpoint: {type(e).__name__}"

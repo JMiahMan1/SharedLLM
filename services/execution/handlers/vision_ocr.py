@@ -19,7 +19,7 @@ log = logging.getLogger("execution.vision_ocr")
 
 
 async def get_ollama_url() -> str | None:
-    """Fetch LLM proxy URL from Identity settings (user-configured 'llm_local_url')."""
+    """Fetch Vision OCR proxy URL from Identity settings (prefer vision_ocr_proxy_url, fallback llm_local_url)."""
     try:
         import aiohttp
 
@@ -33,9 +33,10 @@ async def get_ollama_url() -> str | None:
             )
             if resp.status == 200:
                 settings = await resp.json()
-                for s in settings:
-                    if s.get("key") == "llm_local_url" and s.get("value"):
-                        return s["value"].rstrip("/")
+                by_key = {s.get("key"): str(s.get("value") or "").strip() for s in settings if isinstance(s, dict)}
+                url = by_key.get("vision_ocr_proxy_url") or by_key.get("llm_local_url")
+                if url:
+                    return url.rstrip("/")
     except Exception as e:
         log.warning(f"Failed to get LLM URL from Identity: {e}")
     return None
@@ -263,6 +264,8 @@ async def vision_ocr_screenshot(
     proxy_model = model.replace("--", ":") if ("--" in model and ":" not in model) else model
 
     try:
+        import re
+
         import aiohttp
 
         payload = {
@@ -270,27 +273,33 @@ async def vision_ocr_screenshot(
             "messages": messages,
             "max_tokens": 2000,
             "temperature": 0.1,
+            "think": False,
+            "enable_thinking": False,
+            "queue_timeout": 90.0,
         }
 
         async with aiohttp.ClientSession() as client:
             resp = await client.post(
                 f"{proxy_url}/v1/chat/completions",
                 json=payload,
-                timeout=aiohttp.ClientTimeout(total=120.0),
+                headers={"X-Request-Source": "shared-llm/vision-ocr"},
+                timeout=aiohttp.ClientTimeout(total=120.0, sock_connect=5.0),
             )
 
             if resp.status != 200:
-                log.error(f"Vision OCR API error: {resp.status}")
+                body = (await resp.text()).strip()[:200]
+                log.error(f"Vision OCR API error {resp.status}: {body}")
                 return {
                     "full_text": "",
                     "headline": "",
                     "subtext": "",
                     "badge": "",
-                    "_error": f"LLM API error {resp.status}",
+                    "_error": f"LLM API error {resp.status}: {body}" if body else f"LLM API error {resp.status}",
                 }
 
             data = await resp.json()
             raw_text = data["choices"][0]["message"]["content"]
+            raw_text = re.sub(r"<think>.*?</think>", "", raw_text or "", flags=re.DOTALL | re.IGNORECASE).strip()
 
         # Parse JSON response
         try:
