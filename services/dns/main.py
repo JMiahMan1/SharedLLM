@@ -912,6 +912,9 @@ async def main():
                             resolver.health_ports = [p.strip() for p in ports.split(",") if p.strip()]
                         # Taken as stored, so clearing it in the UI goes back to port probes.
                         resolver.health_path = str(settings.get("dns_health_path") or "").strip()
+                        upstream = str(settings.get("upstream_dns") or "").strip()
+                        if upstream:
+                            resolver.upstream_dns = upstream
             except Exception as e:
                 logger.warning(f"Failed to fetch DNS records from Identity service: {e}")
 

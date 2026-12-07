@@ -126,9 +126,15 @@ async def lifespan(app: FastAPI):
     from services.config import resolve_runtime_config
     await resolve_runtime_config()
     # The names imported above hold the .env values; Identity's settings (ha_url,
-    # ha_token) are only known now, once.
-    global HA_URL, HA_TOKEN
+    # ha_token, osrm_url, osrm_foot_url, nominatim_url) are only known now, once.
+    global HA_URL, HA_TOKEN, OSRM_URL, OSRM_FOOT_URL, NOMINATIM_URL
     HA_URL, HA_TOKEN = _config.HA_URL, _config.HA_TOKEN
+    if _config.OSRM_URL:
+        OSRM_URL = _config.OSRM_URL
+    if _config.OSRM_FOOT_URL:
+        OSRM_FOOT_URL = _config.OSRM_FOOT_URL
+    if _config.NOMINATIM_URL:
+        NOMINATIM_URL = _config.NOMINATIM_URL
     log.info("[Geo] runtime config resolved (home hub: %s)", _hub_kind() or "none set up")
     global APP_TIMEZONE
     if not (os.environ.get("APP_TIMEZONE") or "").strip():

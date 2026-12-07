@@ -91,26 +91,28 @@ def proxy_base(settings: dict[str, Any] | None = None) -> str:
 
 
 def dashboard_base() -> str:
-    """The dashboard root (``ALPACA_WEB_URL``), or ``""`` when unset."""
-    return (os.getenv("ALPACA_WEB_URL") or "").strip().rstrip("/")
+    """The dashboard root (Identity ``alpaca_web_url`` / ``ALPACA_WEB_URL``), or ``""`` when unset."""
+    from services import config as cfg
+
+    return cfg.runtime_value("ALPACA_WEB_URL", "ALPACA_WEB_URL", "").rstrip("/")
 
 
 def results_dirs() -> dict[str, pathlib.Path]:
-    """Where Alpaca writes benchmark results, overridable like RAG's own paths."""
+    """Where Alpaca writes benchmark results, overridable via Identity settings or env."""
+    from services import config as cfg
+
+    general = cfg.runtime_value("ALPACA_BENCHMARK_RESULTS_DIR", "ALPACA_BENCHMARK_RESULTS_DIR", "")
+    shared = cfg.runtime_value("ALPACA_SHARED_BENCHMARK_RESULTS_DIR", "ALPACA_SHARED_BENCHMARK_RESULTS_DIR", "")
     return {
-        "general": pathlib.Path(
-            os.getenv("ALPACA_BENCHMARK_RESULTS_DIR")
-            or ALPACA_ROOT / "data" / "llm_benchmarks" / "models"
-        ),
-        "shared": pathlib.Path(
-            os.getenv("ALPACA_SHARED_BENCHMARK_RESULTS_DIR")
-            or ALPACA_ROOT / "data" / "shared_llm_benchmarks" / "models"
-        ),
+        "general": pathlib.Path(general or ALPACA_ROOT / "data" / "llm_benchmarks" / "models"),
+        "shared": pathlib.Path(shared or ALPACA_ROOT / "data" / "shared_llm_benchmarks" / "models"),
     }
 
 
 def _headers() -> dict[str, str]:
-    key = (os.getenv("ALPACA_API_KEY") or "").strip()
+    from services import config as cfg
+
+    key = cfg.runtime_value("ALPACA_API_KEY", "ALPACA_API_KEY", "")
     return {"X-API-Key": key} if key else {}
 
 

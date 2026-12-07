@@ -843,6 +843,43 @@ DEFAULT_GLOBAL_SETTINGS = [
     {"key": "dns_failover_enabled", "value": "true", "description": "When a host maps to multiple IPs, the DNS service probes each IP and only returns the ones currently reachable, so resolution follows whichever device is powered on."},
     {"key": "dns_health_ports", "value": "11434,80,443,8080,8000,9000", "description": "Comma-separated TCP ports the DNS service probes to determine if an IP is reachable. The first open port means the device is up."},
     {"key": "dns_health_path", "value": "", "description": "Optional HTTP path (e.g. /api/health) probed instead of a raw TCP port to check device health. Empty = use TCP port probes only."},
+    {"key": "upstream_dns", "value": "", "description": "Upstream DNS forwarder used by the DNS service. Seeded from .env UPSTREAM_DNS."},
+
+    # --- ALPACA NON-LLM BACKENDS & BENCHMARKS ---
+    {"key": "alpaca_web_url", "value": "", "description": "Base URL for alpaca's dashboard (podcasts, cloned voices, audio bridge). Seeded from .env ALPACA_WEB_URL."},
+    {"key": "alpaca_arcade_url", "value": "", "description": "Internal base URL for the alpaca Arcade game shelf. Seeded from .env ALPACA_ARCADE_URL."},
+    {"key": "alpaca_arcade_public_url", "value": "", "description": "Public HTTPS URL browsers use to load arcade games. Seeded from .env ALPACA_ARCADE_PUBLIC_URL."},
+    {"key": "alpaca_audio_url", "value": "", "description": "Base URL for the alpaca audio server (music and TTS generation). Seeded from .env ALPACA_AUDIO_URL."},
+    {"key": "arcade_admin_token", "value": "", "description": "Admin token for publishing and managing Family Games on the arcade server. Seeded from .env ARCADE_ADMIN_TOKEN."},
+    {"key": "alpaca_api_key", "value": "", "description": "API key for alpaca proxy /admin readiness and slot endpoints. Seeded from .env ALPACA_API_KEY."},
+    {"key": "alpaca_benchmarks_path", "value": "", "description": "Path or URL for alpaca benchmark definitions ingested by RAG. Seeded from .env ALPACA_BENCHMARKS_PATH."},
+    {"key": "alpaca_benchmark_results_dir", "value": "", "description": "Directory or URL for alpaca general benchmark results. Seeded from .env ALPACA_BENCHMARK_RESULTS_DIR."},
+    {"key": "alpaca_shared_benchmark_results_dir", "value": "", "description": "Directory or URL for alpaca SharedLLM benchmark results. Seeded from .env ALPACA_SHARED_BENCHMARK_RESULTS_DIR."},
+
+    # --- HOST, INTEGRATIONS, VOICE & RUNTIME SETTINGS ---
+    {"key": "jarvis_host", "value": "", "description": "Public base URL for Jarvis (e.g. https://jarvis.example.com) used for CORS, HTTPS detection, and device pairing. Seeded from .env JARVIS_HOST."},
+    {"key": "execution_external_host", "value": "", "description": "LAN address devices use to reach execution media streams and forwarded workspace ports. Seeded from .env EXECUTION_EXTERNAL_HOST."},
+    {"key": "household_phone_country_code", "value": "", "description": "Household country calling code (e.g. 1 or 44) for E.164 phone normalization. Seeded from .env HOUSEHOLD_PHONE_COUNTRY_CODE."},
+    {"key": "ha_url_redirects", "value": "", "description": "Comma-separated old=new URL redirects mapping retired Home Assistant hosts to HomeHub. Seeded from .env HA_URL_REDIRECTS."},
+    {"key": "osrm_url", "value": "", "description": "Self-hosted OSRM road routing base URL for geo map matching. Seeded from .env OSRM_URL."},
+    {"key": "osrm_foot_url", "value": "", "description": "Self-hosted OSRM foot routing base URL for workout map matching. Seeded from .env OSRM_FOOT_URL."},
+    {"key": "nominatim_url", "value": "", "description": "Self-hosted Nominatim geocoder base URL for geo place lookups. Seeded from .env NOMINATIM_URL."},
+    {"key": "github_repository", "value": "", "description": "GitHub owner/repo used by control_plane for OSRM map workflow updates. Seeded from .env GITHUB_REPOSITORY."},
+    {"key": "osrm_map_branch", "value": "", "description": "Git branch used by control_plane for OSRM map region updates. Seeded from .env OSRM_MAP_BRANCH."},
+    {"key": "jarvis_bot_nc_user", "value": "", "description": "Nextcloud username for Jarvis's dedicated Talk bot account. Seeded from .env JARVIS_BOT_NC_USER."},
+    {"key": "jarvis_bot_nc_pass", "value": "", "description": "Nextcloud app password for Jarvis's dedicated Talk bot account. Seeded from .env JARVIS_BOT_NC_PASS."},
+    {"key": "family_chat_token", "value": "", "description": "Nextcloud Talk room token where Bible and Geo achievement cards are posted. Seeded from .env FAMILY_CHAT_TOKEN."},
+    {"key": "voice_stt_upstream", "value": "", "description": "Comma-separated host:port list of upstream Wyoming Whisper servers for execution's STT proxy. Seeded from .env VOICE_STT_UPSTREAM."},
+    {"key": "piper_tts", "value": "", "description": "host:port of the Wyoming Piper TTS server used by execution. Seeded from .env PIPER_TTS."},
+    {"key": "homehub_voice_stt", "value": "", "description": "host:port of the Wyoming STT server used by HomeHub voice satellites. Seeded from .env HOMEHUB_VOICE_STT."},
+    {"key": "homehub_voice_jarvis_url", "value": "", "description": "Gateway base URL used by HomeHub voice satellites to reach /api/chat. Seeded from .env HOMEHUB_VOICE_JARVIS_URL."},
+    {"key": "homehub_voice_jarvis_timeout_s", "value": "", "description": "Timeout in seconds for HomeHub voice satellite calls to Jarvis. Seeded from .env HOMEHUB_VOICE_JARVIS_TIMEOUT_S."},
+    {"key": "homehub_voice_vad_min_rms", "value": "", "description": "Minimum RMS loudness threshold for HomeHub voice activity detection. Seeded from .env HOMEHUB_VOICE_VAD_MIN_RMS."},
+    {"key": "homehub_external_url", "value": "", "description": "Explicit LAN base URL speakers use to fetch spoken audio clips from HomeHub. Seeded from .env HOMEHUB_EXTERNAL_URL."},
+    {"key": "thinking_harnesses", "value": "", "description": "Comma-separated harness names allowed to keep model reasoning enabled. Seeded from .env THINKING_HARNESSES."},
+    {"key": "trainer_teacher_uploaders", "value": "", "description": "Comma-separated non-admin accounts permitted to upload trainer teacher traces. Seeded from .env TRAINER_TEACHER_UPLOADERS."},
+    {"key": "local_notes_root", "value": "", "description": "Local notes folder fallback for the execution notes handler. Seeded from .env LOCAL_NOTES_ROOT."},
+    {"key": "git_webhook_secret", "value": "", "description": "Shared secret verifying incoming Git webhooks in workspace_runtime. Seeded from .env GIT_WEBHOOK_SECRET."},
 ]
 
 

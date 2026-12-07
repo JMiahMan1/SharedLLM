@@ -12,6 +12,7 @@ import logging
 import os
 
 # Import runtime-resolved values from services.config (updated by resolve_runtime_config)
+from services import config as _cfg
 from services.config import (
     BIBLE_SVC_URL,
     CONTROL_PLANE_URL,
@@ -26,53 +27,21 @@ from services.config import (
     REDIS_URL,
     SEARXNG_URL,
     STORAGE_SVC_URL,
+    TELEMETRY_SVC_URL,
     WORKSPACE_RUNTIME_SVC_URL,
 )
 
 LLAMA_SERVER_PROXY_URL = os.getenv("LLAMA_SERVER_PROXY_URL")
 
 # Telemetry scheduling service (report jobs, queue, alpaca admission).
-TELEMETRY_SVC = os.getenv("TELEMETRY_SVC_URL", "http://telemetry:11438").rstrip("/")
+TELEMETRY_SVC = (os.getenv("TELEMETRY_SVC_URL") or TELEMETRY_SVC_URL or "http://telemetry:11438").rstrip("/")
 
-# alpaca Stable Diffusion image backend (exposed to external clients as a tool).
-
-# alpaca Arcade game shelf (JSON cards + playable HTML games, port 5001).
-# No default: unset, arcade routes answer with an error naming this variable.
-ALPACA_ARCADE_URL = (os.getenv("ALPACA_ARCADE_URL") or "").rstrip("/")
-# URL the browser uses to open a game. This is deliberately the public host,
-# not the LAN address: phones and the native app cannot reach the desktop's
-# local name, and an http iframe inside the https app is mixed content.
-# No default: unset, the games shelf reports an error naming this variable.
-ALPACA_ARCADE_PUBLIC_URL = (os.getenv("ALPACA_ARCADE_PUBLIC_URL") or "").rstrip("/")
-# Shared secret the arcade requires for admin actions (publishing Family Games).
-# No default: an unset token makes publish/unpublish fail with a message naming
-# this variable instead of silently doing nothing.
-ARCADE_ADMIN_TOKEN = os.getenv("ARCADE_ADMIN_TOKEN", "")
-# The bar a published Family Game must clear before family members see it:
-# at least this many family votes with at least this average. Admins always
-# see every game, with the reason one is not on the shelf.
-
-# alpaca audio server (TTS + music generation). No default on purpose: an unset
-# value fails with a clear message instead of probing a guessed host.
-ALPACA_AUDIO_URL = (os.getenv("ALPACA_AUDIO_URL") or "").rstrip("/")
-
-# alpaca dashboard (port 5000). This is the *front door* for most of the audio
-# work: it owns /api/audio/* and /api/podcast/*, and it is what knows about the
-# podcast mixer and the OpenVoice voice profiles, so prefer it over talking to
-# the audio server directly. Speaker identification is not alpaca's: it runs
-# on the family's own enrolled signatures (execution's voiceprint + identity).
-# No default: unset, the desktop health check leaves the dashboard out.
-ALPACA_WEB_URL = (os.getenv("ALPACA_WEB_URL") or "").rstrip("/")
-
-for _name, _value in (
-    ("ALPACA_ARCADE_URL", ALPACA_ARCADE_URL),
-    ("ALPACA_ARCADE_PUBLIC_URL", ALPACA_ARCADE_PUBLIC_URL),
-    ("ALPACA_WEB_URL", ALPACA_WEB_URL),
-):
-    if not _value:
-        logging.getLogger("gateway.config").warning(
-            "%s is not set: the features that use it are off until it is set in .env", _name
-        )
+# Alpaca non-LLM backends (resolved from Identity in sync_runtime_config, env fallback at import).
+ALPACA_ARCADE_URL = _cfg.ALPACA_ARCADE_URL
+ALPACA_ARCADE_PUBLIC_URL = _cfg.ALPACA_ARCADE_PUBLIC_URL
+ARCADE_ADMIN_TOKEN = _cfg.ARCADE_ADMIN_TOKEN
+ALPACA_AUDIO_URL = _cfg.ALPACA_AUDIO_URL
+ALPACA_WEB_URL = _cfg.ALPACA_WEB_URL
 
 # Use runtime-resolved values (or fallback to env vars)
 IDENTITY_SVC = IDENTITY_SVC_URL
@@ -218,19 +187,16 @@ TIMEZONE = os.getenv("TIMEZONE")  # Resolved at runtime from Identity settings
 
 
 def thinking_harnesses() -> frozenset[str]:
-    """Harness names allowed to keep the model's reasoning on (env, per call).
+    """Harness names allowed to keep the model's reasoning on.
 
     Names match ``reasoning_effort.for_harness``: ``raven``, ``mission``,
     ``selffix``, ``workspace``, ``satellite``, ``voice``, ``lookup``. Empty by
     default: every request still asks the model to skip reasoning, exactly as
-    before this setting existed. Read per call so a deployment can change it
-    without restarting the gateway.
+    before this setting existed. Prefers Identity's ``thinking_harnesses``
+    setting once loaded, with env fallback.
     """
-    return frozenset(
-        name.strip().lower()
-        for name in os.getenv("THINKING_HARNESSES", "").split(",")
-        if name.strip()
-    )
+    raw = _cfg.runtime_value("THINKING_HARNESSES", "THINKING_HARNESSES", "")
+    return frozenset(name.strip().lower() for name in raw.split(",") if name.strip())
 
 
 THINKING_HARNESSES = thinking_harnesses()
@@ -242,3 +208,55 @@ CONFIG = {
     "coding_model": os.getenv("CODING_MODEL"),
     "thinking_harnesses": THINKING_HARNESSES,
 }
+
+
+def sync_runtime_config() -> None:
+    """Refresh gateway.config bindings after ``services.config.resolve_runtime_config()``."""
+    global IDENTITY_SVC, EXECUTION_SVC, GEO_SVC, BIBLE_SVC, HEALTH_SVC, GARDEN_SVC
+    global RAG_SVC, STORAGE_SVC, LOGGING_SVC, WORKSPACE_RUNTIME_SVC, TELEMETRY_SVC
+    global CONTROL_PLANE_URL, LLM_URL, OLLAMA_TIMEOUT, SEARXNG_URL
+    global ALPACA_ARCADE_URL, ALPACA_ARCADE_PUBLIC_URL, ARCADE_ADMIN_TOKEN
+    global ALPACA_AUDIO_URL, ALPACA_WEB_URL
+    global FAST_PATH_THRESHOLD, EMBEDDING_MODEL, PHRASEBOOK_PATH, THINKING_HARNESSES
+
+    IDENTITY_SVC = _cfg.IDENTITY_SVC_URL
+    EXECUTION_SVC = _cfg.EXECUTION_SVC_URL
+    GEO_SVC = _cfg.GEO_SVC_URL
+    BIBLE_SVC = _cfg.BIBLE_SVC_URL
+    HEALTH_SVC = _cfg.HEALTH_SVC_URL
+    GARDEN_SVC = _cfg.GARDEN_SVC_URL
+    RAG_SVC = _cfg.RAG_SVC_URL
+    STORAGE_SVC = _cfg.STORAGE_SVC_URL
+    LOGGING_SVC = _cfg.LOGGING_SVC_URL
+    WORKSPACE_RUNTIME_SVC = _cfg.WORKSPACE_RUNTIME_SVC_URL
+    TELEMETRY_SVC = str(_cfg.TELEMETRY_SVC_URL or TELEMETRY_SVC).rstrip("/")
+    CONTROL_PLANE_URL = _cfg.CONTROL_PLANE_URL
+    LLM_URL = _cfg.LLM_URL
+    if _cfg.OLLAMA_TIMEOUT:
+        OLLAMA_TIMEOUT = float(_cfg.OLLAMA_TIMEOUT)
+    SEARXNG_URL = _cfg.SEARXNG_URL
+    ALPACA_ARCADE_URL = str(_cfg.ALPACA_ARCADE_URL or "").rstrip("/")
+    ALPACA_ARCADE_PUBLIC_URL = str(_cfg.ALPACA_ARCADE_PUBLIC_URL or "").rstrip("/")
+    ARCADE_ADMIN_TOKEN = str(_cfg.ARCADE_ADMIN_TOKEN or "")
+    ALPACA_AUDIO_URL = str(_cfg.ALPACA_AUDIO_URL or "").rstrip("/")
+    ALPACA_WEB_URL = str(_cfg.ALPACA_WEB_URL or "").rstrip("/")
+    FAST_PATH_THRESHOLD = _cfg.FAST_PATH_THRESHOLD
+    EMBEDDING_MODEL = _cfg.EMBEDDING_MODEL
+    PHRASEBOOK_PATH = _cfg.PHRASEBOOK_PATH
+    THINKING_HARNESSES = thinking_harnesses()
+
+    CONFIG["assistant_model"] = _cfg.ASSISTANT_MODEL
+    CONFIG["librarian_model"] = _cfg.LIBRARIAN_MODEL
+    CONFIG["coding_model"] = _cfg.CODING_MODEL
+    CONFIG["thinking_harnesses"] = THINKING_HARNESSES
+
+    for _name, _value in (
+        ("ALPACA_ARCADE_URL", ALPACA_ARCADE_URL),
+        ("ALPACA_ARCADE_PUBLIC_URL", ALPACA_ARCADE_PUBLIC_URL),
+        ("ALPACA_WEB_URL", ALPACA_WEB_URL),
+    ):
+        if not _value:
+            logging.getLogger("gateway.config").warning(
+                "%s is not set: the features that use it are off until configured in Identity settings",
+                _name,
+            )

@@ -31,6 +31,14 @@ from services.execution.wyoming_stt import read_event
 PREFIX = "piper:"
 #: ``host:port`` of the Wyoming Piper server. Read once, at start.
 SERVER = os.getenv("PIPER_TTS", "").strip()
+
+
+def refresh_from_runtime_config() -> None:
+    """Refresh ``SERVER`` from Identity-loaded ``services.config.PIPER_TTS``."""
+    global SERVER
+    from services import config as cfg
+
+    SERVER = cfg.runtime_value("PIPER_TTS", "PIPER_TTS", "")
 #: The Piper server's voice folder, mounted read-only. The server describes every voice in its
 #: catalog as installed and downloads one on first use, so only voices with a model here are
 #: offered: picking a voice must never fetch one from the internet. Read once, at start.
@@ -54,7 +62,7 @@ def voice_name(voice: str) -> str:
 
 def _address() -> tuple[str, int]:
     if not SERVER:
-        raise PiperError("Piper voices need PIPER_TTS (host:port of the Wyoming Piper server) in .env")
+        raise PiperError("Piper voices need PIPER_TTS (host:port of the Wyoming Piper server) in Identity settings")
     host, _, port = SERVER.rpartition(":")
     if not host or not port.isdigit():
         raise PiperError(f"PIPER_TTS must be host:port, not {SERVER!r}")

@@ -221,8 +221,23 @@ class PipelineError(Exception):
 
 
 # -- settings -------------------------------------------------------------------
+def _runtime_setting(name: str) -> str | None:
+    """Read a runtime setting from Identity-loaded services.config when active, else env."""
+    import sys
+
+    cfg = sys.modules.get("services.config")
+    if cfg is not None and getattr(cfg, "RUNTIME_CONFIG_LOADED", False):
+        cfg_val = getattr(cfg, name, None)
+        if cfg_val is not None and str(cfg_val).strip() != "":
+            return str(cfg_val).strip()
+    env_val = os.getenv(name)
+    if env_val is not None and env_val != "":
+        return env_val
+    return None
+
+
 def _float_env(name: str, default: float, *, zero_ok: bool = False) -> float:
-    raw = os.getenv(name)
+    raw = _runtime_setting(name)
     if raw is None or raw == "":
         return default
     try:
@@ -289,8 +304,8 @@ class VoiceSettings:
     @classmethod
     def from_env(cls) -> VoiceSettings:
         return cls(
-            stt=os.getenv("HOMEHUB_VOICE_STT", "").strip(),
-            jarvis_url=os.getenv("HOMEHUB_VOICE_JARVIS_URL", "").strip().rstrip("/"),
+            stt=(_runtime_setting("HOMEHUB_VOICE_STT") or "").strip(),
+            jarvis_url=(_runtime_setting("HOMEHUB_VOICE_JARVIS_URL") or "").strip().rstrip("/"),
             language=os.getenv("HOMEHUB_VOICE_LANGUAGE", "").strip() or "en",
             tts_voice=os.getenv("HOMEHUB_VOICE_TTS_VOICE", "").strip() or None,
             whisper_volume=_whisper_volume_env(),
@@ -381,8 +396,14 @@ def _settings_at_startup() -> VoiceSettings | HubError:
         return exc
 
 
-# Settings come from the environment once, when the hub starts; changing one means a restart.
+# Settings come from Identity (once loaded at hub start) or env; changing one means a restart.
 _STARTUP_SETTINGS = _settings_at_startup()
+
+
+def refresh_from_runtime_config() -> None:
+    """Re-read startup voice settings after ``services.config.resolve_runtime_config()``."""
+    global _STARTUP_SETTINGS
+    _STARTUP_SETTINGS = _settings_at_startup()
 
 
 def current_settings() -> VoiceSettings:

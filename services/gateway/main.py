@@ -917,12 +917,61 @@ async def borrow_http_client():
 # Global config validation state
 _config_validation_result = None
 
+def _sync_gateway_runtime_config() -> None:
+    """Propagate Identity-resolved settings from ``services.config`` to gateway modules."""
+    global ALPACA_ARCADE_PUBLIC_URL, ALPACA_ARCADE_URL, ALPACA_AUDIO_URL, ARCADE_ADMIN_TOKEN
+    global BIBLE_SVC, CONTROL_PLANE_URL, EXECUTION_SVC, GEO_SVC, HEALTH_SVC, IDENTITY_SVC
+    global LLM_URL, LOGGING_SVC, OLLAMA_TIMEOUT, RAG_SVC, STORAGE_SVC, TELEMETRY_SVC
+    global WORKSPACE_RUNTIME_SVC
+
+    from services import config as cfg
+    from services.gateway import admin_alerts, leaderboards, notices, push_routes
+    from services.gateway import config as gw_cfg
+    from services.gateway.trainer import teacher as teacher_mod
+
+    gw_cfg.sync_runtime_config()
+    ALPACA_ARCADE_URL = gw_cfg.ALPACA_ARCADE_URL
+    ALPACA_ARCADE_PUBLIC_URL = gw_cfg.ALPACA_ARCADE_PUBLIC_URL
+    ARCADE_ADMIN_TOKEN = gw_cfg.ARCADE_ADMIN_TOKEN
+    ALPACA_AUDIO_URL = gw_cfg.ALPACA_AUDIO_URL
+    BIBLE_SVC = gw_cfg.BIBLE_SVC
+    CONTROL_PLANE_URL = gw_cfg.CONTROL_PLANE_URL
+    EXECUTION_SVC = gw_cfg.EXECUTION_SVC
+    GEO_SVC = gw_cfg.GEO_SVC
+    HEALTH_SVC = gw_cfg.HEALTH_SVC
+    IDENTITY_SVC = gw_cfg.IDENTITY_SVC
+    LLM_URL = gw_cfg.LLM_URL
+    LOGGING_SVC = gw_cfg.LOGGING_SVC
+    OLLAMA_TIMEOUT = gw_cfg.OLLAMA_TIMEOUT
+    RAG_SVC = gw_cfg.RAG_SVC
+    STORAGE_SVC = gw_cfg.STORAGE_SVC
+    TELEMETRY_SVC = gw_cfg.TELEMETRY_SVC
+    WORKSPACE_RUNTIME_SVC = gw_cfg.WORKSPACE_RUNTIME_SVC
+
+    admin_alerts.ALPACA_ARCADE_URL = gw_cfg.ALPACA_ARCADE_URL
+    admin_alerts.ALPACA_AUDIO_URL = gw_cfg.ALPACA_AUDIO_URL
+    admin_alerts.ALPACA_WEB_URL = gw_cfg.ALPACA_WEB_URL
+    admin_alerts.ALERT_DESKTOP_DOWN_MINUTES = cfg.ALERT_DESKTOP_DOWN_MINUTES
+    admin_alerts.ALERT_TLS_DAYS = cfg.ALERT_TLS_DAYS
+    admin_alerts.ALERT_TLS_HOSTS = cfg.ALERT_TLS_HOSTS
+    leaderboards.ALPACA_ARCADE_URL = gw_cfg.ALPACA_ARCADE_URL
+    notices.ALPACA_AUDIO_URL = gw_cfg.ALPACA_AUDIO_URL
+    push_routes.JARVIS_HOST = cfg.JARVIS_HOST
+    teacher_mod.sync_runtime_config()
+
+    jarvis_host = (cfg.JARVIS_HOST or "").strip().rstrip("/")
+    if jarvis_host and jarvis_host != "*" and jarvis_host not in _GATEWAY_CORS_ORIGINS:
+        _GATEWAY_CORS_ORIGINS.append(jarvis_host)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _config_validation_result
     # Resolve runtime config from Identity service
+    from services import config as cfg
     from services.config import resolve_runtime_config
     await resolve_runtime_config()
+    _sync_gateway_runtime_config()
 
     log.info("Gateway starting up...")
     engine.load()
@@ -951,6 +1000,7 @@ async def lifespan(app: FastAPI):
             llm_url=str(settings.get("llm_local_url") or LLM_URL or ""),
             arcade_url=ALPACA_ARCADE_URL,
             audio_url=ALPACA_AUDIO_URL,
+            api_key=str(settings.get("alpaca_api_key") or cfg.ALPACA_API_KEY or ""),
         )
         local_ai.start_watching()
         _config_validation_result = validate_config(settings)
@@ -1052,19 +1102,21 @@ redact_access_log()
 app = FastAPI(title="Jarvis OS Gateway", version="1.0.0", lifespan=lifespan)
 
 
+_GATEWAY_CORS_ORIGINS: list[str] = [
+    "http://localhost",
+    "http://localhost:5173",
+    "http://localhost:8080",
+    "http://ai.local",
+    "http://ai.local:8080",
+    "https://ai.local",
+    "http://ai.local",
+    # The household's public origin comes from JARVIS_HOST (Identity jarvis_host or env), not from code.
+    *[o for o in ((os.getenv("JARVIS_HOST") or "").strip().rstrip("/"),) if o],
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost",
-        "http://localhost:5173",
-        "http://localhost:8080",
-        "http://ai.local",
-        "http://ai.local:8080",
-        "https://ai.local",
-        "http://ai.local",
-        # The household's public origin comes from JARVIS_HOST, not from code.
-        *[o for o in ((os.getenv("JARVIS_HOST") or "").strip().rstrip("/"),) if o],
-    ],
+    allow_origins=_GATEWAY_CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -6936,7 +6988,7 @@ def _arcade_url() -> str:
     """
     if not ALPACA_ARCADE_URL:
         raise RuntimeError(
-            "ALPACA_ARCADE_URL is not set; set it in .env to the alpaca arcade "
+            "ALPACA_ARCADE_URL is not set; set alpaca_arcade_url in Identity settings "
             "(e.g. http://<llm-host>:5001) and restart the gateway"
         )
     local_ai.ARCADE.set_url(ALPACA_ARCADE_URL)
@@ -6974,8 +7026,8 @@ def _arcade_public_url() -> str:
     """The address browsers open games at, or a descriptive error."""
     if not ALPACA_ARCADE_PUBLIC_URL:
         raise RuntimeError(
-            "ALPACA_ARCADE_PUBLIC_URL is not set; set it in .env to the public "
-            "address phones open games at (e.g. https://games.example.com)"
+            "ALPACA_ARCADE_PUBLIC_URL is not set; set alpaca_arcade_public_url in Identity settings "
+            "to the public address phones open games at (e.g. https://games.example.com)"
         )
     return ALPACA_ARCADE_PUBLIC_URL.rstrip("/")
 
@@ -20707,8 +20759,10 @@ async def get_app_update_version(request: Request):
 
     scheme = request.headers.get("x-forwarded-proto", request.url.scheme)
     host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
-    # The configured public host (JARVIS_HOST) is always served over https.
-    _public = urlparse((os.getenv("JARVIS_HOST") or "").strip())
+    # The configured public host (Identity jarvis_host / JARVIS_HOST) is always served over https.
+    from services import config as _cfg
+
+    _public = urlparse(_cfg.runtime_value("JARVIS_HOST", "JARVIS_HOST", ""))
     _public_host = (_public.hostname or "").lower() if _public.scheme == "https" else ""
     _req_host = host.split(":", 1)[0].lower()
     if (_public_host and (_req_host == _public_host or _req_host.endswith("." + _public_host))) or request.headers.get("x-forwarded-ssl") == "on":

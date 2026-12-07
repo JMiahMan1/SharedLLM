@@ -39,6 +39,16 @@ log.setLevel(logging.INFO)
 #: another machine first, this host's own server after it).
 UPSTREAMS = [u.strip() for u in os.getenv("VOICE_STT_UPSTREAM", "").split(",") if ":" in u.strip()]
 UPSTREAM = ",".join(UPSTREAMS)
+
+
+def refresh_from_runtime_config() -> None:
+    """Refresh ``UPSTREAMS`` from Identity-loaded ``services.config.VOICE_STT_UPSTREAM``."""
+    global UPSTREAMS, UPSTREAM
+    from services import config as cfg
+
+    raw = cfg.runtime_value("VOICE_STT_UPSTREAM", "VOICE_STT_UPSTREAM", "")
+    UPSTREAMS = [u.strip() for u in raw.split(",") if ":" in u.strip()]
+    UPSTREAM = ",".join(UPSTREAMS)
 #: How long one upstream may take to accept a connection before the next is tried.
 _CONNECT_TIMEOUT_S = 1.5
 PORT = int(os.getenv("VOICE_STT_PORT", "10310"))

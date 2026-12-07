@@ -3,6 +3,7 @@ import re
 import urllib.parse
 from typing import Any
 
+from services import config as _cfg
 from services.config import NEXTCLOUD_PASS, NEXTCLOUD_URL, NEXTCLOUD_USER
 
 from .http_client import request
@@ -11,10 +12,18 @@ log = logging.getLogger("execution.nextcloud")
 
 
 def resolve_credentials(user_context: Any) -> tuple[str | None, str | None, str | None]:
+    if _cfg.RUNTIME_CONFIG_LOADED:
+        default_url = _cfg.NEXTCLOUD_URL or NEXTCLOUD_URL
+        default_user = _cfg.NEXTCLOUD_USER or NEXTCLOUD_USER
+        default_pass = _cfg.NEXTCLOUD_PASS or NEXTCLOUD_PASS
+    else:
+        default_url = NEXTCLOUD_URL or _cfg.NEXTCLOUD_URL
+        default_user = NEXTCLOUD_USER or _cfg.NEXTCLOUD_USER
+        default_pass = NEXTCLOUD_PASS or _cfg.NEXTCLOUD_PASS
     return (
-        getattr(user_context, "nextcloud_url", None) or NEXTCLOUD_URL,
-        getattr(user_context, "nextcloud_user", None) or NEXTCLOUD_USER,
-        getattr(user_context, "nextcloud_pass", None) or NEXTCLOUD_PASS,
+        getattr(user_context, "nextcloud_url", None) or default_url,
+        getattr(user_context, "nextcloud_user", None) or default_user,
+        getattr(user_context, "nextcloud_pass", None) or default_pass,
     )
 
 

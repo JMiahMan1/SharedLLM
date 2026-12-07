@@ -29,7 +29,7 @@ Caddy). Each container sets `NETWORK_MODE` (`bridge` default, `host` for
 execution) and `_net_url()` reads only `{NETWORK_MODE}_{NAME}_SVC_URL`.
 
 Identity stores the same pairs as settings (`bridge_rag_svc_url`,
-`host_rag_svc_url`, …); `resolve_runtime_config()` reads the one for its own
+`host_rag_svc_url`, ...); `resolve_runtime_config()` reads the one for its own
 network, and the gateway orchestrator prefers the scoped key over the plain
 legacy `rag_svc_url` (which is a bridge address and must not be used from the
 host network).
@@ -37,7 +37,7 @@ host network).
 Names: `IDENTITY`, `EXECUTION`, `RAG`, `STORAGE`, `LOGGING`,
 `WORKSPACE_RUNTIME`, `GEO`, `TELEMETRY`, `BIBLE`, plus `SEARXNG_URL`.
 
-## Runtime settings (Identity → `services/config.py`)
+## Runtime settings (Identity -> `services/config.py`)
 
 | Setting key | Variable | What |
 |---|---|---|
@@ -50,11 +50,17 @@ Names: `IDENTITY`, `EXECUTION`, `RAG`, `STORAGE`, `LOGGING`,
 | `git_url`, `git_user`, `git_token` | `GIT_*` | System git identity |
 | `audiobookshelf_url`, `audiobookshelf_user`, `audiobookshelf_pass` | `AUDIOBOOKSHELF_*` | |
 | `assistant_model`, `coding_model`, `librarian_model`, `default_model` | `*_MODEL` | Model roles |
-| | `THINKING_HARNESSES` | Comma-separated harnesses that keep the model's reasoning on (`raven`, `mission`, `selffix`, `workspace`, `satellite`, `voice`, `lookup`); default empty, so every request asks for no reasoning as before. Voice turns and lookups never think, even when listed. `show_thinking` only controls whether reasoning is shown to the user, not whether the model reasons. |
+| `thinking_harnesses` | `THINKING_HARNESSES` | Comma-separated harnesses that keep the model's reasoning on (`raven`, `mission`, `selffix`, `workspace`, `satellite`, `voice`, `lookup`); default empty, so every request asks for no reasoning as before. Voice turns and lookups never think, even when listed. `show_thinking` only controls whether reasoning is shown to the user, not whether the model reasons. |
+| `alpaca_web_url`, `alpaca_arcade_url`, `alpaca_arcade_public_url`, `alpaca_audio_url`, `arcade_admin_token`, `alpaca_api_key`, `alpaca_benchmarks_path`, `alpaca_benchmark_results_dir`, `alpaca_shared_benchmark_results_dir` | `ALPACA_*`, `ARCADE_ADMIN_TOKEN` | Non-LLM alpaca backends, benchmarks, and API tokens (secrets masked for UI callers) |
+| `jarvis_host`, `household_phone_country_code`, `ha_url_redirects` | `JARVIS_HOST`, `HOUSEHOLD_PHONE_COUNTRY_CODE`, `HA_URL_REDIRECTS` | Public host (CORS/pairing/HTTPS), phone E.164 country code, and retired HA redirects |
+| `jarvis_bot_nc_user`, `jarvis_bot_nc_pass`, `family_chat_token` | `JARVIS_BOT_NC_*`, `FAMILY_CHAT_TOKEN` | Dedicated Talk bot account and family announcement room |
+| `osrm_url`, `osrm_foot_url`, `nominatim_url`, `github_repository`, `osrm_map_branch` | `OSRM_*`, `NOMINATIM_URL`, `GITHUB_REPOSITORY` | Geo routing/geocoding endpoints and control_plane OSRM map workflow |
+| `trainer_teacher_uploaders`, `git_webhook_secret`, `local_notes_root` | `TRAINER_TEACHER_UPLOADERS`, `GIT_WEBHOOK_SECRET`, `LOCAL_NOTES_ROOT` | Trainer uploaders, workspace webhook secret, and local notes fallback |
+| `homehub_voice_stt`, `homehub_voice_jarvis_url`, `homehub_voice_jarvis_timeout_s`, `homehub_voice_vad_min_rms`, `homehub_external_url` | `HOMEHUB_VOICE_*`, `HOMEHUB_EXTERNAL_URL` | HomeHub voice satellite and TTS speaker delivery settings |
 | `embedding_model`, `fast_path_threshold` | | Fast-path router |
-| `default_tts_voice`, `temp_media_dir` | | TTS |
+| `default_tts_voice`, `speech_server_url`, `temp_media_dir`, `piper_tts` | | TTS |
 | `mass_config_entry_id` | | Music Assistant config entry |
-| `blb_base_url`, `bible_devotional_dir`, `bible_import_dir`, `bible_provider_cache`, `bible_provider_call_budget`, `calibre_library_path` | | Bible and Calibre |
+| `blb_base_url`, `bible_devotional_dir`, `bible_import_dir`, `bible_books_path`, `bible_api_key`, `bible_provider_cache`, `bible_provider_call_budget`, `calibre_library_path` | | Bible and Calibre (`bible_api_key` is read live per request) |
 | `log_retention_days`, `log_max_entries`, `log_info_max_bytes`, `log_audit_retention_days`, `rag_retention_days` | | Retention (30 d for warnings/errors, INFO capped at 50000 entries and 32 MiB, audit 90 d) |
 | `raven_max_total_seconds`, `raven_iteration_timeout`, `raven_heartbeat_interval`, `raven_hung_threshold`, `raven_error_threshold`, `raven_check_interval` | | Raven limits (1800 s, 600 s, 30 s, 600 s, 5, 300 s) |
 | `alert_error_spike_threshold`, `alert_error_repeat_threshold`, `alert_disk_free_percent`, `alert_desktop_down_minutes` | `ALERT_*` | Admin alerts (20 errors in 5 min, one error 10 times, 10% free, 10 min); see `docs/BACKGROUND_JOBS.md`. The gateway reads them live each pass, logging at startup, the control plane each hourly check |
@@ -63,13 +69,14 @@ Names: `IDENTITY`, `EXECUTION`, `RAG`, `STORAGE`, `LOGGING`,
 | `workspace_root`, `workspace_runtime_root` | | Workspaces |
 | `upstream_dns`, `dns_poll_interval` | | DNS |
 | `execution_external_host` | | Host used in links to execution media |
-| | `VOICE_STT_UPSTREAM`, `VOICE_STT_PORT` | Voice recognition for Home Assistant: the Wyoming speech-to-text server that transcribes (`host:port`, or several comma-separated, tried in order with a logged fallback; unset turns it off) and the port Jarvis listens on for Home Assistant (10310); see `docs/VOICE_RECOGNITION.md` |
+| `voice_stt_upstream` | `VOICE_STT_UPSTREAM`, `VOICE_STT_PORT` | Voice recognition for Home Assistant: the Wyoming speech-to-text server that transcribes (`host:port`, or several comma-separated, tried in order with a logged fallback; unset turns it off) and the port Jarvis listens on for Home Assistant (10310); see `docs/VOICE_RECOGNITION.md` |
 
-`THINKING_HARNESSES` is gateway-only and read from `.env` at each call (not
-seeded into Identity). A configured harness leaves the model's reasoning on;
-`show_thinking` decides only whether that reasoning is shown or streamed. Raven
-missions write hidden reasoning to the mission's `.raven/events` log, never into
-the LLM conversation. Voice replies and lookups stay fast and never think.
+`thinking_harnesses` is seeded once from `THINKING_HARNESSES` in `.env` and read
+from Identity at runtime (with env fallback). A configured harness leaves the
+model's reasoning on; `show_thinking` decides only whether that reasoning is
+shown or streamed. Raven missions write hidden reasoning to the mission's
+`.raven/events` log, never into the LLM conversation. Voice replies and lookups
+stay fast and never think.
 
 Feature settings read directly from Identity by the service that uses them
 (not through `resolve_runtime_config`) include `dns_mappings`,

@@ -35,6 +35,7 @@ from services.homehub import (
     sound_guard,
     time_date,
     tts,
+    voice_pipeline,
 )
 from services.homehub.api import build_app
 from services.homehub.auth import Auth
@@ -113,6 +114,18 @@ class Service:
         self._unsub_sound_guard: Any = None
 
     async def start(self) -> None:
+        if os.getenv("IDENTITY_SVC_URL") and os.getenv("INTERNAL_SECRET") and os.getenv("FERNET_KEY"):
+            try:
+                from services.config import resolve_runtime_config
+
+                await resolve_runtime_config(max_retries=2, retry_delay=1.0, timeout=5.0)
+                tts.refresh_from_runtime_config()
+                voice_pipeline.refresh_from_runtime_config()
+            except Exception as exc:
+                log.warning("Could not load runtime settings from Identity: %s", exc)
+        resolved_nc = await camera_recording.resolve_household_account()
+        if resolved_nc is not None:
+            self.hub.household_nextcloud = resolved_nc
         self._bg.append(asyncio.create_task(self.runtime.loop_monitor.run(), name="loop-monitor"))
         self.runtime.load_registry()
         # Last contact per device, read before any driver starts (archived entries are then never started).

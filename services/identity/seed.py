@@ -361,11 +361,53 @@ def seed_from_env(session: Session, force: bool = False) -> int:
         "MAIL_URL": "mail_url",
         "MAIL_ADMIN_URL": "mail_admin_url",
         "MAIL_ADMIN": "mail_admin",
+        # Alpaca non-LLM backends and benchmarks
+        "ALPACA_WEB_URL": "alpaca_web_url",
+        "ALPACA_ARCADE_URL": "alpaca_arcade_url",
+        "ALPACA_ARCADE_PUBLIC_URL": "alpaca_arcade_public_url",
+        "ALPACA_AUDIO_URL": "alpaca_audio_url",
+        "ALPACA_BENCHMARKS_PATH": "alpaca_benchmarks_path",
+        "ALPACA_BENCHMARK_RESULTS_DIR": "alpaca_benchmark_results_dir",
+        "ALPACA_SHARED_BENCHMARK_RESULTS_DIR": "alpaca_shared_benchmark_results_dir",
+        # Host, network, geo, Bible/Calibre, chat, voice, and trainer settings
+        "JARVIS_HOST": "jarvis_host",
+        "EXECUTION_EXTERNAL_HOST": "execution_external_host",
+        "HOUSEHOLD_PHONE_COUNTRY_CODE": "household_phone_country_code",
+        "HA_URL_REDIRECTS": "ha_url_redirects",
+        "UPSTREAM_DNS": "upstream_dns",
+        "OSRM_URL": "osrm_url",
+        "OSRM_FOOT_URL": "osrm_foot_url",
+        "NOMINATIM_URL": "nominatim_url",
+        "GITHUB_REPOSITORY": "github_repository",
+        "OSRM_MAP_BRANCH": "osrm_map_branch",
+        "JARVIS_BOT_NC_USER": "jarvis_bot_nc_user",
+        "FAMILY_CHAT_TOKEN": "family_chat_token",
+        "VOICE_STT_UPSTREAM": "voice_stt_upstream",
+        "PIPER_TTS": "piper_tts",
+        "HOMEHUB_VOICE_STT": "homehub_voice_stt",
+        "HOMEHUB_VOICE_JARVIS_URL": "homehub_voice_jarvis_url",
+        "HOMEHUB_VOICE_JARVIS_TIMEOUT_S": "homehub_voice_jarvis_timeout_s",
+        "HOMEHUB_VOICE_VAD_MIN_RMS": "homehub_voice_vad_min_rms",
+        "HOMEHUB_EXTERNAL_URL": "homehub_external_url",
+        "THINKING_HARNESSES": "thinking_harnesses",
+        "TRAINER_TEACHER_UPLOADERS": "trainer_teacher_uploaders",
+        "BLB_BASE_URL": "blb_base_url",
+        "CALIBRE_LIBRARY_PATH": "calibre_library_path",
+        "BIBLE_DEVOTIONAL_DIR": "bible_devotional_dir",
+        "BIBLE_IMPORT_DIR": "bible_import_dir",
+        "BIBLE_BOOKS_PATH": "bible_books_path",
+        "BIBLE_PROVIDER_CACHE": "bible_provider_cache",
+        "BIBLE_PROVIDER_CALL_BUDGET": "bible_provider_call_budget",
     }
     # Secrets are seeded into the same settings table but must never be logged
     # or echoed back, so they are listed separately from the plain values above.
     env_to_global_secret = {
         "MAIL_PASS": "mail_pass",
+        "ARCADE_ADMIN_TOKEN": "arcade_admin_token",
+        "ALPACA_API_KEY": "alpaca_api_key",
+        "JARVIS_BOT_NC_PASS": "jarvis_bot_nc_pass",
+        "BIBLE_API_KEY": "bible_api_key",
+        "GIT_WEBHOOK_SECRET": "git_webhook_secret",
     }
     for env_key, global_key in {**env_to_global, **env_to_global_secret}.items():
         env_val = os.getenv(env_key)
@@ -382,6 +424,33 @@ def seed_from_env(session: Session, force: bool = False) -> int:
                 existing.value = env_val
                 session.add(existing)
                 log.info(f"[seed] Backfilled {global_key} from {env_key}: {shown}")
+
+    # Seed speech_server_url from SPEECH_SERVER_URL or legacy KOKORO_GPU_URL (only when blank).
+    env_speech_url = (os.getenv("SPEECH_SERVER_URL") or os.getenv("KOKORO_GPU_URL") or "").strip().rstrip("/")
+    if env_speech_url:
+        existing = session.exec(select(GlobalSetting).where(GlobalSetting.key == "speech_server_url")).first()
+        if not existing:
+            session.add(GlobalSetting(key="speech_server_url", value=env_speech_url))
+            log.info(f"[seed] Seeded speech_server_url: {env_speech_url}")
+        elif _is_empty_setting(existing.value):
+            existing.value = env_speech_url
+            session.add(existing)
+            log.info(f"[seed] Backfilled empty speech_server_url: {env_speech_url}")
+
+    # Seed homehub_url ONLY when no row exists yet: an existing blank row means
+    # an admin intentionally turned the HomeHub integration off (_BLANK_CLEARS).
+    env_homehub_url = (os.getenv("HOMEHUB_URL") or "").strip().rstrip("/")
+    if env_homehub_url:
+        existing = session.exec(select(GlobalSetting).where(GlobalSetting.key == "homehub_url")).first()
+        if existing is None:
+            session.add(
+                GlobalSetting(
+                    key="homehub_url",
+                    value=env_homehub_url,
+                    description="HomeHub integration URL (blank disables HomeHub). Seeded once from .env HOMEHUB_URL.",
+                )
+            )
+            log.info(f"[seed] Seeded homehub_url from HOMEHUB_URL: {env_homehub_url}")
 
     # Per-user mailbox credentials
     # MAIL_USER / MAIL_USER_PASS belong to one person, not the whole system, so
@@ -429,6 +498,14 @@ def seed_from_env(session: Session, force: bool = False) -> int:
         "HOST_WORKSPACE_RUNTIME_SVC_URL": "host_workspace_runtime_svc_url",
         "BRIDGE_BIBLE_SVC_URL": "bridge_bible_svc_url",
         "HOST_BIBLE_SVC_URL": "host_bible_svc_url",
+        "BRIDGE_GEO_SVC_URL": "bridge_geo_svc_url",
+        "HOST_GEO_SVC_URL": "host_geo_svc_url",
+        "BRIDGE_HEALTH_SVC_URL": "bridge_health_svc_url",
+        "HOST_HEALTH_SVC_URL": "host_health_svc_url",
+        "BRIDGE_TELEMETRY_SVC_URL": "bridge_telemetry_svc_url",
+        "HOST_TELEMETRY_SVC_URL": "host_telemetry_svc_url",
+        "BRIDGE_GARDEN_SVC_URL": "bridge_garden_svc_url",
+        "HOST_GARDEN_SVC_URL": "host_garden_svc_url",
         "BRIDGE_REDIS_URL": "bridge_redis_url",
         "HOST_REDIS_URL": "host_redis_url",
         "BRIDGE_SEARXNG_URL": "bridge_searxng_url",

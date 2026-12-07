@@ -532,12 +532,22 @@ async def test_nextcloud_507_insufficient_storage_backs_off_clip_uploads(tmp_pat
 
     async def full_upload(_remote, _local):
         calls["n"] += 1
-        raise rec.NextcloudError("Nextcloud answered HTTP 507 to uploading", 507)
+        # Mirrors real Nextcloud._check(): hub status is 502 while upstream_status is 507.
+        raise rec.NextcloudError("Nextcloud answered HTTP 507 to uploading", 502, upstream_status=507)
 
     drv.nextcloud.upload = full_upload
     assert await drv.upload_one("camera.garage", clip.name) is False
     assert calls["n"] == 1
     assert drv._storage_full_failures == 1
+
+    # Also verify Nextcloud._check records upstream_status=507 while keeping status=502.
+    class _FakeResp:
+        status = 507
+
+    with pytest.raises(rec.NextcloudError) as exc_info:
+        await drv.nextcloud._check(_FakeResp(), "uploading test.mp4", (200, 201, 204))
+    assert exc_info.value.status == 502
+    assert exc_info.value.upstream_status == 507
 
     # Calling upload_pending() during the backoff window must not hammer Nextcloud again.
     await drv.upload_pending()

@@ -117,8 +117,10 @@ async def is_busy(model: str | None = None) -> tuple[bool, str]:
     """Ask Alpaca whether it can accept work right now."""
     client = _get_client()
     base = await _resolve_base_url(client)
+    from services import config as cfg
+
     headers: dict[str, str] = {"X-Internal-Secret": INTERNAL_SECRET}
-    api_key = os.getenv("ALPACA_API_KEY") or ""
+    api_key = cfg.runtime_value("ALPACA_API_KEY", "ALPACA_API_KEY", "")
     if api_key:
         headers["X-API-Key"] = api_key
     try:

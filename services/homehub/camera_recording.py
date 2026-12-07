@@ -326,9 +326,10 @@ class Clip:
 class NextcloudError(HubError):
     """Nextcloud refused or failed; ``status`` is what the hub answers with."""
 
-    def __init__(self, message: str, status: int = 502) -> None:
+    def __init__(self, message: str, status: int = 502, *, upstream_status: int | None = None) -> None:
         super().__init__(message)
         self.status = status
+        self.upstream_status = upstream_status
 
 
 @dataclass
@@ -366,8 +367,8 @@ class Nextcloud:
         if resp.status in ok:
             return
         if resp.status == 401:
-            raise NextcloudError("Nextcloud did not accept the login", 401)
-        raise NextcloudError(f"Nextcloud answered HTTP {resp.status} to {what}", 502)
+            raise NextcloudError("Nextcloud did not accept the login", 401, upstream_status=401)
+        raise NextcloudError(f"Nextcloud answered HTTP {resp.status} to {what}", 502, upstream_status=resp.status)
 
     async def ensure_folder(self, path: str) -> None:
         """Make the folder and every folder above it (an existing one is fine)."""
@@ -724,7 +725,7 @@ class CameraRecordingDriver(Driver):
             await self.nextcloud.upload(self.remote_path(camera_id, name), local)
         except Exception as exc:
             self.last_error = f"Upload failed, kept on the hub for now: {exc or type(exc).__name__}"
-            if isinstance(exc, NextcloudError) and exc.status == 507:
+            if isinstance(exc, NextcloudError) and (exc.upstream_status == 507 or exc.status == 507):
                 self._storage_full_failures += 1
                 wait_s = min(300 * (2 ** (self._storage_full_failures - 1)), 3600)
                 self._storage_full_until = time.monotonic() + wait_s
@@ -937,3 +938,43 @@ def household_account_from_env() -> dict[str, str] | None:
     account = {k: (os.getenv(env) or "").strip() for k, env in
                (("url", "NEXTCLOUD_URL"), ("username", "NEXTCLOUD_USER"), ("password", "NEXTCLOUD_PASS"))}
     return account if all(account.values()) else None
+
+
+async def resolve_household_account() -> dict[str, str] | None:
+    """Resolve the household Nextcloud account from Identity first, then config/env."""
+    identity_url = (os.getenv("IDENTITY_SVC_URL") or "").strip().rstrip("/")
+    secret = (os.getenv("INTERNAL_SECRET") or "").strip()
+    if identity_url and secret:
+        try:
+            async with (
+                aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5.0)) as client,
+                client.post(
+                    f"{identity_url}/api/resolve",
+                    json={"user_id": 1},
+                    headers={"X-Internal-Secret": secret},
+                ) as resp,
+            ):
+                if resp.status == 200:
+                    data = await resp.json(content_type=None)
+                    if isinstance(data, dict):
+                        account = {
+                            "url": str(data.get("nextcloud_url") or "").strip(),
+                            "username": str(data.get("nextcloud_user") or "").strip(),
+                            "password": str(data.get("nextcloud_pass") or "").strip(),
+                        }
+                        if all(account.values()):
+                            return account
+        except Exception as exc:
+            log.debug("Could not resolve household Nextcloud account from Identity: %s", exc)
+    import sys
+
+    cfg = sys.modules.get("services.config")
+    if cfg is not None:
+        account = {
+            "url": str(getattr(cfg, "NEXTCLOUD_URL", None) or "").strip(),
+            "username": str(getattr(cfg, "NEXTCLOUD_USER", None) or "").strip(),
+            "password": str(getattr(cfg, "NEXTCLOUD_PASS", None) or "").strip(),
+        }
+        if all(account.values()):
+            return account
+    return household_account_from_env()

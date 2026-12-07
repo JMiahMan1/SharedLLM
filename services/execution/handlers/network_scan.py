@@ -63,8 +63,10 @@ def get_local_subnet() -> str:
 
 
 def _get_self_ips() -> set[str]:
+    from services import config as cfg
+
     ips = {"127.0.0.1", "0.0.0.0"}
-    ext = (os.environ.get("EXECUTION_EXTERNAL_HOST") or "").strip()
+    ext = cfg.runtime_value("EXECUTION_EXTERNAL_HOST", "EXECUTION_EXTERNAL_HOST", "")
     if ext:
         ips.add(ext)
     try:

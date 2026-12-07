@@ -433,6 +433,45 @@ async def _stop_background(tasks) -> None:
             await task
 
 
+def _sync_execution_runtime_config() -> None:
+    """Propagate Identity-resolved settings from ``services.config`` to execution modules."""
+    from services import config as cfg
+    from services.execution import esphome_client, piper_tts, wyoming_stt
+    from services.execution.handlers import note as note_handler
+    from services.execution.handlers import podcast as podcast_handler
+
+    esphome_client.JARVIS_HOST = cfg.JARVIS_HOST
+    podcast_handler.ALPACA_WEB_URL = str(cfg.ALPACA_WEB_URL or "").rstrip("/")
+    if cfg.LOCAL_NOTES_ROOT:
+        note_handler.LOCAL_NOTES_ROOT = cfg.LOCAL_NOTES_ROOT
+    wyoming_stt.refresh_from_runtime_config()
+    piper_tts.refresh_from_runtime_config()
+
+
+async def _resolve_default_github_token() -> str:
+    """Resolve the household default user's GitHub token from Identity, else env."""
+    from services import config as cfg
+
+    if cfg.IDENTITY_SVC_URL and cfg.INTERNAL_SECRET:
+        try:
+            async with (
+                aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5.0)) as client,
+                client.post(
+                    f"{cfg.IDENTITY_SVC_URL.rstrip('/')}/api/resolve",
+                    json={"user_id": 1},
+                    headers={"X-Internal-Secret": cfg.INTERNAL_SECRET},
+                ) as resp,
+            ):
+                if resp.status == 200:
+                    data = await resp.json(content_type=None)
+                    tok = (data.get("github_token") or "").strip() if isinstance(data, dict) else ""
+                    if tok:
+                        return tok
+        except Exception as e:
+            log.warning("Failed to resolve default GitHub token from Identity: %s", e)
+    return (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     import subprocess  # always available for startup shell setup (gh auth, git config)
@@ -443,8 +482,14 @@ async def lifespan(app: FastAPI):
     # seed values, report degraded, and keep retrying until it is.
     from services.config import keep_resolving_runtime_config, resolve_runtime_config
     config_task = None
-    if not await resolve_runtime_config(max_retries=2, retry_delay=2.0, timeout=5.0):
-        config_task = asyncio.create_task(keep_resolving_runtime_config())
+    if await resolve_runtime_config(max_retries=2, retry_delay=2.0, timeout=5.0):
+        _sync_execution_runtime_config()
+    else:
+        async def _keep_and_sync():
+            await keep_resolving_runtime_config()
+            _sync_execution_runtime_config()
+
+        config_task = asyncio.create_task(_keep_and_sync())
 
     # Household time zone: logged once with its source; unset is reported and
     # each feature that needs it fails with the same message.
@@ -552,7 +597,7 @@ async def lifespan(app: FastAPI):
     # helper used by raw `git push` over HTTPS, and makes `gh auth status` report a
     # logged-in state. This is the durable "proper" auth setup (survives restarts).
     try:
-        _gh_tok = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+        _gh_tok = await _resolve_default_github_token()
         if _gh_tok:
             _gh_env = {**os.environ, "GH_PROMPT_DISABLED": "1"}
             # Raw `git push` (HTTPS) should use gh's credential helper.
