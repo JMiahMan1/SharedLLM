@@ -90,6 +90,41 @@ async def test_ollama_provider_forwards_priority_headers_and_bypasses_client_pol
 
 
 @pytest.mark.asyncio
+async def test_queue_timeout_skips_the_fail_fast_probe_and_reaches_alpaca(monkeypatch):
+    """A call with its own queue budget must enter Alpaca's queue, not raise
+    SlotBusyError because /api/ps says every slot is busy."""
+    posted: list[dict] = []
+
+    class _Client:
+        async def post(self, url, json=None, headers=None, timeout=None):
+            posted.append({"url": url, "json": json, "headers": dict(headers or {})})
+            return _FakeResp('{"message":{"content":"ok"},"done":true}')
+
+    @asynccontextmanager
+    async def _fake_client():
+        yield _Client()
+
+    import services.gateway.main as gw_main
+
+    monkeypatch.setattr(gw_main, "shared_http_client", _fake_client)
+    provider = llm_providers.OllamaProvider("http://alpaca:11434")
+    wait_mock = AsyncMock(return_value=False)
+    monkeypatch.setattr(provider, "_wait_for_slot", wait_mock)
+
+    result = await provider._generate(
+        "kat",
+        [{"role": "user", "content": "write the verse context"}],
+        options={"priority": PRIORITY_LOW, "queue_timeout": 180, "request_source": "shared-llm/background"},
+    )
+
+    assert result == "ok"
+    wait_mock.assert_not_awaited()
+    assert posted[-1]["json"]["queue_timeout"] == 180.0
+    assert "queue_timeout" not in posted[-1]["json"]["options"]
+    assert posted[-1]["headers"] == {"X-Request-Source": "shared-llm/background", "X-Priority": "0"}
+
+
+@pytest.mark.asyncio
 async def test_trainer_complete_marks_requests_low_priority_and_trainer_source(monkeypatch):
     seen_opts: list[dict] = []
 

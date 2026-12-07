@@ -124,13 +124,35 @@ async def test_generation_uses_the_context_persona_and_the_installed_edition(
         gateway_url="http://gateway:11435",
         internal_secret="s3cret",
         username="alex",
+        background=True,
     )
     assert made["body"].startswith("The chapter opens")
     assert made["verses_used"] >= 1
     assert captured["system"] == verse_context.CONTEXT_SYSTEM_PROMPT
     assert captured["user"] == "alex"
     assert captured["gateway_url"] == "http://gateway:11435"
+    assert captured["background"] is True
+    assert captured["timeout"] == study_ask.BACKGROUND_ASK_TIMEOUT
     assert "The surrounding passage:" in captured["prompt"]
+
+
+async def test_an_on_demand_context_note_is_not_background(loaded, monkeypatch):
+    captured = {}
+
+    async def fake_ask(**kwargs):
+        captured.update(kwargs)
+        return "A foreground note."
+
+    monkeypatch.setattr(verse_context.study_ask, "ask", fake_ask)
+    await verse_context.generate(
+        loaded,
+        votd.pick(loaded),
+        gateway_url="http://gateway:11435",
+        internal_secret="s3cret",
+        username="alex",
+    )
+    assert captured["background"] is False
+    assert captured["timeout"] == study_ask.STUDY_ASK_TIMEOUT
 
 
 async def test_ensure_writes_once_and_then_reuses_the_note(session, monkeypatch):
@@ -205,6 +227,8 @@ def test_get_context_writes_a_note_and_returns_the_verse(loaded_client: TestClie
     assert body["verse"]["context"]["body"] == "The opening summary of creation."
     assert len(calls) == 1
     assert calls[0]["system"] == verse_context.CONTEXT_SYSTEM_PROMPT
+    assert calls[0]["background"] is False
+    assert calls[0]["timeout"] == study_ask.STUDY_ASK_TIMEOUT
 
 
 def test_a_stored_note_is_served_without_calling_the_model_again(
@@ -315,3 +339,18 @@ def test_a_successful_pass_waits_for_the_normal_interval(engine, monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(verse_context.ensure_daily_loop(lambda: engine, "url", "secret"))
     assert sleeps == [verse_context.INTERVAL_SECONDS]
+
+
+def test_the_daily_pass_marks_its_note_as_background(engine, monkeypatch):
+    _sleeps_until_stopped(monkeypatch, 1)
+    seen = {}
+
+    async def fake_ensure(session, verse, **kwargs):
+        seen.update(kwargs)
+
+    monkeypatch.setattr(verse_context.votd, "pick", lambda session: VERSE)
+    monkeypatch.setattr(verse_context, "cached", lambda session, verse: None)
+    monkeypatch.setattr(verse_context, "ensure", fake_ensure)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(verse_context.ensure_daily_loop(lambda: engine, "url", "secret"))
+    assert seen["background"] is True

@@ -31,6 +31,11 @@ log = logging.getLogger("bible.study_ask")
 #: reader is waiting on an answer rather than a timeout.
 STUDY_ASK_TIMEOUT = 300.0
 
+#: A system-generated note can wait out a benchmark in the gateway's queue.
+#: It holds no model slot while it waits, so a long client deadline is cheaper
+#: than timing out and enqueueing the same note again every minute.
+BACKGROUND_ASK_TIMEOUT = 6 * 60 * 60
+
 #: Refusal limits. They are refusals rather than truncations: an answer built
 #: from silently shortened Scripture would read as if it had seen all of it.
 MAX_QUESTION_CHARACTERS = 2_000
@@ -305,6 +310,7 @@ def _request(
     depth: str,
     stream: bool,
     system: str | None = None,
+    background: bool = False,
 ) -> tuple[str, dict, dict]:
     """The gateway call for a study question: URL, body and headers.
 
@@ -332,6 +338,10 @@ def _request(
         "enable_thinking": False,
         "stream": stream,
     }
+    # A system-generated note (the Verse of the Day context) may wait behind
+    # people and benchmark work; a reader's own question does not.
+    if background:
+        body["background"] = True
     headers = {"X-Internal-Secret": internal_secret} if internal_secret else {}
     return f"{gateway_url.rstrip('/')}/v1/chat/completions", body, headers
 
@@ -364,6 +374,7 @@ async def ask(
     timeout: float = STUDY_ASK_TIMEOUT,
     depth: str = "adult",
     system: str | None = None,
+    background: bool = False,
 ) -> str:
     """Send the assembled question to the gateway and return the answer.
 
@@ -379,6 +390,7 @@ async def ask(
         depth=depth,
         stream=False,
         system=system,
+        background=background,
     )
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as session, session.post(url, json=body, headers=headers) as resp:

@@ -308,6 +308,11 @@ class RavenWorker:
         #: True while background work is held back because the local AI is offline.
         self._llm_paused = False
         self._last_touch = 0.0
+        #: True while deferrable work is held back because every model slot is
+        #: busy (a benchmark, or a full house). Kept separate from ``_llm_paused``
+        #: so the "slots are busy" line is not mistaken for an outage.
+        self._capacity_held = False
+        self._capacity_next_probe = 0.0
 
     def _is_deferrable(self, job: dict[str, Any]) -> bool:
         """Work that waits for the local AI instead of being told it is offline:
@@ -677,6 +682,89 @@ class RavenWorker:
                 await asyncio.sleep(1)
         log.info("Teacher loop stopped.")
 
+    async def _local_slots_available(self) -> bool | None:
+        """Whether Alpaca reports a free slot, or None when that is unknown."""
+        try:
+            from services.gateway.orchestrator import get_all_settings
+
+            settings = await get_all_settings()
+            if not local_ai.uses_local_llm(settings):
+                return None
+            base = str(settings.get("llm_local_url") or local_ai.LLM.url or "").rstrip("/")
+            if not base:
+                return None
+            async with _shared_http_client() as client:
+                # Alpaca's benchmark-exclusive mode rejects non-benchmark work
+                # even between tests when a slot looks free. Check it first so
+                # background jobs wait for the run to finish rather than each
+                # taking a 30s rejection.
+                try:
+                    bench_resp = await client.get(
+                        f"{base}/admin/benchmark/active",
+                        timeout=aiohttp.ClientTimeout(total=3.0),
+                    )
+                    if bench_resp.status == 200:
+                        bench = await bench_resp.json(content_type=None)
+                        state = bench.get("benchmark") if isinstance(bench, dict) else None
+                        if isinstance(state, dict) and state.get("active"):
+                            return False
+                except Exception:
+                    pass  # an older proxy without the route: use /api/ps below
+                resp = await client.get(
+                    f"{base}/api/ps",
+                    timeout=aiohttp.ClientTimeout(total=3.0),
+                )
+                if resp.status != 200:
+                    return None
+                data = await resp.json(content_type=None)
+        except Exception as e:
+            log.debug("[Worker] Could not read model slots (%s); not holding background work", e)
+            return None
+        slots = data.get("slots") if isinstance(data, dict) else None
+        if not isinstance(slots, dict) or "available" not in slots:
+            return None
+        try:
+            return int(slots["available"]) > 0
+        except (TypeError, ValueError):
+            return None
+
+    async def _capacity_paused(self) -> bool:
+        """Whether deferrable work should stay queued because the model is full.
+
+        The benchmark and a busy household hold the same slots. Claiming a
+        background AI assist then makes it raise SlotBusyError and fail its job
+        with a traceback; leaving it in the Redis queue instead costs nothing and
+        it starts on its own when a slot frees. A person's question at the head
+        is still claimed, so it gets an answer or the plain busy sentence.
+        """
+        head = await self.job_queue.peek_job()
+        if head is None or not self._is_deferrable(head):
+            if getattr(self, "_capacity_held", False):
+                self._capacity_held = False
+            return False
+        now = time.time()
+        if now < getattr(self, "_capacity_next_probe", 0.0):
+            await asyncio.sleep(2.0)
+            return True
+        self._capacity_next_probe = now + 10.0
+        available = await self._local_slots_available()
+        if available is not False:
+            if getattr(self, "_capacity_held", False):
+                self._capacity_held = False
+                with suppress(Exception):
+                    waiting = await self.job_queue.queued_count()
+                    log.warning(f"[Worker] A model slot is free: resuming {waiting} queued job(s).")
+            return False
+        if not getattr(self, "_capacity_held", False):
+            self._capacity_held = True
+            waiting = await self.job_queue.queued_count()
+            log.warning(
+                "[Worker] The model server is at capacity: leaving %s queued job(s) "
+                "waiting for a free slot.", waiting,
+            )
+        await asyncio.sleep(2.0)
+        return True
+
     async def _inference_loop(self):
         """Claim jobs continuously and run each one in its own task.
 
@@ -697,6 +785,10 @@ class RavenWorker:
 
                     # Missions and background jobs wait while the local AI is offline.
                     if await self._local_ai_paused():
+                        continue
+                    # Background AI assists also wait while every model slot is
+                    # busy (a benchmark). A person's question is still claimed.
+                    if await self._capacity_paused():
                         continue
 
                     # Periodically reap orphaned queued/executing missions (no backing
@@ -1647,6 +1739,19 @@ class RavenWorker:
                     await self._park_mission(job_id, mission_id, offline)
                 else:
                     await self.job_queue.requeue_job(job_id, note=local_ai.BACKGROUND_PAUSED)
+                return
+            from services.gateway.orchestrator import _is_capacity_refusal
+
+            if not mission_id and self._is_deferrable(job) and _is_capacity_refusal(e):
+                # A benchmark or a full house owned the slots for this turn. The
+                # job is not broken: put it back, where _capacity_paused() holds
+                # it until a slot frees. One line, not a traceback.
+                await asyncio.sleep(2.0)
+                await self.job_queue.requeue_job(job_id, note="Waiting for a free model slot.")
+                log.warning(
+                    "[Worker] Job %s is waiting for a free model slot; it was not failed: %s",
+                    job_id, e,
+                )
                 return
             public, detail = describe_failure(e, payload)
             if offline is None:

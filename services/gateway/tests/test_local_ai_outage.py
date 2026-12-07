@@ -219,6 +219,18 @@ def test_when_up_the_question_is_queued_as_before(monkeypatch, queued):
     assert resp.status_code == 200 and queued
 
 
+def test_a_background_request_carries_its_queue_policy(monkeypatch, queued):
+    queue = gateway_main.job_queue
+    queue.get_job_status = AsyncMock(return_value={"status": "completed", "result": "A note."})
+    queue.get_chunks = AsyncMock(return_value=[])
+
+    resp, _took = _ask(monkeypatch, background=True, queue_timeout=180)
+
+    assert resp.status_code == 200
+    assert queued[-1]["background"] is True
+    assert queued[-1]["queue_timeout"] == 180
+
+
 def test_a_failed_job_returns_its_status_and_plain_words(monkeypatch, queued):
     queue = gateway_main.job_queue
     queue.get_job_status = AsyncMock(return_value={
@@ -257,6 +269,14 @@ def test_describe_failure_never_shows_exception_text():
     assert "rag.test" not in other and detail["http_status"] == 500
 
 
+def test_benchmark_busy_is_a_capacity_refusal_not_a_code_failure():
+    assert orchestrator._is_capacity_refusal(
+        orchestrator.InferenceUnavailable(
+            'Ollama HTTP 503: {"error":{"type":"benchmark_busy","code":"benchmark_busy"}}'
+        )
+    )
+
+
 @pytest.fixture
 async def real_queue():
     queue = InferenceJobQueue("redis://unused")
@@ -287,6 +307,8 @@ def _worker(queue) -> bw.RavenWorker:
     worker.job_queue = queue
     worker._llm_paused = False
     worker._last_touch = 0.0
+    worker._capacity_held = False
+    worker._capacity_next_probe = 0.0
     return worker
 
 
@@ -365,6 +387,118 @@ async def test_a_cloud_provider_is_not_held_back(real_queue, box_down, monkeypat
     monkeypatch.setattr(orchestrator, "get_all_settings", AsyncMock(return_value={"active_llm_provider": "openrouter"}))
     await real_queue.enqueue_job("alex", {"query": "raven tidy the repo", "_mission_id": 9})
     assert await _worker(real_queue)._local_ai_paused() is False
+
+
+async def test_background_work_stays_queued_while_every_slot_is_busy(real_queue, monkeypatch):
+    """A benchmark holding the slots must not make the worker claim and fail
+    the Verse of the Day job; it stays in Redis until a slot frees."""
+    await real_queue.enqueue_job("alex", {"query": "Verse of the Day", "background": True})
+    worker = _worker(real_queue)
+    monkeypatch.setattr(worker, "_local_slots_available", AsyncMock(return_value=False))
+    monkeypatch.setattr(bw.asyncio, "sleep", AsyncMock())
+
+    assert await worker._capacity_paused() is True
+    assert await real_queue.queued_count() == 1
+    assert (await real_queue.peek_job())["status"] == JobStatus.QUEUED
+
+
+async def test_a_person_question_is_not_held_back_by_the_capacity_gate(real_queue, monkeypatch):
+    await real_queue.enqueue_job("alex", {"query": "what is grace?", "voice_context": {"device": "den"}})
+    worker = _worker(real_queue)
+    monkeypatch.setattr(worker, "_local_slots_available", AsyncMock(return_value=False))
+
+    assert await worker._capacity_paused() is False
+
+
+async def test_an_active_benchmark_holds_the_slots_even_between_tests(real_queue, monkeypatch):
+    """The proxy rejects non-benchmark work during the whole run, not only while
+    a test is using the slot, so the benchmark flag must be checked first."""
+    calls = []
+
+    class _Resp:
+        def __init__(self, payload):
+            self.status = 200
+            self.payload = payload
+
+        async def json(self, content_type=None):
+            return self.payload
+
+    class _Client:
+        async def get(self, url, timeout=None):
+            calls.append(url)
+            assert url.endswith("/admin/benchmark/active")
+            return _Resp({"benchmark": {"active": True}})
+
+    class _Ctx:
+        async def __aenter__(self):
+            return _Client()
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(orchestrator, "get_all_settings", AsyncMock(return_value={
+        "active_llm_provider": "ollama", "llm_local_url": FAKE_BOX,
+    }))
+    monkeypatch.setattr(bw, "_shared_http_client", lambda: _Ctx())
+
+    assert await _worker(real_queue)._local_slots_available() is False
+    assert len(calls) == 1  # did not bother asking /api/ps
+
+
+async def test_a_free_slot_is_reported_from_api_ps(real_queue, monkeypatch):
+    class _Resp:
+        def __init__(self, payload):
+            self.status = 200
+            self.payload = payload
+
+        async def json(self, content_type=None):
+            return self.payload
+
+    class _Client:
+        async def get(self, url, timeout=None):
+            if url.endswith("/admin/benchmark/active"):
+                return _Resp({"benchmark": {"active": False}})
+            assert url.endswith("/api/ps")
+            return _Resp({"slots": {"available": 2}})
+
+    class _Ctx:
+        async def __aenter__(self):
+            return _Client()
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(orchestrator, "get_all_settings", AsyncMock(return_value={
+        "active_llm_provider": "ollama", "llm_local_url": FAKE_BOX,
+    }))
+    monkeypatch.setattr(bw, "_shared_http_client", lambda: _Ctx())
+
+    assert await _worker(real_queue)._local_slots_available() is True
+
+
+async def test_a_background_job_refused_at_capacity_waits_instead_of_failing(real_queue, monkeypatch, caplog):
+    job_id = await real_queue.enqueue_job("alex", {"query": "Verse of the Day", "background": True})
+    # Claiming needs Redis Lua, which this test's fakeredis build does not
+    # provide; the worker only needs the record it would have claimed.
+    job = await real_queue.get_job_status(job_id)
+    job["status"] = JobStatus.PROCESSING
+    job["attempts"] = 1
+
+    async def busy(payload, chunk_callback=None):
+        raise orchestrator.InferenceUnavailable("No slots available within 120.0s")
+
+    monkeypatch.setattr(bw, "process_full_orchestration", busy)
+    monkeypatch.setattr(bw.asyncio, "sleep", AsyncMock())
+    worker = _worker(real_queue)
+    worker._job_heartbeat = lambda jid: asyncio.sleep(3600)
+
+    with caplog.at_level("WARNING"):
+        await worker._process_inference_job(job)
+
+    stored = await real_queue.get_job_status(job_id)
+    assert stored["status"] == JobStatus.QUEUED
+    assert stored["attempts"] == 0
+    assert "Failed to process job" not in caplog.text
 
 
 # ------------------------------------------------------------ admin alert
