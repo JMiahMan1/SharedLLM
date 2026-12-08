@@ -367,8 +367,11 @@ async def logbook(request: Request, entity_ids: str | None = None, area_id: str 
         if not wanted:
             return {"entries": [], "truncated": False}
     params = {"end_time": end_dt.isoformat()}
-    if wanted is not None and len(wanted) == 1:
-        params["entity"] = next(iter(wanted))
+    if wanted is not None:
+        if len(wanted) == 1:
+            params["entity"] = next(iter(wanted))
+        else:
+            params["entity_ids"] = ",".join(sorted(wanted))
     data = await _hub_get(creds, f"/api/logbook/{start_dt.isoformat()}", params, request=request)
     entries = []
     for row in data if isinstance(data, list) else []:
