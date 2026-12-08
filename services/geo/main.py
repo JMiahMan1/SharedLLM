@@ -1397,7 +1397,6 @@ async def _flush_presence_group(r, key: str, now: float | None = None, *, replac
 
     candidates = set(await _alert_recipients(r))
     member_names = [m["person"] for m in members]
-    candidates.update(member_names)
     for m in members:
         c_info = children.get(m["person"])
         if _geofence_alert_on(c_info, zone_id, kind):
@@ -3180,6 +3179,14 @@ async def _trips_same_drive_active(r, mine: dict, theirs: dict, now: float) -> b
     return dist <= 2000
 
 
+def _trip_live_or_recent(trip: dict, now: float) -> bool:
+    """A trip still in progress, or one that ended within the last 15 minutes."""
+    if str(trip.get("status") or "") in ("in_progress", "active"):
+        return True
+    end = _trip_end(trip)
+    return bool(end) and now - end <= 900
+
+
 async def _co_travelers(r, person: str) -> set[str]:
     """Everyone on the same trip as ``person`` right now (or who finished the
     same drive within the last two hours), plus riders named on that trip and
@@ -3271,6 +3278,18 @@ async def _co_travelers(r, person: str) -> set[str]:
                 or person in _trip_together_ids(trip)
                 or other in _trip_shared_ids(mine)):
             co.add(other)
+            continue
+        # A trip that finalized while the companion's is still in progress is
+        # the same common arrival race as above: the completed copy is not in
+        # ``geo:active_trip:*`` any more, so check it here too.
+        start_gap = abs(float(mine.get("start_time") or 0) - float(trip.get("start_time") or 0))
+        if proximity.same_vehicle(mine, trip) and (
+                proximity.overlap(mine, trip) is not None or start_gap <= 900):
+            co.add(other)
+            continue
+        if (_trip_live_or_recent(mine, now) or _trip_live_or_recent(trip, now)) and (
+                await _trips_same_drive_active(r, mine, trip, now)):
+            co.add(other)
 
     # Bluetooth-close sightings during the shared stretch confirm a same drive
     # even when the trip shapes themselves do not quite line up.
@@ -3350,23 +3369,31 @@ async def _presence_other_candidates(r, person: str, candidates: set[str] | None
     for key in keys or []:
         if isinstance(key, bytes):
             key = key.decode()
+        # ``proximity.KEY_HASH`` is a hash of the household keys, not a user's
+        # sightings set: treating it as a user adds a fake "keys" candidate and
+        # every presence event then hits WRONGTYPE on it.
+        if key == proximity.KEY_HASH:
+            continue
         name = key.split("geo:proximity:", 1)[-1]
-        if name:
+        if name and ":" not in name:
             out.add(name)
     out.discard(person)
     return out
 
 
-async def _close_others_now(r, person: str, candidates: set[str], now: float) -> set[str]:
+async def _close_others_now(
+    r, person: str, candidates: set[str], now: float,
+    window_s: float = proximity.NEAR_NOW_S,
+) -> set[str]:
     """People whose phone has been Bluetooth-close to ``person`` lately."""
     users = sorted(set(candidates) | {person})
     try:
-        events = await _proximity_events(r, users, now - proximity.NEAR_NOW_S, now)
+        events = await _proximity_events(r, users, now - window_s, now)
     except Exception:
         return set()
     out: set[str] = set()
     try:
-        near = proximity.near_now(events, person, now)
+        near = proximity.near_now(events, person, now, window_s=window_s)
     except Exception:
         return out
     for item in near:
@@ -3393,12 +3420,16 @@ async def _same_area_now(r, person: str, other: str, now: float) -> bool:
 async def _stayed_in_zone(r, other: str, zone: dict, now: float) -> bool:
     """Whether ``other`` is still sitting inside the place ``person`` left."""
     state = await _zone_state_of(r, other)
+    fix = await _fresh_fix(r, other, now)
+    if not state:
+        # No zone state yet (e.g. a phone that just came online): a fresh fix
+        # inside the place still proves they stayed.
+        return bool(fix and not _outside_zone(fix, zone))
     zone_id = str(zone.get("entity_id") or "")
-    if not state or str(state.get("zone") or "") != zone_id:
+    if str(state.get("zone") or "") != zone_id:
         return False
     if state.get("leaving_since") is not None:
         return False
-    fix = await _fresh_fix(r, other, now)
     return not (fix and _outside_zone(fix, zone))
 
 
@@ -3437,7 +3468,13 @@ async def _co_travelers_for_presence(
     zone_id = str(zone.get("entity_id") or "")
     co = set(await _co_travelers(r, person))
     others = await _presence_other_candidates(r, person, candidates)
-    nearby = await _close_others_now(r, person, others, now)
+    # A departure only counts Bluetooth closeness during/after the dwell: a
+    # sighting from before they left (same house, same office) must not hide
+    # the notice from someone who stayed behind.
+    window_s = proximity.NEAR_NOW_S
+    if kind == "departed":
+        window_s = min(proximity.NEAR_NOW_S, DEPART_DWELL_S)
+    nearby = await _close_others_now(r, person, others, now, window_s=window_s)
     others.update(nearby)
     others.discard(person)
     for other in sorted(others):

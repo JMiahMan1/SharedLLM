@@ -671,3 +671,97 @@ async def test_two_people_arriving_together_do_not_notify_each_other(world, monk
     assert ("dana", "Alex arrived at Home", "") in world
     assert ("dana", "Jordan arrived at Home", "") in world
     assert ("sam", "Alex arrived at Home", "") in world
+
+
+@pytest.mark.asyncio
+async def test_the_proximity_key_hash_is_never_a_candidate_person(world):
+    """``geo:proximity:keys`` is a Redis hash of the household keys, not a
+    user's sightings sorted set. Treating it as a person adds a fake "keys"
+    candidate and every presence event then hits WRONGTYPE on it."""
+    r = R()
+    r.kv["geo:proximity:keys"] = "not-a-user-sorted-set"
+    r.h["geo:proximity:keys"] = {"key": "abc", "created_at": "1"}
+    r.kv["geo:proximity:jordan"] = "[]"
+
+    candidates = await geo._presence_other_candidates(r, "alex", None)
+
+    assert "keys" not in candidates
+    assert "jordan" in candidates
+    assert "alex" not in candidates
+
+
+@pytest.mark.parametrize("same_vehicle", [False, True])
+@pytest.mark.asyncio
+async def test_a_finalized_trip_and_a_live_trip_are_one_drive(world, same_vehicle):
+    """At arrival one phone's trip finalizes into ``geo:trips:all`` while the
+    other's is still in ``geo:active_trip:*``; their GPS end points drifted
+    apart (or they share a Bluetooth vehicle). They are still one drive, and
+    the live phone must treat the finished one as a co-traveler."""
+    r = R()
+    t = time.time()
+    home = {"name": "Home", "latitude": 39.7392, "longitude": -104.9903}
+    drift = {"name": "Location (39.7500, -104.9903)", "latitude": 39.7500, "longitude": -104.9903}
+
+    live = _trip("sam", t - 1790, end=t - 50, end_loc=drift)
+    r.kv["geo:active_trip:sam"] = json.dumps(live)
+    done = _trip("alex", t - 1800, end=t - 200, end_loc=home)
+    done["status"] = "completed"
+    if same_vehicle:
+        live["bt_vehicle_id"] = "car-1"
+        done["bt_vehicle_id"] = "car-1"
+        r.kv["geo:active_trip:sam"] = json.dumps(live)
+    r.kv[f"geo:trip:{done['id']}"] = json.dumps(done)
+    await r.zadd("geo:trips:all", {done["id"]: done["start_time"]})
+
+    assert "alex" in await geo._co_travelers(r, "sam")
+
+
+@pytest.mark.asyncio
+async def test_a_stale_bluetooth_sighting_before_a_departure_does_not_hide_it(world, monkeypatch):
+    """Jordan stayed at Home. Their phone saw Alex seven minutes before Alex
+    left (same house), and Jordan has no zone_state yet. The old sighting must
+    not suppress the departure notice; Jordan's fresh fix at Home proves they
+    stayed behind."""
+    async def tracked(r):
+        return ["alex", "jordan", "sam"]
+    monkeypatch.setattr(geo, "_tracked_users", tracked)
+
+    r = R()
+    t = time.time()
+    _fix(r, "alex", 39.7500, -104.9800, t)       # Alex has already driven off
+    _fix(r, "jordan", 39.7392, -104.9903, t)     # Jordan is still at Home
+    # Deliberately no geo:zone_state:jordan.
+
+    async def proximity_events(r, users, lo, hi):
+        return [{
+            "observer": "jordan", "person": "alex", "band": "same_room",
+            "first_seen": t - 430, "last_seen": t - 420, "samples": 6,
+        }]
+    monkeypatch.setattr(geo, "_proximity_events", proximity_events)
+
+    await geo._notify_presence(r, "alex", "departed", HOME, now=t)
+
+    assert ("jordan", "Alex left Home", "") in world
+    assert ("sam", "Alex left Home", "") in world
+
+
+@pytest.mark.asyncio
+async def test_a_departure_only_counts_bluetooth_after_the_dwell(monkeypatch):
+    """A seven-minute-old sighting is outside the departure dwell window, so
+    it cannot make two people count as travelling together now."""
+    r = R()
+    t = time.time()
+
+    async def proximity_events(r, users, lo, hi):
+        return [{
+            "observer": "jordan", "person": "alex", "band": "same_room",
+            "first_seen": t - 430, "last_seen": t - 420, "samples": 4,
+        }]
+    monkeypatch.setattr(geo, "_proximity_events", proximity_events)
+
+    assert await geo._close_others_now(
+        r, "alex", {"jordan"}, t, window_s=geo.DEPART_DWELL_S,
+    ) == set()
+    assert await geo._close_others_now(
+        r, "alex", {"jordan"}, t, window_s=geo.proximity.NEAR_NOW_S,
+    ) == {"jordan"}
