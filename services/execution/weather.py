@@ -508,6 +508,40 @@ def _forecast_key(loc: dict, units: str) -> str:
     return f"weather:forecast:v{wx._CACHE_VERSION}:{loc['latitude']:.3f},{loc['longitude']:.3f}:{units}"
 
 
+def _needs_city_name(name: str | None) -> bool:
+    """True when the location name is generic and should be replaced with an actual city."""
+    if not name:
+        return True
+    return str(name).strip().lower() in ("", "where you are")
+
+
+async def _city_name_for(lat: float, lon: float) -> str | None:
+    """Resolve a city name for coordinates via the geo service."""
+    from services.common.http import get_client
+    from services.config import GEO_SVC_URL, INTERNAL_SECRET
+
+    rlat = round(lat, 2)
+    rlon = round(lon, 2)
+    try:
+        async with get_client().get(
+            f"{GEO_SVC_URL.rstrip('/')}/city-name",
+            params={"lat": rlat, "lon": rlon},
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=3),
+        ) as resp:
+            if resp.status != 200:
+                return None
+            data = await resp.json(content_type=None)
+            name = (data or {}).get("name")
+            if isinstance(name, str):
+                name = name.strip()
+                if name:
+                    return name
+    except Exception as e:
+        log.debug(f"[weather] geo city-name lookup failed: {type(e).__name__}: {e}")
+    return None
+
+
 async def forecast_for(loc: dict, cfg: dict | None = None, *, max_age_s: float = FRESH_S,
                        units: str | None = None) -> dict | None:
     """The forecast at ``loc``: from the cache when fresh, else from Open-Meteo.
@@ -515,6 +549,10 @@ async def forecast_for(loc: dict, cfg: dict | None = None, *, max_age_s: float =
     When Open-Meteo fails the last cached forecast (up to 6 h old) comes back
     marked ``stale``; None only when there has never been one.
     """
+    if _needs_city_name(loc.get("name")):
+        city = await _city_name_for(loc["latitude"], loc["longitude"])
+        if city:
+            loc = {**loc, "name": city}
     cfg = cfg if cfg is not None else await settings()
     units = wx.units_for(units) if units else units_of(cfg)
     key = _forecast_key(loc, units)
@@ -536,6 +574,7 @@ async def forecast_for(loc: dict, cfg: dict | None = None, *, max_age_s: float =
         log.warning(f"[weather] Open-Meteo failed for {loc.get('name') or 'a location'}: {type(e).__name__}: {e}")
         if cached:
             cached["stale"] = True
+            cached["location"]["name"] = loc.get("name") or cached["location"].get("name")
             return cached
         return None
     try:
