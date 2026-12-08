@@ -974,7 +974,9 @@ async def lifespan(app: FastAPI):
     _sync_gateway_runtime_config()
 
     log.info("Gateway starting up...")
-    engine.load()
+    # ``load`` embeds the phrasebook through RAG with a blocking urllib call:
+    # run it off the event loop so startup cannot stall SSE heartbeats/WebSockets.
+    await asyncio.to_thread(engine.load)
     # Initialize the client explicitly on startup
     get_http_client()
     jq = await get_job_queue()
@@ -3068,7 +3070,14 @@ async def _resolve_identity_from_media_token(request: Request) -> Any | None:
     try:
         return await resolve_identity(who)
     except HTTPException as e:
+        # Identity being restarted or briefly unreachable is not an authentication
+        # failure: turning its 502/503/504 into 401 made every player show a
+        # sign-in error and every client discard a perfectly good media token.
+        if e.status_code >= 500:
+            raise HTTPException(status_code=503, detail="Identity service temporarily unavailable") from e
         raise HTTPException(status_code=401, detail=f"Authentication required: {e.detail}") from e
+    except (aiohttp.ClientError, TimeoutError) as e:
+        raise HTTPException(status_code=503, detail="Identity service temporarily unavailable") from e
 
 
 #: How often a key check is tried while Identity does not answer, and the
@@ -5273,7 +5282,9 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
         )
 
     # 3. Semantic Routing (Fast Path Detection)
-    intent, confidence = engine.classify(query)
+    # ``classify`` may do a blocking ``/rag/embed`` round trip; keep it off the
+    # event loop so media SSE streams, heartbeats and MA WebSockets stay live.
+    intent, confidence = await asyncio.to_thread(engine.classify, query)
     log.info(f"[FastPath] classify result: intent='{intent}' confidence={confidence:.3f} is_active={engine.is_active} threshold={engine.FAST_PATH_CONFIDENCE}")
     if not grounded and is_plain_media_command(query):
         # "Can you skip this track?" scored 0.79 and went to the model, which said it

@@ -1,5 +1,5 @@
 import { getServerOrigin } from '../../../lib/serverUrl';
-import { ensureMediaToken } from '../../../lib/mediaToken';
+import { ensureMediaToken, refreshMediaToken } from '../../../lib/mediaToken';
 import type { MediaEvent } from '../store/ingest';
 
 /** Poll this often while the stream is down (Section 7.2). */
@@ -8,6 +8,8 @@ export const FALLBACK_POLL_MS = 10_000;
 export const FALLBACK_AFTER_MS = 5_000;
 /** Reopen a stream the server closed (EventSource gives up on HTTP errors). */
 export const REOPEN_MS = 3_000;
+/** Never wait longer than this between reopens, however long the outage lasts. */
+export const MAX_REOPEN_MS = 30_000;
 
 export type StreamState = 'connecting' | 'open' | 'closed';
 
@@ -15,7 +17,7 @@ const EVENT_TYPES = ['snapshot', 'player', 'queue', 'heartbeat'] as const;
 
 export interface MediaEventStreamOptions {
   /** The stream URL, or null when it cannot be built (no token yet). */
-  url?: () => Promise<string | null>;
+  url?: (opts?: { refresh?: boolean }) => Promise<string | null>;
   onEvent: (event: MediaEvent) => void;
   onState?: (state: StreamState) => void;
   /** One status fetch, used while the stream is down. */
@@ -24,8 +26,11 @@ export interface MediaEventStreamOptions {
 }
 
 /** `/api/media/events` signed with the media token (EventSource cannot send headers). */
-export async function mediaEventsUrl(): Promise<string | null> {
-  const mt = await ensureMediaToken();
+export async function mediaEventsUrl(opts?: { refresh?: boolean }): Promise<string | null> {
+  // A refused EventSource means the server rejected the token it was handed
+  // (expired, clock skew, sign-out). The in-memory token can still look
+  // unexpired, so a plain ensure would loop forever on the same rejection.
+  const mt = opts?.refresh ? await refreshMediaToken() : await ensureMediaToken();
   if (!mt) return null;
   const base = getServerOrigin().replace(/\/+$/, '');
   return `${base}/api/media/events?user=${encodeURIComponent(mt.user)}&mt=${encodeURIComponent(mt.token)}`;
@@ -48,6 +53,8 @@ export class MediaEventStream {
   private fallbackTimer: ReturnType<typeof setTimeout> | null = null;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private reopenTimer: ReturnType<typeof setTimeout> | null = null;
+  private reopenDelayMs = REOPEN_MS;
+  private forceRefresh = false;
   private readonly opts: Required<Omit<MediaEventStreamOptions, 'onState' | 'EventSourceImpl'>> & Pick<MediaEventStreamOptions, 'onState' | 'EventSourceImpl'>;
 
   constructor(opts: MediaEventStreamOptions) {
@@ -72,6 +79,8 @@ export class MediaEventStream {
     this.stopped = true;
     this.closeSource();
     this.clearTimers();
+    this.reopenDelayMs = REOPEN_MS;
+    this.forceRefresh = false;
     this.setState('closed');
   }
 
@@ -84,9 +93,10 @@ export class MediaEventStream {
   private async open(): Promise<void> {
     this.setState('connecting');
     this.armFallback();
+    const refresh = this.forceRefresh;
     let url: string | null;
     try {
-      url = await this.opts.url();
+      url = await this.opts.url(refresh ? { refresh: true } : undefined);
     } catch {
       url = null;
     }
@@ -97,10 +107,15 @@ export class MediaEventStream {
       this.scheduleReopen();
       return;
     }
+    // Only a URL we can actually use proves the refreshed token worked. If the
+    // refresh failed (RAG/media still restarting) keep forcing it on the next
+    // retry, so the rejected token in the cache is never sent again.
+    this.forceRefresh = false;
     const source = new Impl(url);
     this.source = source;
     source.onopen = () => {
       if (this.source !== source) return;
+      this.reopenDelayMs = REOPEN_MS;
       this.setState('open');
       this.stopFallback();
     };
@@ -108,6 +123,9 @@ export class MediaEventStream {
       if (this.source !== source) return;
       // CONNECTING: the browser is already retrying. CLOSED: it gave up.
       if (source.readyState === Impl.CLOSED) {
+        // The server refused this URL, most often an expired token. Rebuild it
+        // from a brand new signed token, never the cached one that was rejected.
+        this.forceRefresh = true;
         this.closeSource();
         this.scheduleReopen();
         this.down();
@@ -160,10 +178,12 @@ export class MediaEventStream {
 
   private scheduleReopen(): void {
     if (this.reopenTimer || this.stopped) return;
+    const delay = this.reopenDelayMs;
+    this.reopenDelayMs = Math.min(this.reopenDelayMs * 2, MAX_REOPEN_MS);
     this.reopenTimer = setTimeout(() => {
       this.reopenTimer = null;
       if (!this.stopped) void this.open();
-    }, REOPEN_MS);
+    }, delay);
   }
 
   private closeSource(): void {

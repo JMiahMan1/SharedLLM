@@ -104,6 +104,12 @@ _reranker_lock = threading.Lock()
 EMBEDDING_MODEL = ""  # Set from the embedding_model setting in the lifespan
 EMBEDDING_DIM = DEFAULT_EMBEDDING_DIM
 
+#: ONNX Runtime defaults let its CPU arena grow without limit and use every
+#: core; on a loaded host that doubled this service's RSS (0.94 GB -> 4.11 GB).
+#: Two threads and no arena keep memory flat across large embed batches.
+ONNX_THREADS: int = max(1, int(os.getenv("RAG_ONNX_THREADS") or "2"))
+ONNX_CPU_MEM_ARENA: bool = os.getenv("RAG_ONNX_CPU_MEM_ARENA", "false").lower() in ("1", "true", "yes")
+
 
 def _conn():
     assert conn is not None, "RAG database not initialized"
@@ -330,7 +336,15 @@ async def lifespan(app: FastAPI):
 def _init_embedder(model_name: str):
     from fastembed import TextEmbedding  # pyright: ignore[reportMissingImports]
 
-    return TextEmbedding(model_name=model_name)
+    try:
+        return TextEmbedding(
+            model_name=model_name,
+            threads=ONNX_THREADS,
+            enable_cpu_mem_arena=ONNX_CPU_MEM_ARENA,
+        )
+    except TypeError:
+        # A stub/simple embedder (tests) may accept only ``model_name``.
+        return TextEmbedding(model_name=model_name)
 
 
 def _ensure_dimension_consistent(connection):
@@ -1170,7 +1184,15 @@ def _get_reranker():
         if reranker is None:
             from fastembed.rerank.cross_encoder import TextCrossEncoder
 
-            reranker = TextCrossEncoder(model_name=RERANK_MODEL)
+            try:
+                reranker = TextCrossEncoder(
+                    model_name=RERANK_MODEL,
+                    threads=ONNX_THREADS,
+                    enable_cpu_mem_arena=ONNX_CPU_MEM_ARENA,
+                )
+            except TypeError:
+                # A stub/simple cross-encoder (tests) may accept only ``model_name``.
+                reranker = TextCrossEncoder(model_name=RERANK_MODEL)
     return reranker
 
 
