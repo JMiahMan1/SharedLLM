@@ -39,6 +39,24 @@ describe('NotificationLockCard', () => {
     expect(savedRules!.notification_toggle_allowed).toEqual(['family_presence']);
   });
 
+  it('does not offer Guardian apps as a switch for a minor', async () => {
+    server.use(
+      http.get('/api/screen-time/kid/status', () =>
+        HttpResponse.json({
+          username: 'kid',
+          day: '2026-11-08',
+          rules: {},
+        }),
+      ),
+    );
+
+    renderWithProviders(<NotificationLockCard username="kid" name="Emma" />);
+    fireEvent.click(await screen.findByTestId('notify-show-all'));
+
+    expect(screen.queryByTestId('notify-lock-row-guardian_apps')).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: /Guardian apps/ })).not.toBeInTheDocument();
+  });
+
   it('honours a saved allow-list and removes one on a second tap', async () => {
     let savedRules: Record<string, unknown> | null = null;
 

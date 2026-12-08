@@ -35,9 +35,11 @@ export default function NotificationLockCard({ username, name, testId = 'guardia
   const allowed = new Set((Array.isArray(rawAllowed) ? rawAllowed : []).filter((id) => !disabled.has(id)));
 
   // Every category the minor can even see (admin notices are grown-ups'); the
-  // safety kind is shown locked rather than offered, so it is clear nothing
-  // here can disable or unlock it.
-  const toggleable = NOTIFICATION_CATEGORIES.filter((c) => !c.adminOnly && c.id !== 'family_safety');
+  // safety kind and the parents-only Guardian apps kind are not offered here,
+  // so it is clear nothing on this card can disable or unlock them.
+  const toggleable = NOTIFICATION_CATEGORIES.filter(
+    (c) => !c.adminOnly && c.id !== 'family_safety' && c.id !== 'guardian_apps',
+  );
 
   const saveMutation = useMutation({
     mutationFn: (updated: Partial<ScreenRules>) => {

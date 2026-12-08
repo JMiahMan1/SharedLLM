@@ -23,6 +23,7 @@ export const NOTIFICATION_CATEGORIES: NotificationCategory[] = [
     description: 'Low battery, school arrivals, long stops somewhere unknown, and On my way.',
     note: 'SOS alerts always come through, even with this off.',
   },
+  { id: 'guardian_apps', label: 'Guardian apps', description: "New apps needing approval and flagged apps on children's devices.", note: 'Urgent safety flags always come through, even with this off.' },
   { id: 'health', label: 'Health and fitness', description: 'Step goals reached and your weekly summary.' },
   { id: 'leave_by', label: 'Time to leave', description: 'When to head out to reach your next event on time.' },
   { id: 'calendar', label: 'Calendar reminders', description: 'Before events on your calendars.' },

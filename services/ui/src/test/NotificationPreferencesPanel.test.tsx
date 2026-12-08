@@ -40,6 +40,27 @@ describe('NotificationPreferencesPanel', () => {
     await waitFor(() => expect(bible).toHaveAttribute('aria-checked', 'false'));
   });
 
+  it('shows a Guardian apps switch and saves it independently of family safety', async () => {
+    let saved: Record<string, boolean> | null = null;
+    server.use(
+      http.get('/api/users/me/notification-preferences', () => HttpResponse.json({})),
+      http.put('/api/users/me/notification-preferences', async ({ request }) => {
+        saved = (await request.json()) as Record<string, boolean>;
+        return HttpResponse.json(saved);
+      }),
+    );
+    renderWithProviders(<NotificationPreferencesPanel />);
+
+    const guardian = await screen.findByRole('switch', { name: 'Guardian apps' });
+    await waitFor(() => expect(guardian).not.toBeDisabled());
+    fireEvent.click(guardian);
+
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved!.guardian_apps).toBe(false);
+    expect(saved!.family_safety).toBe(true);
+    await waitFor(() => expect(guardian).toHaveAttribute('aria-checked', 'false'));
+  });
+
   it('accepts preferences wrapped in a preferences object', async () => {
     server.use(
       http.get('/api/users/me/notification-preferences', () =>

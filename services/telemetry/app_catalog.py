@@ -939,7 +939,7 @@ def _flag_notice(parent: str, child: dict[str, Any], verdict: dict[str, Any], fl
     always = any(f["category"] in guardian.concern_monitor.ALWAYS_ON for f in flags)
     return {
         "user": parent,
-        "category": "family_safety",
+        "category": "guardian_apps",
         "kind": "app_flag",
         "priority": 5 if always else 4 if worst == "severe" else 3,
         "title": f"{verdict['label']} on {name}'s {guardian._device(child)}",
@@ -959,7 +959,7 @@ def _group_notice(parent: str, child: dict[str, Any], verdicts: list[dict[str, A
     names = ", ".join(v["label"] for v in verdicts[:4]) + (" and more" if len(verdicts) > 4 else "")
     return {
         "user": parent,
-        "category": "family_safety",
+        "category": "guardian_apps",
         "kind": "app_flag",
         "priority": 3,
         "title": f"{len(verdicts)} apps on {name}'s {guardian._device(child)} need a look",
@@ -1032,10 +1032,11 @@ def request_notice(parent: str, child: dict[str, Any], waiting: dict[str, Any], 
     name = child.get("display_name") or child["username"]
     request_id = waiting.get("request_id")
     return notify.notice(
-        parent, "family_safety", "New app to approve",
+        parent, "guardian_apps", "New app to approve",
         f"{name} installed {verdict['label']} and is waiting for your OK. {app_vetting.verdict_line(verdict)}",
         link=notify.link("member", username=child["username"],
                          focus=f"guard-{request_id}" if request_id is not None else None),
+        audience="parents",
         tag=f"guard-app:{child['username']}:{verdict['package']}",
         replace=True,
         actions=[

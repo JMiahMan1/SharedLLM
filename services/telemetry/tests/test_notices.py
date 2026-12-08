@@ -164,6 +164,19 @@ def test_sos_is_delivered_even_with_family_safety_off(client, rc, sent, identity
     assert [n["title"] for n in _outbox(client, "sam")] == ["SOS from Alex"]
 
 
+def test_guardian_apps_can_be_turned_off_but_an_urgent_flag_still_comes_through():
+    off = {"guardian_apps": False}
+    assert notices.wanted(off, "guardian_apps", 3) is False
+    assert notices.wanted(off, "guardian_apps", 4) is False
+    # Self-harm and exploitation flags are ALWAYS_ON at priority 5.
+    assert notices.wanted(off, "guardian_apps", 5) is True
+
+
+def test_family_safety_and_guardian_apps_are_independent_switches():
+    assert notices.wanted({"guardian_apps": False}, "family_safety", 3) is True
+    assert notices.wanted({"family_safety": False}, "guardian_apps", 3) is True
+
+
 def test_preferences_are_cached_briefly(client, rc, sent, identity):
     for _ in range(3):
         client.post("/api/telemetry/notify", headers=HEADERS, json={**LINKED, "user": "sam", "title": "x"})

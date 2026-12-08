@@ -189,6 +189,36 @@ def test_an_app_request_notice_carries_the_verdict(wired, monkeypatch):
     assert waiting["waiting"] == {"child": "kid", "request_id": 9, "label": "Roblox"}
 
 
+@pytest.mark.parametrize("kind,target,label,category", [
+    ("app", "com.roblox.client", "Roblox", "guardian_apps"),
+    ("app_unblock", "com.roblox.client", "Roblox", "guardian_apps"),
+    ("site", "minecraft.net", "", "family_safety"),
+    ("permission", "com.snapchat.android|camera", "Snapchat", "family_safety"),
+])
+def test_only_app_requests_use_the_guardian_apps_category(wired, monkeypatch, kind, target, label, category):
+    """A new or unblocked app is a Guardian apps notice; a permission or site
+    request stays a family safety notice."""
+    sent = []
+
+    async def _as_caller(request, method, path, **kw):
+        return 200, {"request": {"id": 9, "username": "kid", "kind": kind, "target": target,
+                                 "label": label}, "notify": ["dad"]}
+
+    async def _send(payload, **kw):
+        sent.append(payload)
+        return True
+
+    monkeypatch.setattr(gateway_main, "_identity_as_caller", _as_caller)
+    monkeypatch.setattr(gateway_main._notify, "send", _send)
+    wired["answers"][("identity", "GET", "/api/internal/guardian/children")] = (200, {"children": []})
+    wired["answers"][("telemetry", "POST", "/api/telemetry/apps/catalog")] = (200, {"catalog": {}})
+
+    r = wired["client"].post("/api/guard/requests", json={"kind": kind, "target": target, "label": label})
+    assert r.status_code == 200
+    assert [n["category"] for n in sent] == [category]
+    assert sent[0]["audience"] == "parents"
+
+
 # --- the new checks on the card ----------------------------------------------
 
 #: Every field the Apps card's API now carries per app (services/ui/src/types/api.ts AppVerdict).

@@ -1,5 +1,6 @@
 """Push data in identity (docs/PUSH.md): topics, preferences, UnifiedPush."""
 import re
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,6 +10,12 @@ import services.identity.main as main
 from services.identity import push
 from services.identity.main import app, require_api_key, require_internal
 from services.identity.models import UnifiedPushRegistration, User, UserNotificationPreference
+from services.telemetry import notices
+
+ROOT = Path(__file__).resolve().parents[3]
+UI_CATEGORIES = ROOT / "services" / "ui" / "src" / "lib" / "notificationCategories.ts"
+ANDROID_CATEGORIES = (ROOT / "services" / "ui" / "android" / "app" / "src" / "main" / "java"
+                      / "com" / "jarvisos" / "app" / "PushCategories.java")
 
 
 @pytest.fixture(name="session")
@@ -76,6 +83,42 @@ def test_put_changes_only_the_named_switches(as_user):
     client.put("/api/users/me/notification-preferences", json={"preferences": {"jobs": False}})
     prefs = client.get("/api/users/me/notification-preferences").json()["preferences"]
     assert prefs["bible"] is False and prefs["jobs"] is False and prefs["chat"] is True
+
+
+def test_every_notification_category_is_known_in_every_settings_surface():
+    """A category the settings UI sends must never be refused with a 422.
+
+    Identity, telemetry, the web switch list and the Android channel list are
+    separate files, so this pins them together: adding a switch anywhere
+    without the rest fails here instead of on a person's phone.
+    """
+    ui_ids = set(re.findall(r"id:\s*'([a-z_]+)'", UI_CATEGORIES.read_text(encoding="utf-8")))
+    java = ANDROID_CATEGORIES.read_text(encoding="utf-8")
+    constants = dict(re.findall(r'static final String (\w+) = "([a-z_]+)";', java))
+    category_ids = set()
+    for literal, constant in re.findall(r'new Category\((?:("?[a-z_]+"?)|(\w+))', java):
+        if literal:
+            category_ids.add(literal.strip('"'))
+        else:
+            category_ids.add(constants[constant])
+
+    assert set(push.CATEGORIES) == set(notices.KNOWN_CATEGORIES)
+    assert set(push.CATEGORIES) == ui_ids
+    assert set(push.CATEGORIES) <= category_ids
+
+
+def test_a_non_admin_parent_can_save_the_full_map_including_new_categories(as_user):
+    client = as_user("mom")
+    full = {c: True for c in push.CATEGORIES if c != "admin"}
+    full["guardian_apps"] = False
+    resp = client.put("/api/users/me/notification-preferences", json={"preferences": full})
+    assert resp.status_code == 200
+    prefs = resp.json()["preferences"]
+    assert prefs["garden"] is True
+    assert prefs["guardian_apps"] is False
+    assert prefs["family_safety"] is True
+    saved = client.get("/api/users/me/notification-preferences").json()["preferences"]
+    assert saved == prefs
 
 
 def test_put_rejects_unknown_categories_and_non_booleans(as_user):

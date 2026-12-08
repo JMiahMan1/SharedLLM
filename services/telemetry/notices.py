@@ -28,7 +28,7 @@ DEFAULT_CATEGORY = "general"
 #: Known categories: used for preference defaults and UI switches.
 KNOWN_CATEGORIES = frozenset({
     "admin", "app_updates", "bible", "calendar", "chat", "call",
-    "family_presence", "family_safety", "garden", "games", "health", "home",
+    "family_presence", "family_safety", "garden", "games", "guardian_apps", "health", "home",
     "jobs", "leave_by", "raven", "reports", "timers", "weather", "weather_warning",
 })
 ACTION_TYPES = ("view", "callback", "reply")
@@ -160,10 +160,10 @@ def parse(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def wanted(preferences: dict[str, bool] | None, category: str, priority: int) -> bool:
-    """Whether the person receives this category. An SOS (family_safety at
-    priority 5) always goes through; unknown categories and an unreadable
-    preference set count as on."""
-    if category == "family_safety" and priority == 5:
+    """Whether the person receives this category. An SOS or an urgent safety
+    flag (family_safety or guardian_apps at priority 5) always goes through;
+    unknown categories and an unreadable preference set count as on."""
+    if category in ("family_safety", "guardian_apps") and priority == 5:
         return True
     return bool((preferences or {}).get(category, True))
 

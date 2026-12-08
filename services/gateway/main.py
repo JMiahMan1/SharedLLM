@@ -9709,7 +9709,8 @@ def _my_screen_time() -> dict:
 
 async def _screen_time_notice(users: list[str], title: str, body: str, target: dict,
                               actions: list[dict] | None = None, tag: str | None = None,
-                              *, kind: str = "screen_time", audience: str = "all") -> None:
+                              *, kind: str = "screen_time", audience: str = "all",
+                              category: str = "family_safety") -> None:
     """Tell people about a screen-time or family-safety event.
 
     ``actions`` adds buttons (a parent's Approve / Disapprove); a tap on the
@@ -9719,7 +9720,7 @@ async def _screen_time_notice(users: list[str], title: str, body: str, target: d
     """
     for user in users or []:
         try:
-            payload = _notify.notice(user, "family_safety", title, body, link=target, actions=actions,
+            payload = _notify.notice(user, category, title, body, link=target, actions=actions,
                                      tag=tag or f"screen-time:{user}", replace=bool(tag),
                                      kind=kind, audience=audience)
             await _notify.send(payload)
@@ -10359,6 +10360,7 @@ async def ask_a_parent(request: Request, payload: dict) -> tuple[int, dict]:
             actions=_decide_actions("guard_decide", request_id, "approve") if request_id is not None else None,
             tag=tag,
             kind="guardian_request", audience="parents",
+            category="guardian_apps" if asked.get("kind") in app_vetting_routes.REQUEST_KINDS else "family_safety",
         )
     return status, {k: v for k, v in (body or {}).items() if k != "notify"}
 
@@ -19792,7 +19794,7 @@ async def beloved_cycle_support_set(request: Request):
     found = await _beloved_couple_for_user(user)
     if not found:
         raise HTTPException(status_code=404, detail="Not available.")
-    token, chat, people = found
+    token, _chat, people = found
     role = str((people.get(user) or {}).get("family_role") or "").strip().lower()
     if role != "mother":
         raise HTTPException(status_code=403, detail="Only the wife can change this setting.")
