@@ -494,3 +494,180 @@ async def test_a_phantom_followed_by_silence_is_still_not_a_departure(world):
     await geo._presence_transition(r, "jordan", 39.7350, -104.9804, t + 48, acc=93.0, speed=17.0)
     assert await geo._presence_transition(r, "jordan", 39.7391, -104.9900, t + 200, acc=15.0) == []
     assert world == []
+
+
+# --- Co-traveler detection -------------------------------------------------
+
+def _trip(user, start, *, end=None, end_loc=None, bt_vehicle=None):
+    end = start + 1800 if end is None else end
+    trip = {
+        "id": f"trip_{user}_{int(start)}",
+        "user_id": user,
+        "user_name": user.title(),
+        "start_time": start,
+        "end_time": end,
+        "last_moving_time": end,
+        "last_point_time": end,
+        "start_location": {"name": "Work", "latitude": 39.8725, "longitude": -105.2257},
+        "end_location": end_loc or {"name": "Home", "latitude": 39.7392, "longitude": -104.9903},
+        "distance_miles": 14.2,
+        "status": "in_progress",
+    }
+    if bt_vehicle:
+        trip["bt_vehicle_id"] = bt_vehicle
+    return trip
+
+
+def _fix(r, user, lat, lon, t):
+    r.z.setdefault(f"geo:history:{user}", {})[json.dumps({"lat": lat, "lon": lon, "t": t})] = t
+
+
+@pytest.mark.asyncio
+async def test_active_trips_with_offset_gps_are_the_same_drive(world, monkeypatch):
+    """Two phones report their end points 30-60 s apart at highway speed, so
+    the recorded end locations are ~1.2 km apart even though the trip started
+    together. They are still one drive."""
+    async def tracked(r):
+        return ["alex", "jordan", "sam"]
+    monkeypatch.setattr(geo, "_tracked_users", tracked)
+
+    r = R()
+    t = time.time()
+    home = {"name": "Home", "latitude": 39.7392, "longitude": -104.9903}
+    drift = {"name": "Location (39.7500, -104.9903)", "latitude": 39.7500, "longitude": -104.9903}
+    for user, start, end, loc in (
+        ("alex", t - 1800, t - 200, home),
+        ("jordan", t - 1790, t - 50, drift),
+    ):
+        r.kv[f"geo:active_trip:{user}"] = json.dumps(_trip(user, start, end=end, end_loc=loc))
+
+    assert "jordan" in await geo._co_travelers(r, "alex")
+    assert "alex" in await geo._co_travelers(r, "jordan")
+
+    await geo._notify_presence(r, "alex", "departed", WORK, now=t)
+    await geo._notify_presence(r, "alex", "arrived", HOME, now=t)
+    assert not any(user == "jordan" for user, *_ in world)
+    assert ("sam", "Alex arrived at Home", "") in world
+
+
+@pytest.mark.asyncio
+async def test_trips_in_the_same_bluetooth_vehicle_are_one_drive(world):
+    r = R()
+    t = time.time()
+    drift = {"name": "Location (39.7500, -104.9903)", "latitude": 39.7500, "longitude": -104.9903}
+    r.kv["geo:active_trip:alex"] = json.dumps(_trip("alex", t - 1800, end=t - 200, bt_vehicle="car-1"))
+    r.kv["geo:active_trip:jordan"] = json.dumps(
+        _trip("jordan", t - 1790, end=t - 50, end_loc=drift, bt_vehicle="car-1"),
+    )
+    assert "jordan" in await geo._co_travelers(r, "alex")
+    assert "alex" in await geo._co_travelers(r, "jordan")
+
+
+@pytest.mark.asyncio
+async def test_bluetooth_close_trips_are_one_drive(world, monkeypatch):
+    r = R()
+    t = time.time()
+    drift = {"name": "Location (39.7500, -104.9903)", "latitude": 39.7500, "longitude": -104.9903}
+    r.kv["geo:active_trip:alex"] = json.dumps(_trip("alex", t - 1800, end=t - 200))
+    r.kv["geo:active_trip:jordan"] = json.dumps(_trip("jordan", t - 1790, end=t - 50, end_loc=drift))
+    events = [{
+        "observer": "alex", "person": "jordan", "band": "next_to",
+        "first_seen": t - 1700, "last_seen": t - 300, "samples": 12,
+    }]
+
+    async def proximity_events(r, users, lo, hi):
+        return events
+    monkeypatch.setattr(geo, "_proximity_events", proximity_events)
+
+    assert "jordan" in await geo._co_travelers(r, "alex")
+
+
+@pytest.mark.asyncio
+async def test_departing_work_together_before_trips_start(world, monkeypatch):
+    """Two phones leave Work together before either trip is recorded; the
+    companion is not told about the departure they just shared, while someone
+    far away is."""
+    async def tracked(r):
+        return ["alex", "jordan", "sam"]
+    monkeypatch.setattr(geo, "_tracked_users", tracked)
+
+    r = R()
+    t = time.time()
+    _fix(r, "alex", 39.8705, -105.2257, t)
+    _fix(r, "jordan", 39.8696, -105.2257, t - 10)
+    _fix(r, "sam", 39.7392, -104.9903, t)
+
+    await geo._notify_presence(r, "alex", "departed", WORK, now=t)
+
+    assert not any(user == "jordan" for user, *_ in world)
+    assert ("sam", "Alex left Work", "Home in about 22 min by road.") in world
+
+
+@pytest.mark.asyncio
+async def test_someone_still_inside_work_still_hears_the_departure(world, monkeypatch):
+    """Alex leaves, Jordan is still sitting inside Work (and their phones are
+    close because they are in the same building): Jordan must still hear that
+    Alex left."""
+    async def tracked(r):
+        return ["alex", "jordan", "sam"]
+    monkeypatch.setattr(geo, "_tracked_users", tracked)
+    r = R()
+    t = time.time()
+    _fix(r, "alex", 39.8705, -105.2257, t)
+    _fix(r, "jordan", 39.8725, -105.2257, t)
+    r.kv["geo:zone_state:jordan"] = json.dumps({"zone": "zone.work", "t": t})
+
+    async def proximity_events(r, users, lo, hi):
+        return [{
+            "observer": "jordan", "person": "alex", "band": "same_room",
+            "first_seen": t - 60, "last_seen": t, "samples": 8,
+        }]
+    monkeypatch.setattr(geo, "_proximity_events", proximity_events)
+
+    await geo._notify_presence(r, "alex", "departed", WORK, now=t)
+
+    assert ("jordan", "Alex left Work", "Home in about 22 min by road.") in world
+
+
+@pytest.mark.asyncio
+async def test_someone_already_home_still_hears_an_arrival(world, monkeypatch):
+    """Jordan is already sitting at Home when Alex arrives after a solo drive.
+    Their phones are naturally close and share the same GPS area, but Jordan
+    must still get the arrival notice."""
+    async def tracked(r):
+        return ["alex", "jordan", "sam"]
+    monkeypatch.setattr(geo, "_tracked_users", tracked)
+    r = R()
+    t = time.time()
+    _fix(r, "jordan", 39.7392, -104.9903, t)
+    r.kv["geo:zone_state:jordan"] = json.dumps({"zone": "zone.home", "t": t - 3600})
+
+    async def proximity_events(r, users, lo, hi):
+        return [{
+            "observer": "jordan", "person": "alex", "band": "next_to",
+            "first_seen": t - 30, "last_seen": t, "samples": 10,
+        }]
+    monkeypatch.setattr(geo, "_proximity_events", proximity_events)
+
+    await geo._notify_presence(r, "alex", "arrived", HOME, now=t)
+
+    assert ("jordan", "Alex arrived at Home", "") in world
+
+
+@pytest.mark.asyncio
+async def test_two_people_arriving_together_do_not_notify_each_other(world, monkeypatch):
+    async def tracked(r):
+        return ["alex", "jordan", "sam", "dana"]
+    monkeypatch.setattr(geo, "_tracked_users", tracked)
+    r = R()
+    t = time.time()
+    for user in ("alex", "jordan"):
+        r.kv[f"geo:active_trip:{user}"] = json.dumps(_trip(user, t - 1800, end=t - 200))
+
+    await geo._notify_presence(r, "alex", "arrived", HOME, now=t)
+    await geo._notify_presence(r, "jordan", "arrived", HOME, now=t)
+
+    assert not any(user in ("alex", "jordan") for user, *_ in world)
+    assert ("dana", "Alex arrived at Home", "") in world
+    assert ("dana", "Jordan arrived at Home", "") in world
+    assert ("sam", "Alex arrived at Home", "") in world
