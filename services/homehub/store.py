@@ -15,7 +15,7 @@ import os
 import sqlite3
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, fields
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -77,6 +77,7 @@ CREATE TABLE IF NOT EXISTS device_events (
 CREATE INDEX IF NOT EXISTS device_events_time ON device_events(time);
 CREATE INDEX IF NOT EXISTS device_events_user_time ON device_events(user, time);
 CREATE INDEX IF NOT EXISTS device_events_domain_service ON device_events(domain, service);
+CREATE INDEX IF NOT EXISTS device_events_context_id ON device_events(context_id, id DESC);
 -- One row per (event, targeted entity) so "events for this entity" stays fast as the journal grows.
 CREATE TABLE IF NOT EXISTS device_event_targets (
     event_id INTEGER NOT NULL,
@@ -165,6 +166,7 @@ def _migrate(db: sqlite3.Connection) -> None:
         CREATE INDEX device_events_time ON device_events(time);
         CREATE INDEX device_events_user_time ON device_events(user, time);
         CREATE INDEX device_events_domain_service ON device_events(domain, service);
+        CREATE INDEX device_events_context_id ON device_events(context_id, id DESC);
         CREATE TABLE device_event_targets (
             event_id INTEGER NOT NULL,
             entity_id TEXT NOT NULL,
@@ -193,6 +195,7 @@ def _migrate(db: sqlite3.Connection) -> None:
             updated_at TEXT NOT NULL
         );
         """)
+    db.execute("CREATE INDEX IF NOT EXISTS device_events_context_id ON device_events(context_id, id DESC)")
 
 
 def entity_matcher(entity_ids: list[str] | None = None, domains: list[str] | None = None,
@@ -291,8 +294,16 @@ class Store:
         with self._lock:
             return self._db.execute(sql, args)
 
+    def _fetchone(self, sql: str, args: tuple = ()) -> Any:
+        with self._lock:
+            return self._db.execute(sql, args).fetchone()
+
+    def _fetchall(self, sql: str, args: tuple = ()) -> list[Any]:
+        with self._lock:
+            return self._db.execute(sql, args).fetchall()
+
     def get_kv(self, key: str, default: Any = None) -> Any:
-        row = self._exec("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
+        row = self._fetchone("SELECT value FROM kv WHERE key=?", (key,))
         return json.loads(row[0]) if row else default
 
     def set_kv(self, key: str, value: Any) -> None:
@@ -310,7 +321,7 @@ class Store:
 
     def load_config_entries(self) -> list[ConfigEntry]:
         out = []
-        for _eid, doc, secret in self._exec("SELECT entry_id, doc, secret FROM config_entries").fetchall():
+        for _eid, doc, secret in self._fetchall("SELECT entry_id, doc, secret FROM config_entries"):
             data = json.loads(doc)
             data["data"] = self.box.open(secret)
             out.append(_load(ConfigEntry, json.dumps(data)))
@@ -323,26 +334,26 @@ class Store:
         self._exec("INSERT OR REPLACE INTO devices(id, doc) VALUES (?, ?)", (dev.id, _doc(dev)))
 
     def load_devices(self) -> list[DeviceEntry]:
-        return [_load(DeviceEntry, r[0]) for r in self._exec("SELECT doc FROM devices").fetchall()]
+        return [_load(DeviceEntry, r[0]) for r in self._fetchall("SELECT doc FROM devices")]
 
     def save_entity(self, ent: EntityEntry) -> None:
         self._exec("INSERT OR REPLACE INTO entities(entity_id, doc) VALUES (?, ?)", (ent.entity_id, _doc(ent)))
 
     def load_entities(self) -> list[EntityEntry]:
-        return [_load(EntityEntry, r[0]) for r in self._exec("SELECT doc FROM entities").fetchall()]
+        return [_load(EntityEntry, r[0]) for r in self._fetchall("SELECT doc FROM entities")]
 
     def save_area(self, area: Area) -> None:
         self._exec("INSERT OR REPLACE INTO areas(area_id, doc) VALUES (?, ?)", (area.area_id, _doc(area)))
 
     def load_areas(self) -> list[Area]:
-        return [_load(Area, r[0]) for r in self._exec("SELECT doc FROM areas").fetchall()]
+        return [_load(Area, r[0]) for r in self._fetchall("SELECT doc FROM areas")]
 
     def save_blob(self, name: str, value: Any) -> None:
         """A named secret (certificates, token stores) sealed like entry data."""
         self._exec("INSERT OR REPLACE INTO blobs(name, secret) VALUES (?, ?)", (name, self.box.seal(value)))
 
     def load_blob(self, name: str, default: Any = None) -> Any:
-        row = self._exec("SELECT secret FROM blobs WHERE name=?", (name,)).fetchone()
+        row = self._fetchone("SELECT secret FROM blobs WHERE name=?", (name,))
         return self.box.open(row[0]) if row else default
 
     def save_refresh_token(self, token_id: str, public: dict[str, Any], jwt_key: str) -> None:
@@ -350,7 +361,7 @@ class Store:
                    (token_id, json.dumps(public, default=str), self.box.seal({"jwt_key": jwt_key})))
 
     def refresh_token(self, token_id: str) -> tuple[dict[str, Any], str] | None:
-        row = self._exec("SELECT doc, secret FROM refresh_tokens WHERE id=?", (token_id,)).fetchone()
+        row = self._fetchone("SELECT doc, secret FROM refresh_tokens WHERE id=?", (token_id,))
         if not row:
             return None
         return json.loads(row[0]), self.box.open(row[1])["jwt_key"]
@@ -359,7 +370,7 @@ class Store:
         assert table in {"config_entries", "devices", "entities", "areas", "history", "automations",
                          "device_events", "device_event_targets",
                          "refresh_tokens", "last_states", "blobs", "tasmota_measured"}
-        return self._exec(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        return self._fetchone(f"SELECT COUNT(*) FROM {table}")[0]
 
     # -- Tasmota templates measured in this household (tasmota_measured.py) ----
     def save_measured_template(self, rec: dict[str, Any]) -> None:
@@ -367,10 +378,11 @@ class Store:
                    (rec["id"], json.dumps(rec, default=str)))
 
     def load_measured_templates(self) -> list[dict[str, Any]]:
-        return [json.loads(r[0]) for r in self._exec("SELECT doc FROM tasmota_measured ORDER BY id").fetchall()]
+        return [json.loads(r[0]) for r in self._fetchall("SELECT doc FROM tasmota_measured ORDER BY id")]
 
     def delete_measured_template(self, rec_id: str) -> bool:
-        return self._exec("DELETE FROM tasmota_measured WHERE id=?", (rec_id,)).rowcount > 0
+        with self._lock:
+            return self._db.execute("DELETE FROM tasmota_measured WHERE id=?", (rec_id,)).rowcount > 0
 
     # -- automations / scripts / scenes ---------------------------------------
     def save_automation(self, item_id: str, kind: str, doc: dict[str, Any]) -> None:
@@ -378,7 +390,7 @@ class Store:
                    (f"{kind}:{item_id}", kind, json.dumps(doc, default=str)))
 
     def load_automations(self, kind: str) -> list[dict[str, Any]]:
-        rows = self._exec("SELECT doc FROM automations WHERE kind=? ORDER BY id", (kind,)).fetchall()
+        rows = self._fetchall("SELECT doc FROM automations WHERE kind=? ORDER BY id", (kind,))
         return [json.loads(r[0]) for r in rows]
 
     def delete_automation(self, item_id: str, kind: str) -> None:
@@ -390,7 +402,7 @@ class Store:
                    (state.entity_id, json.dumps(state.as_dict(), default=str)))
 
     def load_last_states(self) -> list[State]:
-        return [State.from_dict(json.loads(r[0])) for r in self._exec("SELECT doc FROM last_states").fetchall()]
+        return [State.from_dict(json.loads(r[0])) for r in self._fetchall("SELECT doc FROM last_states")]
 
     def record(self, state: State, state_changed: bool, attributes: dict[str, Any] | None = None) -> None:
         """One history row, written now on this connection. ``attributes`` are the recorded ones (default all)."""
@@ -456,7 +468,7 @@ class Store:
             sql += " AND h.state_changed = 1"
         sql += " ORDER BY h.last_updated DESC LIMIT ?"
         args.append(limit + 1)
-        rows = self._exec(sql, tuple(args)).fetchall()
+        rows = self._fetchall(sql, tuple(args))
         truncated = len(rows) > limit
         return [self._history_row(*r) for r in reversed(rows[:limit])], truncated
 
@@ -467,7 +479,7 @@ class Store:
         sql = (f"SELECT h.entity_id, h.state, {HISTORY_ATTRS}, h.last_changed, h.last_updated FROM {HISTORY_FROM} "
                "WHERE h.entity_id = ? AND h.last_updated < ? ORDER BY h.last_updated DESC, h.id DESC LIMIT 1")
         for eid in dict.fromkeys(entity_ids):
-            row = self._exec(sql, (eid, when.timestamp())).fetchone()
+            row = self._fetchone(sql, (eid, when.timestamp()))
             if row is not None:
                 out[eid] = self._history_row(*row)
         return out
@@ -543,8 +555,8 @@ class Store:
         ids = sorted(set(entity_ids))
         for i in range(0, len(ids), 500):
             chunk = ids[i:i + 500]
-            n += self._exec(f"SELECT COUNT(*) FROM history WHERE entity_id IN ({','.join('?' * len(chunk))})",
-                            tuple(chunk)).fetchone()[0]
+            n += self._fetchone(f"SELECT COUNT(*) FROM history WHERE entity_id IN ({','.join('?' * len(chunk))})",
+                                tuple(chunk))[0]
         return n
 
     def purge_orphan_attributes(self, db: sqlite3.Connection | None = None) -> int:
@@ -571,22 +583,21 @@ class Store:
         wal_bytes = os.path.getsize(wal) if os.path.exists(wal) else 0
         since = (now - timedelta(days=days)).timestamp()
         day_ago = (now - timedelta(days=1)).timestamp()
-        q = self._exec
-        page_size = q("PRAGMA page_size").fetchone()[0]
-        free = q("PRAGMA freelist_count").fetchone()[0] * page_size
-        per_day = q("SELECT date(last_updated, 'unixepoch') d, COUNT(*) FROM history WHERE last_updated >= ? "
-                    "GROUP BY d ORDER BY d", (since,)).fetchall()
-        top = q("SELECT entity_id, COUNT(*) c FROM history WHERE last_updated >= ? GROUP BY entity_id "
-                "ORDER BY c DESC, entity_id LIMIT 10", (day_ago,)).fetchall()
-        oldest = q("SELECT MIN(last_updated) FROM history").fetchone()[0]
+        page_size = self._fetchone("PRAGMA page_size")[0]
+        free = self._fetchone("PRAGMA freelist_count")[0] * page_size
+        per_day = self._fetchall("SELECT date(last_updated, 'unixepoch') d, COUNT(*) FROM history WHERE last_updated >= ? "
+                    "GROUP BY d ORDER BY d", (since,))
+        top = self._fetchall("SELECT entity_id, COUNT(*) c FROM history WHERE last_updated >= ? GROUP BY entity_id "
+                "ORDER BY c DESC, entity_id LIMIT 10", (day_ago,))
+        oldest = self._fetchone("SELECT MIN(last_updated) FROM history")[0]
         return {
             "db_bytes": db_bytes, "wal_bytes": wal_bytes, "free_bytes": free,
-            "history_rows": q("SELECT COUNT(*) FROM history").fetchone()[0],
-            "legacy_attribute_rows": q("SELECT COUNT(*) FROM history WHERE attributes_id IS NULL").fetchone()[0],
-            "state_attributes_rows": q("SELECT COUNT(*) FROM state_attributes").fetchone()[0],
+            "history_rows": self._fetchone("SELECT COUNT(*) FROM history")[0],
+            "legacy_attribute_rows": self._fetchone("SELECT COUNT(*) FROM history WHERE attributes_id IS NULL")[0],
+            "state_attributes_rows": self._fetchone("SELECT COUNT(*) FROM state_attributes")[0],
             "oldest": datetime.fromtimestamp(oldest, UTC).isoformat() if oldest is not None else None,
             "rows_per_day": [{"day": d, "rows": n} for d, n in per_day],
-            "rows_last_24h": q("SELECT COUNT(*) FROM history WHERE last_updated >= ?", (day_ago,)).fetchone()[0],
+            "rows_last_24h": self._fetchone("SELECT COUNT(*) FROM history WHERE last_updated >= ?", (day_ago,))[0],
             "top_entities_24h": [{"entity_id": e, "rows": n} for e, n in top],
         }
 
@@ -621,42 +632,45 @@ class Store:
                             caller_address: str | None = None,
                             token: str | None = None) -> int:
         """Write one journal row for a state-changing service call and return its id."""
-        return self._exec(
-            "INSERT INTO device_events(time, domain, service, entity_ids, data_summary, context_id, "
-            "origin, user, source_device, client, kind, automation_id, automation_name, trigger, "
-            "caller_address, token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (time, domain, service, entity_ids, data_summary, context_id, origin, user,
-             source_device, client, kind, automation_id, automation_name, trigger,
-             caller_address, token)).lastrowid
+        with self._lock:
+            return self._db.execute(
+                "INSERT INTO device_events(time, domain, service, entity_ids, data_summary, context_id, "
+                "origin, user, source_device, client, kind, automation_id, automation_name, trigger, "
+                "caller_address, token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (time, domain, service, entity_ids, data_summary, context_id, origin, user,
+                 source_device, client, kind, automation_id, automation_name, trigger,
+                 caller_address, token)).lastrowid
 
     def link_event_targets(self, event_id: int, entity_ids: list[str]) -> None:
         """Tag one journal row with every entity it targets (fast per-entity lookups)."""
         if not entity_ids:
             return
-        self._exec("BEGIN")
-        try:
-            self._db.executemany(
-                "INSERT OR IGNORE INTO device_event_targets(event_id, entity_id) VALUES (?, ?)",
-                [(event_id, eid) for eid in entity_ids])
-            self._exec("COMMIT")
-        except Exception:
-            self._exec("ROLLBACK")
-            raise
+        with self._lock:
+            self._db.execute("BEGIN")
+            try:
+                self._db.executemany(
+                    "INSERT OR IGNORE INTO device_event_targets(event_id, entity_id) VALUES (?, ?)",
+                    [(event_id, eid) for eid in entity_ids])
+                self._db.execute("COMMIT")
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
 
     def link_events(self, event_id: int, linked_event_ids: list[int], relation: str = "related") -> None:
         """Relate journal rows that describe one happening (a relay pulse and the door it opened)."""
         pairs = [(event_id, int(other), relation) for other in linked_event_ids if int(other) != int(event_id)]
         if not pairs:
             return
-        self._exec("BEGIN")
-        try:
-            self._db.executemany(
-                "INSERT OR IGNORE INTO device_event_links(event_id, linked_event_id, relation) VALUES (?, ?, ?)",
-                pairs)
-            self._exec("COMMIT")
-        except Exception:
-            self._exec("ROLLBACK")
-            raise
+        with self._lock:
+            self._db.execute("BEGIN")
+            try:
+                self._db.executemany(
+                    "INSERT OR IGNORE INTO device_event_links(event_id, linked_event_id, relation) VALUES (?, ?, ?)",
+                    pairs)
+                self._db.execute("COMMIT")
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
 
     def event_links(self, event_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
         """``{event id: [{id, relation, ...the other row}]}`` for the given rows, both directions."""
@@ -667,22 +681,22 @@ class Store:
         for i in range(0, len(ids), 400):
             chunk = ids[i:i + 400]
             marks = ",".join("?" * len(chunk))
-            rows = self._exec(
+            rows = self._fetchall(
                 "SELECT l.event_id, l.linked_event_id, l.relation, "
                 "de.id, de.time, de.domain, de.service, de.entity_ids, de.data_summary, de.context_id, "
                 "de.origin, de.user, de.source_device, de.client, de.kind, de.automation_id, "
                 "de.automation_name, de.trigger, de.caller_address, de.token "
                 "FROM device_event_links l JOIN device_events de ON de.id = l.linked_event_id "
-                f"WHERE l.event_id IN ({marks})", tuple(chunk)).fetchall()
+                f"WHERE l.event_id IN ({marks})", tuple(chunk))
             for r in rows:
                 out.setdefault(r[0], []).append({"relation": r[2], **self._device_event_row(*r[3:])})
-            rows = self._exec(
+            rows = self._fetchall(
                 "SELECT l.linked_event_id, l.event_id, l.relation, "
                 "de.id, de.time, de.domain, de.service, de.entity_ids, de.data_summary, de.context_id, "
                 "de.origin, de.user, de.source_device, de.client, de.kind, de.automation_id, "
                 "de.automation_name, de.trigger, de.caller_address, de.token "
                 "FROM device_event_links l JOIN device_events de ON de.id = l.event_id "
-                f"WHERE l.linked_event_id IN ({marks})", tuple(chunk)).fetchall()
+                f"WHERE l.linked_event_id IN ({marks})", tuple(chunk))
             for r in rows:
                 out.setdefault(r[0], []).append({"relation": r[2], **self._device_event_row(*r[3:])})
         return out
@@ -697,9 +711,9 @@ class Store:
         for i in range(0, len(ids), 400):
             chunk = ids[i:i + 400]
             marks = ",".join("?" * len(chunk))
-            rows = self._exec(
+            rows = self._fetchall(
                 f"SELECT event_id, camera_entity_id, clip FROM device_event_clips WHERE event_id IN ({marks})",
-                tuple(chunk)).fetchall()
+                tuple(chunk))
             for eid, camera, raw in rows:
                 try:
                     clip = json.loads(raw)
@@ -718,12 +732,12 @@ class Store:
         self._exec("DELETE FROM sensor_health WHERE entity_id = ?", (entity_id,))
 
     def sensor_health(self, entity_id: str) -> dict[str, Any] | None:
-        row = self._exec("SELECT entity_id, status, since, reason, notified_at, updated_at FROM sensor_health "
-                         "WHERE entity_id = ?", (entity_id,)).fetchone()
+        row = self._fetchone("SELECT entity_id, status, since, reason, notified_at, updated_at FROM sensor_health "
+                         "WHERE entity_id = ?", (entity_id,))
         return self._sensor_health_row(*row) if row is not None else None
 
     def all_sensor_health(self) -> dict[str, dict[str, Any]]:
-        rows = self._exec("SELECT entity_id, status, since, reason, notified_at, updated_at FROM sensor_health").fetchall()
+        rows = self._fetchall("SELECT entity_id, status, since, reason, notified_at, updated_at FROM sensor_health")
         return {r[0]: self._sensor_health_row(*r) for r in rows}
 
     @staticmethod
@@ -742,10 +756,10 @@ class Store:
         except (TypeError, ValueError):
             return False
         start = (ref_dt - timedelta(seconds=max(0.0, within_s))).isoformat()
-        row = self._exec(
+        row = self._fetchone(
             "SELECT 1 FROM device_event_targets t JOIN device_events de ON de.id = t.event_id "
             "WHERE t.entity_id = ? AND de.time >= ? AND de.time <= ? AND de.origin != 'device' LIMIT 1",
-            (entity_id, start, ref_dt.isoformat())).fetchone()
+            (entity_id, start, ref_dt.isoformat()))
         return row is not None
 
     def recent_commands(self, entity_id: str, *, within_s: float, before: str | None = None) -> list[dict[str, Any]]:
@@ -758,14 +772,14 @@ class Store:
         except (TypeError, ValueError):
             return []
         start = (ref_dt - timedelta(seconds=max(0.0, within_s))).isoformat()
-        rows = self._exec(
+        rows = self._fetchall(
             "SELECT de.id, de.time, de.domain, de.service, de.entity_ids, de.data_summary, de.context_id, "
             "de.origin, de.user, de.source_device, de.client, de.kind, de.automation_id, "
             "de.automation_name, de.trigger, de.caller_address, de.token "
             "FROM device_event_targets t JOIN device_events de ON de.id = t.event_id "
             "WHERE t.entity_id = ? AND de.time >= ? AND de.time <= ? AND de.origin != 'device' "
             "ORDER BY de.time DESC LIMIT 20",
-            (entity_id, start, ref_dt.isoformat())).fetchall()
+            (entity_id, start, ref_dt.isoformat()))
         return [self._device_event_row(*r) for r in rows]
 
     def device_events_page(self,
@@ -818,7 +832,7 @@ class Store:
             args.append(end)
         sql += " ORDER BY de.id DESC LIMIT ? OFFSET ?"
         args.extend([limit + 1, offset])
-        rows = self._exec(sql, tuple(args)).fetchall()
+        rows = self._fetchall(sql, tuple(args))
         truncated = len(rows) > limit
         out = [self._device_event_row(*r) for r in rows[:limit]]
         return out, truncated
@@ -845,7 +859,7 @@ class Store:
             sql += " AND de.time <= ?"
             args.append(end)
         sql += " ORDER BY de.id ASC"
-        rows = self._exec(sql, tuple(args)).fetchall()
+        rows = self._fetchall(sql, tuple(args))
         return [self._device_event_row(*r) for r in rows]
 
     def prune_device_events(self, before: str) -> int:
@@ -887,7 +901,7 @@ class Store:
                 args.append(end)
             sql += " ORDER BY de.id DESC LIMIT ?"
             args.append(limit)
-            for r in self._exec(sql, tuple(args)).fetchall():
+            for r in self._fetchall(sql, tuple(args)):
                 out[int(r[0])] = self._device_event_row(*r)
         return sorted(out.values(), key=lambda r: r["time"], reverse=True)[:limit]
 
@@ -952,13 +966,35 @@ class Store:
 
     def device_event_for_context(self, context_id: str) -> dict[str, Any] | None:
         """The journal row (if any) that caused a state change identified by context_id."""
-        row = self._exec(
+        row = self._fetchone(
             "SELECT de.id, de.time, de.domain, de.service, de.entity_ids, de.data_summary, "
             "de.context_id, de.origin, de.user, de.source_device, de.client, de.kind, "
             "de.automation_id, de.automation_name, de.trigger, de.caller_address, de.token "
             "FROM device_events de WHERE de.context_id = ? ORDER BY de.id DESC LIMIT 1",
-            (context_id,)).fetchone()
+            (context_id,))
         return self._device_event_row(*row) if row is not None else None
+
+    def device_events_for_contexts(self, context_ids: Iterable[str] | None) -> dict[str, dict[str, Any]]:
+        """Return newest (MAX(id)) journal row per context_id, in chunks of 400."""
+        if not context_ids:
+            return {}
+        ids = [c for c in dict.fromkeys(context_ids) if c]
+        if not ids:
+            return {}
+        out: dict[str, dict[str, Any]] = {}
+        sql = ("SELECT de.id, de.time, de.domain, de.service, de.entity_ids, de.data_summary, "
+               "de.context_id, de.origin, de.user, de.source_device, de.client, de.kind, "
+               "de.automation_id, de.automation_name, de.trigger, de.caller_address, de.token "
+               "FROM device_events de WHERE de.context_id IN ({}) ORDER BY de.id DESC")
+        for i in range(0, len(ids), 400):
+            chunk = ids[i:i + 400]
+            marks = ",".join("?" * len(chunk))
+            rows = self._fetchall(sql.format(marks), tuple(chunk))
+            for r in rows:
+                ctx = r[6]
+                if ctx not in out:
+                    out[ctx] = self._device_event_row(*r)
+        return out
 
     @staticmethod
     def _device_event_row(eid: int, time: str, domain: str, service: str, entity_ids: str,

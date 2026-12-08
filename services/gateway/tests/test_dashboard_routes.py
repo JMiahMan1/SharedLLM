@@ -315,6 +315,16 @@ def test_logbook_limits(client, perms):
     assert client.get("/api/dashboard/logbook", params={"entity_ids": many}).status_code == 400
 
 
+def test_logbook_multi_entity_forwards_entity_ids_not_entity(client, upstream, perms, member):
+    """Multiple entity_ids are forwarded as entity_ids=... (not entity=) to the hub."""
+    mock_upstream(upstream, "GET", f"{TEST_HA_URL}/api/logbook/", payload=LOG_ROWS)
+    body = client.get("/api/dashboard/logbook", params={"entity_ids": "light.kitchen_main,switch.porch"}).json()
+    assert [e["entity_id"] for e in body["entries"]] == ["switch.porch", "light.kitchen_main"]
+    (_url, kwargs), = _sent(upstream, f"{TEST_HA_URL}/api/logbook/")
+    assert "entity" not in kwargs["params"]
+    assert kwargs["params"]["entity_ids"] == "light.kitchen_main,switch.porch"
+
+
 def test_a_person_without_a_hub_login_reads_through_the_hub_still_filtered(monkeypatch):
     """No stored HA token (a new family member): the read goes to the hub with the internal secret."""
     import services.config as config

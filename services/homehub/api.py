@@ -710,24 +710,33 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
         q = request.query_params
         start_dt = parse_time(start) or datetime.now(UTC) - timedelta(days=1)
         end_dt = parse_time(q.get("end_time"))
-        ids = [q["entity"]] if q.get("entity") else None
+        # Parse entity filter from entity_ids (comma-separated) or entity (single)
+        raw_ids = q.get("entity_ids") or q.get("entity") or ""
+        ids = [e.strip() for e in raw_ids.split(",") if e.strip()] or None
         rows, truncated = await asyncio.to_thread(runtime.store.history_page, ids, start_dt, end_dt,
                                                   changes_only=True)
-        # Enrich logbook rows with command-journal attribution (who, from where, what service).
-        by_context: dict[str, dict[str, Any] | None] = {}
-        for r in rows:
-            cid = r.get("context_id")
-            if cid and cid not in by_context:
-                by_context[cid] = await asyncio.to_thread(
-                    runtime.store.device_event_for_context, cid)
-        out = []
+        # Filter rows by visibility and logbook_continuous FIRST, then collect context_ids
+        filtered_rows = []
+        context_ids: set[str] = set()
         for r in rows:
             eid = r["entity_id"]
             if not p.may_view(eid):
                 continue
             cur = hub.states.get(eid)
             if logbook_continuous(eid, r["attributes"]) or (cur is not None and logbook_continuous(eid, cur.attributes)):
-                continue  # HA's logbook leaves measurements out, asked for by name or not
+                continue
+            filtered_rows.append(r)
+            cid = r.get("context_id")
+            if cid:
+                context_ids.add(cid)
+        # One batched lookup for all context_ids
+        by_context: dict[str, dict[str, Any] | None] = {}
+        if context_ids:
+            by_context = await asyncio.to_thread(
+                runtime.store.device_events_for_contexts, context_ids)
+        out = []
+        for r in filtered_rows:
+            eid = r["entity_id"]
             evt = by_context.get(r.get("context_id")) if r.get("context_id") else None
             row = {"when": r["last_changed"], "state": r["state"], "entity_id": eid,
                    "name": r["attributes"].get("friendly_name") or eid}
