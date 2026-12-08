@@ -3,3 +3,4 @@
 # them, prepares them and publishes ghcr.io/jmiahman1/sharedllm-osrm. A region
 # a trip has been in but is missing here is reported by geo (/map/regions).
 https://download.geofabrik.de/north-america/us/arizona-latest.osm.pbf
+https://download.geofabrik.de/north-america/us-west/us-west-latest.osm.pbf
