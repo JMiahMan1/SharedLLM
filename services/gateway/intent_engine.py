@@ -28,12 +28,12 @@ log = logging.getLogger("gateway.intent_engine")
 #: not pay for an embedding round trip (or grow the RAG embedder's memory).
 MAX_SEMANTIC_QUERY_CHARS = 300
 #: Startup vectorization may wait for the RAG service to finish loading its model.
-STARTUP_EMBED_TIMEOUT_S = 10.0
+STARTUP_EMBED_TIMEOUT_S = 30.0
 #: A single classification must never stall a gateway request on the RAG service.
 QUERY_EMBED_TIMEOUT_S = 2.0
 #: Retrying the whole phrasebook embeds 108 phrases, which can exceed the
 #: single-query budget on a busy host, so it gets its own longer timeout.
-RETRY_EMBED_TIMEOUT_S = 5.0
+RETRY_EMBED_TIMEOUT_S = 30.0
 #: Retry a failed startup vectorization this often while the gateway serves.
 LAZY_RETRY_SECONDS = 30.0
 #: RAG's ``/rag/embed`` accepts at most this many texts per request.
@@ -381,6 +381,12 @@ class IntentEngine:
             log.error(f"Failed to read phrasebook at {self.phrasebook_path}: {e}. Semantic Routing disabled.")
             return
 
+        # Acquire the retry lock so a concurrent _retry_vectorize() cannot
+        # race with the initial load (both embed the full phrasebook).
+        if not self._retry_lock.acquire(blocking=False):
+            # Another thread is already embedding; leave the router inactive
+            # and let the other thread finish.
+            return
         try:
             self._vectorize(data)
             if self.is_active:
@@ -392,6 +398,8 @@ class IntentEngine:
                 f"RAG embedder unavailable at startup ({e}). Semantic Router will retry in "
                 f"{LAZY_RETRY_SECONDS:.0f}s; using regex fast paths meanwhile."
             )
+        finally:
+            self._retry_lock.release()
 
     def update_entity_cache(self, entities: list[dict[str, Any]]):
         """Updates the local cache of friendly names for fuzzy matching.

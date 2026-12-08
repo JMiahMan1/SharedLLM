@@ -125,3 +125,64 @@ def test_identity_4xx_on_a_media_token_still_returns_401(monkeypatch, status):
         asyncio.run(main._resolve_identity_from_media_token(_media_token_request()))
 
     assert err.value.status_code == 401
+
+
+def test_cors_allows_https_localhost_origin():
+    """Android Capacitor WebView sends Origin: https://localhost."""
+    client = TestClient(main.app)
+    resp = client.get("/health", headers={"Origin": "https://localhost"})
+    assert resp.status_code == 200
+    assert resp.headers.get("access-control-allow-origin") == "https://localhost"
+    assert resp.headers.get("access-control-allow-credentials") == "true"
+
+
+def test_cors_allows_capacitor_localhost_origin():
+    """Capacitor iOS WebView sends Origin: capacitor://localhost."""
+    client = TestClient(main.app)
+    resp = client.get("/health", headers={"Origin": "capacitor://localhost"})
+    assert resp.status_code == 200
+    assert resp.headers.get("access-control-allow-origin") == "capacitor://localhost"
+    assert resp.headers.get("access-control-allow-credentials") == "true"
+
+
+def test_cors_allows_https_localhost_on_media_events_preflight():
+    """OPTIONS preflight for /api/media/events with https://localhost origin."""
+    client = TestClient(main.app)
+    resp = client.options(
+        "/api/media/events",
+        headers={
+            "Origin": "https://localhost",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.headers.get("access-control-allow-origin") == "https://localhost"
+    assert resp.headers.get("access-control-allow-credentials") == "true"
+    assert "GET" in resp.headers.get("access-control-allow-methods", "")
+
+
+def test_cors_allows_capacitor_localhost_on_media_events_preflight():
+    """OPTIONS preflight for /api/media/events with capacitor://localhost origin."""
+    client = TestClient(main.app)
+    resp = client.options(
+        "/api/media/events",
+        headers={
+            "Origin": "capacitor://localhost",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.headers.get("access-control-allow-origin") == "capacitor://localhost"
+    assert resp.headers.get("access-control-allow-credentials") == "true"
+    assert "GET" in resp.headers.get("access-control-allow-methods", "")
+
+
+def test_cors_rejects_untrusted_origin():
+    """An untrusted origin must not receive Access-Control-Allow-Origin."""
+    client = TestClient(main.app)
+    resp = client.get("/health", headers={"Origin": "https://evil.example"})
+    assert resp.status_code == 200
+    # No CORS header for untrusted origin
+    assert "access-control-allow-origin" not in resp.headers

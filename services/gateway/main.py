@@ -975,8 +975,12 @@ async def lifespan(app: FastAPI):
 
     log.info("Gateway starting up...")
     # ``load`` embeds the phrasebook through RAG with a blocking urllib call:
-    # run it off the event loop so startup cannot stall SSE heartbeats/WebSockets.
-    await asyncio.to_thread(engine.load)
+    # run it in a background task so startup cannot stall SSE heartbeats/WebSockets
+    # and the 108-phrase batch has a generous 30s timeout without blocking yield.
+    intent_load_task = asyncio.create_task(
+        asyncio.to_thread(engine.load),
+        name="intent-engine-load",
+    )
     # Initialize the client explicitly on startup
     get_http_client()
     jq = await get_job_queue()
@@ -1092,6 +1096,12 @@ async def lifespan(app: FastAPI):
     if raven_worker:
         raven_worker.stop()
 
+    # Cancel the intent engine background load task if still running.
+    if not intent_load_task.done():
+        intent_load_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await intent_load_task
+
     with suppress(Exception):
         await stop_all_media_hubs()
 
@@ -1106,12 +1116,13 @@ app = FastAPI(title="Jarvis OS Gateway", version="1.0.0", lifespan=lifespan)
 
 _GATEWAY_CORS_ORIGINS: list[str] = [
     "http://localhost",
+    "https://localhost",
+    "capacitor://localhost",
     "http://localhost:5173",
     "http://localhost:8080",
     "http://ai.local",
     "http://ai.local:8080",
     "https://ai.local",
-    "http://ai.local",
     # The household's public origin comes from JARVIS_HOST (Identity jarvis_host or env), not from code.
     *[o for o in ((os.getenv("JARVIS_HOST") or "").strip().rstrip("/"),) if o],
 ]

@@ -209,3 +209,67 @@ def test_an_empty_phrasebook_leaves_the_router_inactive(tmp_path, monkeypatch):
     engine.load()
 
     assert engine.is_active is False
+
+
+def test_startup_and_retry_timeouts_are_raised():
+    """STARTUP_EMBED_TIMEOUT_S and RETRY_EMBED_TIMEOUT_S are >= 30.0; QUERY_EMBED_TIMEOUT_S == 2.0."""
+    assert ie_module.STARTUP_EMBED_TIMEOUT_S >= 30.0
+    assert ie_module.RETRY_EMBED_TIMEOUT_S >= 30.0
+    assert ie_module.QUERY_EMBED_TIMEOUT_S == 2.0
+
+
+def test_load_uses_retry_lock_to_prevent_race_with_retry_vectorize(tmp_path, monkeypatch):
+    """load() acquires _retry_lock so a concurrent _retry_vectorize() cannot race."""
+    engine = _engine(tmp_path)
+    calls: list[str] = []
+
+    def _post_embed(texts, kind, timeout):
+        calls.append(kind)
+        return {"vectors": [_vector(text) for text in texts]}
+
+    monkeypatch.setattr(engine, "_post_embed", _post_embed)
+
+    # Simulate another thread holding the lock (as _retry_vectorize would).
+    assert engine._retry_lock.acquire(blocking=False)
+    try:
+        engine.load()
+        # load() should return early without embedding when lock is held.
+        assert calls == []
+        assert engine.is_active is False
+    finally:
+        engine._retry_lock.release()
+
+    # With lock free, load() proceeds normally.
+    engine.load()
+    assert calls == ["document"]
+    assert engine.is_active is True
+
+
+def test_retry_vectorize_skips_when_load_holds_lock(tmp_path, monkeypatch):
+    """_retry_vectorize() skips cleanly if load() is currently holding _retry_lock."""
+    engine = _engine(tmp_path)
+    calls: list[float] = []
+
+    def _post_embed(texts, kind, timeout):
+        calls.append(timeout)
+        return {"vectors": [_vector(text) for text in texts]}
+
+    monkeypatch.setattr(engine, "_post_embed", _post_embed)
+    engine._phrases = ["activate the widget"]
+    engine._phrase_labels = ["widget_on"]
+    engine._retry_at = 0.0
+
+    # Simulate load() holding the lock.
+    assert engine._retry_lock.acquire(blocking=False)
+    try:
+        engine._retry_vectorize()
+        # _retry_vectorize() should skip without calling _post_embed.
+        assert calls == []
+        assert engine.is_active is False
+    finally:
+        engine._retry_lock.release()
+
+    # Once lock is free, _retry_vectorize() proceeds with retry timeout.
+    engine._retry_vectorize()
+    assert calls == [ie_module.RETRY_EMBED_TIMEOUT_S]
+    assert engine.is_active is True
