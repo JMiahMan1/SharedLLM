@@ -176,11 +176,28 @@ async def test_a_found_listing_is_reviewed_and_the_parents_hear_at_their_level(w
     assert [n["user"] for n in wired["sent"]] == ["dad"]
     notice = wired["sent"][0]
     assert notice["audience"] == "parents" and notice["kind"] == "app_flag"
+    assert notice["category"] == "guardian_apps"
     assert notice["title"] == "Roblox on Sam's phone"
     assert "Rated Teen, above the Everyone 10+ limit" in notice["body"]
     # Once per app and verdict: another pass says nothing new.
     await app_catalog.notify_child(wired["redis"], KIDS["kid"], wired["deliver"])
     assert len(wired["sent"]) == 1
+
+
+def test_app_flag_and_request_notices_are_guardian_apps_for_parents():
+    child = {"username": "kid", "display_name": "Sam", "device_kinds": ["phone"]}
+    verdict = {"label": "Roblox", "package": "com.roblox.client", "fingerprint": "fp",
+               "lookup": "found", "rating": "Teen", "limit": "Everyone 10+", "over_age": True}
+    flag = {"text": "Strangers can message players.", "level": "high", "category": "contact_strangers"}
+
+    flagged = app_catalog._flag_notice("dad", child, verdict, [flag])
+    assert flagged["category"] == "guardian_apps" and flagged["audience"] == "parents"
+
+    grouped = app_catalog._group_notice("dad", child, [verdict])
+    assert grouped["category"] == "guardian_apps" and grouped["audience"] == "parents"
+
+    asked = app_catalog.request_notice("dad", child, {"request_id": 7}, verdict)
+    assert asked["category"] == "guardian_apps" and asked["audience"] == "parents"
 
 
 async def test_not_on_play_is_kept_and_judged_on_permissions(wired):
@@ -287,6 +304,7 @@ async def test_a_waiting_request_gets_its_notice_again_with_the_verdict(wired):
     assert [n["user"] for n in requests] == ["dad", "mom"]
     notice = requests[0]
     assert notice["tag"] == "guard-app:kid:com.roblox.client" and notice["replace"] is True
+    assert notice["category"] == "guardian_apps" and notice["audience"] == "parents"
     assert "Rated Teen, above the Everyone 10+ limit" in notice["body"]
     assert notice["actions"][0]["params"] == {"id": 7, "approve": True}
     # Answered once: the next refresh does not send it again.

@@ -71,6 +71,7 @@ JOURNAL_AUDIENCE_CATEGORIES = {
     "admin": JOURNAL_AUDIENCE_ADMIN,
     "app_updates": JOURNAL_AUDIENCE_ADMIN,
     "raven": JOURNAL_AUDIENCE_ADMIN,
+    "guardian_apps": JOURNAL_AUDIENCE_PARENTS,
 }
 JOURNAL_AUDIENCE_KINDS = {
     # Personal: each person's own morning weather outlook.

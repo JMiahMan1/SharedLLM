@@ -22,9 +22,9 @@ from services.identity.models import ScreenRules, UnifiedPushRegistration, User,
 #: screens carry their own labels for these (notificationCategories.ts,
 #: PushCategories.java).
 CATEGORIES = (
-    "chat", "call", "family_presence", "family_safety", "leave_by", "calendar", "timers", "bible",
-    "reports", "home", "weather", "weather_warning", "jobs", "raven", "app_updates", "health", "admin",
-    "games",
+    "chat", "call", "family_presence", "family_safety", "guardian_apps", "leave_by", "calendar", "timers",
+    "bible", "reports", "home", "weather", "weather_warning", "garden", "jobs", "raven", "app_updates",
+    "health", "admin", "games",
 )
 #: Categories only admins receive.
 ADMIN_ONLY = frozenset({"admin"})

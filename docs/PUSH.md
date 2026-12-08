@@ -127,11 +127,11 @@ Every service keeps calling telemetry; nobody else talks to ntfy.
   Telemetry sets `data.url` to the link's `href` for older apps.
 - `category` (required for new senders, defaults to `general`) is what
   preferences switch on and off. Categories:
-  `chat`, `call`, `family_presence`, `family_safety`, `leave_by`, `calendar`,
-  `timers`, `bible`, `games`, `reports`, `home`, `jobs`, `raven`, `app_updates`,
-  `health`, `weather`, `weather_warning`, `admin` (admins only). Official
-  warnings use `weather_warning`, so they can have their own high-importance
-  Android channel.
+  `chat`, `call`, `family_presence`, `family_safety`, `guardian_apps`,
+  `leave_by`, `calendar`, `timers`, `bible`, `games`, `reports`, `home`, `jobs`,
+  `raven`, `app_updates`, `health`, `weather`, `weather_warning`, `garden`,
+  `admin` (admins only). Official warnings use `weather_warning`, so they can
+  have their own high-importance Android channel.
 - `priority` 1 to 5 (ntfy's scale; 5 = urgent, used for SOS and leaks).
 - `audience` is `"all"` (everyone, the default) or `"parents"`: a parents-only
   notice is never delivered to a minor (`child` or `teen`, identity's
@@ -545,7 +545,8 @@ All in `services/ui/android/app/src/main/java/com/jarvisos/app/`.
 | chat | gateway `chat_notify` | new family message, Jarvis answer (Reply, Open); tag per conversation |
 | call | gateway `proxy_talk_call` | somebody joined a family call: one notice per call, claimed by the first joiner for fifteen minutes; Open opens the calls tab |
 | family_presence | geo `_notify_presence` | arrivals and departures (Map) |
-| family_safety | identity `battery_alerts`, geo `safety`, gateway `family_safety` | low phone battery (below `LOW_BATTERY_PCT` and not charging; armed again only by charging or a reading of `LOW_BATTERY_PCT` + 5, and at most once a day per phone owner through `once`), arrived at or left a place marked important (school; admins choose the places), unusually long stop somewhere unknown, "On my way" (once per 5 min per person) and SOS (priority 5, once a minute per person; sooner is a 429 saying when) from the app; Find my phone from the watch (priority 5, rings the phone for a minute with a Stop action); a child's ask (new app, permission, blocked site) and a request for more screen time reach both parents with Approve and Disapprove buttons (`guard_decide`, `more_time_decide`); a locked device asking to be unlocked reaches both parents with Approve N min and Deny (`guard_unlock_decide`) |
+| family_safety | identity `battery_alerts`, geo `safety`, gateway `family_safety` | low phone battery (below `LOW_BATTERY_PCT` and not charging; armed again only by charging or a reading of `LOW_BATTERY_PCT` + 5, and at most once a day per phone owner through `once`), arrived at or left a place marked important (school; admins choose the places), unusually long stop somewhere unknown, "On my way" (once per 5 min per person) and SOS (priority 5, once a minute per person; sooner is a 429 saying when) from the app; Find my phone from the watch (priority 5, rings the phone for a minute with a Stop action); a child's ask for an app permission or a blocked site reaches both parents with Approve and Disapprove buttons (`guard_decide`); a request for more screen time reaches both parents (`more_time_decide`); a locked device asking to be unlocked reaches both parents with Approve N min and Deny (`guard_unlock_decide`) |
+| guardian_apps | telemetry `app_catalog`, gateway `ask_a_parent` | a child's newly installed app is flagged at the parents' level (priority 5 for a self-harm or exploitation concern, which always comes through even with this off), and a child's request to install (`app`) or unblock (`app_unblock`) an app reaches both parents with Approve and Disapprove buttons (`guard_decide`); the request notice is replaced with the verdict once the Play listing and review are in |
 | leave_by | execution `leave_by` | time to leave for an event with a location (tag per event) |
 | calendar | execution `calendar_reminders` | event reminders, `reminder_minutes` before (calendar settings, default 30, 0 = off); all-day events at 8:00 on each of their days; in the person's `timezone` calendar setting, else the household's |
 | timers | automation / execution `notify_timer_done` | timer or alarm done, tag per timer (Stop, Snooze 5 min, +1 min: callbacks `timer_stop`, `timer_snooze`, `timer_add_minute`) |
@@ -607,6 +608,7 @@ notice is private to its recipients until someone classifies it.
 | --- | --- |
 | `games`, `bible`, `calendar`, `weather`, `weather_warning`, `home` | `family` |
 | `admin`, `app_updates`, `raven` | `admin` |
+| `guardian_apps` | `parents` |
 | `chat`, `call`, `family_presence`, `family_safety`, `garden`, `health`, `jobs`, `leave_by`, `reports`, `timers`, `general` | `personal` |
 
 | Kind | Audience |
