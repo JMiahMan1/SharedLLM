@@ -2442,6 +2442,82 @@ GEOCODE_MISS_TTL_S = 86400
 GEOCODE_BIAS_DEG = 0.75
 
 
+def _city_label_from_nominatim(data: dict) -> str | None:
+    """A concise city and region label, or None when no locality is known."""
+    if not isinstance(data, dict):
+        return None
+    addr = data.get("address") or {}
+    if not isinstance(addr, dict):
+        return None
+    locality = None
+    for field in ("city", "town", "village", "municipality", "hamlet", "city_town", "suburb", "county"):
+        value = addr.get(field)
+        if isinstance(value, str) and value.strip():
+            locality = value.strip()
+            break
+    if locality is None:
+        return None
+
+    iso = str(addr.get("ISO3166-2-lvl4") or "").strip()
+    cc = str(addr.get("country_code") or "").strip().lower()
+    if cc in ("us", "ca", "au") and "-" in iso:
+        region = iso.rsplit("-", 1)[1].strip().upper()
+    else:
+        region = str(addr.get("state") or "").strip()
+        if not region and cc not in ("", "us"):
+            region = str(addr.get("country") or "").strip()
+    if region and region.lower() != locality.lower():
+        return f"{locality}, {region}"
+    return locality
+
+
+async def _resolve_city_name(lat: float, lon: float) -> str | None:
+    """Resolve a coordinate to a city label, using Redis and both geocoders."""
+    try:
+        rlat, rlon = round(lat, 2), round(lon, 2)
+    except Exception:
+        return None
+    key = f"geo:city:{rlat:.2f},{rlon:.2f}"
+    try:
+        r = await get_redis()
+    except Exception as e:
+        log.debug("[Geo] Redis unavailable for city name: %s", e)
+        r = None
+    try:
+        cached = await r.get(key) if r else None
+    except Exception as e:
+        log.debug("[Geo] City name cache read failed: %s", e)
+        cached = None
+    if cached is not None:
+        return None if cached == "__miss__" else cached or None
+
+    label = None
+    bases = [b.rstrip("/") for b in (NOMINATIM_URL, NOMINATIM_PUBLIC_URL) if b]
+    for base in bases:
+        try:
+            client = get_client_insecure()
+            async with client.get(
+                f"{base}/reverse",
+                params={"lat": rlat, "lon": rlon, "zoom": 10, "addressdetails": 1, "format": "json"},
+                headers={"User-Agent": "SharedLLM/1.0"},
+                timeout=aiohttp.ClientTimeout(total=4.0),
+            ) as resp:
+                answer = await resp.json(content_type=None)
+        except Exception as e:
+            log.debug("[Geo] City name lookup failed at %s: %s", base, e)
+            continue
+        label = _city_label_from_nominatim(answer)
+        if label is not None:
+            break
+
+    if r:
+        try:
+            await r.set(key, label or "__miss__", ex=GEOCODE_TTL_S if label else 3600)
+        except Exception as e:
+            log.debug("[Geo] City name cache write failed: %s", e)
+    return label
+
+
 async def _geocode_place(text: str, near: tuple[float, float] | None = None) -> dict | None:
     """An address or place name ("Dr. Lee, 12 Oak St") to coordinates via
     Nominatim, preferring matches near ``near``; cached in Redis."""
@@ -5053,6 +5129,16 @@ async def get_place_name(lat: float = Query(..., ge=-90, le=90), lon: float = Qu
     except Exception:
         name = None
     return {"name": name or None, "zone": None}
+
+
+@app.get("/city-name")
+async def get_city_name(lat: float = Query(..., ge=-90, le=90), lon: float = Query(..., ge=-180, le=180)):
+    """City (and region, when available) for a coordinate, e.g. 'El Paso, TX'. For weather."""
+    try:
+        name = await _resolve_city_name(lat, lon)
+    except Exception:
+        name = None
+    return {"name": name or None}
 
 
 @app.get("/locations/suggestions")
