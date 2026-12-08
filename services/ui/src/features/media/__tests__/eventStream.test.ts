@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/setup';
 import {
-  FALLBACK_AFTER_MS, FALLBACK_POLL_MS, MediaEventStream, mediaEventsUrl, REOPEN_MS,
+  FALLBACK_AFTER_MS, FALLBACK_POLL_MS, MAX_REOPEN_MS, MediaEventStream, mediaEventsUrl, REOPEN_MS,
 } from '../engine/eventStream';
 import { acquireMediaFeed } from '../engine/statusFeed';
 import { useMediaStore } from '../store/mediaStore';
@@ -154,6 +154,121 @@ describe('MediaEventStream', () => {
     stream.stop();
   });
 
+  it('asks for a forced token refresh on every refused reopen, with bounded backoff', async () => {
+    const seen: Array<{ refresh?: boolean } | undefined> = [];
+    const { stream } = make({
+      url: async (opts) => {
+        seen.push(opts);
+        return `https://jarvis.test/api/media/events?mt=${seen.length}`;
+      },
+    });
+
+    stream.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).toEqual([undefined]);
+    latest().open();
+
+    // 1st refusal: reopen after 3 s, forcing a brand new token.
+    latest().refuse();
+    await vi.advanceTimersByTimeAsync(REOPEN_MS);
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(seen).toEqual([undefined, { refresh: true }]);
+
+    // 2nd: 6 s, 3rd: 12 s, 4th: 24 s, 5th: capped at 30 s.
+    const delays = [6_000, 12_000, 24_000, MAX_REOPEN_MS];
+    for (const delay of delays) {
+      const before = FakeEventSource.instances.length;
+      latest().refuse();
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(FakeEventSource.instances).toHaveLength(before);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(FakeEventSource.instances).toHaveLength(before + 1);
+    }
+    expect(seen.slice(1).every((opts) => opts?.refresh === true)).toBe(true);
+
+    // A successful open resets the delay to 3 s.
+    latest().open();
+    latest().refuse();
+    const before = seen.length;
+    await vi.advanceTimersByTimeAsync(REOPEN_MS);
+    expect(FakeEventSource.instances).toHaveLength(before + 1);
+
+    stream.stop();
+  });
+
+  it('keeps forcing a refresh until a usable URL can actually be built', async () => {
+    const seen: Array<{ refresh?: boolean } | undefined> = [];
+    let refreshFails = false;
+    const { stream } = make({
+      url: async (opts) => {
+        seen.push(opts);
+        if (opts?.refresh && refreshFails) return null;
+        return `https://jarvis.test/api/media/events?mt=${seen.length}`;
+      },
+    });
+
+    stream.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).toEqual([undefined]);
+    latest().open();
+
+    // 1st refusal: the reopen forces a refresh, but no URL can be built yet
+    // (the media token refresh failed while the server was still restarting).
+    latest().refuse();
+    refreshFails = true;
+    await vi.advanceTimersByTimeAsync(REOPEN_MS);
+    expect(seen).toEqual([undefined, { refresh: true }]);
+    expect(FakeEventSource.instances).toHaveLength(1);
+
+    // The next backoff retry still forces the refresh, and now succeeds.
+    refreshFails = false;
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(seen).toEqual([undefined, { refresh: true }, { refresh: true }]);
+    expect(FakeEventSource.instances).toHaveLength(2);
+    latest().open();
+    expect(stream.current).toBe('open');
+
+    // Normal behaviour resumes: the delay is back to 3 s and a refusal refreshes again.
+    latest().refuse();
+    await vi.advanceTimersByTimeAsync(REOPEN_MS);
+    expect(seen).toEqual([undefined, { refresh: true }, { refresh: true }, { refresh: true }]);
+    expect(FakeEventSource.instances).toHaveLength(3);
+    latest().open();
+
+    stream.stop();
+  });
+
+  it('keeps forcing a refresh when building the URL throws', async () => {
+    const seen: Array<{ refresh?: boolean } | undefined> = [];
+    let refreshFails = false;
+    const { stream } = make({
+      url: async (opts) => {
+        seen.push(opts);
+        if (opts?.refresh && refreshFails) throw new Error('refresh failed');
+        return `https://jarvis.test/api/media/events?mt=${seen.length}`;
+      },
+    });
+
+    stream.start();
+    await vi.advanceTimersByTimeAsync(0);
+    latest().open();
+
+    latest().refuse();
+    refreshFails = true;
+    await vi.advanceTimersByTimeAsync(REOPEN_MS);
+    expect(seen).toEqual([undefined, { refresh: true }]);
+    expect(FakeEventSource.instances).toHaveLength(1);
+
+    refreshFails = false;
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(seen).toEqual([undefined, { refresh: true }, { refresh: true }]);
+    expect(FakeEventSource.instances).toHaveLength(2);
+    latest().open();
+    expect(stream.current).toBe('open');
+
+    stream.stop();
+  });
+
   it('polls and keeps retrying when no stream URL can be built', async () => {
     const { stream, poll } = make({ url: async () => { throw new Error('no token'); } });
     stream.start();
@@ -187,6 +302,28 @@ describe('the shared feed', () => {
     localStorage.removeItem('jarvis_api_key');
     resetMediaTokenForTests();
     expect(await mediaEventsUrl()).toBeNull();
+  });
+
+  it('fetches a brand new token when a refresh is forced despite a cached one', async () => {
+    vi.useRealTimers();
+    resetMediaTokenForTests();
+    localStorage.setItem('jarvis_api_key', 'k');
+    expect(await mediaEventsUrl()).toContain('mt=mt-1');
+
+    let posts = 0;
+    server.use(http.post('/api/media/token', () => {
+      posts += 1;
+      return HttpResponse.json({
+        token: 'mt-2', user: 'alice', expires_at: Math.floor(Date.now() / 1000) + 3600,
+      });
+    }));
+
+    const refreshed = await mediaEventsUrl({ refresh: true });
+
+    expect(posts).toBe(1);
+    expect(refreshed).toContain('mt=mt-2');
+    localStorage.removeItem('jarvis_api_key');
+    resetMediaTokenForTests();
   });
 
   it('reads the full status once for every screen that shares it', async () => {

@@ -5,8 +5,11 @@ Phase 9 once the web UI and the Android app had moved to ``mt``. Other routes
 that genuinely cannot send headers (log stream, artifact downloads, the
 Sendspin and MA JSON-RPC websockets) still read ``?token=``.
 """
+import asyncio
 import re
 
+import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
@@ -80,3 +83,45 @@ def test_media_paths_ignore_query_token():
 def test_non_media_paths_still_read_query_token():
     assert main._query_api_key(_request("/api/logs/stream", "token=k")) == "k"
     assert main._presented_api_key(_request("/api/artifacts/a1/stream", "token=k")) == "k"
+
+
+def _media_token_request(user: str = TEST_USER) -> Request:
+    mt, _ = sign(user)
+    return _request("/api/media/events", f"user={user}&mt={mt}")
+
+
+def test_identity_5xx_on_a_media_token_is_503_not_401(monkeypatch):
+    async def _restarting(who):
+        raise HTTPException(status_code=503, detail="Identity is restarting")
+
+    monkeypatch.setattr(main, "resolve_identity", _restarting)
+
+    with pytest.raises(HTTPException) as err:
+        asyncio.run(main._resolve_identity_from_media_token(_media_token_request()))
+
+    assert err.value.status_code == 503
+
+
+def test_identity_transport_timeout_on_a_media_token_is_503(monkeypatch):
+    async def _timeout(who):
+        raise TimeoutError("Identity did not answer")
+
+    monkeypatch.setattr(main, "resolve_identity", _timeout)
+
+    with pytest.raises(HTTPException) as err:
+        asyncio.run(main._resolve_identity_from_media_token(_media_token_request()))
+
+    assert err.value.status_code == 503
+
+
+@pytest.mark.parametrize("status", [401, 404])
+def test_identity_4xx_on_a_media_token_still_returns_401(monkeypatch, status):
+    async def _refused(who):
+        raise HTTPException(status_code=status, detail="no such user")
+
+    monkeypatch.setattr(main, "resolve_identity", _refused)
+
+    with pytest.raises(HTTPException) as err:
+        asyncio.run(main._resolve_identity_from_media_token(_media_token_request()))
+
+    assert err.value.status_code == 401

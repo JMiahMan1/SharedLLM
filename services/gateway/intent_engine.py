@@ -1,13 +1,18 @@
 """
 Semantic Router for the Gateway Service.
-Classifies intents rapidly using fastembed to bypass LLMs for known commands.
+Classifies intents rapidly using the RAG service's embedder to bypass LLMs for
+known commands, without loading a second ONNX model in the gateway.
 """
 import json
 import logging
 import os
+import threading
+import time
+import urllib.request
 
+from services.gateway import config as gateway_config
 from services.gateway import fast_read
-from services.gateway.config import EMBEDDING_MODEL, FAST_PATH_THRESHOLD, PHRASEBOOK_PATH
+from services.gateway.config import FAST_PATH_THRESHOLD, PHRASEBOOK_PATH
 
 try:
     import numpy as np
@@ -18,6 +23,21 @@ import re
 from typing import Any
 
 log = logging.getLogger("gateway.intent_engine")
+
+#: A chat prompt longer than this is never a one-line device command, so it must
+#: not pay for an embedding round trip (or grow the RAG embedder's memory).
+MAX_SEMANTIC_QUERY_CHARS = 300
+#: Startup vectorization may wait for the RAG service to finish loading its model.
+STARTUP_EMBED_TIMEOUT_S = 10.0
+#: A single classification must never stall a gateway request on the RAG service.
+QUERY_EMBED_TIMEOUT_S = 2.0
+#: Retrying the whole phrasebook embeds 108 phrases, which can exceed the
+#: single-query budget on a busy host, so it gets its own longer timeout.
+RETRY_EMBED_TIMEOUT_S = 5.0
+#: Retry a failed startup vectorization this often while the gateway serves.
+LAZY_RETRY_SECONDS = 30.0
+#: RAG's ``/rag/embed`` accepts at most this many texts per request.
+RAG_EMBED_MAX_TEXTS = 128
 
 # Explicit Raven invocation keywords. A Raven autonomous mission is only
 # triggered when the user EXPLICITLY invokes Raven (e.g. "Raven, build me ...")
@@ -292,6 +312,12 @@ class IntentEngine:
         self.model = None
         self.intent_embeddings = np.array([]) if np is not None else []
         self.intent_labels = []
+        self._phrases: list[str] = []
+        self._phrase_labels: list[str] = []
+        self._retry_at = 0.0
+        # One retry at a time: concurrent ``asyncio.to_thread`` classifications
+        # must not each re-embed the whole phrasebook against RAG.
+        self._retry_lock = threading.Lock()
 
         # Entity Cache: friendly_name -> entity_id (e.g. "piano lamp" -> "light.piano_lamp")
         self.entity_cache: dict[str, str] = {}
@@ -303,30 +329,69 @@ class IntentEngine:
         self.FAST_PATH_CONFIDENCE = FAST_PATH_THRESHOLD
         self.is_active = False
 
+    def _embed_service(self) -> tuple[str, str]:
+        """RAG's base URL and the internal secret, read fresh so runtime config applies."""
+        rag_svc = getattr(gateway_config, "RAG_SVC", "") or os.getenv("RAG_SVC_URL", "") or os.getenv("RAG_SVC", "")
+        secret = getattr(gateway_config, "INTERNAL_SECRET", "") or os.getenv("INTERNAL_SECRET", "")
+        return str(rag_svc).rstrip("/"), str(secret)
+
+    def _post_embed(self, texts: list[str], kind: str, timeout: float) -> dict:
+        """One ``POST /rag/embed`` call; the RAG service owns the only ONNX embedder."""
+        rag_svc, secret = self._embed_service()
+        if not rag_svc:
+            raise RuntimeError("RAG service URL is not configured")
+        body = json.dumps({"texts": texts, "kind": kind}).encode()
+        request = urllib.request.Request(
+            f"{rag_svc}/rag/embed",
+            data=body,
+            headers={"Content-Type": "application/json", "X-Internal-Secret": secret},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=timeout) as resp:
+            return json.loads(resp.read())
+
+    def _embed_texts(self, texts: list[str], kind: str, timeout: float) -> list[list[float]]:
+        """Vectors from RAG in request-sized chunks (its endpoint caps a batch at 128)."""
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), RAG_EMBED_MAX_TEXTS):
+            chunk = texts[start:start + RAG_EMBED_MAX_TEXTS]
+            out = self._post_embed(chunk, kind, timeout)
+            got = out.get("vectors") if isinstance(out, dict) else None
+            if not isinstance(got, list) or len(got) != len(chunk):
+                raise ValueError("RAG embed response did not return one vector per text")
+            vectors.extend(got)
+        return vectors
+
+    def _embed(self, texts: list[str], kind: str, timeout: float) -> list[list[float]]:
+        """Embed through an injected model (tests), else through the RAG service."""
+        if self.model is not None:
+            return [list(vector) for vector in self.model.embed(texts)]
+        return self._embed_texts(texts, kind, timeout)
+
     def load(self):
-        # ... (keep existing load logic)
+        """Index the phrasebook from RAG's embedder; never fail gateway startup."""
+        self.is_active = False
         try:
-            from fastembed import TextEmbedding  # pyright: ignore[reportMissingImports]
-            model_name = EMBEDDING_MODEL
-            log.info(f"Loading Semantic Router model: {model_name}")
-
-            self.model = TextEmbedding(model_name=model_name)
-
-            if not os.path.exists(self.phrasebook_path):
-                log.warning(f"Phrasebook not found at {self.phrasebook_path}. Semantic Routing disabled.")
-                return
-
             with open(self.phrasebook_path) as f:
                 data = json.load(f)
-                self._vectorize(data)
-
-            self.is_active = True
-            log.info("Semantic Router loaded successfully. Ready for fast-path inference.")
-
+        except FileNotFoundError:
+            log.warning(f"Phrasebook not found at {self.phrasebook_path}. Semantic Routing disabled.")
+            return
         except Exception as e:
-            self.model = None
+            log.error(f"Failed to read phrasebook at {self.phrasebook_path}: {e}. Semantic Routing disabled.")
+            return
+
+        try:
+            self._vectorize(data)
+            if self.is_active:
+                log.info("Semantic Router loaded successfully. Ready for fast-path inference.")
+        except Exception as e:
             self.is_active = False
-            log.error(f"Failed to load Semantic Router: {e}. Gracefully degrading to LLM intent engine.")
+            self._retry_at = time.monotonic() + LAZY_RETRY_SECONDS
+            log.warning(
+                f"RAG embedder unavailable at startup ({e}). Semantic Router will retry in "
+                f"{LAZY_RETRY_SECONDS:.0f}s; using regex fast paths meanwhile."
+            )
 
     def update_entity_cache(self, entities: list[dict[str, Any]]):
         """Updates the local cache of friendly names for fuzzy matching.
@@ -377,8 +442,8 @@ class IntentEngine:
             | frozenset(w for m in meta.values() for a in (m["area"], *m["area_aliases"]) for w in a.split())
         log.info(f"IntentEngine: Updated entity cache with {len(new_cache)} entries.")
 
-    def _vectorize(self, data: dict):
-        # ... (keep existing _vectorize logic)
+    def _vectorize(self, data: dict, timeout: float = STARTUP_EMBED_TIMEOUT_S):
+        """Read the phrasebook and index it, raising when RAG cannot embed it yet."""
         phrases = []
         labels = []
         for intent, examples in data.items():
@@ -388,20 +453,47 @@ class IntentEngine:
                 phrases.append(ex.lower())
                 labels.append(intent)
 
+        self._phrases = phrases
+        self._phrase_labels = labels
+        self._build_index(timeout=timeout)
+
+    def _build_index(self, timeout: float):
+        """Embed the stored phrases and install the comparison matrix."""
+        phrases = self._phrases
+        labels = self._phrase_labels
+
         if not phrases:
             log.warning("Phrasebook is empty.")
+            self.is_active = False
             return
 
-        if self.model is None:
-            log.error("Cannot embed: model not loaded.")
-            return
-        embeddings = list(self.model.embed(phrases))
+        embeddings = self._embed(phrases, "document", timeout)
         if np is not None:
             self.intent_embeddings = np.array(embeddings)
         else:
             self.intent_embeddings = embeddings
-        self.intent_labels = labels
+        self.intent_labels = list(labels)
+        self.is_active = True
+        self._retry_at = 0.0
         log.info(f"Semantic Router initialized. Indexed {len(phrases)} examples.")
+
+    def _retry_vectorize(self):
+        """Try again once the cooldown has passed; a failure keeps the regex fast paths."""
+        if not getattr(self, "_phrases", None):
+            return
+        # Skip immediately when another worker thread is already retrying, so
+        # concurrent classifications never stampede RAG with duplicate batches.
+        if not self._retry_lock.acquire(blocking=False):
+            return
+        try:
+            if self.is_active or time.monotonic() < getattr(self, "_retry_at", 0.0):
+                return
+            self._build_index(timeout=RETRY_EMBED_TIMEOUT_S)
+        except Exception as e:
+            self._retry_at = time.monotonic() + LAZY_RETRY_SECONDS
+            log.warning(f"Semantic Router retry failed ({e}); regex fast paths remain available.")
+        finally:
+            self._retry_lock.release()
 
     def extract_entity(self, query: str, intent: str) -> str | None:
         """
@@ -674,8 +766,16 @@ class IntentEngine:
         if q in ["sync home assistant", "refresh devices", "ha status", "sync ha"]:
             return "sync_ha", 1.0
 
-        # 2. Semantic Routing (if active)
-        if not self.is_active or not self.model or len(self.intent_embeddings) == 0 or np is None:
+        # A long chat prompt is never a one-line device command: never pay for an
+        # embedding round trip, and never grow the RAG embedder's memory for it.
+        if len(query) > MAX_SEMANTIC_QUERY_CHARS:
+            log.debug("[FastPath] Query longer than %s chars; skipping semantic routing", MAX_SEMANTIC_QUERY_CHARS)
+            return "unknown", 0.0
+
+        # 2. Semantic Routing (if active, or retry after a startup outage)
+        if not self.is_active:
+            self._retry_vectorize()
+        if not self.is_active or len(self.intent_embeddings) == 0 or np is None:
             # Keyword fallback when semantic router is not available
             turn_on_patterns = [r"turn\s+on", r"power\s+on", r"switch\s+on"]
             turn_off_patterns = [r"turn\s+off", r"power\s+off", r"switch\s+off"]
@@ -689,7 +789,7 @@ class IntentEngine:
             return "unknown", 0.0
 
         try:
-            query_emb = next(iter(self.model.embed([query.lower()])))
+            query_emb = np.asarray(next(iter(self._embed([query.lower()], "query", QUERY_EMBED_TIMEOUT_S))))
             query_norm = np.linalg.norm(query_emb)
             if query_norm == 0:
                 return "unknown", 0.0
