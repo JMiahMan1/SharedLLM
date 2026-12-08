@@ -244,6 +244,50 @@ async def test_departure_eta_omitted_when_etas_differ_or_missing(env):
 
 
 @pytest.mark.asyncio
+async def test_two_people_leaving_school_together_are_not_notified_without_a_co_map(env):
+    """Both phones left the same place in the same window: neither gets a
+    notice about the other, while the rest of the family gets one combined
+    notice."""
+    r = FakeRedis()
+    t = 1000.0
+
+    await geo._notify_presence(r, "mom", "departed", SCHOOL, now=t)
+    await geo._notify_presence(r, "dad", "departed", SCHOOL, now=t + 10)
+
+    key = geo._presence_group_key(SCHOOL["entity_id"], "departed")
+    assert await geo._flush_presence_group(r, key, now=t + 90) is True
+
+    by_user = {n["user"]: n for n in env["sent"]}
+    assert "mom" not in by_user and "dad" not in by_user
+    assert by_user["dana"]["title"] == "Mom and Dad left School"
+
+
+@pytest.mark.asyncio
+async def test_cotravelers_found_only_at_flush_time_are_still_suppressed(env):
+    """The second phone's trip starts after the first crossing, so the first
+    notice buffered no co-travelers; the flush re-check still keeps each
+    traveler from hearing about the other."""
+    r = FakeRedis()
+    t = 1000.0
+
+    await geo._notify_presence(r, "mom", "arrived", HOME, now=t)
+    await geo._notify_presence(r, "dad", "departed", SCHOOL, now=t + 20)
+
+    # Only now does Wander show them on the same drive.
+    env["co_map"]["mom"] = {"dad"}
+    env["co_map"]["dad"] = {"mom"}
+
+    await geo._sweep_presence_groups(r, now=t + 120)
+
+    viewers = {n["user"] for n in env["sent"]}
+    assert "mom" not in viewers and "dad" not in viewers
+    assert {n["title"] for n in env["sent"] if n["user"] == "dana"} == {
+        "Mom arrived at Home",
+        "Dad left School",
+    }
+
+
+@pytest.mark.asyncio
 async def test_restart_sweeper_flushes_overdue_and_reschedules_pending(env):
     r = FakeRedis()
     t = 1000.0

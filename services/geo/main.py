@@ -1185,17 +1185,24 @@ async def _presence_transition(
     inside = still or _zone_at(usable, lat, lon)
     new = inside["entity_id"] if inside else None
     if state is None or new == current:
-        # First sighting (taken as where they are), or no change.
-        await r.set(key, json.dumps({"zone": new, "t": ts}))
+        # First sighting (taken as where they are), or no change. Keep the
+        # time they entered this zone (when it is known): ``t`` moves with
+        # every fix, so it cannot tell a recent arrival from one hours old.
+        record = {"zone": new, "t": ts}
+        if state and new == current and state.get("entered_at") is not None:
+            record["entered_at"] = state["entered_at"]
+        await r.set(key, json.dumps(record))
         return []
     by_id = {z["entity_id"]: z for z in usable}
     if current and current in by_id:
         leaving_since = state.get("leaving_since")
+        entered_at = state.get("entered_at")
+        keep_entered = {"entered_at": entered_at} if entered_at is not None else {}
         if leaving_since is None:
-            await r.set(key, json.dumps({"zone": current, "t": ts, "leaving_since": ts}))
+            await r.set(key, json.dumps({"zone": current, "t": ts, "leaving_since": ts, **keep_entered}))
             return []
         if ts - float(leaving_since) < DEPART_DWELL_S:
-            await r.set(key, json.dumps({"zone": current, "t": ts, "leaving_since": float(leaving_since)}))
+            await r.set(key, json.dumps({"zone": current, "t": ts, "leaving_since": float(leaving_since), **keep_entered}))
             return []
     events = []
     if current and current in by_id:
@@ -1207,7 +1214,7 @@ async def _presence_transition(
         stopped = (activity or "").lower() in STOPPED_ACTIVITIES and (speed is None or speed < ARRIVE_MAX_SPEED_MPS)
         stayed = pending == new and ts - since >= ARRIVE_DWELL_S and (speed is None or speed < ARRIVE_MAX_SPEED_MPS)
         if stopped or stayed:
-            record = {"zone": new, "t": ts}
+            record = {"zone": new, "t": ts, "entered_at": ts}
             events.append({"kind": "arrived", "zone": inside})
         else:
             record = {"zone": None, "t": ts, "pending": new, "pending_since": since}
@@ -1239,7 +1246,11 @@ async def _confirm_pending_arrival(r, user: str, zone_id: str, since: float, now
     zone = next((z for z in hub_places.for_person(await _zones_cached(), user) if z["entity_id"] == zone_id), None)
     if zone is None:
         return False
-    await r.set(key, json.dumps({"zone": zone_id, "t": max(float(state.get("t", since)), since)}))
+    await r.set(key, json.dumps({
+        "zone": zone_id,
+        "t": max(float(state.get("t", since)), since),
+        "entered_at": since,
+    }))
     await _notify_presence(r, user, "arrived", zone)
     await _fire_place_reminders(r, user, "arrived", zone)
     return True
@@ -1384,19 +1395,36 @@ async def _flush_presence_group(r, key: str, now: float | None = None, *, replac
     chosen = set(place.get("notify") or []) if place.get("important") else set()
     minors = set(children)
 
-    co_by_person: dict[str, set[str]] = {}
-    for m in members:
-        p = m["person"]
-        co_by_person.setdefault(p, set()).update(m.get("co_travelers") or ())
-    for p, others in list(co_by_person.items()):
-        for o in others:
-            co_by_person.setdefault(o, set()).add(p)
-
     candidates = set(await _alert_recipients(r))
+    member_names = [m["person"] for m in members]
+    candidates.update(member_names)
     for m in members:
         c_info = children.get(m["person"])
         if _geofence_alert_on(c_info, zone_id, kind):
             candidates.update(c_info.get("parents") or [])
+
+    co_by_person: dict[str, set[str]] = {}
+    for m in members:
+        p = m["person"]
+        co_by_person.setdefault(p, set()).update(m.get("co_travelers") or ())
+        # Re-check at flush time: a second phone's trip may only have started
+        # (or its departure dwell only have fired) after the first crossing.
+        try:
+            fresh = await _co_travelers_for_presence(
+                r, p, kind, zone, ts, set(candidates) | set(member_names),
+            )
+            co_by_person[p].update(fresh)
+        except Exception:
+            pass
+    # Everyone in this exact (place, movement) window moved together, even if
+    # neither trip was detectable when the first phone crossed.
+    for p in member_names:
+        for o in member_names:
+            if o != p:
+                co_by_person.setdefault(p, set()).add(o)
+    for p, others in list(co_by_person.items()):
+        for o in others:
+            co_by_person.setdefault(o, set()).add(p)
 
     tag = f"presence:{zone_id}:{kind}:{window_id}"
     for viewer in sorted(candidates):
@@ -1501,7 +1529,7 @@ async def _notify_presence(r, person: str, kind: str, zone: dict, now: float | N
         name = child_info["display_name"]
     # People sharing this drive do not need a per-person notice for the
     # arrival or departure they just experienced themselves.
-    co_travelers = sorted(await _co_travelers(r, person))
+    co_travelers = sorted(await _co_travelers_for_presence(r, person, kind, zone, ts))
     eta_body = ""
     if kind == "departed" and zone["entity_id"] != "zone.home":
         try:
@@ -2488,7 +2516,15 @@ async def _destination(to: str, near: tuple[float, float] | None = None,
 
 
 async def _latest_fix(r, clean: str) -> dict | None:
-    raw = await r.zrevrange(f"geo:history:{clean}", 0, 0) if r else []
+    if not r:
+        return None
+    zrevrange = getattr(r, "zrevrange", None)
+    if zrevrange is None:
+        return None
+    try:
+        raw = await zrevrange(f"geo:history:{clean}", 0, 0)
+    except Exception:
+        return None
     return json.loads(raw[0]) if raw else None
 
 
@@ -3039,6 +3075,15 @@ def _trip_shared_ids(trip: dict) -> set[str]:
     return {str(s.get("user_id") or "") for s in (trip.get("shared_with") or []) if isinstance(s, dict)}
 
 
+def _trip_together_ids(trip: dict) -> set[str]:
+    """People ``annotate_together`` already marked as riding with this trip."""
+    return {
+        str(s.get("user_id") or "")
+        for s in (trip.get("together") or [])
+        if isinstance(s, dict) and s.get("user_id")
+    }
+
+
 async def _trip_being_made(r, username: str) -> dict | None:
     """The trip ``username`` is on right now, or the one they finished within
     the last two hours (presence notices fire minutes after the stop)."""
@@ -3063,14 +3108,92 @@ async def _trip_being_made(r, username: str) -> dict | None:
     return None
 
 
+async def _safe_zrevrangebyscore(r, key: str, since: float, count: int) -> list:
+    """``zrevrangebyscore`` for minimal Redis fakes: absent or failing is empty."""
+    fn = getattr(r, "zrevrangebyscore", None)
+    if fn is None:
+        return []
+    try:
+        return await fn(key, "+inf", since, start=0, num=count) or []
+    except Exception:
+        return []
+
+
+def _place_close(a: dict, b: dict, limit_m: float) -> bool:
+    """Two trip locations name the same place, or sit within ``limit_m``."""
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        return False
+    a_name = str(a.get("name") or "")
+    b_name = str(b.get("name") or "")
+    if a_name and a_name == b_name and not a_name.startswith("Location ("):
+        return True
+    a_lat, a_lon = a.get("latitude"), a.get("longitude")
+    b_lat, b_lon = b.get("latitude"), b.get("longitude")
+    if a_lat is None or a_lon is None or b_lat is None or b_lon is None:
+        return False
+    return _haversine_distance(
+        float(a_lat), float(a_lon), float(b_lat), float(b_lon),
+    ) <= limit_m
+
+
+async def _trip_recent_position(r, trip: dict, now: float) -> dict | None:
+    """Where the trip's phone is now: its latest fix when fresh, else the
+    trip's recorded end location."""
+    user = str(trip.get("user_id") or "")
+    fix = None
+    if user:
+        try:
+            fix = await _latest_fix(r, user)
+        except Exception:
+            fix = None
+    if isinstance(fix, dict):
+        lat, lon = fix.get("lat"), fix.get("lon")
+        t = float(fix.get("t") or 0)
+        if lat is not None and lon is not None and now - t <= 600:
+            return {"lat": float(lat), "lon": float(lon), "t": t}
+    end = trip.get("end_location") or {}
+    lat, lon = end.get("latitude"), end.get("longitude")
+    if lat is not None and lon is not None:
+        return {"lat": float(lat), "lon": float(lon), "t": _trip_end(trip)}
+    return None
+
+
+async def _trips_same_drive_active(r, mine: dict, theirs: dict, now: float) -> bool:
+    """Active trips whose recorded end points have drifted apart because the
+    two phones reported GPS 30-60 s apart at highway speed, but which started
+    together and are still clearly driving the same route."""
+    s1 = float(mine.get("start_time") or 0)
+    s2 = float(theirs.get("start_time") or 0)
+    if not s1 or not s2:
+        return False
+    if abs(s1 - s2) > 900 and proximity.overlap(mine, theirs) is None:
+        return False
+    if not _place_close(mine.get("start_location") or {}, theirs.get("start_location") or {}, 800.0):
+        return False
+    p1 = await _trip_recent_position(r, mine, now)
+    p2 = await _trip_recent_position(r, theirs, now)
+    if not p1 or not p2:
+        return False
+    dist = _haversine_distance(p1["lat"], p1["lon"], p2["lat"], p2["lon"])
+    if abs(p1["t"] - p2["t"]) <= 120:
+        return dist <= 400
+    return dist <= 2000
+
+
 async def _co_travelers(r, person: str) -> set[str]:
     """Everyone on the same trip as ``person`` right now (or who finished the
-    same drive within the last two hours), plus riders named on that trip.
+    same drive within the last two hours), plus riders named on that trip and
+    people whose trips are one drive (same vehicle, Bluetooth, route overlap).
     Used to skip per-person arrival notices for people sharing the drive."""
     mine = await _trip_being_made(r, person)
     if mine is None:
         return set()
     co = {u for u in _trip_shared_ids(mine) if u and u != person}
+    co.update(u for u in _trip_together_ids(mine) if u and u != person)
+
+    now = time.time()
+    related: list[dict] = []
+    related_ids: set[str] = set()
 
     # People who are on an active trip alongside this person's.
     try:
@@ -3081,37 +3204,255 @@ async def _co_travelers(r, person: str) -> set[str]:
         if isinstance(key, bytes):
             key = key.decode()
         other = key.split("geo:active_trip:")[-1]
-        if other == person or other in co:
+        if not other or other == person:
             continue
-        raw = await r.get(key)
+        try:
+            raw = await r.get(key)
+        except Exception:
+            raw = None
         if not raw:
             continue
         try:
             theirs = json.loads(raw)
         except ValueError:
             continue
+        if not isinstance(theirs, dict):
+            continue
         theirs.setdefault("end_time", _trip_end(theirs))
-        if _trips_related(mine, theirs) or person in _trip_shared_ids(theirs):
+        trip_id = str(theirs.get("id") or "")
+        if trip_id and trip_id in related_ids:
+            continue
+        if trip_id:
+            related_ids.add(trip_id)
+        related.append(theirs)
+        if other in co:
+            continue
+        if (_trips_related(mine, theirs)
+                or person in _trip_shared_ids(theirs)
+                or person in _trip_together_ids(theirs)
+                or other in _trip_shared_ids(mine)):
+            co.add(other)
+            continue
+        start_gap = abs(float(mine.get("start_time") or 0) - float(theirs.get("start_time") or 0))
+        if proximity.same_vehicle(mine, theirs) and (
+                proximity.overlap(mine, theirs) is not None or start_gap <= 900):
+            co.add(other)
+            continue
+        if await _trips_same_drive_active(r, mine, theirs, now):
             co.add(other)
 
     # People whose drive already finalized inside the window.
-    since = time.time() - RECENT_TRIP_WINDOW_S
-    try:
-        ids = await r.zrevrangebyscore("geo:trips:all", "+inf", since, start=0, num=200)
-    except Exception:
-        ids = []
+    since = now - RECENT_TRIP_WINDOW_S
+    ids = await _safe_zrevrangebyscore(r, "geo:trips:all", since, 200)
     for tid in ids or []:
-        raw = await r.get(f"geo:trip:{tid}")
+        try:
+            raw = await r.get(f"geo:trip:{tid}")
+        except Exception:
+            raw = None
         if not raw:
             continue
         try:
             trip = json.loads(raw)
         except ValueError:
             continue
-        other = str(trip.get("user_id") or "")
-        if not other or other == person or other in co:
+        if not isinstance(trip, dict):
             continue
-        if _trips_related(mine, trip):
+        other = str(trip.get("user_id") or "")
+        if not other or other == person:
+            continue
+        trip_id = str(trip.get("id") or tid)
+        if trip_id and trip_id not in related_ids:
+            related_ids.add(trip_id)
+            related.append(trip)
+        if other in co:
+            continue
+        if (_trips_related(mine, trip)
+                or person in _trip_shared_ids(trip)
+                or person in _trip_together_ids(trip)
+                or other in _trip_shared_ids(mine)):
+            co.add(other)
+
+    # Bluetooth-close sightings during the shared stretch confirm a same drive
+    # even when the trip shapes themselves do not quite line up.
+    if related:
+        try:
+            events = await _proximity_events_for_trips(r, [mine, *related])
+        except Exception:
+            events = []
+        for theirs in related:
+            other = str(theirs.get("user_id") or "")
+            if not other or other == person or other in co:
+                continue
+            try:
+                if proximity.together(mine, theirs, events):
+                    co.add(other)
+            except Exception:
+                continue
+    return co
+
+
+async def _zone_state_of(r, user: str) -> dict | None:
+    try:
+        raw = await r.get(f"geo:zone_state:{user}")
+    except Exception:
+        return None
+    if not raw:
+        return None
+    try:
+        state = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return state if isinstance(state, dict) else None
+
+
+async def _fresh_fix(r, user: str, now: float, max_age: float = 600.0) -> dict | None:
+    try:
+        fix = await _latest_fix(r, user)
+    except Exception:
+        return None
+    if not isinstance(fix, dict):
+        return None
+    try:
+        t = float(fix.get("t") or 0)
+    except (TypeError, ValueError):
+        return None
+    if now - t > max_age:
+        return None
+    lat, lon = fix.get("lat"), fix.get("lon")
+    if lat is None or lon is None:
+        return None
+    return {"lat": float(lat), "lon": float(lon), "t": t}
+
+
+def _outside_zone(fix: dict, zone: dict) -> bool:
+    try:
+        radius = max(float(zone.get("radius") or 0.0), PRESENCE_MIN_RADIUS_M)
+        return _haversine_distance(
+            fix["lat"], fix["lon"],
+            float(zone["latitude"]), float(zone["longitude"]),
+        ) > radius
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+async def _presence_other_candidates(r, person: str, candidates: set[str] | None) -> set[str]:
+    """The people to test for shared context, without trusting a minimal fake
+    Redis to implement every command."""
+    if candidates is not None:
+        return {str(c) for c in candidates if c and str(c) != person}
+    out: set[str] = set()
+    with contextlib.suppress(Exception):
+        out.update(await _tracked_users(r))
+    try:
+        keys = await r.keys("geo:proximity:*")
+    except Exception:
+        keys = []
+    for key in keys or []:
+        if isinstance(key, bytes):
+            key = key.decode()
+        name = key.split("geo:proximity:", 1)[-1]
+        if name:
+            out.add(name)
+    out.discard(person)
+    return out
+
+
+async def _close_others_now(r, person: str, candidates: set[str], now: float) -> set[str]:
+    """People whose phone has been Bluetooth-close to ``person`` lately."""
+    users = sorted(set(candidates) | {person})
+    try:
+        events = await _proximity_events(r, users, now - proximity.NEAR_NOW_S, now)
+    except Exception:
+        return set()
+    out: set[str] = set()
+    try:
+        near = proximity.near_now(events, person, now)
+    except Exception:
+        return out
+    for item in near:
+        if item.get("band") in proximity.CLOSE_BANDS:
+            other = str(item.get("user_id") or "")
+            if other and other != person:
+                out.add(other)
+    return out
+
+
+async def _same_area_now(r, person: str, other: str, now: float) -> bool:
+    """Both phones have fresh fixes, close in time and within 400 m."""
+    mine = await _fresh_fix(r, person, now)
+    theirs = await _fresh_fix(r, other, now)
+    if not mine or not theirs:
+        return False
+    if abs(mine["t"] - theirs["t"]) > 180:
+        return False
+    return _haversine_distance(
+        mine["lat"], mine["lon"], theirs["lat"], theirs["lon"],
+    ) <= 400
+
+
+async def _stayed_in_zone(r, other: str, zone: dict, now: float) -> bool:
+    """Whether ``other`` is still sitting inside the place ``person`` left."""
+    state = await _zone_state_of(r, other)
+    zone_id = str(zone.get("entity_id") or "")
+    if not state or str(state.get("zone") or "") != zone_id:
+        return False
+    if state.get("leaving_since") is not None:
+        return False
+    fix = await _fresh_fix(r, other, now)
+    return not (fix and _outside_zone(fix, zone))
+
+
+async def _arrived_recently(r, other: str, zone_id: str, now: float) -> bool:
+    """Whether ``other`` arrived at ``zone_id`` within the grouping window.
+
+    ``geo:zone_state``'s ``t`` moves with every fix, so arrival time is read
+    from ``entered_at`` (kept by ``_presence_transition``) or the per-person
+    arrival dedupe key, never from ``t`` alone."""
+    state = await _zone_state_of(r, other)
+    if state and str(state.get("zone") or "") == zone_id:
+        entered = state.get("entered_at")
+        if entered is not None:
+            try:
+                return abs(now - float(entered)) <= max(300.0, 2 * PRESENCE_GROUP_WINDOW_S)
+            except (TypeError, ValueError):
+                pass
+    if state and str(state.get("pending") or "") == zone_id:
+        return True
+    try:
+        return bool(await r.get(f"geo:presence_notified:{other}:{zone_id}:arrived"))
+    except Exception:
+        return False
+
+
+async def _co_travelers_for_presence(
+    r, person: str, kind: str, zone: dict, now: float | None = None,
+    candidates: set[str] | None = None,
+) -> set[str]:
+    """The people who should not get a notice about ``person``'s movement:
+    same Wander trip, Bluetooth-close, or same-area phones that left together.
+
+    For an arrival, someone already sitting at the destination is never
+    suppressed: they only count when they arrived recently too."""
+    now = time.time() if now is None else float(now)
+    zone_id = str(zone.get("entity_id") or "")
+    co = set(await _co_travelers(r, person))
+    others = await _presence_other_candidates(r, person, candidates)
+    nearby = await _close_others_now(r, person, others, now)
+    others.update(nearby)
+    others.discard(person)
+    for other in sorted(others):
+        if other in co:
+            continue
+        same_area = await _same_area_now(r, person, other, now)
+        if kind == "departed":
+            if other in nearby and not await _stayed_in_zone(r, other, zone, now):
+                co.add(other)
+                continue
+            if same_area:
+                fix = await _fresh_fix(r, other, now)
+                if fix and _outside_zone(fix, zone):
+                    co.add(other)
+        elif (other in nearby or same_area) and await _arrived_recently(r, other, zone_id, now):
             co.add(other)
     return co
 
@@ -4217,9 +4558,16 @@ async def _proximity_keys(r) -> dict:
 
 
 async def _proximity_events(r, users: list[str], lo: float, hi: float) -> list[dict]:
+    zrangebyscore = getattr(r, "zrangebyscore", None)
+    if zrangebyscore is None:
+        return []
     out: list[dict] = []
     for u in users:
-        for raw in await r.zrangebyscore(_proximity_key(u), lo, hi + proximity.FUTURE_SLACK_S):
+        try:
+            raws = await zrangebyscore(_proximity_key(u), lo, hi + proximity.FUTURE_SLACK_S)
+        except Exception:
+            continue
+        for raw in raws or []:
             with contextlib.suppress(TypeError, ValueError):
                 event = json.loads(raw)
                 if isinstance(event, dict):
