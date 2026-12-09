@@ -541,7 +541,13 @@ export default function Notes() {
       setEditing(null);
       bumpDrafts();
       bumpReopen();
-      const note = path ? notes.find((n) => n.path === path) : undefined;
+      let note = path ? notes.find((n) => n.path === path) : undefined;
+      if (!note && path) {
+        // The note was just created or renamed and the list has not refetched
+        // yet. Build a minimal NoteSummary so the editor can open it.
+        const title = path.split('/').pop()?.replace(/\.md$/i, '') || path;
+        note = { title, path, size: 0, modified: new Date().toISOString() };
+      }
       if (note) void openEditor(note, { ignoreDraft: true });
     },
     [scope, notes, openEditor],
@@ -648,6 +654,7 @@ export default function Notes() {
       const res = saved.response;
       if (res.status !== 'SUCCESS') return { status: 'failed', message: res.message || 'Save failed' };
       const savedPath = saved.path ?? draft.path ?? '';
+      const savedTitle = saved.title ?? title;
       // The index is shared and slow to write: only touch it when this save
       // changed what it records (a new path, pin or colour).
       const known = indexEntry(queryClient.getQueryData<NotesIndex>(indexKey), savedPath);
@@ -674,7 +681,32 @@ export default function Notes() {
         });
       }
       if (saved.leftOldCopy) toast.error('Saved under the new name, but the old copy is still there');
-      return { status: 'saved', path: savedPath, title: saved.title ?? title, etag: saved.etag };
+      const result: PersistResult = { status: 'saved', path: savedPath, title: savedTitle, etag: saved.etag };
+
+      // Update the open editor's draft and title so Share, History, Send to
+      // Workspace, and Trash use the new path without remounting the editor.
+      setEditing((current) => {
+        if (!current?.draft) return current;
+        // Only update if this save belongs to the open draft.
+        const sameDraft =
+          (current.draft.path && current.draft.path === draft.path) ||
+          (!current.draft.path && !draft.path);
+        if (!sameDraft) return current;
+        const draftKey = current.draft.draftKey ?? current.draft.path ?? 'new';
+        return {
+          ...current,
+          title: savedTitle,
+          draft: {
+            ...current.draft,
+            path: savedPath || current.draft.path,
+            title: savedTitle,
+            original: { title: savedTitle, category },
+            draftKey,
+          },
+        };
+      });
+
+      return result;
     } catch (err) {
       if (isOfflineError(err)) return { status: 'failed', message: OFFLINE_MESSAGE, offline: true };
       return { status: 'failed', message: errorText(err, 'Save failed') };
@@ -1861,10 +1893,20 @@ export default function Notes() {
                 editing.draft.path
                   ? () => {
                       // By path: the title in the editor may already be edited.
-                      const note = notes.find((n) => n.path === editing.draft?.path);
+                      let note = notes.find((n) => n.path === editing.draft?.path);
+                      if (!note && editing.draft?.path) {
+                        // The note was just created or renamed and the list has not
+                        // refetched yet. Build a minimal NoteSummary so trash works.
+                        const path = editing.draft.path;
+                        const title = editing.title || path.split('/').pop()?.replace(/\.md$/i, '') || path;
+                        note = { title, path, size: 0, modified: new Date().toISOString() };
+                      }
                       if (!note) return;
                       // Trashing is the answer to any unsaved edits; Undo brings the stored note back.
-                      clearNoteDraft(scope, note.path);
+                      // Clear the local draft using both the draftKey (if present) and the note path
+                      // so no stale local draft remains after trashing a renamed/new note.
+                      if (editing.draft?.draftKey) clearNoteDraft(scope, editing.draft.draftKey);
+                      if (note.path) clearNoteDraft(scope, note.path);
                       bumpDrafts();
                       trashNote(note);
                     }
@@ -2077,6 +2119,30 @@ const NoteEditor = forwardRef<
     chainRef.current = run.catch(() => undefined);
     return run;
   }, []);
+
+  /** Open a path panel (Share or History) after flushing any pending rename/move. */
+  const togglePathPanel = useCallback(
+    async (open: boolean, setOpen: (v: boolean) => void) => {
+      if (open) {
+        setOpen(false);
+        return;
+      }
+      // Use draftRef.current to get the latest draft, avoiding stale closures.
+      const currentDraft = draftRef.current;
+      const currentRenaming = Boolean(
+        currentDraft.original && (effectiveTitle(currentDraft) !== currentDraft.original.title || categoryFor(currentDraft.folder) !== currentDraft.original.category),
+      );
+      if (currentRenaming && currentDraft.path) {
+        const result = await persist(currentDraft);
+        if (result.status !== 'saved') {
+          if (result.status === 'failed') toast.error(result.message);
+          return;
+        }
+      }
+      setOpen(true);
+    },
+    [persist],
+  );
 
   // Like Keep, every note saves itself once typing pauses: a new note as soon
   // as it has something in it, a rename after a slightly longer pause (each
@@ -2423,10 +2489,10 @@ const NoteEditor = forwardRef<
           }
         />
       )}
-      {showShare && initial.path && <SharePanel path={initial.path} asUser={asUser} />}
-      {showHistory && initial.path && (
+      {showShare && draft.path && <SharePanel path={draft.path} asUser={asUser} />}
+      {showHistory && draft.path && (
         <NoteHistory
-          path={initial.path}
+          path={draft.path}
           asUser={asUser}
           dirty={dirty}
           onRestored={() => {
@@ -2484,12 +2550,13 @@ const NoteEditor = forwardRef<
           </span>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {initial.path && (
+          {draft.path && (
             <button
               type="button"
               className="glass-button min-h-11 px-3 py-2 text-xs"
               aria-pressed={showShare}
-              onClick={() => setShowShare(!showShare)}
+              onClick={() => void togglePathPanel(showShare, setShowShare)}
+              disabled={saveState.kind === 'saving'}
             >
               <Share2 size={13} /> Share
             </button>
@@ -2504,12 +2571,13 @@ const NoteEditor = forwardRef<
               <Bell size={13} /> Remind me
             </button>
           )}
-          {initial.path && (
+          {draft.path && (
             <button
               type="button"
               className="glass-button min-h-11 px-3 py-2 text-xs"
               aria-pressed={showHistory}
-              onClick={() => setShowHistory(!showHistory)}
+              onClick={() => void togglePathPanel(showHistory, setShowHistory)}
+              disabled={saveState.kind === 'saving'}
             >
               <History size={13} /> History
             </button>
