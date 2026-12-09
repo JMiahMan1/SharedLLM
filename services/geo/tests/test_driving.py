@@ -38,6 +38,57 @@ def test_only_known_events_with_a_sane_time_are_kept():
     assert driving.clean_event("hard_brake", {}) is None
 
 
+def test_physically_impossible_events_are_rejected():
+    now_ms = time.time() * 1000
+    # Noah's stationary tablet: 136.9 -> 42.6 mph.
+    assert driving.clean_event("hard_brake", {"at": now_ms, "from_mph": 136.9, "to_mph": 42.6}) is None
+    # 0 -> 94.2 mph is a bigger launch than a car can make.
+    assert driving.clean_event("rapid_accel", {"at": now_ms, "from_mph": 0, "to_mph": 94.2}) is None
+    # 70 -> 0 mph is a bigger stop than a car can make.
+    assert driving.clean_event("hard_brake", {"at": now_ms, "from_mph": 70, "to_mph": 0}) is None
+    # Negative speed is not a drive.
+    assert driving.clean_event("hard_brake", {"at": now_ms, "from_mph": -1, "to_mph": 0}) is None
+    # A plausible event still gets through.
+    assert driving.clean_event(
+        "hard_brake", {"at": now_ms, "from_mph": 41.3, "to_mph": 22.0})["event"] == "hard_brake"
+
+
+def test_report_ignores_orphan_and_impossible_events():
+    t0 = 1_793_000_000.0
+    trip = {"id": "a", "start_time": t0, "end_time": t0 + 900, "distance_miles": 8.0,
+            "duration_seconds": 900, "top_speed_mph": 61}
+    events = [
+        {"event": "hard_brake", "t": t0 + 100, "from_mph": 40.0, "to_mph": 20.0},
+        # Inside the trip window, but physically impossible.
+        {"event": "hard_brake", "t": t0 + 200, "from_mph": 136.9, "to_mph": 42.6},
+        # Plausible, but no driving trip covers it.
+        {"event": "rapid_accel", "t": t0 + 5_000, "from_mph": 0.0, "to_mph": 25.0},
+    ]
+    rep = driving.report([trip], events, 7)
+    assert rep["events"]["hard_brake"] == 1
+    assert rep["events"]["rapid_accel"] == 0
+    assert rep["per_trip"][0]["events"]["hard_brake"] == 1
+
+    # No real drives: the 28 orphan events of a stationary tablet count as zero.
+    empty = driving.report([], events, 7)
+    assert empty["trips"] == 0
+    assert empty["events"]["hard_brake"] == 0
+    assert empty["events"]["rapid_accel"] == 0
+    assert empty["events"]["high_speed"] == 0
+    assert empty["events"]["phone_use"] == 0
+
+
+def test_an_event_in_overlapping_trip_margins_is_counted_once():
+    t0 = 1_793_000_000.0
+    first = {"id": "a", "start_time": t0, "end_time": t0 + 900}
+    # Starts before the first ends: both 30 s margins cover the event at 890.
+    second = {"id": "b", "start_time": t0 + 880, "end_time": t0 + 1200}
+    events = [{"event": "high_speed", "t": t0 + 890, "speed_mph": 82.0}]
+    rep = driving.report([first, second], events, 7)
+    assert rep["events"]["high_speed"] == 1
+    assert [t["events"]["high_speed"] for t in rep["per_trip"]] == [1, 1]
+
+
 def test_the_report_counts_events_against_the_trips_they_fall_in():
     t0 = 1_793_000_000.0
     trips = [
