@@ -31,6 +31,11 @@ echo "[OK] Services to build on ${HOST}: $SERVICES"
 BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")
 echo "[OK] Branch: $BRANCH"
 
+# The UI image bakes in the gateway URL that a brand-new install should use.
+# CI supplies it from the repository variable VITE_DEFAULT_SERVER_URL; a local
+# build must pass the same value, because the Dockerfile rejects an empty one.
+UI_DEFAULT_SERVER_URL="${VITE_DEFAULT_SERVER_URL:-}"
+
 # Sync non-git files so config matches local (same as deploy_remote.sh)
 #
 # .env is EXCLUDED on purpose. It is untracked and gitignored, so the host's
@@ -61,6 +66,10 @@ echo "Deploying to $HOST:$DIR"
 ssh $SSH_OPTS "$HOST" << EOF
     cd "$DIR"
     set -euo pipefail
+
+    # Written into the remote script here so the value comes from the caller,
+    # not from whatever the server's own environment happens to hold.
+    UI_DEFAULT_SERVER_URL='${UI_DEFAULT_SERVER_URL}'
 
     # Detect Docker user/group IDs dynamically (not hardcoded)
     export PUID=\$(id -u)
@@ -114,8 +123,14 @@ ssh $SSH_OPTS "$HOST" << EOF
     for SVC in $SERVICES; do
         # UI is built with services/ui as context (matches CI and docker-compose);
         # other services use the repo root as context.
+        UI_BUILD_ARGS=()
         if [ "\$SVC" = "ui" ]; then
             BUILD_CONTEXT="services/\$SVC"
+            if [ -z "\$UI_DEFAULT_SERVER_URL" ]; then
+                echo "[FAIL] Set VITE_DEFAULT_SERVER_URL (for example https://jarvis.example.com) before deploying ui."
+                exit 1
+            fi
+            UI_BUILD_ARGS+=(--build-arg "VITE_DEFAULT_SERVER_URL=\$UI_DEFAULT_SERVER_URL")
         else
             BUILD_CONTEXT="."
         fi
@@ -124,6 +139,7 @@ ssh $SSH_OPTS "$HOST" << EOF
             --build-arg GIT_SHA=\$(git rev-parse --short HEAD) \
             --build-arg BUILD_DATE=\$(date -u +%Y-%m-%dT%H:%M:%SZ) \
             --build-arg SERVICE_NAME=\$SVC \
+            "\${UI_BUILD_ARGS[@]}" \
             -t ghcr.io/jmiahman1/sharedllm-\$SVC:latest \
             -f services/\$SVC/Dockerfile "\$BUILD_CONTEXT"
         echo "[OK] Built sharedllm-\$SVC"
