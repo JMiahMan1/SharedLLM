@@ -52,6 +52,11 @@ Open-source services:
 
 Note on the public OSM tile server: its usage policy forbids offline use and bulk download (prefetching tiles for later use), and requires a valid identifying User-Agent and visible license attribution. Wander currently uses it in the Leaflet map components and the standalone page, so Wander cannot add "download for offline" from that server.
 
+Free alternatives that do allow offline (still OSM-derived data):
+- OpenFreeMap (openfreemap.org): fully open-source, public instance free with no request limits; offline downloads allowed up to 3,000 tiles / 50 MB each (with a unique User-Agent); attribution required.
+- Versatiles: FLOSS stack (tiles, server, MapLibre rendering), no API keys.
+- TileServer GL with OpenMapTiles MBTiles, or Protomaps basemaps via PMTiles: self-hosted or single-file vector tiles, readable in MapLibre GL JS.
+
 ## Gaps, prioritized
 
 P0-1. No in-app search (address, POI, place name) with autocomplete.
@@ -104,7 +109,8 @@ Fill: add an optimized multi-stop route service (Valhalla `/optimized_route` or 
 
 ## Suggested stack
 
-- Tiles: self-hosted (Tileserver-GL / OpenMapTiles / Protomaps via PMTiles) or regional extracts; migrate Leaflet maps to MapLibre GL if vector tiles or style control is wanted.
+- Tiles: self-hosted (TileServer GL / OpenMapTiles / Protomaps via PMTiles) or regional extracts; migrate Leaflet maps to MapLibre GL if vector tiles or style control is wanted.
+- Tiles (hosted, free): OpenFreeMap (openfreemap.org) - no request limits on the public instance, offline downloads up to 3,000 tiles / 50 MB each.
 - Routing: keep OSRM for ETAs and map matching (already deployed); add route geometry and steps via OSRM `/route`, or move to Valhalla when multimodal, traffic, isochrones, or per-request costing is needed.
 - Geocoding/search: Photon for search-as-you-type; Nominatim for structured; Pelias if multi-source is wanted.
 - Traffic: freetraffic (free sources) or state DOT feeds into Valhalla.
@@ -119,3 +125,4 @@ Fill: add an optimized multi-stop route service (Valhalla `/optimized_route` or 
 - Nominatim vs Photon vs Pelias: https://sumguy.com/nominatim-vs-photon-vs-pelias ; https://www.geoapify.com/nominatim-vs-photon-geocoder ; https://wiki.openstreetmap.org/wiki/Geocoders
 - OsmAnd: https://github.com/osmandapp/OsmAnd ; Organic Maps: https://github.com/OrganicMaps/organicmaps ; CoMaps: https://codeberg.org/comaps/comaps
 - OSM tile usage policy: https://operations.osmfoundation.org/policies/tiles/
+- OpenFreeMap: https://openfreemap.org/ ; Versatiles: https://versatiles.org/
