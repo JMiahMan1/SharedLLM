@@ -60,6 +60,7 @@ Free alternatives that do allow offline (still OSM-derived data):
 ## Obtaining the tile data
 
 - Prebuilt extracts (easy): OpenMapTiles/MapTiler downloads (planet, countries, cities as MBTiles), Protomaps basemaps (planet or sub-pyramids), Versatiles download server, OpenFreeMap weekly downloads. Just download the .mbtiles/.pmtiles for the area you need.
+- North America as a raw extract: Geofabrik offers the continent as one extract (north-america-latest.osm.pbf, about 20 GB) at https://download.geofabrik.de/north-america/ (country-level extracts under it); no build needed for the data itself.
 - Custom area from an existing extract (moderate): take an OSM.PBF extract (e.g. from Geofabrik) for the region/country, then run a tile builder: OpenMapTiles quickstart (`./quickstart.sh <area>`), Planetiler, Martin, or Versatiles. E.g. Germany about 9 minutes on a laptop; Berlin about 1 minute.
 - Whole planet or arbitrary bbox (hard): need the planet file (~65 GB) and clip to a bbox (mbtiles-tools copy / osmconvert), or generate the full planet tileset (Planetiler: about 3 h on 16 cores, about 1.5 TB disk; Protomaps basemaps: under 3 h recommended, 64 GB RAM, 1 TB NVMe).
 
