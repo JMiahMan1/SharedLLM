@@ -57,6 +57,12 @@ Free alternatives that do allow offline (still OSM-derived data):
 - Versatiles: FLOSS stack (tiles, server, MapLibre rendering), no API keys.
 - TileServer GL with OpenMapTiles MBTiles, or Protomaps basemaps via PMTiles: self-hosted or single-file vector tiles, readable in MapLibre GL JS.
 
+## Obtaining the tile data
+
+- Prebuilt extracts (easy): OpenMapTiles/MapTiler downloads (planet, countries, cities as MBTiles), Protomaps basemaps (planet or sub-pyramids), Versatiles download server, OpenFreeMap weekly downloads. Just download the .mbtiles/.pmtiles for the area you need.
+- Custom area from an existing extract (moderate): take an OSM.PBF extract (e.g. from Geofabrik) for the region/country, then run a tile builder: OpenMapTiles quickstart (`./quickstart.sh <area>`), Planetiler, Martin, or Versatiles. E.g. Germany about 9 minutes on a laptop; Berlin about 1 minute.
+- Whole planet or arbitrary bbox (hard): need the planet file (~65 GB) and clip to a bbox (mbtiles-tools copy / osmconvert), or generate the full planet tileset (Planetiler: about 3 h on 16 cores, about 1.5 TB disk; Protomaps basemaps: under 3 h recommended, 64 GB RAM, 1 TB NVMe).
+
 ## Gaps, prioritized
 
 P0-1. No in-app search (address, POI, place name) with autocomplete.
