@@ -142,8 +142,10 @@ public class LocationTrackingService extends Service {
         @Override
         public void onSensorChanged(SensorEvent event) {
             boolean wasPending = crashDetector.isPending();
-            CrashDetector.Result crash = crashDetector.onAccel(wallTime(event.timestamp),
+            long at = wallTime(event.timestamp);
+            CrashDetector.Result crash = crashDetector.onAccel(at,
                     event.values[0], event.values[1], event.values[2]);
+            drivingMonitor.onAccel(at, event.values[0], event.values[1], event.values[2]);
             if (crash != null) CrashAlert.start(LocationTrackingService.this, crash);
             reportIgnoredHit();
             if (wasPending != crashDetector.isPending()) syncCrashListening();
@@ -719,13 +721,19 @@ public class LocationTrackingService extends Service {
     private void consider(Location location) {
         double speed = location.hasSpeed() ? location.getSpeed() : Double.NaN;
         double accuracy = location.hasAccuracy() ? location.getAccuracy() : Double.NaN;
+        double speedAccuracy = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && location.hasSpeedAccuracy()
+                ? location.getSpeedAccuracyMetersPerSecond() : Double.NaN;
+        long fixWallMs = location.getElapsedRealtimeNanos() > 0
+                ? wallTime(location.getElapsedRealtimeNanos()) : location.getTime();
         MotionModeSelector.Mode before = motion.mode();
-        boolean changed = motion.onFix(location.getTime(), speed, accuracy);
+        boolean changed = motion.onFix(location.getTime(), speed, accuracy, speedAccuracy,
+                location.getLatitude(), location.getLongitude());
+        if (changed) onModeChanged(before);
         if (motion.mode() == MotionModeSelector.Mode.DRIVING) {
-            postDrivingEvents(drivingMonitor.onFix(location.getTime(), speed, accuracy,
+            postDrivingEvents(drivingMonitor.onFix(fixWallMs, speed, accuracy, speedAccuracy,
                     location.getLatitude(), location.getLongitude(), screenInteractive()));
         }
-        if (changed) onModeChanged(before);
         feedCrashDetector(location, speed, accuracy);
         if (isBetter(location, lastKnown)) lastKnown = location;
         if (System.currentTimeMillis() - lastUploadAt >= motion.mode().uploadEveryMs && lastKnown != null) {
@@ -813,7 +821,10 @@ public class LocationTrackingService extends Service {
                 != PackageManager.PERMISSION_GRANTED) return;
         try {
             if (fused != null) {
-                fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+                int priority = requestMode().highAccuracy
+                        ? Priority.PRIORITY_HIGH_ACCURACY
+                        : Priority.PRIORITY_BALANCED_POWER_ACCURACY;
+                fused.getCurrentLocation(priority, null)
                         .addOnSuccessListener(l -> {
                             if (l != null) consider(l);
                         });

@@ -4281,6 +4281,34 @@ async def _estimate_speed_from_history(r, clean_user: str, lat: float, lon: floa
         return None
 
 
+def is_stationary_speed_spike(prev: dict, lat: float, lon: float, ts: float,
+                              spd_mps: float, accuracy: float | None) -> bool:
+    """A fast speed reading that did not actually move anywhere.
+
+    Indoor GNSS can report a Doppler speed spike while the phone sits still.
+    When the previous breadcrumb is close in time but the two fixes are
+    near each other, the claimed speed is impossible and must not start a
+    trip."""
+    if spd_mps < 6.7:  # about 15 mph
+        return False
+    try:
+        prev_t = float(prev.get("t", 0))
+    except (TypeError, ValueError):
+        return False
+    dt = ts - prev_t
+    if not 10.0 <= dt <= 120.0:
+        return False
+    try:
+        dist_m = _haversine_distance(
+            float(prev.get("lat", lat)), float(prev.get("lon", lon)), lat, lon)
+    except (TypeError, ValueError):
+        return False
+    if dist_m >= 60.0:
+        return False
+    implied = (dist_m + float(prev.get("acc") or 0) + float(accuracy or 0)) / dt
+    return implied < 3.0
+
+
 #: A phone that says it is driving starts a trip from this speed, not 10 mph:
 #: its activity recognition (motion sensors) already ruled out a parked
 #: phone's drifting fixes, which is what the higher bar is for.
@@ -4359,6 +4387,35 @@ async def process_trip_point(user_id: str, lat: float, lon: float, speed_mps: fl
                 active_raw = None
         except Exception as e:
             log.warning(f"[Geo] Error finalizing stale active trip: {e}")
+
+    # 0b. A fast fix that did not move since the previous breadcrumb is an
+    #     indoor GNSS speed spike. It must not start a trip or inflate a
+    #     just-started one; the phone's own drive confirmation normally has
+    #     already filtered these, but a stale or older client may not.
+    if spd_mph >= 15.0:
+        check_spike = not active_raw
+        if active_raw:
+            try:
+                check_spike = float(json.loads(active_raw).get("distance_miles") or 0.0) < 0.05
+            except (TypeError, ValueError):
+                check_spike = True
+        if check_spike:
+            try:
+                pts = await r.zrevrange(f"geo:history:{clean_user}", 0, 1)
+                prev_pt = None
+                if len(pts) >= 2:
+                    prev_pt = json.loads(pts[1])
+                elif len(pts) == 1:
+                    only = json.loads(pts[0])
+                    if float(only.get("t") or 0) < ts - 1.0:
+                        prev_pt = only
+                if prev_pt and is_stationary_speed_spike(prev_pt, lat, lon, ts, spd_mps, accuracy):
+                    log.warning(
+                        f"[Geo] Ignoring stationary speed spike {spd_mph:.1f} mph for {clean_user}")
+                    spd_mph = 0.0
+                    spd_mps = 0.0
+            except Exception as e:
+                log.warning(f"[Geo] Could not check a speed spike: {e}")
 
     # 1. Start or advance a trip when speed >= 10 MPH (5 when the phone says
     #    it is driving)
@@ -4621,6 +4678,12 @@ async def get_trips(
                         trips.append(done)
                     continue
                 dist = float(act.get("distance_miles", 0.0))
+                # A single fix that has not moved the trip yet is not a drive:
+                # keep it in Redis for the next fix to confirm or the idle
+                # sweeper to clear, but do not show a 0-mile live trip.
+                if dist < 0.05 and float(act.get("last_moving_time") or 0) \
+                        <= float(act.get("start_time") or 0) + 1.0:
+                    continue
                 enriched = {
                     **act,
                     "end_time": now_t,

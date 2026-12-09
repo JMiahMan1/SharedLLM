@@ -1115,6 +1115,42 @@ async def test_a_phone_that_says_it_is_driving_starts_a_trip_from_5_mph(fake_red
     assert await fake_redis.get("geo:active_trip:alex") is not None
 
 
+@pytest.mark.asyncio
+async def test_an_indoor_speed_spike_does_not_start_a_trip(fake_redis):
+    """Noah's tablet moved 20.8 m in 60 s but reported 35.9 mph."""
+    now = time.time()
+    await geo.record_point(entity_id="noah", lat=35.0, lon=-80.0, accuracy=10, timestamp=now)
+    await geo.record_point(entity_id="noah", lat=35.000187, lon=-80.0, accuracy=10,
+                           speed=16.05, timestamp=now + 60)
+    assert await fake_redis.get("geo:active_trip:noah") is None
+
+
+def test_unconfirmed_active_trip_is_hidden_from_the_list(client, fake_redis):
+    """A single 0-mile fix is not a drive; it stays in Redis until confirmed."""
+    now = time.time()
+    unconfirmed = {
+        "id": "trip_new", "user_id": "alex", "user_name": "Alex",
+        "start_time": now - 60, "last_moving_time": now - 60, "last_point_time": now - 60,
+        "distance_miles": 0.0, "top_speed_mph": 20.0, "activity_type": "driving",
+        "start_location": {"name": "Home"}, "end_location": {"name": "Home"},
+        "status": "in_progress",
+    }
+    fake_redis.data["geo:active_trip:alex"] = json.dumps(unconfirmed)
+    resp = client.get("/trips", params={"user_id": "alex", "viewer": "alex"})
+    assert resp.status_code == 200
+    assert resp.json()["trips"] == []
+
+    confirmed = {
+        **unconfirmed, "id": "trip_moving", "start_time": now - 600,
+        "last_moving_time": now - 60, "distance_miles": 0.3,
+        "mpg": 25.0, "cost_per_gallon": 3.65,
+    }
+    fake_redis.data["geo:active_trip:alex"] = json.dumps(confirmed)
+    resp = client.get("/trips", params={"user_id": "alex", "viewer": "alex"})
+    assert resp.status_code == 200
+    assert [t["id"] for t in resp.json()["trips"]] == ["trip_moving"]
+
+
 def test_a_slow_place_lookup_cannot_hold_up_the_trip_list(monkeypatch):
     """Street-only labels are improved within a time budget; the rest finish later."""
     import asyncio

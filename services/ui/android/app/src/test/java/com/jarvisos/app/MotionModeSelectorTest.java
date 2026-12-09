@@ -11,20 +11,34 @@ import org.junit.Test;
 
 public class MotionModeSelectorTest {
     private static final long T0 = 1_760_000_000_000L;
+    private static final double LAT = 35.0;
+    private static final double LON = -80.0;
+    private static final double M_PER_DEG_LAT = 111_194.9;
 
     private static MotionModeSelector unknown() {
         return new MotionModeSelector(Mode.UNKNOWN, 0L);
     }
 
+    private static double latFor(double meters) {
+        return LAT + meters / M_PER_DEG_LAT;
+    }
+
     // Speed alone (no Activity Recognition).
 
     @Test
-    public void gpsFixAtSevenMetresASecondStartsADrive() {
+    public void twoFastFixesConfirmADrive() {
         MotionModeSelector m = unknown();
-        assertFalse(m.onFix(T0, 6.9, 5));
+        assertFalse(m.onFix(T0, 8.0, 5, 1.0, latFor(0), LON));
         assertEquals(Mode.UNKNOWN, m.mode());
-        assertTrue(m.onFix(T0 + 1000, 7.0, 5));
+        assertTrue(m.onFix(T0 + 5_000, 8.0, 5, 1.0, latFor(40), LON));
         assertEquals(Mode.DRIVING, m.mode());
+    }
+
+    @Test
+    public void aSingleFastFixIsNotEnough() {
+        MotionModeSelector m = unknown();
+        assertFalse(m.onFix(T0, 15, 5));
+        assertEquals(Mode.UNKNOWN, m.mode());
     }
 
     @Test
@@ -38,13 +52,59 @@ public class MotionModeSelectorTest {
     }
 
     @Test
+    public void singleIndoorSpeedSpikeDoesNotStartADrive() {
+        // Noah's tablet: 35.9 mph with only 20 m of movement in 60 s.
+        MotionModeSelector m = unknown();
+        assertFalse(m.onFix(T0, 16.05, 10, 1.0, latFor(0), LON));
+        assertFalse(m.onFix(T0 + 60_000, 16.05, 10, 1.0, latFor(20.8), LON));
+        assertEquals(Mode.UNKNOWN, m.mode());
+    }
+
+    @Test
+    public void twoIndoorSpikesWithin25mDoNotStartADrive() {
+        MotionModeSelector m = unknown();
+        assertFalse(m.onFix(T0, 16.05, 10, 1.0, latFor(0), LON));
+        assertFalse(m.onFix(T0 + 10_000, 16.05, 10, 1.0, latFor(24), LON));
+        assertEquals(Mode.UNKNOWN, m.mode());
+    }
+
+    @Test
+    public void impossibleSpeedIsIgnored() {
+        MotionModeSelector m = unknown();
+        // 136.9 mph, above the physical cap.
+        assertFalse(m.onFix(T0, 61.2, 10, 1.0, latFor(0), LON));
+        assertFalse(m.onFix(T0 + 5_000, 61.2, 10, 1.0, latFor(300), LON));
+        assertEquals(Mode.UNKNOWN, m.mode());
+    }
+
+    @Test
+    public void poorSpeedAccuracyIsIgnored() {
+        MotionModeSelector m = unknown();
+        assertFalse(m.onFix(T0, 16.0, 10, 5.0, latFor(0), LON));
+        assertFalse(m.onFix(T0 + 5_000, 16.0, 10, 5.0, latFor(80), LON));
+        assertEquals(Mode.UNKNOWN, m.mode());
+    }
+
+    @Test
+    public void aTeleportDoesNotConfirmADrive() {
+        MotionModeSelector m = unknown();
+        assertFalse(m.onFix(T0, 16.0, 10, 1.0, latFor(0), LON));
+        // 5 km in 5 s implies 1000 m/s: a GPS jump, not a drive.
+        assertFalse(m.onFix(T0 + 5_000, 16.0, 10, 1.0, latFor(5_000), LON));
+        assertEquals(Mode.UNKNOWN, m.mode());
+    }
+
+    @Test
     public void threeSlowMinutesEndADrive() {
         MotionModeSelector m = unknown();
-        m.onFix(T0, 15, 5);
+        assertFalse(m.onFix(T0, 15, 5));
+        assertTrue(m.onFix(T0 + 1_000, 15, 5));
         // A red light: slow, but under three minutes.
-        for (long t = 1000; t < 180_000; t += 10_000) assertFalse(m.onFix(T0 + t, 0.5, 5));
+        for (long t = 2_000; t < 181_000; t += 10_000) {
+            assertFalse(m.onFix(T0 + t, 0.5, 5));
+        }
         assertEquals(Mode.DRIVING, m.mode());
-        assertTrue(m.onFix(T0 + 180_000, 0.5, 5));
+        assertTrue(m.onFix(T0 + 181_000, 0.5, 5));
         assertEquals(Mode.UNKNOWN, m.mode());
     }
 
@@ -52,6 +112,7 @@ public class MotionModeSelectorTest {
     public void movingAgainKeepsTheDrive() {
         MotionModeSelector m = unknown();
         m.onFix(T0, 15, 5);
+        m.onFix(T0 + 1_000, 15, 5);
         m.onFix(T0 + 120_000, 2.0, 5);
         assertFalse(m.onFix(T0 + 250_000, 0, 5));
         assertEquals(Mode.DRIVING, m.mode());
@@ -59,10 +120,25 @@ public class MotionModeSelectorTest {
     }
 
     @Test
+    public void stationaryJitterDoesNotExtendADrive() {
+        MotionModeSelector m = unknown();
+        assertFalse(m.onFix(T0, 8.0, 5, 1.0, latFor(0), LON));
+        assertTrue(m.onFix(T0 + 5_000, 8.0, 5, 1.0, latFor(40), LON));
+        // A minute later the "speed" is 2.1 m/s but the fix has not moved.
+        assertFalse(m.onFix(T0 + 65_000, 2.1, 10, 1.0, latFor(40), LON));
+        assertEquals(Mode.DRIVING, m.mode());
+        // Three minutes after the last real movement, the drive ends.
+        assertFalse(m.tick(T0 + 184_999));
+        assertTrue(m.tick(T0 + 185_000));
+        assertEquals(Mode.UNKNOWN, m.mode());
+    }
+
+    @Test
     public void fixesWithoutSpeedDoNotExtendADrive() {
         MotionModeSelector m = unknown();
         m.onFix(T0, 15, 5);
-        assertTrue(m.onFix(T0 + 180_000, Double.NaN, 40));
+        m.onFix(T0 + 1_000, 15, 5);
+        assertTrue(m.onFix(T0 + 181_000, Double.NaN, 40));
         assertEquals(Mode.UNKNOWN, m.mode());
     }
 
@@ -70,8 +146,9 @@ public class MotionModeSelectorTest {
     public void heartbeatEndsASilentDrive() {
         MotionModeSelector m = unknown();
         m.onFix(T0, 15, 5);
-        assertFalse(m.tick(T0 + 179_000));
-        assertTrue(m.tick(T0 + 180_000));
+        m.onFix(T0 + 1_000, 15, 5);
+        assertFalse(m.tick(T0 + 180_000));
+        assertTrue(m.tick(T0 + 181_000));
         assertEquals(Mode.UNKNOWN, m.mode());
     }
 
@@ -127,13 +204,40 @@ public class MotionModeSelectorTest {
     public void speedOverridesStillAndWalkingButNotCycling() {
         MotionModeSelector still = unknown();
         still.onTransition(Mode.STILL, true, T0);
-        assertTrue(still.onFix(T0, 12, 5));
+        assertFalse(still.onFix(T0, 12, 5));
+        assertTrue(still.onFix(T0 + 1_000, 12, 5));
         assertEquals(Mode.DRIVING, still.mode());
 
         MotionModeSelector bike = unknown();
         bike.onTransition(Mode.CYCLING, true, T0);
         assertFalse(bike.onFix(T0, 12, 5));
         assertEquals(Mode.CYCLING, bike.mode());
+    }
+
+    @Test
+    public void overridingStillNeedsMoreDisplacement() {
+        MotionModeSelector near = unknown();
+        near.onTransition(Mode.STILL, true, T0);
+        assertFalse(near.onFix(T0, 9.0, 5, 1.0, latFor(0), LON));
+        assertFalse(near.onFix(T0 + 5_000, 9.0, 5, 1.0, latFor(50), LON));
+        assertEquals(Mode.STILL, near.mode());
+
+        MotionModeSelector far = unknown();
+        far.onTransition(Mode.STILL, true, T0);
+        assertFalse(far.onFix(T0, 9.0, 5, 1.0, latFor(0), LON));
+        assertTrue(far.onFix(T0 + 10_000, 9.0, 5, 1.0, latFor(90), LON));
+        assertEquals(Mode.DRIVING, far.mode());
+    }
+
+    @Test
+    public void aDriveThatEndsWhileStillWasSaidReturnsToStill() {
+        MotionModeSelector m = unknown();
+        m.onTransition(Mode.STILL, true, T0);
+        m.onFix(T0, 9.0, 5, 1.0, latFor(0), LON);
+        m.onFix(T0 + 10_000, 9.0, 5, 1.0, latFor(90), LON);
+        assertEquals(Mode.DRIVING, m.mode());
+        assertTrue(m.tick(T0 + 190_000));
+        assertEquals(Mode.STILL, m.mode());
     }
 
     @Test
@@ -174,6 +278,12 @@ public class MotionModeSelectorTest {
         assertEquals("walking", Mode.WALKING.activity);
         assertEquals("still", Mode.STILL.activity);
         assertEquals("unknown", Mode.UNKNOWN.activity);
+    }
+
+    @Test
+    public void haversineMeasuresGroundDistance() {
+        assertEquals(111_194.9, MotionModeSelector.haversineMeters(LAT, LON, LAT + 1.0, LON), 5.0);
+        assertEquals(0.0, MotionModeSelector.haversineMeters(LAT, LON, LAT, LON), 1e-6);
     }
 
     // The uploaded fix.

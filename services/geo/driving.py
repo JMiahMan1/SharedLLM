@@ -15,6 +15,35 @@ from typing import Any
 KEY = "geo:driving:{user}"
 KEEP_DAYS = 90
 EVENTS = ("hard_brake", "rapid_accel", "high_speed", "phone_use")
+#: A road vehicle this system should ever see does not exceed 130 mph.
+MAX_SPEED_MPH = 130.0
+#: A harder stop or launch than this between two fixes is a GPS glitch.
+MAX_BRAKE_DELTA_MPH = 60.0
+MAX_ACCEL_DELTA_MPH = 45.0
+#: Smaller changes are noise, not harsh events.
+MIN_HARSH_DELTA_MPH = 5.0
+
+
+def is_plausible_event(entry: dict[str, Any]) -> bool:
+    """Whether an event is physically possible for a road vehicle."""
+    for key in ("speed_mph", "from_mph", "to_mph"):
+        value = entry.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) \
+                and (value < 0 or value > MAX_SPEED_MPH):
+            return False
+    event = entry.get("event")
+    frm, to = entry.get("from_mph"), entry.get("to_mph")
+    if isinstance(frm, (int, float)) and not isinstance(frm, bool) \
+            and isinstance(to, (int, float)) and not isinstance(to, bool):
+        if event == "hard_brake":
+            delta = float(frm) - float(to)
+            if not MIN_HARSH_DELTA_MPH <= delta <= MAX_BRAKE_DELTA_MPH:
+                return False
+        elif event == "rapid_accel":
+            delta = float(to) - float(frm)
+            if not MIN_HARSH_DELTA_MPH <= delta <= MAX_ACCEL_DELTA_MPH:
+                return False
+    return True
 
 
 def clean_event(event: Any, detail: Any) -> dict[str, Any] | None:
@@ -33,6 +62,8 @@ def clean_event(event: Any, detail: Any) -> dict[str, Any] | None:
         value = detail.get(key)
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             out[key] = round(float(value), 5 if key in ("lat", "lon") else 1)
+    if not is_plausible_event(out):
+        return None
     return out
 
 
@@ -68,10 +99,19 @@ def counts(events: list[dict[str, Any]]) -> dict[str, Any]:
 def report(trips: list[dict[str, Any]], events: list[dict[str, Any]], days: int) -> dict[str, Any]:
     """The driver report over ``days``: totals and each trip's events."""
     drives = [t for t in trips if (t.get("activity_type") or "driving") == "driving"]
+    # Events stored by older clients may be impossible or belong to no trip
+    # at all (a tablet on a nightstand). Only plausible events inside a real
+    # drive count, and a shared margin must not count one twice.
+    valid_events = [e for e in events if is_plausible_event(e)]
+    matched: set[int] = set()
     per_trip = []
     for t in drives:
         start, end = float(t.get("start_time") or 0), float(t.get("end_time") or t.get("start_time") or 0)
-        inside = [e for e in events if start - 30 <= e["t"] <= end + 30]
+        inside = []
+        for index, e in enumerate(valid_events):
+            if start - 30 <= e["t"] <= end + 30:
+                inside.append(e)
+                matched.add(index)
         per_trip.append({
             "id": t.get("id"),
             "start_time": start,
@@ -82,12 +122,13 @@ def report(trips: list[dict[str, Any]], events: list[dict[str, Any]], days: int)
             "end_location": t.get("end_location"),
             "events": counts(inside),
         })
+    trip_events = [e for index, e in enumerate(valid_events) if index in matched]
     return {
         "days": days,
         "trips": len(drives),
         "miles": round(sum(float(t.get("distance_miles") or 0) for t in drives), 1),
         "drive_minutes": round(sum(float(t.get("duration_seconds") or 0) for t in drives) / 60.0),
         "top_speed_mph": max((float(t.get("top_speed_mph") or 0) for t in drives), default=0.0),
-        "events": counts(events),
+        "events": counts(trip_events),
         "per_trip": sorted(per_trip, key=lambda t: t["start_time"], reverse=True),
     }
