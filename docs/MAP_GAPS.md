@@ -1,0 +1,121 @@
+# Map Study: Google Maps, MapQuest, and open-source map services, and the gaps to fill in Wander
+
+Wander's map surface was compared with Google Maps, MapQuest, and the main open-source map services (Leaflet, MapLibre GL JS, OSRM, Valhalla, GraphHopper, Nominatim, Photon, Pelias, OsmAnd, Organic Maps, CoMaps, OpenMapTiles, PMTiles). The comparison is grounded in this repo: the Wander UI map components, the geo service endpoints, and the docs at `docs/GEO_SERVICE.md`.
+
+## What Wander has today
+
+Map rendering (all raster tiles, from the public OSM tile server):
+
+- `services/ui/src/components/geo/LiveFamilyMap.tsx`: Leaflet map with raster tiles from `https://tile.openstreetmap.org/{z}/{x}/{y}.png`, custom markers for family members and zones, clustering, freshness dimming (age from the fix timestamp), and a per-device light/dark/auto style preference (`services/ui/src/lib/mapStyle.ts`, `services/ui/src/components/settings/MapStylePanel.tsx`).
+- `services/ui/src/components/geo/MiniRouteMap.tsx`, `services/ui/src/components/geo/TripLocationsMap.tsx`, `services/ui/src/components/member/DayHistoryCard.tsx`: same raster tiles, with polylines for trip/location paths.
+- `services/geo/static/index.html` (standalone map): MapLibre GL JS (4.7.1, loaded from unpkg) with an OSM raster tile source; a people list and zones; no search.
+
+Routing and ETAs (geo service, `services/geo/main.py`):
+
+- `GET /eta`, `GET /people/{id}/eta`, and place-to-place `compute_place_eta` give a travel time to a destination (home, zone, saved place, address, or lat/lon) with mode `driving` or `walking`. The result has only `duration_s`, `distance_m`, and `eta` - no route geometry, no maneuver steps, no alternatives.
+- `map_match.route` (`services/geo/map_match.py`) likewise returns only `distance_m` and `duration_s`.
+- `GET /closest` gives who can reach a place soonest (a table of durations).
+- Trips are drives detected from fixes, map-matched to roads (OSRM). `GET /trips/{id}/route` returns the breadcrumb trace points (snapped to roads when matched) so the UI can draw the actual path; it is not a route geometry with steps.
+
+Search and geocoding (geo service, server-side only):
+
+- `_geocode_place` (Nominatim search, cached in Redis) resolves an address or place name when a destination is given as an address or name.
+- Reverse geocoding (Nominatim) names positions (street/POI/city labels).
+- `GET /locations/suggestions` for a coordinate returns the current place plus candidate labels: HA zones containing the point, POIs within about 250 m (OSM Overpass), and address components. This is used when editing trip locations, not as a search box.
+- No UI search box exists; places are created from admin-drawn zones (HomeHub) or manual lat/lon entry (`services/ui/src/components/wander/PlacesPanel.tsx`).
+
+Places and alerts:
+
+- Places are HomeHub zones plus saved places (manual lat/lon). Visit suggestions, place reminders, long stops, and geofence alerts from Home Assistant zones are implemented.
+
+Already strong, not gaps: live clustering and freshness, day-history path maps, sharing consent, self-hosted OSRM and Nominatim for ETAs and geocoding.
+
+## What the comparison solutions offer
+
+Google Maps (Google Maps Platform and apps):
+
+- Geocoding (forward, reverse, batch), search with suggestions, Directions (route geometry, turn-by-turn steps, alternatives, waypoints, travel modes, traffic-aware ETAs), Places (details, ratings, hours), Traffic, Street View, and Maps SDKs for web, Android, iOS, and Flutter.
+
+MapQuest (platform):
+
+- Geocoding (forward, reverse, batch), Routing and traffic, Search (place/address search, spatially aware suggestions with typo tolerance), Matrix, and maps.
+
+Open-source services:
+
+- Leaflet: lightweight raster tile client; plugins for clustering, drawing, geocoding; no vector tiles, no 3D.
+- MapLibre GL JS: vector tiles (MVT/MLT), a JSON style spec with data-driven styling, rotation, pitch, and 3D terrain; PMTiles is a single-file archive of vector tiles readable in the browser (offline-capable where the data license allows).
+- OSRM: high-performance routing (car, bike, foot), turn-by-turn, matrices, map matching; profiles are fixed at build time (Lua); no isochrones, no transit, no elevation.
+- Valhalla: multi-modal routing (car, bike, pedestrian, transit), isochrones, matrices, map matching, elevation, optimized multi-stop routes, per-request costing (avoid tolls, ferries, prefer highways), time-dependent routing with traffic ingestion.
+- GraphHopper: flexible profiles, isochrones, matrix, turn restrictions, GTFS transit, SRTM elevation; custom models at query time.
+- Geocoders: Nominatim (structured, precise; weak on typo tolerance), Photon (search-as-you-type, typo tolerance, location bias, reverse geocoding; lighter), Pelias (multi-source: OSM, OpenAddresses, Who's On First, GeoNames; autocomplete).
+- Offline navigation apps: OsmAnd (offline turn-by-turn with voice, search by name/type/coordinates, GPX, speed limits, satellite, contour lines and hillshade via a plugin), Organic Maps and CoMaps (offline turn-by-turn for walking, cycling, and car with voice, public transport, multi-stop route optimization, elevation profiles, offline search).
+
+Note on the public OSM tile server: its usage policy forbids offline use and bulk download (prefetching tiles for later use), and requires a valid identifying User-Agent and visible license attribution. Wander currently uses it in the Leaflet map components and the standalone page, so Wander cannot add "download for offline" from that server.
+
+## Gaps, prioritized
+
+P0-1. No in-app search (address, POI, place name) with autocomplete.
+
+Evidence: no search box in any map UI; places need manual lat/lon; geocoding exists only as internal helpers (`_geocode_place`, reverse geocoding for labels, `/locations/suggestions` for trip editing).
+
+Fill: add a search control over the map; resolve queries through a geocoder (Photon for search-as-you-type and typo tolerance, Nominatim for structured); show matches among zones, saved places, and POIs; allow address entry when creating a place.
+
+P0-2. No in-app route with geometry and turn-by-turn.
+
+Evidence: ETAs return only `duration_s` and `distance_m`; route between two places uses `map_match.route`, which returns only those two numbers; `GET /trips/{id}/route` returns trace points, not geometry; `MemberDirections` just opens a Google Maps link with `travelmode=driving`.
+
+Fill: add a route service (OSRM `/route` or Valhalla) that returns geometry plus maneuver steps and alternatives; draw the route on the existing map; support mode choice (driving, walking now; bike and transit later); use it for "route from a person's position to a place/zone" and for trip legs.
+
+P0-3. No traffic and no time-dependent routing.
+
+Evidence: OSRM usage is static (fixed profiles; no time-dependent routing); no traffic layer, closures, or speed overlay on any map.
+
+Fill: ingest free traffic (state DOT feeds, Open511, or the `freetraffic` scraper) into Valhalla, or add a traffic overlay layer and traffic-aware ETAs; Valhalla also gives isochrones and matrices.
+
+P1-4. Basemap strategy: public OSM raster tiles, no self-hosted tiles, no vector tiles, no custom styles.
+
+Evidence: every client loads `https://tile.openstreetmap.org/{z}/{x}/{y}.png`; the standalone page uses MapLibre GL but with an OSM raster source only.
+
+Fill: move the standalone page and the Leaflet maps to MapLibre GL with a self-hosted tile source (Tileserver-GL, OpenMapTiles, or Protomaps basemaps via PMTiles); vector tiles allow client-side styling and restyling without regenerating tiles.
+
+P1-5. No offline maps, offline search, offline routing.
+
+Evidence: nothing caches tiles; the public tile server forbids offline use.
+
+Fill: host region extracts self (self-hosted tiles make offline possible); add offline routing profiles, following the OsmAnd/Organic Maps model.
+
+P1-6. No public transit and no multimodal routing.
+
+Evidence: ETA modes are only `driving` and `walking`.
+
+Fill: GTFS import plus Valhalla or GraphHopper multimodal costing.
+
+P1-7. POI search and details are missing (only zones, saved places, and `/locations/suggestions`).
+
+Evidence: `/locations/suggestions` returns POIs within about 250 m via Overpass, for trip editing only.
+
+Fill: a POI search (Overpass, Photon, or Pelias) and a place detail panel (address, hours, categories).
+
+P1-8. Family route planning is missing.
+
+Evidence: `/closest` ranks people to a place; ETAs go to a place or a member; there is no multi-stop optimization (school run, pickups) and no "meet at" navigation.
+
+Fill: add an optimized multi-stop route service (Valhalla `/optimized_route` or OsmAnd/Organic Maps multi-stop support) and route from a person's position to a chosen stop.
+
+## Suggested stack
+
+- Tiles: self-hosted (Tileserver-GL / OpenMapTiles / Protomaps via PMTiles) or regional extracts; migrate Leaflet maps to MapLibre GL if vector tiles or style control is wanted.
+- Routing: keep OSRM for ETAs and map matching (already deployed); add route geometry and steps via OSRM `/route`, or move to Valhalla when multimodal, traffic, isochrones, or per-request costing is needed.
+- Geocoding/search: Photon for search-as-you-type; Nominatim for structured; Pelias if multi-source is wanted.
+- Traffic: freetraffic (free sources) or state DOT feeds into Valhalla.
+
+## Sources
+
+- Google Maps Platform documentation: https://developers.google.com/maps/documentation
+- MapQuest Platform: http://platform.mapquest.com/
+- Leaflet vs MapLibre: https://geoman.io/comparisons/leaflet-vs-maplibre ; https://www.bathyl.com/en/blog/when-to-use-maplibre-instead-of-leaflet ; https://github.com/maplibre/maplibre-agent-skills
+- PMTiles for MapLibre GL: https://docs.protomaps.com/pmtiles/maplibre
+- OSRM vs Valhalla vs GraphHopper: https://sumguy.com/osrm-vs-valhalla-vs-graphhopper ; https://www.geospatialrouting.com/routing-api-automation-fleet-integration/comparing-routing-engines-for-production
+- Nominatim vs Photon vs Pelias: https://sumguy.com/nominatim-vs-photon-vs-pelias ; https://www.geoapify.com/nominatim-vs-photon-geocoder ; https://wiki.openstreetmap.org/wiki/Geocoders
+- OsmAnd: https://github.com/osmandapp/OsmAnd ; Organic Maps: https://github.com/OrganicMaps/organicmaps ; CoMaps: https://codeberg.org/comaps/comaps
+- OSM tile usage policy: https://operations.osmfoundation.org/policies/tiles/

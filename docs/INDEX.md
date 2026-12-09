@@ -13,6 +13,7 @@
 - `docs/AUTOMATION_SERVICE.md`: timers and scheduled triggers
 - `docs/CONTROL_PLANE_SERVICE.md`: container control, sandbox reaper, OSRM rebuilds
 - `docs/GEO_SERVICE.md`: family location, trips, steps, workouts, stars; OSRM/Nominatim
+- `docs/MAP_GAPS.md`: map solutions study (Google Maps, MapQuest, open source) and the gaps to fill in Wander
 - `docs/LOGGING_SERVICE.md`: central logs
 - `docs/SQLITE_VEC_MIGRATION.md`: RAG vector store reference (cited by `services/rag/main.py`)
 - `docs/CALIBRE_LIBRARY.md`: Calibre library from Nextcloud into RAG, with chapter citations
