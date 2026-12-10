@@ -4,11 +4,11 @@ Wander's map surface was compared with Google Maps, MapQuest, and the main open-
 
 ## What Wander has today
 
-Map rendering (all raster tiles, from the public OSM tile server):
+Map rendering (the React maps use public OSM raster tiles; the standalone page uses self-hosted vector tiles):
 
 - `services/ui/src/components/geo/LiveFamilyMap.tsx`: Leaflet map with raster tiles from `https://tile.openstreetmap.org/{z}/{x}/{y}.png`, custom markers for family members and zones, clustering, freshness dimming (age from the fix timestamp), and a per-device light/dark/auto style preference (`services/ui/src/lib/mapStyle.ts`, `services/ui/src/components/settings/MapStylePanel.tsx`).
 - `services/ui/src/components/geo/MiniRouteMap.tsx`, `services/ui/src/components/geo/TripLocationsMap.tsx`, `services/ui/src/components/member/DayHistoryCard.tsx`: same raster tiles, with polylines for trip/location paths.
-- `services/geo/static/index.html` (standalone map): MapLibre GL JS (4.7.1, loaded from unpkg) with an OSM raster tile source; a people list and zones; no search.
+- `services/geo/static/index.html` (standalone map): MapLibre GL JS (4.7.1, loaded from unpkg) with the self-hosted North America PMTiles (`/tiles/north-america-latest.pmtiles`, PMTiles protocol, OpenMapTiles style); a people list and zones; no search.
 
 Routing and ETAs (geo service, `services/geo/main.py`):
 
@@ -50,7 +50,7 @@ Open-source services:
 - Geocoders: Nominatim (structured, precise; weak on typo tolerance), Photon (search-as-you-type, typo tolerance, location bias, reverse geocoding; lighter), Pelias (multi-source: OSM, OpenAddresses, Who's On First, GeoNames; autocomplete).
 - Offline navigation apps: OsmAnd (offline turn-by-turn with voice, search by name/type/coordinates, GPX, speed limits, satellite, contour lines and hillshade via a plugin), Organic Maps and CoMaps (offline turn-by-turn for walking, cycling, and car with voice, public transport, multi-stop route optimization, elevation profiles, offline search).
 
-Note on the public OSM tile server: its usage policy forbids offline use and bulk download (prefetching tiles for later use), and requires a valid identifying User-Agent and visible license attribution. Wander currently uses it in the Leaflet map components and the standalone page, so Wander cannot add "download for offline" from that server.
+Note on the public OSM tile server: its usage policy forbids offline use and bulk download (prefetching tiles for later use), and requires a valid identifying User-Agent and visible license attribution. Wander currently uses it in the Leaflet map components, so Wander cannot add "download for offline" from that server.
 
 Free alternatives that do allow offline (still OSM-derived data):
 - OpenFreeMap (openfreemap.org): fully open-source, public instance free with no request limits; offline downloads allowed up to 3,000 tiles / 50 MB each (with a unique User-Agent); attribution required.
@@ -62,7 +62,7 @@ Free alternatives that do allow offline (still OSM-derived data):
 - Prebuilt extracts (easy): OpenMapTiles/MapTiler downloads (planet, countries, cities as MBTiles), Protomaps basemaps (planet or sub-pyramids), Versatiles download server, OpenFreeMap weekly downloads. Just download the .mbtiles/.pmtiles for the area you need.
 - North America as a raw extract: Geofabrik offers the continent as one extract (north-america-latest.osm.pbf, about 20 GB) at https://download.geofabrik.de/north-america/ (country-level extracts under it); no build needed for the data itself.
 - Custom area from an existing extract (moderate): take an OSM.PBF extract (e.g. from Geofabrik) for the region/country, then run a tile builder: OpenMapTiles quickstart (`./quickstart.sh <area>`), Planetiler, Martin, or Versatiles. E.g. Germany about 9 minutes on a laptop; Berlin about 1 minute.
-- Built for North America (2026-12-10): the 20 GB `north-america-latest.osm.pbf` was converted with Tilemaker and the OpenMapTiles schema into `~/SharedLLM/osm-extracts/north-america-latest.pmtiles` (19.2 GB, PMTiles v3, zooms 0-14, 16 layers, bounds -180..-10 lon and 5..85 lat). The ocean layer is capped at z10 in `tilemaker-config/config-na.json`: the PBF's header bbox is world-shaped and the global coastline shapefile otherwise writes every sea tile at z14 (tens of millions). At z11+ the sea is the style's background. The build ran under `scripts/run_heavy_job.sh` (2 CPUs, 4 GB, no swap, readiness watchdog); it took about 10.5 hours and the watchdog paused it three times when readiness dipped.
+- Built for North America (2026-12-10): the 20 GB `north-america-latest.osm.pbf` was converted with Tilemaker and the OpenMapTiles schema into `~/SharedLLM/osm-extracts/north-america-latest.pmtiles` (19.2 GB, PMTiles v3, zooms 0-14, 16 layers, bounds -180..-10 lon and 5..85 lat). The ocean layer is capped at z10 in `tilemaker-config/config-na.json`: the PBF's header bbox is world-shaped and the global coastline shapefile otherwise writes every sea tile at z14 (tens of millions). At z11+ the sea is the style's background. The build ran under `scripts/run_heavy_job.sh` (2 CPUs, 4 GB, no swap, readiness watchdog); it took about 10.5 hours and the watchdog paused it three times when readiness dipped. It is served at `/tiles/north-america-latest.pmtiles` through Caddy (read-only bind mount in `docker-compose.yml`, Range requests) and the standalone page renders it; the React Leaflet maps still use OSM raster.
 - Whole planet or arbitrary bbox (hard): need the planet file (~65 GB) and clip to a bbox (mbtiles-tools copy / osmconvert), or generate the full planet tileset (Planetiler: about 3 h on 16 cores, about 1.5 TB disk; Protomaps basemaps: under 3 h recommended, 64 GB RAM, 1 TB NVMe).
 
 ## Gaps, prioritized
@@ -87,9 +87,9 @@ Fill: ingest free traffic (state DOT feeds, Open511, or the `freetraffic` scrape
 
 P1-4. Basemap strategy: public OSM raster tiles, no self-hosted tiles, no vector tiles, no custom styles.
 
-Evidence: every client loads `https://tile.openstreetmap.org/{z}/{x}/{y}.png`; the standalone page uses MapLibre GL but with an OSM raster source only. A self-hosted North America PMTiles now exists (`~/SharedLLM/osm-extracts/north-america-latest.pmtiles`), but it is not served and no client uses it.
+Evidence: the four React Leaflet components still load `https://tile.openstreetmap.org/{z}/{x}/{y}.png`; the standalone page now renders the self-hosted North America PMTiles (`/tiles/north-america-latest.pmtiles`, Caddy with Range requests) with a MapLibre vector style.
 
-Fill: serve the built PMTiles (Caddy static with Range requests, or Martin) and move the standalone page and the Leaflet maps to MapLibre GL with that self-hosted tile source; vector tiles allow client-side styling and restyling without regenerating tiles.
+Fill: serving the built PMTiles and the standalone page are done (Caddy static with Range requests); the remaining work is moving the four React Leaflet maps to MapLibre GL with that self-hosted tile source; vector tiles allow client-side styling and restyling without regenerating tiles.
 
 P1-5. No offline maps, offline search, offline routing.
 
@@ -117,7 +117,7 @@ Fill: add an optimized multi-stop route service (Valhalla `/optimized_route` or 
 
 ## Suggested stack
 
-- Tiles: self-hosted (TileServer GL / OpenMapTiles / Protomaps via PMTiles) or regional extracts; migrate Leaflet maps to MapLibre GL if vector tiles or style control is wanted. A North America PMTiles is already built (see Obtaining the tile data); serving it and moving the clients to MapLibre GL is the remaining P1-4 work.
+- Tiles: self-hosted (TileServer GL / OpenMapTiles / Protomaps via PMTiles) or regional extracts; migrate Leaflet maps to MapLibre GL if vector tiles or style control is wanted. A North America PMTiles is built and served at `/tiles/north-america-latest.pmtiles` (see Obtaining the tile data); moving the React Leaflet maps to MapLibre GL is the remaining P1-4 work.
 - Tiles (hosted, free): OpenFreeMap (openfreemap.org) - no request limits on the public instance, offline downloads up to 3,000 tiles / 50 MB each.
 - Routing: keep OSRM for ETAs and map matching (already deployed); add route geometry and steps via OSRM `/route`, or move to Valhalla when multimodal, traffic, isochrones, or per-request costing is needed.
 - Geocoding/search: Photon for search-as-you-type; Nominatim for structured; Pelias if multi-source is wanted.

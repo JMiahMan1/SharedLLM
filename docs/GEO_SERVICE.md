@@ -167,7 +167,8 @@ routed via Caddy `:8009`.
   app's own fix, whichever is newer. Route thumbnails are one TanStack query
   per trip (`routeQueryKey`), shared with the Route Map modal.
 - **Standalone**: a MapLibre page at `GET /` (`services/geo/static/index.html`,
-  OSM raster tiles, no build step) for any browser on the LAN.
+  self-hosted North America PMTiles at `/tiles/north-america-latest.pmtiles`,
+  no build step) for any browser on the LAN.
 
 ## Why Home Assistant and not Traccar
 

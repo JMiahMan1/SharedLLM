@@ -167,8 +167,23 @@
 }
 
 :8009 {
-    reverse_proxy geo:8009 {
-        import patient
+    # Same PMTiles route as the :80 site. The standalone MapLibre page is
+    # served here at /, so it reads the archive from its own origin.
+    handle_path /tiles/* {
+        root * /srv/tiles
+        @options method OPTIONS
+        respond @options 204
+        header Access-Control-Allow-Origin "*"
+        header Access-Control-Allow-Methods "GET, HEAD, OPTIONS"
+        header Access-Control-Allow-Headers "Range"
+        header Access-Control-Expose-Headers "Content-Length, Content-Range, Accept-Ranges"
+        header Cache-Control "public, max-age=3600"
+        file_server
+    }
+    handle {
+        reverse_proxy geo:8009 {
+            import patient
+        }
     }
 }
 
@@ -287,6 +302,22 @@ http://{$MUSIC_ASSISTANT_EXTERNAL_HOST:music.invalid} {
         root * /srv/deploy_status
         rewrite * /status.json
         header Cache-Control "no-store"
+        file_server
+    }
+
+    # Self-hosted vector basemap (PMTiles). The archive is a read-only bind
+    # mount (docker-compose.yml); file_server answers the PMTiles reader's
+    # Range requests, so a client fetches only the header, directory, and the
+    # tiles it draws rather than the 19 GB file.
+    handle_path /tiles/* {
+        root * /srv/tiles
+        @options method OPTIONS
+        respond @options 204
+        header Access-Control-Allow-Origin "*"
+        header Access-Control-Allow-Methods "GET, HEAD, OPTIONS"
+        header Access-Control-Allow-Headers "Range"
+        header Access-Control-Expose-Headers "Content-Length, Content-Range, Accept-Ranges"
+        header Cache-Control "public, max-age=3600"
         file_server
     }
 
