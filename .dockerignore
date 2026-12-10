@@ -44,3 +44,21 @@ data/*
 
 # CI test-shard timings (pytest-split): no service reads them
 .test_durations
+
+# Host-only map build workspace: the North America PBF, coastline/landcover
+# shapefiles, and built vector tiles are tens of GB and never belong in an
+# image. A server-side build of geo once tried to copy them into /app and
+# filled the disk.
+osm-extracts/
+tilemaker-config/
+
+# Local scratch and dev-only directories
+.tmp/
+temp/
+.tasks/
+.worktrees/
+
+# UI dependencies and build output. The UI image builds inside services/ui;
+# root-context Python services never need these.
+**/node_modules/
+**/dist/
