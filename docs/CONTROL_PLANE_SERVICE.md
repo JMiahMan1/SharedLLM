@@ -33,7 +33,7 @@ Daemon threads start with the service:
 
 The service mounts the Docker socket (`/var/run/docker.sock`) and uses the `docker` Python SDK to interact with the Docker daemon.
 
-- **Docker network:** `sharedllm` (compose key; Docker network name `sharedllm_default`)
+- **Docker network:** `sharedllm` (compose key; Docker network name `sharedllm_net`)
 - **Container mode:** `privileged: true` (required for full Docker socket access)
 - **Filtering:** Only containers with names prefixed `sharedllm_` or labeled `com.docker.compose.project=sharedllm` are exposed to API consumers
 
@@ -168,7 +168,7 @@ Environment variables (from `docker-compose.yml`):
 - **User:** `PUID:PGID` (defaults 1000:1000)
 - **Group:** `DOCKER_GID` (default 999) for Docker socket access
 - **Volumes:** Docker socket, `/etc/localtime` (ro)
-- **DNS:** `172.26.0.254` (the DNS service, see `docs/DNS_SERVICE.md`)
+- **DNS:** `172.27.0.254` (the DNS service, see `docs/DNS_SERVICE.md`)
 - **Depends on:** None explicitly (Docker socket is always available)
 
 The Control Plane is depended on by the Gateway service via `CONTROL_PLANE_URL` environment variable.

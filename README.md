@@ -25,7 +25,7 @@ Requests are handled in three tiers, balancing speed and intelligence:
 ### Services
 
 Every service is a container in `docker-compose.yml`. All run on the
-`sharedllm_default` bridge network except **execution**, which uses host
+`sharedllm_net` bridge network except **execution**, which uses host
 networking for device discovery (Google Cast, DLNA, SSDP) and reaches the
 bridge services through Caddy (`docs/CADDY_CROSS_NETWORK_IMPLEMENTATION.md`).
 
@@ -45,7 +45,7 @@ bridge services through Caddy (`docs/CADDY_CROSS_NETWORK_IMPLEMENTATION.md`).
 | **automation** | 11437 | Timers and scheduled triggers (`docs/AUTOMATION_SERVICE.md`) |
 | **telemetry** | 11438 | Device telemetry, reports, notification outbox |
 | **ui** | via caddy | React app (also the Android app via Capacitor) |
-| **dns** | 15353 (host), 172.26.0.254 (bridge) | Name server for all containers (`docs/DNS_SERVICE.md`) |
+| **dns** | 15353 (host), 172.27.0.254 (bridge) | Name server for all containers (`docs/DNS_SERVICE.md`) |
 | **osrm**, **osrm-foot**, **nominatim** | internal | Road/foot routing and self-hosted geocoding for geo |
 | **capabilities-sync** | none | One-shot: indexes system capabilities into RAG |
 | **redis** | 6379 | Job queue, sessions, history, caches |

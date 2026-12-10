@@ -1,10 +1,10 @@
 networks:
   sharedllm:
-    name: sharedllm_default
+    name: sharedllm_net
     driver: bridge
     ipam:
       config:
-        - subnet: 172.26.0.0/16
+        - subnet: 172.27.0.0/16
 
 services:
   dns:
@@ -30,7 +30,7 @@ services:
       - NET_BIND_SERVICE
     networks:
       sharedllm:
-        ipv4_address: 172.26.0.254
+        ipv4_address: 172.27.0.254
     ports:
       - "15353:53/udp"
       - "15353:53/tcp"
@@ -106,7 +106,7 @@ services:
       - gateway
       - identity
     dns:
-      - 172.26.0.254
+      - 172.27.0.254
 
   identity:
     image: ghcr.io/jmiahman1/sharedllm-identity:latest
@@ -150,7 +150,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     dns:
-      - 172.26.0.254
+      - 172.27.0.254
     networks:
       - sharedllm
     healthcheck:
@@ -303,7 +303,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     dns:
-      - 172.26.0.254
+      - 172.27.0.254
     networks:
       - sharedllm
 
@@ -336,7 +336,7 @@ services:
         condition: service_healthy
     command: python3 scripts/index_capabilities.py
     dns:
-      - 172.26.0.254
+      - 172.27.0.254
     networks:
       - sharedllm
 
@@ -397,11 +397,11 @@ services:
       - qdrant_cache:/home/sharedllm/.cache/qdrant
       - /etc/localtime:/etc/localtime:ro
     dns:
-      - 172.26.0.254
+      - 172.27.0.254
     networks:
       # Fixed address: ntfy exempts it from rate limits (ntfy/server.yml).
       sharedllm:
-        ipv4_address: 172.26.0.252
+        ipv4_address: 172.27.0.252
 
   logging:
     image: ghcr.io/jmiahman1/sharedllm-logging:latest
@@ -446,7 +446,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     dns:
-      - 172.26.0.254
+      - 172.27.0.254
     networks:
       - sharedllm
 
@@ -492,7 +492,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     dns:
-      - 172.26.0.254
+      - 172.27.0.254
     networks:
       - sharedllm
 
@@ -540,11 +540,11 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     dns:
-      - 172.26.0.254
+      - 172.27.0.254
     networks:
       # Fixed address: ntfy exempts it from rate limits (ntfy/server.yml).
       sharedllm:
-        ipv4_address: 172.26.0.253
+        ipv4_address: 172.27.0.253
 
   storage:
     image: ghcr.io/jmiahman1/sharedllm-storage:latest
@@ -593,7 +593,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     dns:
-      - 172.26.0.254
+      - 172.27.0.254
     networks:
       - sharedllm
 
@@ -651,7 +651,7 @@ services:
       # Allow the runtime to spawn per-workspace sandbox containers.
       - /var/run/docker.sock:/var/run/docker.sock
     dns:
-      - 172.26.0.254
+      - 172.27.0.254
     networks:
       - sharedllm
 
@@ -686,7 +686,7 @@ services:
     depends_on:
       - gateway
     dns:
-      - 172.26.0.254
+      - 172.27.0.254
     networks:
       - sharedllm
 
@@ -742,7 +742,7 @@ services:
     dns:
       - 1.1.1.1
       - 8.8.8.8
-      - 172.26.0.254
+      - 172.27.0.254
     networks:
       - sharedllm
 
@@ -780,7 +780,7 @@ services:
     dns:
       - 1.1.1.1
       - 8.8.8.8
-      - 172.26.0.254
+      - 172.27.0.254
     networks:
       - sharedllm
     healthcheck:
@@ -830,7 +830,7 @@ services:
     dns:
       - 1.1.1.1
       - 8.8.8.8
-      - 172.26.0.254
+      - 172.27.0.254
     networks:
       - sharedllm
     healthcheck:
@@ -941,7 +941,7 @@ services:
     dns:
       - 1.1.1.1
       - 8.8.8.8
-      - 172.26.0.254
+      - 172.27.0.254
     networks:
       - sharedllm
 
@@ -1167,7 +1167,7 @@ services:
     volumes:
       - redis_data:/data
     dns:
-      - 172.26.0.254
+      - 172.27.0.254
     networks:
       - sharedllm
 
@@ -1245,7 +1245,7 @@ services:
       retries: 3
       start_period: 20s
     dns:
-      - 172.26.0.254
+      - 172.27.0.254
     networks:
       - sharedllm
 
@@ -1308,7 +1308,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     dns:
-      - 172.26.0.254
+      - 172.27.0.254
     # The router forwards its log here over TCP; only the router's address is accepted.
     ports:
       - "0.0.0.0:${ROUTER_SYSLOG_PORT:-5514}:${ROUTER_SYSLOG_PORT:-5514}/tcp"  # IPv4 only

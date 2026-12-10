@@ -242,7 +242,7 @@ class TestComposeHasNoFoldedOrHardcodedHost:
 
     def test_dns_service_is_untouched(self):
         dns = self._compose()["services"]["dns"]
-        assert dns["networks"]["sharedllm"]["ipv4_address"] == "172.26.0.254"
+        assert dns["networks"]["sharedllm"]["ipv4_address"] == "172.27.0.254"
         assert dns["ports"] == ["15353:53/udp", "15353:53/tcp"]
 
 

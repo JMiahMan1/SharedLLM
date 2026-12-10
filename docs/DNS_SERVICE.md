@@ -9,13 +9,13 @@ every SharedLLM container uses. It replaces the earlier dnsmasq / `dns-sync` /
 
 | What | Address |
 |---|---|
-| DNS (UDP 53, `DNS_PORT=53` in compose) | `172.26.0.254` on the `sharedllm_default` bridge |
+| DNS (UDP 53, `DNS_PORT=53` in compose) | `172.27.0.254` on the `sharedllm_net` bridge |
 | DNS from the host / LAN | host port `15353` (compose maps UDP and TCP, but the service only answers UDP) |
 | HTTP: `/health`, `/registry/status`, `/registry/register` | port `8009` inside the container |
 
 Bridge containers reach it through Docker's embedded resolver. The
 host-networked **execution** service has no embedded resolver, so it mounts
-`services/execution/resolv.conf`: `nameserver 172.26.0.254` first (it knows
+`services/execution/resolv.conf`: `nameserver 172.27.0.254` first (it knows
 the `.local` hosts that plain LAN DNS does not), the router as fallback,
 `options timeout:2 attempts:2`.
 
@@ -42,7 +42,7 @@ In order:
    - The record's own `ttl` is used (health-checked answers stay short).
 2. **`*.docker`, container names and container hostnames**: live from the
    Docker socket.
-3. **`host.docker.internal`**: the bridge gateway, `172.26.0.1`.
+3. **`host.docker.internal`**: the bridge gateway, `172.27.0.1`.
 4. **Upstream**: `UPSTREAM_DNS` (compose default `1.1.1.1`; several may be
    comma-separated and are queried at once, first answer wins). Answers are
    cached for their TTL clamped to 30-300 s, "no such name" for 30 s, and an
@@ -91,7 +91,7 @@ addresses; the answer is whichever is up.
 ## Checking it
 
 ```bash
-dig A <desktop-host>.local @172.26.0.254          # on the server
+dig A <desktop-host>.local @172.27.0.254          # on the server
 docker exec sharedllm_execution getent hosts <desktop-host>.local
 ```
 
