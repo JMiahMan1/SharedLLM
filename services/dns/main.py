@@ -382,7 +382,7 @@ class DNSResolver:
             # Handle host.docker.internal
             if name == 'host.docker.internal':
                 logger.debug("Found host.docker.internal match")
-                return [self._make_a_record(name, '172.26.0.1', 300)]
+                return [self._make_a_record(name, '172.27.0.1', 300)]
 
             # Forward to upstream DNS
             logger.debug(f"Forwarding {name} to upstream DNS {self.upstream_dns}")

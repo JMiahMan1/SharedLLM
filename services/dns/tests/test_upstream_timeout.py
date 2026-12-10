@@ -203,4 +203,4 @@ class TestInternalNamesNeverTouchUpstream:
         with open(dns.__file__) as f:
             src = f.read()
         assert "'host.docker.internal'" in src
-        assert "172.26.0.1" in src
+        assert "172.27.0.1" in src

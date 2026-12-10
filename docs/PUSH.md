@@ -75,7 +75,7 @@ Exemptions. The `jarvis` user has no ntfy tier, and ntfy limits a user
 without a tier by address like any visitor (only a tier makes limits per
 user). The gateway (one subscription per phone stream) and telemetry (every
 notice) would hit the request and daily message limits, so their fixed
-addresses, 172.26.0.252 and 172.26.0.253 (`ipv4_address` in
+addresses, 172.27.0.252 and 172.27.0.253 (`ipv4_address` in
 `docker-compose.yml`), and only those, are exempt
 (`visitor-request-limit-exempt-hosts`); an exempt address skips both limits.
 The subscription limit has no exemption in ntfy and is raised to 200 for the

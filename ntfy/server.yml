@@ -44,7 +44,7 @@ keepalive-interval: 30s
 # on the stack network is limited normally. The subscription limit has no
 # exemption: the gateway holds one subscription per phone, hence 200.
 behind-proxy: true
-visitor-request-limit-exempt-hosts: "172.26.0.252,172.26.0.253"
+visitor-request-limit-exempt-hosts: "172.27.0.252,172.27.0.253"
 visitor-subscription-limit: 200
 
 # Outside UnifiedPush senders (everyone:up*:wo) may store at most 2000
