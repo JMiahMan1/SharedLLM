@@ -19,6 +19,7 @@ API keys, HA token) from the environment; none are hard-coded.
 | `merge_env.py` | Append-only `.env` merge used by `deploy_remote.sh` (never overwrites a key the host already has) |
 | `deploy.sh` | Restart the stack on the server after a `git pull` (used by the post-merge hook); does not build |
 | `deploy_local_build.sh` | Emergency only: build images **on the server** when GHCR/Actions are down. Normal deploys never build on the server (see `CONTRIBUTING.md`) |
+| `run_heavy_job.sh` | Run a CPU/disk-heavy job (tile build, import, reindex) in a container with hard CPU/memory/IO caps and a gateway-readiness watchdog, so the services stay up (`docs/HEAVY_JOBS.md`) |
 | `install-hooks.sh`, `post-merge.hook` | Install the git post-merge hook that runs `deploy.sh` |
 | `build-base.sh` | Build the shared base image (`docker/Dockerfile.base`) for local development; CI builds the published one |
 | `index_capabilities.py` | Index tool schemas into RAG (run by the `capabilities-sync` service) |

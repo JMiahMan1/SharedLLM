@@ -89,6 +89,7 @@ Architecture decision records:
 ## Reference
 
 - `docs/BACKGROUND_JOBS.md`: every periodic/background job: owner service, interval, what it does
+- `docs/HEAVY_JOBS.md`: running heavy jobs (tile builds, imports) next to the services without starving them
 - `docs/api_reference.md`: selected endpoints (the full list is the live OpenAPI at `/docs`)
 - `docs/SCRIPTS.md`: deploy, test and diagnostic scripts
 - `tools/README.md`: command-line tools the execution service runs
