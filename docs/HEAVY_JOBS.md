@@ -31,6 +31,13 @@ its own name and limits. Example, the North America tile build:
     --config /cfg/config.json --process /cfg/process.lua --store /data --threads 2
 ```
 
+The North America run used `config-na.json` (the ocean shapefile capped at
+z10) and `--bbox -180,5,-10,85`; see `docs/MAP_GAPS.md` for why. It took about
+10.5 hours at 2 CPUs. The watchdog paused it three times when the gateway
+readiness dipped; across the ~11 hours around the build the gateway logged 2
+`Identity service unreachable` timeouts and 13 5xx responses, versus 124
+timeouts in 16 minutes during the unconstrained incident.
+
 Options:
 
 | Option | Default | What it does |
