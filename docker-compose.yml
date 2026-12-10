@@ -92,6 +92,11 @@ services:
       - "8010:8010"  # Host:8010 -> Caddy -> bible:8010
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile
+      # Self-hosted basemap built from the North America extract (docs/MAP_GAPS.md,
+      # "Built for North America"). Mount the file, not the directories, so the
+      # PBF and shapefiles next to it cannot be served. Created by tilemaker on
+      # this host; on a fresh host without it Caddy returns 404 for /tiles/*.
+      - ./osm-extracts/north-america-latest.pmtiles:/srv/tiles/north-america-latest.pmtiles:ro
       # The deploy's "Jarvis is updating" flag (scripts/deploy_remote.sh), served at /api/deploy-status.
       - ./data/deploy_status:/srv/deploy_status:ro
       - caddy_data:/data
