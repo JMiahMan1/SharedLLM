@@ -46,7 +46,7 @@ const NA_STYLE = {
     omt: {
       type: "vector",
       url: "pmtiles://" + PMTILES_URL,
-      attribution: "© OpenStreetMap contributors · OpenMapTiles schema"
+      attribution: "\u00a9 OpenStreetMap contributors \u00b7 OpenMapTiles schema"
     }
   },
   layers: [
@@ -75,9 +75,7 @@ const NA_STYLE = {
       layout: { "line-join": "round", "line-cap": "round" },
       paint: {
         "line-color": "#ffffff",
-        "line-width": ["*",
-          ["interpolate", ["linear"], ["zoom"], 10, 2, 14, 9, 16, 14],
-          ["match", ["get", "class"], "motorway", 1.2, "trunk", 1.1, "primary", 1.0, 0.8]]
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2, 14, 7, 16, 12]
       } },
     { id: "roads", type: "line", source: "omt", "source-layer": "transportation",
       filter: ["!=", "class", "rail"],
@@ -87,11 +85,7 @@ const NA_STYLE = {
           "motorway", "#e892a2", "trunk", "#f9b29c", "primary", "#fcd6a4",
           "secondary", "#f7fabf", "tertiary", "#ffffff", "minor", "#ffffff",
           "service", "#ffffff", "track", "#d8c8a8", "path", "#c9a77c", "#ffffff"],
-        "line-width": ["*",
-          ["interpolate", ["linear"], ["zoom"], 4, 0.5, 8, 0.9, 12, 1.8, 14, 3.2, 16, 6],
-          ["match", ["get", "class"],
-            "motorway", 2.2, "trunk", 2.0, "primary", 1.8, "secondary", 1.4,
-            "tertiary", 1.1, "minor", 0.9, "service", 0.6, "track", 0.5, "path", 0.4, 0.7]]
+        "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.5, 8, 0.9, 12, 1.8, 14, 3.2, 16, 6]
       } },
     { id: "rail", type: "line", source: "omt", "source-layer": "transportation",
       filter: ["==", "class", "rail"],
