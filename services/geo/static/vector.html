@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Wander - North America Vector Map</title>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+<script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
+<style>
+  :root { --bg:#0d1117; --panel:#161b22; --txt:#e6edf3; --muted:#8b949e; --accent:#2f81f7; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--txt); }
+  #map { position:absolute; inset:0; }
+  #panel { position:absolute; top:12px; left:12px; z-index:5; max-width:min(440px, calc(100vw - 24px)); }
+  .card { background:var(--panel); border:1px solid #30363d; border-radius:10px; padding:10px 12px; font-size:13px; line-height:1.45; }
+  h1 { font-size:15px; margin:0 0 3px; font-weight:600; }
+  p { margin:3px 0 0; color:var(--muted); }
+  #status { color:var(--accent); }
+  a { color:var(--accent); }
+  .maplibregl-popup-content { background:var(--panel); color:var(--txt); }
+  .maplibregl-popup-tip { border-top-color:var(--panel)!important; border-bottom-color:var(--panel)!important; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="panel">
+  <div class="card">
+    <h1>Wander vector basemap</h1>
+    <p>North America, self-hosted PMTiles built with Tilemaker (OpenMapTiles schema).</p>
+    <p>Data &copy; OpenStreetMap contributors. <span id="status">Loading tiles...</span></p>
+  </div>
+</div>
+<script>
+// The PMTiles archive is built by Tilemaker (OpenMapTiles schema) and served
+// by Caddy at /tiles/north-america-latest.pmtiles. The pmtiles protocol reads
+// it with Range requests; the archive covers North America (lon -180..-10,
+// lat 5..85). This page is public and contains no household data.
+const PMTILES_URL = location.origin + "/tiles/north-america-latest.pmtiles";
+maplibregl.addProtocol("pmtiles", new pmtiles.Protocol().tile);
+
+const NA_STYLE = {
+  version: 8,
+  glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+  sources: {
+    omt: {
+      type: "vector",
+      url: "pmtiles://" + PMTILES_URL,
+      attribution: "\u00a9 OpenStreetMap contributors - OpenMapTiles schema"
+    }
+  },
+  layers: [
+    { id: "background", type: "background", paint: { "background-color": "#f2efe9" } },
+    { id: "landcover", type: "fill", source: "omt", "source-layer": "landcover",
+      paint: {
+        "fill-color": ["match", ["get", "class"],
+          "wood", "#bcd3a4", "grass", "#d5e6c0", "farmland", "#e8e2c8",
+          "wetland", "#c7ded2", "ice", "#e8f0f5", "rock", "#dcdcdc",
+          "sand", "#f1e6c8", "#e6e4de"],
+        "fill-opacity": 0.55
+      } },
+    { id: "landuse", type: "fill", source: "omt", "source-layer": "landuse",
+      paint: { "fill-color": "#e9e5df", "fill-opacity": 0.35 } },
+    { id: "park", type: "fill", source: "omt", "source-layer": "park",
+      paint: { "fill-color": "#c7e5c9", "fill-opacity": 0.55 } },
+    { id: "water", type: "fill", source: "omt", "source-layer": "water",
+      paint: { "fill-color": "#aad3df" } },
+    { id: "waterway", type: "line", source: "omt", "source-layer": "waterway", minzoom: 8,
+      paint: { "line-color": "#aad3df",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 8, 1, 14, 3] } },
+    { id: "building", type: "fill", source: "omt", "source-layer": "building", minzoom: 13,
+      paint: { "fill-color": "#d9d0c9", "fill-opacity": 0.65 } },
+    { id: "road-casing", type: "line", source: "omt", "source-layer": "transportation", minzoom: 10,
+      filter: ["in", ["get", "class"], ["literal", ["motorway", "trunk", "primary", "secondary"]]],
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: {
+        "line-color": "#ffffff",
+        "line-width": ["*",
+          ["interpolate", ["linear"], ["zoom"], 10, 2, 14, 9, 16, 14],
+          ["match", ["get", "class"], "motorway", 1.2, "trunk", 1.1, "primary", 1.0, 0.8]]
+      } },
+    { id: "roads", type: "line", source: "omt", "source-layer": "transportation",
+      filter: ["!=", "class", "rail"],
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: {
+        "line-color": ["match", ["get", "class"],
+          "motorway", "#e892a2", "trunk", "#f9b29c", "primary", "#fcd6a4",
+          "secondary", "#f7fabf", "tertiary", "#ffffff", "minor", "#ffffff",
+          "service", "#ffffff", "track", "#d8c8a8", "path", "#c9a77c", "#ffffff"],
+        "line-width": ["*",
+          ["interpolate", ["linear"], ["zoom"], 4, 0.5, 8, 0.9, 12, 1.8, 14, 3.2, 16, 6],
+          ["match", ["get", "class"],
+            "motorway", 2.2, "trunk", 2.0, "primary", 1.8, "secondary", 1.4,
+            "tertiary", 1.1, "minor", 0.9, "service", 0.6, "track", 0.5, "path", 0.4, 0.7]]
+      } },
+    { id: "rail", type: "line", source: "omt", "source-layer": "transportation",
+      filter: ["==", "class", "rail"],
+      paint: { "line-color": "#9e9e9e", "line-width": 1, "line-dasharray": [2, 2] } },
+    { id: "boundary", type: "line", source: "omt", "source-layer": "boundary",
+      filter: ["<=", ["get", "admin_level"], 4],
+      paint: {
+        "line-color": "#9e9e9e",
+        "line-width": ["match", ["get", "admin_level"], 2, 1.6, 1.0],
+        "line-dasharray": [3, 2], "line-opacity": 0.7
+      } },
+    { id: "place-city", type: "symbol", source: "omt", "source-layer": "place", minzoom: 3,
+      filter: ["in", ["get", "class"], ["literal", ["city", "town"]]],
+      layout: {
+        "text-field": ["get", "name:latin"], "text-font": ["Open Sans Semibold"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 4, 10, 8, 13, 12, 16],
+        "text-allow-overlap": false, "text-padding": 8
+      },
+      paint: { "text-color": "#333333", "text-halo-color": "#ffffff", "text-halo-width": 1.3 } },
+    { id: "place-village", type: "symbol", source: "omt", "source-layer": "place", minzoom: 8,
+      filter: ["in", ["get", "class"],
+        ["literal", ["village", "hamlet", "suburb", "neighbourhood", "isolated_dwelling"]]],
+      layout: {
+        "text-field": ["get", "name:latin"], "text-font": ["Open Sans Semibold"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 8, 10, 14, 12],
+        "text-allow-overlap": false, "text-padding": 6
+      },
+      paint: { "text-color": "#444444", "text-halo-color": "#ffffff", "text-halo-width": 1.2 } }
+  ]
+};
+
+const map = new maplibregl.Map({
+  container: "map",
+  style: NA_STYLE,
+  center: [-98, 39],
+  zoom: 3.2,
+  maxZoom: 16,
+  renderWorldCopies: false
+});
+map.addControl(new maplibregl.NavigationControl(), "bottom-right");
+map.addControl(new maplibregl.ScaleControl({ unit: "imperial" }), "bottom-left");
+map.on("load", () => {
+  const status = document.getElementById("status");
+  if (status) status.textContent = "Tiles ready.";
+});
+map.on("error", (event) => {
+  const status = document.getElementById("status");
+  if (status) status.textContent = "Map error: " + ((event && event.error && event.error.message) || "see console");
+});
+</script>
+</body>
+</html>

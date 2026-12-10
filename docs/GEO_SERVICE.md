@@ -168,7 +168,9 @@ routed via Caddy `:8009`.
   per trip (`routeQueryKey`), shared with the Route Map modal.
 - **Standalone**: a MapLibre page at `GET /` (`services/geo/static/index.html`,
   self-hosted North America PMTiles at `/tiles/north-america-latest.pmtiles`,
-  no build step) for any browser on the LAN.
+  no build step). The geo internal-secret middleware makes `/` service-to-service
+  only; browsers use the Caddy-served public demo at `/tiles/`
+  (`services/geo/static/vector.html`).
 
 ## Why Home Assistant and not Traccar
 

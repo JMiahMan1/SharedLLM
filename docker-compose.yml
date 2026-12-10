@@ -97,6 +97,8 @@ services:
       # PBF and shapefiles next to it cannot be served. Created by tilemaker on
       # this host; on a fresh host without it Caddy returns 404 for /tiles/*.
       - ./osm-extracts/north-america-latest.pmtiles:/srv/tiles/north-america-latest.pmtiles:ro
+      # Public vector map demo at /tiles/ (no household data).
+      - ./services/geo/static/vector.html:/srv/tiles/index.html:ro
       # The deploy's "Jarvis is updating" flag (scripts/deploy_remote.sh), served at /api/deploy-status.
       - ./data/deploy_status:/srv/deploy_status:ro
       - caddy_data:/data
