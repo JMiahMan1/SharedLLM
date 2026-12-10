@@ -94,16 +94,26 @@ def _game_task_done(task: asyncio.Task) -> None:
 
 
 async def _talk_request_with_retry(provider: Any, method: str, endpoint: str, *, params: dict | None = None, data: dict | None = None, timeout: int = 30) -> tuple[bool, Any, str]:
-    """Retry provider.request() on connection errors up to _TALK_RETRIES times."""
+    """Retry provider.request() on connection errors up to _TALK_RETRIES times.
+
+    A refused request (Talk answering with an OCS error, such as a wrong
+    endpoint) is not retried, but it is logged. The handler only hands the UI
+    a generic failure, so without this line Talk's actual status text (for
+    example "Invalid query") was lost.
+    """
     last_exc: Exception | None = None
     for attempt in range(_TALK_RETRIES):
         try:
-            return await provider.request(method, endpoint, params=params, data=data, timeout=timeout)
+            ok, payload, message = await provider.request(method, endpoint, params=params, data=data, timeout=timeout)
         except Exception as e:
             last_exc = e
             log.warning(f"[talk] request attempt {attempt + 1}/{_TALK_RETRIES} failed: {describe_exc(e)}")
             if attempt < _TALK_RETRIES - 1:
                 await asyncio.sleep(_TALK_RETRY_DELAY)
+            continue
+        if not ok:
+            log.warning("[talk] %s %s failed: %s", method, endpoint, message or "Talk refused the request")
+        return ok, payload, message
     return False, None, f"Talk request failed after {_TALK_RETRIES} attempts: {describe_exc(last_exc) if last_exc else 'unknown'}"
 
 
@@ -1165,7 +1175,7 @@ async def handle_talk(req: TalkRequest) -> ExecutionResult:
             ok, data, message = await _talk_request_with_retry(
                 provider,
                 "GET",
-                f"/ocs/v2.php/apps/spreed/api/v1/reactions/{urllib.parse.quote(req.token)}/{int(req.message_id)}",
+                f"/ocs/v2.php/apps/spreed/api/v1/reaction/{urllib.parse.quote(req.token)}/{int(req.message_id)}",
             )
             if not ok:
                 return ExecutionResult(status="FAILURE", message=message or "Failed to load reactions.", service="talk_reactions")
@@ -1182,7 +1192,7 @@ async def handle_talk(req: TalkRequest) -> ExecutionResult:
             ok, data, message = await _talk_request_with_retry(
                 provider,
                 "POST",
-                f"/ocs/v2.php/apps/spreed/api/v1/reactions/{urllib.parse.quote(req.token)}/{int(req.message_id)}",
+                f"/ocs/v2.php/apps/spreed/api/v1/reaction/{urllib.parse.quote(req.token)}/{int(req.message_id)}",
                 data={"reaction": req.reaction},
             )
             if not ok:
@@ -1200,7 +1210,7 @@ async def handle_talk(req: TalkRequest) -> ExecutionResult:
             ok, data, message = await _talk_request_with_retry(
                 provider,
                 "DELETE",
-                f"/ocs/v2.php/apps/spreed/api/v1/reactions/{urllib.parse.quote(req.token)}/{int(req.message_id)}",
+                f"/ocs/v2.php/apps/spreed/api/v1/reaction/{urllib.parse.quote(req.token)}/{int(req.message_id)}",
                 params={"reaction": req.reaction},
             )
             if not ok:

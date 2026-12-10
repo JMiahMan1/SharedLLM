@@ -34,7 +34,7 @@ def actor(actor_id, name, ts=1700000000):
     return {"actorType": "users", "actorId": actor_id, "actorDisplayName": name, "timestamp": ts}
 
 
-# What Talk answers to POST/DELETE/GET /reactions: every emoji with the people who used it.
+# What Talk answers to POST/DELETE/GET /reaction: every emoji with the people who used it.
 TALK_REACTIONS = {
     "🎉": [actor("alex", "Alex"), actor("sam", "Sam")],
     "❤️": [actor("sam", "Sam")],
@@ -54,7 +54,7 @@ async def test_react_posts_the_emoji_and_answers_counts_mine_and_who(provider, m
 
     assert result.status == "SUCCESS"
     assert calls[0]["method"] == "POST"
-    assert calls[0]["endpoint"].endswith("/reactions/room-alpha/101")
+    assert calls[0]["endpoint"].endswith("/reaction/room-alpha/101")
     assert calls[0]["data"] == {"reaction": "🎉"}
     # Two people with the same emoji is a count of two, not one overwriting the other.
     assert result.detail["reactions"] == {"🎉": 2, "❤️": 1}
@@ -75,7 +75,7 @@ async def test_unreact_deletes_only_my_reaction(provider, monkeypatch):
 
     assert result.status == "SUCCESS"
     assert calls[0]["method"] == "DELETE"
-    assert calls[0]["endpoint"].endswith("/reactions/room-alpha/101")
+    assert calls[0]["endpoint"].endswith("/reaction/room-alpha/101")
     assert calls[0]["params"] == {"reaction": "🎉"}
     # Sam's stays.
     assert result.detail["reactions"] == {"🎉": 1}
@@ -104,6 +104,19 @@ async def test_reactions_lists_who_reacted(provider, monkeypatch):
 
     assert result.status == "SUCCESS"
     assert result.detail["reactors"]["❤️"][0]["display_name"] == "Sam"
+
+
+async def test_a_refused_reaction_is_logged_with_talk_status(provider, caplog):
+    """Talk's OCS error was invisible: the gateway logged HTTP 200 and the UI a generic toast."""
+    provider.answers = [(False, None, "Invalid query, please check the syntax.")]
+
+    with caplog.at_level("WARNING", logger="execution.talk"):
+        result = await talk_handler.handle_talk(request("react", token="room-alpha", message_id=101, reaction="🎉"))
+
+    assert result.status == "FAILURE"
+    assert "Invalid query" in result.message
+    logged = [r.getMessage() for r in caplog.records if r.name == "execution.talk"]
+    assert any("/reaction/room-alpha/101" in line and "Invalid query" in line for line in logged)
 
 
 @pytest.mark.parametrize("action", ["react", "unreact"])
