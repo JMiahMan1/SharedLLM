@@ -237,6 +237,25 @@ describe('LiveFamilyMap', () => {
     vi.restoreAllMocks();
   });
 
+  it('flies to the focused member once, not on every render', async () => {
+    const maplibre = await import('maplibre-gl');
+    const fly = vi.spyOn(maplibre.Map.prototype, 'flyTo');
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    const view = (zones: MapPlace[]) => (
+      <QueryClientProvider client={client}>
+        <LiveFamilyMap focusUserId="alex" zones={zones} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view([]));
+    await waitFor(() => expect(fly).toHaveBeenCalledTimes(1));
+    // A parent that rebuilds its props every render (the member page did) must
+    // not send the camera off again: each fly ends in a zoom change, which
+    // renders again, and the page locked up in that loop.
+    for (let i = 0; i < 5; i += 1) rerender(view([]));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(fly).toHaveBeenCalledTimes(1);
+  });
+
   it('shows only members with a recent fix', async () => {
     renderMap();
     await waitFor(() => {

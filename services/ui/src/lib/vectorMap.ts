@@ -77,7 +77,7 @@ export function createBaseStyle(scheme: MapScheme): VectorStyle {
 
   return {
     version: 8,
-    glyphs: `${getServerOrigin().replace(/\/+$/, '')}/map-tiles/font/{fontstack}/{range}.pbf`,
+    glyphs: `${getServerOrigin().replace(/\/+$/, '')}/map-tiles/font/{fontstack}/{range}`,
     sources: {
       omt: {
         ...createVectorSource(),
@@ -231,7 +231,7 @@ export function createBaseStyle(scheme: MapScheme): VectorStyle {
         filter: ['==', ['get', 'class'], 'motorway'],
         layout: {
           'text-field': ['coalesce', ['get', 'name:latin'], ['get', 'name']],
-          'text-font': ['Open Sans Semibold'],
+          'text-font': ['Open Sans SemiBold'],
           'text-size': ['interpolate', ['linear'], ['zoom'], 8, 10, 12, 12, 14, 14],
           'text-allow-overlap': false,
           'text-padding': 8,
@@ -253,7 +253,7 @@ export function createBaseStyle(scheme: MapScheme): VectorStyle {
         filter: ['in', ['get', 'class'], ['literal', ['city', 'town']]],
         layout: {
           'text-field': ['coalesce', ['get', 'name:latin'], ['get', 'name']],
-          'text-font': ['Open Sans Semibold'],
+          'text-font': ['Open Sans SemiBold'],
           'text-size': ['interpolate', ['linear'], ['zoom'], 4, 10, 8, 13, 12, 16],
           'text-allow-overlap': false,
           'text-padding': 8,
@@ -278,7 +278,7 @@ export function createBaseStyle(scheme: MapScheme): VectorStyle {
         ],
         layout: {
           'text-field': ['coalesce', ['get', 'name:latin'], ['get', 'name']],
-          'text-font': ['Open Sans Semibold'],
+          'text-font': ['Open Sans SemiBold'],
           'text-size': ['interpolate', ['linear'], ['zoom'], 8, 10, 14, 12],
           'text-allow-overlap': false,
           'text-padding': 6,
@@ -339,7 +339,7 @@ export function createBaseStyle(scheme: MapScheme): VectorStyle {
         minzoom: 8,
         layout: {
           'text-field': ['coalesce', ['get', 'name:latin'], ['get', 'name']],
-          'text-font': ['Open Sans Semibold'],
+          'text-font': ['Open Sans SemiBold'],
           'text-size': ['interpolate', ['linear'], ['zoom'], 8, 10, 12, 11, 14, 12],
           'text-allow-overlap': false,
           'text-padding': 4,

@@ -65,8 +65,9 @@ services:
       # the filename: /map-tiles/north-america-latest/{z}/{x}/{y}.
       - ./osm-extracts/north-america-latest.pmtiles:/data/north-america-latest.pmtiles:ro
       # Open Sans fonts for self-hosted glyphs (OFL). Martin serves them at
-      # /font/{fontstack}/{range}.pbf. The style references them via
-      # ${origin}/map-tiles/font/{fontstack}/{range}.pbf.
+      # /font/{fontstack}/{range} (no .pbf: Martin answers that with a 301 that
+      # loses the /map-tiles prefix). Font names are Martin's, from /catalog:
+      # "Open Sans Regular" and "Open Sans SemiBold".
       - ./map-fonts:/fonts:ro
     healthcheck:
       test: ["CMD", "/usr/local/bin/martin", "health", "--url", "http://127.0.0.1:3000/health"]
