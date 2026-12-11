@@ -10,14 +10,14 @@ interface RoutePreviewProps {
   /** Opens the full Route Map modal when the thumbnail is clicked. */
   onOpenMap?: () => void;
   /**
-   * Hide while a map modal is open. A map canvas left mounted behind the
+   * Hide while a map modal is open. A Leaflet canvas left mounted behind the
    * modal can paint over the larger map (notably in the Android WebView).
    */
   hidden?: boolean;
 }
 
 /**
- * Lazily loads and renders a mini-map for a trip or workout.
+ * Lazily loads and renders an OSM mini-map for a trip or workout.
  *
  * The route is a query keyed by the trip/workout id: fetched once, shared with
  * the Route Map modal, and not asked for again. It used to be fetched from an

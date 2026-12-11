@@ -4,11 +4,11 @@ Wander's map surface was compared with Google Maps, MapQuest, and the main open-
 
 ## What Wander has today
 
-Map rendering (all React maps and the standalone geo page use the self-hosted vector basemap; a public demo shares the tiles):
+Map rendering (the React maps use public OSM raster tiles; a public standalone demo uses self-hosted vector tiles):
 
-- `services/ui/src/components/geo/LiveFamilyMap.tsx`: MapLibre GL map on the self-hosted North America PMTiles (`/tiles/north-america-latest.pmtiles` through Caddy with Range requests), custom markers for family members and zones, clustering, freshness dimming (age from the fix timestamp), and a per-device light/dark/auto style preference (`services/ui/src/lib/mapStyle.ts`, `services/ui/src/components/settings/MapStylePanel.tsx`). The shared style and PMTiles protocol live in `services/ui/src/lib/vectorMap.ts`.
-- `services/ui/src/components/geo/MiniRouteMap.tsx`, `services/ui/src/components/geo/TripLocationsMap.tsx`, `services/ui/src/components/member/DayHistoryCard.tsx`: the same vector basemap, with MapLibre GeoJSON layers for trip and day-history paths.
-- `services/geo/static/index.html` (standalone map): MapLibre GL JS (4.7.1, loaded from unpkg) with the self-hosted North America PMTiles, a people list and zones; no search. The geo service still requires its internal secret; Caddy injects it only for household-LAN clients on `:8009`, so the page works from a LAN browser while public-proxy traffic stays 403. The public demo at `/tiles/` (`services/geo/static/vector.html`) renders the same tiles with no household data.
+- `services/ui/src/components/geo/LiveFamilyMap.tsx`: Leaflet map with raster tiles from `https://tile.openstreetmap.org/{z}/{x}/{y}.png`, custom markers for family members and zones, clustering, freshness dimming (age from the fix timestamp), and a per-device light/dark/auto style preference (`services/ui/src/lib/mapStyle.ts`, `services/ui/src/components/settings/MapStylePanel.tsx`).
+- `services/ui/src/components/geo/MiniRouteMap.tsx`, `services/ui/src/components/geo/TripLocationsMap.tsx`, `services/ui/src/components/member/DayHistoryCard.tsx`: same raster tiles, with polylines for trip/location paths.
+- `services/geo/static/index.html` (standalone map): MapLibre GL JS (4.7.1, loaded from unpkg) with the self-hosted North America PMTiles (`/tiles/north-america-latest.pmtiles`, PMTiles protocol, OpenMapTiles style); a people list and zones; no search. The geo service's internal-secret middleware now rejects browser requests to `/`, so this page is service-to-service only; the public demo at `/tiles/` (`services/geo/static/vector.html`) renders the same tiles with no household data.
 
 Routing and ETAs (geo service, `services/geo/main.py`):
 
@@ -50,7 +50,7 @@ Open-source services:
 - Geocoders: Nominatim (structured, precise; weak on typo tolerance), Photon (search-as-you-type, typo tolerance, location bias, reverse geocoding; lighter), Pelias (multi-source: OSM, OpenAddresses, Who's On First, GeoNames; autocomplete).
 - Offline navigation apps: OsmAnd (offline turn-by-turn with voice, search by name/type/coordinates, GPX, speed limits, satellite, contour lines and hillshade via a plugin), Organic Maps and CoMaps (offline turn-by-turn for walking, cycling, and car with voice, public transport, multi-stop route optimization, elevation profiles, offline search).
 
-Note on the public OSM tile server: its usage policy forbids offline use and bulk download (prefetching tiles for later use), and requires a valid identifying User-Agent and visible license attribution. Wander no longer requests it: the React maps moved to the self-hosted vector archive, which is a single file that can be cached for offline use where the data license allows. OSM and OpenMapTiles attribution remains visible on every map.
+Note on the public OSM tile server: its usage policy forbids offline use and bulk download (prefetching tiles for later use), and requires a valid identifying User-Agent and visible license attribution. Wander currently uses it in the Leaflet map components, so Wander cannot add "download for offline" from that server.
 
 Free alternatives that do allow offline (still OSM-derived data):
 - OpenFreeMap (openfreemap.org): fully open-source, public instance free with no request limits; offline downloads allowed up to 3,000 tiles / 50 MB each (with a unique User-Agent); attribution required.
@@ -62,7 +62,7 @@ Free alternatives that do allow offline (still OSM-derived data):
 - Prebuilt extracts (easy): OpenMapTiles/MapTiler downloads (planet, countries, cities as MBTiles), Protomaps basemaps (planet or sub-pyramids), Versatiles download server, OpenFreeMap weekly downloads. Just download the .mbtiles/.pmtiles for the area you need.
 - North America as a raw extract: Geofabrik offers the continent as one extract (north-america-latest.osm.pbf, about 20 GB) at https://download.geofabrik.de/north-america/ (country-level extracts under it); no build needed for the data itself.
 - Custom area from an existing extract (moderate): take an OSM.PBF extract (e.g. from Geofabrik) for the region/country, then run a tile builder: OpenMapTiles quickstart (`./quickstart.sh <area>`), Planetiler, Martin, or Versatiles. E.g. Germany about 9 minutes on a laptop; Berlin about 1 minute.
-- Built for North America (2026-12-10): the 20 GB `north-america-latest.osm.pbf` was converted with Tilemaker and the OpenMapTiles schema into `~/SharedLLM/osm-extracts/north-america-latest.pmtiles` (19.2 GB, PMTiles v3, zooms 0-14, 16 layers, bounds -180..-10 lon and 5..85 lat). The ocean layer is capped at z10 in `tilemaker-config/config-na.json`: the PBF's header bbox is world-shaped and the global coastline shapefile otherwise writes every sea tile at z14 (tens of millions). At z11+ the sea is the style's background. The build ran under `scripts/run_heavy_job.sh` (2 CPUs, 4 GB, no swap, readiness watchdog); it took about 10.5 hours and the watchdog paused it three times when readiness dipped. It is served at `/tiles/north-america-latest.pmtiles` through Caddy (read-only bind mount in `docker-compose.yml`, Range requests); the React maps and the public demo at `/tiles/` render it. The archive covers North America; outside its bounds the maps show only the style background.
+- Built for North America (2026-12-10): the 20 GB `north-america-latest.osm.pbf` was converted with Tilemaker and the OpenMapTiles schema into `~/SharedLLM/osm-extracts/north-america-latest.pmtiles` (19.2 GB, PMTiles v3, zooms 0-14, 16 layers, bounds -180..-10 lon and 5..85 lat). The ocean layer is capped at z10 in `tilemaker-config/config-na.json`: the PBF's header bbox is world-shaped and the global coastline shapefile otherwise writes every sea tile at z14 (tens of millions). At z11+ the sea is the style's background. The build ran under `scripts/run_heavy_job.sh` (2 CPUs, 4 GB, no swap, readiness watchdog); it took about 10.5 hours and the watchdog paused it three times when readiness dipped. It is served at `/tiles/north-america-latest.pmtiles` through Caddy (read-only bind mount in `docker-compose.yml`, Range requests); the public demo at `/tiles/` renders it; the React Leaflet maps still use OSM raster.
 - Whole planet or arbitrary bbox (hard): need the planet file (~65 GB) and clip to a bbox (mbtiles-tools copy / osmconvert), or generate the full planet tileset (Planetiler: about 3 h on 16 cores, about 1.5 TB disk; Protomaps basemaps: under 3 h recommended, 64 GB RAM, 1 TB NVMe).
 
 ## Gaps, prioritized
@@ -85,17 +85,17 @@ Evidence: OSRM usage is static (fixed profiles; no time-dependent routing); no t
 
 Fill: ingest free traffic (state DOT feeds, Open511, or the `freetraffic` scraper) into Valhalla, or add a traffic overlay layer and traffic-aware ETAs; Valhalla also gives isochrones and matrices.
 
-P1-4. Basemap strategy: self-hosted vector tiles, no public raster tile service, custom light/dark styles. DONE (2026-12-10).
+P1-4. Basemap strategy: public OSM raster tiles, no self-hosted tiles, no vector tiles, no custom styles.
 
-Evidence: the four React map components (`LiveFamilyMap`, `MiniRouteMap`, `TripLocationsMap`, and the day-history map in `DayHistoryCard`) now use MapLibre GL and the shared style in `services/ui/src/lib/vectorMap.ts`; they no longer reference Leaflet, `react-leaflet`, or `tile.openstreetmap.org`. The style reads the self-hosted North America PMTiles (`/tiles/north-america-latest.pmtiles`, Caddy with Range requests), and the light/dark/auto preference swaps paint values without reloading tiles. The public demo at `/tiles/` uses the same archive. The geo standalone page at `/` works from the household LAN through a Caddy-only secret injection; public-proxy traffic remains 403.
+Evidence: the four React Leaflet components still load `https://tile.openstreetmap.org/{z}/{x}/{y}.png`; the public demo at `/tiles/` renders the self-hosted North America PMTiles (`/tiles/north-america-latest.pmtiles`, Caddy with Range requests) with a MapLibre vector style. The geo standalone page at `/` is 403 to browsers by design (internal-secret middleware).
 
-Fill (done): serving the built PMTiles, the public `/tiles/` demo, and the React MapLibre migration. Remaining optional work: self-host the label glyphs (currently fetched from demotiles.maplibre.org), and add a fallback or regional archive for areas outside North America.
+Fill: serving the built PMTiles and the public `/tiles/` demo are done (Caddy static with Range requests); the remaining work is moving the four React Leaflet maps to MapLibre GL with that self-hosted tile source; vector tiles allow client-side styling and restyling without regenerating tiles.
 
 P1-5. No offline maps, offline search, offline routing.
 
-Evidence: nothing caches the self-hosted PMTiles archive yet; maps need a network connection to the household server.
+Evidence: nothing caches tiles; the public tile server forbids offline use.
 
-Fill: cache the PMTiles archive for offline use where the data license allows; add offline routing profiles, following the OsmAnd/Organic Maps model.
+Fill: host region extracts self (self-hosted tiles make offline possible); add offline routing profiles, following the OsmAnd/Organic Maps model.
 
 P1-6. No public transit and no multimodal routing.
 
@@ -117,7 +117,7 @@ Fill: add an optimized multi-stop route service (Valhalla `/optimized_route` or 
 
 ## Suggested stack
 
-- Tiles: self-hosted OpenMapTiles schema via PMTiles. The North America archive is built and served at `/tiles/north-america-latest.pmtiles`; the React maps and the public demo at `/tiles/` use it with MapLibre GL (see Obtaining the tile data). Add regional archives for other continents and self-host the label glyphs when needed.
+- Tiles: self-hosted (TileServer GL / OpenMapTiles / Protomaps via PMTiles) or regional extracts; migrate Leaflet maps to MapLibre GL if vector tiles or style control is wanted. A North America PMTiles is built and served at `/tiles/north-america-latest.pmtiles` with a public demo at `/tiles/` (see Obtaining the tile data); moving the React Leaflet maps to MapLibre GL is the remaining P1-4 work.
 - Tiles (hosted, free): OpenFreeMap (openfreemap.org) - no request limits on the public instance, offline downloads up to 3,000 tiles / 50 MB each.
 - Routing: keep OSRM for ETAs and map matching (already deployed); add route geometry and steps via OSRM `/route`, or move to Valhalla when multimodal, traffic, isochrones, or per-request costing is needed.
 - Geocoding/search: Photon for search-as-you-type; Nominatim for structured; Pelias if multi-source is wanted.

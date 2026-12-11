@@ -29,7 +29,7 @@ import {
  * the most recent trip.
  *
  * This is the dashboard's answer to the same question the Wander page answers
- * in full -- it deliberately shows *no* map. A map canvas inside a 280px
+ * in full -- it deliberately shows *no* map. A Leaflet canvas inside a 280px
  * bento cell is unreadable, and `LiveFamilyMap` already owns the map
  * experience on the page itself.
  *
