@@ -389,6 +389,11 @@ export class NavigationControl {
   }
 }
 
+export function setWorkerUrl(url: string): void {
+  // The test map never starts a worker; accept and ignore the bundled URL.
+  void url;
+}
+
 export function addProtocol(name: string, load: unknown): void {
   // PMTiles is never fetched in happy-dom; the style object is enough.
   void name;
