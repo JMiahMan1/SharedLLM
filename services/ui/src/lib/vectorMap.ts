@@ -1,10 +1,12 @@
 import {
   Map as MapLibreMap,
   addProtocol,
+  setWorkerUrl,
   type AddProtocolAction,
   type MapOptions,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { Protocol } from 'pmtiles';
 import { getMapStyle, resolveMapScheme, type MapScheme } from './mapStyle';
 
@@ -30,9 +32,22 @@ export function tileArchiveUrl(): string {
 }
 
 let protocolRegistered = false;
+let workerConfigured = false;
+
+/**
+ * Point MapLibre at the worker Vite emitted. MapLibre otherwise looks for
+ * `maplibre-gl-worker.mjs` next to its own module, which a bundled build does
+ * not copy there, so the map stays blank with a 404 in the console.
+ */
+function configureWorker(): void {
+  if (workerConfigured) return;
+  workerConfigured = true;
+  setWorkerUrl(maplibreWorkerUrl);
+}
 
 /** Register pmtiles:// once; a hot reload may have done it already. */
 export function registerPmtilesProtocol(): void {
+  configureWorker();
   if (protocolRegistered) return;
   protocolRegistered = true;
   try {
