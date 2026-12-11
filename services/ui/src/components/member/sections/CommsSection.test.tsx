@@ -113,7 +113,7 @@ describe('CommsSection', () => {
     });
     renderIt();
     const banner = await screen.findByTestId('member-collection-banner');
-    expect(banner).toHaveTextContent("Taylor's device has not sent texts or calls since Nov 21. Open Jarvis on the device to restart collection.");
+    expect(banner).toHaveTextContent("Taylor's phone has not sent texts or calls since Nov 21. Open Jarvis on the phone to restart collection.");
     expect(banner).toHaveTextContent('missing permission for Call log');
   });
 

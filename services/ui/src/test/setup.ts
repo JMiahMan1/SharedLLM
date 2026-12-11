@@ -1030,6 +1030,16 @@ export const server = setupServer(
   http.delete('/api/telemetry/enroll/:entityId', () => HttpResponse.json({ status: 'SUCCESS', message: 'Device unenrolled' })),
   http.post('/api/telemetry/analyze', () => HttpResponse.json({ status: 'SUCCESS', message: 'Analysis queued' })),
 
+  // Screen-time status (used by member page hooks)
+  http.get('/api/screen-time/:username/status', () => HttpResponse.json({
+    username: 'taylor',
+    device_kinds: ['phone'],
+    locked: false,
+    protection: { enabled: false },
+    requests: [],
+    chore_checks: [],
+  })),
+
   // Intercom
   http.get('/api/intercom/sessions', () => HttpResponse.json([])),
   http.post('/api/intercom/sessions', () => HttpResponse.json({ session_id: 'mock-session-1', status: 'active' })),

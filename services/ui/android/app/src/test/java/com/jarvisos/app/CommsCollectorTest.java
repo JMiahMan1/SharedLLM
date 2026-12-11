@@ -43,4 +43,27 @@ public class CommsCollectorTest {
         org.junit.Assert.assertEquals("Mom, Leo and 2 others",
                 CommsCollector.groupLabel(java.util.Arrays.asList("Mom", "Leo", "Taylor", "+15555550100")));
     }
+
+    // --- New tests for cursor safety and message filtering ---
+
+    @Test
+    public void smsDirectionReturnsCorrectLabelsForAllTypes() {
+        assertEquals("in", CommsCollector.smsDirection(1));      // inbox
+        assertEquals("out", CommsCollector.smsDirection(2));     // sent
+        assertEquals("draft", CommsCollector.smsDirection(3));   // draft
+        assertEquals("outbox", CommsCollector.smsDirection(4));  // outbox
+        assertEquals("failed", CommsCollector.smsDirection(5));  // failed
+        assertEquals("queued", CommsCollector.smsDirection(6));  // queued/scheduled
+        assertEquals("unknown", CommsCollector.smsDirection(99));
+    }
+
+    @Test
+    public void futureSkewConstantIsFiveMinutes() {
+        assertEquals(5L * 60 * 1000, CommsCollector.FUTURE_SKEW_MS);
+    }
+
+    @Test
+    public void firstRunWindowIsSevenDays() {
+        assertEquals(7L * 24 * 60 * 60 * 1000, CommsCollector.FIRST_RUN_WINDOW_MS);
+    }
 }

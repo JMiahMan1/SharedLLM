@@ -141,7 +141,7 @@ def test_a_quiet_evening_is_not_stale():
 
 def test_a_child_who_never_had_calls_or_texts_is_not_flagged():
     out = ch.staleness(_seen(social=1, media=2), comms_hours=12)
-    assert out["comms"] == {"stale": False, "last_at": None, "calls_last_at": None, "sms_last_at": None}
+    assert out["comms"] == {"stale": False, "last_at": None, "calls_last_at": None, "sms_last_at": None, "stale_reason": ""}
 
 
 def test_a_phone_that_went_silent_altogether_is_not_a_comms_problem():
@@ -216,3 +216,40 @@ def test_a_device_that_cannot_advertise_is_reported_as_such():
     assert report["collectors"]["proximity"]["outcome"] == "cannot_advertise"
     assert {"kind": "collector", "what": "proximity", "outcome": "cannot_advertise",
             "message": "This device cannot advertise"} in ch.problems(report)
+
+
+# --- active-hours staleness ---------------------------------------------------
+
+
+def test_active_hours_staleness_flags_quiet_comms_while_other_fresh():
+    # SMS 7h ago, social 30min ago -> active-hours stale (6h threshold, other fresh within 1h)
+    out = ch.staleness(_seen(sms=7, social=0.5), comms_hours=12, now=NOW)
+    assert out["comms"]["stale"] is True
+    assert out["comms"]["stale_reason"] == "active_hours"
+
+
+def test_active_hours_staleness_does_not_flag_when_other_not_fresh():
+    # SMS 7h ago, social 2h ago -> other not fresh (<=1h), so not active-hours stale
+    out = ch.staleness(_seen(sms=7, social=2), comms_hours=12, now=NOW)
+    assert out["comms"]["stale"] is False
+
+
+def test_active_hours_staleness_does_not_flag_when_comms_recent():
+    # SMS 3h ago, social 30min ago -> comms not quiet for 6h
+    out = ch.staleness(_seen(sms=3, social=0.5), comms_hours=12, now=NOW)
+    assert out["comms"]["stale"] is False
+
+
+def test_standard_staleness_still_works():
+    # SMS 40h ago, social 1h ago -> standard stale (12h threshold)
+    out = ch.staleness(_seen(sms=40, social=1), comms_hours=12, now=NOW)
+    assert out["comms"]["stale"] is True
+    assert out["comms"]["stale_reason"] == "standard"
+
+
+def test_both_staleness_reasons_combined():
+    # SMS 15h ago, social 30min ago -> both standard and active-hours would trigger
+    out = ch.staleness(_seen(sms=15, social=0.5), comms_hours=12, now=NOW)
+    assert out["comms"]["stale"] is True
+    # Standard takes precedence in the reason field
+    assert out["comms"]["stale_reason"] == "standard"

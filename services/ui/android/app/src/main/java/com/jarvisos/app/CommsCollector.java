@@ -45,6 +45,8 @@ final class CommsCollector {
     static final int RUN_LIMIT = 200;
     /** How far back the very first run looks. */
     static final long FIRST_RUN_WINDOW_MS = 7L * 24 * 60 * 60 * 1000;
+    /** Clock skew allowance: rows up to this many ms in the future are accepted. */
+    static final long FUTURE_SKEW_MS = 5L * 60 * 1000;
 
     private CommsCollector() {}
 
@@ -58,6 +60,9 @@ final class CommsCollector {
         JSONObject out = new JSONObject();
         int calls = 0;
         int sms = 0;
+        int smsSkipped = 0;
+        int mmsSkipped = 0;
+        int callsSkipped = 0;
         boolean ok = true;
         // How this run went, for the parents' health report (CollectorStatus):
         // a run that silently did nothing is what hid a stopped phone before.
@@ -73,10 +78,18 @@ final class CommsCollector {
             message = "Not signed in on this phone";
         } else {
             try {
-                if (callPerm) calls = sendCalls(app);
+                if (callPerm) {
+                    int[] callResult = sendCalls(app);
+                    calls = callResult[0];
+                    callsSkipped = callResult[1];
+                }
                 if (smsPerm) {
-                    sms = sendSms(app);
-                    sms += sendMms(app);
+                    int[] smsResult = sendSms(app);
+                    sms = smsResult[0];
+                    smsSkipped = smsResult[1];
+                    int[] mmsResult = sendMms(app);
+                    sms += mmsResult[0];
+                    mmsSkipped = mmsResult[1];
                     // After the store is read, so a text that is there is not
                     // also posted from its notification.
                     sms += ChatMessageLog.flush(app);
@@ -104,7 +117,13 @@ final class CommsCollector {
             } else if ("no_permission".equals(outcome)) {
                 message = "Call log and SMS permissions are off";
             } else {
-                message = calls + " calls, " + sms + " texts sent";
+                int totalSkipped = smsSkipped + mmsSkipped + callsSkipped;
+                StringBuilder msg = new StringBuilder();
+                msg.append(calls).append(" calls, ").append(sms).append(" texts sent");
+                if (totalSkipped > 0) msg.append(" (").append(totalSkipped).append(" skipped)");
+                // RCS sent messages are not visible (no notification is posted when the user sends an RCS message).
+                msg.append(". Chat (RCS) messages: only received ones are visible");
+                message = msg.toString();
             }
         }
         // Signed out or without either permission nothing is collected: that
@@ -125,21 +144,50 @@ final class CommsCollector {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    private static int sendCalls(Context app) throws Exception {
+    /**
+     * Heals a cursor that has drifted into the future (e.g. a queued/scheduled
+     * message advanced it). Returns the healed cursor value (ms for SMS/calls,
+     * seconds for MMS if {@code isMms} is true).
+     */
+    private static long healCursor(long cursor, boolean isMms) {
+        long now = System.currentTimeMillis();
+        long limit = now + FUTURE_SKEW_MS;
+        long cursorMs = isMms ? cursor * 1000L : cursor;
+        if (cursorMs > limit) {
+            long healed = now - FIRST_RUN_WINDOW_MS;
+            Log.w(TAG, "Cursor reset from future " + cursorMs + " to " + healed);
+            return isMms ? healed / 1000L : healed;
+        }
+        return cursor;
+    }
+
+    private static int[] sendCalls(Context app) throws Exception {
         SharedPreferences prefs = prefs(app);
-        long lastAt = startFrom(prefs.getLong(KEY_CALLS, 0L));
+        long lastAt = healCursor(prefs.getLong(KEY_CALLS, 0L), false);
         long lastId = prefs.getLong(KEY_CALLS_ID, 0L);
+        // If we healed the cursor, persist the healed value so we don't re-heal next run.
+        if (lastAt != prefs.getLong(KEY_CALLS, 0L)) {
+            prefs.edit().putLong(KEY_CALLS, lastAt).putLong(KEY_CALLS_ID, 0L).apply();
+            lastId = 0L;
+        }
+        lastAt = startFrom(lastAt);
         String[] projection = {
             CallLog.Calls._ID, CallLog.Calls.NUMBER, CallLog.Calls.CACHED_NAME,
             CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION,
         };
         int sent = 0;
+        int skipped = 0;
+        long nowMs = System.currentTimeMillis() + FUTURE_SKEW_MS;
         try (Cursor c = app.getContentResolver().query(
                 CallLog.Calls.CONTENT_URI, projection, after(CallLog.Calls.DATE, CallLog.Calls._ID),
                 afterArgs(lastAt, lastId), CallLog.Calls.DATE + " ASC, " + CallLog.Calls._ID + " ASC")) {
             while (c != null && c.moveToNext() && sent < RUN_LIMIT) {
                 long id = c.getLong(c.getColumnIndexOrThrow(CallLog.Calls._ID));
                 long at = c.getLong(c.getColumnIndexOrThrow(CallLog.Calls.DATE));
+                if (at > nowMs) {
+                    skipped++;
+                    continue;
+                }
                 String number = orEmpty(c.getString(c.getColumnIndexOrThrow(CallLog.Calls.NUMBER)));
                 String name = orEmpty(c.getString(c.getColumnIndexOrThrow(CallLog.Calls.CACHED_NAME)));
                 if (name.isEmpty()) name = contactName(app, number);
@@ -156,24 +204,45 @@ final class CommsCollector {
                 sent++;
             }
         }
-        return sent;
+        return new int[] {sent, skipped};
     }
 
-    private static int sendSms(Context app) throws Exception {
+    private static int[] sendSms(Context app) throws Exception {
         SharedPreferences prefs = prefs(app);
-        long lastAt = startFrom(prefs.getLong(KEY_SMS, 0L));
+        long lastAt = healCursor(prefs.getLong(KEY_SMS, 0L), false);
         long lastId = prefs.getLong(KEY_SMS_ID, 0L);
+        if (lastAt != prefs.getLong(KEY_SMS, 0L)) {
+            prefs.edit().putLong(KEY_SMS, lastAt).putLong(KEY_SMS_ID, 0L).apply();
+            lastId = 0L;
+        }
+        lastAt = startFrom(lastAt);
+        // Only inbox (1) and sent (2) are real messages. Drafts (3), outbox (4),
+        // failed (5), and queued/scheduled (6) must not advance the cursor.
         String[] projection = {"_id", "address", "body", "date", "type"};
         int sent = 0;
+        int skipped = 0;
+        long nowMs = System.currentTimeMillis() + FUTURE_SKEW_MS;
         try (Cursor c = app.getContentResolver().query(
                 Uri.parse("content://sms"), projection, after("date", "_id"),
                 afterArgs(lastAt, lastId), "date ASC, _id ASC")) {
             while (c != null && c.moveToNext() && sent < RUN_LIMIT) {
                 long id = c.getLong(c.getColumnIndexOrThrow("_id"));
                 long at = c.getLong(c.getColumnIndexOrThrow("date"));
+                int type = c.getInt(c.getColumnIndexOrThrow("type"));
+                // Skip drafts, outbox, failed, queued/scheduled — they are not delivered messages.
+                if (type != 1 && type != 2) {
+                    // Still advance cursor past this row so we don't re-see it.
+                    prefs.edit().putLong(KEY_SMS, at).putLong(KEY_SMS_ID, id).apply();
+                    skipped++;
+                    continue;
+                }
+                if (at > nowMs) {
+                    skipped++;
+                    continue;
+                }
                 String number = orEmpty(c.getString(c.getColumnIndexOrThrow("address")));
                 String name = contactName(app, number);
-                String direction = smsDirection(c.getInt(c.getColumnIndexOrThrow("type")));
+                String direction = smsDirection(type);
                 JSONObject detail = new JSONObject()
                     .put("number", number)
                     .put("body", orEmpty(c.getString(c.getColumnIndexOrThrow("body"))))
@@ -187,7 +256,7 @@ final class CommsCollector {
                 sent++;
             }
         }
-        return sent;
+        return new int[] {sent, skipped};
     }
 
     /**
@@ -197,20 +266,40 @@ final class CommsCollector {
      * words (every text part joined) and who it was from or to; a group
      * names everyone in it. MMS times are in seconds, so the cursor is too.
      */
-    private static int sendMms(Context app) throws Exception {
+    private static int[] sendMms(Context app) throws Exception {
         SharedPreferences prefs = prefs(app);
-        long lastAt = prefs.getLong(KEY_MMS, 0L);
+        long lastAt = healCursor(prefs.getLong(KEY_MMS, 0L), true);
         if (lastAt == 0L) lastAt = startFrom(0L) / 1000L;
         long lastId = prefs.getLong(KEY_MMS_ID, 0L);
+        if (lastAt != prefs.getLong(KEY_MMS, 0L)) {
+            prefs.edit().putLong(KEY_MMS, lastAt).putLong(KEY_MMS_ID, 0L).apply();
+            lastId = 0L;
+        }
+        lastAt = startFrom(lastAt * 1000L) / 1000L;
+        // Only inbox (1) and sent (2) are real messages. Drafts (3), outbox (4),
+        // failed (5), and queued (6) must not advance the cursor.
         String[] projection = {"_id", "date", "msg_box"};
         int sent = 0;
+        int skipped = 0;
+        long nowSec = (System.currentTimeMillis() + FUTURE_SKEW_MS) / 1000L;
         try (Cursor c = app.getContentResolver().query(
                 Uri.parse("content://mms"), projection, after("date", "_id"),
                 afterArgs(lastAt, lastId), "date ASC, _id ASC")) {
             while (c != null && c.moveToNext() && sent < RUN_LIMIT) {
                 long id = c.getLong(c.getColumnIndexOrThrow("_id"));
                 long at = c.getLong(c.getColumnIndexOrThrow("date"));
-                String direction = smsDirection(c.getInt(c.getColumnIndexOrThrow("msg_box")));
+                int msgBox = c.getInt(c.getColumnIndexOrThrow("msg_box"));
+                // Skip drafts, outbox, failed, queued — they are not delivered messages.
+                if (msgBox != 1 && msgBox != 2) {
+                    prefs.edit().putLong(KEY_MMS, at).putLong(KEY_MMS_ID, id).apply();
+                    skipped++;
+                    continue;
+                }
+                if (at > nowSec) {
+                    skipped++;
+                    continue;
+                }
+                String direction = smsDirection(msgBox);
                 String text = mmsText(app, id);
                 java.util.List<String> people = mmsPeople(app, id, "out".equals(direction) ? MMS_TO : MMS_FROM);
                 java.util.List<String> names = new java.util.ArrayList<>();
@@ -252,7 +341,7 @@ final class CommsCollector {
                 AudioMessageScan.scanMms(app, id, mmsMeta);
             }
         }
-        return sent;
+        return new int[] {sent, skipped};
     }
 
     /** The words of an MMS: every text/plain part, in order. A photo alone has none. */

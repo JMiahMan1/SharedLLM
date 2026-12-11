@@ -204,10 +204,19 @@ def staleness(
     seen: dict[str, datetime],
     comms_hours: float = COMMS_STALE_HOURS,
     usage_hours: float = USAGE_STALE_HOURS,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     """Whether calls/texts or screen time stopped while other activity kept
     coming. Only a kind the phone sent before can go stale: a child with no
-    phone calls ever, or no usage access ever, is not flagged here."""
+    phone calls ever, or no usage access ever, is not flagged here.
+
+    Two thresholds are used:
+    - Standard staleness (``comms_hours``, default 12h): other activity kept
+      arriving long after the last call/text.
+    - Active-hours staleness (6h): no calls/texts for 6h while other activity
+      is fresh (within 1h). This catches a phone that went silent during the
+      day while usage/social kept reporting, without needing the user's timezone.
+    """
     comms = [seen[k] for k in COMMS_FEATURES if k in seen]
     comms_last = max(comms) if comms else None
     others = [when for kind, when in seen.items() if kind not in COMMS_FEATURES and kind != USAGE_KIND]
@@ -215,18 +224,48 @@ def staleness(
     usage_last = seen.get(USAGE_KIND)
     anything_but_usage = max([w for k, w in seen.items() if k != USAGE_KIND], default=None)
 
+    now = now or datetime.now(UTC)
+
     def iso(when: datetime | None) -> str | None:
         return when.isoformat() if when else None
 
+    # Standard staleness: other activity kept arriving long after comms stopped.
     comms_stale = bool(
         comms_last and other_last and other_last - comms_last > timedelta(hours=comms_hours)
     )
+
+    # Active-hours staleness: comms quiet for 6h while other activity is fresh (<=1h).
+    # This catches a daytime gap without needing the user's timezone.
+    ACTIVE_HOURS_STALE_HOURS = 6.0
+    FRESH_OTHER_HOURS = 1.0
+    comms_active_stale = bool(
+        comms_last
+        and other_last
+        and now - comms_last > timedelta(hours=ACTIVE_HOURS_STALE_HOURS)
+        and now - other_last <= timedelta(hours=FRESH_OTHER_HOURS)
+    )
+
     usage_stale = bool(
         usage_last and anything_but_usage and anything_but_usage - usage_last > timedelta(hours=usage_hours)
     )
+
+    # Combined: either standard or active-hours staleness triggers the flag.
+    comms_stale_combined = comms_stale or comms_active_stale
+
+    stale_reason = ""
+    if comms_stale:
+        stale_reason = "standard"
+    elif comms_active_stale:
+        stale_reason = "active_hours"
+
     return {
-        "comms": {"stale": comms_stale, "last_at": iso(comms_last),
-                  "calls_last_at": iso(seen.get("calls")), "sms_last_at": iso(seen.get("sms"))},
+        "comms": {
+            "stale": comms_stale_combined,
+            "last_at": iso(comms_last),
+            "calls_last_at": iso(seen.get("calls")),
+            "sms_last_at": iso(seen.get("sms")),
+            "stale_reason": stale_reason,
+        },
         "usage": {"stale": usage_stale, "last_at": iso(usage_last)},
         "other_last_at": iso(other_last),
         "comms_stale_hours": comms_hours,
