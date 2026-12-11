@@ -655,6 +655,28 @@ input[type="range"] {
 }
 
 
+/* Live family map at night (LiveFamilyMap, lib/mapStyle): the standard map
+   tiles turned dark, roads light on a near-black ground, so pins stay the
+   brightest thing on it. */
+.jarvis-map-dark .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.85) saturate(0.6);
+}
+.jarvis-map-dark.leaflet-container {
+  background: #1a1d24;
+}
+
+/* Leaflet's zoom buttons are 30px squares, too small for a finger: 44px on a
+   phone, on every map (the attribution link stays as Leaflet draws it: it is a
+   credit, not a control the family uses). */
+@media (max-width: 639px) {
+  /* One class more than Leaflet's own rule: leaflet.css loads after this file. */
+  .leaflet-container.leaflet-touch .leaflet-bar a {
+    width: 44px;
+    height: 44px;
+    line-height: 44px;
+  }
+}
+
 /*
  * iPhone and iPad zoom the page into any field whose text is under 16px and
  * leave it zoomed. Only iOS has -webkit-touch-callout, so only there are

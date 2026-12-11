@@ -1,17 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { Marker, NavigationControl, Point, Popup, type Map as MapLibreMap } from 'maplibre-gl';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import { api } from '../../services/api';
 import { userLocationsQuery } from '../../lib/wanderQueries';
-import {
-  getMapStyle,
-  resolveMapScheme,
-  subscribeMapStyle,
-  type MapScheme,
-} from '../../lib/mapStyle';
+import { getMapStyle, resolveMapScheme, subscribeMapStyle } from '../../lib/mapStyle';
 import {
   PLACE_PIN_SIZE,
   avatarClusterMarkerHtml,
+  avatarClusterMarkerLayout,
   avatarMarkerHtml,
   escapeHtml,
   placeGroupHtml,
@@ -28,15 +25,13 @@ import {
   buildLiveMembers,
   clusterKey,
   clusterMembers,
-  distanceMeters,
   placeKeyFor,
   spiderOffsets,
   type LiveFamilyMember,
 } from './liveLocations';
-import { createVectorMap, schemeAtMapCentre, setMapScheme } from '../../lib/vectorMap';
 
 /** Continental-US view used until there is a home zone or a member to centre on. */
-const DEFAULT_CENTER: [number, number] = [-98.35, 39.5];
+const DEFAULT_CENTER: L.LatLngExpression = [39.5, -98.35];
 const DEFAULT_ZOOM = 4;
 
 /**
@@ -81,8 +76,23 @@ export interface MapPlace {
 /** Space between a place's pin and the pill of people above it. */
 const PLACE_GROUP_LIFT_PX = 8;
 
+/**
+ * The standard map, drawn dark by a filter on the tile layer (index.css,
+ * `.jarvis-map-dark`) rather than a second tile service: the free dark tile
+ * sets now want an API key. Light or dark follows lib/mapStyle: dark only at
+ * night by this device's clock, unless Settings says always light or dark.
+ */
+const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const TILE_ATTRIBUTION = '&copy; OpenStreetMap contributors';
+const DARK_CLASS = 'jarvis-map-dark';
+
 /** How often "auto" re-checks whether the sun has set. */
 const SCHEME_CHECK_MS = 60_000;
+
+function currentScheme(map: L.Map): 'light' | 'dark' {
+  const centre = map.getCenter();
+  return resolveMapScheme(getMapStyle(), Date.now(), { lat: centre.lat, lon: centre.lng });
+}
 
 interface LiveFamilyMapProps {
   height?: number;
@@ -97,19 +107,11 @@ interface LiveFamilyMapProps {
   people?: FamilyLookup;
 }
 
-function elementFromHtml(html: string): HTMLElement {
-  const template = document.createElement('template');
-  template.innerHTML = html.trim();
-  return (template.content.firstElementChild as HTMLElement | null) ?? document.createElement('span');
-}
-
 /**
  * Live map of family members whose app has location sharing on.
  *
- * The basemap is the household's own vector archive (lib/vectorMap), so no
- * public tile service gets the family's map views. A member with GPS off
- * simply stops updating: their marker ages out and is dropped rather than
- * showing a stale position as if it were current.
+ * A member with GPS off simply stops updating: their marker ages out and is
+ * dropped rather than showing a stale position as if it were current.
  */
 export default function LiveFamilyMap({
   height = 320,
@@ -120,7 +122,8 @@ export default function LiveFamilyMap({
   people,
 }: LiveFamilyMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<MapLibreMap | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const layerRef = useRef<L.LayerGroup | null>(null);
   /** Only auto-fit once: 30 s polls must not yank the view away from the user. */
   const hasFitMembersRef = useRef(false);
   /** Grouping depends on how far apart pins sit on screen, so it tracks zoom. */
@@ -130,9 +133,6 @@ export default function LiveFamilyMap({
   /** The marker whose popup is open, so a redraw (every poll) reopens it. */
   const openPopupRef = useRef<string | null>(null);
   const redrawingRef = useRef(false);
-  /** Light or dark follows the same setting as the rest of Wander. */
-  const [scheme, setScheme] = useState<MapScheme>(() => resolveMapScheme(getMapStyle(), Date.now()));
-  const appliedSchemeRef = useRef<MapScheme>(scheme);
 
   // The one shared location query (see wanderQueries); freshness is worked out
   // in `select`, against the time the data arrived, so render stays pure.
@@ -203,21 +203,24 @@ export default function LiveFamilyMap({
   useEffect(() => {
     if (!containerRef.current) return;
     const container = containerRef.current;
-    const map = createVectorMap(container, {
-      center: DEFAULT_CENTER,
-      zoom: DEFAULT_ZOOM,
-      scheme: appliedSchemeRef.current,
+    const map = L.map(container, {
+      zoomControl: true,
+      attributionControl: true,
     });
     mapRef.current = map;
-    map.addControl(new NavigationControl({ showCompass: false }), 'top-left');
-
+    // A map with no view never draws tiles. Start at a real view so the map
+    // is usable (and visibly a map) even when nobody has a fresh fix yet.
+    map.setView(DEFAULT_CENTER, DEFAULT_ZOOM);
+    L.tileLayer(TILE_URL, { maxZoom: 19, attribution: TILE_ATTRIBUTION }).addTo(map);
     // Dark at sunset, light at sunrise, or as the setting says.
-    const followScheme = () => setScheme(schemeAtMapCentre(map));
+    const followScheme = () => {
+      container.classList.toggle(DARK_CLASS, currentScheme(map) === 'dark');
+    };
     followScheme();
     const schemeTimer = window.setInterval(followScheme, SCHEME_CHECK_MS);
     const stopSchemeWatch = subscribeMapStyle(followScheme);
     map.on('moveend', followScheme);
-
+    layerRef.current = L.layerGroup().addTo(map);
     // Zooming changes who overlaps whom, so re-group and fold any open group
     // back up; tapping the map itself closes an open group too.
     map.on('zoomend', () => {
@@ -226,94 +229,49 @@ export default function LiveFamilyMap({
     });
     map.on('click', () => setExpandedKey(null));
 
-    // MapLibre already watches the container (trackResize) and resizes the
-    // canvas when it settles. An extra observer that called map.resize() from
-    // inside its own callback fed that watch a fresh layout every frame: the
-    // map repainted nonstop, starved React's route transitions (member tabs
-    // stopped switching), and could leave a slow WebView's canvas black.
-    // One deferred resize is enough for the initial Android WebView layout.
-    const raf = requestAnimationFrame(() => map.resize());
+    // Android WebViews can settle the container size after the map mounts;
+    // without this the canvas stays blank/garbled until a manual resize.
+    const invalidate = () => map.invalidateSize();
+    const raf = requestAnimationFrame(invalidate);
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(invalidate);
+      observer.observe(container);
+    }
 
     return () => {
       cancelAnimationFrame(raf);
+      observer?.disconnect();
       window.clearInterval(schemeTimer);
       stopSchemeWatch();
       map.remove();
       mapRef.current = null;
+      layerRef.current = null;
       hasFitMembersRef.current = false;
     };
   }, []);
 
-  // Re-style in place. The style keeps the same source and layer ids, so the
-  // diff only changes paint values; markers are DOM overlays and stay put.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || appliedSchemeRef.current === scheme) return;
-    appliedSchemeRef.current = scheme;
-    setMapScheme(map, scheme);
-  }, [scheme]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    const markers: Marker[] = [];
-    const popups: Popup[] = [];
-
-    const addMarker = (
-      element: HTMLElement,
-      lngLat: [number, number],
-      options: { anchor?: 'center' | 'bottom' | 'top-left'; offset?: [number, number] } = {},
-    ) => {
-      const marker = new Marker({
-        element,
-        anchor: options.anchor ?? 'center',
-        offset: options.offset,
-      })
-        .setLngLat(lngLat)
-        .addTo(map);
-      markers.push(marker);
+    const layer = layerRef.current;
+    if (!map || !layer) return;
+    redrawingRef.current = true;
+    layer.clearLayers();
+    redrawingRef.current = false;
+    // Every popup marker goes through here: it keeps track of which one is
+    // open, and reopens it after the redraw that removed it.
+    const withPopup = (marker: L.Marker, key: string, html: string) => {
+      marker
+        .bindPopup(html)
+        .on('popupopen', () => {
+          openPopupRef.current = key;
+        })
+        .on('popupclose', () => {
+          if (!redrawingRef.current) openPopupRef.current = null;
+        })
+        .addTo(layer);
+      if (openPopupRef.current === key) marker.openPopup();
       return marker;
-    };
-
-    const bindPopup = (
-      element: HTMLElement,
-      key: string,
-      html: string,
-      lngLat: [number, number],
-      offset: [number, number],
-    ) => {
-      const popup = new Popup({
-        offset,
-        closeButton: true,
-        closeOnClick: true,
-        maxWidth: '280px',
-      }).setHTML(html);
-      popup.on('close', () => {
-        if (!redrawingRef.current) openPopupRef.current = null;
-      });
-      popups.push(popup);
-      const open = () => {
-        // Only one marker's popup is open at a time.
-        popups.forEach((candidate) => {
-          if (candidate !== popup) candidate.remove();
-        });
-        popup.setLngLat(lngLat).addTo(map);
-        openPopupRef.current = key;
-      };
-      const onKey = (event: KeyboardEvent) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          open();
-        }
-      };
-      element.addEventListener('click', (event) => {
-        event.stopPropagation();
-        open();
-      });
-      element.addEventListener('keydown', onKey);
-      element.tabIndex = 0;
-      element.style.cursor = 'pointer';
-      if (openPopupRef.current === key) open();
     };
 
     // One object URL per uploaded picture for this render of the markers; the
@@ -324,87 +282,63 @@ export default function LiveFamilyMap({
       if (blob) avatarUrls.set(target.key, URL.createObjectURL(blob));
     });
 
-    /** Diameter, in screen pixels, of a circle with a radius in metres. */
-    const circleDiameter = (lat: number, radius: number): number => {
-      const lng = 0;
-      const centre = map.project([lng, lat]);
-      const metresPerDegree = 111_320 * Math.max(0.01, Math.cos((lat * Math.PI) / 180));
-      const edge = map.project([lng + radius / metresPerDegree, lat]);
-      return Math.max(4, 2 * Math.abs(edge.x - centre.x));
-    };
-
     // Places first so member pins always sit on top: a faint outline of the
     // place's area and a round pin at its centre.
     const placeById = new Map(zones.map((place) => [place.id ?? place.name, place]));
     for (const place of zones) {
-      const size = circleDiameter(place.lat, place.radius);
-      const circle = document.createElement('div');
-      circle.style.cssText =
-        `width:${size}px;height:${size}px;border-radius:9999px;box-sizing:border-box;` +
-        'border:1px dashed #22d3ee;background:rgba(34,211,238,.05);pointer-events:none;';
-      addMarker(circle, [place.lon, place.lat], { anchor: 'center' });
-
-      const pin = elementFromHtml(placePinHtml({ name: place.name, kind: placeKind(place) }));
-      pin.tabIndex = 0;
-      addMarker(pin, [place.lon, place.lat], { anchor: 'center' });
-
-      // A small name label below the pin.
-      const tooltip = new Popup({
-        offset: [0, PLACE_PIN_SIZE / 2],
-        closeButton: false,
-        closeOnClick: false,
-        closeOnMove: false,
-        focusAfterOpen: false,
-        maxWidth: 'none',
-      }).setHTML(escapeHtml(place.name));
-      popups.push(tooltip);
-      const show = () => tooltip.setLngLat([place.lon, place.lat]).addTo(map);
-      const hide = () => tooltip.remove();
-      pin.addEventListener('mouseenter', show);
-      pin.addEventListener('focus', show);
-      pin.addEventListener('mouseleave', hide);
-      pin.addEventListener('blur', hide);
+      L.circle([place.lat, place.lon], {
+        radius: place.radius,
+        color: '#22d3ee',
+        weight: 1,
+        dashArray: '4 4',
+        fillColor: '#22d3ee',
+        fillOpacity: 0.05,
+        interactive: false,
+      }).addTo(layer);
+      L.marker([place.lat, place.lon], {
+        icon: L.divIcon({
+          className: '',
+          html: placePinHtml({ name: place.name, kind: placeKind(place) }),
+          iconSize: [PLACE_PIN_SIZE, PLACE_PIN_SIZE],
+          iconAnchor: [PLACE_PIN_SIZE / 2, PLACE_PIN_SIZE / 2],
+        }),
+        keyboard: true,
+        title: place.name,
+        alt: place.name,
+      })
+        .bindTooltip(place.name, { permanent: false, direction: 'bottom', offset: [0, PLACE_PIN_SIZE / 2] })
+        .addTo(layer);
     }
 
     // Fit first, so the grouping below is worked out at the zoom the family
     // will actually see.
-    const points = members.map((m) => [m.lon, m.lat] as [number, number]);
+    const points: L.LatLngTuple[] = members.map((m) => [m.lat, m.lon]);
     if (!hasFitMembersRef.current && points.length > 0) {
       hasFitMembersRef.current = true;
       if (points.length === 1) {
-        map.jumpTo({ center: points[0], zoom: 15 });
+        map.setView(points[0], 15);
       } else {
         try {
-          const centre = points.reduce(
-            (acc, point) => [acc[0] + point[0] / points.length, acc[1] + point[1] / points.length],
-            [0, 0],
-          );
+          // Two people can be only metres apart, which produces a degenerate
+          // bounds that Leaflet renders as a blank canvas (or rejects outright).
+          // Only fit when there is a real spread; otherwise centre and zoom in.
+          const bounds = L.latLngBounds(points);
+          const center = bounds.getCenter();
           const spreadMeters =
-            points.reduce(
-              (total, point) => total + distanceMeters(centre[1], centre[0], point[1], point[0]),
-              0,
-            ) / points.length;
+            points.reduce((acc, p) => acc + L.latLng(p).distanceTo(center), 0) / points.length;
           if (spreadMeters < 50) {
-            map.jumpTo({ center: [centre[0], centre[1]], zoom: 16 });
+            map.setView(center, 16);
           } else {
-            const lons = points.map((point) => point[0]);
-            const lats = points.map((point) => point[1]);
-            map.fitBounds(
-              [
-                [Math.min(...lons), Math.min(...lats)],
-                [Math.max(...lons), Math.max(...lats)],
-              ],
-              { padding: 30, maxZoom: 16 },
-            );
+            map.fitBounds(bounds, { padding: [30, 30], maxZoom: 16 });
           }
         } catch {
-          // Never let a bad bounds calculation leave the map blank.
-          map.jumpTo({ center: points[0], zoom: 15 });
+          // Never let a bad bounds calculation leave the map blank
+          map.setView(points[0], 15);
         }
       }
     } else if (!hasFitMembersRef.current && zones.length > 0) {
       // No one is sharing yet, but we know where home is: start there.
-      map.jumpTo({ center: [zones[0].lon, zones[0].lat], zoom: 13 });
+      map.setView([zones[0].lat, zones[0].lon], 13);
     }
 
     const pinFor = (m: LiveFamilyMember): AvatarMarkerOptions => {
@@ -426,7 +360,17 @@ export default function LiveFamilyMap({
     const popupFor = (m: LiveFamilyMember) => {
       const age = ageLabel(m.ageMs);
       const ageText = m.freshness === 'stale' ? `last seen ${age}` : age;
-      return `<strong>${escapeHtml(pinFor(m).label)}</strong><br/>${ageText}` + (m.accuracy ? `<br/>+/-${Math.round(m.accuracy)} m` : '');
+      return `<strong>${escapeHtml(pinFor(m).label)}</strong><br/>${ageText}` + (m.accuracy ? `<br/>±${Math.round(m.accuracy)} m` : '');
+    };
+    const singleIcon = (pin: AvatarMarkerOptions) => {
+      const size = pin.size ?? 34;
+      return L.divIcon({
+        className: '',
+        html: avatarMarkerHtml(pin),
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2],
+        popupAnchor: [0, -size / 2],
+      });
     };
 
     // Everyone at a saved place sits in one pill above that place's pin,
@@ -442,67 +386,67 @@ export default function LiveFamilyMap({
     for (const [key, group] of atPlace) {
       const place = placeById.get(key)!;
       const unique = [...new Map(group.map((m) => [m.userId, m])).values()];
-      const peopleAtPlace = unique.map(pinFor);
-      const layout = placeGroupLayout(peopleAtPlace.length);
-      const names = peopleAtPlace.map((person) => person.label).join(', ');
+      const people = unique.map(pinFor);
+      const layout = placeGroupLayout(people.length);
+      const names = people.map((person) => person.label).join(', ');
       const list = unique
         .map((m, index) => {
           const age = ageLabel(m.ageMs);
-          return `<strong>${escapeHtml(peopleAtPlace[index].label)}</strong> | ${m.freshness === 'stale' ? `last seen ${age}` : age}`;
+          return `<strong>${escapeHtml(people[index].label)}</strong> | ${m.freshness === 'stale' ? `last seen ${age}` : age}`;
         })
         .join('<br/>');
-      const groupElement = elementFromHtml(placeGroupHtml({ people: peopleAtPlace, place: place.name }));
-      groupElement.title = `${names} at ${place.name}`;
-      addMarker(groupElement, [place.lon, place.lat], {
-        anchor: 'bottom',
-        // Bottom of the pill sits above the top of the place's pin.
-        offset: [0, -(PLACE_PIN_SIZE / 2 + PLACE_GROUP_LIFT_PX)],
+      const groupMarker = L.marker([place.lat, place.lon], {
+        icon: L.divIcon({
+          className: '',
+          html: placeGroupHtml({ people, place: place.name }),
+          iconSize: [layout.width, layout.height],
+          // Bottom-centre of the pill just above the top of the place's pin.
+          iconAnchor: [layout.width / 2, layout.height + PLACE_PIN_SIZE / 2 + PLACE_GROUP_LIFT_PX],
+          popupAnchor: [0, -(layout.height + PLACE_PIN_SIZE / 2 + PLACE_GROUP_LIFT_PX)],
+        }),
+        keyboard: true,
+        title: `${names} at ${place.name}`,
+        alt: `${names} at ${place.name}`,
+        riseOnHover: true,
+        zIndexOffset: 500,
       });
-      bindPopup(
-        groupElement,
-        `place:${key}`,
-        `<strong>${escapeHtml(place.name)}</strong><br/>${list}`,
-        [place.lon, place.lat],
-        [0, -(layout.height + PLACE_PIN_SIZE / 2 + PLACE_GROUP_LIFT_PX)],
-      );
+      withPopup(groupMarker, `place:${key}`, `<strong>${escapeHtml(place.name)}</strong><br/>${list}`);
     }
 
     // Everyone else: grouped by distance and by whether the pins would overlap
     // on screen at this zoom, so people at the same spot share one pin even
     // when no saved place covers it.
+    const viewZoom = map.getZoom();
     const clusters = clusterMembers(
       elsewhere,
       zones.length ? NEARBY_CLUSTER_M : NO_PLACE_CLUSTER_M,
       undefined,
-      { project: (m) => map.project([m.lon, m.lat]), pixelRadius: OVERLAP_CLUSTER_PX },
+      { project: (m) => map.project([m.lat, m.lon], viewZoom), pixelRadius: OVERLAP_CLUSTER_PX }
     );
     for (const cluster of clusters) {
       const member = cluster.lead;
       const style = FRESHNESS_STYLE[member.freshness];
-      const lngLat: [number, number] = [member.lon, member.lat];
+      const latlng: L.LatLngTuple = [member.lat, member.lon];
 
       if (member.accuracy && member.accuracy > 0 && member.freshness !== 'stale') {
-        const size = circleDiameter(member.lat, member.accuracy);
-        const accuracy = document.createElement('div');
-        accuracy.style.cssText =
-          `width:${size}px;height:${size}px;border-radius:9999px;box-sizing:border-box;pointer-events:none;` +
-          `background:${style.color}1f;border:1px solid ${style.color};`;
-        addMarker(accuracy, lngLat, { anchor: 'center' });
+        L.circle(latlng, {
+          radius: member.accuracy,
+          color: style.color,
+          weight: 1,
+          fillColor: style.color,
+          fillOpacity: 0.12,
+        }).addTo(layer);
       }
 
       const uniqueMembers = [...new Map(cluster.members.map((m) => [m.userId, m])).values()];
-      const peopleInCluster = uniqueMembers.map(pinFor);
-      const title = peopleInCluster.map((person) => person.label).join(', ');
+      const people = uniqueMembers.map(pinFor);
+      const title = people.map((person) => person.label).join(', ');
 
-      if (peopleInCluster.length === 1) {
-        const pin = elementFromHtml(avatarMarkerHtml(peopleInCluster[0]));
-        addMarker(pin, lngLat, { anchor: 'center' });
-        bindPopup(
-          pin,
+      if (people.length === 1) {
+        withPopup(
+          L.marker(latlng, { icon: singleIcon(people[0]), keyboard: true, title, alt: title, riseOnHover: true }),
           `user:${uniqueMembers[0].userId}`,
           popupFor(uniqueMembers[0]),
-          lngLat,
-          [0, -(peopleInCluster[0].size ?? 34) / 2],
         );
         continue;
       }
@@ -511,63 +455,43 @@ export default function LiveFamilyMap({
       if (key === expandedKey) {
         // Fan the group out around its spot, each pin tied back to where that
         // person's own fix is, so everyone can be read and tapped on their own.
-        const origin = map.project(lngLat);
+        const origin = map.project(latlng, viewZoom);
         spiderOffsets(uniqueMembers.length).forEach((offset, index) => {
           const m = uniqueMembers[index];
-          const spot = map.unproject(new Point(origin.x + offset.x, origin.y + offset.y));
-          const start = map.project([m.lon, m.lat]);
-          const end = map.project([spot.lng, spot.lat]);
-          const dx = end.x - start.x;
-          const dy = end.y - start.y;
-          const length = Math.hypot(dx, dy);
-          if (length > 0.5) {
-            const holder = document.createElement('div');
-            holder.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;';
-            const bar = document.createElement('div');
-            bar.style.cssText =
-              `position:absolute;left:0;top:0;width:${length}px;height:1.5px;` +
-              `background:${FRESHNESS_STYLE[m.freshness].color};opacity:.8;` +
-              `transform-origin:0 50%;transform:rotate(${Math.atan2(dy, dx)}rad);`;
-            holder.appendChild(bar);
-            addMarker(holder, [m.lon, m.lat], { anchor: 'top-left' });
-          }
-          const pin = elementFromHtml(avatarMarkerHtml(peopleInCluster[index]));
-          addMarker(pin, [spot.lng, spot.lat], { anchor: 'center' });
-          bindPopup(
-            pin,
+          const spot = map.unproject(origin.add([offset.x, offset.y]), viewZoom);
+          L.polyline([[m.lat, m.lon], spot], {
+            color: FRESHNESS_STYLE[m.freshness].color,
+            weight: 1.5,
+            opacity: 0.8,
+            interactive: false,
+          }).addTo(layer);
+          withPopup(
+            L.marker(spot, { icon: singleIcon(people[index]), keyboard: true, title: people[index].label, alt: people[index].label, riseOnHover: true, zIndexOffset: 1000 }),
             `user:${m.userId}`,
             popupFor(m),
-            [spot.lng, spot.lat],
-            [0, -(peopleInCluster[index].size ?? 34) / 2],
           );
         });
         continue;
       }
 
       // One stacked pin with a count; tapping it fans the group out.
-      const clusterElement = elementFromHtml(avatarClusterMarkerHtml({ people: peopleInCluster }));
-      clusterElement.title = `${title} - tap to see each person`;
-      clusterElement.addEventListener('click', (event) => {
-        event.stopPropagation();
-        setExpandedKey(key);
+      const layout = avatarClusterMarkerLayout(people);
+      const icon = L.divIcon({
+        className: '',
+        html: avatarClusterMarkerHtml({ people }),
+        iconSize: [layout.width, layout.height],
+        iconAnchor: [layout.width / 2, layout.height / 2],
       });
-      clusterElement.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          setExpandedKey(key);
-        }
-      });
-      clusterElement.tabIndex = 0;
-      clusterElement.style.cursor = 'pointer';
-      addMarker(clusterElement, lngLat, { anchor: 'center' });
+      L.marker(latlng, { icon, keyboard: true, title: `${title} - tap to see each person`, alt: title, riseOnHover: true })
+        .on('click', () => setExpandedKey(key))
+        .addTo(layer);
     }
 
     return () => {
       redrawingRef.current = true;
-      markers.forEach((marker) => marker.remove());
-      popups.forEach((popup) => popup.remove());
+      layer.clearLayers();
       redrawingRef.current = false;
-      avatarUrls.forEach((url) => URL.revokeObjectURL(url));
+      for (const url of avatarUrls.values()) URL.revokeObjectURL(url);
     };
   }, [members, zones, personByUser, avatarTargets, avatarDataKey, placeKeys, zoom, expandedKey]);
 
@@ -576,10 +500,10 @@ export default function LiveFamilyMap({
     const map = mapRef.current;
     if (!map || !focusUserId) return;
     const target = members.find(
-      (m) => m.userId.toLowerCase() === focusUserId.toLowerCase(),
+      (m) => m.userId.toLowerCase() === focusUserId.toLowerCase()
     );
     if (target) {
-      map.flyTo({ center: [target.lon, target.lat], zoom: 16, duration: 800 });
+      map.flyTo([target.lat, target.lon], 16, { duration: 0.8 });
     }
   }, [focusUserId, members]);
 
@@ -604,12 +528,7 @@ export default function LiveFamilyMap({
 
   return (
     <div className={`relative ${className}`} data-testid="live-family-map">
-      <div
-        ref={containerRef}
-        style={{ height, width: '100%' }}
-        className="relative z-0 rounded-xl"
-        data-map-scheme={scheme}
-      />
+      <div ref={containerRef} style={{ height, width: '100%' }} className="relative z-0 rounded-xl" />
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
         <span className="flex items-center gap-1">
           <span className="inline-block h-2 w-2 rounded-full bg-green-500" /> live (2 min)
