@@ -753,8 +753,13 @@ async def on_activity(rc, session, event: dict[str, Any], deliver: Deliver) -> l
 
 async def record_activity(rc, session, event: dict[str, Any], deliver: Deliver) -> list[dict[str, Any]]:
     """Keep one activity event on its person's feed and scan it (a child's) for
-    concerns: the one path for every recorder (the activity route, Spotify)."""
-    await store.append_activity(rc, str(event.get("user") or ""), event)
+    concerns: the one path for every recorder (the activity route, Spotify).
+    A call or text the phone already sent (it re-read its log) is dropped
+    here, before it is kept or scanned, so a parent is never paged twice."""
+    user = str(event.get("user") or "")
+    if not await store.first_sighting(rc, user, event):
+        return []
+    await store.append_activity(rc, user, event)
     return await on_activity(rc, session, event, deliver)
 
 

@@ -187,3 +187,56 @@ def test_counts_cover_the_whole_record(client, rc):
 def test_an_unreadable_window_is_refused(client, rc):
     assert client.get("/api/telemetry/activity/kid", params={"since": "yesterday"}, headers=HEADERS).status_code == 422
     assert client.get("/api/telemetry/activity/kid/counts", params={"since": "soon"}, headers=HEADERS).status_code == 422
+
+
+# --- a phone that re-reads its log (a cursor reset) ---------------------------
+
+_AT = (int(__import__("time").time()) - 3600) * 1000  # an hour ago, ms (inside the 60-day window)
+
+
+def _text(*, row=None, at=_AT, body="hello", mms=False, number="+15550100"):
+    detail = {"number": number, "body": body, "direction": "in", "at": at, "source": "phone"}
+    if mms:
+        detail["mms"] = True
+    if row is not None:
+        detail["id"] = row
+    return {"user": "kiddo", "feature": "sms", "item": "Sam", "detail": detail}
+
+
+def _texts(client):
+    return [e for e in client.get("/api/telemetry/activity/kiddo", headers=HEADERS).json()["events"]
+            if e["feature"] == "sms"]
+
+
+def test_a_text_sent_again_with_its_row_id_is_kept_once(client, rc):
+    for _ in range(3):
+        assert client.post("/api/telemetry/activity", headers=HEADERS, json=_text(row=41)).status_code == 200
+    assert len(_texts(client)) == 1
+
+
+def test_two_photos_in_the_same_second_stay_two_messages(client, rc):
+    client.post("/api/telemetry/activity", headers=HEADERS, json=_text(row=7, body="", mms=True))
+    client.post("/api/telemetry/activity", headers=HEADERS, json=_text(row=8, body="", mms=True))
+    assert len(_texts(client)) == 2
+
+
+def test_texts_recorded_before_the_check_are_not_recorded_again(client, rc):
+    # Stored by an older app (no row id) before this check existed.
+    import asyncio
+    import json as _json
+
+    from services.telemetry import store
+
+    old = {**_text(), "at": "stored-by-an-older-app", "action": "view", "duration_s": None}
+    asyncio.run(rc.rpush(f"{store.ACTIVITY_PREFIX}kiddo", _json.dumps(old)))
+    # The phone's cursor was reset and it sends the same text, now with its row id.
+    client.post("/api/telemetry/activity", headers=HEADERS, json=_text(row=41))
+    assert len(_texts(client)) == 1
+
+
+def test_notification_texts_are_not_deduplicated_by_the_phone_log_check(client, rc):
+    rcs = _text()
+    rcs["detail"]["rcs"] = True
+    client.post("/api/telemetry/activity", headers=HEADERS, json=rcs)
+    client.post("/api/telemetry/activity", headers=HEADERS, json=rcs)
+    assert len(_texts(client)) == 2

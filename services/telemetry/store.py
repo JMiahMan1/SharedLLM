@@ -7,6 +7,7 @@ import binascii
 import hashlib
 import json
 import logging
+import time as _time
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -603,6 +604,81 @@ async def purge_journal(rc, cutoff_ts: float | None = None) -> int:
                 await rc.zrem(key, raw)
                 removed += 1
     return removed
+
+
+# Calls and texts the phone read from its own store, by day of the event: a
+# phone that re-reads its log (a cursor reset, a reinstall) must not record or
+# page the same message twice. Newer phones send the row id; events stored
+# before that are matched on their contents ("legacy").
+COMMS_SEEN_PREFIX = "tel:comms_seen:"
+COMMS_SEEDED_PREFIX = "tel:comms_seen_seeded:"
+COMMS_SEEN_DAYS = 60
+
+
+def comms_identity(event: dict[str, Any]) -> tuple[str, str | None, str] | None:
+    """(event day, row-id signature or None, contents signature) for a call or
+    text read from the phone's own log; None for anything else."""
+    if event.get("feature") not in ("sms", "calls"):
+        return None
+    detail = event.get("detail")
+    if not isinstance(detail, dict) or detail.get("source") != "phone" or detail.get("rcs"):
+        return None
+    try:
+        at = int(detail.get("at"))
+    except (TypeError, ValueError):
+        return None
+    if at <= 0:
+        return None
+    day = datetime.fromtimestamp(at / 1000, UTC).date().isoformat()
+    mms = bool(detail.get("mms"))
+    contents = json.dumps(
+        [event.get("feature"), at, str(detail.get("number") or ""), str(detail.get("direction") or ""),
+         mms, str(detail.get("body") or ""), event.get("duration_s")],
+        ensure_ascii=False,
+    )
+    legacy = hashlib.sha256(contents.encode("utf-8")).hexdigest()[:32]
+    row = detail.get("id")
+    row_sig = f"{event.get('feature')}:{'mms' if mms else 'row'}:{row}:{at}" if row not in (None, "") else None
+    return day, row_sig, legacy
+
+
+async def _seed_comms_seen(rc, user: str) -> None:
+    """Once per person: note the calls and texts already on their feed, so the
+    first re-read after this shipped is not recorded a second time."""
+    if not await rc.set(f"{COMMS_SEEDED_PREFIX}{user}", "1", nx=True):
+        return
+    cutoff = _time.time() - COMMS_SEEN_DAYS * 86400
+    by_day: dict[str, set[str]] = {}
+    for event in await list_activity(rc, user, ACTIVITY_MAX):
+        ident = comms_identity(event)
+        if not ident:
+            continue
+        day, _row, legacy = ident
+        if datetime.fromisoformat(day).replace(tzinfo=UTC).timestamp() < cutoff:
+            continue
+        by_day.setdefault(day, set()).add(legacy)
+    for day, sigs in by_day.items():
+        key = f"{COMMS_SEEN_PREFIX}{user}:legacy:{day}"
+        await rc.sadd(key, *sigs)
+        await rc.expire(key, COMMS_SEEN_DAYS * 86400)
+
+
+async def first_sighting(rc, user: str, event: dict[str, Any]) -> bool:
+    """False when this call or text from the phone's log was recorded before."""
+    ident = comms_identity(event)
+    if not ident:
+        return True
+    await _seed_comms_seen(rc, user)
+    day, row_sig, legacy = ident
+    legacy_key = f"{COMMS_SEEN_PREFIX}{user}:legacy:{day}"
+    if await rc.sismember(legacy_key, legacy):
+        return False
+    # With a row id, two photos sent in the same second stay two messages;
+    # only an event without one falls back to matching on its contents.
+    key, member = (f"{COMMS_SEEN_PREFIX}{user}:rows:{day}", row_sig) if row_sig else (legacy_key, legacy)
+    added = await rc.sadd(key, member)
+    await rc.expire(key, COMMS_SEEN_DAYS * 86400)
+    return added == 1
 
 
 async def append_activity(rc, user: str, event: dict[str, Any]) -> None:

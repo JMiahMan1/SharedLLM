@@ -218,38 +218,46 @@ def test_a_device_that_cannot_advertise_is_reported_as_such():
             "message": "This device cannot advertise"} in ch.problems(report)
 
 
-# --- active-hours staleness ---------------------------------------------------
+# --- daytime staleness ---------------------------------------------------------
+# NOW is 12:00 UTC; with tz=UTC the household day began at 09:00.
 
 
-def test_active_hours_staleness_flags_quiet_comms_while_other_fresh():
-    # SMS 7h ago, social 30min ago -> active-hours stale (6h threshold, other fresh within 1h)
-    out = ch.staleness(_seen(sms=7, social=0.5), comms_hours=12, now=NOW)
+def test_texts_quiet_for_six_daytime_hours_while_other_activity_is_fresh():
+    at_1600 = NOW + timedelta(hours=4)
+    seen = {"sms": NOW - timedelta(hours=2), "social": at_1600 - timedelta(minutes=30)}  # sms 10:00
+    out = ch.staleness(seen, comms_hours=12, now=at_1600, tz=UTC)
     assert out["comms"]["stale"] is True
-    assert out["comms"]["stale_reason"] == "active_hours"
+    assert out["comms"]["stale_reason"] == "daytime"
 
 
-def test_active_hours_staleness_does_not_flag_when_other_not_fresh():
-    # SMS 7h ago, social 2h ago -> other not fresh (<=1h), so not active-hours stale
-    out = ch.staleness(_seen(sms=7, social=2), comms_hours=12, now=NOW)
-    assert out["comms"]["stale"] is False
+def test_a_quiet_night_does_not_flag_the_morning():
+    # Last text 22:00 yesterday, screen time since 08:30: only 3 daytime hours by noon.
+    seen = {"sms": NOW - timedelta(hours=14), "social": NOW - timedelta(minutes=10)}
+    assert ch.staleness(seen, comms_hours=24, now=NOW, tz=UTC)["comms"]["stale"] is False
 
 
-def test_active_hours_staleness_does_not_flag_when_comms_recent():
-    # SMS 3h ago, social 30min ago -> comms not quiet for 6h
-    out = ch.staleness(_seen(sms=3, social=0.5), comms_hours=12, now=NOW)
-    assert out["comms"]["stale"] is False
+def test_daytime_staleness_needs_fresh_other_activity():
+    at_1600 = NOW + timedelta(hours=4)
+    seen = {"sms": NOW - timedelta(hours=3), "social": at_1600 - timedelta(hours=2)}
+    assert ch.staleness(seen, comms_hours=12, now=at_1600, tz=UTC)["comms"]["stale"] is False
+
+
+def test_daytime_staleness_is_not_raised_late_at_night():
+    at_2300 = NOW + timedelta(hours=11)
+    seen = {"sms": NOW - timedelta(hours=1), "social": at_2300 - timedelta(minutes=5)}
+    assert ch.staleness(seen, comms_hours=24, now=at_2300, tz=UTC)["comms"]["stale"] is False
+
+
+def test_daytime_hours_follow_the_household_zone():
+    # 16:00 UTC is 09:00 in Phoenix: the household day has only just begun.
+    from zoneinfo import ZoneInfo
+
+    at_1600 = NOW + timedelta(hours=4)
+    seen = {"sms": NOW - timedelta(hours=10), "social": at_1600 - timedelta(minutes=5)}
+    assert ch.staleness(seen, comms_hours=24, now=at_1600, tz=ZoneInfo("America/Phoenix"))["comms"]["stale"] is False
 
 
 def test_standard_staleness_still_works():
-    # SMS 40h ago, social 1h ago -> standard stale (12h threshold)
-    out = ch.staleness(_seen(sms=40, social=1), comms_hours=12, now=NOW)
+    out = ch.staleness(_seen(sms=40, social=1), comms_hours=12, now=NOW, tz=UTC)
     assert out["comms"]["stale"] is True
-    assert out["comms"]["stale_reason"] == "standard"
-
-
-def test_both_staleness_reasons_combined():
-    # SMS 15h ago, social 30min ago -> both standard and active-hours would trigger
-    out = ch.staleness(_seen(sms=15, social=0.5), comms_hours=12, now=NOW)
-    assert out["comms"]["stale"] is True
-    # Standard takes precedence in the reason field
     assert out["comms"]["stale_reason"] == "standard"
