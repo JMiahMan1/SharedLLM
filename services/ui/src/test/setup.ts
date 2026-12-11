@@ -1,11 +1,14 @@
 import '@testing-library/jest-dom';
-import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import { cleanup, configure } from '@testing-library/react';
 import { setupServer } from 'msw/node';
 import { http, HttpResponse } from 'msw';
 import { mediaHandlers } from './msw/handlers/media';
 import { resetMediaStore } from '../features/media/store/mediaStore';
 import { resetBlobUrlCache } from '../lib/blobUrlCache';
+
+// MapLibre needs WebGL; every map test gets the DOM-shaped stand-in instead.
+vi.mock('maplibre-gl', async () => await import('./__mocks__/maplibre-gl'));
 
 const defaultUser = {
   id: 1,
