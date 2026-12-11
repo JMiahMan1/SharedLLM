@@ -76,6 +76,13 @@
     }
 }
 
+# Telemetry for execution (host network). Published on 127.0.0.1 only.
+:11438 {
+    reverse_proxy telemetry:11438 {
+        import patient
+    }
+}
+
 :11435 {
     log {
         output stdout

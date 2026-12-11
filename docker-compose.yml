@@ -120,6 +120,9 @@ services:
       - "8008:8008"  # Host:8008 -> Caddy -> control_plane:8008
       - "8009:8009"  # Host:8009 -> Caddy -> geo:8009
       - "8010:8010"  # Host:8010 -> Caddy -> bible:8010
+      # Loopback only: execution (host network) records activity here. A raw
+      # container IP broke when sharedllm_net was recreated (2026-12-10).
+      - "127.0.0.1:11438:11438"  # Host:11438 -> Caddy -> telemetry:11438
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile
       # Self-hosted basemap built from the North America extract (docs/MAP_GAPS.md,
