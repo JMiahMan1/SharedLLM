@@ -49,6 +49,28 @@ services:
       - IDENTITY_SVC_URL=${BRIDGE_IDENTITY_SVC_URL}
       - INTERNAL_SECRET=${INTERNAL_SECRET}
 
+  # Real XYZ tile server for the self-hosted North America basemap. Caddy
+  # proxies /map-tiles/* here. Unlike the PMTiles archive, the phone never
+  # parses the archive index; Martin returns one vector tile per request.
+  tiles:
+    image: ghcr.io/maplibre/martin:2.1.0
+    container_name: sharedllm_tiles
+    restart: unless-stopped
+    mem_limit: 1g
+    command: ["--no-tui", "--on-invalid", "warn", "/data"]
+    networks:
+      - sharedllm
+    volumes:
+      # Same archive Caddy serves, read-only. The source name is derived from
+      # the filename: /map-tiles/north-america-latest/{z}/{x}/{y}.
+      - ./osm-extracts/north-america-latest.pmtiles:/data/north-america-latest.pmtiles:ro
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/martin", "health", "--url", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
   caddy:
     image: ghcr.io/jmiahman1/sharedllm-caddy:latest
     container_name: sharedllm_caddy
@@ -110,6 +132,7 @@ services:
       - ui
       - gateway
       - identity
+      - tiles
     dns:
       - 172.27.0.254
 

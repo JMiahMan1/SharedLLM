@@ -331,6 +331,22 @@ http://{$MUSIC_ASSISTANT_EXTERNAL_HOST:music.invalid} {
         file_server
     }
 
+    # Real XYZ vector tiles from Martin. MapLibre asks for one tile at a time,
+    # so the phone never downloads or parses the 19 GB PMTiles index.
+    # Example: /map-tiles/north-america-latest/14/3099/6157
+    handle_path /map-tiles/* {
+        @options method OPTIONS
+        respond @options 204
+        header Access-Control-Allow-Origin "*"
+        header Access-Control-Allow-Methods "GET, HEAD, OPTIONS"
+        header Access-Control-Allow-Headers "Range"
+        header Access-Control-Expose-Headers "Content-Length, Content-Range, Accept-Ranges"
+        header Cache-Control "public, max-age=86400"
+        reverse_proxy tiles:3000 {
+            import patient
+        }
+    }
+
     # 2. Route Chat/Gateway API traffic
     handle /v1/* {
         reverse_proxy gateway:11435 {
