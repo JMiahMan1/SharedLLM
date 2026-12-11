@@ -31,6 +31,6 @@ describe('createVectorSource', () => {
     expect(source.tiles).toEqual(['https://jarvis.example.com/map-tiles/north-america-latest/{z}/{x}/{y}']);
     expect(source.minzoom).toBe(0);
     expect(source.maxzoom).toBe(14);
-    expect(source.attribution).toBe('© OpenStreetMap contributors · OpenMapTiles schema');
+    expect(source.attribution).toBe('\u00a9 OpenStreetMap contributors \u00b7 OpenMapTiles schema');
   });
 });
