@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import { AlertTriangle, Bell, ChevronDown, MessageSquare, Phone, PhoneMissed, Search } from 'lucide-react';
+import { AlertTriangle, Bell, MessageSquare, Phone, PhoneMissed, Search } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { api } from '../../../services/api';
 import MemberCard from '../MemberCard';
@@ -62,7 +62,12 @@ export default function CommsSection({ username, name }: { username: string; nam
     staleTime: 60_000,
   });
   const refused = isAxiosError(error) && error.response?.status === 403;
-  const events = useMemo(() => data?.events ?? [], [data]);
+  // Newest first by when it happened. The server lists them as they arrived, and
+  // a text read from the phone's log can land after a later notification.
+  const events = useMemo(
+    () => [...(data?.events ?? [])].sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0)),
+    [data],
+  );
 
   const totals = useMemo(() => {
     const calls = events.filter((e) => e.feature === 'calls');
@@ -88,7 +93,7 @@ export default function CommsSection({ username, name }: { username: string; nam
     });
   }, [events, kind, search]);
 
-  // Grouped by day, newest first (the events already are).
+  // Grouped by day, newest first (events is sorted above).
   const groups = useMemo(() => {
     const out: { day: string; events: ActivityEvent[] }[] = [];
     for (const e of shown) {
@@ -141,7 +146,7 @@ export default function CommsSection({ username, name }: { username: string; nam
   if (refused || error || isLoading) {
     return (
       <>
-        <CollectionBanner username={username} name={name} device={device} />
+        {!refused && <CollectionBanner username={username} name={name} device={device} />}
         <MemberCard
           title="Calls & messages"
           icon={MessageSquare}

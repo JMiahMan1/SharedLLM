@@ -57,6 +57,7 @@ final class CommsCollector {
     /** One pass over new calls and texts. Returns how many of each were sent. */
     static synchronized JSONObject run(Context context) {
         Context app = context.getApplicationContext();
+        cursorWasReset = false;
         JSONObject out = new JSONObject();
         int calls = 0;
         int sms = 0;
@@ -120,7 +121,8 @@ final class CommsCollector {
                 int totalSkipped = smsSkipped + mmsSkipped + callsSkipped;
                 StringBuilder msg = new StringBuilder();
                 msg.append(calls).append(" calls, ").append(sms).append(" texts sent");
-                if (totalSkipped > 0) msg.append(" (").append(totalSkipped).append(" skipped)");
+                if (totalSkipped > 0) msg.append(" (").append(totalSkipped).append(" not delivered, skipped)");
+                if (cursorWasReset) msg.append(". Cursor was in the future and was reset");
                 // RCS sent messages are not visible (no notification is posted when the user sends an RCS message).
                 msg.append(". Chat (RCS) messages: only received ones are visible");
                 message = msg.toString();
@@ -149,16 +151,34 @@ final class CommsCollector {
      * message advanced it). Returns the healed cursor value (ms for SMS/calls,
      * seconds for MMS if {@code isMms} is true).
      */
+    /** Set when this run moved a cursor back from the future; reported in the status. */
+    private static boolean cursorWasReset = false;
+
     private static long healCursor(long cursor, boolean isMms) {
-        long now = System.currentTimeMillis();
-        long limit = now + FUTURE_SKEW_MS;
-        long cursorMs = isMms ? cursor * 1000L : cursor;
-        if (cursorMs > limit) {
-            long healed = now - FIRST_RUN_WINDOW_MS;
-            Log.w(TAG, "Cursor reset from future " + cursorMs + " to " + healed);
-            return isMms ? healed / 1000L : healed;
+        long healed = healedCursor(cursor, isMms, System.currentTimeMillis());
+        if (healed != cursor) {
+            Log.w(TAG, "Cursor reset from the future (" + (isMms ? "mms" : "sms/calls") + ")");
+            // The server drops what it already has (each row's id), so re-reading
+            // the week only fills the gap.
+            cursorWasReset = true;
         }
-        return cursor;
+        return healed;
+    }
+
+    /**
+     * A cursor more than FUTURE_SKEW_MS ahead of {@code nowMs} goes back to the
+     * first-run window; any other is kept. MMS cursors are in seconds.
+     */
+    static long healedCursor(long cursor, boolean isMms, long nowMs) {
+        long cursorMs = isMms ? cursor * 1000L : cursor;
+        if (cursorMs <= nowMs + FUTURE_SKEW_MS) return cursor;
+        long healed = nowMs - FIRST_RUN_WINDOW_MS;
+        return isMms ? healed / 1000L : healed;
+    }
+
+    /** Inbox (1) and sent (2) are delivered; drafts, outbox, failed and queued are not. */
+    static boolean isDelivered(int box) {
+        return box == 1 || box == 2;
     }
 
     private static int[] sendCalls(Context app) throws Exception {
@@ -193,7 +213,8 @@ final class CommsCollector {
                 if (name.isEmpty()) name = contactName(app, number);
                 String direction = callDirection(c.getInt(c.getColumnIndexOrThrow(CallLog.Calls.TYPE)));
                 JSONObject detail = new JSONObject()
-                    .put("number", number).put("direction", direction).put("at", at).put("source", "phone");
+                    .put("number", number).put("direction", direction).put("at", at).put("source", "phone")
+                    .put("id", id);
                 JSONObject body = new JSONObject()
                     .put("feature", "calls").put("event", "call")
                     .put("item", name.isEmpty() ? number : name)
@@ -216,8 +237,7 @@ final class CommsCollector {
             lastId = 0L;
         }
         lastAt = startFrom(lastAt);
-        // Only inbox (1) and sent (2) are real messages. Drafts (3), outbox (4),
-        // failed (5), and queued/scheduled (6) must not advance the cursor.
+        // Only inbox (1) and sent (2) are real messages; see the loop.
         String[] projection = {"_id", "address", "body", "date", "type"};
         int sent = 0;
         int skipped = 0;
@@ -229,10 +249,11 @@ final class CommsCollector {
                 long id = c.getLong(c.getColumnIndexOrThrow("_id"));
                 long at = c.getLong(c.getColumnIndexOrThrow("date"));
                 int type = c.getInt(c.getColumnIndexOrThrow("type"));
-                // Skip drafts, outbox, failed, queued/scheduled — they are not delivered messages.
-                if (type != 1 && type != 2) {
-                    // Still advance cursor past this row so we don't re-see it.
-                    prefs.edit().putLong(KEY_SMS, at).putLong(KEY_SMS_ID, id).apply();
+                // Drafts, outbox, failed and queued/scheduled rows are not
+                // delivered messages. They never move the cursor: a scheduled
+                // text dated tomorrow would otherwise hide every real text until
+                // then, and a queued one that sends later would be lost.
+                if (!isDelivered(type)) {
                     skipped++;
                     continue;
                 }
@@ -246,7 +267,7 @@ final class CommsCollector {
                 JSONObject detail = new JSONObject()
                     .put("number", number)
                     .put("body", orEmpty(c.getString(c.getColumnIndexOrThrow("body"))))
-                    .put("direction", direction).put("at", at).put("source", "phone");
+                    .put("direction", direction).put("at", at).put("source", "phone").put("id", id);
                 JSONObject body = new JSONObject()
                     .put("feature", "sms").put("event", "message")
                     .put("item", name.isEmpty() ? number : name)
@@ -276,8 +297,7 @@ final class CommsCollector {
             lastId = 0L;
         }
         lastAt = startFrom(lastAt * 1000L) / 1000L;
-        // Only inbox (1) and sent (2) are real messages. Drafts (3), outbox (4),
-        // failed (5), and queued (6) must not advance the cursor.
+        // Only inbox (1) and sent (2) are real messages; see the loop.
         String[] projection = {"_id", "date", "msg_box"};
         int sent = 0;
         int skipped = 0;
@@ -289,9 +309,8 @@ final class CommsCollector {
                 long id = c.getLong(c.getColumnIndexOrThrow("_id"));
                 long at = c.getLong(c.getColumnIndexOrThrow("date"));
                 int msgBox = c.getInt(c.getColumnIndexOrThrow("msg_box"));
-                // Skip drafts, outbox, failed, queued — they are not delivered messages.
-                if (msgBox != 1 && msgBox != 2) {
-                    prefs.edit().putLong(KEY_MMS, at).putLong(KEY_MMS_ID, id).apply();
+                // Not delivered (draft, outbox, failed, queued): never moves the cursor.
+                if (!isDelivered(msgBox)) {
                     skipped++;
                     continue;
                 }
@@ -310,7 +329,8 @@ final class CommsCollector {
                 JSONObject detail = new JSONObject()
                     .put("number", people.isEmpty() ? "" : people.get(0))
                     .put("body", text)
-                    .put("direction", direction).put("at", at * 1000L).put("source", "phone").put("mms", true);
+                    .put("direction", direction).put("at", at * 1000L).put("source", "phone").put("mms", true)
+                    .put("id", id);
                 if (people.size() > 1) detail.put("group", new org.json.JSONArray(names));
                 JSONObject body = new JSONObject()
                     .put("feature", "sms").put("event", "message")
