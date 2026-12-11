@@ -226,19 +226,16 @@ export default function LiveFamilyMap({
     });
     map.on('click', () => setExpandedKey(null));
 
-    // Android WebViews can settle the container size after the map mounts;
-    // without this the canvas stays blank/garbled until a manual resize.
-    const invalidate = () => map.resize();
-    const raf = requestAnimationFrame(invalidate);
-    let observer: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(invalidate);
-      observer.observe(container);
-    }
+    // MapLibre already watches the container (trackResize) and resizes the
+    // canvas when it settles. An extra observer that called map.resize() from
+    // inside its own callback fed that watch a fresh layout every frame: the
+    // map repainted nonstop, starved React's route transitions (member tabs
+    // stopped switching), and could leave a slow WebView's canvas black.
+    // One deferred resize is enough for the initial Android WebView layout.
+    const raf = requestAnimationFrame(() => map.resize());
 
     return () => {
       cancelAnimationFrame(raf);
-      observer?.disconnect();
       window.clearInterval(schemeTimer);
       stopSchemeWatch();
       map.remove();
