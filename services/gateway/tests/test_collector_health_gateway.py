@@ -88,3 +88,19 @@ def test_a_bad_username_is_refused(wired):
 def test_telemetry_down_is_a_502(wired):
     wired["answers"][("GET", "/api/telemetry/device_health/kid")] = (503, {"detail": "down"})
     assert wired["client"].get("/api/guardian/collector-health/kid").status_code == 502
+
+
+def test_a_re_read_request_reaches_the_phone(wired):
+    wired["answers"][("POST", "/api/telemetry/device_health")] = (
+        200, {"status": "SUCCESS", "device": {"device_id": "dev-0001"},
+              "comms_rewind": {"id": "abc", "since_ms": 1797000000000, "requested_at": "x"}})
+    r = wired["client"].post("/api/telemetry/device_health", json={"device_id": "dev-0001"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["comms_rewind"] == {"id": "abc", "since_ms": 1797000000000}
+    assert "device" not in body
+
+
+def test_no_re_read_request_means_a_plain_answer(wired):
+    r = wired["client"].post("/api/telemetry/device_health", json={"device_id": "dev-0001"})
+    assert r.json() == {"status": "SUCCESS"}

@@ -74,9 +74,14 @@ final class DeviceHealth {
             WidgetApi.ensureCredentials(app);
             String key = WidgetApi.apiKey(app);
             if (key == null || key.isEmpty()) return;
-            WidgetApi.post(app, PATH, build(app));
+            JSONObject answer = WidgetApi.post(app, PATH, build(app));
             SharedPreferences.Editor ed = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
             ed.putLong(KEY_REPORTED_AT, System.currentTimeMillis()).apply();
+            // The server may ask this phone to re-read its calls and texts from
+            // an earlier time (after an outage it had answered "kept" to).
+            if (answer != null && CommsCollector.applyRewind(app, answer.optJSONObject("comms_rewind"))) {
+                CommsCollector.run(app);
+            }
         } catch (Exception e) {
             // An older server (404) or offline: the next run tries again.
             Log.w(TAG, "health report not sent: " + e.getMessage());

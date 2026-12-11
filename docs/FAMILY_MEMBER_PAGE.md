@@ -197,3 +197,36 @@ the mother).
   per feed** in Devices: the phone does not report them yet.
 - **Battery** stays in `/api/users/location/all` for every family member (the
   family map uses it); the page shows it only under Devices.
+
+## When calls and texts go missing
+
+A phone reads its calls and texts oldest first and moves its cursor past a row
+only when the server says the row was kept. Execution answers a call or text it
+could not hand to telemetry with a 503, so the phone keeps its place and sends
+it again on its next run, and logs `activity not recorded for <user>` as a
+warning (at most once a minute, with a count of the rest).
+
+If texts were lost anyway (the phones were told "kept" during an outage), ask
+the phones to read them again from the start of the outage:
+
+```bash
+docker exec sharedllm_telemetry python3 -c "
+import json, os, urllib.request
+body = json.dumps({'users': ['gracie', 'michele'], 'since': '2026-12-10T16:35:00+00:00'}).encode()
+req = urllib.request.Request('http://127.0.0.1:11438/api/telemetry/comms_rewind', data=body, method='POST',
+    headers={'Content-Type': 'application/json', 'X-Internal-Secret': os.environ['INTERNAL_SECRET']})
+print(urllib.request.urlopen(req).read().decode())"
+```
+
+Each phone gets the request in the answer to its next health report (at most
+ten minutes apart while it collects), moves its cursors back to `since` (never
+forward), applies the request once and reads again. Telemetry drops what it
+already has (`store.first_sighting`), so only the gap is filled. A request
+lasts 14 days and `since` can be at most 14 days back. The re-read texts are
+scanned for concerns like any other, so a parent can get a notice about an
+older message.
+
+Execution (host network) reaches telemetry through Caddy on
+`127.0.0.1:11438`. It used to use telemetry's bridge IP, which stopped
+working when `sharedllm_net` was recreated on 2026-12-10. Identity's stored
+`host_telemetry_svc_url` setting overrides `.env`, so check both.

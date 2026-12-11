@@ -77,4 +77,19 @@ public class CommsCollectorTest {
             org.junit.Assert.assertFalse("box " + box, CommsCollector.isDelivered(box));
         }
     }
+
+    @Test
+    public void aReReadOnlyMovesACursorBack() {
+        long since = NOW - 30L * 60 * 60 * 1000;
+        assertEquals(since, CommsCollector.rewoundCursor(NOW, since, false));
+        long older = since - 1000;
+        assertEquals(older, CommsCollector.rewoundCursor(older, since, false));
+        assertEquals(since / 1000L, CommsCollector.rewoundCursor(NOW / 1000L, since, true));
+    }
+
+    @Test
+    public void aReReadLeavesANeverRunCursorAlone() {
+        assertEquals(0L, CommsCollector.rewoundCursor(0L, NOW, false));
+        assertEquals(NOW, CommsCollector.rewoundCursor(NOW, 0L, false));
+    }
 }

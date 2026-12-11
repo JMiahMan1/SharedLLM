@@ -123,6 +123,7 @@ final class CommsCollector {
                 msg.append(calls).append(" calls, ").append(sms).append(" texts sent");
                 if (totalSkipped > 0) msg.append(" (").append(totalSkipped).append(" not delivered, skipped)");
                 if (cursorWasReset) msg.append(". Cursor was in the future and was reset");
+                if (rewindPending) msg.append(". Re-read from an earlier time, as the server asked");
                 // RCS sent messages are not visible (no notification is posted when the user sends an RCS message).
                 msg.append(". Chat (RCS) messages: only received ones are visible");
                 message = msg.toString();
@@ -131,6 +132,7 @@ final class CommsCollector {
         // Signed out or without either permission nothing is collected: that
         // counts as stopped, so the parents see why.
         CollectorStatus.record(app, "comms", "ok".equals(outcome), outcome, message);
+        if ("ok".equals(outcome)) rewindPending = false;
         try {
             out.put("ok", ok);
             out.put("outcome", outcome);
@@ -153,6 +155,62 @@ final class CommsCollector {
      */
     /** Set when this run moved a cursor back from the future; reported in the status. */
     private static boolean cursorWasReset = false;
+
+    /** The id of the last re-read request this phone applied (applyRewind). */
+    static final String KEY_REWIND_ID = "rewind_applied_id";
+    /** Set when a re-read request moved the cursors back; reported in the next status. */
+    private static boolean rewindPending = false;
+
+    /**
+     * The server's request to re-read calls and texts from {@code sinceMs}
+     * (the answer to the health report, DeviceHealth): after an outage the
+     * server had answered "kept" while losing them. Cursors only move back,
+     * never forward, and each request is applied once (by its id). The server
+     * drops what it already has, so a re-read only fills the gap. Returns true
+     * when the cursors moved and a comms run should follow.
+     */
+    static synchronized boolean applyRewind(Context context, JSONObject request) {
+        if (request == null) return false;
+        String id = request.optString("id", "");
+        long sinceMs = request.optLong("since_ms", 0L);
+        if (id.isEmpty() || sinceMs <= 0L) return false;
+        SharedPreferences prefs = prefs(context.getApplicationContext());
+        if (id.equals(prefs.getString(KEY_REWIND_ID, ""))) return false;
+        long calls = prefs.getLong(KEY_CALLS, 0L);
+        long sms = prefs.getLong(KEY_SMS, 0L);
+        long mms = prefs.getLong(KEY_MMS, 0L);
+        SharedPreferences.Editor ed = prefs.edit().putString(KEY_REWIND_ID, id);
+        boolean moved = false;
+        if (rewoundCursor(calls, sinceMs, false) != calls) {
+            ed.putLong(KEY_CALLS, rewoundCursor(calls, sinceMs, false)).putLong(KEY_CALLS_ID, 0L);
+            moved = true;
+        }
+        if (rewoundCursor(sms, sinceMs, false) != sms) {
+            ed.putLong(KEY_SMS, rewoundCursor(sms, sinceMs, false)).putLong(KEY_SMS_ID, 0L);
+            moved = true;
+        }
+        if (rewoundCursor(mms, sinceMs, true) != mms) {
+            ed.putLong(KEY_MMS, rewoundCursor(mms, sinceMs, true)).putLong(KEY_MMS_ID, 0L);
+            moved = true;
+        }
+        ed.apply();
+        if (moved) {
+            rewindPending = true;
+            Log.i(TAG, "Re-reading calls and texts from an earlier time, as the server asked");
+        }
+        return moved;
+    }
+
+    /**
+     * The cursor a re-read from {@code sinceMs} leaves: the earlier of the two.
+     * A cursor of 0 (never run) stays 0, so the first-run window still applies.
+     * MMS cursors are in seconds.
+     */
+    static long rewoundCursor(long cursor, long sinceMs, boolean isMms) {
+        if (cursor <= 0L || sinceMs <= 0L) return cursor;
+        long since = isMms ? sinceMs / 1000L : sinceMs;
+        return Math.min(cursor, since);
+    }
 
     private static long healCursor(long cursor, boolean isMms) {
         long healed = healedCursor(cursor, isMms, System.currentTimeMillis());

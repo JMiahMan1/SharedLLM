@@ -68,7 +68,14 @@ async def report_device_health(request: Request):
     if status != 200:
         log.warning("[collector-health] report for %s not kept: HTTP %s", user, status)
         raise HTTPException(status_code=502, detail="The health report could not be kept just now")
-    return {"status": "SUCCESS"}
+    answer: dict[str, Any] = {"status": "SUCCESS"}
+    # A request that this person's phones re-read calls and texts from an
+    # earlier time (telemetry collector_health.set_comms_rewind); the phone
+    # applies each one once.
+    rewind = kept.get("comms_rewind") if isinstance(kept, dict) else None
+    if isinstance(rewind, dict) and rewind.get("id") and isinstance(rewind.get("since_ms"), int):
+        answer["comms_rewind"] = {"id": str(rewind["id"]), "since_ms": rewind["since_ms"]}
+    return answer
 
 
 @router.get("/api/guardian/collector-health/{username}")

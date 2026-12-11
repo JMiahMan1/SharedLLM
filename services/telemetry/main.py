@@ -892,7 +892,33 @@ def create_app():
             raise HTTPException(status_code=422, detail=str(exc)) from None
         rc = _redis()
         stored = await collector_health.save_report(rc, user, report)
-        return {"status": "SUCCESS", "device": stored}
+        answer: dict = {"status": "SUCCESS", "device": stored}
+        rewind = await collector_health.get_comms_rewind(rc, user)
+        if rewind:
+            answer["comms_rewind"] = rewind
+        return answer
+
+    @application.post("/api/telemetry/comms_rewind")
+    async def request_comms_rewind(body: dict = Body(...), _: bool = Depends(require_internal)):
+        """Ask people's phones to re-read calls and texts from ``since``
+        (ISO-8601 with a zone): after an outage that phones were told had
+        succeeded. ``users`` lists usernames. Each phone applies a request once,
+        on its next health report; duplicates are dropped as they arrive."""
+        users = body.get("users")
+        if not isinstance(users, list) or not users or not all(isinstance(u, str) and u.strip() for u in users):
+            raise HTTPException(status_code=422, detail="users must be a list of usernames")
+        try:
+            since = datetime.fromisoformat(str(body.get("since") or ""))
+        except ValueError:
+            raise HTTPException(status_code=422, detail="since must be an ISO-8601 time") from None
+        rc = _redis()
+        requests = {}
+        for user in users:
+            try:
+                requests[user.strip().lower()] = await collector_health.set_comms_rewind(rc, user.strip().lower(), since)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from None
+        return {"status": "SUCCESS", "requests": requests}
 
     @application.get("/api/telemetry/device_health/{user}")
     async def get_device_health(user: str, _: bool = Depends(require_internal)):
