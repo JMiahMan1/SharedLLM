@@ -25,7 +25,7 @@ export const escapeHtml = (value: string): string =>
     .replace(/'/g, '&#39;');
 
 /**
- * The HTML inside a Leaflet map marker: the person's uploaded photo, their
+ * The HTML inside a map marker: the person's uploaded photo, their
  * built-in character, or their initials, ringed in the colour that already
  * told the map whether their fix is live, recent or stale.
  */

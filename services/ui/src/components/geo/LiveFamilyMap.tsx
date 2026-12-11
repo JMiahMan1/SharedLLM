@@ -296,7 +296,7 @@ export default function LiveFamilyMap({
       });
       popups.push(popup);
       const open = () => {
-        // Only one marker's popup is open at a time, as with Leaflet's bindPopup.
+        // Only one marker's popup is open at a time.
         popups.forEach((candidate) => {
           if (candidate !== popup) candidate.remove();
         });
@@ -351,7 +351,7 @@ export default function LiveFamilyMap({
       pin.tabIndex = 0;
       addMarker(pin, [place.lon, place.lat], { anchor: 'center' });
 
-      // A small name label below the pin, as Leaflet's tooltip used to be.
+      // A small name label below the pin.
       const tooltip = new Popup({
         offset: [0, PLACE_PIN_SIZE / 2],
         closeButton: false,
