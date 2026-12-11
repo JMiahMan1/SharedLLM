@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { AppWindow, BarChart3, Gauge, MapPinned, MessageSquare, Moon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api } from '../../../services/api';
@@ -107,9 +108,11 @@ export function TopAppsCard({ username }: { username: string }) {
 export function MiniMapCard({ username, height = 200 }: { username: string; height?: number }) {
   const { data: zones } = useQuery({ queryKey: geoZonesQueryKey(), queryFn: () => api.getGeoZones(), retry: false, staleTime: 5 * 60_000 });
   const people = useFamilyDirectory();
+  // Memoised: a new array each render re-runs the map's marker effect.
+  const places = useMemo(() => zonePlaces(zones), [zones]);
   return (
     <MemberCard title="Location" icon={MapPinned} tone="text-emerald-300" testId="member-minimap">
-      <LiveFamilyMap height={height} focusUserId={username} zones={zonePlaces(zones)} people={people} />
+      <LiveFamilyMap height={height} focusUserId={username} zones={places} people={people} />
     </MemberCard>
   );
 }

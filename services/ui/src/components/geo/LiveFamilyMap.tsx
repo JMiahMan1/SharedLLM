@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Marker, NavigationControl, Point, Popup, type Map as MapLibreMap } from 'maplibre-gl';
 import { api } from '../../services/api';
@@ -97,6 +97,9 @@ interface LiveFamilyMapProps {
   people?: FamilyLookup;
 }
 
+/** One shared empty list, so "no data yet" is the same array every render. */
+const NO_MEMBERS: LiveFamilyMember[] = [];
+
 function elementFromHtml(html: string): HTMLElement {
   const template = document.createElement('template');
   template.innerHTML = html.trim();
@@ -138,9 +141,18 @@ export default function LiveFamilyMap({
   // in `select`, against the time the data arrived, so render stays pure.
   // A failed feed must not read as "nobody is sharing": that is a claim
   // about the family, and the map cannot know it when the request failed.
-  const { data: members = [], isError: locationsError } = useQuery({
+  // A stable select: react-query then hands back the same array until the
+  // locations change. An inline arrow made a new array every render, which
+  // re-ran the marker and focus effects, and the focus fly's zoomend set state
+  // and rendered again: the member page's map rebuilt its markers thousands of
+  // times a second and its tabs stopped answering taps.
+  const selectMembers = useCallback(
+    (raw: Parameters<typeof buildLiveMembers>[0]) => buildLiveMembers(raw, Date.now(), maxAgeMs),
+    [maxAgeMs],
+  );
+  const { data: members = NO_MEMBERS, isError: locationsError } = useQuery({
     ...userLocationsQuery,
-    select: (raw) => buildLiveMembers(raw, Date.now(), maxAgeMs),
+    select: selectMembers,
   });
 
   // Which place each member is standing in, so two people at home share one pin
@@ -571,16 +583,20 @@ export default function LiveFamilyMap({
     };
   }, [members, zones, personByUser, avatarTargets, avatarDataKey, placeKeys, zoom, expandedKey]);
 
-  // "Show on map" from a family card.
+  // "Show on map" from a family card. Fly only when the person or their spot
+  // changes: a poll that brings the same fix must not move the camera again.
+  const lastFocusRef = useRef<string | null>(null);
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !focusUserId) return;
     const target = members.find(
       (m) => m.userId.toLowerCase() === focusUserId.toLowerCase(),
     );
-    if (target) {
-      map.flyTo({ center: [target.lon, target.lat], zoom: 16, duration: 800 });
-    }
+    if (!target) return;
+    const focusKey = `${target.userId}|${target.lon}|${target.lat}`;
+    if (lastFocusRef.current === focusKey) return;
+    lastFocusRef.current = focusKey;
+    map.flyTo({ center: [target.lon, target.lat], zoom: 16, duration: 800 });
   }, [focusUserId, members]);
 
   const freshCount = members.filter((m) => m.freshness !== 'stale').length;
