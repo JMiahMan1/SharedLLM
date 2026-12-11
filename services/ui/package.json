@@ -64,7 +64,6 @@
     "lucide-react": "^1.14.0",
     "maplibre-gl": "^6.22.0",
     "pdfjs-dist": "^4.10.38",
-    "pmtiles": "^4.5.0",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "react-grid-layout": "^2.2.3",

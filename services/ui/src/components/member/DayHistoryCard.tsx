@@ -48,6 +48,7 @@ function DayMap({ data }: { data: PersonDay }) {
       center: coordinates[0],
       zoom: 12,
       scheme,
+      cooperativeGestures: true,
     });
     map.addControl(new NavigationControl({ showCompass: false }), 'top-left');
     let closed = false;
