@@ -180,6 +180,16 @@
         header Cache-Control "public, max-age=3600"
         file_server
     }
+    # Browser access from the LAN only: geo's edge middleware requires the
+    # internal secret for every path except /health. Inject it here so the
+    # standalone family map at / and its /people and /zones calls work for a
+    # household browser. Requests arriving through the public proxy are
+    # excluded and stay 403; the secret is never handed to public clients.
+    @lan {
+        remote_ip 192.168.2.0/24 127.0.0.1/32
+        not remote_ip {$PUBLIC_PROXY_IP}
+    }
+    request_header @lan X-Internal-Secret {$INTERNAL_SECRET}
     handle {
         reverse_proxy geo:8009 {
             import patient
