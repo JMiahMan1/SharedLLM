@@ -9,6 +9,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { Protocol } from 'pmtiles';
 import { getMapStyle, resolveMapScheme, type MapScheme } from './mapStyle';
+import { getServerOrigin } from './serverUrl';
 
 /**
  * The self-hosted North America basemap, shared by every Wander map.
@@ -25,10 +26,16 @@ export const MAP_MAX_ZOOM = 16;
 export function tileArchiveUrl(): string {
   const override = (import.meta.env.VITE_MAP_TILES_URL as string | undefined)?.trim();
   if (override) return override;
-  if (typeof window !== 'undefined' && window.location?.origin) {
-    return `${window.location.origin}${TILES_PATH}`;
+  // getServerOrigin, not window.location: the Android app serves the UI from
+  // https://localhost, where no tiles live. The archive is on the Jarvis server.
+  try {
+    return `${getServerOrigin().replace(/\/+$/, '')}${TILES_PATH}`;
+  } catch {
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      return `${window.location.origin}${TILES_PATH}`;
+    }
+    return TILES_PATH;
   }
-  return TILES_PATH;
 }
 
 let protocolRegistered = false;
