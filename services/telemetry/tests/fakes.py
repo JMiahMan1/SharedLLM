@@ -31,8 +31,13 @@ class FakeRedis:
         return any(key in store for store in (self.strings, self.sets, self.zsets, self.lists, self.hashes))
 
     async def sadd(self, key, *members):
-        self.sets.setdefault(key, set()).update(members)
-        return len(members)
+        bucket = self.sets.setdefault(key, set())
+        before = len(bucket)
+        bucket.update(members)
+        return len(bucket) - before
+
+    async def sismember(self, key, member):
+        return member in self.sets.get(key, set())
 
     async def srem(self, key, *members):
         bucket = self.sets.get(key, set())

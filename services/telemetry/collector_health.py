@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any
 
 from services.telemetry.config import COMMS_STALE_HOURS, USAGE_STALE_HOURS
@@ -200,14 +200,43 @@ def last_seen(arrivals: dict[str, Any], events: list[dict[str, Any]], usage_days
     return seen
 
 
+# Daytime staleness: texts quiet this long within household daytime, while
+# other activity arrived within FRESH_OTHER_HOURS, flags the phone.
+DAYTIME_STALE_HOURS = 6.0
+FRESH_OTHER_HOURS = 1.0
+DAY_START_HOUR = 9
+DAY_END_HOUR = 22
+
+
+def _household_tz() -> tzinfo:
+    """The household zone, or UTC when it is not configured (never raises)."""
+    try:
+        from services.common import household_tz
+
+        return household_tz.zoneinfo()
+    except Exception:
+        return UTC
+
+
 def staleness(
     seen: dict[str, datetime],
     comms_hours: float = COMMS_STALE_HOURS,
     usage_hours: float = USAGE_STALE_HOURS,
+    now: datetime | None = None,
+    tz: tzinfo | None = None,
 ) -> dict[str, Any]:
     """Whether calls/texts or screen time stopped while other activity kept
     coming. Only a kind the phone sent before can go stale: a child with no
-    phone calls ever, or no usage access ever, is not flagged here."""
+    phone calls ever, or no usage access ever, is not flagged here.
+
+    Two thresholds are used:
+    - Standard staleness (``comms_hours``, default 12h): other activity kept
+      arriving long after the last call/text.
+    - Daytime staleness (6h): no calls/texts for 6 daytime hours (09:00-22:00
+      household time) while other activity is fresh (within 1h). This catches
+      a phone whose texts stopped mid-day while screen time kept reporting; the
+      quiet night before does not count, so a morning is never flagged.
+    """
     comms = [seen[k] for k in COMMS_FEATURES if k in seen]
     comms_last = max(comms) if comms else None
     others = [when for kind, when in seen.items() if kind not in COMMS_FEATURES and kind != USAGE_KIND]
@@ -215,18 +244,47 @@ def staleness(
     usage_last = seen.get(USAGE_KIND)
     anything_but_usage = max([w for k, w in seen.items() if k != USAGE_KIND], default=None)
 
+    now = now or datetime.now(UTC)
+
     def iso(when: datetime | None) -> str | None:
         return when.isoformat() if when else None
 
+    # Standard staleness: other activity kept arriving long after comms stopped.
     comms_stale = bool(
         comms_last and other_last and other_last - comms_last > timedelta(hours=comms_hours)
     )
+
+    # Daytime staleness: comms quiet for 6 daytime hours while other activity
+    # is fresh. Only the part of the gap after 09:00 today counts.
+    comms_active_stale = False
+    if comms_last and other_last and now - other_last <= timedelta(hours=FRESH_OTHER_HOURS):
+        local_now = now.astimezone(tz or _household_tz())
+        day_start = local_now.replace(hour=DAY_START_HOUR, minute=0, second=0, microsecond=0)
+        if DAY_START_HOUR <= local_now.hour < DAY_END_HOUR:
+            quiet_from = max(comms_last.astimezone(local_now.tzinfo), day_start)
+            comms_active_stale = local_now - quiet_from >= timedelta(hours=DAYTIME_STALE_HOURS)
+
     usage_stale = bool(
         usage_last and anything_but_usage and anything_but_usage - usage_last > timedelta(hours=usage_hours)
     )
+
+    # Combined: either standard or active-hours staleness triggers the flag.
+    comms_stale_combined = comms_stale or comms_active_stale
+
+    stale_reason = ""
+    if comms_stale:
+        stale_reason = "standard"
+    elif comms_active_stale:
+        stale_reason = "daytime"
+
     return {
-        "comms": {"stale": comms_stale, "last_at": iso(comms_last),
-                  "calls_last_at": iso(seen.get("calls")), "sms_last_at": iso(seen.get("sms"))},
+        "comms": {
+            "stale": comms_stale_combined,
+            "last_at": iso(comms_last),
+            "calls_last_at": iso(seen.get("calls")),
+            "sms_last_at": iso(seen.get("sms")),
+            "stale_reason": stale_reason,
+        },
         "usage": {"stale": usage_stale, "last_at": iso(usage_last)},
         "other_last_at": iso(other_last),
         "comms_stale_hours": comms_hours,

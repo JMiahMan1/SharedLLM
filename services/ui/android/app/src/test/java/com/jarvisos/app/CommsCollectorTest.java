@@ -43,4 +43,38 @@ public class CommsCollectorTest {
         org.junit.Assert.assertEquals("Mom, Leo and 2 others",
                 CommsCollector.groupLabel(java.util.Arrays.asList("Mom", "Leo", "Taylor", "+15555550100")));
     }
+
+    // --- cursor safety ---
+
+    private static final long NOW = 1_765_400_000_000L;
+
+    @Test
+    public void aCursorInTheFutureGoesBackAWeek() {
+        long tomorrow = NOW + 24L * 60 * 60 * 1000;
+        assertEquals(NOW - CommsCollector.FIRST_RUN_WINDOW_MS, CommsCollector.healedCursor(tomorrow, false, NOW));
+    }
+
+    @Test
+    public void anMmsCursorInTheFutureGoesBackAWeekInSeconds() {
+        long tomorrowSec = (NOW + 24L * 60 * 60 * 1000) / 1000L;
+        assertEquals((NOW - CommsCollector.FIRST_RUN_WINDOW_MS) / 1000L,
+                CommsCollector.healedCursor(tomorrowSec, true, NOW));
+    }
+
+    @Test
+    public void aCursorWithinTheClockSkewIsKept() {
+        long soon = NOW + CommsCollector.FUTURE_SKEW_MS;
+        assertEquals(soon, CommsCollector.healedCursor(soon, false, NOW));
+        assertEquals(NOW - 1000, CommsCollector.healedCursor(NOW - 1000, false, NOW));
+        assertEquals(NOW / 1000L, CommsCollector.healedCursor(NOW / 1000L, true, NOW));
+    }
+
+    @Test
+    public void onlyInboxAndSentAreDelivered() {
+        org.junit.Assert.assertTrue(CommsCollector.isDelivered(1));
+        org.junit.Assert.assertTrue(CommsCollector.isDelivered(2));
+        for (int box : new int[] {0, 3, 4, 5, 6}) {
+            org.junit.Assert.assertFalse("box " + box, CommsCollector.isDelivered(box));
+        }
+    }
 }

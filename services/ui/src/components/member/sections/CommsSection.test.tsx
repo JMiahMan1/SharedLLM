@@ -45,6 +45,38 @@ describe('CommsSection', () => {
     expect(items[3]).toHaveTextContent('Ava on Snapchat');
   });
 
+  it('shows the newest 200 first and the rest on request, so a busy week stays quick', async () => {
+    const many = Array.from({ length: 450 }, (_, i) => ({
+      user: 'taylor', feature: 'sms', item: `Friend ${i}`, action: 'message', at: at(i + 1),
+      detail: { direction: 'in', number: '+15555550100', body: `message ${i}` },
+    }));
+    vi.mocked(api.getGuardianComms).mockResolvedValue({ days: 7, events: many } as never);
+    renderIt();
+    await screen.findByTestId('member-comms-list');
+    expect(screen.getAllByTestId('member-comms-item')).toHaveLength(200);
+    expect(screen.getAllByTestId('member-comms-item')[0]).toHaveTextContent('Friend 0');
+    await userEvent.click(screen.getByTestId('member-comms-show-more'));
+    expect(screen.getAllByTestId('member-comms-item')).toHaveLength(400);
+    await userEvent.click(screen.getByTestId('member-comms-show-more'));
+    expect(screen.getAllByTestId('member-comms-item')).toHaveLength(450);
+    expect(screen.queryByTestId('member-comms-show-more')).toBeNull();
+    // A new filter starts again from the newest 200, and "Show all" takes the rest at once.
+    await userEvent.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Texts' }));
+    expect(screen.getAllByTestId('member-comms-item')).toHaveLength(200);
+    await userEvent.click(screen.getByRole('button', { name: /Show all/ }));
+    expect(screen.getAllByTestId('member-comms-item')).toHaveLength(450);
+  });
+
+  it('lists by when things happened, not when they arrived', async () => {
+    const arrived = [EVENTS[1], EVENTS[0], EVENTS[4], EVENTS[2]];
+    vi.mocked(api.getGuardianComms).mockResolvedValue({ days: 7, events: arrived } as never);
+    renderIt();
+    await screen.findByTestId('member-comms-list');
+    const items = screen.getAllByTestId('member-comms-item');
+    expect(items[0]).toHaveTextContent('Text from Leo');
+    expect(items[1]).toHaveTextContent('Call to Mom');
+  });
+
   it('filters by kind and searches names and message text', async () => {
     vi.mocked(api.getGuardianComms).mockResolvedValue({ days: 7, events: EVENTS } as never);
     renderIt();
@@ -113,7 +145,7 @@ describe('CommsSection', () => {
     });
     renderIt();
     const banner = await screen.findByTestId('member-collection-banner');
-    expect(banner).toHaveTextContent("Taylor's device has not sent texts or calls since Nov 21. Open Jarvis on the device to restart collection.");
+    expect(banner).toHaveTextContent("Taylor's phone has not sent texts or calls since Nov 21. Open Jarvis on the phone to restart collection.");
     expect(banner).toHaveTextContent('missing permission for Call log');
   });
 
