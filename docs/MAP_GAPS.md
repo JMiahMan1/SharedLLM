@@ -6,8 +6,8 @@ Wander's map surface was compared with Google Maps, MapQuest, and the main open-
 
 Map rendering (all React maps and the standalone geo page use the self-hosted vector basemap; a public demo shares the tiles):
 
-- `services/ui/src/components/geo/LiveFamilyMap.tsx`: MapLibre GL map on the self-hosted North America PMTiles (`/tiles/north-america-latest.pmtiles` through Caddy with Range requests), custom markers for family members and zones, clustering, freshness dimming (age from the fix timestamp), and a per-device light/dark/auto style preference (`services/ui/src/lib/mapStyle.ts`, `services/ui/src/components/settings/MapStylePanel.tsx`). The shared style and PMTiles protocol live in `services/ui/src/lib/vectorMap.ts`.
-- `services/ui/src/components/geo/MiniRouteMap.tsx`, `services/ui/src/components/geo/TripLocationsMap.tsx`, `services/ui/src/components/member/DayHistoryCard.tsx`: the same vector basemap, with MapLibre GeoJSON layers for trip and day-history paths.
+- `services/ui/src/components/geo/LiveFamilyMap.tsx`: MapLibre GL map on the self-hosted North America basemap served by Martin as XYZ vector tiles (`/map-tiles/north-america-latest/{z}/{x}/{y}` through Caddy), custom markers for family members and zones, clustering, freshness dimming (age from the fix timestamp), and a per-device light/dark/auto style preference (`services/ui/src/lib/mapStyle.ts`, `services/ui/src/components/settings/MapStylePanel.tsx`). The shared style and vector tile source live in `services/ui/src/lib/vectorMap.ts`.
+- `services/ui/src/components/geo/MiniRouteMap.tsx`, `services/ui/src/components/geo/TripLocationsMap.tsx`, `services/ui/src/components/member/DayHistoryCard.tsx`: the same vector basemap, with MapLibre GeoJSON layers for trip and day-history paths. Small embedded maps use `cooperativeGestures`/`interactive: false` so they don't capture page scroll or taps on mobile.
 - `services/geo/static/index.html` (standalone map): MapLibre GL JS (4.7.1, loaded from unpkg) with the self-hosted North America PMTiles, a people list and zones; no search. The geo service still requires its internal secret; Caddy injects it only for household-LAN clients on `:8009`, so the page works from a LAN browser while public-proxy traffic stays 403. The public demo at `/tiles/` (`services/geo/static/vector.html`) renders the same tiles with no household data.
 
 Routing and ETAs (geo service, `services/geo/main.py`):
@@ -87,9 +87,9 @@ Fill: ingest free traffic (state DOT feeds, Open511, or the `freetraffic` scrape
 
 P1-4. Basemap strategy: self-hosted vector tiles, no public raster tile service, custom light/dark styles. DONE (2026-12-10).
 
-Evidence: the four React map components (`LiveFamilyMap`, `MiniRouteMap`, `TripLocationsMap`, and the day-history map in `DayHistoryCard`) now use MapLibre GL and the shared style in `services/ui/src/lib/vectorMap.ts`; they no longer reference Leaflet, `react-leaflet`, or `tile.openstreetmap.org`. The style reads the self-hosted North America PMTiles (`/tiles/north-america-latest.pmtiles`, Caddy with Range requests), and the light/dark/auto preference swaps paint values without reloading tiles. The public demo at `/tiles/` uses the same archive. The geo standalone page at `/` works from the household LAN through a Caddy-only secret injection; public-proxy traffic remains 403.
+Evidence: the four React map components (`LiveFamilyMap`, `MiniRouteMap`, `TripLocationsMap`, and the day-history map in `DayHistoryCard`) now use MapLibre GL and the shared style in `services/ui/src/lib/vectorMap.ts`; they no longer reference Leaflet, `react-leaflet`, or `tile.openstreetmap.org`. The style reads the self-hosted North America basemap from the Martin XYZ tile server (`/map-tiles/north-america-latest/{z}/{x}/{y}` via Caddy), and the light/dark/auto preference swaps paint values without reloading tiles. The public demo at `/tiles/` uses the same PMTiles archive. The geo standalone page at `/` works from the household LAN through a Caddy-only secret injection; public-proxy traffic remains 403. Label glyphs are self-hosted: Open Sans Regular and Semibold (OFL) are mounted into the `tiles` service and served by Martin at `/font/{fontstack}/{range}.pbf`; the style's `glyphs` URL and `text-font` names match the font family names Martin reports at `/catalog`.
 
-Fill (done): serving the built PMTiles, the public `/tiles/` demo, and the React MapLibre migration. Remaining optional work: self-host the label glyphs (currently fetched from demotiles.maplibre.org), and add a fallback or regional archive for areas outside North America.
+Fill (done): Martin XYZ tile server, React MapLibre migration, self-hosted fonts, all 16 OpenMapTiles layers rendered in both light and dark variants. Remaining optional work: add a fallback or regional archive for areas outside North America.
 
 P1-5. No offline maps, offline search, offline routing.
 
@@ -117,7 +117,7 @@ Fill: add an optimized multi-stop route service (Valhalla `/optimized_route` or 
 
 ## Suggested stack
 
-- Tiles: self-hosted OpenMapTiles schema via PMTiles. The North America archive is built and served at `/tiles/north-america-latest.pmtiles`; the React maps and the public demo at `/tiles/` use it with MapLibre GL (see Obtaining the tile data). Add regional archives for other continents and self-host the label glyphs when needed.
+- Tiles: self-hosted OpenMapTiles schema via Martin XYZ tile server. The North America archive (built with Tilemaker as PMTiles) is served by Martin at `/map-tiles/north-america-latest/{z}/{x}/{y}`; the React maps and the public demo at `/tiles/` use it with MapLibre GL (see Obtaining the tile data). Add regional archives for other continents. Label glyphs are self-hosted: Open Sans (OFL) is mounted into the `tiles` service and served by Martin at `/font/{fontstack}/{range}.pbf`.
 - Tiles (hosted, free): OpenFreeMap (openfreemap.org) - no request limits on the public instance, offline downloads up to 3,000 tiles / 50 MB each.
 - Routing: keep OSRM for ETAs and map matching (already deployed); add route geometry and steps via OSRM `/route`, or move to Valhalla when multimodal, traffic, isochrones, or per-request costing is needed.
 - Geocoding/search: Photon for search-as-you-type; Nominatim for structured; Pelias if multi-source is wanted.

@@ -1,24 +1,21 @@
 import {
   Map as MapLibreMap,
-  addProtocol,
   setWorkerUrl,
-  type AddProtocolAction,
   type MapOptions,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
-import { Protocol } from 'pmtiles';
 import { getMapStyle, resolveMapScheme, type MapScheme } from './mapStyle';
 import { getServerOrigin } from './serverUrl';
 
 /**
- * The self-hosted North America basemap, shared by every Wander map.
+ * The self-hosted North America basemap, served by Martin as XYZ vector tiles.
  *
- * Caddy serves the PMTiles archive at /tiles/ on the same origin as the app,
- * so the browser reads it with Range requests and no third-party tile server
- * is involved. VITE_MAP_TILES_URL can point a dev server at another copy.
+ * Caddy proxies /map-tiles/* to the Martin container. The tiles are MVT (gzip)
+ * at z0-14, 16 OpenMapTiles layers. Ocean (water class ocean) only exists to
+ * z10; at z11+ sea uses the style background.
  */
-const TILES_PATH = '/tiles/north-america-latest.pmtiles';
+const TILES_PATH = '/map-tiles/north-america-latest/{z}/{x}/{y}';
 export const MAP_ATTRIBUTION = '\u00a9 OpenStreetMap contributors \u00b7 OpenMapTiles schema';
 export const MAP_MAX_ZOOM = 16;
 
@@ -38,7 +35,24 @@ export function tileArchiveUrl(): string {
   }
 }
 
-let protocolRegistered = false;
+/** Build the vector tile source for the Martin XYZ endpoint. */
+export function createVectorSource(): {
+  type: 'vector';
+  tiles: string[];
+  minzoom: number;
+  maxzoom: number;
+  attribution: string;
+} {
+  const origin = getServerOrigin().replace(/\/+$/, '');
+  return {
+    type: 'vector',
+    tiles: [`${origin}/map-tiles/north-america-latest/{z}/{x}/{y}`],
+    minzoom: 0,
+    maxzoom: 14,
+    attribution: MAP_ATTRIBUTION,
+  };
+}
+
 let workerConfigured = false;
 
 /**
@@ -52,19 +66,6 @@ function configureWorker(): void {
   setWorkerUrl(maplibreWorkerUrl);
 }
 
-/** Register pmtiles:// once; a hot reload may have done it already. */
-export function registerPmtilesProtocol(): void {
-  configureWorker();
-  if (protocolRegistered) return;
-  protocolRegistered = true;
-  try {
-    addProtocol('pmtiles', new Protocol().tile as unknown as AddProtocolAction);
-  } catch {
-    // Another module instance (Vite HMR) already registered it; the existing
-    // loader reads the same archive, so there is nothing left to do.
-  }
-}
-
 /**
  * The style for one map. Light and dark share the same source and layer ids,
  * so changing scheme is a style diff, not a tile reload.
@@ -76,12 +77,10 @@ export function createBaseStyle(scheme: MapScheme): VectorStyle {
 
   return {
     version: 8,
-    glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
+    glyphs: `${getServerOrigin().replace(/\/+$/, '')}/map-tiles/font/{fontstack}/{range}.pbf`,
     sources: {
       omt: {
-        type: 'vector',
-        url: `pmtiles://${tileArchiveUrl()}`,
-        attribution: MAP_ATTRIBUTION,
+        ...createVectorSource(),
       },
     },
     layers: [
@@ -224,6 +223,28 @@ export function createBaseStyle(scheme: MapScheme): VectorStyle {
         },
       },
       {
+        id: 'transportation_name',
+        type: 'symbol',
+        source: 'omt',
+        'source-layer': 'transportation_name',
+        minzoom: 8,
+        filter: ['==', ['get', 'class'], 'motorway'],
+        layout: {
+          'text-field': ['coalesce', ['get', 'name:latin'], ['get', 'name']],
+          'text-font': ['Open Sans Semibold'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 8, 10, 12, 12, 14, 14],
+          'text-allow-overlap': false,
+          'text-padding': 8,
+          'text-max-width': 10,
+          'symbol-placement': 'line',
+        },
+        paint: {
+          'text-color': dark ? '#d7e0ea' : '#333333',
+          'text-halo-color': dark ? '#0b1118' : '#ffffff',
+          'text-halo-width': 1.3,
+        },
+      },
+      {
         id: 'place-city',
         type: 'symbol',
         source: 'omt',
@@ -269,6 +290,106 @@ export function createBaseStyle(scheme: MapScheme): VectorStyle {
           'text-halo-width': 1.2,
         },
       },
+      {
+        id: 'poi',
+        type: 'symbol',
+        source: 'omt',
+        'source-layer': 'poi',
+        minzoom: 12,
+        filter: ['in', ['get', 'class'], ['literal', ['poi', 'shop', 'amenity', 'tourism']]],
+        layout: {
+          'text-field': ['coalesce', ['get', 'name:latin'], ['get', 'name']],
+          'text-font': ['Open Sans Regular'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 12, 10, 14, 11, 16, 12],
+          'text-allow-overlap': false,
+          'text-padding': 4,
+          'text-max-width': 8,
+        },
+        paint: {
+          'text-color': dark ? '#b8c3d1' : '#444444',
+          'text-halo-color': dark ? '#0b1118' : '#ffffff',
+          'text-halo-width': 1,
+        },
+      },
+      {
+        id: 'water_name',
+        type: 'symbol',
+        source: 'omt',
+        'source-layer': 'water_name',
+        minzoom: 10,
+        layout: {
+          'text-field': ['coalesce', ['get', 'name:latin'], ['get', 'name']],
+          'text-font': ['Open Sans Regular'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 10, 10, 14, 12, 16, 14],
+          'text-allow-overlap': false,
+          'text-padding': 4,
+          'text-max-width': 10,
+        },
+        paint: {
+          'text-color': dark ? '#6aa7c8' : '#2a6f8f',
+          'text-halo-color': dark ? '#0b1118' : '#ffffff',
+          'text-halo-width': 1.2,
+        },
+      },
+      {
+        id: 'aerodrome_label',
+        type: 'symbol',
+        source: 'omt',
+        'source-layer': 'aerodrome_label',
+        minzoom: 8,
+        layout: {
+          'text-field': ['coalesce', ['get', 'name:latin'], ['get', 'name']],
+          'text-font': ['Open Sans Semibold'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 8, 10, 12, 11, 14, 12],
+          'text-allow-overlap': false,
+          'text-padding': 4,
+          'text-max-width': 10,
+        },
+        paint: {
+          'text-color': dark ? '#d7e0ea' : '#333333',
+          'text-halo-color': dark ? '#0b1118' : '#ffffff',
+          'text-halo-width': 1.2,
+        },
+      },
+      {
+        id: 'mountain_peak',
+        type: 'symbol',
+        source: 'omt',
+        'source-layer': 'mountain_peak',
+        minzoom: 8,
+        layout: {
+          'text-field': ['coalesce', ['get', 'name:latin'], ['get', 'name']],
+          'text-font': ['Open Sans Regular'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 8, 9, 12, 10, 14, 11],
+          'text-allow-overlap': false,
+          'text-padding': 4,
+          'text-max-width': 8,
+        },
+        paint: {
+          'text-color': dark ? '#b8c3d1' : '#444444',
+          'text-halo-color': dark ? '#0b1118' : '#ffffff',
+          'text-halo-width': 1,
+        },
+      },
+      {
+        id: 'housenumber',
+        type: 'symbol',
+        source: 'omt',
+        'source-layer': 'housenumber',
+        minzoom: 14,
+        layout: {
+          'text-field': ['get', 'housenumber'],
+          'text-font': ['Open Sans Regular'],
+          'text-size': 10,
+          'text-allow-overlap': false,
+          'text-padding': 2,
+        },
+        paint: {
+          'text-color': dark ? '#888888' : '#666666',
+          'text-halo-color': dark ? '#0b1118' : '#ffffff',
+          'text-halo-width': 0.5,
+        },
+      },
     ],
   };
 }
@@ -279,11 +400,12 @@ export interface VectorMapOptions {
   scheme?: MapScheme;
   interactive?: boolean;
   attribution?: boolean;
+  cooperativeGestures?: boolean;
 }
 
 /** Create a MapLibre map on the shared basemap. */
 export function createVectorMap(container: HTMLElement, options: VectorMapOptions = {}): MapLibreMap {
-  registerPmtilesProtocol();
+  configureWorker();
   const mapOptions: MapOptions = {
     container,
     style: createBaseStyle(options.scheme ?? 'light'),
@@ -293,6 +415,7 @@ export function createVectorMap(container: HTMLElement, options: VectorMapOption
     maxZoom: MAP_MAX_ZOOM,
     renderWorldCopies: false,
     interactive: options.interactive ?? true,
+    cooperativeGestures: options.cooperativeGestures ?? false,
   };
   if (options.attribution === false) mapOptions.attributionControl = false;
   return new MapLibreMap(mapOptions);

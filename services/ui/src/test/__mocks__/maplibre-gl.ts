@@ -70,6 +70,7 @@ export class Map extends Evented {
     center?: [number, number];
     zoom?: number;
     interactive?: boolean;
+    cooperativeGestures?: boolean;
   }) {
     super();
     const container = typeof options.container === 'string'
@@ -392,15 +393,4 @@ export class NavigationControl {
 export function setWorkerUrl(url: string): void {
   // The test map never starts a worker; accept and ignore the bundled URL.
   void url;
-}
-
-export function addProtocol(name: string, load: unknown): void {
-  // PMTiles is never fetched in happy-dom; the style object is enough.
-  void name;
-  void load;
-}
-
-export function removeProtocol(name: string): void {
-  // Symmetry with addProtocol for callers that clean up.
-  void name;
 }
