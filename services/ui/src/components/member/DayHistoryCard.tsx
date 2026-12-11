@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
+import { Marker, NavigationControl, type GeoJSONSource } from 'maplibre-gl';
 import { Car, ChevronLeft, ChevronRight, History, MapPin } from 'lucide-react';
 import { api } from '../../services/api';
 import MemberCard from './MemberCard';
 import { localDay } from '../../lib/healthHub';
-import { getMapStyle, resolveMapScheme, subscribeMapStyle } from '../../lib/mapStyle';
+import { getMapStyle, resolveMapScheme, subscribeMapStyle, type MapScheme } from '../../lib/mapStyle';
+import { createVectorMap, schemeAtMapCentre, setMapScheme } from '../../lib/vectorMap';
 import type { DayStop, DayTimelineEntry, PersonDay, TripLocation } from '../../types/api';
 
 /** How far back the history goes: geo keeps breadcrumbs this long. */
@@ -42,29 +42,84 @@ function DayMap({ data }: { data: PersonDay }) {
   useEffect(() => {
     if (!ref.current || data.points.length === 0) return undefined;
     const container = ref.current;
-    const map = L.map(container, { zoomControl: true, attributionControl: true });
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
-    const line = L.polyline(data.points.map((p) => [p.lat, p.lon] as L.LatLngTuple), { color: '#22d3ee', weight: 3, opacity: 0.85 }).addTo(map);
-    data.stops.forEach((stop: DayStop, i) => {
-      L.marker([stop.lat, stop.lon], {
-        icon: L.divIcon({
-          className: '',
-          html: `<span style="display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:9999px;background:#0891b2;border:2px solid #fff;color:#fff;font:700 11px/1 ui-sans-serif,system-ui,sans-serif;box-shadow:0 2px 6px rgba(0,0,0,.4)">${i + 1}</span>`,
-          iconSize: [24, 24],
-          iconAnchor: [12, 12],
-        }),
-        title: stop.place || `Stop ${i + 1}`,
-      }).addTo(map);
+    const coordinates = data.points.map((p) => [p.lon, p.lat] as [number, number]);
+    let scheme: MapScheme = resolveMapScheme(getMapStyle(), Date.now(), data.points[0]);
+    const map = createVectorMap(container, {
+      center: coordinates[0],
+      zoom: 12,
+      scheme,
+      cooperativeGestures: true,
     });
-    map.fitBounds(line.getBounds(), { padding: [20, 20], maxZoom: 16 });
-    const scheme = () => {
-      const c = map.getCenter();
-      container.classList.toggle('jarvis-map-dark', resolveMapScheme(getMapStyle(), Date.now(), { lat: c.lat, lon: c.lng }) === 'dark');
+    map.addControl(new NavigationControl({ showCompass: false }), 'top-left');
+    let closed = false;
+
+    const route = {
+      type: 'Feature' as const,
+      properties: {},
+      geometry: { type: 'LineString' as const, coordinates },
     };
-    scheme();
-    const stop = subscribeMapStyle(scheme);
+    const addRoute = () => {
+      if (closed) return;
+      const source = map.getSource('day-route') as GeoJSONSource | undefined;
+      if (source) {
+        source.setData(route);
+        return;
+      }
+      map.addSource('day-route', { type: 'geojson', data: route });
+      map.addLayer({
+        id: 'day-route-line',
+        type: 'line',
+        source: 'day-route',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#22d3ee', 'line-width': 3, 'line-opacity': 0.85 },
+      });
+    };
+
+    data.stops.forEach((stop: DayStop, i) => {
+      const element = document.createElement('div');
+      element.textContent = String(i + 1);
+      element.style.cssText =
+        'display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:9999px;' +
+        'box-sizing:border-box;background:#0891b2;border:2px solid #fff;color:#fff;' +
+        'font:700 11px/1 ui-sans-serif,system-ui,sans-serif;box-shadow:0 2px 6px rgba(0,0,0,.4);';
+      element.title = stop.place || `Stop ${i + 1}`;
+      element.setAttribute('role', 'img');
+      element.setAttribute('aria-label', stop.place || `Stop ${i + 1}`);
+      new Marker({ element, anchor: 'center' }).setLngLat([stop.lon, stop.lat]).addTo(map);
+    });
+
+    map.on('load', () => {
+      if (closed) return;
+      addRoute();
+      const lons = coordinates.map((point) => point[0]);
+      const lats = coordinates.map((point) => point[1]);
+      map.fitBounds(
+        [
+          [Math.min(...lons), Math.min(...lats)],
+          [Math.max(...lons), Math.max(...lats)],
+        ],
+        { padding: 20, maxZoom: 16 },
+      );
+    });
+
+    // Auto follows sunrise and sunset where the map is looking, just as the
+    // live family map does; the setting can pin it light or dark.
+    const applyScheme = () => {
+      if (closed) return;
+      const next = schemeAtMapCentre(map);
+      if (next === scheme) return;
+      scheme = next;
+      map.once('style.load', addRoute);
+      setMapScheme(map, next);
+    };
+    const schemeTimer = window.setInterval(applyScheme, 60_000);
+    const stopWatching = subscribeMapStyle(applyScheme);
+    map.on('moveend', applyScheme);
+
     return () => {
-      stop();
+      closed = true;
+      window.clearInterval(schemeTimer);
+      stopWatching();
       map.remove();
     };
   }, [data]);

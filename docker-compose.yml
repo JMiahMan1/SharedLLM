@@ -57,13 +57,18 @@ services:
     container_name: sharedllm_tiles
     restart: unless-stopped
     mem_limit: 1g
-    command: ["--no-tui", "--on-invalid", "warn", "/data"]
+    command: ["--no-tui", "--on-invalid", "warn", "--font", "/fonts", "/data"]
     networks:
       - sharedllm
     volumes:
       # Same archive Caddy serves, read-only. The source name is derived from
       # the filename: /map-tiles/north-america-latest/{z}/{x}/{y}.
       - ./osm-extracts/north-america-latest.pmtiles:/data/north-america-latest.pmtiles:ro
+      # Open Sans fonts for self-hosted glyphs (OFL). Martin serves them at
+      # /font/{fontstack}/{range} (no .pbf: Martin answers that with a 301 that
+      # loses the /map-tiles prefix). Font names are Martin's, from /catalog:
+      # "Open Sans Regular" and "Open Sans SemiBold".
+      - ./map-fonts:/fonts:ro
     healthcheck:
       test: ["CMD", "/usr/local/bin/martin", "health", "--url", "http://127.0.0.1:3000/health"]
       interval: 10s

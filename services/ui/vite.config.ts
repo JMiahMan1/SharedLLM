@@ -14,7 +14,7 @@ const buildSha: string = process.env.GIT_SHA || (() => {
   }
 })()
 
-// Where `vite` (dev server) forwards /api, /health and /v1: your gateway, from
+// Where `vite` (dev server) forwards /api, /health, /v1 and /map-tiles: your gateway, from
 // VITE_PROXY_TARGET (e.g. VITE_PROXY_TARGET=http://192.0.2.205:8080 npx vite).
 // Unset means no proxy at all (said once at startup), never a guessed host.
 // The hermetic Playwright suite mocks every request and needs none.
@@ -27,6 +27,7 @@ const devProxy = proxyTarget
       '/api': { target: proxyTarget, changeOrigin: true, ws: true },
       '/health': { target: proxyTarget, changeOrigin: true },
       '/v1': { target: proxyTarget, changeOrigin: true },
+      '/map-tiles': { target: proxyTarget, changeOrigin: true },
     }
   : undefined
 

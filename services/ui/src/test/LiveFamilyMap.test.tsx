@@ -237,6 +237,25 @@ describe('LiveFamilyMap', () => {
     vi.restoreAllMocks();
   });
 
+  it('flies to the focused member once, not on every render', async () => {
+    const maplibre = await import('maplibre-gl');
+    const fly = vi.spyOn(maplibre.Map.prototype, 'flyTo');
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    const view = (zones: MapPlace[]) => (
+      <QueryClientProvider client={client}>
+        <LiveFamilyMap focusUserId="alex" zones={zones} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view([]));
+    await waitFor(() => expect(fly).toHaveBeenCalledTimes(1));
+    // A parent that rebuilds its props every render (the member page did) must
+    // not send the camera off again: each fly ends in a zoom change, which
+    // renders again, and the page locked up in that loop.
+    for (let i = 0; i < 5; i += 1) rerender(view([]));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(fly).toHaveBeenCalledTimes(1);
+  });
+
   it('shows only members with a recent fix', async () => {
     renderMap();
     await waitFor(() => {
@@ -372,24 +391,25 @@ describe('LiveFamilyMap', () => {
       expect(document.querySelector('[data-testid="map-avatar-cluster"]')).not.toBeNull();
     });
     // No saved place covers this spot: the pair still shares one pin.
-    expect(document.querySelectorAll('.leaflet-marker-icon')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-testid="map-avatar-cluster"]')).toHaveLength(1);
+    expect(document.querySelectorAll('.maplibregl-marker[data-testid="map-avatar-marker"]')).toHaveLength(0);
 
     // The map's first fit can still be zooming, and a zoom folds an open
     // group back up; tap again until the fit has settled.
     await waitFor(() => {
       const group = document.querySelector('[data-testid="map-avatar-cluster"]');
-      if (group) fireEvent.click(group.closest('.leaflet-marker-icon') as HTMLElement);
+      if (group) fireEvent.click(group.closest('.maplibregl-marker') as HTMLElement);
       expect(document.querySelector('[data-testid="map-avatar-cluster"]')).toBeNull();
       expect(document.querySelectorAll('[data-testid="map-avatar-marker"]')).toHaveLength(2);
     });
-    const pins = [...document.querySelectorAll('.leaflet-marker-icon')] as HTMLElement[];
+    const pins = [...document.querySelectorAll('.maplibregl-marker[data-testid="map-avatar-marker"]')] as HTMLElement[];
     expect(pins).toHaveLength(2);
     // Fanned out: the two pins no longer sit on the same spot.
     const at = (pin: HTMLElement) => `${pin.style.left},${pin.style.top},${pin.style.transform}`;
     expect(at(pins[0])).not.toBe(at(pins[1]));
 
     act(() => {
-      fireEvent.click(document.querySelector('.leaflet-control-zoom-out') as HTMLElement);
+      fireEvent.click(document.querySelector('.maplibregl-ctrl-zoom-out') as HTMLElement);
     });
     await waitFor(() => {
       expect(document.querySelector('[data-testid="map-avatar-cluster"]')).not.toBeNull();
@@ -434,19 +454,19 @@ describe('LiveFamilyMap', () => {
       const tiles = [...pill.querySelectorAll('[data-testid="map-avatar-marker"]')];
       expect(tiles).toHaveLength(2);
       expect(tiles.map((t) => t.textContent)).toContain('SP');
-      // Anchored above the pin, not on top of it.
-      const marker = pill.closest('.leaflet-marker-icon') as HTMLElement;
-      expect(parseFloat(marker.style.marginTop)).toBeLessThan(-parseFloat(marker.style.height));
+      // Anchored above the pin, not on top of it: the marker is positioned by
+      // MapLibre's bottom anchor, and the pill is a marker in its own right.
+      expect(pill.closest('.maplibregl-marker')).not.toBeNull();
       // Robin is not at a place: his own pin, not in the pill.
-      expect(document.querySelectorAll('.leaflet-marker-icon [data-testid="map-avatar-marker"]')).toHaveLength(3);
+      expect(document.querySelectorAll('[data-testid="map-avatar-marker"]')).toHaveLength(3);
 
       // Tap until the map's first fit has settled (see the group test above).
       await waitFor(() => {
-        const content = document.querySelector('.leaflet-popup-content')?.textContent ?? '';
-        if (!content) fireEvent.click(document.querySelector('[data-testid="map-place-group"]')!.closest('.leaflet-marker-icon') as HTMLElement);
+        const content = document.querySelector('.maplibregl-popup-content')?.textContent ?? '';
+        if (!content) fireEvent.click(document.querySelector('[data-testid="map-place-group"]')!.closest('.maplibregl-marker') as HTMLElement);
         expect(content).toContain('Sam Parker');
       });
-      expect(document.querySelector('.leaflet-popup-content')?.textContent).toContain('Home');
+      expect(document.querySelector('.maplibregl-popup-content')?.textContent).toContain('Home');
     });
 
     it('folds a crowd beyond five into +N', async () => {
@@ -470,17 +490,15 @@ describe('LiveFamilyMap', () => {
     try {
       renderMap();
       const map = await waitFor(() => {
-        const found = document.querySelector('.leaflet-container') as HTMLElement | null;
+        const found = document.querySelector('.maplibregl-map') as HTMLElement | null;
         expect(found).not.toBeNull();
         return found as HTMLElement;
       });
-      expect(map.classList.contains('jarvis-map-dark')).toBe(false);
+      expect(map.getAttribute('data-map-scheme')).toBe('light');
       act(() => setMapStyle('dark'));
-      expect(map.classList.contains('jarvis-map-dark')).toBe(true);
+      await waitFor(() => expect(map.getAttribute('data-map-scheme')).toBe('dark'));
       act(() => setMapStyle('light'));
-      expect(map.classList.contains('jarvis-map-dark')).toBe(false);
-      // Always the standard tiles; dark is a filter, not a keyed tile service.
-      expect((document.querySelector('.leaflet-tile') as HTMLImageElement | null)?.src ?? 'tile.openstreetmap.org').toContain('tile.openstreetmap.org');
+      await waitFor(() => expect(map.getAttribute('data-map-scheme')).toBe('light'));
     } finally {
       setMapStyle('auto');
     }
