@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
 from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any
 
@@ -130,6 +131,47 @@ def problems(report: dict[str, Any]) -> list[dict[str, str]]:
             out.append({"kind": "collector", "what": name, "outcome": str(run.get("outcome") or ""),
                         "message": str(run.get("message") or "")})
     return out
+
+
+#: A request that a person's phones re-read their calls and texts from an
+#: earlier time (``set_comms_rewind``). The phone gets it in the answer to its
+#: health report, moves its cursors back (never forward) and applies each
+#: request once, by id. What the server already has is dropped on arrival
+#: (store.first_sighting), so a re-read only fills the gap.
+COMMS_REWIND_PREFIX = "tel:comms_rewind:"
+COMMS_REWIND_DAYS = 14
+
+
+async def set_comms_rewind(rc, user: str, since: datetime, now: datetime | None = None) -> dict[str, Any]:
+    """Ask ``user``'s phones to re-read calls and texts from ``since``."""
+    now = now or datetime.now(UTC)
+    if since.tzinfo is None:
+        raise ValueError("since needs a time zone")
+    if since > now:
+        raise ValueError("since is in the future")
+    if now - since > timedelta(days=COMMS_REWIND_DAYS):
+        raise ValueError(f"since is more than {COMMS_REWIND_DAYS} days ago")
+    request = {
+        "id": uuid.uuid4().hex,
+        "since_ms": int(since.timestamp() * 1000),
+        "requested_at": now.isoformat(),
+    }
+    await rc.set(f"{COMMS_REWIND_PREFIX}{user}", json.dumps(request), ex=COMMS_REWIND_DAYS * 86400)
+    return request
+
+
+async def get_comms_rewind(rc, user: str) -> dict[str, Any] | None:
+    """The person's open re-read request, as a phone receives it, or None."""
+    raw = await rc.get(f"{COMMS_REWIND_PREFIX}{user}")
+    if not raw:
+        return None
+    try:
+        request = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(request, dict) or not request.get("id") or not isinstance(request.get("since_ms"), int):
+        return None
+    return {"id": request["id"], "since_ms": request["since_ms"]}
 
 
 async def save_report(rc, user: str, report: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:

@@ -71,3 +71,40 @@ async def test_a_non_200_answer_is_quiet(monkeypatch):
     await activity.record("kiddo", "page", item="Recipes")
 
     assert len(client.calls) == 1
+
+
+async def test_record_says_whether_telemetry_kept_it(monkeypatch):
+    monkeypatch.setattr("services.common.http.get_client", lambda: _Client(status=200))
+    assert await activity.record("kiddo", "sms") is True
+    monkeypatch.setattr("services.common.http.get_client", lambda: _Client(status=503))
+    assert await activity.record("kiddo", "sms") is False
+
+
+async def test_an_unreachable_telemetry_is_a_warning(monkeypatch, caplog):
+    def boom():
+        raise TimeoutError()
+
+    monkeypatch.setattr("services.common.http.get_client", boom)
+    monkeypatch.setattr(activity, "_warned_at", 0.0)
+    monkeypatch.setattr(activity, "_unwarned", 0)
+
+    with caplog.at_level("WARNING", logger="execution.activity"):
+        assert await activity.record("kiddo", "sms") is False
+
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    assert "TimeoutError" in warnings[0].getMessage()
+    assert "telemetry is" in warnings[0].getMessage()
+
+
+def test_failure_warnings_are_throttled_and_counted(monkeypatch, caplog):
+    monkeypatch.setattr(activity, "_warned_at", 0.0)
+    monkeypatch.setattr(activity, "_unwarned", 0)
+    with caplog.at_level("WARNING", logger="execution.activity"):
+        activity._warn_failure("a", "x", now=100.0)
+        activity._warn_failure("a", "x", now=110.0)
+        activity._warn_failure("a", "x", now=120.0)
+        activity._warn_failure("a", "x", now=100.0 + activity.WARN_EVERY_S + 1)
+    messages = [r.getMessage() for r in caplog.records]
+    assert len(messages) == 2
+    assert "2 more since the last warning" in messages[1]

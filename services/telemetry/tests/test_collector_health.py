@@ -261,3 +261,36 @@ def test_standard_staleness_still_works():
     out = ch.staleness(_seen(sms=40, social=1), comms_hours=12, now=NOW, tz=UTC)
     assert out["comms"]["stale"] is True
     assert out["comms"]["stale_reason"] == "standard"
+
+
+# --- re-reading calls and texts after an outage -------------------------------
+
+
+def test_a_re_read_request_rides_on_the_health_report_answer(client, rc):
+    since = (datetime.now(UTC) - timedelta(hours=30)).replace(microsecond=0)
+    r = client.post("/api/telemetry/comms_rewind", headers=HEADERS,
+                    json={"users": ["Kiddo"], "since": since.isoformat()})
+    assert r.status_code == 200, r.text
+    request = r.json()["requests"]["kiddo"]
+    assert request["since_ms"] == int(since.timestamp() * 1000)
+
+    answer = client.post("/api/telemetry/device_health", headers=HEADERS, json=_report()).json()
+    assert answer["comms_rewind"] == {"id": request["id"], "since_ms": request["since_ms"]}
+
+
+def test_without_a_request_the_answer_has_none(client, rc):
+    answer = client.post("/api/telemetry/device_health", headers=HEADERS, json=_report()).json()
+    assert "comms_rewind" not in answer
+
+
+@pytest.mark.parametrize("since", ["", "yesterday", "2026-12-10T16:00:00", "2099-01-01T00:00:00+00:00",
+                                   "2000-01-01T00:00:00+00:00"])
+def test_a_bad_re_read_time_is_refused(client, rc, since):
+    r = client.post("/api/telemetry/comms_rewind", headers=HEADERS, json={"users": ["kiddo"], "since": since})
+    assert r.status_code == 422
+
+
+def test_a_re_read_request_needs_users_and_the_secret(client, rc):
+    since = datetime.now(UTC).isoformat()
+    assert client.post("/api/telemetry/comms_rewind", headers=HEADERS, json={"users": [], "since": since}).status_code == 422
+    assert client.post("/api/telemetry/comms_rewind", json={"users": ["kiddo"], "since": since}).status_code in (401, 403)

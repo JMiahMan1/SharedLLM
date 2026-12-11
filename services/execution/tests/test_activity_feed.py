@@ -37,3 +37,22 @@ async def test_a_blank_feature_still_records_something(monkeypatch):
 
     args, _kwargs = recorded.await_args
     assert args == ("dad", "app")
+
+
+async def test_a_text_that_was_not_recorded_is_an_error_so_the_phone_resends(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(activity_feed.activity, "record", AsyncMock(return_value=False))
+
+    with pytest.raises(HTTPException) as err:
+        await activity_feed.handle_activity(_req(feature="sms", item="", detail={"source": "phone"}))
+    assert err.value.status_code == 503
+
+
+async def test_a_page_view_that_was_not_recorded_still_succeeds(monkeypatch):
+    monkeypatch.setattr(activity_feed.activity, "record", AsyncMock(return_value=False))
+
+    result = await activity_feed.handle_activity(_req())
+
+    assert result.status == "SUCCESS"
