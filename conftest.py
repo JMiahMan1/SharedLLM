@@ -238,6 +238,43 @@ _TEST_ENV_DEFAULTS = {
     # developer's real one.
     "SPEECH_SERVER_URL": "",
     "KOKORO_GPU_URL": "",
+    # Config-only reads that must stay deterministic in tests (empty = code default,
+    # never a real secret or a developer-machine path).
+    "ALPACA_API_KEY": "",
+    "ALPACA_BENCHMARKS_PATH": "",
+    "ALPACA_BENCHMARK_RESULTS_DIR": "",
+    "ALPACA_SHARED_BENCHMARK_RESULTS_DIR": "",
+    "ARCADE_ADMIN_TOKEN": "",
+    "FAMILY_CHAT_TOKEN": "",
+    "GITHUB_REPOSITORY": "",
+    "HA_URL_REDIRECTS": "",
+    "HOMEHUB_EXTERNAL_URL": "",
+    "HOMEHUB_VOICE_JARVIS_TIMEOUT_S": "",
+    "HOMEHUB_VOICE_JARVIS_URL": "",
+    "HOMEHUB_VOICE_STT": "",
+    "HOMEHUB_VOICE_VAD_MIN_RMS": "",
+    "JARVIS_BOT_NC_PASS": "",
+    "JARVIS_BOT_NC_USER": "",
+    "OSRM_MAP_BRANCH": "",
+    "PIPER_TTS": "",
+    "THINKING_HARNESSES": "",
+    "TRAINER_TEACHER_UPLOADERS": "",
+    "VOICE_STT_UPSTREAM": "",
+    # Additional config.py reads (numeric defaults / optional secrets) pinned to
+    # code defaults or empty so tests never inherit a developer-machine value.
+    "ALERT_DESKTOP_DOWN_MINUTES": "10",
+    "ALERT_DISK_FREE_PERCENT": "10",
+    "ALERT_ERROR_REPEAT_THRESHOLD": "10",
+    "ALERT_ERROR_SPIKE_THRESHOLD": "20",
+    "ALERT_TLS_DAYS": "14",
+    "DNS_POLL_INTERVAL": "30",
+    "FERNET_KEY_PREVIOUS": "",
+    "OLLAMA_TIMEOUT": "600",
+    "WORKSPACE_NEXTCLOUD_SYNC_INTERVAL_SECONDS": "300",
+    "WORKSPACE_NEXTCLOUD_TIMEOUT_SECONDS": "120",
+    "WORKSPACE_RUNTIME_FILE_READ_LIMIT": "5000",
+    "WORKSPACE_RUNTIME_PYTEST_TIMEOUT_SECONDS": "90",
+    "WORKSPACE_UPLOAD_MAX_BYTES": "1073741824",
 }
 
 # Load real env config (.env.test > .env) first, then pin on top of it.
