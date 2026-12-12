@@ -480,6 +480,10 @@ function answer(p: string, url: URL, method: string, today?: Date): unknown {
   }
   const forMember = memberAnswer(p, url);
   if (forMember !== undefined) return forMember;
+  // A moving member's card asks where they are heading (Sky is moving).
+  if (/^\/api\/geo\/people\/[^/]+\/heading$/.test(p)) {
+    return { heading_to: { name: 'Home' }, eta_s: 1260 };
+  }
   switch (p) {
     // Chat.
     case '/api/communication/talk/conversations': return { status: 'SUCCESS', detail: { conversations: CONVERSATIONS } };

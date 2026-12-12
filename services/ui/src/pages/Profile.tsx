@@ -196,8 +196,8 @@ export default function Profile() {
   const settling = isLoading || !me || (isFetching && !stats);
 
   return (
-    // pb-clear-bottom-bar like the other pages: the bar overlays the page, so
-    // a fixed pb-6 left the last content under it on a phone.
+    // pb-clear-bottom-bar, as Media uses: the bar overlays the page, so a
+    // fixed pb-6 left the last content under it on a phone.
     <div className="mx-auto w-full min-w-0 max-w-3xl space-y-3 px-1 pb-clear-bottom-bar" data-testid="profile-page">
       <PageHeader
         lead={(

@@ -127,12 +127,7 @@ test.describe('every family page on every form factor', () => {
       if (!(await button.count())) continue;
       await button.click();
       await expect(page.getByTestId(`member-panel-${id}`)).toBeVisible();
-      // Bounded so a request that never finishes (the dev server occasionally
-      // stalls the map worker script fetch) cannot hold the audit past the
-      // test timeout: the stall makes every iteration burn the full budget,
-      // and 9 sections x 10s already exceeds the 120s test timeout. 3s still
-      // lets async data settle after a tab click; the codebase norm elsewhere
-      // is the same bounded form.
+      // 3s, not 10s: nine sections at 10s each would pass the 120s test timeout.
       await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => {});
       await check(page, info, run, `member ${id}`);
     }
