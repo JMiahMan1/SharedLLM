@@ -11,7 +11,7 @@ import RecipePhoto from './RecipePhoto';
 
 // The model sometimes flags a word with where it was ("simmer (line 8)"); that
 // note is not part of the reading, so a fix replaces just the word itself.
-const LINE_NOTE = /\s*[([]\s*line\s*\d+[^)\]]*[)\]]\s*$|\s*[-\u2013\u2014]\s*line\s*\d+\s*$/i;
+const LINE_NOTE = /\s*[([]\s*line\s*\d+[^)\]]*[)\]]\s*$|\s*[---]\s*line\s*\d+\s*$/i;
 
 /**
  * Four ways into the cookbook: search the 300,000-recipe Food.com index (with
