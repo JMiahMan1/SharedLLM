@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Crosshair, MapPin, Pencil, Plus, ShieldAlert, Trash2, X } from 'lucide-react';
@@ -11,6 +11,7 @@ import type { SavedPlace, SavedPlaceInput, VisitSuggestion } from '../../types/a
 import { PLACE_KINDS, placeKind, placePinHtml } from '../../lib/avatarMarker';
 import { PLACES_ADMIN_LINK } from '../../lib/homeSetup';
 import { useIntegrations } from '../../hooks/useIntegrations';
+import PlaceSearch from '../geo/PlaceSearch';
 
 export interface PlaceSetting {
   id: string;
@@ -38,6 +39,8 @@ interface Props {
   currentUser: string;
   /** Admins may edit anyone's saved place. */
   isAdmin: boolean;
+  /** A place picked elsewhere (the map's search) to start a new saved place from. */
+  prefill?: { name: string; lat: number; lon: number } | null;
 }
 
 interface Draft {
@@ -116,10 +119,22 @@ function minutesLabel(seconds: number): string {
  * one shared family list plus each person's own private places, and whoever
  * adds one owns it. With no home hub there are no places at all.
  */
-export default function PlacesPanel({ places, members, canEdit, onSaved, currentUser, isAdmin }: Props) {
+export default function PlacesPanel({ places, members, canEdit, onSaved, currentUser, isAdmin, prefill }: Props) {
   const queryClient = useQueryClient();
   const [saving, setSaving] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const formRef = useRef<HTMLDivElement | null>(null);
+
+  // "Save as place" on the map's search pin opens a new place here, filled in.
+  // Each pick is a new object, so each one opens the form once.
+  const [appliedPrefill, setAppliedPrefill] = useState<Props['prefill']>(null);
+  if (prefill && prefill !== appliedPrefill) {
+    setAppliedPrefill(prefill);
+    setDraft({ ...EMPTY_DRAFT, name: prefill.name, lat: prefill.lat.toFixed(5), lon: prefill.lon.toFixed(5) });
+  }
+  useEffect(() => {
+    if (appliedPrefill) formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [appliedPrefill]);
 
   const integrations = useIntegrations();
   const noHub = integrations.settled && !integrations.homehub;
@@ -405,7 +420,7 @@ export default function PlacesPanel({ places, members, canEdit, onSaved, current
         </ul>
 
         {draft && (
-          <div className="space-y-2 rounded-xl border border-white/10 p-3" data-testid="place-form">
+          <div ref={formRef} className="space-y-2 rounded-xl border border-white/10 p-3" data-testid="place-form">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-300">{draft.id ? 'Edit place' : 'New place'}</span>
               <button type="button" aria-label="Close" onClick={() => setDraft(null)} className="flex items-center justify-center text-slate-400 hover:text-slate-200 max-sm:-my-3 max-sm:min-h-11 max-sm:min-w-11">
@@ -418,6 +433,15 @@ export default function PlacesPanel({ places, members, canEdit, onSaved, current
               onChange={(e) => setDraft({ ...draft, name: e.target.value })}
               placeholder="Name (e.g. Grandma's house)"
               className="glass-input w-full px-2 py-1 text-sm"
+            />
+            <PlaceSearch
+              label="Find the place's address"
+              placeholder="Find an address or business"
+              onPick={(pick) =>
+                setDraft((d) =>
+                  d ? { ...d, name: d.name.trim() ? d.name : pick.name, lat: pick.lat.toFixed(5), lon: pick.lon.toFixed(5) } : d,
+                )
+              }
             />
             <div className="flex flex-wrap items-center gap-2">
               <input

@@ -7,6 +7,8 @@ import { api } from '../services/api';
 import type { Trip, TripLocation, TripUpdatePayload, TripLocationsResponse, TripLocationSuggestion, RoutePoint, TripsResponse } from '../types/api';
 import Modal from '../components/ui/Modal';
 import LiveFamilyMap from '../components/geo/LiveFamilyMap';
+import type { PlaceSearchPick } from '../components/geo/PlaceSearch';
+import { useIntegrations } from '../hooks/useIntegrations';
 import SafetyButtons from '../components/family/SafetyButtons';
 import MemberDirections from '../components/wander/MemberDirections';
 import UserAvatar from '../components/UserAvatar';
@@ -214,6 +216,13 @@ const Wander = () => {
 
   /** HA zones become "Places" on the live map (Life360-style geofences). */
   const places = useMemo(() => zonePlaces(zonesQuery.data), [zonesQuery.data]);
+  /** A search result someone chose to save: opens a new place in Places. */
+  const integrations = useIntegrations();
+  const [placePrefill, setPlacePrefill] = useState<{ name: string; lat: number; lon: number } | null>(null);
+  const savePickAsPlace = useCallback(
+    (pick: PlaceSearchPick) => setPlacePrefill({ name: pick.name, lat: pick.lat, lon: pick.lon }),
+    [],
+  );
 
   /** The freshest position per person: the Jarvis app's fix, else HA's person. */
   const familyMembers = useMemo(() => {
@@ -1054,6 +1063,8 @@ const Wander = () => {
           focusUserId={familyMembers.find((m) => m.id === focusMember)?.name.toLowerCase() ?? null}
           zones={places}
           people={peopleDirectory}
+          searchable
+          onSaveSearchResult={integrations.homehub ? savePickAsPlace : undefined}
         />
 
         {familyMembers.length === 0 ? (
@@ -1082,6 +1093,7 @@ const Wander = () => {
           currentUser={currentUsername}
           isAdmin={Boolean(user?.is_admin)}
           onSaved={() => void queryClient.invalidateQueries({ queryKey: geoZonesQueryKey() })}
+          prefill={placePrefill}
         />
 
         <VehicleBluetoothPanel
