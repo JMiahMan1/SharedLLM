@@ -17513,6 +17513,28 @@ async def search_geo_places(request: Request, q: str = "", lat: float | None = N
     await _raise_scoped_failure(resp, "Search is unavailable")
 
 
+@app.get("/api/geo/route")
+async def get_geo_route(request: Request, to: str, mode: str = "driving"):
+    """A route to draw on the map, with alternatives and turn-by-turn steps,
+    from the household's OSRM (services/geo/directions.py). ``from`` and ``to``
+    are lat,lon the app already has: the caller's own position, a pin, or a
+    family member it is allowed to see."""
+    await _require_authenticated(request)
+    start = request.query_params.get("from", "")
+    async with shared_http_client() as client:
+        resp = await client.get(
+            f"{GEO_SVC}/route",
+            params={"from": start[:64], "to": to[:64], "mode": "walking" if mode == "walking" else "driving"},
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=12.0),
+        )
+        if resp.status == 200:
+            return await resp.json()
+        if resp.status == 422:
+            raise HTTPException(status_code=422, detail="from and to must be lat,lon")
+    await _raise_scoped_failure(resp, "Directions are unavailable")
+
+
 @app.get("/api/geo/locations/suggestions")
 async def get_geo_location_suggestions(lat: float, lon: float):
     """Nearby place-name suggestions for a coordinate (trip editing)."""
