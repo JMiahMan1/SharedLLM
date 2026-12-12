@@ -41,20 +41,31 @@ def _config_env_reads() -> set[str]:
     tree = ast.parse(CONFIG_PY.read_text(encoding="utf-8"))
     found: set[str] = set()
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+        if not isinstance(node, ast.Call):
             continue
         # os.environ.get(...) / os.getenv(...)
-        if node.func.attr in {"get", "getenv"} and node.args:
-            first = node.args[0]
-            if isinstance(first, ast.Constant) and isinstance(first.value, str):
-                found.add(first.value)
-        # os.environ["NAME"]
-        if node.func.attr == "getitem" and len(node.args) == 1:
-            sub = node.func.value
-            if isinstance(sub, ast.Subscript) and isinstance(sub.slice, ast.Constant):
-                val = sub.slice.value
-                if isinstance(val, str):
-                    found.add(val)
+        if isinstance(node.func, ast.Attribute):
+            if node.func.attr in {"get", "getenv"} and node.args:
+                first = node.args[0]
+                if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                    found.add(first.value)
+            # os.environ["NAME"]
+            if node.func.attr == "getitem" and len(node.args) == 1:
+                sub = node.func.value
+                if isinstance(sub, ast.Subscript) and isinstance(sub.slice, ast.Constant):
+                    val = sub.slice.value
+                    if isinstance(val, str):
+                        found.add(val)
+        # config.py helper wrappers like _required("INTERNAL_SECRET") / _optional("X", "y")
+        # / _safe_int("X", 0) / _safe_float("X", 1.0) read env vars internally.
+        if (
+            isinstance(node.func, ast.Name)
+            and node.func.id in {"_required", "_optional", "_safe_int", "_safe_float"}
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+        ):
+            found.add(node.args[0].value)
     return found
 
 
