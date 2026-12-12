@@ -4394,7 +4394,10 @@ async def get_map_regions(
     """Regions trips have been in that the road map (OSRM) lacks."""
     if not _verify_internal_secret(x_internal_secret):
         raise HTTPException(status_code=403, detail="Forbidden")
-    return {"needed": await map_regions.needed(await get_redis())}
+    r = await get_redis()
+    # The driving URL and the cached index, as note_if_off_map uses them,
+    # so stale entries are pruned instead of being committed again.
+    return {"needed": await map_regions.needed(r, OSRM_URL, await map_regions._index(r))}
 
 
 #: The shortest gap between two fixes a speed is worked out over: closer
