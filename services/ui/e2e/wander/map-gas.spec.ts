@@ -10,6 +10,14 @@ const FUEL_PRICES = {
   prices: { regular: 3.29, midgrade: 3.49, premium: 3.69, diesel: 3.89 },
 };
 
+// Shape of the MapLibre style the test reads to prove the gas layers exist.
+interface StyleLayerInfo {
+  id: string;
+  filter?: unknown;
+  minzoom?: number;
+}
+type ExposedMap = { getStyle: () => { layers?: StyleLayerInfo[] } };
+
 async function mockApi(page: Page, queries: string[]) {
   await page.route((url: URL) => url.pathname.startsWith('/api/'), (route) => {
     const url = new URL(route.request().url());
@@ -99,7 +107,7 @@ test('the Gas toggle shows the area price, clear of the search box and zoom butt
   await expect(map.getByRole('button', { name: 'Gas' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('tapping a gas station opens a popup with name and Directions button', async ({ page }, info) => {
+test('with Gas on, stations are drawn from the basemap fuel points from zoom 13', async ({ page }, info) => {
   const queries: string[] = [];
   await mockApi(page, queries);
   await seedAuth(page);
@@ -114,17 +122,17 @@ test('tapping a gas station opens a popup with name and Directions button', asyn
   // Zoom in to 13+ to show station labels.
   for (let i = 0; i < 9; i += 1) {
     await page.locator('.maplibregl-ctrl-zoom-in').click();
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(700);
   }
 
-  // Verify gas station layers are added by checking the layer exists and has correct filter.
-  // The layers are drawn from the basemap's poi source with class "fuel".
+  // The hermetic run has no tiles, so no station can be tapped here; check the
+  // layers themselves: basemap poi points of class "fuel", from zoom 13.
   const layerInfo = await page.evaluate(() => {
-    const map = (window as any).mapRef;
+    const map = (window as unknown as { mapRef?: ExposedMap }).mapRef;
     if (!map) return null;
-    const style = map.getStyle();
-    const gasRing = style.layers?.find((l: any) => l.id === 'gas-station');
-    const gasLabel = style.layers?.find((l: any) => l.id === 'gas-station-label');
+    const layers = map.getStyle().layers ?? [];
+    const gasRing = layers.find((layer) => layer.id === 'gas-station');
+    const gasLabel = layers.find((layer) => layer.id === 'gas-station-label');
     return {
       gasRingExists: !!gasRing,
       gasLabelExists: !!gasLabel,
@@ -143,5 +151,5 @@ test('tapping a gas station opens a popup with name and Directions button', asyn
   expect(layerInfo!.gasRingMinzoom).toBe(13);
   expect(layerInfo!.gasLabelMinzoom).toBe(13);
 
-  await page.screenshot({ path: `../../.tmp/map-gas-${info.project.name}.png` });
+  await page.screenshot({ path: `../../.tmp/map-gas-layers-${info.project.name}.png` });
 });

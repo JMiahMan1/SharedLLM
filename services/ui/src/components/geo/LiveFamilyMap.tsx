@@ -263,6 +263,10 @@ export default function LiveFamilyMap({
       scheme: appliedSchemeRef.current,
     });
     mapRef.current = map;
+    // e2e tests inspect the live style (gas layers, their filter, minzoom).
+    // Only a browser driven by automation gets the handle; nothing in the UI
+    // reads it.
+    if (navigator.webdriver) (window as unknown as { mapRef?: MapLibreMap }).mapRef = map;
     map.addControl(new NavigationControl({ showCompass: false }), 'top-left');
 
     // Dark at sunset, light at sunrise, or as the setting says.
@@ -304,6 +308,7 @@ export default function LiveFamilyMap({
       stopSchemeWatch();
       map.remove();
       mapRef.current = null;
+      (window as unknown as { mapRef?: MapLibreMap }).mapRef = undefined;
       hasFitMembersRef.current = false;
     };
   }, []);
