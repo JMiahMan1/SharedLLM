@@ -18,6 +18,10 @@ from services.geo.zip_state import state_for_zip
     ("89101", "NV"),   # Las Vegas
     ("90001", "CA"),   # Los Angeles
     ("10001", "NY"),   # Manhattan
+    ("00501", "NY"),   # Holtsville, IRS
+    ("05501", "MA"),   # Andover, IRS
+    ("71401", "LA"),   # Alexandria
+    ("20171", "VA"),   # Dulles
     ("20001", "DC"),   # Washington
     ("00000", None),   # unassigned prefix
 ])
