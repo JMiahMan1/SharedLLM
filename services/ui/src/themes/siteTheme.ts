@@ -367,7 +367,11 @@ export function useSiteTheme() {
     const cancelled = { value: false };
 
     const load = async () => {
-      const local = (await storageGet(LS_SITE_THEME)) || localStorage.getItem(LS_SITE_THEME);
+      // localStorage first (synchronous, always available), then Preferences:
+      // writeBootCache keeps localStorage current on every apply, on both web
+      // and native, so this never blocks the paint on the Preferences round
+      // trip the way Preferences-first would.
+      const local = localStorage.getItem(LS_SITE_THEME) || (await storageGet(LS_SITE_THEME));
       let nextId = local || 'aurora';
       let appliedId: string | null = null;
       let serverPacks: ThemePack[] = [];
