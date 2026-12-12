@@ -481,6 +481,7 @@
 [data-site-theme-active] .text-purple-300\/90 { color: color-mix(in srgb, var(--site-accent-text) 90%, transparent) !important; }
 [data-site-theme-active] .text-purple-400 { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .text-purple-600 { color: var(--site-accent) !important; }
+[data-site-theme-active] .text-purple-700 { color: var(--site-accent) !important; }
 [data-site-theme-active] .text-rose-100 { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .text-rose-100\/80 { color: color-mix(in srgb, var(--site-accent-text) 80%, transparent) !important; }
 [data-site-theme-active] .text-rose-100\/90 { color: color-mix(in srgb, var(--site-accent-text) 90%, transparent) !important; }
@@ -509,6 +510,7 @@
 [data-site-theme-active] .text-sky-400 { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .text-sky-50 { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .text-sky-500 { color: var(--site-accent) !important; }
+[data-site-theme-active] .text-sky-700 { color: var(--site-accent) !important; }
 [data-site-theme-active] .text-teal-100 { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .text-teal-200 { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .text-teal-300 { color: var(--site-accent-text) !important; }
