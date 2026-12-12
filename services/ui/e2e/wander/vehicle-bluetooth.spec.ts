@@ -87,8 +87,8 @@ test('a trip taken together names the person and the car, and a nearby member sa
   await expect(page.locator('main')).not.toContainText(/\d+(\.\d+)? ?m away/);
   await settle(page);
   // The map credit Leaflet draws in its corner is an attribution, not a control (as in the family audit).
-  const leaflet = [{ where: /wander/, finding: /under 44px: (Leaflet|OpenStreetMap)\b/, why: 'map attribution' }];
-  expect(await screenFindings(page, page.locator('main'), 'wander together', leaflet)).toEqual([]);
+  const mapCredit = [{ where: /wander/, finding: /under 44px: (MapLibre|OpenStreetMap)\b/, why: 'map attribution' }];
+  expect(await screenFindings(page, page.locator('main'), 'wander together', mapCredit)).toEqual([]);
   await shot(page, info, 'wander-together');
   expect(errors).toEqual([]);
 });
