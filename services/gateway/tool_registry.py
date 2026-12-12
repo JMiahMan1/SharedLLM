@@ -899,7 +899,7 @@ _RAVEN_TOOL_TABLE: tuple[tuple, ...] = (
      "payload fields: (none required)."),
     ("LlmRuntimeStatusQuery", SVC_EXECUTION, "POST", "/execute/llm_runtime_status", False,
      "Read-only live Alpaca/Ollama runtime plus persisted Identity model assignments (assistant/coding/librarian/default and safe model keys).",
-     "payload fields: include_available (bool, default false)."),
+     "payload fields: include_available."),
     ("ContextSearchRequest", SVC_RAG, "POST", "/rag/search", False,
      "Semantic RAG search over indexed knowledge. collection_name is required; "
      "an omitted collection is rejected rather than guessed. "
