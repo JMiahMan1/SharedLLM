@@ -64,7 +64,7 @@ if [ "$DO_SEARCH" = 1 ]; then
         if docker exec "$N" curl -fsSL --retry 5 --retry-delay 30 --retry-all-errors -o "$file" "$url" \
             && docker exec "$N" chown nominatim:nominatim "$file" \
             && docker exec "$N" sh -c 'cd "$PROJECT_DIR" && sudo -E -u nominatim nice -n 10 \
-                   nominatim add-data --file "$1" --threads 2 --osm2pgsql-cache 1000' _ "$file"; then
+                   nominatim add-data --file "$1" --threads 2 --osm2pgsql-cache 300' _ "$file"; then
             loaded+=("$name")
         else
             failed+=("search:$name")

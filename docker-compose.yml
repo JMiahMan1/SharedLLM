@@ -925,7 +925,9 @@ services:
     image: mediagis/nominatim:5.3
     container_name: sharedllm_nominatim
     restart: unless-stopped
-    mem_limit: 3g
+    # 4g, not 3g: adding a state (osm2pgsql append plus Postgres maintenance
+    # memory) was OOM-killed at 3g for every state on 2026-12-12.
+    mem_limit: 4g
     shm_size: 1g
     environment:
       - PBF_URL=${NOMINATIM_PBF_URL:-https://download.geofabrik.de/north-america/us/arizona-latest.osm.pbf}
