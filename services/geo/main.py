@@ -66,6 +66,7 @@ from services.geo import (
     vehicle_bluetooth,
     visits,
     workout_import,
+    zip_state,
 )
 from services.geo.auto_workouts import detect_auto_workouts
 from services.shared.info_endpoint import info_router
@@ -7544,7 +7545,6 @@ async def _nominatim_resolve(location: str) -> dict:
     parts = [p.strip() for p in display_name.split(",")]
 
     state_code = None
-    city = None
     for p in parts:
         pl = p.lower()
         if pl in _US_STATE_MAP:
@@ -7554,9 +7554,34 @@ async def _nominatim_resolve(location: str) -> dict:
             state_code = p.upper()
             break
 
-    for p in parts:
+    # The household Nominatim has no state boundary data, so its display
+    # names never name the state ("Tempe, Maricopa County, 85281, United
+    # States"). First take a state the caller already typed (the "AZ" in
+    # "Tempe, AZ"), then the USPS 3-digit prefix of the first ZIP around.
+    if not state_code:
+        tail = location.split(",")[-1].strip()
+        code = tail.upper()
+        # "Tempe, AZ" ends in the code, "Mesa, Arizona" in the state name.
+        state_code = code if len(tail) == 2 and code in _ABBR_TO_NAME else _US_STATE_MAP.get(tail.lower())
+    if not state_code:
+        zip5 = next((p for p in parts if re.match(r"^\d{5}$", p)), None)
+        if zip5 is None and re.match(r"^\d{5}$", location):
+            zip5 = location
+        if zip5:
+            state_code = zip_state.state_for_zip(zip5)
+
+    # The town sits just before its county in a US display name ("Tempe,
+    # Maricopa County, ..."); scanning forward from the start picks the
+    # street or venue in front of the town, so walk back from the county
+    # (or from the end when the county is missing) past the ZIP, state and
+    # country parts.
+    city = None
+    county_at = next((i for i, p in enumerate(parts) if "county" in p.lower()), len(parts))
+    for p in reversed(parts[:county_at]):
         if (not re.match(r"^\d+$", p) and "county" not in p.lower()
-                and p.lower() not in _US_STATE_MAP and p != "United States"):
+                and p.lower() not in _US_STATE_MAP
+                and not (len(p) == 2 and p.upper() in _ABBR_TO_NAME)
+                and p != "United States"):
             city = p
             break
 
