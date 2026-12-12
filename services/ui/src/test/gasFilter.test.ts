@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { gasFilter, gasStationName } from '../lib/gasStations';
+import { gasFilter, gasStationName } from '../lib/gasStations.ts';
 
 describe('gasFilter', () => {
   test('returns correct filter expression for fuel class', () => {

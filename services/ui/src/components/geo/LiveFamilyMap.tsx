@@ -962,7 +962,7 @@ export default function LiveFamilyMap({
           aria-pressed={gasOn}
           title="Show gas stations and local fuel prices"
           data-testid="gas-toggle"
-          className={`absolute right-2 z-10 flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl border px-3 text-xs font-semibold shadow ${
+          className={`absolute right-2 z-10 flex min-h-12 min-w-11 items-center justify-center gap-1 rounded-xl border px-3 text-xs font-semibold shadow ${
             searchable ? 'top-14' : 'top-2'
           } ${
             gasOn

@@ -8,6 +8,15 @@ async function mockApi(page: Page) {
     if (url.pathname === '/api/geo/search') {
       return route.fulfill({ json: { results: [], available: true } });
     }
+    if (url.pathname === '/api/geo/fuel-prices') {
+      return route.fulfill({
+        json: {
+          location: 'Phoenix, AZ',
+          source: 'Phoenix-Mesa metro daily average',
+          prices: { regular: 3.456, midgrade: 3.789, premium: 4.123, diesel: 3.999 },
+        },
+      });
+    }
     if (url.pathname === '/api/integrations/status') {
       return route.fulfill({ json: { homehub: { enabled: true }, home_assistant: { enabled: false } } });
     }
