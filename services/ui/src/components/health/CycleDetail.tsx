@@ -162,14 +162,14 @@ function confidenceShort(confidence: string | undefined): string {
 }
 
 function formatDuration(minutes: number | null | undefined): string {
-  if (minutes == null) return '—';
+  if (minutes == null) return '-';
   const hours = Math.floor(minutes / 60);
   const rest = Math.round(minutes % 60);
   return hours > 0 ? `${hours}h ${rest}m` : `${rest}m`;
 }
 
 function formatAverage(value: number | null | undefined): string {
-  if (value == null || Number.isNaN(value)) return '—';
+  if (value == null || Number.isNaN(value)) return '-';
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }
 
@@ -230,7 +230,7 @@ function PhaseRing({ summary }: { summary: HealthCycleState['summary'] }) {
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
         <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">Cycle day</span>
-        <span className="text-2xl font-bold text-white">{summary?.cycle_day ?? '—'}</span>
+        <span className="text-2xl font-bold text-white">{summary?.cycle_day ?? '-'}</span>
         <span className="text-[9px] text-slate-500">of {length}</span>
       </div>
     </div>
@@ -690,7 +690,7 @@ export default function CycleDetail() {
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] text-slate-400">
                     <CalendarDays size={12} style={{ color: 'var(--ht-ring-2)' }} />
                     Next period {nextLabel ?? formatDayLabel(summary.next_period_start)}
-                    {nextLabel ? ` · ${formatDayLabel(summary.next_period_start)}` : ''}
+                    {nextLabel ? ` - ${formatDayLabel(summary.next_period_start)}` : ''}
                   </span>
                 )}
                 {summary?.cycle_length_used != null && (
@@ -786,7 +786,7 @@ export default function CycleDetail() {
                   onClick={() => { setSelectedDay(day); setStartDay(day); }}
                   style={cellStyle}
                   className={`relative flex h-11 flex-col items-center justify-center rounded-xl text-xs font-medium text-slate-300 transition-colors hover:bg-white/[0.05] ${isToday ? 'font-bold' : ''}`}
-                  aria-label={`${day}${notes ? ` — ${notes}` : ''}`}
+                  aria-label={`${day}${notes ? ` - ${notes}` : ''}`}
                   data-testid={`cycle-day-${day}`}
                 >
                   <span>{Number(day.slice(8))}</span>
@@ -856,9 +856,9 @@ export default function CycleDetail() {
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="cycle-predictions">
           <h2 className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Predictions and insights</h2>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <StatTile label="Average cycle" value={summary?.cycle_length_used != null ? `${summary.cycle_length_used}` : '—'} sub="days" />
-            <StatTile label="Average period" value={summary?.period_length_used != null ? `${summary.period_length_used}` : '—'} sub="days" />
-            <StatTile label="Variation" value={summary?.variation_days != null ? `${summary.variation_days}` : '—'} sub="days between cycles" />
+            <StatTile label="Average cycle" value={summary?.cycle_length_used != null ? `${summary.cycle_length_used}` : '-'} sub="days" />
+            <StatTile label="Average period" value={summary?.period_length_used != null ? `${summary.period_length_used}` : '-'} sub="days" />
+            <StatTile label="Variation" value={summary?.variation_days != null ? `${summary.variation_days}` : '-'} sub="days between cycles" />
             <StatTile label="Confidence" value={confidenceShort(summary?.confidence)} sub="estimate quality" />
           </div>
           <div className="mt-3 rounded-xl border border-white/5 bg-white/[0.02] p-3">
@@ -951,8 +951,8 @@ export default function CycleDetail() {
             <Link to="/fitness" className="inline-flex items-center text-[11px] font-semibold text-slate-400 hover:text-white pointer-coarse:min-h-11">Health hub</Link>
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <StatTile label="Sleep" value={sleepScore?.score != null ? `${sleepScore.score}` : '—'} sub={sleepMinutes != null ? formatDuration(sleepMinutes) : 'No sleep logged yet'} />
-            <StatTile label="Readiness" value={readiness?.score != null ? `${readiness.score}` : '—'} sub={readiness?.label ?? 'No readiness score yet'} />
+            <StatTile label="Sleep" value={sleepScore?.score != null ? `${sleepScore.score}` : '-'} sub={sleepMinutes != null ? formatDuration(sleepMinutes) : 'No sleep logged yet'} />
+            <StatTile label="Readiness" value={readiness?.score != null ? `${readiness.score}` : '-'} sub={readiness?.label ?? 'No readiness score yet'} />
             <StatTile label="Energy (week)" value={formatAverage(weeklyAverages.energy)} sub="Daily average, 1-5" />
             <StatTile label="Mood (week)" value={formatAverage(weeklyAverages.mood)} sub="Daily average, 1-5" />
           </div>

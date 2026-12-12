@@ -711,12 +711,12 @@ const CalendarApp = () => {
     if (view === 'agenda') {
       const start = startOfDay(focused);
       const end = addDays(start, 59);
-      return `${fmt(start, { month: 'short', day: 'numeric' })} – ${fmt(end, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+      return `${fmt(start, { month: 'short', day: 'numeric' })} - ${fmt(end, { month: 'short', day: 'numeric', year: 'numeric' })}`;
     }
     if (view === 'week') {
       const start = startOfWeek(focused);
       const end = addDays(start, 6);
-      return `${fmt(start, { month: 'short', day: 'numeric' })} – ${fmt(end, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+      return `${fmt(start, { month: 'short', day: 'numeric' })} - ${fmt(end, { month: 'short', day: 'numeric', year: 'numeric' })}`;
     }
     return focused.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   }, [view, focused]);
@@ -853,7 +853,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
             <div className="mt-16 flex flex-col items-center gap-2 text-center">
               <CalIcon size={28} aria-hidden="true" style={{ color: 'var(--os-ink-faint)' }} />
               <p className="os-display text-2xl" style={{ color: 'var(--os-ink-faint)' }}>Nothing on the agenda</p>
-              <p className="text-sm" style={{ color: 'var(--os-ink-soft)' }}>Enjoy the quiet — or add something below.</p>
+              <p className="text-sm" style={{ color: 'var(--os-ink-soft)' }}>Enjoy the quiet - or add something below.</p>
             </div>
           )}
         </div>
