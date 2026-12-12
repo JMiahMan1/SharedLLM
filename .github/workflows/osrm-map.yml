@@ -32,7 +32,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # Swap makes a build bigger than memory slow instead of killed.
+    timeout-minutes: 330
     strategy:
       fail-fast: false
       matrix:
@@ -40,53 +41,92 @@ jobs:
           # Roads, for trips (OSRM_URL)
           - profile: car
             image: ghcr.io/jmiahman1/sharedllm-osrm
+            regions: osrm/regions.txt
           # Paths, trails and sidewalks, for workout routes (OSRM_FOOT_URL)
           - profile: foot
             image: ghcr.io/jmiahman1/sharedllm-osrm-foot
+            regions: osrm/regions-foot.txt
     env:
       IMAGE: ${{ matrix.image }}
+      REGIONS: ${{ matrix.regions }}
+      # The runner's second disk (/mnt, about 70 GB) holds the downloads, the
+      # graph and the swap; the root disk has about 14 GB free.
+      WORK: /mnt/osrm
     steps:
       - uses: actions/checkout@v4
+
+      # The runner has 16 GB and no swap, and osrm-extract was killed (exit 137)
+      # whenever it needed more: five states of footpaths peaked at 15.7 GB.
+      - name: Swap
+        run: |
+          sudo swapoff -a || true
+          sudo fallocate -l 40G /mnt/osrm-swap
+          sudo chmod 600 /mnt/osrm-swap
+          sudo mkswap -q /mnt/osrm-swap
+          sudo swapon /mnt/osrm-swap
+          sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
+          # Docker's images go there too: the graph is copied into an image
+          # layer, and the root disk cannot hold two copies of it.
+          echo '{"data-root": "/mnt/docker"}' | sudo tee /etc/docker/daemon.json
+          sudo systemctl restart docker
+          free -g; df -h / /mnt
 
       - name: Regions
         id: regions
         run: |
-          if [ -n "${{ github.event.inputs.regions }}" ]; then
+          if [ -n "${{ github.event.inputs.regions }}" ] && [ "${{ matrix.profile }}" = car ]; then
             echo "${{ github.event.inputs.regions }}" | tr ' ' '\n' | grep -E '^https://download\.geofabrik\.de/.+\.osm\.pbf$' > osrm/regions.txt.new
             { grep '^#' osrm/regions.txt; cat osrm/regions.txt.new; } > osrm/regions.tmp && mv osrm/regions.tmp osrm/regions.txt
           fi
-          grep -v '^#' osrm/regions.txt | grep -v '^\s*$' > urls.txt
+          grep -v '^#' "$REGIONS" | grep -v '^\s*$' > urls.txt
           test -s urls.txt
           cat urls.txt
+          # The image records the list it was built from (Dockerfile copies regions.txt).
+          [ "$REGIONS" = osrm/regions.txt ] || cp "$REGIONS" osrm/regions.txt
+          echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+          echo "key=$(sha256sum urls.txt | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      # Geofabrik refreshes daily; a month-old download is current enough for a
+      # rebuild in the same month (a failed build retried, a state added).
+      - name: Downloads cache
+        uses: actions/cache@v4
+        with:
+          path: /mnt/osrm/dl
+          key: osrm-dl-${{ steps.regions.outputs.month }}-${{ steps.regions.outputs.key }}
+          restore-keys: osrm-dl-${{ steps.regions.outputs.month }}-
 
       - name: Download and merge
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
-          mkdir -p dl osrm/data
-          i=0
+          mkdir -p "$WORK/dl" "$WORK/ctx/data"
+          cp osrm/Dockerfile osrm/regions.txt "$WORK/ctx/"
+          files=()
           while read -r url; do
-            i=$((i+1)); curl -fsSL --retry 5 --retry-delay 30 --retry-all-errors -o "dl/$i.osm.pbf" "$url"
+            # Named after the region, so the cache keeps each state once.
+            f="$WORK/dl/$(basename "$url")"
+            [ -s "$f" ] || curl -fsSL --retry 5 --retry-delay 30 --retry-all-errors -o "$f" "$url"
+            files+=("$f")
           done < urls.txt
-          if [ "$(ls dl | wc -l)" = 1 ]; then mv dl/1.osm.pbf osrm/data/region.osm.pbf
-          else osmium merge dl/*.osm.pbf -o osrm/data/region.osm.pbf; fi
-          ls -lh osrm/data
+          if [ "${#files[@]}" = 1 ]; then cp "${files[0]}" "$WORK/ctx/data/region.osm.pbf"
+          else osmium merge "${files[@]}" -o "$WORK/ctx/data/region.osm.pbf"; fi
+          ls -lh "$WORK/dl" "$WORK/ctx/data"
 
       - name: Prepare (extract, partition, customize)
         run: |
-          run() { docker run --rm -v "$PWD/osrm/data:/data" "$OSRM" "$@"; }
+          run() { docker run --rm -v "$WORK/ctx/data:/data" "$OSRM" "$@"; }
           run osrm-extract -p /opt/${{ matrix.profile }}.lua /data/region.osm.pbf
           run osrm-partition /data/region.osrm
           run osrm-customize /data/region.osrm
-          rm osrm/data/region.osm.pbf
+          rm "$WORK/ctx/data/region.osm.pbf"
+          sudo chown -R "$(id -u):$(id -g)" "$WORK/ctx/data"
           # OSRM runs as root and writes region.osrm.fileIndex mode 0700; the
           # image build reads the context as the runner user, so that file was
           # copied empty and osrm-routed could not map it.
-          sudo chown -R "$(id -u):$(id -g)" osrm/data
-          chmod -R a+rX osrm/data
-          if find osrm/data -type f -size 0 | grep -q .; then
-            echo "empty map files:"; find osrm/data -type f -size 0; exit 1
+          chmod -R a+rX "$WORK/ctx/data"
+          if find "$WORK/ctx/data" -type f -size 0 | grep -q .; then
+            echo "empty map files:"; find "$WORK/ctx/data" -type f -size 0; exit 1
           fi
-          du -sh osrm/data
+          du -sh "$WORK/ctx/data"; df -h / /mnt
 
       - uses: docker/login-action@v3
         with:
@@ -99,8 +139,8 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
-          context: osrm
-          file: osrm/Dockerfile
+          context: /mnt/osrm/ctx
+          file: /mnt/osrm/ctx/Dockerfile
           push: true
           platforms: linux/amd64
           tags: |
