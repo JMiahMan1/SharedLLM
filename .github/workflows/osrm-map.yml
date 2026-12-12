@@ -49,11 +49,26 @@ jobs:
     env:
       IMAGE: ${{ matrix.image }}
       REGIONS: ${{ matrix.regions }}
-      # The runner's second disk (/mnt, about 70 GB) holds the downloads, the
-      # graph and the swap; the root disk has about 14 GB free.
+      # The downloads, the graph and the swap live under /mnt. On the current
+      # runner image /mnt is on the one 145 GB disk with everything else
+      # (about 47 GB free), so the Free disk step below matters.
       WORK: /mnt/osrm
     steps:
       - uses: actions/checkout@v4
+
+      # The image build copies the graph about three times (context, layer,
+      # compressed push), and Docker 29 keeps layers in containerd's store,
+      # which data-root does not move. With Texas added (Dec 12) the disk
+      # filled during Build and push and the runner died. The preinstalled
+      # toolchains this job never uses are 30+ GB.
+      - name: Free disk
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/boost /usr/local/julia* \
+            /usr/local/share/powershell /usr/share/miniconda || true
+          sudo docker image prune -af >/dev/null || true
+          df -h /
 
       # The runner has 16 GB and no swap, and osrm-extract was killed (exit 137)
       # whenever it needed more: five states of footpaths peaked at 15.7 GB.
@@ -146,3 +161,11 @@ jobs:
           tags: |
             ${{ env.IMAGE }}:latest
             ${{ env.IMAGE }}:${{ github.sha }}
+
+      # When the disk fills, the runner can die before its log is uploaded;
+      # this leaves a record of where the space went.
+      - name: Disk report
+        if: always()
+        run: |
+          df -h / /mnt || true
+          sudo du -sh /mnt/* /var/lib/containerd /var/lib/docker 2>/dev/null || true
