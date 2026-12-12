@@ -88,7 +88,7 @@ test('the Gas toggle shows the area price, clear of the search box and zoom butt
   expect(queries.length).toBeGreaterThan(0);
   for (const query of queries) expect(query).toMatch(/^-?\d+\.\d{2},-?\d+\.\d{2}$/);
   expect(await overflowing(page)).toEqual([]);
-  await page.screenshot({ path: '../.tmp/map-gas-' + info.project.name + '.png' });
+  await page.screenshot({ path: '../../.tmp/map-gas-' + info.project.name + '.png' });
 
   // Zooming back out hides the area price again.
   await page.locator('.maplibregl-ctrl-zoom-out').click();
