@@ -19,6 +19,17 @@ const TILES_PATH = '/map-tiles/north-america-latest/{z}/{x}/{y}';
 export const MAP_ATTRIBUTION = '\u00a9 OpenStreetMap contributors \u00b7 OpenMapTiles schema';
 export const MAP_MAX_ZOOM = 16;
 
+/**
+ * Where tiles and label fonts come from: the Jarvis server, unless a build sets
+ * VITE_MAP_TILES_ORIGIN. The live map test (e2e/map-live) sets it so the page
+ * and the tiles are on different origins, as they are in the phone app, and a
+ * cross-origin (CORS) failure shows up as a blank map in the test too.
+ */
+export function mapServerOrigin(): string {
+  const override = (import.meta.env.VITE_MAP_TILES_ORIGIN as string | undefined)?.trim();
+  return (override || getServerOrigin()).replace(/\/+$/, '');
+}
+
 /** Read at call time so tests and the dev server can change location. */
 export function tileArchiveUrl(): string {
   const override = (import.meta.env.VITE_MAP_TILES_URL as string | undefined)?.trim();
@@ -43,7 +54,7 @@ export function createVectorSource(): {
   maxzoom: number;
   attribution: string;
 } {
-  const origin = getServerOrigin().replace(/\/+$/, '');
+  const origin = mapServerOrigin();
   return {
     type: 'vector',
     tiles: [`${origin}/map-tiles/north-america-latest/{z}/{x}/{y}`],
@@ -77,7 +88,7 @@ export function createBaseStyle(scheme: MapScheme): VectorStyle {
 
   return {
     version: 8,
-    glyphs: `${getServerOrigin().replace(/\/+$/, '')}/map-tiles/font/{fontstack}/{range}`,
+    glyphs: `${mapServerOrigin()}/map-tiles/font/{fontstack}/{range}`,
     sources: {
       omt: {
         ...createVectorSource(),

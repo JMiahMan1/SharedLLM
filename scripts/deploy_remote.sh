@@ -754,6 +754,15 @@ then
         echo "[FAIL] Deployment Failed: a stale service address is left over (see the wiring lines above)."
         exit 1
     fi
+    # The phone app loads map tiles cross-origin (its pages come from
+    # https://localhost). On 2026-12-11 a doubled CORS header made every phone's
+    # map black while desktop browsers looked fine; this asks the way the app does.
+    DEPLOY_STEP="checking the phones can load the map"
+    # shellcheck disable=SC2029,SC2086
+    if ! ssh $SSH_OPTS "$HOST" "cd '$DIR' && python3 scripts/check_map_tiles.py" | tee -a "$REMOTE_LOG"; then
+        echo "[FAIL] Deployment Failed: phones cannot load the map (see the map tiles lines above)."
+        exit 1
+    fi
     echo "[OK] Deployment Verification Successful."
 else
     echo "[FAIL] Deployment Failed."
