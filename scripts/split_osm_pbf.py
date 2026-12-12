@@ -7,6 +7,8 @@ state keeps one Postgres connection open while the place_insert trigger
 leaks memory outside Postgres's own accounting (about 270 bytes per OSM
 object), and the container was OOM killed partway through every state on
 2026-12-12, at 4 GB and at 6 GB. A fresh connection per chunk frees it.
+The default is 1M objects per chunk: 2M still ran out of memory in
+Denver's part of Colorado.
 
 Objects keep the file's order (nodes, then ways, then relations), so a way
 in a later chunk finds its nodes in osm2pgsql's middle tables from an
@@ -58,7 +60,7 @@ def main() -> int:
     if len(sys.argv) < 3:
         print(__doc__, file=sys.stderr)
         return 2
-    size = int(sys.argv[3]) if len(sys.argv) > 3 else 2_000_000
+    size = int(sys.argv[3]) if len(sys.argv) > 3 else 1_000_000
     splitter = Splitter(sys.argv[2], size)
     splitter.apply_file(sys.argv[1])
     splitter.close()
