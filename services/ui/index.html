@@ -4,17 +4,44 @@
     <script>
       (function() {
         try {
-          const saved = localStorage.getItem('jarvis_dark_mode') || localStorage.getItem('jarvis_theme') || 'dark';
-          let dark = saved === 'dark';
-          if (saved === 'system') {
-            dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+          // Replayed theme boot cache, written by siteTheme.ts on every apply.
+          // When present it wins over the dark-mode guess: it carries the
+          // user's actual theme, so the first frame is already in their colours.
+          var cached = null;
+          try {
+            cached = JSON.parse(localStorage.getItem('jarvis_site_theme_boot') || 'null');
+          } catch (parseErr) {
+            cached = null;
+          }
+          var dark;
+          if (cached && (cached.scheme === 'dark' || cached.scheme === 'light')) {
+            dark = cached.scheme === 'dark';
+          } else {
+            cached = null;
+            var saved = localStorage.getItem('jarvis_dark_mode') || localStorage.getItem('jarvis_theme') || 'dark';
+            dark = saved === 'dark';
+            if (saved === 'system') {
+              dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+            }
+          }
+          var root = document.documentElement;
+          if (cached && cached.vars) {
+            for (var name in cached.vars) {
+              if (Object.prototype.hasOwnProperty.call(cached.vars, name)) {
+                root.style.setProperty(name, cached.vars[name]);
+              }
+            }
+            root.setAttribute('data-theme-id', cached.id);
+            root.setAttribute('data-site-theme-active', '1');
+            root.setAttribute('data-theme-scheme', cached.scheme);
+            root.style.colorScheme = cached.scheme;
           }
           if (dark) {
-            document.documentElement.classList.add('dark');
+            root.classList.add('dark');
           } else {
-            document.documentElement.classList.remove('dark');
+            root.classList.remove('dark');
           }
-          
+
           // Apply to body as soon as it mounts to prevent background gradient FOUC
           if (document.body) {
             document.body.classList.add(dark ? 'night-mode' : 'day-mode');
@@ -39,11 +66,14 @@
     <title>Jarvis OS | Family AI Home</title>
     <style>
       body { margin: 0; background-color: var(--color-bg-base, #0f172a); font-family: system-ui, -apple-system, sans-serif; }
-      #splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(circle at top left, #1e1b4b, #0f172a); z-index: 9999; transition: opacity 0.3s; }
+      /* Splash in the user's colours from the first frame: the boot script has
+         already set the theme vars when this paints. The fallbacks keep the old
+         indigo look for a cache-less first ever launch. */
+      #splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(circle at top left, var(--site-bg-glow-a, #1e1b4b), var(--color-bg-base, #0f172a)); z-index: 9999; transition: opacity 0.3s; }
       #splash.hidden { opacity: 0; pointer-events: none; }
-      #splash .title { color: #6366f1; font-size: 1.25rem; font-weight: 700; margin-bottom: 1rem; animation: pulse 2s ease-in-out infinite; }
+      #splash .title { color: var(--site-accent, #6366f1); font-size: 1.25rem; font-weight: 700; margin-bottom: 1rem; animation: pulse 2s ease-in-out infinite; }
       #splash .bar { width: 12rem; height: 4px; background: rgba(255,255,255,0.1); border-radius: 999px; overflow: hidden; }
-      #splash .bar::after { content: ''; display: block; width: 30%; height: 100%; background: #6366f1; border-radius: 999px; animation: slide 1.5s ease-in-out infinite; }
+      #splash .bar::after { content: ''; display: block; width: 30%; height: 100%; background: var(--site-accent, #6366f1); border-radius: 999px; animation: slide 1.5s ease-in-out infinite; }
       @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
       @keyframes slide { 0% { transform: translateX(-100%); } 50% { transform: translateX(250%); } 100% { transform: translateX(250%); } }
     </style>
