@@ -32,7 +32,8 @@ export default defineConfig({
   projects: [
     { name: 'map-live-android', use: { ...devices['Pixel 7'] } },
     { name: 'map-live-small-phone', use: { ...devices['Pixel 5'], viewport: { width: 360, height: 740 } } },
-    { name: 'map-live-iphone', use: { ...devices['iPhone 14'] } },
+    // iPhone screen and touch in Chromium: WebKit is not installed everywhere.
+    { name: 'map-live-iphone', use: { ...devices['iPhone 14'], browserName: 'chromium' } },
     { name: 'map-live-desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
   ],
 });
