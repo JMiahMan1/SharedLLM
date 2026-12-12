@@ -9,6 +9,8 @@ import './themes/theme-remap.css';
 import App from './App.tsx';
 import ErrorBoundary from './components/ErrorBoundary.tsx';
 import { startBackgroundTask, finishBackgroundTask } from './lib/backgroundTask';
+import { applySiteTheme } from './themes/siteTheme';
+import { themeRegistry } from './themes/registry';
 
 const rootElement = document.getElementById('root');
 
@@ -67,6 +69,18 @@ function BackgroundTaskManager() {
   }, []);
 
   return null;
+}
+
+// First paint: the boot script in index.html already put the cached theme on
+// the root; re-apply it through the real registry synchronously so React's
+// first frame is built on canonical vars. Only resolvable (built-in) themes:
+// a custom pack that is not loaded yet keeps the boot script's vars, which
+// already match, and must not be replaced by the aurora fallback.
+const bootThemeId =
+  document.documentElement.getAttribute('data-theme-id') ||
+  localStorage.getItem('jarvis_site_theme_id');
+if (bootThemeId && themeRegistry.getTheme(bootThemeId)) {
+  applySiteTheme(bootThemeId);
 }
 
 createRoot(rootElement).render(
