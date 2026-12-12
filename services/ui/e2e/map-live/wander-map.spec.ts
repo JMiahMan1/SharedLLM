@@ -46,7 +46,9 @@ test('the family map draws real roads and labels from the tile server', async ({
   const tileFailures: string[] = [];
   const tileLoads: number[] = [];
   page.on('requestfailed', (r) => {
-    if (r.url().includes('/map-tiles/')) tileFailures.push(`${r.url()} ${r.failure()?.errorText}`);
+    // ERR_ABORTED is MapLibre cancelling tiles it no longer needs as the map moves.
+    const why = r.failure()?.errorText ?? '';
+    if (r.url().includes('/map-tiles/') && !why.includes('ERR_ABORTED')) tileFailures.push(`${r.url()} ${why}`);
   });
   page.on('response', (r) => {
     if (r.url().includes('/map-tiles/')) tileLoads.push(r.status());
