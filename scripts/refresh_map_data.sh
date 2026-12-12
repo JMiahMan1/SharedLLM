@@ -56,21 +56,43 @@ loaded=()
 
 if [ "$DO_SEARCH" = 1 ]; then
     N=sharedllm_nominatim
+    # Each state is loaded in chunks, one add-data run per chunk: a single
+    # run over a whole state was OOM killed every time (see
+    # scripts/split_osm_pbf.py). add-data only loads; "nominatim index"
+    # afterwards is what makes the new places searchable.
+    docker cp scripts/split_osm_pbf.py "$N":/tmp/split_osm_pbf.py
     for url in "${URLS[@]}"; do
         name=$(basename "$url" -latest.osm.pbf)
         file="/tmp/refresh-$name.osm.pbf"
         echo "--- search: $name"
+        ok=0
         # shellcheck disable=SC2016
         if docker exec "$N" curl -fsSL --retry 5 --retry-delay 30 --retry-all-errors -o "$file" "$url" \
             && docker exec "$N" chown nominatim:nominatim "$file" \
-            && docker exec "$N" sh -c 'cd "$PROJECT_DIR" && sudo -E -u nominatim nice -n 10 \
-                   nominatim add-data --file "$1" --threads 2 --osm2pgsql-cache 300' _ "$file"; then
+            && chunks=$(docker exec -u nominatim "$N" python3 /tmp/split_osm_pbf.py "$file" "/tmp/chunk-$name"); then
+            ok=1
+            for chunk in $chunks; do
+                if ! docker exec "$N" sh -c 'cd "$PROJECT_DIR" && sudo -E -u nominatim nice -n 10 \
+                       nominatim add-data --file "$1" --threads 2 --osm2pgsql-cache 300' _ "$chunk"; then
+                    ok=0
+                    break
+                fi
+            done
+        fi
+        if [ "$ok" = 1 ]; then
             loaded+=("$name")
         else
             failed+=("search:$name")
         fi
-        docker exec "$N" rm -f "$file"
+        docker exec "$N" sh -c 'rm -f "$1" /tmp/chunk-"$2"-*.osm.pbf' _ "$file" "$name"
     done
+    if [ "${#loaded[@]}" -gt 0 ]; then
+        echo "--- search: indexing"
+        # shellcheck disable=SC2016
+        if ! docker exec "$N" sh -c 'cd "$PROJECT_DIR" && sudo -E -u nominatim nice -n 10 nominatim index --threads 2'; then
+            failed+=("search:index")
+        fi
+    fi
 fi
 
 if [ "$DO_ROADS" = 1 ]; then
