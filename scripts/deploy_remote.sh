@@ -193,7 +193,7 @@ SSH_OPTS="-o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout
 DEPLOY_STEP="syncing config files"
 REMOTE_LOG=$(mktemp "${TMPDIR:-/tmp}/deploy_remote.XXXXXX")
 notify_deploy_result() {
-    local status=$? commit title body priority reason
+    local status=$? commit title body priority reason wiring
     commit=$(sed -n 's/^Server now at commit: //p' "$REMOTE_LOG" 2>/dev/null | tail -1)
     [ -n "$commit" ] || commit=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
     commit="$commit $(git log -1 --format=%s "$commit" 2>/dev/null || true)"
@@ -210,6 +210,13 @@ notify_deploy_result() {
         title="Deploy finished"
         body="${commit% } on ${BRANCH:-unknown}. Services: ${SERVICES}"
         priority=2
+        wiring=$(grep -F '[WARN] wiring:' "$REMOTE_LOG" 2>/dev/null | sed 's/^ *\[WARN\] wiring: *//' || true)
+        if [ -n "$wiring" ]; then
+            title="Deploy finished, with wiring warnings"
+            body="${body}. Wiring: $(printf '%s' "$wiring" | head -3 | paste -sd ';' -)"
+            [ "$(printf '%s\n' "$wiring" | wc -l)" -gt 3 ] && body="${body}; and more (scripts/check_stack_wiring.py)"
+            priority=3
+        fi
     else
         reason=$(grep -F '[FAIL]' "$REMOTE_LOG" 2>/dev/null | tail -1 | sed 's/^ *\[FAIL\] *//' || true)
         title="Deploy failed"
@@ -729,6 +736,20 @@ then
     # shellcheck disable=SC2086
     if ! verify_deployed_revisions "${BUILT_SHA:-}" "$REMOTE_LOG" $SERVICES; then
         echo "[FAIL] Deployment Failed: a service is not running the image CI built (see above)."
+        exit 1
+    fi
+    # A deploy is when the Docker network gets rebuilt, and on 2026-12-10 that
+    # left old container addresses in Identity's settings and in the server-only
+    # data/execution-resolv.conf: texts and Home Assistant broke with every
+    # health check green. scripts/check_stack_wiring.py fails on a stale address
+    # and warns on anything a host-network service cannot reach; the warnings
+    # go into the admins' deploy notice.
+    DEPLOY_STEP="checking the stack's wiring"
+    # shellcheck disable=SC2029,SC2086
+    if ! ssh $SSH_OPTS "$HOST" "cd '$DIR' && python3 scripts/check_stack_wiring.py" | tee -a "$REMOTE_LOG"; then
+        # Not added to REMOTE_LOG: the admins' notice names the last [FAIL] there,
+        # which is the wiring line saying which address is stale.
+        echo "[FAIL] Deployment Failed: a stale service address is left over (see the wiring lines above)."
         exit 1
     fi
     echo "[OK] Deployment Verification Successful."
