@@ -28,6 +28,10 @@ MOVING_SPEED_MPS = 2.0
 #: straight-line distance must drop by this fraction, over the window.
 ETA_DROP_S = 120.0
 DIST_DROP_PCT = 0.25
+#: Without a fast fix, the person must have covered at least this much
+#: ground (metres, first fix to last): GPS jitter while parked moves a few
+#: tens of metres and must not read as travelling.
+MIN_MOVE_M = 200.0
 
 
 def distance(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -48,11 +52,12 @@ def path_distance(fixes: list[dict[str, Any]]) -> float:
 
 
 def is_moving(fixes: list[dict[str, Any]]) -> bool:
-    """Whether the person moved in the window: a fast fix, or any distance
-    covered between fixes."""
+    """Whether the person moved in the window: a fast fix, or real ground
+    covered from the first fix to the last (not GPS jitter)."""
     if any(float(f.get("spd") or 0) >= MOVING_SPEED_MPS for f in fixes):
         return True
-    return path_distance(fixes) > 0.0
+    a, b = fixes[0], fixes[-1]
+    return distance(a["lat"], a["lon"], b["lat"], b["lon"]) >= MIN_MOVE_M
 
 
 def distance_to_place(fix: dict[str, Any], place: dict[str, Any]) -> float:
@@ -103,6 +108,9 @@ def heading_decision(
         if start_d <= 0.0:
             continue
         end_d = distance_to_place(end, place)
+        # Already there: arriving is the presence code's job, not "on the way".
+        if end_d <= float(place.get("radius") or 100.0):
+            continue
         eta_dropped = (start_route["duration_s"] - end_route["duration_s"]) >= ETA_DROP_S
         dist_dropped = (start_d - end_d) >= DIST_DROP_PCT * start_d
         if not (eta_dropped or dist_dropped):

@@ -883,8 +883,9 @@ async def _heading_window_fixes(r, clean: str, now: float) -> list[dict]:
     return fixes
 
 
-async def _heading_places(clean: str, viewer: str | None, is_admin: str | None) -> list[dict]:
-    """The places a heading may point at, home first.
+async def _heading_places(clean: str, viewer: str | None, is_admin: str | None) -> tuple[list[dict], str]:
+    """The places a heading may point at, home first, and the scope they
+    were chosen under ("own" or "family"), which keys the cache.
 
     A private place is only usable when the viewer is the person or a
     privileged caller, so no private place is ever named on someone
@@ -893,7 +894,7 @@ async def _heading_places(clean: str, viewer: str | None, is_admin: str | None) 
     viewer_clean = (viewer or "").split(".")[-1].strip().lower()
     can_see_private = _is_privileged_viewer(viewer, is_admin) or viewer_clean == clean
     places = hub_places.for_person(zones, clean) if can_see_private else hub_places.family(zones)
-    return heading.order_places(places)
+    return heading.order_places(places), ("own" if can_see_private else "family")
 
 
 async def _heading_route_between(a: tuple[float, float], b: tuple[float, float]) -> dict | None:
@@ -902,29 +903,34 @@ async def _heading_route_between(a: tuple[float, float], b: tuple[float, float])
     return await map_match.route(a, b, server, profile=profile)
 
 
-async def _heading_decision(r, clean: str, viewer: str | None, is_admin: str | None) -> dict:
+#: At most this many places are checked by road per decision (two routes
+#: each); home comes first, so the usual answer is found early.
+HEADING_MAX_PLACES = 8
+
+
+async def _heading_decision(r, clean: str, places: list[dict]) -> dict:
     """The heading decision for one person, from their fixes in the window.
 
-    Each place gets a route from the first fix and a route from the last
-    fix of the window, so the pure decision can compare the window's start
-    against its end."""
+    Places are checked in order and the first match wins, so routes are
+    only asked for until one is found. Each checked place gets a route from
+    the first fix and one from the last fix of the window, so the pure
+    decision can compare the window's start against its end."""
     now = time.time()
     fixes = await _heading_window_fixes(r, clean, now)
     if len(fixes) < heading.MIN_FIXES or not heading.is_moving(fixes):
         return {"heading_to": None}
-    places = await _heading_places(clean, viewer, is_admin)
-    etas = []
-    for place in places:
-        start_route = await _heading_route_between(
-            (float(fixes[0]["lat"]), float(fixes[0]["lon"])),
-            (float(place["latitude"]), float(place["longitude"])),
-        )
-        end_route = await _heading_route_between(
-            (float(fixes[-1]["lat"]), float(fixes[-1]["lon"])),
-            (float(place["latitude"]), float(place["longitude"])),
-        )
-        etas.append({"start": start_route, "end": end_route})
-    return heading.heading_decision(fixes, places, etas, now=now)
+    first = (float(fixes[0]["lat"]), float(fixes[0]["lon"]))
+    last = (float(fixes[-1]["lat"]), float(fixes[-1]["lon"]))
+    for place in places[:HEADING_MAX_PLACES]:
+        target = (float(place["latitude"]), float(place["longitude"]))
+        eta = {
+            "start": await _heading_route_between(first, target),
+            "end": await _heading_route_between(last, target),
+        }
+        result = heading.heading_decision(fixes, [place], [eta], now=now)
+        if result["heading_to"]:
+            return result
+    return {"heading_to": None}
 
 
 @app.get("/people/{user}/heading")
@@ -948,11 +954,14 @@ async def get_person_heading(
     r = await get_redis()
     if not r:
         raise HTTPException(status_code=503, detail="Store unavailable")
-    key = f"geo:heading:{clean}"
+    places, scope = await _heading_places(clean, viewer, is_admin)
+    # Keyed by scope too: an answer naming the person's private place must
+    # never be served from the cache to someone who may not see it.
+    key = f"geo:heading:{clean}:{scope}"
     cached = await r.get(key)
     if cached is not None:
         return json.loads(cached)
-    result = await _heading_decision(r, clean, viewer, is_admin)
+    result = await _heading_decision(r, clean, places)
     await r.set(key, json.dumps(result), ex=HEADING_CACHE_S)
     return result
 

@@ -38,7 +38,7 @@ def _pair(start, end):
 def test_approaching_to_home_reports_the_drop():
     """The person moved toward home and the road ETA dropped by at least
     two minutes over the window, so home is the heading."""
-    fixes = [_fix(0, 39.80, -104.99), _fix(60, 39.74, -104.99)]
+    fixes = [_fix(0, 39.80, -104.99), _fix(60, 39.745, -104.99)]
     etas = [_pair(_route(900.0), _route(300.0))]
     out = heading_mod.heading_decision(fixes, [HOME], etas, now=1000.0)
     assert out["heading_to"] == {"name": "Home", "id": "zone.home"}
@@ -49,7 +49,7 @@ def test_approaching_to_home_reports_the_drop():
 def test_a_distance_drop_alone_counts():
     """No ETA drop (the road time did not move), but the straight-line
     distance to home fell by at least 25 percent over the window."""
-    fixes = [_fix(0, 39.80, -104.99), _fix(60, 39.7395, -104.9903)]
+    fixes = [_fix(0, 39.80, -104.99), _fix(60, 39.745, -104.9903)]
     etas = [_pair(_route(900.0), _route(900.0))]
     out = heading_mod.heading_decision(fixes, [HOME], etas, now=1000.0)
     assert out["heading_to"] == {"name": "Home", "id": "zone.home"}
@@ -75,6 +75,22 @@ def test_too_few_fixes_has_no_heading():
     """One fix in the window is not a comparison over the window."""
     fixes = [_fix(0, 39.80, -104.99)]
     etas = [_pair(_route(900.0), _route(300.0))]
+    out = heading_mod.heading_decision(fixes, [HOME], etas, now=1000.0)
+    assert out == {"heading_to": None}
+
+
+def test_gps_jitter_while_parked_is_not_moving():
+    """Parked 150 m from home with fixes wandering 40 m: not travelling."""
+    fixes = [_fix(0, 39.7405, -104.9903), _fix(60, 39.74085, -104.9903)]
+    etas = [_pair(_route(120.0), _route(60.0))]
+    out = heading_mod.heading_decision(fixes, [HOME], etas, now=1000.0)
+    assert out == {"heading_to": None}
+
+
+def test_already_at_the_place_has_no_heading():
+    """The last fix is inside home's radius: that is arriving, not on the way."""
+    fixes = [_fix(0, 39.80, -104.99), _fix(60, 39.7393, -104.9903)]
+    etas = [_pair(_route(900.0), _route(10.0))]
     out = heading_mod.heading_decision(fixes, [HOME], etas, now=1000.0)
     assert out == {"heading_to": None}
 
@@ -132,7 +148,7 @@ def _stub_heading_backend(monkeypatch, home=HOME, work=WORK):
     redis = _FakeRedis({
         "geo:history:gracie": [
             _fix(now - 300, 39.80, -104.99),
-            _fix(now - 60, 39.7395, -104.9903),
+            _fix(now - 60, 39.7450, -104.9903),
         ],
     })
 
@@ -174,7 +190,7 @@ def test_endpoint_caches_the_decision_per_person(monkeypatch):
     client = TestClient(geo.app, headers=SECRET)
     r = client.get("/people/gracie/heading")
     assert r.status_code == 200, r.text
-    assert "geo:heading:gracie" in redis.store
+    assert "geo:heading:gracie:own" in redis.store
     r2 = client.get("/people/gracie/heading")
     assert r2.status_code == 200, r2.text
     assert r2.json() == r.json()

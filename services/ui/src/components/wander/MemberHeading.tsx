@@ -25,12 +25,13 @@ export default function MemberHeading({
     return null;
   }
   const mins = Math.max(1, Math.round(query.data.eta_s / 60));
+  const where = target.name.trim().toLowerCase() === "home" ? "home" : `to ${target.name}`;
   return (
     <span
       data-testid="member-heading"
       className="text-xs text-emerald-300"
     >
-      Heading {target.name}, about {mins} min
+      Heading {where}, about {mins} min
     </span>
   );
 }
