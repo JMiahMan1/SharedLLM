@@ -743,10 +743,10 @@ class RavenWorker:
                 self._capacity_held = False
             return False
         now = time.time()
-        if now < getattr(self, "_capacity_next_probe", 0.0):
+        # Only back off when we have already confirmed the server is full.
+        if getattr(self, "_capacity_held", False) and now < getattr(self, "_capacity_next_probe", 0.0):
             await asyncio.sleep(2.0)
             return True
-        self._capacity_next_probe = now + 10.0
         available = await self._local_slots_available()
         if available is not False:
             if getattr(self, "_capacity_held", False):
@@ -755,6 +755,7 @@ class RavenWorker:
                     waiting = await self.job_queue.queued_count()
                     log.warning(f"[Worker] A model slot is free: resuming {waiting} queued job(s).")
             return False
+        # Confirmed full: hold deferrable work and probe again after a short backoff.
         if not getattr(self, "_capacity_held", False):
             self._capacity_held = True
             waiting = await self.job_queue.queued_count()
@@ -762,6 +763,7 @@ class RavenWorker:
                 "[Worker] The model server is at capacity: leaving %s queued job(s) "
                 "waiting for a free slot.", waiting,
             )
+        self._capacity_next_probe = now + 10.0
         await asyncio.sleep(2.0)
         return True
 
