@@ -69,7 +69,7 @@
       /* Splash in the user's colours from the first frame: the boot script has
          already set the theme vars when this paints. The fallbacks keep the old
          indigo look for a cache-less first ever launch. */
-      #splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(circle at top left, var(--site-bg-glow-a), var(--color-bg-base, #0f172a)); z-index: 9999; transition: opacity 0.3s; }
+      #splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(circle at top left, var(--site-bg-glow-a, #1e1b4b), var(--color-bg-base, #0f172a)); z-index: 9999; transition: opacity 0.3s; }
       #splash.hidden { opacity: 0; pointer-events: none; }
       #splash .title { color: var(--site-accent, #6366f1); font-size: 1.25rem; font-weight: 700; margin-bottom: 1rem; animation: pulse 2s ease-in-out infinite; }
       #splash .bar { width: 12rem; height: 4px; background: rgba(255,255,255,0.1); border-radius: 999px; overflow: hidden; }
