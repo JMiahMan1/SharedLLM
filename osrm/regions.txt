@@ -12,3 +12,4 @@ https://download.geofabrik.de/north-america/us/new-mexico-latest.osm.pbf
 https://download.geofabrik.de/north-america/us/utah-latest.osm.pbf
 https://download.geofabrik.de/north-america/us/colorado-latest.osm.pbf
 https://download.geofabrik.de/north-america/us/nevada-latest.osm.pbf
+https://download.geofabrik.de/north-america/us-west/us-west-latest.osm.pbf
