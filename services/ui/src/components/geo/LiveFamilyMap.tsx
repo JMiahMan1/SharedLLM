@@ -39,8 +39,8 @@ import PlaceSearch, { type PlaceSearchPick } from './PlaceSearch';
 import type { DirectionsRoute } from '../../types/api';
 import { drawRoutes, routeBounds, ROUTE_LAYERS } from '../../lib/routeLayer';
 import {
+  GAS_LAYERS,
   GAS_PRICE_MIN_ZOOM,
-  GAS_RING_LAYER,
   drawGasStations,
   gasCentreKey,
   gasPriceChipText,
@@ -418,13 +418,18 @@ export default function LiveFamilyMap({
     const plain = () => {
       map.getCanvas().style.cursor = '';
     };
-    map.on('click', GAS_RING_LAYER, onClick as never);
-    map.on('mouseenter', GAS_RING_LAYER, pointer);
-    map.on('mouseleave', GAS_RING_LAYER, plain);
+    // Both the dot and its name are tappable: the label sits over the ring.
+    for (const layer of GAS_LAYERS) {
+      map.on('click', layer, onClick as never);
+      map.on('mouseenter', layer, pointer);
+      map.on('mouseleave', layer, plain);
+    }
     return () => {
-      map.off('click', GAS_RING_LAYER, onClick as never);
-      map.off('mouseenter', GAS_RING_LAYER, pointer);
-      map.off('mouseleave', GAS_RING_LAYER, plain);
+      for (const layer of GAS_LAYERS) {
+        map.off('click', layer, onClick as never);
+        map.off('mouseenter', layer, pointer);
+        map.off('mouseleave', layer, plain);
+      }
       gasPopupRef.current?.remove();
       gasPopupRef.current = null;
     };
