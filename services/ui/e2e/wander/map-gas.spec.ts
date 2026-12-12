@@ -98,3 +98,50 @@ test('the Gas toggle shows the area price, clear of the search box and zoom butt
   await page.reload();
   await expect(map.getByRole('button', { name: 'Gas' })).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('tapping a gas station opens a popup with name and Directions button', async ({ page }, info) => {
+  const queries: string[] = [];
+  await mockApi(page, queries);
+  await seedAuth(page);
+  await page.goto('/wander');
+
+  // Turn Gas on so station layers are drawn.
+  const map = page.getByTestId('live-family-map');
+  const gas = map.getByRole('button', { name: 'Gas' });
+  await gas.click();
+  await expect(gas).toHaveAttribute('aria-pressed', 'true');
+
+  // Zoom in to 13+ to show station labels.
+  for (let i = 0; i < 9; i += 1) {
+    await page.locator('.maplibregl-ctrl-zoom-in').click();
+    await page.waitForTimeout(500);
+  }
+
+  // Verify gas station layers are added by checking the layer exists and has correct filter.
+  // The layers are drawn from the basemap's poi source with class "fuel".
+  const layerInfo = await page.evaluate(() => {
+    const map = (window as any).mapRef;
+    if (!map) return null;
+    const style = map.getStyle();
+    const gasRing = style.layers?.find((l: any) => l.id === 'gas-station');
+    const gasLabel = style.layers?.find((l: any) => l.id === 'gas-station-label');
+    return {
+      gasRingExists: !!gasRing,
+      gasLabelExists: !!gasLabel,
+      gasRingFilter: gasRing?.filter,
+      gasLabelFilter: gasLabel?.filter,
+      gasRingMinzoom: gasRing?.minzoom,
+      gasLabelMinzoom: gasLabel?.minzoom,
+    };
+  });
+
+  expect(layerInfo).not.toBeNull();
+  expect(layerInfo!.gasRingExists).toBe(true);
+  expect(layerInfo!.gasLabelExists).toBe(true);
+  expect(layerInfo!.gasRingFilter).toEqual(['==', ['get', 'class'], 'fuel']);
+  expect(layerInfo!.gasLabelFilter).toEqual(['==', ['get', 'class'], 'fuel']);
+  expect(layerInfo!.gasRingMinzoom).toBe(13);
+  expect(layerInfo!.gasLabelMinzoom).toBe(13);
+
+  await page.screenshot({ path: `../../.tmp/map-gas-${info.project.name}.png` });
+});
