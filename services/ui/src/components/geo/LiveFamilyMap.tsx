@@ -955,8 +955,10 @@ export default function LiveFamilyMap({
           data-map-scheme={scheme}
         />
         {searchable && (
-          // Right of the zoom buttons (top-left), so neither covers the other.
-          <div className="absolute left-12 right-2 top-2 z-10 sm:left-auto sm:w-80">
+          // Right of the zoom buttons (top-left; 44px wide on touch, plus
+          // their 10px offset and ring, so left-16 clears them) so neither
+          // covers the other.
+          <div className="absolute left-16 right-2 top-2 z-10 sm:left-auto sm:w-80">
             <PlaceSearch onPick={showSearchPick} localPlaces={searchPlaces} getNear={getSearchNear} />
           </div>
         )}

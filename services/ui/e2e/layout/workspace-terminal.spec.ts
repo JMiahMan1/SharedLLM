@@ -53,7 +53,18 @@ test('the workspace terminal connects, echoes and resizes', async ({ page }, inf
   });
 
   await page.goto('/workspaces?select=demo-ws');
-  await page.getByRole('button', { name: 'Terminal', exact: true }).first().click();
+  // The activity rail (md and up) is a button titled Terminal; a phone has no
+  // rail and switches views with the bottom tabs, which are role=tab. Either
+  // way the named control opens the terminal. The rail button comes first in
+  // the DOM but is hidden on phones, so wait for the one that is on screen.
+  const terminalTab = page.getByRole('tab', { name: 'Terminal', exact: true });
+  const terminalButton = page.getByRole('button', { name: 'Terminal', exact: true }).first();
+  await expect.poll(async () => (await terminalTab.isVisible()) || (await terminalButton.isVisible())).toBe(true);
+  if (await terminalTab.isVisible()) {
+    await terminalTab.click();
+  } else {
+    await terminalButton.click();
+  }
   const screen = page.locator('.xterm-rows');
   await expect(screen).toContainText('raven@wsbox:/workspaces/demo-ws$');
   expect(new URL(socketUrl).searchParams.get('token')).toBe('test-key');

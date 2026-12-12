@@ -20,8 +20,8 @@ const expect = baseExpect.configure({ timeout: 15_000 });
  */
 
 const ALLOWED: Allowed[] = [
-  { where: /^(member|wander)/, finding: /under 44px: (Leaflet|OpenStreetMap)\b/,
-    why: 'the map credit Leaflet draws in its corner: an attribution, not a control the family uses' },
+  { where: /^(member|wander)/, finding: /under 44px: (MapLibre|OpenStreetMap)\b/,
+    why: 'the map credit MapLibre draws in its corner: an attribution, not a control the family uses' },
 ];
 
 interface Run { mocks: HomeMocks; errors: string[]; found: string[] }
@@ -105,7 +105,10 @@ test.describe('every family page on every form factor', () => {
     for (const tab of ['Calls', 'Announce', 'Games', 'Create']) {
       await page.getByRole('tab', { name: tab }).click();
       await expect(page.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true');
-      await page.waitForLoadState('networkidle').catch(() => {});
+      // Bounded so a request that never finishes (the dev server occasionally
+      // stalls the map worker script fetch) cannot hold the audit past the
+      // test timeout; the codebase norm elsewhere is the same bounded form.
+      await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
       await check(page, info, run, `family ${tab.toLowerCase()}`);
       if (tab === 'Announce') {
         await page.getByRole('button', { name: 'Configure alarm, sound, emoji and devices' }).click();
@@ -124,7 +127,13 @@ test.describe('every family page on every form factor', () => {
       if (!(await button.count())) continue;
       await button.click();
       await expect(page.getByTestId(`member-panel-${id}`)).toBeVisible();
-      await page.waitForLoadState('networkidle').catch(() => {});
+      // Bounded so a request that never finishes (the dev server occasionally
+      // stalls the map worker script fetch) cannot hold the audit past the
+      // test timeout: the stall makes every iteration burn the full budget,
+      // and 9 sections x 10s already exceeds the 120s test timeout. 3s still
+      // lets async data settle after a tab click; the codebase norm elsewhere
+      // is the same bounded form.
+      await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => {});
       await check(page, info, run, `member ${id}`);
     }
     done(run);
@@ -171,7 +180,10 @@ test.describe('every family page on every form factor', () => {
     const run = await open(page, '/calendar', (p) => p.getByRole('group', { name: 'Calendar view' }));
     for (const view of ['Agenda', 'Day', 'Week', 'Month']) {
       await page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name: view }).click();
-      await page.waitForLoadState('networkidle').catch(() => {});
+      // Bounded so a request that never finishes (the dev server occasionally
+      // stalls the map worker script fetch) cannot hold the audit past the
+      // test timeout; the codebase norm elsewhere is the same bounded form.
+      await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
       await check(page, info, run, `calendar ${view.toLowerCase()}`);
     }
     await page.getByRole('button', { name: 'Sources' }).click();
@@ -197,7 +209,8 @@ test.describe('every family page on every form factor', () => {
     await page.clock.setFixedTime(frozen);
     const run = await open(page, '/calendar', (p) => p.getByRole('group', { name: 'Calendar view' }), frozen);
     await page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name: 'Week' }).click();
-    await page.waitForLoadState('networkidle').catch(() => {});
+    // Bounded like the other waits here: an unfinished request must not hold the audit.
+    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
     await check(page, info, run, 'calendar week all-day frozen');
 
     for (const summary of ['Grandma visits', 'Library books due']) {

@@ -49,6 +49,18 @@ body {
   padding-bottom: calc(var(--safe-bottom) + 1rem);
 }
 
+/* MapLibre draws its zoom buttons 29px tall, sized for a mouse. On a touch
+   screen a finger needs 44px (the same bump the app's own buttons get), and
+   the layout audit fails the 29px buttons on every phone. Two class selectors
+   so this still wins over maplibre-gl.css, which loads after this file with
+   the map bundle; the icon layer fills the button and centers itself. */
+@media (pointer: coarse) {
+  .maplibregl-ctrl.maplibregl-ctrl-group button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
 /* CSS Variables */
 :root {
   /* How much of the bottom of the screen the app's bottom bar covers right
