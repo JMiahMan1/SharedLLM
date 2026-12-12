@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { gasPriceChipText } from '../lib/gasStations';
+import { gasPriceChipText } from '../lib/gasStations.ts';
 
 describe('gasPriceChipText', () => {
   test('returns null when report is undefined', () => {
