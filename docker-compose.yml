@@ -911,15 +911,16 @@ services:
       # container beside the old one on an update (services/control_plane/recreate.py).
       sharedllm.update: start-first
     restart: unless-stopped
-    # The foot graph is bigger than the road one (paths, sidewalks): ~1.2 GB idle
+    # The foot graph is the home state only (osrm/regions-foot.txt); both
+    # read their graph from disk (--mmap), so the limit is cache, not the graph.
     mem_limit: 2g
     networks:
       - sharedllm
 
   # Place names <-> coordinates on the server (geo NOMINATIM_URL), so trip
   # positions are not sent to the public Nominatim. Imports NOMINATIM_PBF_URL
-  # on first start (tens of minutes); until then, and for places outside it,
-  # geo asks the public service.
+  # on first start (tens of minutes); positions are never sent to the public
+  # service (geo labels a place outside it with coordinates).
   nominatim:
     image: mediagis/nominatim:5.3
     container_name: sharedllm_nominatim

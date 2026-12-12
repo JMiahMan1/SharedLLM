@@ -5,11 +5,14 @@
 # Nominatim. Both refresh monthly. A region a trip has been in but is missing
 # here is reported by geo (/map/regions), state by state.
 #
-# Whole multi-state groupings (us-west) are too large: the OSRM build ran out
-# of memory on the CI runner (2026-12-08). Add states one by one.
+# Add states one by one; never a multi-state grouping such as us-west (it
+# overlaps the states here and ran the build out of memory on 2026-12-08 and
+# 2026-12-11). The build machine has 16 GB plus swap: driving for these six
+# states needs more than the 16 GB, so each added state makes the build slower
+# rather than failing it. Walking routes use regions-foot.txt (home only).
 https://download.geofabrik.de/north-america/us/arizona-latest.osm.pbf
 https://download.geofabrik.de/north-america/us/new-mexico-latest.osm.pbf
 https://download.geofabrik.de/north-america/us/utah-latest.osm.pbf
 https://download.geofabrik.de/north-america/us/colorado-latest.osm.pbf
 https://download.geofabrik.de/north-america/us/nevada-latest.osm.pbf
-https://download.geofabrik.de/north-america/us-west/us-west-latest.osm.pbf
+https://download.geofabrik.de/north-america/us/california-latest.osm.pbf
