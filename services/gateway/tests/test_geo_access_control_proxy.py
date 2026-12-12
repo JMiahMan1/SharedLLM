@@ -524,7 +524,7 @@ def test_route_forwards_the_points_and_only_known_modes(make_client, monkeypatch
 # It must forward the viewer exactly like the driving proxy does, and an
 # anonymous caller must be refused before anything is sent.
 
-def test_heading_requires_anonymous_caller(anon_client, monkeypatch):
+def test_heading_refuses_an_anonymous_caller(anon_client, monkeypatch):
     _patch_geo(monkeypatch)
     assert anon_client.get("/api/geo/people/gracie/heading").status_code == 401
 

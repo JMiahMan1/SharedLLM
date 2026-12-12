@@ -24,14 +24,14 @@ describe('MemberHeading', () => {
   it('shows the heading line for a moving member', async () => {
     vi.mocked(api.getHeading).mockResolvedValue({ heading_to: { name: 'Home', id: 'zone.home' }, eta_s: 720 } as never);
     renderIt(true);
-    expect(await screen.findByText('Heading Home, about 12 min')).toBeInTheDocument();
+    expect(await screen.findByText('Heading home, about 12 min')).toBeInTheDocument();
     expect(api.getHeading).toHaveBeenCalledWith('gracie');
   });
 
   it('shows the place name when the heading is to another place', async () => {
     vi.mocked(api.getHeading).mockResolvedValue({ heading_to: { name: 'Work', id: 'zone.work' }, eta_s: 600 } as never);
     renderIt(true);
-    expect(await screen.findByText('Heading Work, about 10 min')).toBeInTheDocument();
+    expect(await screen.findByText('Heading to Work, about 10 min')).toBeInTheDocument();
   });
 
   it('shows nothing when the person is not heading anywhere', async () => {
