@@ -190,7 +190,8 @@ describe('useSiteTheme', () => {
     expect(document.documentElement.getAttribute('data-theme-id')).toBe('aurora');
   });
 
-  it('continues when server theme fetch fails (local-only)', async () => {    vi.mocked(api.getUserTheme).mockRejectedValueOnce(new Error('offline'));
+  it('continues when server theme fetch fails (local-only)', async () => {
+    vi.mocked(api.getUserTheme).mockRejectedValueOnce(new Error('offline'));
     localStorage.setItem('jarvis_site_theme_id', 'iron');
     const { result } = renderHook(() => useSiteTheme());
     await waitFor(() => expect(result.current.ready).toBe(true));
