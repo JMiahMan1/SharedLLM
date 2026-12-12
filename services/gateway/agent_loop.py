@@ -3020,7 +3020,7 @@ ALLOWED_TOOLS = {
     "workspacecreaterequest", "workspacesettingsupdaterequest",
     "systemlearningrequest", "redisinspectrequest", "discoverysyncrequest", "storageindexrequest",
     "dockercomposerequest", "identityrequest", "identitymanagerequest", "controlplanerequest", "restart_service",
-    "audiobookshelfrequest", "biblerequest", "calibrerequest", "llminforequest", "contextsearchrequest", "haconfigrequest",
+    "audiobookshelfrequest", "biblerequest", "calibrerequest", "llminforequest", "llmruntimestatusquery", "contextsearchrequest", "haconfigrequest",
     "entitysearchrequest", "logbookrequest", "homeeventsqueryrequest", "executionlogrequest",
     "documentbroadcastrequest", "nightmoderequest", "dropinrequest", "ttsrequest", "sttrequest", "storagetexttorequest",
     "audiobookregeneraterequest",
