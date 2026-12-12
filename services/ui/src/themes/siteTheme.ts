@@ -7,6 +7,12 @@ import { themeRegistry } from './registry';
 import { themeToCssVars, resolveScheme, type HealthThemeCssVars, type ThemePack, type ThemeScheme, type ThemeMotif } from './types';
 
 const LS_SITE_THEME = 'jarvis_site_theme_id';
+/**
+ * Synchronous boot cache, written on every apply and read by the inline script
+ * in index.html before anything paints. On native, Preferences is async, so
+ * without this the default theme flashes for seconds on every cold start.
+ */
+const LS_SITE_THEME_BOOT = 'jarvis_site_theme_boot';
 
 /**
  * The one active Jarvis theme. Every surface (site chrome and every dashboard
@@ -186,12 +192,41 @@ function applyScheme(scheme: ThemeScheme): void {
   SystemBars.setScheme({ scheme, ...(background ? { background } : {}) }).catch(() => undefined);
 }
 
-function applyVarsToRoot(vars: HealthThemeCssVars, scheme: ThemeScheme): void {
+/**
+ * Persist the boot cache: the theme id, its scheme and exactly the vars that
+ * were set on the root. index.html replays this before the first frame, so
+ * wrapped in try/catch (quota, private mode) because a failed write only costs
+ * one more default-theme flash, never a crash.
+ */
+function writeBootCache(themeId: string, scheme: ThemeScheme, vars: HealthThemeCssVars): void {
+  try {
+    localStorage.setItem(
+      LS_SITE_THEME_BOOT,
+      JSON.stringify({ id: themeId, scheme, vars })
+    );
+  } catch {
+    // quota / private mode: next launch falls back to the boot defaults
+  }
+  // The synchronous copy of the choice: storageSet alone writes Preferences on
+  // native, which nothing can read synchronously at startup.
+  try {
+    localStorage.setItem(LS_SITE_THEME, themeId);
+  } catch {
+    // the async Preferences copy still persists the choice
+  }
+}
+
+function applyVarsToRoot(
+  vars: HealthThemeCssVars,
+  scheme: ThemeScheme,
+  themeId: string
+): void {
   const root = document.documentElement;
   for (const [key, value] of Object.entries(vars)) {
     root.style.setProperty(key, value);
   }
   root.setAttribute('data-site-theme-active', '1');
+  writeBootCache(themeId, scheme, vars);
   applyScheme(scheme);
 }
 
@@ -265,7 +300,7 @@ export function clearSiteTheme(): void {
 export function applySiteTheme(themeId: string): string {
   const theme = themeRegistry.resolveTheme(themeId);
   const scheme = resolveScheme(theme.tokens);
-  applyVarsToRoot(siteThemeCssVars(theme.tokens), scheme);
+  applyVarsToRoot(siteThemeCssVars(theme.tokens), scheme, theme.id);
   document.documentElement.setAttribute('data-theme-id', theme.id);
   setActiveThemeId(theme.id);
   TokenBridge.setTheme({
@@ -332,9 +367,24 @@ export function useSiteTheme() {
     const cancelled = { value: false };
 
     const load = async () => {
-      const local = (await storageGet(LS_SITE_THEME)) || localStorage.getItem(LS_SITE_THEME);
+      // localStorage first (synchronous, always available), then Preferences:
+      // writeBootCache keeps localStorage current on every apply, on both web
+      // and native, so this never blocks the paint on the Preferences round
+      // trip the way Preferences-first would.
+      const local = localStorage.getItem(LS_SITE_THEME) || (await storageGet(LS_SITE_THEME));
       let nextId = local || 'aurora';
+      let appliedId: string | null = null;
       let serverPacks: ThemePack[] = [];
+
+      // Paint the locally cached theme before the network round trip: on a
+      // phone Preferences plus the server request take seconds, and the
+      // default-theme flash is exactly that wait. Only resolvable ids are
+      // applied here; a custom pack that is not loaded yet keeps the boot
+      // script's vars, which already match the user's choice, and 'aurora'
+      // must not overwrite them while waiting.
+      if (!cancelled.value && local && themeRegistry.getTheme(local)) {
+        appliedId = apply(local);
+      }
 
       try {
         // Only ask the server when we actually have a session; this hook runs
@@ -354,7 +404,10 @@ export function useSiteTheme() {
         await hydratePacksFromServer(serverPacks);
       }
       if (!cancelled.value) {
-        apply(nextId);
+        // The server answer wins only when it differs from what is already on
+        // the root; re-applying the same id would let a stale response flash
+        // over an identical cached theme.
+        if (nextId !== appliedId) apply(nextId);
         setReady(true);
       }
     };
