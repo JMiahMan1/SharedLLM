@@ -17490,6 +17490,29 @@ async def get_geo_trip_route(request: Request, trip_id: str):
     await _raise_scoped_failure(resp, "Failed to fetch trip route")
 
 
+@app.get("/api/geo/search")
+async def search_geo_places(request: Request, q: str = "", lat: float | None = None,
+                            lon: float | None = None, limit: int = 8):
+    """The maps' search box: addresses, businesses and places near lat/lon,
+    from the household's own Nominatim only (services/geo/place_search.py)."""
+    await _require_authenticated(request)
+    params: dict[str, str] = {"q": q[:200], "limit": str(max(1, min(limit, 8)))}
+    if lat is not None and lon is not None:
+        params.update(lat=f"{lat:.4f}", lon=f"{lon:.4f}")
+    async with shared_http_client() as client:
+        resp = await client.get(
+            f"{GEO_SVC}/search",
+            params=params,
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=8.0),
+        )
+        if resp.status == 200:
+            return await resp.json()
+        if resp.status == 422:
+            raise HTTPException(status_code=422, detail="Invalid search")
+    await _raise_scoped_failure(resp, "Search is unavailable")
+
+
 @app.get("/api/geo/locations/suggestions")
 async def get_geo_location_suggestions(lat: float, lon: float):
     """Nearby place-name suggestions for a coordinate (trip editing)."""

@@ -67,11 +67,17 @@ Free alternatives that do allow offline (still OSM-derived data):
 
 ## Gaps, prioritized
 
-P0-1. No in-app search (address, POI, place name) with autocomplete.
+P0-0. Routing and search covered less than the map. FIXED (2026-12-11).
+
+Evidence: the tiles cover North America, but OSRM and Nominatim held only Arizona (Nominatim imported 2026-10-06, never refreshed). Points in Denver, Salt Lake City and Los Angeles snapped to Arizona roads 330 to 460 km away, so ETAs were wrong rather than missing, and Nominatim answered "Salt Lake City" with a bridge in Tempe. Adding US West failed: the OSRM build ran out of memory on the CI runner (2026-12-08), and geo had asked for US West only because `map_regions.region_for` took the first leaf region in Geofabrik's index instead of the smallest.
+
+Fill (done): `osrm/regions.txt` is the one list both use (Arizona, New Mexico, Utah, Colorado, Nevada; about 1.1 GB, which CI can build). `region_for` now picks the smallest region by outline, so a trip elsewhere names its state. The OSRM workflow rebuilds monthly (the 1st); `scripts/refresh_map_data.sh` (server cron, the 2nd) merges the same regions into Nominatim with `add-data` and pulls the new OSRM images. Remaining: places deleted from OpenStreetMap stay in Nominatim until a full re-import.
+
+P0-1. No in-app search (address, POI, place name) with autocomplete. DONE, first version (2026-12-11).
 
 Evidence: no search box in any map UI; places need manual lat/lon; geocoding exists only as internal helpers (`_geocode_place`, reverse geocoding for labels, `/locations/suggestions` for trip editing).
 
-Fill: add a search control over the map; resolve queries through a geocoder (Photon for search-as-you-type and typo tolerance, Nominatim for structured); show matches among zones, saved places, and POIs; allow address entry when creating a place.
+Fill (done): a search box over Wander's family map (`services/ui/src/components/geo/PlaceSearch.tsx`) and in the new-place form. The family's own places match by prefix on the device as you type; addresses, businesses and places come from `GET /api/geo/search` (geo `/search`, `services/geo/place_search.py`), which asks only the household's Nominatim (never the public one: its policy forbids search-as-you-type, and searches would leave the house), biased to the map's view. A result flies the map there with a pin; "Save as place" opens the Places form filled in. Remaining: Nominatim matches whole words only ("Phoenix", not "Phoen"), so server results come after a pause or Enter; Photon would add true type-ahead and typo tolerance.
 
 P0-2. No in-app route with geometry and turn-by-turn.
 
