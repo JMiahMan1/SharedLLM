@@ -6,7 +6,10 @@ that list here, OSRM is asked directly: its /nearest road for a point outside
 the map is kilometres away. The region to add is then the smallest Geofabrik
 extract containing the point, found in Geofabrik's public index (region
 outlines with their download URLs). Needed regions are kept in Redis
-(``osrm:regions:needed``) for the map to be extended with.
+(``osrm:regions:needed``) for the map to be extended with. Each entry keeps
+the point it was noted for, so ``needed`` can prune entries that outlived
+their reason: the control plane commits everything ``needed`` returns, and
+a stale entry would be committed again every hour.
 """
 from __future__ import annotations
 
@@ -129,18 +132,55 @@ async def note_if_off_map(r, lat: float, lon: float, osrm_url: str | None) -> di
     if not region:
         return None
     if r and await r.hget(NEEDED_KEY, region["url"]) is None:
-        await r.hset(NEEDED_KEY, region["url"], json.dumps({**region, "first_seen": time.time()}))
+        await r.hset(NEEDED_KEY, region["url"], json.dumps(
+            {**region, "first_seen": time.time(), "lat": lat, "lon": lon}))
         log.info("[map_regions] Trips need map region %s (%s)", region["name"], region["url"])
     return region
 
 
-async def needed(r) -> list[dict]:
-    """Regions trips have needed that the map lacks, oldest first."""
+async def needed(r, osrm_url: str | None = None, index: dict | None = None) -> list[dict]:
+    """Regions trips have needed that the map lacks, oldest first.
+
+    Also prunes the hash in place: the control plane commits everything
+    this returns, so a stale entry here means a stale commit there.
+    """
     raw = await r.hgetall(NEEDED_KEY) if r else {}
     out = []
-    for value in raw.values():
+    for url, value in raw.items():
         try:
-            out.append(json.loads(value))
+            entry = json.loads(value)
         except ValueError:
             continue
+        lat, lon = entry.get("lat"), entry.get("lon")
+        if lat is None or lon is None:
+            # Stored before entries kept their point: it can never be
+            # rechecked, so it would be committed for ever. Drop it.
+            await r.hdel(NEEDED_KEY, url)
+            continue
+        if not index:
+            # Nothing to recheck the point against, keep it as is.
+            out.append(entry)
+            continue
+        covered = await off_map(lat, lon, osrm_url)
+        if covered is None:
+            # OSRM could not say whether the map covers the point now:
+            # keep the entry for the next round.
+            out.append(entry)
+            continue
+        if not covered:
+            # The map covers the point now: the region is not needed.
+            await r.hdel(NEEDED_KEY, url)
+            continue
+        region = region_for(index, lat, lon)
+        if region and region["url"] != url:
+            # The index or the smallest-region rule changed: follow it,
+            # keeping first_seen so the oldest entry still sorts first.
+            await r.hdel(NEEDED_KEY, url)
+            if await r.hget(NEEDED_KEY, region["url"]) is None:
+                stored = {**region, "first_seen": entry.get("first_seen", time.time()),
+                          "lat": lat, "lon": lon}
+                await r.hset(NEEDED_KEY, region["url"], json.dumps(stored))
+                out.append(stored)
+            continue
+        out.append(entry)
     return sorted(out, key=lambda x: x.get("first_seen", 0))
