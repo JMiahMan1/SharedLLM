@@ -21,7 +21,7 @@ Search and geocoding (geo service, server-side only):
 
 - `_geocode_place` (Nominatim search, cached in Redis) resolves an address or place name when a destination is given as an address or name.
 - Reverse geocoding (Nominatim) names positions (street/POI/city labels).
-- `GET /locations/suggestions` for a coordinate returns the current place plus candidate labels: HA zones containing the point, POIs within about 250 m (OSM Overpass), and address components. This is used when editing trip locations, not as a search box.
+- `GET /locations/suggestions` for a coordinate returns the current place plus candidate labels: HA zones containing the point, POIs within about 250 m (the household Nominatim), and address components. This is used when editing trip locations, not as a search box.
 - No UI search box exists; places are created from admin-drawn zones (HomeHub) or manual lat/lon entry (`services/ui/src/components/wander/PlacesPanel.tsx`).
 
 Places and alerts:
@@ -73,17 +73,23 @@ Evidence: the tiles cover North America, but OSRM and Nominatim held only Arizon
 
 Fill (done): `osrm/regions.txt` is the one list both use (Arizona, New Mexico, Utah, Colorado, Nevada; about 1.1 GB, which CI can build). `region_for` now picks the smallest region by outline, so a trip elsewhere names its state. The OSRM workflow rebuilds monthly (the 1st); `scripts/refresh_map_data.sh` (server cron, the 2nd) merges the same regions into Nominatim with `add-data` and pulls the new OSRM images. Remaining: places deleted from OpenStreetMap stay in Nominatim until a full re-import.
 
+P0-00. Family positions went to outside services. FIXED (2026-12-11).
+
+Evidence: geo's `_nominatim` (naming a trip's ends, long-stop notices, trip edits, fuel-price towns) and `_resolve_city_name` fell back to the public `nominatim.openstreetmap.org` whenever the household Nominatim had no answer, so any position outside the covered states was sent out; `_overpass_nearby_pois` (nearby businesses when editing a trip) sent every trip end to the public Overpass API.
+
+Fill (done): naming a position (`reverse`, city names) uses the household Nominatim only; outside its regions the label falls back to coordinates. The public Nominatim may still be asked to `search` text someone typed (an event's address, a ZIP code), only when the caller passes `allow_public=True`, and never with the position bias. Nearby businesses come from the household Nominatim (`layer=poi` reverse lookups at the point and a ring around it, `_nearby_pois`). Tests: `services/geo/tests/test_positions_stay_home.py`.
+
 P0-1. No in-app search (address, POI, place name) with autocomplete. DONE, first version (2026-12-11).
 
 Evidence: no search box in any map UI; places need manual lat/lon; geocoding exists only as internal helpers (`_geocode_place`, reverse geocoding for labels, `/locations/suggestions` for trip editing).
 
 Fill (done): a search box over Wander's family map (`services/ui/src/components/geo/PlaceSearch.tsx`) and in the new-place form. The family's own places match by prefix on the device as you type; addresses, businesses and places come from `GET /api/geo/search` (geo `/search`, `services/geo/place_search.py`), which asks only the household's Nominatim (never the public one: its policy forbids search-as-you-type, and searches would leave the house), biased to the map's view. A result flies the map there with a pin; "Save as place" opens the Places form filled in. Remaining: Nominatim matches whole words only ("Phoenix", not "Phoen"), so server results come after a pause or Enter; Photon would add true type-ahead and typo tolerance.
 
-P0-2. No in-app route with geometry and turn-by-turn.
+P0-2. No in-app route with geometry and turn-by-turn. DONE, first version (2026-12-11).
 
 Evidence: ETAs return only `duration_s` and `distance_m`; route between two places uses `map_match.route`, which returns only those two numbers; `GET /trips/{id}/route` returns trace points, not geometry; `MemberDirections` just opens a Google Maps link with `travelmode=driving`.
 
-Fill: add a route service (OSRM `/route` or Valhalla) that returns geometry plus maneuver steps and alternatives; draw the route on the existing map; support mode choice (driving, walking now; bike and transit later); use it for "route from a person's position to a place/zone" and for trip legs.
+Fill (done): geo `GET /route?from=&to=&mode=` (gateway `/api/geo/route`, signed-in callers; `services/geo/directions.py`) asks the household OSRM for the full route, up to two alternatives and the steps, and writes each step as a sentence ("Turn left onto Mill Avenue (US 80 Hist)"). A point more than 2 km from any road is `outside_map` instead of a wrong route. On Wander, "Directions" on a family member's card or a search pin draws the route on the family map (the chosen one blue, alternatives grey and tappable) with a panel below: time, distance, arrival, Drive or Walk, the alternatives, each turn, and "Open in maps app" for spoken navigation. The start is your phone's recent fix, or this browser's position. Remaining: spoken turn-by-turn while driving, bike and transit (Valhalla), routes for trip legs.
 
 P0-3. No traffic and no time-dependent routing.
 
@@ -111,7 +117,7 @@ Fill: GTFS import plus Valhalla or GraphHopper multimodal costing.
 
 P1-7. POI search and details are missing (only zones, saved places, and `/locations/suggestions`).
 
-Evidence: `/locations/suggestions` returns POIs within about 250 m via Overpass, for trip editing only.
+Evidence: `/locations/suggestions` returns POIs within about 250 m from the household Nominatim, for trip editing only.
 
 Fill: a POI search (Overpass, Photon, or Pelias) and a place detail panel (address, hours, categories).
 

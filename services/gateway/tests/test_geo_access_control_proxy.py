@@ -504,3 +504,17 @@ def test_place_search_sends_a_rounded_position_and_capped_limit(make_client, mon
     call = captured["calls"][0]
     assert call["url"].endswith("/search")
     assert call["params"] == {"q": "Starbucks", "limit": "8", "lat": "33.4255", "lon": "-111.9400"}
+
+
+def test_route_needs_a_signed_in_caller(anon_client, monkeypatch):
+    captured = _patch_geo(monkeypatch, payload={"mode": "driving", "routes": []})
+    assert anon_client.get("/api/geo/route", params={"from": "1,2", "to": "3,4"}).status_code == 401
+    assert captured["calls"] == []
+
+
+def test_route_forwards_the_points_and_only_known_modes(make_client, monkeypatch):
+    captured = _patch_geo(monkeypatch, payload={"mode": "driving", "routes": []})
+    resp = make_client().get("/api/geo/route", params={"from": "33.42,-111.94", "to": "33.44,-112.07", "mode": "teleport"})
+    assert resp.status_code == 200
+    assert captured["calls"][0]["url"].endswith("/route")
+    assert captured["calls"][0]["params"] == {"from": "33.42,-111.94", "to": "33.44,-112.07", "mode": "driving"}

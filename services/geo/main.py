@@ -49,6 +49,7 @@ from services.config import (
 from services.geo import (
     achievements,
     day_history,
+    directions,
     driving,
     event_feed,
     health_notices,
@@ -2411,18 +2412,32 @@ async def _zones() -> list[dict]:
 NOMINATIM_PUBLIC_URL = "https://nominatim.openstreetmap.org"
 
 
-async def _nominatim(path: str, params: dict, timeout_s: float = 6.0):
-    """GET Nominatim's ``search`` or ``reverse``: the self-hosted one
-    (NOMINATIM_URL, docker-compose ``nominatim``) first, so positions stay on
-    the server; the public service when it is not set, not ready (still
-    importing), or has no answer -- a place outside the imported regions.
-    Raises when neither answers."""
-    bases = [b.rstrip("/") for b in (NOMINATIM_URL, NOMINATIM_PUBLIC_URL) if b]
+#: Request parameters that say where someone is; never sent to the public service.
+_POSITION_PARAMS = frozenset({"lat", "lon", "viewbox", "bounded"})
+
+
+async def _nominatim(path: str, params: dict, timeout_s: float = 6.0, *, allow_public: bool = False):
+    """GET Nominatim's ``search`` or ``reverse`` from the self-hosted one
+    (NOMINATIM_URL, docker-compose ``nominatim``). Raises when it does not answer.
+
+    The public service (nominatim.openstreetmap.org) is asked only when the
+    caller allows it (``allow_public``), only to ``search`` for text someone
+    typed (an event's address, a fuel-price town), and never with a position:
+    the bias box is dropped for it. Naming where a family member is
+    (``reverse``) never leaves the house; outside the regions the household
+    Nominatim covers (osrm/regions.txt) those callers fall back to coordinates.
+    """
+    bases = [b.rstrip("/") for b in (NOMINATIM_URL,) if b]
+    if allow_public and path == "search":
+        bases.append(NOMINATIM_PUBLIC_URL)
     answer, error = None, None
     for base in bases:
+        query = {**params, "format": "json"}
+        if base == NOMINATIM_PUBLIC_URL:
+            query = {k: v for k, v in query.items() if k not in _POSITION_PARAMS}
         try:
             client = get_client_insecure()
-            async with client.get(f"{base}/{path}", params={**params, "format": "json"},
+            async with client.get(f"{base}/{path}", params=query,
                                   headers={"User-Agent": "SharedLLM/1.0"},
                                   timeout=aiohttp.ClientTimeout(total=timeout_s)) as resp:
                 answer = await resp.json(content_type=None)
@@ -2493,7 +2508,8 @@ async def _resolve_city_name(lat: float, lon: float) -> str | None:
         return None if cached == "__miss__" else cached or None
 
     label = None
-    bases = [b.rstrip("/") for b in (NOMINATIM_URL, NOMINATIM_PUBLIC_URL) if b]
+    # The household Nominatim only: this names where someone is (see _nominatim).
+    bases = [b.rstrip("/") for b in (NOMINATIM_URL,) if b]
     for base in bases:
         try:
             client = get_client_insecure()
@@ -2537,7 +2553,7 @@ async def _geocode_place(text: str, near: tuple[float, float] | None = None) -> 
         d = GEOCODE_BIAS_DEG
         params["viewbox"] = f"{lon - d},{lat + d},{lon + d},{lat - d}"
     try:
-        data = await _nominatim("search", params, timeout_s=8)
+        data = await _nominatim("search", params, timeout_s=8, allow_public=True)
     except Exception as e:
         log.warning(f"[Geo] Nominatim search failed for {query!r}: {e}")
         return None  # not cached: try again next time
@@ -2770,6 +2786,37 @@ async def get_place_eta(
         raise HTTPException(status_code=400, detail="Give an origin place, or a user to travel from")
     clean = await _require_may_view(viewer, who, is_admin)
     return await compute_eta(clean, to, viewer=viewer, mode=mode)
+
+
+def _point(text: str, what: str) -> tuple[float, float]:
+    try:
+        lat_s, lon_s = (p.strip() for p in (text or "").split(","))
+        lat, lon = float(lat_s), float(lon_s)
+    except ValueError:
+        raise HTTPException(status_code=422, detail=f"{what} must be lat,lon")
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise HTTPException(status_code=422, detail=f"{what} is out of range")
+    return lat, lon
+
+
+@app.get("/route")
+async def get_route(
+    from_: str = Query(..., alias="from", description="Start as lat,lon"),
+    to: str = Query(..., description="End as lat,lon"),
+    mode: str = Query("driving", description="driving (default) or walking"),
+    x_internal_secret: str | None = Header(None, alias="X-Internal-Secret"),
+):
+    """The route between two points to draw on a map: its line, up to two
+    alternatives and turn-by-turn steps (services/geo/directions.py), from the
+    household's OSRM. Both ends are points the caller already has (their own
+    position, a pin, a family member they can see), so no position is read here.
+    ``problem`` is ``outside_map``, ``no_route`` or ``unavailable`` when there is none."""
+    if not _verify_internal_secret(x_internal_secret):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    a, b = _point(from_, "from"), _point(to, "to")
+    server, profile, canonical = eta_route(mode)
+    out = await directions.directions(a, b, server, profile)
+    return {"mode": canonical, **out}
 
 
 @app.get("/people/{entity_id:path}/eta")
@@ -3859,81 +3906,82 @@ async def _resolve_place_details_cached(lat: float, lon: float) -> dict:
     return dict(details)
 
 
-_OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 _NEARBY_POI_RADIUS_M = 250
 _NEARBY_POI_LIMIT = 8
+#: Kinds of place worth offering as a trip's name.
+_NEARBY_POI_CLASSES = frozenset({"amenity", "shop", "leisure", "tourism"})
+#: Not places anyone would call where they went.
+_NEARBY_POI_SKIP = frozenset({
+    "parking", "parking_space", "parking_entrance", "bicycle_parking", "motorcycle_parking",
+    "bench", "waste_basket", "recycling", "toilets", "drinking_water", "atm", "vending_machine",
+    "post_box", "telephone", "charging_station", "fountain", "shelter", "picnic_table",
+})
+#: Where around the point to ask (north/east metre offsets): the centre, then a
+#: ring at about 120 m. Each reverse answer is the nearest place to that spot.
+_NEARBY_POI_OFFSETS_M = ((0, 0), (120, 0), (-120, 0), (0, 120), (0, -120),
+                         (85, 85), (85, -85), (-85, 85), (-85, -85))
 
 
-async def _overpass_nearby_pois(lat: float, lon: float) -> list[dict]:
-    """Named businesses / places within ~250 m via OSM Overpass.
+async def _nearby_pois(lat: float, lon: float) -> list[dict]:
+    """Named businesses / places within ~250 m, from the household Nominatim.
 
-    Returns best-first [{name, kind, latitude, longitude, distance_m}] or []
-    when Overpass is unreachable; callers fall back to the geocoded address.
+    Returns best-first [{name, kind, latitude, longitude, distance_m}], or []
+    when Nominatim does not answer; callers fall back to the geocoded address.
+
+    This used to ask the public Overpass API, which sent the point (where a
+    family member's trip began or ended) to an outside server. Nominatim's
+    reverse lookup limited to points of interest (``layer=poi``) answers with
+    the nearest one, so it is asked at the point and at a ring around it.
     """
-    query = (
-        f"[out:json][timeout:6];"
-        f"(nwr(around:{_NEARBY_POI_RADIUS_M},{lat},{lon})[name][amenity];"
-        f"nwr(around:{_NEARBY_POI_RADIUS_M},{lat},{lon})[name][shop];"
-        f"nwr(around:{_NEARBY_POI_RADIUS_M},{lat},{lon})[name][leisure];"
-        f"nwr(around:{_NEARBY_POI_RADIUS_M},{lat},{lon})[name][tourism];"
-        f");out center 24;"
-    )
-    try:
-        client = get_client_insecure()
-        async with client.post(
-            _OVERPASS_URL,
-            data={"data": query},
-            headers={"User-Agent": "SharedLLM/1.0"},
-            timeout=aiohttp.ClientTimeout(total=8),
-        ) as resp:
-            payload = await resp.json(content_type=None)
-    except Exception as e:
-        log.warning(f"[Geo] Overpass nearby lookup failed for ({lat}, {lon}): {e}")
+    base = (NOMINATIM_URL or "").rstrip("/")
+    if not base:
         return []
 
-    elements = payload.get("elements") if isinstance(payload, dict) else None
-    if not isinstance(elements, list):
-        return []
+    async def nearest(north_m: float, east_m: float):
+        plat = lat + north_m / 111_320.0
+        plon = lon + east_m / (111_320.0 * max(0.1, math.cos(math.radians(lat))))
+        try:
+            client = get_client_insecure()
+            async with client.get(
+                f"{base}/reverse",
+                params={"lat": f"{plat:.6f}", "lon": f"{plon:.6f}", "zoom": 18, "layer": "poi",
+                        "namedetails": 1, "format": "json"},
+                timeout=aiohttp.ClientTimeout(total=4),
+            ) as resp:
+                return await resp.json(content_type=None)
+        except Exception as e:
+            log.debug(f"[Geo] Nearby place lookup failed: {e}")
+            return None
 
+    answers = await asyncio.gather(*(nearest(n, e) for n, e in _NEARBY_POI_OFFSETS_M))
     seen: set[str] = set()
     results: list[dict] = []
-    for el in elements:
-        if not isinstance(el, dict):
+    for ans in answers:
+        if not isinstance(ans, dict) or "lat" not in ans:
             continue
-        tags = el.get("tags") or {}
-        name = tags.get("name")
-        if not isinstance(name, str):
+        cls = ans.get("category") or ans.get("class") or ""
+        kind = ans.get("type") or "place"
+        if cls not in _NEARBY_POI_CLASSES or kind in _NEARBY_POI_SKIP:
             continue
-        name = name.strip()
-        # Skip bare OSM type slugs ("fast_food", "convenience_store").
-        if not name or re.fullmatch(r"[a-z]+(_[a-z]+)*", name):
+        name = ((ans.get("namedetails") or {}).get("name") or ans.get("name") or "").strip()
+        # Skip unnamed places and bare OSM type slugs ("fast_food").
+        if not name or re.fullmatch(r"[a-z]+(_[a-z]+)*", name) or name.lower() in seen:
             continue
-        key = name.lower()
-        if key in seen:
-            continue
-        plat = el.get("lat")
-        plon = el.get("lon")
-        if plat is None or plon is None:
-            center = el.get("center") or {}
-            plat = center.get("lat")
-            plon = center.get("lon")
         try:
-            plat = float(plat)
-            plon = float(plon)
+            plat, plon = float(ans["lat"]), float(ans["lon"])
         except (TypeError, ValueError):
             continue
-        kind = (
-            tags.get("amenity") or tags.get("shop") or tags.get("leisure") or tags.get("tourism") or "place"
-        )
-        seen.add(key)
+        dist = _haversine_distance(lat, lon, plat, plon)
+        if dist > _NEARBY_POI_RADIUS_M:
+            continue
+        seen.add(name.lower())
         results.append({
             "name": name,
             "kind": str(kind),
             "latitude": round(plat, 6),
             "longitude": round(plon, 6),
-            "distance_m": round(_haversine_distance(lat, lon, plat, plon)),
+            "distance_m": round(dist),
         })
-
     results.sort(key=lambda c: c["distance_m"])
     return results[:_NEARBY_POI_LIMIT]
 
@@ -5231,7 +5279,7 @@ async def get_location_suggestions(
     """Nearby name suggestions for a coordinate (used when editing trips).
 
     Returns the current resolved place plus candidate labels: HA zones the
-    point falls inside, named businesses/POIs within ~250 m (OSM Overpass),
+    point falls inside, named businesses/POIs within ~250 m (the household Nominatim),
     and address components (street / area / city). Coordinates themselves are
     GPS telemetry and are never edited by clients; only the display name and
     stored address change.
@@ -5261,7 +5309,7 @@ async def get_location_suggestions(
 
     for zone in await _ha_zones_containing(lat, lon):
         add(zone)
-    for poi in await _overpass_nearby_pois(lat, lon):
+    for poi in await _nearby_pois(lat, lon):
         add(poi)
     for label in _address_candidates_from_nominatim(data):
         add(label)
@@ -7367,12 +7415,12 @@ async def _nominatim_resolve(location: str) -> dict:
     """Resolve a location string to city + state via Nominatim."""
     location = location.strip()
     if re.match(r"^\d{5}$", location):
-        data = await _nominatim("search", {"postalcode": location, "country": "us"})
+        data = await _nominatim("search", {"postalcode": location, "country": "us"}, allow_public=True)
     elif re.match(r"^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$", location):
         lat, lon = [p.strip() for p in location.split(",")]
         data = await _nominatim("reverse", {"lat": lat, "lon": lon})
     else:
-        data = await _nominatim("search", {"q": location, "countrycodes": "us"})
+        data = await _nominatim("search", {"q": location, "countrycodes": "us"}, allow_public=True)
 
     if isinstance(data, list):
         if not data:

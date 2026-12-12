@@ -8,6 +8,9 @@ import type { Trip, TripLocation, TripUpdatePayload, TripLocationsResponse, Trip
 import Modal from '../components/ui/Modal';
 import LiveFamilyMap from '../components/geo/LiveFamilyMap';
 import type { PlaceSearchPick } from '../components/geo/PlaceSearch';
+import DirectionsPanel from '../components/geo/DirectionsPanel';
+import { useDirections, type RouteEnd, type TravelMode } from '../hooks/useDirections';
+import { useMyPosition } from '../hooks/useMyPosition';
 import { useIntegrations } from '../hooks/useIntegrations';
 import SafetyButtons from '../components/family/SafetyButtons';
 import MemberDirections from '../components/wander/MemberDirections';
@@ -105,6 +108,26 @@ const Wander = () => {
   const currentUsername = (user?.username || '').toLowerCase();
 
   const [chosenMember, setFocusMember] = useState<string | null>(null);
+  // Directions drawn on the map: where to, by car or on foot, which route.
+  const [directionsTo, setDirectionsTo] = useState<RouteEnd | null>(null);
+  const [travelMode, setTravelMode] = useState<TravelMode>('driving');
+  const [chosenRoute, setChosenRoute] = useState(0);
+  const mapSectionRef = useRef<HTMLDivElement | null>(null);
+  const { position: myPosition, locating } = useMyPosition(currentUsername, directionsTo !== null);
+  const routeStart = useMemo<RouteEnd | null>(
+    () => (myPosition ? { name: 'You', lat: myPosition.lat, lon: myPosition.lon } : null),
+    [myPosition],
+  );
+  const directions = useDirections(routeStart, directionsTo, travelMode);
+  const openDirections = useCallback((to: RouteEnd) => {
+    setDirectionsTo(to);
+    setChosenRoute(0);
+    mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+  const directionsToPick = useCallback(
+    (pick: PlaceSearchPick) => openDirections({ name: pick.name, lat: pick.lat, lon: pick.lon }),
+    [openDirections],
+  );
   // "Merge nearby" collapses people who are in the same place into one card.
   const [mergeNearby, setMergeNearby] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<string[]>([]);
@@ -901,7 +924,13 @@ const Wander = () => {
           )}
         </div>
         {member.lat != null && member.lon != null && member.name.toLowerCase() !== currentUsername && (
-          <MemberDirections me={currentUsername} name={member.name} lat={member.lat} lon={member.lon} />
+          <MemberDirections
+            me={currentUsername}
+            name={member.name}
+            lat={member.lat}
+            lon={member.lon}
+            onRoute={() => openDirections({ name: member.name, lat: member.lat!, lon: member.lon! })}
+          />
         )}
       </div>
     );
@@ -1036,7 +1065,7 @@ const Wander = () => {
       </div>
 
       {/* Live Family Circle Members Section */}
-      <div className="space-y-3">
+      <div className="space-y-3 scroll-mt-4" ref={mapSectionRef}>
         <div className="flex items-center justify-between px-1">
           <h2 className="text-sm font-semibold text-slate-300 uppercase tracking-wider flex items-center gap-2">
             <Users size={16} className="text-purple-400" />
@@ -1065,7 +1094,27 @@ const Wander = () => {
           people={peopleDirectory}
           searchable
           onSaveSearchResult={integrations.homehub ? savePickAsPlace : undefined}
+          onDirectionsTo={directionsToPick}
+          routes={directionsTo ? directions.data?.routes ?? null : null}
+          selectedRoute={chosenRoute}
+          onSelectRoute={setChosenRoute}
         />
+
+        {directionsTo && (
+          <DirectionsPanel
+            from={routeStart}
+            locating={locating}
+            to={directionsTo}
+            mode={travelMode}
+            selected={chosenRoute}
+            onModeChange={(mode) => {
+              setTravelMode(mode);
+              setChosenRoute(0);
+            }}
+            onSelect={setChosenRoute}
+            onClose={() => setDirectionsTo(null)}
+          />
+        )}
 
         {familyMembers.length === 0 ? (
           <div className="glass-panel p-6 rounded-2xl border border-white/5 text-center">

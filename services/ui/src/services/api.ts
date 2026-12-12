@@ -217,6 +217,7 @@ import type {
   TripLocationsResponse,
   LocationSuggestionsResponse,
   PlaceSearchResponse,
+  DirectionsResponse,
   Workout,
   WorkoutsResponse,
   StepsResponse,
@@ -435,6 +436,9 @@ export type {
   LocationSuggestionsResponse,
   PlaceSearchResponse,
   PlaceSearchResult,
+  DirectionsResponse,
+  DirectionsRoute,
+  RouteStep,
   TripsResponse,
   TripRouteResponse,
   Workout,
@@ -2823,6 +2827,18 @@ export const api = {
     const params: Record<string, string | number> = { q };
     if (near) Object.assign(params, { lat: near.lat, lon: near.lon });
     const resp = await apiClient.get('/api/geo/search', { params, signal });
+    return resp.data;
+  },
+
+  /** A route to draw on the map, from the household's own routing server. */
+  async getRoute(
+    from: { lat: number; lon: number },
+    to: { lat: number; lon: number },
+    mode: 'driving' | 'walking',
+    signal?: AbortSignal,
+  ): Promise<DirectionsResponse> {
+    const point = (p: { lat: number; lon: number }) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
+    const resp = await apiClient.get('/api/geo/route', { params: { from: point(from), to: point(to), mode }, signal });
     return resp.data;
   },
 
