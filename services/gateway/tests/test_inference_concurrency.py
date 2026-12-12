@@ -27,6 +27,11 @@ class FakeJobQueue:
     async def reclaim_expired_jobs(self):
         return 0
 
+    async def peek_job(self):
+        if not self._jobs:
+            return None
+        return self._jobs[0]
+
     async def claim_job(self):
         if not self._jobs:
             return None
