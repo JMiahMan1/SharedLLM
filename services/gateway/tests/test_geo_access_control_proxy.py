@@ -518,3 +518,27 @@ def test_route_forwards_the_points_and_only_known_modes(make_client, monkeypatch
     assert resp.status_code == 200
     assert captured["calls"][0]["url"].endswith("/route")
     assert captured["calls"][0]["params"] == {"from": "33.42,-111.94", "to": "33.44,-112.07", "mode": "driving"}
+
+
+# the "on the way" heading proxy (Wander shows it on a moving member's card).
+# It must forward the viewer exactly like the driving proxy does, and an
+# anonymous caller must be refused before anything is sent.
+
+def test_heading_refuses_an_anonymous_caller(anon_client, monkeypatch):
+    _patch_geo(monkeypatch)
+    assert anon_client.get("/api/geo/people/gracie/heading").status_code == 401
+
+
+def test_heading_forwards_the_viewer_to_geo(make_client, monkeypatch):
+    captured = _patch_geo(monkeypatch, payload={"heading_to": None})
+    make_client(user="sam").get("/api/geo/people/gracie/heading")
+    call = captured["calls"][-1]
+    assert call["url"].endswith("/people/gracie/heading")
+    assert call["params"]["viewer"] == "sam"
+    assert call["headers"]["X-Internal-Secret"]
+
+
+def test_heading_forwards_the_admin_flag(make_client, monkeypatch):
+    captured = _patch_geo(monkeypatch, payload={"heading_to": None})
+    make_client(user="sam", is_admin=True).get("/api/geo/people/gracie/heading")
+    assert captured["calls"][-1]["params"]["is_admin"] == "true"
