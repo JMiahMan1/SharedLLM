@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Marker, NavigationControl, Point, Popup, type Map as MapLibreMap } from 'maplibre-gl';
+import { Fuel } from 'lucide-react';
 import { api } from '../../services/api';
 import { userLocationsQuery } from '../../lib/wanderQueries';
 import {
@@ -37,6 +38,17 @@ import { createVectorMap, schemeAtMapCentre, setMapScheme } from '../../lib/vect
 import PlaceSearch, { type PlaceSearchPick } from './PlaceSearch';
 import type { DirectionsRoute } from '../../types/api';
 import { drawRoutes, routeBounds, ROUTE_LAYERS } from '../../lib/routeLayer';
+import {
+  GAS_LAYERS,
+  GAS_PRICE_MIN_ZOOM,
+  drawGasStations,
+  gasCentreKey,
+  gasPriceChipText,
+  gasStationName,
+  gasToggleStored,
+  removeGasStations,
+  setGasToggleStored,
+} from '../../lib/gasStations';
 
 /** Continental-US view used until there is a home zone or a member to centre on. */
 const DEFAULT_CENTER: [number, number] = [-98.35, 39.5];
@@ -161,6 +173,11 @@ export default function LiveFamilyMap({
   /** Light or dark follows the same setting as the rest of Wander. */
   const [scheme, setScheme] = useState<MapScheme>(() => resolveMapScheme(getMapStyle(), Date.now()));
   const appliedSchemeRef = useRef<MapScheme>(scheme);
+  /** Gas stations are off until asked for; the choice is remembered here. */
+  const [gasOn, setGasOn] = useState<boolean>(() => gasToggleStored());
+  /** The map centre's rounded key: where the area fuel price comes from. */
+  const [gasCentre, setGasCentre] = useState('');
+  const gasPopupRef = useRef<Popup | null>(null);
 
   // The one shared location query (see wanderQueries); freshness is worked out
   // in `select`, against the time the data arrived, so render stays pure.
@@ -246,6 +263,10 @@ export default function LiveFamilyMap({
       scheme: appliedSchemeRef.current,
     });
     mapRef.current = map;
+    // e2e tests inspect the live style (gas layers, their filter, minzoom).
+    // Only a browser driven by automation gets the handle; nothing in the UI
+    // reads it.
+    if (navigator.webdriver) (window as unknown as { mapRef?: MapLibreMap }).mapRef = map;
     map.addControl(new NavigationControl({ showCompass: false }), 'top-left');
 
     // Dark at sunset, light at sunrise, or as the setting says.
@@ -254,6 +275,16 @@ export default function LiveFamilyMap({
     const schemeTimer = window.setInterval(followScheme, SCHEME_CHECK_MS);
     const stopSchemeWatch = subscribeMapStyle(followScheme);
     map.on('moveend', followScheme);
+
+    // Fuel prices are area averages, so they are asked for where the map has
+    // settled, not for a station. Two decimals (about a kilometre) keeps a
+    // small pan on the same cached answer.
+    const followCentre = () => {
+      const centre = map.getCenter();
+      setGasCentre(gasCentreKey(centre.lat, centre.lng));
+    };
+    followCentre();
+    map.on('moveend', followCentre);
 
     // Zooming changes who overlaps whom, so re-group and fold any open group
     // back up; tapping the map itself closes an open group too.
@@ -277,6 +308,7 @@ export default function LiveFamilyMap({
       stopSchemeWatch();
       map.remove();
       mapRef.current = null;
+      (window as unknown as { mapRef?: MapLibreMap }).mapRef = undefined;
       hasFitMembersRef.current = false;
     };
   }, []);
@@ -289,6 +321,124 @@ export default function LiveFamilyMap({
     appliedSchemeRef.current = scheme;
     setMapScheme(map, scheme);
   }, [scheme]);
+
+  // Remember the Gas choice for the next visit.
+  useEffect(() => {
+    setGasToggleStored(gasOn);
+  }, [gasOn]);
+
+  // One area price for the map centre while Gas is on and the view is local
+  // enough for an area average to mean something. An hour's staleness is fine:
+  // AAA publishes these once a day.
+  const gasPrices = useQuery({
+    queryKey: ['geo', 'fuel-prices', gasCentre],
+    queryFn: () => api.getFuelPrices(gasCentre),
+    enabled: gasOn && zoom >= GAS_PRICE_MIN_ZOOM && gasCentre.length > 0,
+    staleTime: 60 * 60_000,
+    retry: false,
+  });
+  const gasChip = gasOn && zoom >= GAS_PRICE_MIN_ZOOM ? gasPriceChipText(gasPrices.data) : null;
+
+  // Stations are basemap features, so they need no request. Draw them like the
+  // routes: again whenever the style settles, since a light/dark swap drops
+  // custom layers.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const redraw = () => {
+      try {
+        if (gasOn) drawGasStations(map, scheme);
+        else removeGasStations(map);
+      } catch {
+        // The style is mid-change; the next styledata draws it.
+      }
+    };
+    redraw();
+    map.on('styledata', redraw);
+    map.on('load', redraw);
+    return () => {
+      map.off('styledata', redraw);
+      map.off('load', redraw);
+    };
+  }, [gasOn, scheme]);
+
+  // The search pin and the station popup both route through this ref, so a new
+  // callback identity never forces their map listeners to be re-registered.
+  // It is synced above those effects for the hooks lint rule.
+  const directionsToRef = useRef(onDirectionsTo);
+  useEffect(() => {
+    directionsToRef.current = onDirectionsTo;
+  }, [onDirectionsTo]);
+
+  // A station tap opens a small popup with its name and, when the page can
+  // route, a Directions button. This is the same route endpoint the search
+  // pin uses; no price is ever attached to the station.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !gasOn) return;
+    const onClick = (event: {
+      lngLat?: { lat: number; lng: number };
+      features?: Array<{ properties?: Record<string, unknown> | null }>;
+    }) => {
+      const lngLat = event.lngLat;
+      if (!lngLat) return;
+      const name = gasStationName(event.features?.[0]?.properties);
+      const body = document.createElement('div');
+      body.className = 'space-y-1 text-xs text-slate-600';
+      body.dataset.testid = 'gas-station-popup';
+      const title = document.createElement('div');
+      title.className = 'text-sm font-semibold text-slate-900';
+      title.textContent = name;
+      body.appendChild(title);
+      if (directionsToRef.current) {
+        const actions = document.createElement('div');
+        actions.className = 'mt-1';
+        const go = document.createElement('button');
+        go.type = 'button';
+        go.textContent = 'Directions';
+        go.className = 'min-h-9 rounded-lg border border-sky-500/60 px-2 font-semibold text-sky-700';
+        go.addEventListener('click', () => {
+          directionsToRef.current?.({
+            name,
+            address: '',
+            lat: lngLat.lat,
+            lon: lngLat.lng,
+            kind: 'fuel',
+            bbox: null,
+          });
+          gasPopupRef.current?.remove();
+        });
+        actions.appendChild(go);
+        body.appendChild(actions);
+      }
+      gasPopupRef.current?.remove();
+      gasPopupRef.current = new Popup({ closeButton: true, maxWidth: '240px' })
+        .setLngLat(lngLat)
+        .setDOMContent(body)
+        .addTo(map);
+    };
+    const pointer = () => {
+      map.getCanvas().style.cursor = 'pointer';
+    };
+    const plain = () => {
+      map.getCanvas().style.cursor = '';
+    };
+    // Both the dot and its name are tappable: the label sits over the ring.
+    for (const layer of GAS_LAYERS) {
+      map.on('click', layer, onClick as never);
+      map.on('mouseenter', layer, pointer);
+      map.on('mouseleave', layer, plain);
+    }
+    return () => {
+      for (const layer of GAS_LAYERS) {
+        map.off('click', layer, onClick as never);
+        map.off('mouseenter', layer, pointer);
+        map.off('mouseleave', layer, plain);
+      }
+      gasPopupRef.current?.remove();
+      gasPopupRef.current = null;
+    };
+  }, [gasOn]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -633,11 +783,9 @@ export default function LiveFamilyMap({
   }, []);
   const searchMarkerRef = useRef<Marker | null>(null);
   const saveSearchRef = useRef(onSaveSearchResult);
-  const directionsToRef = useRef(onDirectionsTo);
   useEffect(() => {
     saveSearchRef.current = onSaveSearchResult;
-    directionsToRef.current = onDirectionsTo;
-  }, [onSaveSearchResult, onDirectionsTo]);
+  }, [onSaveSearchResult]);
   useEffect(() => () => {
     searchMarkerRef.current?.remove();
   }, []);
@@ -798,18 +946,46 @@ export default function LiveFamilyMap({
 
   return (
     <div className={`relative ${className}`} data-testid="live-family-map">
-      <div
-        ref={containerRef}
-        style={{ height, width: '100%' }}
-        className="relative z-0 rounded-xl"
-        data-map-scheme={scheme}
-      />
-      {searchable && (
-        // Right of the zoom buttons (top-left), so neither covers the other.
-        <div className="absolute left-12 right-2 top-2 z-10 sm:left-auto sm:w-80">
-          <PlaceSearch onPick={showSearchPick} localPlaces={searchPlaces} getNear={getSearchNear} />
-        </div>
-      )}
+      {/* The map and its overlays share one box, so the chip sits on the map. */}
+      <div className="relative">
+        <div
+          ref={containerRef}
+          style={{ height, width: '100%' }}
+          className="relative z-0 rounded-xl"
+          data-map-scheme={scheme}
+        />
+        {searchable && (
+          // Right of the zoom buttons (top-left), so neither covers the other.
+          <div className="absolute left-12 right-2 top-2 z-10 sm:left-auto sm:w-80">
+            <PlaceSearch onPick={showSearchPick} localPlaces={searchPlaces} getNear={getSearchNear} />
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={() => setGasOn((on) => !on)}
+          aria-label="Gas"
+          aria-pressed={gasOn}
+          title="Show gas stations and local fuel prices"
+          data-testid="gas-toggle"
+          className={`absolute right-2 z-10 flex min-h-12 min-w-11 items-center justify-center gap-1 rounded-xl border px-3 text-xs font-semibold shadow ${
+            searchable ? 'top-14' : 'top-2'
+          } ${
+            gasOn
+              ? 'border-amber-300 bg-amber-400 text-slate-900'
+              : 'glass-panel border-white/10 text-slate-200'
+          }`}
+        >
+          <Fuel size={14} aria-hidden="true" /> Gas
+        </button>
+        {gasChip && (
+          <div
+            data-testid="gas-price-chip"
+            className="absolute bottom-12 left-2 z-10 max-w-[calc(100%-1rem)] rounded-full bg-slate-900/90 px-3 py-1 text-[11px] font-medium text-slate-100 shadow"
+          >
+            {gasChip}
+          </div>
+        )}
+      </div>
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
         <span className="flex items-center gap-1">
           <span className="inline-block h-2 w-2 rounded-full bg-green-500" /> live (2 min)
