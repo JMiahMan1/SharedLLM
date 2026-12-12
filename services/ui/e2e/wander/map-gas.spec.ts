@@ -72,10 +72,12 @@ test('the Gas toggle shows the area price, clear of the search box and zoom butt
   await expect(gas).toHaveAttribute('aria-pressed', 'true');
   await expect(map.getByTestId('gas-price-chip')).toHaveCount(0);
 
-  // Six zoom steps take the view from 4 to a city-scale 10.
+  // Six zoom steps take the view from 4 to a city-scale 10. Each click eases
+  // for about 500 ms, so wait past that before the next one or the next click
+  // interrupts the easing and the zoom never reaches 10.
   for (let i = 0; i < 6; i += 1) {
     await page.locator('.maplibregl-ctrl-zoom-in').click();
-    await page.waitForTimeout(350); // the camera eases between steps
+    await page.waitForTimeout(700);
   }
   const chip = map.getByTestId('gas-price-chip');
   await expect(chip).toBeVisible();
