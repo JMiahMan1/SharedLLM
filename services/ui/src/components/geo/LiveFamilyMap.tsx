@@ -35,6 +35,8 @@ import {
 } from './liveLocations';
 import { createVectorMap, schemeAtMapCentre, setMapScheme } from '../../lib/vectorMap';
 import PlaceSearch, { type PlaceSearchPick } from './PlaceSearch';
+import type { DirectionsRoute } from '../../types/api';
+import { drawRoutes, routeBounds, ROUTE_LAYERS } from '../../lib/routeLayer';
 
 /** Continental-US view used until there is a home zone or a member to centre on. */
 const DEFAULT_CENTER: [number, number] = [-98.35, 39.5];
@@ -100,7 +102,16 @@ interface LiveFamilyMapProps {
   searchable?: boolean;
   /** Offered on a search result's pin ("Save as place"); hidden when absent. */
   onSaveSearchResult?: (pick: PlaceSearchPick) => void;
+  /** Offered on a search result's pin ("Directions"); hidden when absent. */
+  onDirectionsTo?: (pick: PlaceSearchPick) => void;
+  /** Directions to draw: the chosen route over its grey alternatives. */
+  routes?: DirectionsRoute[] | null;
+  selectedRoute?: number;
+  /** Tapping a grey alternative picks it. */
+  onSelectRoute?: (index: number) => void;
 }
+
+const NO_ROUTES: DirectionsRoute[] = [];
 
 /** Below this zoom the view is a whole region: results are not biased to it. */
 const SEARCH_BIAS_MIN_ZOOM = 7;
@@ -131,6 +142,10 @@ export default function LiveFamilyMap({
   people,
   searchable = false,
   onSaveSearchResult,
+  onDirectionsTo,
+  routes = null,
+  selectedRoute = 0,
+  onSelectRoute,
 }: LiveFamilyMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -618,9 +633,11 @@ export default function LiveFamilyMap({
   }, []);
   const searchMarkerRef = useRef<Marker | null>(null);
   const saveSearchRef = useRef(onSaveSearchResult);
+  const directionsToRef = useRef(onDirectionsTo);
   useEffect(() => {
     saveSearchRef.current = onSaveSearchResult;
-  }, [onSaveSearchResult]);
+    directionsToRef.current = onDirectionsTo;
+  }, [onSaveSearchResult, onDirectionsTo]);
   useEffect(() => () => {
     searchMarkerRef.current?.remove();
   }, []);
@@ -641,17 +658,31 @@ export default function LiveFamilyMap({
       address.textContent = pick.address;
       body.appendChild(address);
     }
+    const actions = document.createElement('div');
+    actions.className = 'mt-1 flex flex-wrap gap-1.5';
+    if (directionsToRef.current) {
+      const go = document.createElement('button');
+      go.type = 'button';
+      go.textContent = 'Directions';
+      go.className = 'min-h-9 rounded-lg border border-sky-500/60 px-2 font-semibold text-sky-700';
+      go.addEventListener('click', () => {
+        directionsToRef.current?.(pick);
+        searchMarkerRef.current?.getPopup()?.remove();
+      });
+      actions.appendChild(go);
+    }
     if (!pick.local && saveSearchRef.current) {
       const save = document.createElement('button');
       save.type = 'button';
       save.textContent = 'Save as place';
-      save.className = 'mt-1 min-h-9 rounded-lg border border-purple-400/50 px-2 text-purple-700';
+      save.className = 'min-h-9 rounded-lg border border-purple-400/50 px-2 text-purple-700';
       save.addEventListener('click', () => {
         saveSearchRef.current?.(pick);
         searchMarkerRef.current?.getPopup()?.remove();
       });
-      body.appendChild(save);
+      actions.appendChild(save);
     }
+    if (actions.childElementCount) body.appendChild(actions);
     const marker = new Marker({ color: '#a855f7' })
       .setLngLat([pick.lon, pick.lat])
       // Below the pin, so it never opens over the search box at the top.
@@ -669,6 +700,78 @@ export default function LiveFamilyMap({
     }
     marker.togglePopup();
   }, []);
+  // Directions: the line on the map. A style change (light/dark) drops custom
+  // layers, so they are drawn again whenever the style settles.
+  const shownRoutes = routes ?? NO_ROUTES;
+  const routesRef = useRef({ routes: shownRoutes, selected: selectedRoute });
+  const selectRouteRef = useRef(onSelectRoute);
+  useEffect(() => {
+    selectRouteRef.current = onSelectRoute;
+  }, [onSelectRoute]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    routesRef.current = { routes: shownRoutes, selected: selectedRoute };
+    const redraw = () => {
+      const { routes: current, selected } = routesRef.current;
+      try {
+        drawRoutes(map, current, selected);
+      } catch {
+        // The style is mid-change; the next styledata draws it.
+      }
+    };
+    redraw();
+    map.on('styledata', redraw);
+    map.on('load', redraw);
+    return () => {
+      map.off('styledata', redraw);
+      map.off('load', redraw);
+    };
+  }, [shownRoutes, selectedRoute]);
+  // Frame a new route once; picking an alternative or a new poll leaves the view alone.
+  const framedRouteRef = useRef<string | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    const first = shownRoutes[0];
+    const bounds = routeBounds(first);
+    if (!map || !first || !bounds) {
+      if (!first) framedRouteRef.current = null;
+      return;
+    }
+    // The destination only: as you move the start changes, and the view must not jump.
+    const key = `${first.geometry[first.geometry.length - 1]}`;
+    if (framedRouteRef.current === key) return;
+    framedRouteRef.current = key;
+    const all = shownRoutes.map(routeBounds).filter((b): b is NonNullable<typeof b> => b !== null);
+    const west = Math.min(...all.map((b) => b[0][0]));
+    const south = Math.min(...all.map((b) => b[0][1]));
+    const east = Math.max(...all.map((b) => b[1][0]));
+    const north = Math.max(...all.map((b) => b[1][1]));
+    map.fitBounds([[west, south], [east, north]], { padding: 48, maxZoom: 16, duration: 800 });
+  }, [shownRoutes]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const onAltClick = (event: { features?: Array<{ properties?: Record<string, unknown> }> }) => {
+      const index = Number(event.features?.[0]?.properties?.index);
+      if (Number.isInteger(index)) selectRouteRef.current?.(index);
+    };
+    const pointer = () => {
+      map.getCanvas().style.cursor = 'pointer';
+    };
+    const plain = () => {
+      map.getCanvas().style.cursor = '';
+    };
+    map.on('click', ROUTE_LAYERS[0], onAltClick);
+    map.on('mouseenter', ROUTE_LAYERS[0], pointer);
+    map.on('mouseleave', ROUTE_LAYERS[0], plain);
+    return () => {
+      map.off('click', ROUTE_LAYERS[0], onAltClick);
+      map.off('mouseenter', ROUTE_LAYERS[0], pointer);
+      map.off('mouseleave', ROUTE_LAYERS[0], plain);
+    };
+  }, []);
+
   const searchPlaces = useMemo(
     () => zones.map((z) => ({ id: z.id, name: z.name, lat: z.lat, lon: z.lon })),
     [zones],

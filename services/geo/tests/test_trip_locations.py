@@ -130,7 +130,7 @@ def _mock_place_sources(monkeypatch, *, pois=None):
     )
     monkeypatch.setattr(
         geo,
-        "_overpass_nearby_pois",
+        "_nearby_pois",
         AsyncMock(
             return_value=pois
             if pois is not None
@@ -160,7 +160,7 @@ def test_suggestions_include_zones_pois_and_addresses(client, fake_redis, monkey
     assert len(names) == len(set(n.lower() for n in names))
 
 
-def test_suggestions_survive_overpass_failure(client, fake_redis, monkeypatch):
+def test_suggestions_survive_no_nearby_places(client, fake_redis, monkeypatch):
     _mock_place_sources(monkeypatch, pois=[])
     resp = client.get("/locations/suggestions?lat=39.7392&lon=-104.9903", headers=HEADERS)
     assert resp.status_code == 200

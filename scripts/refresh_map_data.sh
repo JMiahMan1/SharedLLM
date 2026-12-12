@@ -61,7 +61,7 @@ if [ "$DO_SEARCH" = 1 ]; then
         file="/tmp/refresh-$name.osm.pbf"
         echo "--- search: $name"
         # shellcheck disable=SC2016
-        if docker exec "$N" curl -fsSL --retry 3 -o "$file" "$url" \
+        if docker exec "$N" curl -fsSL --retry 5 --retry-delay 30 --retry-all-errors -o "$file" "$url" \
             && docker exec "$N" chown nominatim:nominatim "$file" \
             && docker exec "$N" sh -c 'cd "$PROJECT_DIR" && sudo -E -u nominatim nice -n 10 \
                    nominatim add-data --file "$1" --threads 2 --osm2pgsql-cache 1000' _ "$file"; then

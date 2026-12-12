@@ -159,7 +159,7 @@ async def test_resolve_city_name_local_nominatim_hit_skips_public(env, monkeypat
 
 
 @pytest.mark.asyncio
-async def test_resolve_city_name_local_country_only_falls_back_to_public(env, monkeypatch):
+async def test_resolve_city_name_never_asks_the_public_service(env, monkeypatch):
     monkeypatch.setattr(geo, "NOMINATIM_URL", "http://nominatim:8080")
     routed = Routed({
         "http://nominatim:8080": {"address": {"country": "United States", "country_code": "us"}},
@@ -176,11 +176,10 @@ async def test_resolve_city_name_local_country_only_falls_back_to_public(env, mo
     })
     monkeypatch.setattr(geo, "get_client_insecure", lambda: routed)
     name = await geo._resolve_city_name(31.72, -106.31)
-    assert name == "El Paso, TX"
-    # Both bases were tried
-    assert len(routed.urls) == 2
+    # Where someone is stays home: outside the household's regions there is no city name.
+    assert name is None
+    assert len(routed.urls) == 1
     assert routed.urls[0].startswith("http://nominatim:8080/reverse")
-    assert routed.urls[1].startswith(geo.NOMINATIM_PUBLIC_URL + "/reverse")
 
 
 @pytest.mark.asyncio
