@@ -64,20 +64,40 @@ def _contains(geometry: dict, lat: float, lon: float) -> bool:
     return any(poly and _in_ring(lat, lon, poly[0]) and not any(_in_ring(lat, lon, hole) for hole in poly[1:]) for poly in polys)
 
 
+def _area(geometry: dict) -> float:
+    """Bounding-box area in square degrees: enough to rank outlines by size."""
+    polys = geometry.get("coordinates") or []
+    if geometry.get("type") == "Polygon":
+        polys = [polys]
+    pts = [pt for poly in polys if poly for pt in poly[0]]
+    if not pts:
+        return float("inf")
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return (max(xs) - min(xs)) * (max(ys) - min(ys))
+
+
 def region_for(index: dict, lat: float, lon: float) -> dict | None:
-    """The smallest region (one with no subregions) containing the point:
-    {"id", "name", "url"} or None."""
+    """The smallest downloadable region containing the point:
+    {"id", "name", "url"} or None.
+
+    Ranked by outline size, not by the index's parent links: Geofabrik's
+    groupings overlap (US West has no subregions of its own, while the
+    states in it belong to US), so "has no subregions" alone picked US West,
+    a build too large for the server, over the one state a trip was in.
+    """
     features = index.get("features") or []
     parents = {f.get("properties", {}).get("parent") for f in features}
-    best = None
+    best, best_area = None, float("inf")
     for f in features:
         props = f.get("properties") or {}
         url = (props.get("urls") or {}).get("pbf")
         if not url or props.get("id") in parents or not f.get("geometry"):
             continue  # not downloadable, or has subregions (prefer the smallest)
         if _contains(f["geometry"], lat, lon):
-            best = {"id": props.get("id"), "name": props.get("name"), "url": url}
-            break
+            area = _area(f["geometry"])
+            if area < best_area:
+                best = {"id": props.get("id"), "name": props.get("name"), "url": url}
+                best_area = area
     return best
 
 

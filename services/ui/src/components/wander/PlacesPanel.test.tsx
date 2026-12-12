@@ -18,6 +18,7 @@ vi.mock('../../services/api', async (importOriginal) => {
       getSavedPlaces: vi.fn(),
       getVisitSuggestions: vi.fn(),
       getIntegrationsStatus: vi.fn(),
+      searchPlaces: vi.fn(),
     },
   };
 });
@@ -27,6 +28,7 @@ const getSavedPlaces = vi.mocked(api.getSavedPlaces);
 const getVisitSuggestions = vi.mocked(api.getVisitSuggestions);
 const updateSavedPlace = vi.mocked(api.updateSavedPlace);
 const getIntegrationsStatus = vi.mocked(api.getIntegrationsStatus);
+const searchPlaces = vi.mocked(api.searchPlaces);
 const members = [
   { username: 'sam', name: 'Sam' },
   { username: 'leo', name: 'Leo' },
@@ -163,5 +165,30 @@ describe('PlacesPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save place' }));
     await waitFor(() => expect(updateSavedPlace).toHaveBeenCalledWith(mine.id, expect.objectContaining({ icon: 'gym' })));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it('opens a new place from a map search pick, filled in', async () => {
+    const prefill = { name: 'Starbucks', lat: 33.425512, lon: -111.940013 };
+    renderPanel(<PlacesPanel places={[school]} members={members} canEdit onSaved={vi.fn()} currentUser="dad" isAdmin prefill={prefill} />);
+    const form = await screen.findByTestId('place-form');
+    expect(within(form).getByLabelText('Place name')).toHaveValue('Starbucks');
+    expect(within(form).getByLabelText('Latitude')).toHaveValue('33.42551');
+    expect(within(form).getByLabelText('Longitude')).toHaveValue('-111.94001');
+  });
+
+  it('fills a new place from an address search, keeping a typed name', async () => {
+    searchPlaces.mockResolvedValue({
+      results: [{ name: '1 East Washington Street', address: 'Phoenix, AZ', lat: 33.448, lon: -112.073, kind: 'address', bbox: null }],
+      available: true,
+    });
+    renderPanel(<PlacesPanel places={[school]} members={members} canEdit onSaved={vi.fn()} currentUser="dad" isAdmin />);
+    await userEvent.click(await screen.findByTestId('add-place'));
+    const form = screen.getByTestId('place-form');
+    await userEvent.type(within(form).getByLabelText('Place name'), "Grandma's");
+    await userEvent.type(within(form).getByRole('combobox', { name: "Find the place's address" }), '1 E Washington St{Enter}');
+    await userEvent.click(await screen.findByRole('option', { name: /1 East Washington Street/ }));
+    expect(within(form).getByLabelText('Place name')).toHaveValue("Grandma's");
+    expect(within(form).getByLabelText('Latitude')).toHaveValue('33.44800');
+    expect(within(form).getByLabelText('Longitude')).toHaveValue('-112.07300');
   });
 });

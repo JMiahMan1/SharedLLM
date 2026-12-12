@@ -2690,6 +2690,25 @@ export interface LocationSuggestionsResponse {
   candidates: TripLocationSuggestion[];
 }
 
+/** One match from the maps' search box (GET /api/geo/search). */
+export interface PlaceSearchResult {
+  name: string;
+  /** "680 S Mill Ave, Tempe, AZ"; empty when the name says it all. */
+  address: string;
+  lat: number;
+  lon: number;
+  /** area, address, street, shop, place, park, transit or nature. */
+  kind: string;
+  /** [west, south, east, north] for an area worth zooming to; null for a point. */
+  bbox: [number, number, number, number] | null;
+}
+
+export interface PlaceSearchResponse {
+  results: PlaceSearchResult[];
+  /** False when the household's search server is down or not set up. */
+  available: boolean;
+}
+
 export interface Trip {
   id: string;
   user_id: string;

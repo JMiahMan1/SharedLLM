@@ -9,6 +9,10 @@ on:
     paths:
       - 'osrm/**'
       - '.github/workflows/osrm-map.yml'
+  # Monthly, for current roads; scripts/refresh_map_data.sh (server cron, the
+  # 2nd at 03:30) pulls the images and loads the same regions into Nominatim.
+  schedule:
+    - cron: '0 6 1 * *'
   workflow_dispatch:
     inputs:
       regions:

@@ -57,6 +57,7 @@ from services.geo import (
     map_regions,
     metric_history,
     place_reminders,
+    place_search,
     proximity,
     safety,
     step_history,
@@ -5202,6 +5203,23 @@ async def get_city_name(lat: float = Query(..., ge=-90, le=90), lon: float = Que
     except Exception:
         name = None
     return {"name": name or None}
+
+
+@app.get("/search")
+async def search_places(
+    q: str = Query("", max_length=200),
+    lat: float | None = Query(None, ge=-90, le=90),
+    lon: float | None = Query(None, ge=-180, le=180),
+    limit: int = Query(place_search.MAX_RESULTS, ge=1, le=place_search.MAX_RESULTS),
+    x_internal_secret: str | None = Header(None, alias="X-Internal-Secret"),
+):
+    """Addresses, businesses and places matching ``q`` (the maps' search box),
+    nearest ``lat``/``lon`` first when given. Only the household's Nominatim is
+    asked (services/geo/place_search.py says why)."""
+    if not _verify_internal_secret(x_internal_secret):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    near = (lat, lon) if lat is not None and lon is not None else None
+    return await place_search.search(q, near, NOMINATIM_URL, get_client_insecure(), await get_redis(), limit)
 
 
 @app.get("/locations/suggestions")

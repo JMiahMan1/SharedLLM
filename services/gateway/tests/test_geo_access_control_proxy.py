@@ -488,3 +488,19 @@ def test_imported_workouts_always_belong_to_the_caller(make_client, anon_client,
     # The body's user_id is never consulted; the header names the caller.
     assert call["headers"]["X-User-Id"] == "kate"
     assert call["headers"]["X-Internal-Secret"]
+
+
+def test_place_search_needs_a_signed_in_caller(anon_client, monkeypatch):
+    captured = _patch_geo(monkeypatch, payload={"results": [], "available": True})
+    assert anon_client.get("/api/geo/search", params={"q": "Phoenix"}).status_code == 401
+    assert captured["calls"] == []
+
+
+def test_place_search_sends_a_rounded_position_and_capped_limit(make_client, monkeypatch):
+    captured = _patch_geo(monkeypatch, payload={"results": [], "available": True})
+    client = make_client()
+    resp = client.get("/api/geo/search", params={"q": "Starbucks", "lat": 33.425512, "lon": -111.940013, "limit": 50})
+    assert resp.status_code == 200
+    call = captured["calls"][0]
+    assert call["url"].endswith("/search")
+    assert call["params"] == {"q": "Starbucks", "limit": "8", "lat": "33.4255", "lon": "-111.9400"}

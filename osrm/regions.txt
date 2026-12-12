@@ -1,6 +1,14 @@
-# Road network regions for snapping trip routes to roads (OSRM).
-# One Geofabrik .osm.pbf URL per line; the "Build OSRM map" workflow merges
-# them, prepares them and publishes ghcr.io/jmiahman1/sharedllm-osrm. A region
-# a trip has been in but is missing here is reported by geo (/map/regions).
+# Map regions: the one list of states the road network (OSRM, for routes,
+# ETAs and trip snapping) and the address search (Nominatim) both cover.
+# One Geofabrik .osm.pbf URL per line. The "Build OSRM map" workflow merges
+# them into the OSRM images; scripts/refresh_map_data.sh loads them into
+# Nominatim. Both refresh monthly. A region a trip has been in but is missing
+# here is reported by geo (/map/regions), state by state.
+#
+# Whole multi-state groupings (us-west) are too large: the OSRM build ran out
+# of memory on the CI runner (2026-12-08). Add states one by one.
 https://download.geofabrik.de/north-america/us/arizona-latest.osm.pbf
-https://download.geofabrik.de/north-america/us-west/us-west-latest.osm.pbf
+https://download.geofabrik.de/north-america/us/new-mexico-latest.osm.pbf
+https://download.geofabrik.de/north-america/us/utah-latest.osm.pbf
+https://download.geofabrik.de/north-america/us/colorado-latest.osm.pbf
+https://download.geofabrik.de/north-america/us/nevada-latest.osm.pbf
