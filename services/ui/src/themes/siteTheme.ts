@@ -316,6 +316,8 @@ export function applySiteTheme(themeId: string): string {
     scheme,
     tokens: JSON.stringify({ ...theme.tokens, scheme }),
   }).catch(() => undefined);
+  // The boot cache was already written by applyVarsToRoot above (same id,
+  // scheme and vars); writing it twice is harmless but pointless.
   return theme.id;
 }
 
