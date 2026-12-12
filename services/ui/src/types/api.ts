@@ -2703,6 +2703,35 @@ export interface PlaceSearchResult {
   bbox: [number, number, number, number] | null;
 }
 
+/** One turn of a route (GET /api/geo/route). */
+export interface RouteStep {
+  /** "Turn left onto Mill Avenue". */
+  text: string;
+  distance_m: number;
+  duration_s: number;
+  type: string;
+  modifier: string;
+  /** [lon, lat] where the turn is. */
+  location: [number, number] | null;
+}
+
+export interface DirectionsRoute {
+  duration_s: number;
+  distance_m: number;
+  /** The main roads, "Red Mountain Freeway, North 7th Street". */
+  summary: string;
+  /** The line as [lon, lat] points. */
+  geometry: [number, number][];
+  steps: RouteStep[];
+}
+
+export interface DirectionsResponse {
+  mode: 'driving' | 'walking';
+  /** Best first, then up to two alternatives; empty with a `problem`. */
+  routes: DirectionsRoute[];
+  problem?: 'outside_map' | 'no_route' | 'unavailable';
+}
+
 export interface PlaceSearchResponse {
   results: PlaceSearchResult[];
   /** False when the household's search server is down or not set up. */

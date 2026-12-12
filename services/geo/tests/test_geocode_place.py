@@ -55,6 +55,7 @@ def env(monkeypatch):
 async def test_geocodes_near_the_person_and_caches(env, monkeypatch):
     client = Client([{"lat": "39.9925", "lon": "-105.2557"}])
     monkeypatch.setattr(geo, "get_client_insecure", lambda: client)
+    monkeypatch.setattr(geo, "NOMINATIM_URL", "http://nominatim:8080")
     hit = await geo._geocode_place("  12 Oak St,   Springfield ", near=(39.9725, -105.2257))
     assert hit == {"name": "12 Oak St, Springfield", "latitude": 39.9925, "longitude": -105.2557, "radius": 100.0}
     assert "viewbox" in client.calls[0]
@@ -111,15 +112,17 @@ async def test_the_self_hosted_geocoder_answers_first(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_outside_its_regions_or_down_the_public_one_answers(monkeypatch):
+async def test_typed_text_outside_its_regions_asks_the_public_one_but_positions_never(monkeypatch):
     monkeypatch.setattr(geo, "NOMINATIM_URL", "http://nominatim:8080")
     far = Routed({"http://nominatim:8080": {"error": "Unable to geocode"},
                   geo.NOMINATIM_PUBLIC_URL: {"display_name": "Far away"}})
     monkeypatch.setattr(geo, "get_client_insecure", lambda: far)
-    assert (await geo._nominatim("reverse", {"lat": 1, "lon": 2}))["display_name"] == "Far away"
+    # Naming a position stays home, even when only the public one knows it.
+    assert (await geo._nominatim("reverse", {"lat": 1, "lon": 2})) == {"error": "Unable to geocode"}
+    assert not any(u.startswith(geo.NOMINATIM_PUBLIC_URL) for u in far.urls)
     down = Routed({"http://nominatim:8080": OSError("importing"), geo.NOMINATIM_PUBLIC_URL: [{"lat": "1"}]})
     monkeypatch.setattr(geo, "get_client_insecure", lambda: down)
-    assert await geo._nominatim("search", {"q": "x"}) == [{"lat": "1"}]
+    assert await geo._nominatim("search", {"q": "x"}, allow_public=True) == [{"lat": "1"}]
 
 
 @pytest.mark.asyncio

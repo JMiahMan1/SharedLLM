@@ -65,7 +65,7 @@ jobs:
           mkdir -p dl osrm/data
           i=0
           while read -r url; do
-            i=$((i+1)); curl -fsSL --retry 3 -o "dl/$i.osm.pbf" "$url"
+            i=$((i+1)); curl -fsSL --retry 5 --retry-delay 30 --retry-all-errors -o "dl/$i.osm.pbf" "$url"
           done < urls.txt
           if [ "$(ls dl | wc -l)" = 1 ]; then mv dl/1.osm.pbf osrm/data/region.osm.pbf
           else osmium merge dl/*.osm.pbf -o osrm/data/region.osm.pbf; fi
