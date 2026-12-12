@@ -61,6 +61,9 @@ class FakeRedis:
     async def hset(self, k, f, v):
         self.h.setdefault(k, {})[f] = v
 
+    async def hdel(self, k, f):
+        self.h.get(k, {}).pop(f, None)
+
     async def hgetall(self, k):
         return dict(self.h.get(k, {}))
 
@@ -88,3 +91,74 @@ async def test_an_on_map_point_records_nothing(monkeypatch):
     monkeypatch.setattr(map_regions, "off_map", on)
     assert await map_regions.note_if_off_map(r, 39.9725, -105.3257, "http://osrm:5000") is None
     assert await map_regions.needed(r) == []
+
+
+# Pruning stale entries: the control plane commits everything needed()
+# returns, so an entry that outlived its reason would be committed again.
+UTAH_URL = "https://download.geofabrik.de/north-america/us/utah-latest.osm.pbf"
+WEST_URL = "https://download.geofabrik.de/north-america/us-west-latest.osm.pbf"
+
+
+async def _store(r, url, entry):
+    await r.hset(map_regions.NEEDED_KEY, url, json.dumps(entry))
+
+
+@pytest.mark.asyncio
+async def test_a_legacy_entry_without_a_point_is_removed():
+    r = FakeRedis()
+    await _store(r, WEST_URL, {"id": "us-west", "name": "US West", "url": WEST_URL,
+                               "first_seen": 100.0})
+
+    got = await map_regions.needed(r, "http://osrm:5000", REAL_SHAPE)
+
+    assert got == []
+    assert await r.hget(map_regions.NEEDED_KEY, WEST_URL) is None
+
+
+@pytest.mark.asyncio
+async def test_an_entry_whose_point_the_map_now_covers_is_removed(monkeypatch):
+    r = FakeRedis()
+    await _store(r, UTAH_URL, {"id": "us/utah", "name": "Utah", "url": UTAH_URL,
+                               "first_seen": 100.0, "lat": 40.76, "lon": -111.89})
+
+    async def covered(lat, lon, url):
+        return False
+    monkeypatch.setattr(map_regions, "off_map", covered)
+    got = await map_regions.needed(r, "http://osrm:5000", REAL_SHAPE)
+
+    assert got == []
+    assert await r.hget(map_regions.NEEDED_KEY, UTAH_URL) is None
+
+
+@pytest.mark.asyncio
+async def test_an_entry_whose_point_now_maps_to_a_state_replaces_the_grouping(monkeypatch):
+    r = FakeRedis()
+    await _store(r, WEST_URL, {"id": "us-west", "name": "US West", "url": WEST_URL,
+                               "first_seen": 100.0, "lat": 40.76, "lon": -111.89})
+
+    async def off(lat, lon, url):
+        return True
+    monkeypatch.setattr(map_regions, "off_map", off)
+    got = await map_regions.needed(r, "http://osrm:5000", REAL_SHAPE)
+
+    assert [n["url"] for n in got] == [UTAH_URL]
+    assert got[0]["name"] == "Utah" and got[0]["id"] == "us/utah"
+    assert got[0]["first_seen"] == 100.0  # first_seen kept
+    assert got[0]["lat"] == 40.76 and got[0]["lon"] == -111.89
+    assert await r.hget(map_regions.NEEDED_KEY, WEST_URL) is None
+
+
+@pytest.mark.asyncio
+async def test_with_osrm_unavailable_entries_are_kept(monkeypatch):
+    r = FakeRedis()
+    entry = {"id": "us/utah", "name": "Utah", "url": UTAH_URL,
+             "first_seen": 100.0, "lat": 40.76, "lon": -111.89}
+    await _store(r, UTAH_URL, entry)
+
+    async def cannot_say(lat, lon, url):
+        return None
+    monkeypatch.setattr(map_regions, "off_map", cannot_say)
+    got = await map_regions.needed(r, "http://osrm:5000", REAL_SHAPE)
+
+    assert [n["url"] for n in got] == [UTAH_URL]
+    assert await r.hget(map_regions.NEEDED_KEY, UTAH_URL) == json.dumps(entry)
