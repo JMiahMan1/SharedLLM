@@ -966,7 +966,7 @@ export default function LiveFamilyMap({
             searchable ? 'top-14' : 'top-2'
           } ${
             gasOn
-              ? 'border-amber-400/60 bg-amber-400/20 text-amber-100'
+              ? 'border-amber-300 bg-amber-400 text-slate-900'
               : 'glass-panel border-white/10 text-slate-200'
           }`}
         >
