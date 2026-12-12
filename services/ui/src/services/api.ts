@@ -216,6 +216,7 @@ import type {
   TripRouteResponse,
   TripLocationsResponse,
   LocationSuggestionsResponse,
+  PlaceSearchResponse,
   Workout,
   WorkoutsResponse,
   StepsResponse,
@@ -432,6 +433,8 @@ export type {
   TripUpdatePayload,
   TripLocationSuggestion,
   LocationSuggestionsResponse,
+  PlaceSearchResponse,
+  PlaceSearchResult,
   TripsResponse,
   TripRouteResponse,
   Workout,
@@ -2812,6 +2815,14 @@ export const api = {
 
   async getLocationSuggestions(lat: number, lon: number): Promise<LocationSuggestionsResponse> {
     const resp = await apiClient.get('/api/geo/locations/suggestions', { params: { lat, lon } });
+    return resp.data;
+  },
+
+  /** The maps' search box: addresses, businesses and places, nearest `near` first. */
+  async searchPlaces(q: string, near?: { lat: number; lon: number } | null, signal?: AbortSignal): Promise<PlaceSearchResponse> {
+    const params: Record<string, string | number> = { q };
+    if (near) Object.assign(params, { lat: near.lat, lon: near.lon });
+    const resp = await apiClient.get('/api/geo/search', { params, signal });
     return resp.data;
   },
 

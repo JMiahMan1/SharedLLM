@@ -34,6 +34,7 @@ import {
   type LiveFamilyMember,
 } from './liveLocations';
 import { createVectorMap, schemeAtMapCentre, setMapScheme } from '../../lib/vectorMap';
+import PlaceSearch, { type PlaceSearchPick } from './PlaceSearch';
 
 /** Continental-US view used until there is a home zone or a member to centre on. */
 const DEFAULT_CENTER: [number, number] = [-98.35, 39.5];
@@ -95,7 +96,14 @@ interface LiveFamilyMapProps {
   zones?: MapPlace[];
   /** The family directory, so markers can draw real profile pictures. */
   people?: FamilyLookup;
+  /** Show a search box over the map for addresses, businesses and places. */
+  searchable?: boolean;
+  /** Offered on a search result's pin ("Save as place"); hidden when absent. */
+  onSaveSearchResult?: (pick: PlaceSearchPick) => void;
 }
+
+/** Below this zoom the view is a whole region: results are not biased to it. */
+const SEARCH_BIAS_MIN_ZOOM = 7;
 
 /** One shared empty list, so "no data yet" is the same array every render. */
 const NO_MEMBERS: LiveFamilyMember[] = [];
@@ -121,6 +129,8 @@ export default function LiveFamilyMap({
   focusUserId = null,
   zones = [],
   people,
+  searchable = false,
+  onSaveSearchResult,
 }: LiveFamilyMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -599,6 +609,71 @@ export default function LiveFamilyMap({
     map.flyTo({ center: [target.lon, target.lat], zoom: 16, duration: 800 });
   }, [focusUserId, members]);
 
+  // The search box: results near what the map shows, and one pin for the pick.
+  const getSearchNear = useCallback(() => {
+    const map = mapRef.current;
+    if (!map || map.getZoom() < SEARCH_BIAS_MIN_ZOOM) return null;
+    const c = map.getCenter();
+    return { lat: c.lat, lon: c.lng };
+  }, []);
+  const searchMarkerRef = useRef<Marker | null>(null);
+  const saveSearchRef = useRef(onSaveSearchResult);
+  useEffect(() => {
+    saveSearchRef.current = onSaveSearchResult;
+  }, [onSaveSearchResult]);
+  useEffect(() => () => {
+    searchMarkerRef.current?.remove();
+  }, []);
+  const showSearchPick = useCallback((pick: PlaceSearchPick) => {
+    const map = mapRef.current;
+    if (!map) return;
+    searchMarkerRef.current?.remove();
+    const body = document.createElement('div');
+    // Popups are white in both map styles: the text sets its own dark colours.
+    body.className = 'space-y-1 text-xs text-slate-600';
+    body.dataset.testid = 'search-pin-popup';
+    const title = document.createElement('div');
+    title.className = 'text-sm font-semibold text-slate-900';
+    title.textContent = pick.name;
+    body.appendChild(title);
+    if (pick.address) {
+      const address = document.createElement('div');
+      address.textContent = pick.address;
+      body.appendChild(address);
+    }
+    if (!pick.local && saveSearchRef.current) {
+      const save = document.createElement('button');
+      save.type = 'button';
+      save.textContent = 'Save as place';
+      save.className = 'mt-1 min-h-9 rounded-lg border border-purple-400/50 px-2 text-purple-700';
+      save.addEventListener('click', () => {
+        saveSearchRef.current?.(pick);
+        searchMarkerRef.current?.getPopup()?.remove();
+      });
+      body.appendChild(save);
+    }
+    const marker = new Marker({ color: '#a855f7' })
+      .setLngLat([pick.lon, pick.lat])
+      // Below the pin, so it never opens over the search box at the top.
+      .setPopup(new Popup({ anchor: 'top', offset: 8, closeButton: true, maxWidth: '260px' }).setDOMContent(body))
+      .addTo(map);
+    marker.getElement().dataset.testid = 'search-pin';
+    searchMarkerRef.current = marker;
+    // The pin sits above the centre, leaving room for its popup below it.
+    const lift: [number, number] = [0, -Math.round(map.getContainer().clientHeight / 6)];
+    if (pick.bbox) {
+      const [west, south, east, north] = pick.bbox;
+      map.fitBounds([[west, south], [east, north]], { padding: 40, maxZoom: 15, duration: 800, offset: lift });
+    } else {
+      map.flyTo({ center: [pick.lon, pick.lat], zoom: 16, duration: 800, offset: lift });
+    }
+    marker.togglePopup();
+  }, []);
+  const searchPlaces = useMemo(
+    () => zones.map((z) => ({ id: z.id, name: z.name, lat: z.lat, lon: z.lon })),
+    [zones],
+  );
+
   const freshCount = members.filter((m) => m.freshness !== 'stale').length;
   const staleCount = members.length - freshCount;
   // Deliberately does not claim *why* a member is stale. A stale position
@@ -626,6 +701,12 @@ export default function LiveFamilyMap({
         className="relative z-0 rounded-xl"
         data-map-scheme={scheme}
       />
+      {searchable && (
+        // Right of the zoom buttons (top-left), so neither covers the other.
+        <div className="absolute left-12 right-2 top-2 z-10 sm:left-auto sm:w-80">
+          <PlaceSearch onPick={showSearchPick} localPlaces={searchPlaces} getNear={getSearchNear} />
+        </div>
+      )}
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
         <span className="flex items-center gap-1">
           <span className="inline-block h-2 w-2 rounded-full bg-green-500" /> live (2 min)

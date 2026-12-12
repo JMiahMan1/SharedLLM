@@ -21,6 +21,26 @@ def test_the_smallest_region_containing_the_point():
     assert got["name"] == "New Mexico" and got["url"].endswith("new-mexico-latest.osm.pbf")
 
 
+# As Geofabrik lists them: US West is a grouping with no subregions of its
+# own, listed before the states, which belong to US.
+REAL_SHAPE = {"features": [
+    {"properties": {"id": "us", "name": "United States", "parent": "north-america",
+                    "urls": {"pbf": "https://download.geofabrik.de/north-america/us-latest.osm.pbf"}},
+     "geometry": {"type": "Polygon", "coordinates": [[[-125, 24], [-66, 24], [-66, 50], [-125, 50], [-125, 24]]]}},
+    {"properties": {"id": "us-west", "name": "US West", "parent": "north-america",
+                    "urls": {"pbf": "https://download.geofabrik.de/north-america/us-west-latest.osm.pbf"}},
+     "geometry": {"type": "Polygon", "coordinates": [[[-125, 30], [-100, 30], [-100, 50], [-125, 50], [-125, 30]]]}},
+    {"properties": {"id": "us/utah", "name": "Utah", "parent": "us",
+                    "urls": {"pbf": "https://download.geofabrik.de/north-america/us/utah-latest.osm.pbf"}},
+     "geometry": {"type": "MultiPolygon", "coordinates": [[[[-114, 37], [-109, 37], [-109, 42], [-114, 42], [-114, 37]]]]}},
+]}
+
+
+def test_a_state_beats_an_overlapping_grouping_listed_first():
+    got = map_regions.region_for(REAL_SHAPE, 40.76, -111.89)  # Salt Lake City
+    assert got["id"] == "us/utah"
+
+
 def test_no_region_outside_every_outline():
     assert map_regions.region_for(INDEX, 10.0, 10.0) is None
 
