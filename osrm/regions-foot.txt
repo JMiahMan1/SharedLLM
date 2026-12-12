@@ -1,0 +1,6 @@
+# Walking and trail routing (OSRM_FOOT_URL): workout routes and walking
+# directions, which only matter near home. Kept to the home state because the
+# foot network (every path and sidewalk) needs far more memory to build than
+# roads: five states peaked at 15.7 GB of the 16 GB build machine (2026-12-11).
+# Driving covers every state in regions.txt.
+https://download.geofabrik.de/north-america/us/arizona-latest.osm.pbf
