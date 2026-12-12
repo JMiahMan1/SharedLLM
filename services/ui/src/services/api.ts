@@ -136,6 +136,7 @@ import type {
   CompanionDevice,
   BatteryReading,
   EtaResponse,
+  HeadingResponse,
   DeviceActivity,
   StepSources,
   PairDeviceRequest,
@@ -392,6 +393,7 @@ export type {
   CompanionDevice,
   BatteryReading,
   EtaResponse,
+  HeadingResponse,
   DeviceActivity,
   DeviceEventRead,
   StepSources,
@@ -2610,6 +2612,12 @@ export const api = {
   /** The driver report over the last ``days`` (their sharing consent applies). */
   async getDriverReport(username: string, days = 7): Promise<DriverReport> {
     const resp = await apiClient.get(`/api/geo/people/${encodeURIComponent(username)}/driving`, { params: { days } });
+    return resp.data;
+  },
+
+  /** Whether a person is on the way to one of the family's places (their sharing consent applies). */
+  async getHeading(username: string): Promise<HeadingResponse> {
+    const resp = await apiClient.get(`/api/geo/people/${encodeURIComponent(username)}/heading`);
     return resp.data;
   },
 

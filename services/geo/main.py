@@ -52,6 +52,7 @@ from services.geo import (
     directions,
     driving,
     event_feed,
+    heading,
     health_notices,
     hub_places,
     map_match,
@@ -854,6 +855,115 @@ async def get_driver_report(
                 if not _is_phantom_trip(trip):
                     trips.append(trip)
     return {"user": clean, **driving.report(trips, await driving.between(r, clean, start, end), days)}
+
+
+#: How long a computed heading is cached per person in Redis: the answer
+#: only changes when the person's fixes change.
+HEADING_CACHE_S = 60
+
+
+async def _heading_window_fixes(r, clean: str, now: float) -> list[dict]:
+    """The person's fixes in the last ``heading.FIX_WINDOW_S``, oldest first.
+
+    The zset score is the fix time; the member is the JSON fix, so the
+    window is read from the scores and each fix is re-checked against it."""
+    key = f"geo:history:{clean}"
+    window_start = now - heading.FIX_WINDOW_S
+    raw = await r.zrangebyscore(key, window_start, now)
+    fixes = []
+    for member in raw:
+        try:
+            fix = json.loads(member if isinstance(member, str) else member.decode())
+        except (ValueError, AttributeError):
+            continue
+        t = float(fix.get("t", 0) or 0)
+        if window_start <= t <= now:
+            fixes.append(fix)
+    fixes.sort(key=lambda f: float(f.get("t", 0) or 0))
+    return fixes
+
+
+async def _heading_places(clean: str, viewer: str | None, is_admin: str | None) -> tuple[list[dict], str]:
+    """The places a heading may point at, home first, and the scope they
+    were chosen under ("own" or "family"), which keys the cache.
+
+    A private place is only usable when the viewer is the person or a
+    privileged caller, so no private place is ever named on someone
+    else's behalf."""
+    zones = await _zones_cached()
+    viewer_clean = (viewer or "").split(".")[-1].strip().lower()
+    can_see_private = _is_privileged_viewer(viewer, is_admin) or viewer_clean == clean
+    places = hub_places.for_person(zones, clean) if can_see_private else hub_places.family(zones)
+    return heading.order_places(places), ("own" if can_see_private else "family")
+
+
+async def _heading_route_between(a: tuple[float, float], b: tuple[float, float]) -> dict | None:
+    """The road route from ``a`` to ``b``, or None when there is none."""
+    server, profile, _ = eta_route(None)
+    return await map_match.route(a, b, server, profile=profile)
+
+
+#: At most this many places are checked by road per decision (two routes
+#: each); home comes first, so the usual answer is found early.
+HEADING_MAX_PLACES = 8
+
+
+async def _heading_decision(r, clean: str, places: list[dict]) -> dict:
+    """The heading decision for one person, from their fixes in the window.
+
+    Places are checked in order and the first match wins, so routes are
+    only asked for until one is found. Each checked place gets a route from
+    the first fix and one from the last fix of the window, so the pure
+    decision can compare the window's start against its end."""
+    now = time.time()
+    fixes = await _heading_window_fixes(r, clean, now)
+    if len(fixes) < heading.MIN_FIXES or not heading.is_moving(fixes):
+        return {"heading_to": None}
+    first = (float(fixes[0]["lat"]), float(fixes[0]["lon"]))
+    last = (float(fixes[-1]["lat"]), float(fixes[-1]["lon"]))
+    for place in places[:HEADING_MAX_PLACES]:
+        target = (float(place["latitude"]), float(place["longitude"]))
+        eta = {
+            "start": await _heading_route_between(first, target),
+            "end": await _heading_route_between(last, target),
+        }
+        result = heading.heading_decision(fixes, [place], [eta], now=now)
+        if result["heading_to"]:
+            return result
+    return {"heading_to": None}
+
+
+@app.get("/people/{user}/heading")
+async def get_person_heading(
+    user: str,
+    viewer: str | None = None,
+    is_admin: str | None = None,
+    x_internal_secret: str | None = Header(None, alias="X-Internal-Secret"),
+):
+    """Is this person on the way to one of the family's places?
+
+    From their fixes in the last ten minutes: moving, and the road ETA to a
+    place (home first) has dropped by at least two minutes or the
+    straight-line distance by at least 25 percent over that window. The
+    decision is cached per person for a minute. The same consent as the
+    person's location applies.
+    """
+    if not _verify_internal_secret(x_internal_secret):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    clean = await _require_may_view(viewer, user, is_admin)
+    r = await get_redis()
+    if not r:
+        raise HTTPException(status_code=503, detail="Store unavailable")
+    places, scope = await _heading_places(clean, viewer, is_admin)
+    # Keyed by scope too: an answer naming the person's private place must
+    # never be served from the cache to someone who may not see it.
+    key = f"geo:heading:{clean}:{scope}"
+    cached = await r.get(key)
+    if cached is not None:
+        return json.loads(cached)
+    result = await _heading_decision(r, clean, places)
+    await r.set(key, json.dumps(result), ex=HEADING_CACHE_S)
+    return result
 
 
 #: How many stops a day's history names by street address (each can be a
