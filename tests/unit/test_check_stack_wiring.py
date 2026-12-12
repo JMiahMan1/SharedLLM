@@ -9,6 +9,7 @@ pin the rules that would have failed that deploy, and that the deploy runs it.
 from __future__ import annotations
 
 import importlib.util
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -66,3 +67,33 @@ def test_the_deploy_runs_the_check_and_fails_on_it():
     line = next(ln for ln in deploy.splitlines() if "python3 scripts/check_stack_wiring.py" in ln)
     assert line.strip().startswith("if ! ssh"), "a failing check must stop the deploy"
     assert "[WARN] wiring:" in deploy, "warnings should reach the admins' deploy notice"
+
+
+def test_the_deploy_keeps_the_daily_check_scheduled():
+    deploy = (ROOT / "scripts" / "deploy_remote.sh").read_text()
+    line = next(ln for ln in deploy.splitlines() if "python3 scripts/check_stack_wiring.py" in ln)
+    assert "scripts/wiring_check_daily.sh --install" in line
+    assert line.rstrip().endswith("then") and "exit \\$rc" in line, "the check's own result must decide the deploy"
+
+
+def test_daily_check_replaces_its_cron_line_and_tells_admins():
+    daily = (ROOT / "scripts" / "wiring_check_daily.sh").read_text()
+    assert 'grep -vF "scripts/wiring_check_daily.sh"' in daily
+    assert "scripts/notify_admins.sh" in daily and "admin:wiring" in daily
+
+
+def _service_block(compose: str, name: str) -> str:
+    start = compose.index(f"\n  {name}:\n")
+    nxt = re.search(r"\n  [a-z_-]+:\n", compose[start + 1:])
+    return compose[start: start + 1 + nxt.start()] if nxt else compose[start:]
+
+
+def test_host_network_services_reach_docker_names_without_container_addresses():
+    compose = (ROOT / "docker-compose.yml").read_text()
+    execution = _service_block(compose, "execution")
+    for name in ("gateway", "control_plane", "garden"):
+        assert f'"{name}:127.0.0.1"' in execution
+    assert '"127.0.0.1:8012:8012"' in _service_block(compose, "caddy")
+    assert "reverse_proxy garden:8012" in (ROOT / "Caddyfile").read_text()
+    homehub = _service_block(compose, "homehub")
+    assert "EXECUTION_RESOLV_CONF" in homehub and ":/etc/resolv.conf:ro" in homehub

@@ -123,6 +123,7 @@ services:
       # Loopback only: execution (host network) records activity here. A raw
       # container IP broke when sharedllm_net was recreated (2026-12-10).
       - "127.0.0.1:11438:11438"  # Host:11438 -> Caddy -> telemetry:11438
+      - "127.0.0.1:8012:8012"  # Host:8012 -> Caddy -> garden:8012 (localhost only, for execution)
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile
       # Self-hosted basemap built from the North America extract (docs/MAP_GAPS.md,
@@ -212,6 +213,15 @@ services:
     restart: always
     mem_limit: 3g
     network_mode: host
+    # Shared settings name these services by their Docker names (gateway,
+    # control_plane, garden), which only Docker's own DNS answers. On the host
+    # network they are this machine: Caddy publishes 11435 and 8008, and
+    # 8012 on 127.0.0.1. No container address is written down, so a network
+    # rebuild cannot leave one stale (scripts/check_stack_wiring.py).
+    extra_hosts:
+      - "gateway:127.0.0.1"
+      - "control_plane:127.0.0.1"
+      - "garden:127.0.0.1"
     # Run as the same uid/gid as workspace_runtime so all git/shell operations
     # in /workspaces produce files owned by uid 1000 (not root). The IDE commits
     # via workspace_runtime (uid 1000), so a root-owned .git created by the
@@ -1037,6 +1047,11 @@ services:
       - ./data/homehub-import:/import:ro
       # The ESPHome builder's config folder, read-only (never written by the hub).
       - ./data/esphome:/esphome:ro
+      # SharedLLM's DNS, as for execution: it answers host.docker.internal
+      # (execution's address in the shared settings) and the synced .local
+      # hosts such as the alpaca desktop, which the host's resolver cannot
+      # give a container. Devices are still found over mDNS, not through this.
+      - ${EXECUTION_RESOLV_CONF:-./services/execution/resolv.conf}:/etc/resolv.conf:ro
 
   matter-server:
     # Matter controller for homehub (services/homehub/MATTER.md). A prebuilt

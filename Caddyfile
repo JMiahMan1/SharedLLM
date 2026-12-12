@@ -83,6 +83,14 @@
     }
 }
 
+# Garden for execution, which runs on the host network: published on
+# 127.0.0.1 only (docker-compose.yml), reached there as garden:8012.
+:8012 {
+    reverse_proxy garden:8012 {
+        import patient
+    }
+}
+
 :11435 {
     log {
         output stdout
