@@ -3731,6 +3731,18 @@ export interface EtaResponse {
   fix_age_s: number;
 }
 
+/** GET /api/geo/people/{user}/heading: the "on the way" target, if any. */
+export interface HeadingTarget {
+  name: string;
+  id: string;
+}
+
+export interface HeadingResponse {
+  heading_to: HeadingTarget | null;
+  eta_s?: number;
+  eta_at?: number;
+}
+
 export interface UserLiveLocation {
   latitude: number;
   longitude: number;

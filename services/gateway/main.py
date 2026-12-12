@@ -8819,6 +8819,25 @@ async def get_geo_driver_report(request: Request, user: str, days: int = 7):
     await _raise_scoped_failure(resp, "No driver report")
 
 
+@app.get("/api/geo/people/{user}/heading")
+async def get_geo_person_heading(request: Request, user: str):
+    """The "on the way" heading for a person (Wander shows it on a moving
+    member's card). geo checks consent."""
+    target, viewer, is_admin = await _read_target(request, user)
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", target or ""):
+        raise HTTPException(status_code=422, detail="A username is required")
+    async with shared_http_client() as client:
+        resp = await client.get(
+            f"{GEO_SVC}/people/{target}/heading",
+            params={"viewer": viewer, "is_admin": is_admin},
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=15.0),
+        )
+        if resp.status == 200:
+            return await resp.json()
+    await _raise_scoped_failure(resp, "No heading")
+
+
 @app.post("/api/usage")
 async def post_usage(request: Request):
     """General phone usage: screen time and when the day started and stopped."""

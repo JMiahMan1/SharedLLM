@@ -14,6 +14,7 @@ import { useMyPosition } from '../hooks/useMyPosition';
 import { useIntegrations } from '../hooks/useIntegrations';
 import SafetyButtons from '../components/family/SafetyButtons';
 import MemberDirections from '../components/wander/MemberDirections';
+import MemberHeading from '../components/wander/MemberHeading';
 import UserAvatar from '../components/UserAvatar';
 import { findFamilyMember, useFamilyDirectory, type FamilyMember } from '../components/chat/familyDirectory';
 import TripLocationsMap from '../components/geo/TripLocationsMap';
@@ -930,6 +931,12 @@ const Wander = () => {
             lat={member.lat}
             lon={member.lon}
             onRoute={() => openDirections({ name: member.name, lat: member.lat!, lon: member.lon! })}
+          />
+        )}
+        {member.name.toLowerCase() !== currentUsername && (
+          <MemberHeading
+            username={member.id.replace(/^(person|user)\./, '')}
+            isMoving={member.isMoving}
           />
         )}
       </div>
