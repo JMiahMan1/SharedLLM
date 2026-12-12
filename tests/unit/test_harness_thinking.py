@@ -203,7 +203,9 @@ def test_raven_utility_calls_never_think_even_when_configured(monkeypatch):
         ),
     )
     for options, expected in cases:
-        assert options == expected
+        # Assert the thinking-off contract without pinning unrelated queue/source keys.
+        for key, value in expected.items():
+            assert options[key] == value
         assert "harness" not in options
         assert "capture_thinking" not in options
 

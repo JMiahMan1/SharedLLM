@@ -178,11 +178,10 @@ class TestSalvageWrite:
         options = agent_loop._mission_phase_options(
             temperature=0.0, num_predict=6144
         )
-        assert options == {
-            "temperature": 0.0,
-            "num_predict": 6144,
-            "enable_thinking": False,
-        }
+        # Assert the thinking-off contract without pinning unrelated queue/source keys.
+        assert options["temperature"] == 0.0
+        assert options["num_predict"] == 6144
+        assert options["enable_thinking"] is False
 
     def test_salvage_block_pins_the_brief_in_the_loop(self):
         src = _agent_loop_source()
