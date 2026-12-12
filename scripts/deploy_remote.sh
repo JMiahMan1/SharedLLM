@@ -746,7 +746,9 @@ then
     # go into the admins' deploy notice.
     DEPLOY_STEP="checking the stack's wiring"
     # shellcheck disable=SC2029,SC2086
-    if ! ssh $SSH_OPTS "$HOST" "cd '$DIR' && python3 scripts/check_stack_wiring.py" | tee -a "$REMOTE_LOG"; then
+    # The same check also runs daily from cron (scripts/wiring_check_daily.sh),
+    # for changes made outside a deploy; --install keeps that cron line in place.
+    if ! ssh $SSH_OPTS "$HOST" "cd '$DIR' && python3 scripts/check_stack_wiring.py; rc=\$?; scripts/wiring_check_daily.sh --install || echo '[WARN] wiring: could not schedule the daily check'; exit \$rc" | tee -a "$REMOTE_LOG"; then
         # Not added to REMOTE_LOG: the admins' notice names the last [FAIL] there,
         # which is the wiring line saying which address is stale.
         echo "[FAIL] Deployment Failed: a stale service address is left over (see the wiring lines above)."
