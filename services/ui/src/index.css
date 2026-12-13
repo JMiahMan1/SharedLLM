@@ -71,11 +71,21 @@ body {
   background-repeat: no-repeat;
   background-position: center;
 }
+.wander-map-layer .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button {
+  /* MapLibre draws the icon black; turn it white on the dark pill. */
+  filter: invert(1);
+}
+.wander-map-layer .maplibregl-ctrl-attrib.maplibregl-compact a {
+  color: rgb(226 232 240);
+}
 
 /* The enlarged button is absolutely positioned inside MapLibre's compact
    pill, which is only as tall as its 20px minimum. Grow the pill to fit the
    button, and keep the opened credit text clear of it. */
 .wander-map-layer .maplibregl-ctrl-attrib.maplibregl-compact {
+  /* Dark like the map's other overlays, not MapLibre's white tile. */
+  background-color: rgb(15 23 42 / 0.85);
+  color: rgb(226 232 240);
   min-height: 2.75rem;
   padding-right: calc(2.75rem + 4px);
   box-sizing: border-box;
@@ -84,7 +94,7 @@ body {
 /* The family sheet rests over the bottom of the map, so lift the map's
    bottom-corner controls above its top edge: the credit must stay readable
    at every snap height, not only at peek. The fractions mirror
-   SNAP_FRACTIONS in BottomSheet.tsx; Wander stamps the snap on the layer
+   SNAP_FRACTIONS in lib/sheetSnap.ts; Wander stamps the snap on the layer
    so the lift can follow the sheet. The legend and gas chip ride on the
    map too, so they lift by the same amounts (plus their own offset). */
 .wander-map-layer .maplibregl-ctrl-bottom-right,

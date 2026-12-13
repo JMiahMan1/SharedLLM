@@ -105,6 +105,8 @@ interface LiveFamilyMapProps {
   className?: string;
   /** Compact attribution: collapse the credit to an info button (phone full-screen map). */
   compactAttribution?: boolean;
+  /** Pixels at the bottom of the map hidden under a sheet: routes are framed above them. */
+  bottomInset?: number;
   /** Hide anyone whose fix is older than this (default 15 min). */
   maxAgeMs?: number;
   /** Centre the map on this user (matches the location key, case-insensitive). */
@@ -152,6 +154,7 @@ export default function LiveFamilyMap({
   height = 320,
   className = '',
   compactAttribution = false,
+  bottomInset = 0,
   maxAgeMs = STALE_MAX_AGE_MS,
   focusUserId = null,
   zones = [],
@@ -166,6 +169,11 @@ export default function LiveFamilyMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   /** Read once at mount: the credit style is fixed for this map's lifetime. */
   const compactAttributionRef = useRef(compactAttribution);
+  /** Read when a route is framed, so a sheet moving later does not refit it. */
+  const bottomInsetRef = useRef(bottomInset);
+  useEffect(() => {
+    bottomInsetRef.current = bottomInset;
+  }, [bottomInset]);
   const mapRef = useRef<MapLibreMap | null>(null);
   /** Only auto-fit once: 30 s polls must not yank the view away from the user. */
   const hasFitMembersRef = useRef(false);
@@ -910,7 +918,15 @@ export default function LiveFamilyMap({
     const south = Math.min(...all.map((b) => b[0][1]));
     const east = Math.max(...all.map((b) => b[1][0]));
     const north = Math.max(...all.map((b) => b[1][1]));
-    map.fitBounds([[west, south], [east, north]], { padding: 48, maxZoom: 16, duration: 800 });
+    // Frame the route in the part of the map a sheet does not cover. Keep at
+    // least a third of the map for it, so a tall sheet cannot squeeze it out.
+    const mapHeight = map.getContainer().clientHeight;
+    const bottom = 48 + Math.max(0, Math.min(bottomInsetRef.current, mapHeight * 0.67 - 96));
+    map.fitBounds([[west, south], [east, north]], {
+      padding: { top: 48, left: 48, right: 48, bottom },
+      maxZoom: 16,
+      duration: 800,
+    });
   }, [shownRoutes]);
   useEffect(() => {
     const map = mapRef.current;

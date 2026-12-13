@@ -8,6 +8,9 @@ import {
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useDialogFocus } from '../../lib/focusTrap';
+import { availableHeight, nextSnap, SNAP_FRACTIONS, SNAP_ORDER, type SheetSnap } from '../../lib/sheetSnap';
+
+export type { SheetSnap };
 
 interface BottomSheetProps {
   open: boolean;
@@ -82,23 +85,6 @@ export default function BottomSheet({ open, onClose, title, children, testId, pa
   );
 }
 
-/** The three resting heights: a glance, half the screen, and most of it. */
-export type SheetSnap = 'peek' | 'half' | 'full';
-
-const SNAP_FRACTIONS: Record<SheetSnap, number> = { peek: 0.3, half: 0.55, full: 0.9 };
-const SNAP_ORDER: SheetSnap[] = ['peek', 'half', 'full'];
-
-function nextSnap(snap: SheetSnap): SheetSnap {
-  return SNAP_ORDER[(SNAP_ORDER.indexOf(snap) + 1) % SNAP_ORDER.length];
-}
-
-/** How much of the screen the sheet is allowed to use, above the app bar. */
-function availableHeight(): number {
-  if (typeof window === 'undefined') return 1;
-  const bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bottom-bar'));
-  return Math.max(1, window.innerHeight - (Number.isFinite(bar) ? bar : 0));
-}
-
 interface SnapSheetProps {
   /** The resting height. The page controls this so a route can open half. */
   snap: SheetSnap;
@@ -165,7 +151,6 @@ export function SnapSheet({ snap, onSnapChange, label, children, onClose, testId
     );
     if (nearest !== snap) onSnapChange(nearest);
   };
-
 
   const handleClick = () => {
     // A drag ends with a click; do not let it also cycle the height.
