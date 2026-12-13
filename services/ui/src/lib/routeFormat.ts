@@ -65,7 +65,7 @@ export function tradeoff(route: TradeoffFields, fastest: TradeoffFields): string
   const extraMin = Math.round((route.duration_s - fastest.duration_s) / 60);
   if (extraMin > 0) parts.push(`+${extraMin} min`);
   const fewerTurns = (fastest.turns ?? 0) - (route.turns ?? 0);
-  if (fewerTurns > 0) parts.push(`${fewerTurns} fewer turns`);
+  if (fewerTurns > 0) parts.push(`${fewerTurns} fewer turn${fewerTurns === 1 ? '' : 's'}`);
   if (highwayShare(fastest) > HIGHWAY_SHARE && highwayShare(route) <= HIGHWAY_SHARE) parts.push('no highway');
   if (parts.length) return parts.join(', ');
   return highwayShare(route) > HIGHWAY_SHARE ? 'Highway most of the way' : '';

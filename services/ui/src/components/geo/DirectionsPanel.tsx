@@ -118,7 +118,7 @@ export default function DirectionsPanel({
               {formatRouteDuration(route.duration_s)} &middot; {formatRouteDistance(route.distance_m)}
             </span>
           </div>
-          <p className="mt-0.5 text-xs text-slate-500">About: no live traffic</p>
+          <p className="mt-0.5 text-xs text-slate-500">Usual speeds, without live traffic</p>
         </>
       )}
 
