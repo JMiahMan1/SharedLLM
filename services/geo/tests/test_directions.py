@@ -237,3 +237,54 @@ def test_a_label_is_used_only_once():
     assert labels.count("no_highway") == 1
     assert labels[1] == "no_highway"
     assert labels[2] is None
+
+
+@pytest.mark.parametrize("ref,name", [
+    ("I 10", ""), ("US 60", ""), ("SR 123", ""), ("Loop 12", ""),
+    ("", "Red Mountain Freeway"), ("", "I-90 Expressway"),
+    ("", "Elm Highway"), ("", "Fwy 99"), ("", "US Interstate"),
+])
+def test_is_highway_step_matches_the_ref_prefixes_and_name_words(ref, name):
+    assert d._is_highway_step(step("turn", "left", name, ref)) is True
+
+
+@pytest.mark.parametrize("ref,name", [
+    ("", "B Avenue"), ("", "Main Street"), ("AZ 202", ""), ("", ""),
+])
+def test_is_highway_step_is_false_without_a_highway_ref_or_name(ref, name):
+    assert d._is_highway_step(step("turn", "left", name, ref)) is False
+
+
+def test_is_turn_step_excludes_only_depart_arrive_new_name_and_steady_continue():
+    def t(kind, mod=""):
+        return d._is_turn_step({"maneuver": {"type": kind, "modifier": mod}})
+
+    assert t("depart") is False
+    assert t("arrive") is False
+    assert t("new name") is False
+    assert t("continue", "straight") is False
+    assert t("turn", "left") is True
+    assert t("merge") is True
+    assert t("exit roundabout") is True
+
+
+def test_steps_without_their_own_line_still_count_as_turns():
+    raw = raw_route([
+        step("depart", name="A", m={"bearing_after": 0}, distance=100),
+        step("exit roundabout", distance=50),
+        step("turn", "left", "B Avenue", distance=100),
+        step("arrive", "right", distance=0),
+    ])
+    r = d.route_from(raw)
+    assert r["turns"] == 2
+
+
+def test_new_name_and_steady_continues_are_not_turns():
+    raw = raw_route([
+        step("depart", name="A", m={"bearing_after": 0}, distance=100),
+        step("new name", "straight", "North Mill Avenue", distance=20),
+        step("continue", "straight", "", distance=30),
+        step("arrive", "right", distance=0),
+    ])
+    r = d.route_from(raw)
+    assert r["turns"] == 0
