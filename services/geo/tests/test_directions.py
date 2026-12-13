@@ -102,6 +102,15 @@ def test_turns_counts_only_real_decisions():
     assert [s["type"] for s in r["steps"]] == ["depart", "continue", "turn", "arrive"]
 
 
+def test_a_single_route_has_no_label_until_the_set_is_labelled():
+    raw = raw_route([step("depart", name="A", m={"bearing_after": 0}, distance=100),
+                     step("arrive", "right", distance=0)])
+    r = d.route_from(raw)
+    assert r["label"] is None
+    out = d.answer_from({"code": "Ok", "routes": [raw], "waypoints": []})
+    assert out["routes"][0]["label"] == "fastest"
+
+
 def test_turns_count_each_decision_step():
     raw = raw_route([
         step("depart", name="A", m={"bearing_after": 0}, distance=100),
@@ -148,16 +157,34 @@ def test_lanes_come_from_the_intersection_at_the_maneuver_location():
     assert r["steps"][0]["lanes"] == [{"indications": ["left"], "valid": True}]
 
 
-def test_lanes_fall_back_to_the_last_intersection_when_no_location_matches():
+def test_lanes_come_from_the_first_intersection_not_a_later_crossway():
+    # OSRM's http.md: intersections[0] corresponds to the step's maneuver;
+    # a later intersection's lanes are for a later turn, not this one.
     s = step("turn", "left", "B Avenue", "", distance=100,
              intersections=[
-                 {"location": [0.0, 0.0], "lanes": [{"indications": ["straight"], "valid": False}]},
-                 {"location": [-111.95, 33.43], "lanes": [{"indications": ["left"], "valid": True}]},
-             ],
-             m={"location": [0.5, 0.5]})
+                 {"location": [-111.94, 33.42], "lanes": [{"indications": ["left"], "valid": True}]},
+                 {"location": [-111.95, 33.43], "lanes": [{"indications": ["straight"], "valid": False}]},
+             ])
     raw = raw_route([s, step("arrive", "right", distance=0)])
     r = d.route_from(raw)
     assert r["steps"][0]["lanes"] == [{"indications": ["left"], "valid": True}]
+
+
+def test_lanes_can_come_from_the_previous_steps_last_intersection():
+    # The same junction is the previous step's last intersection, and some
+    # OSRM responses carry the manoeuvre's lanes only there.
+    depart = step("depart", name="A Avenue", m={"bearing_after": 0, "location": [-111.90, 33.40]},
+                  distance=100,
+                  intersections=[
+                      {"location": [-111.90, 33.40]},
+                      {"location": [-111.94, 33.42], "lanes": [{"indications": ["left"], "valid": True}]},
+                  ])
+    turn = step("turn", "left", "B Avenue", "", distance=100,
+                intersections=[{"location": [-111.94, 33.42]}],
+                m={"location": [-111.94, 33.42]})
+    raw = raw_route([depart, turn, step("arrive", "right", distance=0)])
+    r = d.route_from(raw)
+    assert r["steps"][1]["lanes"] == [{"indications": ["left"], "valid": True}]
 
 
 def test_lanes_are_none_without_intersections():
@@ -236,7 +263,9 @@ def test_a_label_is_used_only_once():
     assert labels.count("fastest") == 1
     assert labels.count("no_highway") == 1
     assert labels[1] == "no_highway"
-    assert labels[2] is None
+    # raw_two also has no highway, but that label is taken; it is the
+    # shortest route, so it falls through to "shortest" instead.
+    assert labels[2] == "shortest"
 
 
 @pytest.mark.parametrize("ref,name", [

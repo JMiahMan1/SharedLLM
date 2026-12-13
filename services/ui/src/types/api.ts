@@ -2737,8 +2737,6 @@ export interface DirectionsRoute {
   highway_m?: number;
   /** "fastest", "fewest_turns", "no_highway", "shortest", or null. */
   label?: 'fastest' | 'fewest_turns' | 'no_highway' | 'shortest' | null;
-  /** The lane info for the step's manoeuvre, or null when OSRM gave none. */
-  lanes?: LaneStep[] | null;
 }
 
 /** One place of a meetup (GET /api/geo/meetup). */

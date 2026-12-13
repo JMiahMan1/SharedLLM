@@ -2913,7 +2913,9 @@ async def get_meetup(
         raise HTTPException(status_code=403, detail="Forbidden")
     wanted: list[str] = []
     for name in (people or "").split(","):
-        name = name.strip()
+        # The same cleaning _require_may_view applies, so "AVA" finds ava's
+        # fix and "ava,AVA" is one person, not two.
+        name = name.strip().split(".")[-1].strip().lower()
         if name and name not in wanted:
             wanted.append(name)
     if not 2 <= len(wanted) <= 6:
@@ -2924,12 +2926,12 @@ async def get_meetup(
     skipped: list[dict] = []
     for user in wanted:
         try:
-            await _require_may_view(viewer, user, is_admin)
+            user = await _require_may_view(viewer, user, is_admin)
         except HTTPException:
             skipped.append({"user_id": user, "reason": "not_shared"})
             continue
         fix = await _latest_fix(r, user)
-        if not fix or now - float(fix.get("t", 0)) > CLOSEST_MAX_FIX_AGE_S:
+        if not fix or now - float(fix.get("t") or 0) > CLOSEST_MAX_FIX_AGE_S:
             skipped.append({"user_id": user, "reason": "stale"})
             continue
         usable.append((user, fix))

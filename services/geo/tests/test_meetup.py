@@ -155,6 +155,27 @@ async def test_without_candidates_the_household_places_are_used(monkeypatch):
     assert seen["destinations"] == [(39.74, -104.99), (39.87, -105.22)]
 
 
+async def test_people_names_are_cleaned_like_the_consent_check(monkeypatch):
+    _patch_common(monkeypatch, {"ava": _fix(39.70, -104.95), "bo": _fix(39.80, -105.20)})
+    _table(monkeypatch, [[600.0], [400.0]])
+    out = await geo.get_meetup(people="AVA,Bo,ava", candidates="A@39.75,-105.0",
+                               mode="driving", viewer=None, is_admin=None, x_internal_secret="s")
+    assert out["people"] == ["ava", "bo"]
+    assert out["skipped"] == []
+
+
+async def test_candidates_are_kept_within_the_osrm_table_size(monkeypatch):
+    names = [f"p{i}" for i in range(6)]
+    _patch_common(monkeypatch, {n: _fix(39.70 + i * 0.01, -104.95) for i, n in enumerate(names)})
+    candidates = "|".join(f"C{i}@{39.75 + i * 0.001},-105.0" for i in range(30))
+    seen = _table(monkeypatch, [[600.0] * 16 for _ in names])
+    out = await geo.get_meetup(people=",".join(names), candidates=candidates,
+                               mode="driving", viewer=None, is_admin=None, x_internal_secret="s")
+    # 6 people x 16 candidates stays within OSRM's default table size of 100.
+    assert len(seen["destinations"]) == 16
+    assert len(out["places"]) == 5
+
+
 async def test_a_candidate_at_a_people_position_is_dropped(monkeypatch):
     _patch_common(monkeypatch, {"ava": _fix(39.70, -104.95), "bo": _fix(39.80, -105.20)})
     _table(monkeypatch, [[600.0, 900.0], [400.0, 800.0]])

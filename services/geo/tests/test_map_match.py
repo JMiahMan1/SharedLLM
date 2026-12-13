@@ -100,6 +100,15 @@ class _TableSession:
 
 
 @pytest.mark.asyncio
+async def test_table_tolerates_a_null_duration_row(monkeypatch):
+    seen: list = []
+    payload = {"code": "Ok", "durations": [None, [30.0]]}
+    monkeypatch.setattr(map_match.aiohttp, "ClientSession", lambda: _TableSession(payload, seen))
+    out = await map_match.table([(1.0, 2.0), (3.0, 4.0)], [(5.0, 6.0)], "http://osrm:5000")
+    assert out == [[], [30.0]]
+
+
+@pytest.mark.asyncio
 async def test_table_many_sources_and_destinations(monkeypatch):
     seen: list = []
     payload = {"code": "Ok", "durations": [[10.0, 20.0, None], [30.0, 40.0, None]]}
