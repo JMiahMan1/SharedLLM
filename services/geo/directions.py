@@ -149,10 +149,12 @@ def _lane_list(lanes) -> list[dict] | None:
 def _step_lanes(step: dict) -> list[dict] | None:
     """The lane info for a step's manoeuvre, or None.
 
-    OSRM (http.md) puts the StepManeuver at the very first intersection of a
-    step's ``intersections``; when the maneuver's location matches none,
-    fall back to the last intersection, where OSRM puts a manoeuvre's lanes
-    in the step before."""
+    OSRM (http.md) says the first intersection of a step belongs to that
+    step's maneuver, so the maneuver's lanes are the ones on the
+    intersection whose location matches the maneuver's location (that
+    intersection is normally ``intersections[0]``). When the maneuver's
+    location matches none, fall back to the last intersection, where OSRM
+    puts a manoeuvre's lanes in the step before."""
     ints = step.get("intersections") or []
     loc = (step.get("maneuver") or {}).get("location")
     for inter in ints:
@@ -169,10 +171,14 @@ def route_from(raw: dict) -> dict:
     """One OSRM route as {duration_s, distance_m, summary, geometry, steps,
     turns, highway_m}."""
     steps: list[dict] = []
-    turns = 0
-    highway_m = 0.0
     legs = raw.get("legs") or []
     all_steps = [s for leg in legs for s in (leg.get("steps") or [])]
+    # A step is a real decision unless the route ends (depart, arrive) or it
+    # only continues straight / carries no road (new name). Steps with no
+    # line of their own (an exit from a roundabout, a lane notice) are still
+    # decisions, so count over every step, not just the drawn ones.
+    turns = sum(1 for s in all_steps if _is_turn_step(s))
+    highway_m = sum(float(s.get("distance") or 0.0) for s in all_steps if _is_highway_step(s))
     for i, s in enumerate(all_steps):
         text = instruction(s, is_last=i == len(all_steps) - 1)
         loc = (s.get("maneuver") or {}).get("location")
@@ -182,10 +188,6 @@ def route_from(raw: dict) -> dict:
                 steps[-1]["distance_m"] += float(s.get("distance") or 0.0)
                 steps[-1]["duration_s"] += float(s.get("duration") or 0.0)
             continue
-        if _is_turn_step(s):
-            turns += 1
-        if _is_highway_step(s):
-            highway_m += float(s.get("distance") or 0.0)
         steps.append({
             "text": text,
             "distance_m": float(s.get("distance") or 0.0),
@@ -226,14 +228,14 @@ def _add_route_labels(routes: list[dict]) -> None:
     the quickest is "fastest"; another route gets "fewest_turns" when it has
     the fewest turns and at least two fewer than the fastest, else
     "no_highway" when it has no motorway metres while the fastest has some,
-    else "shortest" when it is the shortest by distance."""
+    else "shortest" when it is the shortest by distance. A label is used at
+    most once, so among routes tied for the shortest only the first gets it."""
     if not routes:
         return
     fastest = min(routes, key=lambda r: r["duration_s"])
     taken = {"fastest"}
     min_turns = min(r["turns"] for r in routes)
     min_distance = min(r["distance_m"] for r in routes)
-    shortest_count = sum(1 for r in routes if r["distance_m"] == min_distance)
     for r in routes:
         if r is fastest:
             r["label"] = "fastest"
@@ -243,7 +245,7 @@ def _add_route_labels(routes: list[dict]) -> None:
             label = "fewest_turns"
         elif r["highway_m"] == 0 and fastest["highway_m"] > 0:
             label = "no_highway"
-        elif r["distance_m"] == min_distance and shortest_count == 1:
+        elif r["distance_m"] == min_distance:
             label = "shortest"
         if label is not None and label not in taken:
             r["label"] = label
@@ -259,6 +261,8 @@ async def directions(a: tuple[float, float], b: tuple[float, float], osrm_url: s
     if not base:
         return {"routes": [], "problem": "unavailable"}
     url = f"{base}/route/v1/{profile}/{a[1]:.6f},{a[0]:.6f};{b[1]:.6f},{b[0]:.6f}"
+    # steps=true is also what makes OSRM attach each step's intersections,
+    # with the lane info for the step's manoeuvre.
     params = {"overview": "full", "geometries": "geojson", "steps": "true",
               "alternatives": str(MAX_ALTERNATIVES)}
     try:

@@ -2936,9 +2936,16 @@ async def get_meetup(
     if len(usable) < 2:
         raise HTTPException(status_code=400, detail="Fewer than 2 usable people")
     places = await _meetup_candidates(candidates, usable)
+    # The people's own positions are origins, never meetup places.
+    own = {(round(f["lat"], 6), round(f["lon"], 6)) for _, f in usable}
+    places = [p for p in places
+              if (round(p["lat"], 6), round(p["lon"], 6)) not in own]
+    server, profile, canonical = eta_route(mode)
+    if not places:
+        return {"mode": canonical, "people": [u for u, _ in usable], "skipped": skipped,
+                "places": []}
     # OSRM's default max table size is 100, so keep people x candidates inside it.
     places = places[: max(1, 100 // len(usable))]
-    server, profile, canonical = eta_route(mode)
     matrix = await map_match.table([(f["lat"], f["lon"]) for _, f in usable],
                                    [(p["lat"], p["lon"]) for p in places], server, profile=profile)
     if matrix is None:
