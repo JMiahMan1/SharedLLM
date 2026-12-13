@@ -37,7 +37,8 @@ import {
 import { createVectorMap, schemeAtMapCentre, setMapScheme } from '../../lib/vectorMap';
 import PlaceSearch, { type PlaceSearchPick } from './PlaceSearch';
 import type { DirectionsRoute } from '../../types/api';
-import { drawRoutes, routeBounds, ROUTE_LAYERS } from '../../lib/routeLayer';
+import { drawRoutes, routeBounds, routeMidpoint, ROUTE_LAYERS } from '../../lib/routeLayer';
+import { formatRouteDuration } from '../../lib/routeFormat';
 import {
   GAS_LAYERS,
   GAS_PRICE_MIN_ZOOM,
@@ -897,6 +898,31 @@ export default function LiveFamilyMap({
     return () => {
       map.off('styledata', redraw);
       map.off('load', redraw);
+    };
+  }, [shownRoutes, selectedRoute]);
+  // A duration chip on each route at its midpoint, so an alternative can be
+  // judged on the map without opening the sheet. HTML markers rather than a
+  // symbol layer: they must read even while (or without) the glyph server.
+  const labelMarkersRef = useRef<Marker[]>([]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const markers = shownRoutes.map((route, index) => {
+      const at = routeMidpoint(route);
+      const element = document.createElement('div');
+      element.dataset.testid = 'route-duration-label';
+      element.textContent = formatRouteDuration(route.duration_s);
+      element.className = `pointer-events-none whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold shadow ${
+        index === selectedRoute ? 'bg-sky-400 text-slate-950' : 'bg-slate-900/90 text-slate-300'
+      }`;
+      const marker = new Marker({ element, anchor: 'center' });
+      if (at) marker.setLngLat(at).addTo(map);
+      return marker;
+    });
+    labelMarkersRef.current = markers;
+    return () => {
+      markers.forEach((marker) => marker.remove());
+      labelMarkersRef.current = [];
     };
   }, [shownRoutes, selectedRoute]);
   // Frame a new route once; picking an alternative or a new poll leaves the view alone.

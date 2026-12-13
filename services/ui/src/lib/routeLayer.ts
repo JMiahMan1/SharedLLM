@@ -48,6 +48,28 @@ export function routeBounds(route: DirectionsRoute | undefined): [[number, numbe
   return [[w, s], [e, n]];
 }
 
+/** The point half way along a route's line, where its duration label sits. */
+export function routeMidpoint(route: DirectionsRoute): [number, number] | null {
+  const points = route.geometry;
+  if (points.length === 0) return null;
+  if (points.length === 1) return points[0];
+  const legs = points.slice(1).map((p, i) => Math.hypot(p[0] - points[i][0], p[1] - points[i][1]));
+  const total = legs.reduce((sum, leg) => sum + leg, 0);
+  if (total === 0) return points[Math.floor(points.length / 2)];
+  let walked = 0;
+  for (let i = 0; i < legs.length; i += 1) {
+    if (walked + legs[i] >= total / 2) {
+      // Part way along this leg is the middle of the line.
+      const t = (total / 2 - walked) / legs[i];
+      const [ax, ay] = points[i];
+      const [bx, by] = points[i + 1];
+      return [ax + (bx - ax) * t, ay + (by - ay) * t];
+    }
+    walked += legs[i];
+  }
+  return points[points.length - 1];
+}
+
 /**
  * Put the routes on the map, adding the source and layers the first time
  * (and again after a style change, which drops them). Under the map's labels,
