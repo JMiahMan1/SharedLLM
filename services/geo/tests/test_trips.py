@@ -921,9 +921,9 @@ async def test_closest_ranks_by_road_time_among_those_shared(client, fake_redis,
     async def may_see(viewer, target):
         return target != "kate"   # kate does not share with the viewer
 
-    async def table(sources, dest, url, profile="driving"):
+    async def table(sources, destinations, url, profile="driving"):
         assert profile == "driving"
-        return [1500.0 if lat == 39.6725 else 400.0 for lat, _ in sources]
+        return [[1500.0 if lat == 39.6725 else 400.0] for lat, _ in sources]
     monkeypatch.setattr(geo, "_tracked_users", tracked)
     monkeypatch.setattr(geo, "_zones", zones)
     monkeypatch.setattr(geo, "_viewer_may_see", may_see)

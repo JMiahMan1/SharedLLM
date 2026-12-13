@@ -219,6 +219,7 @@ import type {
   LocationSuggestionsResponse,
   PlaceSearchResponse,
   DirectionsResponse,
+  MeetupResponse,
   Workout,
   WorkoutsResponse,
   StepsResponse,
@@ -441,6 +442,8 @@ export type {
   DirectionsResponse,
   DirectionsRoute,
   RouteStep,
+  MeetupResponse,
+  MeetupPlace,
   TripsResponse,
   TripRouteResponse,
   Workout,
@@ -2847,6 +2850,19 @@ export const api = {
   ): Promise<DirectionsResponse> {
     const point = (p: { lat: number; lon: number }) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
     const resp = await apiClient.get('/api/geo/route', { params: { from: point(from), to: point(to), mode }, signal });
+    return resp.data;
+  },
+
+  /** Places where the given people can all get soonest (by OSRM table). */
+  async getMeetup(
+    people: string,
+    mode: 'driving' | 'walking',
+    candidates?: string,
+    signal?: AbortSignal,
+  ): Promise<MeetupResponse> {
+    const params: Record<string, string> = { people, mode };
+    if (candidates) params.candidates = candidates;
+    const resp = await apiClient.get('/api/geo/meetup', { params, signal });
     return resp.data;
   },
 

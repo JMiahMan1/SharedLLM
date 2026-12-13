@@ -154,18 +154,21 @@ async def route(a: tuple[float, float], b: tuple[float, float], osrm_url: str | 
     return {"distance_m": float(r.get("distance") or 0.0), "duration_s": float(r.get("duration") or 0.0)}
 
 
-async def table(sources: list[tuple[float, float]], destination: tuple[float, float],
-                osrm_url: str | None, profile: str = "driving") -> list[float | None] | None:
-    """Travel time (s) from each source to one destination (OSRM table), None
-    for a source with no route; None when OSRM cannot be asked.
+async def table(sources: list[tuple[float, float]], destinations: list[tuple[float, float]],
+                osrm_url: str | None, profile: str = "driving") -> list[list[float | None]] | None:
+    """Travel time (s) from each source to each destination (OSRM table),
+    None for a source/destination pair with no route; None when OSRM cannot
+    be asked.
 
     ``profile`` works like ``route``'s: ``"foot"`` against a walking server."""
     base = (osrm_url or "").rstrip("/")
-    if not base or not sources:
+    if not base or not sources or not destinations:
         return None
-    coords = ";".join(f"{lon:.6f},{lat:.6f}" for lat, lon in [*sources, destination])
-    params = {"sources": ";".join(str(i) for i in range(len(sources))),
-              "destinations": str(len(sources)), "annotations": "duration"}
+    coords = ";".join(f"{lon:.6f},{lat:.6f}" for lat, lon in [*sources, *destinations])
+    n_src = len(sources)
+    params = {"sources": ";".join(str(i) for i in range(n_src)),
+              "destinations": ";".join(str(n_src + j) for j in range(len(destinations))),
+              "annotations": "duration"}
     try:
         async with aiohttp.ClientSession() as session, session.get(
                 f"{base}/table/v1/{profile}/{coords}", params=params,
@@ -176,4 +179,4 @@ async def table(sources: list[tuple[float, float]], destination: tuple[float, fl
         return None
     if data.get("code") != "Ok":
         return None
-    return [row[0] if row and row[0] is not None else None for row in data.get("durations") or []]
+    return [[cell for cell in row[: len(destinations)]] for row in data.get("durations") or []]

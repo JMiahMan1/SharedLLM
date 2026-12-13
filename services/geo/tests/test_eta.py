@@ -90,8 +90,8 @@ async def test_a_walk_is_asked_of_the_foot_network(monkeypatch):
 
 async def test_who_is_closest_uses_the_profile_it_was_given(monkeypatch):
     seen = _osrm(monkeypatch, {"code": "Ok", "durations": [[600.0], [900.0]]})
-    out = await mm.table([(39.7, -104.9), (39.8, -105.2)], (39.7392, -104.9903), "http://osrm-foot", profile="foot")
-    assert out == [600.0, 900.0]
+    out = await mm.table([(39.7, -104.9), (39.8, -105.2)], [(39.7392, -104.9903)], "http://osrm-foot", profile="foot")
+    assert out == [[600.0], [900.0]]
     assert "/table/v1/foot/" in seen[0]
 
 
@@ -348,10 +348,10 @@ async def test_who_is_closest_can_be_asked_on_foot(monkeypatch):
     async def may_view(viewer, target, is_admin):
         return target
 
-    async def table(sources, destination, server, profile="driving"):
+    async def table(sources, destinations, server, profile="driving"):
         assert profile == "foot"
         assert server == "http://foot"
-        return [420.0]
+        return [[420.0]]
 
     monkeypatch.setattr(geo, "get_redis", get_redis)
     monkeypatch.setattr(geo, "_tracked_users", tracked)

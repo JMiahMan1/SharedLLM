@@ -18265,6 +18265,26 @@ async def get_geo_closest(request: Request, to: str):
     await _raise_scoped_failure(resp, "No drive times available")
 
 
+@app.get("/api/geo/meetup")
+async def get_geo_meetup(request: Request, people: str, candidates: str | None = None, mode: str = "driving"):
+    """Places where the named people can all get soonest (by OSRM table),
+    among those who share their location with the caller."""
+    _, viewer, is_admin = await _read_target(request, None)
+    params = {"people": people, "mode": mode, "viewer": viewer, "is_admin": is_admin}
+    if candidates is not None:
+        params["candidates"] = candidates
+    async with shared_http_client() as client:
+        resp = await client.get(
+            f"{GEO_SVC}/meetup",
+            params=params,
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=20.0),
+        )
+        if resp.status == 200:
+            return await resp.json()
+    await _raise_scoped_failure(resp, "Meetup is unavailable")
+
+
 @app.get("/api/geo/trends/activity")
 async def get_geo_activity_trends(request: Request, user_id: str | None = None, days: int = 7, refresh: bool = False):
     # Always resolved: this was inside `if not user_id:`, and the Fitness page
