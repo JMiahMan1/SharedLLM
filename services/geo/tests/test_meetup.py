@@ -153,3 +153,13 @@ async def test_without_candidates_the_household_places_are_used(monkeypatch):
     # private place of one of the people.
     assert [p["name"] for p in out["places"]] == ["Home", "Work"]
     assert seen["destinations"] == [(39.74, -104.99), (39.87, -105.22)]
+
+
+async def test_a_candidate_at_a_people_position_is_dropped(monkeypatch):
+    _patch_common(monkeypatch, {"ava": _fix(39.70, -104.95), "bo": _fix(39.80, -105.20)})
+    _table(monkeypatch, [[600.0, 900.0], [400.0, 800.0]])
+    out = await geo.get_meetup(people="ava,bo",
+                               candidates="AvaPos@39.70,-104.95|B@39.85,-105.3",
+                               mode="driving", viewer=None, is_admin=None, x_internal_secret="s")
+    # Ava's own position is an origin, never a meetup place.
+    assert [p["name"] for p in out["places"]] == ["B"]
