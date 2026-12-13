@@ -2703,6 +2703,12 @@ export interface PlaceSearchResult {
   bbox: [number, number, number, number] | null;
 }
 
+/** The lane info OSRM gives for a step's manoeuvre. */
+export interface LaneStep {
+  indications: string[];
+  valid: boolean;
+}
+
 /** One turn of a route (GET /api/geo/route). */
 export interface RouteStep {
   /** "Turn left onto Mill Avenue". */
@@ -2713,6 +2719,8 @@ export interface RouteStep {
   modifier: string;
   /** [lon, lat] where the turn is. */
   location: [number, number] | null;
+  /** The lane info for the step's manoeuvre, or null when OSRM gave none. */
+  lanes?: LaneStep[] | null;
 }
 
 export interface DirectionsRoute {
@@ -2723,6 +2731,28 @@ export interface DirectionsRoute {
   /** The line as [lon, lat] points. */
   geometry: [number, number][];
   steps: RouteStep[];
+  /** Real decisions on the route (turns, forks, ...). */
+  turns?: number;
+  /** Metres on motorways/trunk roads (a heuristic over refs and names). */
+  highway_m?: number;
+  /** "fastest", "fewest_turns", "no_highway", "shortest", or null. */
+  label?: 'fastest' | 'fewest_turns' | 'no_highway' | 'shortest' | null;
+}
+
+/** One place of a meetup (GET /api/geo/meetup). */
+export interface MeetupPlace {
+  name: string;
+  lat: number;
+  lon: number;
+  max_s: number;
+  per_person: Record<string, number>;
+}
+
+export interface MeetupResponse {
+  mode: 'driving' | 'walking';
+  people: string[];
+  skipped: { user_id: string; reason: string }[];
+  places: MeetupPlace[];
 }
 
 export interface DirectionsResponse {

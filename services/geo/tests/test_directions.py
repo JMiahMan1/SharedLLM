@@ -82,3 +82,158 @@ def test_endpoint_checks_the_secret_and_the_points(monkeypatch):
     got = client.get("/route", params={"from": "33.42,-111.94", "to": "33.44,-112.07", "mode": "walking"}, headers=h)
     assert got.json() == {"mode": "walking", "routes": []}
     assert seen == {"a": (33.42, -111.94), "b": (33.44, -112.07), "profile": "foot"}
+
+
+
+def raw_route(steps, duration=1000.0, distance=5000.0, summary="s"):
+    return {"duration": duration, "distance": distance, "geometry": {"coordinates": []},
+            "legs": [{"summary": summary, "steps": steps}]}
+
+
+def test_turns_counts_only_real_decisions():
+    raw = raw_route([
+        step("depart", name="A", m={"bearing_after": 0}, distance=100),
+        step("continue", "straight", "", distance=100),
+        step("turn", "left", "B Avenue", distance=100),
+        step("arrive", "right", distance=0),
+    ])
+    r = d.route_from(raw)
+    assert r["turns"] == 1
+    assert [s["type"] for s in r["steps"]] == ["depart", "continue", "turn", "arrive"]
+
+
+def test_turns_count_each_decision_step():
+    raw = raw_route([
+        step("depart", name="A", m={"bearing_after": 0}, distance=100),
+        step("turn", "left", "B Avenue", distance=100),
+        step("turn", "right", "C Avenue", distance=100),
+        step("turn", "uturn", "D Avenue", distance=100),
+        step("arrive", "right", distance=0),
+    ])
+    r = d.route_from(raw)
+    assert r["turns"] == 3
+
+
+def test_highway_m_sums_the_highway_steps():
+    raw = raw_route([
+        step("depart", name="A", m={"bearing_after": 0}, distance=100),
+        step("turn", "left", "I 10", "I 10", distance=200),
+        step("turn", "right", "Main Street", "US 80", distance=300),
+        step("turn", "uturn", "Red Mountain Freeway", "AZ 202", distance=400),
+        step("turn", "left", "Elm Highway", "", distance=150),
+        step("arrive", "right", distance=0),
+    ])
+    r = d.route_from(raw)
+    assert r["highway_m"] == 200 + 300 + 400 + 150
+
+
+def test_not_highway_when_ref_and_name_say_no():
+    raw = raw_route([
+        step("depart", name="A", m={"bearing_after": 0}, distance=100),
+        step("turn", "left", "B Avenue", "", distance=100),
+        step("arrive", "right", distance=0),
+    ])
+    assert d.route_from(raw)["highway_m"] == 0
+
+
+def test_lanes_come_from_the_intersection_at_the_maneuver_location():
+    s = step("turn", "left", "B Avenue", "", distance=100,
+             intersections=[
+                 {"location": [0.0, 0.0], "lanes": [{"indications": ["straight"], "valid": False}]},
+                 {"location": [-111.94, 33.42], "lanes": [{"indications": ["left"], "valid": True}]},
+             ],
+             m={"location": [-111.94, 33.42]})
+    raw = raw_route([s, step("arrive", "right", distance=0)])
+    r = d.route_from(raw)
+    assert r["steps"][0]["lanes"] == [{"indications": ["left"], "valid": True}]
+
+
+def test_lanes_fall_back_to_the_last_intersection_when_no_location_matches():
+    s = step("turn", "left", "B Avenue", "", distance=100,
+             intersections=[
+                 {"location": [0.0, 0.0], "lanes": [{"indications": ["straight"], "valid": False}]},
+                 {"location": [-111.95, 33.43], "lanes": [{"indications": ["left"], "valid": True}]},
+             ],
+             m={"location": [0.5, 0.5]})
+    raw = raw_route([s, step("arrive", "right", distance=0)])
+    r = d.route_from(raw)
+    assert r["steps"][0]["lanes"] == [{"indications": ["left"], "valid": True}]
+
+
+def test_lanes_are_none_without_intersections():
+    raw = raw_route([step("turn", "left", "B Avenue", "", distance=100),
+                      step("arrive", "right", distance=0)])
+    r = d.route_from(raw)
+    assert r["steps"][0]["lanes"] is None
+
+
+def test_the_fastest_route_is_fastest_and_the_fewest_turns_gets_fewest_turns():
+    raw_fast = raw_route([
+        step("depart", name="A", m={"bearing_after": 0}, distance=100),
+        step("turn", "left", "B Avenue", distance=100),
+        step("turn", "right", "C Avenue", distance=100),
+        step("turn", "uturn", "D Avenue", distance=100),
+        step("arrive", "right", distance=0),
+    ], duration=1000.0, distance=5000.0)
+    raw_few = raw_route([
+        step("depart", name="A", m={"bearing_after": 0}, distance=100),
+        step("turn", "left", "B Avenue", distance=100),
+        step("arrive", "right", distance=0),
+    ], duration=2000.0, distance=4000.0)
+    out = d.answer_from({"code": "Ok", "routes": [raw_fast, raw_few], "waypoints": []})
+    labels = [r["label"] for r in out["routes"]]
+    assert labels == ["fastest", "fewest_turns"]
+
+
+def test_no_highway_label_goes_to_a_route_without_motorway_metres():
+    raw_fast = raw_route([
+        step("depart", name="A", m={"bearing_after": 0}, distance=100),
+        step("turn", "left", "I 10", "I 10", distance=500),
+        step("arrive", "right", distance=0),
+    ], duration=1000.0, distance=5000.0)
+    raw_plain = raw_route([
+        step("depart", name="A", m={"bearing_after": 0}, distance=100),
+        step("turn", "left", "B Avenue", distance=100),
+        step("arrive", "right", distance=0),
+    ], duration=2000.0, distance=4000.0)
+    out = d.answer_from({"code": "Ok", "routes": [raw_fast, raw_plain], "waypoints": []})
+    assert [r["label"] for r in out["routes"]] == ["fastest", "no_highway"]
+
+
+def test_shortest_label_goes_to_the_shortest_by_distance():
+    raw_fast = raw_route([
+        step("depart", name="A", m={"bearing_after": 0}, distance=100),
+        step("turn", "left", "B Avenue", distance=100),
+        step("arrive", "right", distance=0),
+    ], duration=1000.0, distance=5000.0)
+    raw_short = raw_route([
+        step("depart", name="A", m={"bearing_after": 0}, distance=100),
+        step("turn", "left", "B Avenue", distance=100),
+        step("arrive", "right", distance=0),
+    ], duration=2000.0, distance=4000.0)
+    out = d.answer_from({"code": "Ok", "routes": [raw_fast, raw_short], "waypoints": []})
+    assert [r["label"] for r in out["routes"]] == ["fastest", "shortest"]
+
+
+def test_a_label_is_used_only_once():
+    raw_fast = raw_route([
+        step("depart", name="A", m={"bearing_after": 0}, distance=100),
+        step("turn", "left", "I 10", "I 10", distance=500),
+        step("arrive", "right", distance=0),
+    ], duration=1000.0, distance=5000.0)
+    raw_one = raw_route([
+        step("depart", name="A", m={"bearing_after": 0}, distance=100),
+        step("turn", "left", "B Avenue", distance=100),
+        step("arrive", "right", distance=0),
+    ], duration=2000.0, distance=4000.0)
+    raw_two = raw_route([
+        step("depart", name="A", m={"bearing_after": 0}, distance=100),
+        step("turn", "left", "C Avenue", distance=100),
+        step("arrive", "right", distance=0),
+    ], duration=3000.0, distance=3000.0)
+    out = d.answer_from({"code": "Ok", "routes": [raw_fast, raw_one, raw_two], "waypoints": []})
+    labels = [r["label"] for r in out["routes"]]
+    assert labels.count("fastest") == 1
+    assert labels.count("no_highway") == 1
+    assert labels[1] == "no_highway"
+    assert labels[2] is None

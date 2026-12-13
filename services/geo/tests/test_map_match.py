@@ -64,4 +64,52 @@ async def test_no_road_path_is_reported_not_hidden(monkeypatch):
 @pytest.mark.asyncio
 async def test_route_and_table_without_osrm_are_none():
     assert await map_match.route((39.6725, -104.9257), (39.7725, -104.9257), None) is None
-    assert await map_match.table([(39.6725, -104.9257)], (39.7725, -104.9257), None) is None
+    assert await map_match.table([(39.6725, -104.9257)], [(39.7725, -104.9257)], None) is None
+
+
+class _TableResp:
+    def __init__(self, payload: dict):
+        self._payload = payload
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_exc):
+        return False
+
+    async def json(self, content_type=None):
+        return self._payload
+
+
+class _TableSession:
+    """A stand-in for aiohttp's session that records the table request."""
+
+    def __init__(self, payload: dict, seen: list):
+        self._payload = payload
+        self._seen = seen
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_exc):
+        return False
+
+    def get(self, url, params=None, timeout=None):
+        self._seen.append((url, params))
+        return _TableResp(self._payload)
+
+
+@pytest.mark.asyncio
+async def test_table_many_sources_and_destinations(monkeypatch):
+    seen: list = []
+    payload = {"code": "Ok", "durations": [[10.0, 20.0, None], [30.0, 40.0, None]]}
+    monkeypatch.setattr(map_match.aiohttp, "ClientSession", lambda: _TableSession(payload, seen))
+    out = await map_match.table([(1.0, 2.0), (3.0, 4.0)],
+                                 [(5.0, 6.0), (7.0, 8.0), (9.0, 10.0)],
+                                 "http://osrm:5000")
+    assert out == [[10.0, 20.0, None], [30.0, 40.0, None]]
+    url, params = seen[0]
+    assert "/table/v1/driving/" in url
+    assert params["sources"] == "0;1"
+    assert params["destinations"] == "2;3;4"
+    assert params["annotations"] == "duration"

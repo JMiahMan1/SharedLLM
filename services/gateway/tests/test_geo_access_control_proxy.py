@@ -542,3 +542,20 @@ def test_heading_forwards_the_admin_flag(make_client, monkeypatch):
     captured = _patch_geo(monkeypatch, payload={"heading_to": None})
     make_client(user="sam", is_admin=True).get("/api/geo/people/gracie/heading")
     assert captured["calls"][-1]["params"]["is_admin"] == "true"
+
+
+def test_meetup_requires_a_signed_in_caller_and_forwards_the_viewer(anon_client, make_client, monkeypatch):
+    captured = _patch_geo(monkeypatch, payload={"mode": "driving", "people": [], "skipped": [], "places": []})
+    assert anon_client.get("/api/geo/meetup", params={"people": "a,b"}).status_code == 401
+    assert captured["calls"] == []
+    resp = make_client(user="kate").get(
+        "/api/geo/meetup",
+        params={"people": "a,b", "mode": "walking", "candidates": "X@1,2|Y@3,4"},
+    )
+    assert resp.status_code == 200
+    call = captured["calls"][-1]
+    assert call["url"].endswith("/meetup")
+    assert call["params"]["viewer"] == "kate"
+    assert call["params"]["people"] == "a,b"
+    assert call["params"]["mode"] == "walking"
+    assert call["params"]["candidates"] == "X@1,2|Y@3,4"

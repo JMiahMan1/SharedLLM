@@ -2858,15 +2858,107 @@ async def get_closest(
         return {"to": dest["name"], "people": []}
     server, profile, canonical = eta_route(mode)
     durations = await map_match.table([(f["lat"], f["lon"]) for _, f in people],
-                                      (dest["latitude"], dest["longitude"]), server, profile=profile)
+                                      [(dest["latitude"], dest["longitude"])], server, profile=profile)
     if durations is None:
         raise HTTPException(status_code=503, detail="The road network cannot give travel times right now")
     ranked = sorted(
-        ({"user_id": u, "duration_s": round(d), "fix_age_s": round(now - float(f.get("t", now)))}
-         for (u, f), d in zip(people, durations, strict=True) if d is not None),
+        ({"user_id": u, "duration_s": round(row[0]), "fix_age_s": round(now - float(f.get("t", now)))}
+         for (u, f), row in zip(people, durations, strict=True) if row and row[0] is not None),
         key=lambda x: x["duration_s"],
     )
     return {"to": dest["name"], "mode": canonical, "people": ranked}
+
+
+async def _meetup_candidates(candidates: str | None, usable: list[tuple[str, dict]]) -> list[dict]:
+    """The candidate places: given as ``name@lat,lon`` entries, else the
+    household's places (the saved places and home hub zones), limited to the
+    25 nearest the group's centroid."""
+    if candidates is not None and candidates.strip():
+        places: list[dict] = []
+        for item in candidates.split("|"):
+            item = item.strip()
+            if not item:
+                continue
+            name, sep, coords = item.partition("@")
+            if not sep or not name.strip():
+                raise HTTPException(status_code=400, detail=f"Bad candidate {item!r}: name@lat,lon")
+            lat, lon = _point(coords, "candidate")
+            places.append({"name": name.strip(), "lat": lat, "lon": lon})
+        return places
+    try:
+        zones = await _zones()
+    except hub_places.PlacesUnavailable:
+        return []
+    cx = sum(f["lat"] for _, f in usable) / len(usable)
+    cy = sum(f["lon"] for _, f in usable) / len(usable)
+    known = hub_places.family(zones)
+    known.sort(key=lambda z: _haversine_distance(cx, cy, z["latitude"], z["longitude"]))
+    return [{"name": z["name"], "lat": z["latitude"], "lon": z["longitude"]} for z in known[:25]]
+
+
+@app.get("/meetup")
+async def get_meetup(
+    people: str = Query(..., description="Comma-separated usernames (2 to 6)"),
+    candidates: str | None = Query(None, description="|-separated name@lat,lon entries; default: the household's places"),
+    mode: str = Query("driving", description="driving (default) or walking"),
+    viewer: str | None = None,
+    is_admin: str | None = None,
+    x_internal_secret: str | None = Header(None, alias="X-Internal-Secret"),
+):
+    """Places where the named people can all get soonest (OSRM table): each
+    place's time for every person, ranked fairest first (the slowest
+    person's time, then the sum). A person is skipped when the viewer may
+    not see them or they have no fresh position."""
+    if not _verify_internal_secret(x_internal_secret):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    wanted: list[str] = []
+    for name in (people or "").split(","):
+        name = name.strip()
+        if name and name not in wanted:
+            wanted.append(name)
+    if not 2 <= len(wanted) <= 6:
+        raise HTTPException(status_code=400, detail="Give 2 to 6 people")
+    r = await get_redis()
+    now = time.time()
+    usable: list[tuple[str, dict]] = []
+    skipped: list[dict] = []
+    for user in wanted:
+        try:
+            await _require_may_view(viewer, user, is_admin)
+        except HTTPException:
+            skipped.append({"user_id": user, "reason": "not_shared"})
+            continue
+        fix = await _latest_fix(r, user)
+        if not fix or now - float(fix.get("t", 0)) > CLOSEST_MAX_FIX_AGE_S:
+            skipped.append({"user_id": user, "reason": "stale"})
+            continue
+        usable.append((user, fix))
+    if len(usable) < 2:
+        raise HTTPException(status_code=400, detail="Fewer than 2 usable people")
+    places = await _meetup_candidates(candidates, usable)
+    # OSRM's default max table size is 100, so keep people x candidates inside it.
+    places = places[: max(1, 100 // len(usable))]
+    server, profile, canonical = eta_route(mode)
+    matrix = await map_match.table([(f["lat"], f["lon"]) for _, f in usable],
+                                   [(p["lat"], p["lon"]) for p in places], server, profile=profile)
+    if matrix is None:
+        raise HTTPException(status_code=503, detail="The road network cannot give travel times right now")
+    ranked: list[dict] = []
+    for j, p in enumerate(places):
+        per_person: dict[str, int] = {}
+        for i, (user, _) in enumerate(usable):
+            row = matrix[i] if i < len(matrix) else None
+            d = row[j] if row and j < len(row) else None
+            if d is None:
+                # Without a time from every person, the place is not a meetup.
+                break
+            per_person[user] = round(d)
+        else:
+            ranked.append({"name": p["name"], "lat": p["lat"], "lon": p["lon"],
+                           "max_s": max(per_person.values()), "per_person": per_person})
+    ranked.sort(key=lambda x: (x["max_s"], sum(x["per_person"].values())))
+    return {"mode": canonical, "people": [u for u, _ in usable], "skipped": skipped,
+            "places": ranked[:5]}
 
 
 @app.get("/eta")
