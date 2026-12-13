@@ -103,7 +103,7 @@ def instruction(step: dict, is_last: bool = False) -> str | None:
 #: like "I 10", "US 60", "SR 123", "Loop 12").
 _HIGHWAY_REF_PREFIXES = ("I ", "US ", "SR ", "Loop ")
 #: Words that mark a step's name as a motorway or trunk road name.
-_HIGHWAY_NAME_WORDS = ("Freeway", "Expressway", "Highway", "Fwy", "Fwy?", "Hwy", "Interstate")
+_HIGHWAY_NAME_WORDS = ("Freeway", "Expressway", "Highway", "Fwy", "Hwy", "Interstate")
 
 
 def _is_highway_step(step: dict) -> bool:
@@ -146,30 +146,46 @@ def _lane_list(lanes) -> list[dict] | None:
     return out or None
 
 
-def _step_lanes(step: dict) -> list[dict] | None:
+def _same_point(a, b) -> bool:
+    try:
+        return len(a) == 2 and len(b) == 2 and all(abs(float(x) - float(y)) < 1e-9 for x, y in zip(a, b))
+    except (TypeError, ValueError):
+        return False
+
+
+def _step_lanes(step: dict, previous: dict | None = None) -> list[dict] | None:
     """The lane info for a step's manoeuvre, or None.
 
-    OSRM (http.md) says the first intersection of a step belongs to that
-    step's maneuver, so the maneuver's lanes are the ones on the
-    intersection whose location matches the maneuver's location (that
-    intersection is normally ``intersections[0]``). When the maneuver's
-    location matches none, fall back to the last intersection, where OSRM
-    puts a manoeuvre's lanes in the step before."""
-    ints = step.get("intersections") or []
+    OSRM's http.md says ``intersections[0]`` corresponds to the step's
+    maneuver, so the maneuver's lanes are there, not on ``intersections[-1]``
+    (a later crossway on the step, whose lanes are for a later turn). The
+    same junction is also the previous step's last intersection, and some
+    OSRM responses carry a manoeuvre's lanes only there, so that
+    intersection is used when it is at the maneuver's location and this
+    step's own matching intersection has none."""
+    ints = [i for i in (step.get("intersections") or []) if isinstance(i, dict)]
     loc = (step.get("maneuver") or {}).get("location")
-    for inter in ints:
-        iloc = inter.get("location")
-        if (loc and iloc and len(loc) == 2 and len(iloc) == 2
-                and all(abs(float(a) - float(b)) < 1e-9 for a, b in zip(loc, iloc))):
-            return _lane_list(inter.get("lanes"))
+    prev_ints = [i for i in ((previous or {}).get("intersections") or []) if isinstance(i, dict)]
+    candidates: list[dict] = []
+    if loc:
+        candidates.extend(i for i in ints if _same_point(i.get("location"), loc))
+        if prev_ints and _same_point(prev_ints[-1].get("location"), loc):
+            candidates.append(prev_ints[-1])
     if ints:
-        return _lane_list(ints[-1].get("lanes"))
+        candidates.append(ints[0])
+    if prev_ints:
+        candidates.append(prev_ints[-1])
+    for inter in candidates:
+        lanes = _lane_list(inter.get("lanes"))
+        if lanes:
+            return lanes
     return None
 
 
 def route_from(raw: dict) -> dict:
     """One OSRM route as {duration_s, distance_m, summary, geometry, steps,
-    turns, highway_m}."""
+    turns, highway_m, label}. ``label`` stays None here (it is a property of
+    the whole set of routes); ``answer_from`` fills it in."""
     steps: list[dict] = []
     legs = raw.get("legs") or []
     all_steps = [s for leg in legs for s in (leg.get("steps") or [])]
@@ -195,7 +211,7 @@ def route_from(raw: dict) -> dict:
             "type": (s.get("maneuver") or {}).get("type") or "",
             "modifier": (s.get("maneuver") or {}).get("modifier") or "",
             "location": loc if isinstance(loc, list) and len(loc) == 2 else None,
-            "lanes": _step_lanes(s),
+            "lanes": _step_lanes(s, all_steps[i - 1] if i else None),
         })
     summary = ", ".join(x for x in ((leg.get("summary") or "").strip() for leg in legs) if x)
     geometry = (raw.get("geometry") or {}).get("coordinates") or []
@@ -207,6 +223,7 @@ def route_from(raw: dict) -> dict:
         "steps": steps,
         "turns": turns,
         "highway_m": highway_m,
+        "label": None,
     }
 
 
@@ -229,7 +246,8 @@ def _add_route_labels(routes: list[dict]) -> None:
     the fewest turns and at least two fewer than the fastest, else
     "no_highway" when it has no motorway metres while the fastest has some,
     else "shortest" when it is the shortest by distance. A label is used at
-    most once, so among routes tied for the shortest only the first gets it."""
+    most once, so among routes tied for the shortest only the first gets it;
+    a route whose label was already taken falls through to its next one."""
     if not routes:
         return
     fastest = min(routes, key=lambda r: r["duration_s"])
@@ -240,18 +258,18 @@ def _add_route_labels(routes: list[dict]) -> None:
         if r is fastest:
             r["label"] = "fastest"
             continue
-        label = None
-        if r["turns"] == min_turns and fastest["turns"] - r["turns"] >= 2:
-            label = "fewest_turns"
-        elif r["highway_m"] == 0 and fastest["highway_m"] > 0:
-            label = "no_highway"
-        elif r["distance_m"] == min_distance:
-            label = "shortest"
-        if label is not None and label not in taken:
-            r["label"] = label
-            taken.add(label)
-        else:
-            r["label"] = None
+        # A label already given to an earlier route is skipped, so a route
+        # that also qualifies for a later label can still get that one.
+        r["label"] = None
+        for label, applies in (
+            ("fewest_turns", r["turns"] == min_turns and fastest["turns"] - r["turns"] >= 2),
+            ("no_highway", r["highway_m"] == 0 and fastest["highway_m"] > 0),
+            ("shortest", r["distance_m"] == min_distance),
+        ):
+            if applies and label not in taken:
+                r["label"] = label
+                taken.add(label)
+                break
 
 
 async def directions(a: tuple[float, float], b: tuple[float, float], osrm_url: str | None,

@@ -179,4 +179,4 @@ async def table(sources: list[tuple[float, float]], destinations: list[tuple[flo
         return None
     if data.get("code") != "Ok":
         return None
-    return [[cell for cell in row[: len(destinations)]] for row in data.get("durations") or []]
+    return [[cell for cell in (row or [])[: len(destinations)]] for row in data.get("durations") or []]
