@@ -2860,7 +2860,7 @@ export const api = {
     candidates?: string,
     signal?: AbortSignal,
   ): Promise<MeetupResponse> {
-    const params: Record<string, string> = { people, mode };
+    const params: { people: string; mode: 'driving' | 'walking'; candidates?: string; signal?: AbortSignal } = { people, mode };
     if (candidates) params.candidates = candidates;
     const resp = await apiClient.get('/api/geo/meetup', { params, signal });
     return resp.data;
