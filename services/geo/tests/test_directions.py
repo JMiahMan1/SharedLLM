@@ -288,7 +288,7 @@ def test_a_route_that_qualifies_for_no_label_gets_none():
 
 
 @pytest.mark.parametrize("ref,name", [
-    ("I 10", ""), ("US 60", ""), ("SR 123", ""), ("Loop 12", ""),
+    ("I 10", ""), ("US 60", ""), ("SR 123", ""), ("Loop 12", ""), ("AZ 202", ""), ("TX 71", ""),
     ("", "Red Mountain Freeway"), ("", "I-90 Expressway"),
     ("", "Elm Highway"), ("", "Fwy 99"), ("", "US Interstate"),
 ])
@@ -297,7 +297,7 @@ def test_is_highway_step_matches_the_ref_prefixes_and_name_words(ref, name):
 
 
 @pytest.mark.parametrize("ref,name", [
-    ("", "B Avenue"), ("", "Main Street"), ("AZ 202", ""), ("", ""),
+    ("", "B Avenue"), ("", "Main Street"), ("CR 5", ""), ("FM 1960", ""), ("AZ", ""), ("", ""),
 ])
 def test_is_highway_step_is_false_without_a_highway_ref_or_name(ref, name):
     assert d._is_highway_step(step("turn", "left", name, ref)) is False

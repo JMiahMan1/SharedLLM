@@ -102,6 +102,12 @@ def instruction(step: dict, is_last: bool = False) -> str | None:
 #: Ref prefixes that mark a step as on a motorway or trunk road (OSRM refs
 #: like "I 10", "US 60", "SR 123", "Loop 12").
 _HIGHWAY_REF_PREFIXES = ("I ", "US ", "SR ", "Loop ")
+#: OSM writes state routes with the state's code ("AZ 202", "TX 71"); those
+#: count too. County and farm roads ("CR 5", "FM 1960") do not.
+_STATE_CODES = frozenset(
+    "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ"
+    " NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split()
+)
 #: Words that mark a step's name as a motorway or trunk road name.
 _HIGHWAY_NAME_WORDS = ("Freeway", "Expressway", "Highway", "Fwy", "Hwy", "Interstate")
 
@@ -113,6 +119,9 @@ def _is_highway_step(step: dict) -> bool:
     the prefix/word list is the best signal there is."""
     ref = (step.get("ref") or "").strip()
     if ref.startswith(_HIGHWAY_REF_PREFIXES):
+        return True
+    code, _, number = ref.partition(" ")
+    if code in _STATE_CODES and number[:1].isdigit():
         return True
     name = step.get("name") or ""
     return any(word in name for word in _HIGHWAY_NAME_WORDS)
