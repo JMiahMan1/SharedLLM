@@ -100,8 +100,11 @@ const PLACE_GROUP_LIFT_PX = 8;
 const SCHEME_CHECK_MS = 60_000;
 
 interface LiveFamilyMapProps {
-  height?: number;
+  /** A fixed pixel height, or 'fill' to take the height of its container. */
+  height?: number | 'fill';
   className?: string;
+  /** Collapse the map credit to an info button (phone full-screen map). */
+  compactAttribution?: boolean;
   /** Hide anyone whose fix is older than this (default 15 min). */
   maxAgeMs?: number;
   /** Centre the map on this user (matches the location key, case-insensitive). */
@@ -148,6 +151,7 @@ function elementFromHtml(html: string): HTMLElement {
 export default function LiveFamilyMap({
   height = 320,
   className = '',
+  compactAttribution = false,
   maxAgeMs = STALE_MAX_AGE_MS,
   focusUserId = null,
   zones = [],
@@ -160,6 +164,8 @@ export default function LiveFamilyMap({
   onSelectRoute,
 }: LiveFamilyMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  /** Read once at mount: the credit style is fixed for this map's lifetime. */
+  const compactAttributionRef = useRef(compactAttribution);
   const mapRef = useRef<MapLibreMap | null>(null);
   /** Only auto-fit once: 30 s polls must not yank the view away from the user. */
   const hasFitMembersRef = useRef(false);
@@ -261,6 +267,7 @@ export default function LiveFamilyMap({
       center: DEFAULT_CENTER,
       zoom: DEFAULT_ZOOM,
       scheme: appliedSchemeRef.current,
+      compactAttribution: compactAttributionRef.current,
     });
     mapRef.current = map;
     // e2e tests inspect the live style (gas layers, their filter, minzoom).
@@ -268,6 +275,14 @@ export default function LiveFamilyMap({
     // reads it.
     if (navigator.webdriver) (window as unknown as { mapRef?: MapLibreMap }).mapRef = map;
     map.addControl(new NavigationControl({ showCompass: false }), 'top-left');
+    // MapLibre opens the compact credit panel on first paint. Leave just its
+    // info button covering the map; a tap still opens the full credit.
+    if (compactAttributionRef.current) {
+      const collapseCredit = () =>
+        container.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
+      collapseCredit();
+      map.once('idle', collapseCredit);
+    }
 
     // Dark at sunset, light at sunrise, or as the setting says.
     const followScheme = () => setScheme(schemeAtMapCentre(map));
@@ -944,14 +959,17 @@ export default function LiveFamilyMap({
           ? `${freshCount} sharing location | ${staleCount} last seen`
           : `${freshCount} sharing location`;
 
+  const fill = height === 'fill';
+  const mapHeight = height === 'fill' ? '100%' : height;
+
   return (
-    <div className={`relative ${className}`} data-testid="live-family-map">
+    <div className={`relative ${fill ? 'h-full' : ''} ${className}`} data-testid="live-family-map">
       {/* The map and its overlays share one box, so the chip sits on the map. */}
-      <div className="relative">
+      <div className={fill ? 'relative h-full' : 'relative'}>
         <div
           ref={containerRef}
-          style={{ height, width: '100%' }}
-          className="relative z-0 rounded-xl"
+          style={{ height: mapHeight, width: '100%' }}
+          className={`relative z-0 ${fill ? '' : 'rounded-xl'}`}
           data-map-scheme={scheme}
         />
         {searchable && (
@@ -982,13 +1000,21 @@ export default function LiveFamilyMap({
         {gasChip && (
           <div
             data-testid="gas-price-chip"
-            className="absolute bottom-12 left-2 z-10 max-w-[calc(100%-1rem)] rounded-full bg-slate-900/90 px-3 py-1 text-[11px] font-medium text-slate-100 shadow"
+            className="wander-map-gas-chip absolute bottom-12 left-2 z-10 max-w-[calc(100%-1rem)] rounded-full bg-slate-900/90 px-3 py-1 text-[11px] font-medium text-slate-100 shadow"
           >
             {gasChip}
           </div>
         )}
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+      <div
+        className={
+          fill
+            // On a full-screen map the legend rides on the map; it keeps clear
+            // of the credit button in the bottom-right corner.
+            ? 'wander-map-legend pointer-events-none absolute bottom-2 left-2 right-14 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-slate-900/80 px-2 py-1 text-[10px] text-slate-200'
+            : 'mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400'
+        }
+      >
         <span className="flex items-center gap-1">
           <span className="inline-block h-2 w-2 rounded-full bg-green-500" /> live (2 min)
         </span>

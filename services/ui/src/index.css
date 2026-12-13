@@ -61,6 +61,63 @@ body {
   }
 }
 
+/* On the phone Wander map the credit collapses to an info button. It is still
+   a control, so give it the same thumb-sized target as the zoom buttons. The
+   icon is drawn as the button's own background at 24px, so without
+   no-repeat an enlarged button tiles it into a 2x2 cluster. */
+.maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button {
+  width: 2.75rem;
+  height: 2.75rem;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
+/* The enlarged button is absolutely positioned inside MapLibre's compact
+   pill, which is only as tall as its 20px minimum. Grow the pill to fit the
+   button, and keep the opened credit text clear of it. */
+.wander-map-layer .maplibregl-ctrl-attrib.maplibregl-compact {
+  min-height: 2.75rem;
+  padding-right: calc(2.75rem + 4px);
+  box-sizing: border-box;
+}
+
+/* The family sheet rests over the bottom of the map, so lift the map's
+   bottom-corner controls above its top edge: the credit must stay readable
+   at every snap height, not only at peek. The fractions mirror
+   SNAP_FRACTIONS in BottomSheet.tsx; Wander stamps the snap on the layer
+   so the lift can follow the sheet. The legend and gas chip ride on the
+   map too, so they lift by the same amounts (plus their own offset). */
+.wander-map-layer .maplibregl-ctrl-bottom-right,
+.wander-map-layer .maplibregl-ctrl-bottom-left {
+  bottom: calc((100dvh - var(--bottom-bar, 0px)) * 0.3);
+}
+.wander-map-layer[data-sheet-snap='half'] .maplibregl-ctrl-bottom-right,
+.wander-map-layer[data-sheet-snap='half'] .maplibregl-ctrl-bottom-left {
+  bottom: calc((100dvh - var(--bottom-bar, 0px)) * 0.55);
+}
+.wander-map-layer[data-sheet-snap='full'] .maplibregl-ctrl-bottom-right,
+.wander-map-layer[data-sheet-snap='full'] .maplibregl-ctrl-bottom-left {
+  bottom: calc((100dvh - var(--bottom-bar, 0px)) * 0.9);
+}
+.wander-map-layer .wander-map-legend {
+  bottom: calc((100dvh - var(--bottom-bar, 0px)) * 0.3 + 0.5rem);
+}
+.wander-map-layer[data-sheet-snap='half'] .wander-map-legend {
+  bottom: calc((100dvh - var(--bottom-bar, 0px)) * 0.55 + 0.5rem);
+}
+.wander-map-layer[data-sheet-snap='full'] .wander-map-legend {
+  bottom: calc((100dvh - var(--bottom-bar, 0px)) * 0.9 + 0.5rem);
+}
+.wander-map-layer .wander-map-gas-chip {
+  bottom: calc((100dvh - var(--bottom-bar, 0px)) * 0.3 + 3.5rem);
+}
+.wander-map-layer[data-sheet-snap='half'] .wander-map-gas-chip {
+  bottom: calc((100dvh - var(--bottom-bar, 0px)) * 0.55 + 3.5rem);
+}
+.wander-map-layer[data-sheet-snap='full'] .wander-map-gas-chip {
+  bottom: calc((100dvh - var(--bottom-bar, 0px)) * 0.9 + 3.5rem);
+}
+
 /* CSS Variables */
 :root {
   /* How much of the bottom of the screen the app's bottom bar covers right

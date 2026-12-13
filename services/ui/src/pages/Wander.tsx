@@ -3,9 +3,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useHaptics } from '../hooks/useHaptics';
+import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { api } from '../services/api';
 import type { Trip, TripLocation, TripUpdatePayload, TripLocationsResponse, TripLocationSuggestion, RoutePoint, TripsResponse } from '../types/api';
 import Modal from '../components/ui/Modal';
+import { SnapSheet, type SheetSnap } from '../components/ui/BottomSheet';
 import LiveFamilyMap from '../components/geo/LiveFamilyMap';
 import type { PlaceSearchPick } from '../components/geo/PlaceSearch';
 import DirectionsPanel from '../components/geo/DirectionsPanel';
@@ -114,6 +116,12 @@ const Wander = () => {
   const [travelMode, setTravelMode] = useState<TravelMode>('driving');
   const [chosenRoute, setChosenRoute] = useState(0);
   const mapSectionRef = useRef<HTMLDivElement | null>(null);
+  // Phones get a full-screen map with the rest in a bottom sheet; wider
+  // screens keep the scrolling page. One layout at a time, never both.
+  const phone = useMediaQuery(PHONE_QUERY);
+  const [sheetSnap, setSheetSnap] = useState<SheetSnap>('peek');
+  const mapHostRef = useRef<HTMLDivElement | null>(null);
+  const [mapTop, setMapTop] = useState(0);
   const { position: myPosition, locating } = useMyPosition(currentUsername, directionsTo !== null);
   const routeStart = useMemo<RouteEnd | null>(
     () => (myPosition ? { name: 'You', lat: myPosition.lat, lon: myPosition.lon } : null),
@@ -123,8 +131,11 @@ const Wander = () => {
   const openDirections = useCallback((to: RouteEnd) => {
     setDirectionsTo(to);
     setChosenRoute(0);
+    // On a phone the route lives in the sheet, opened halfway so the map and
+    // the directions can be read together. Desktop has no sheet to raise.
+    if (phone) setSheetSnap('half');
     mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, []);
+  }, [phone]);
   const directionsToPick = useCallback(
     (pick: PlaceSearchPick) => openDirections({ name: pick.name, lat: pick.lat, lon: pick.lon }),
     [openDirections],
@@ -142,6 +153,8 @@ const Wander = () => {
   const periodAt = useMemo(() => fromDateParam(searchParams.get('at')), [searchParams]);
   const openAllTrips = () => {
     trigger('light');
+    // The full trip history needs the room, so on a phone it opens all the way.
+    if (phone) setSheetSnap('full');
     setSearchParams({ trips: 'all', by: tripPeriod });
   };
   const stepPeriod = (delta: number) => {
@@ -160,6 +173,100 @@ const Wander = () => {
   useEffect(() => {
     if (showAllTrips) tripsHeaderRef.current?.scrollIntoView({ block: 'start' });
   }, [showAllTrips]);
+
+  // The phone map fills the gap between the app bar and the bottom bar. Its top
+  // is measured, not assumed: banners above can change the bar's height.
+  useEffect(() => {
+    if (!phone) return;
+    const main = mapHostRef.current?.closest('main');
+    if (!main) return;
+    const update = () => setMapTop(Math.max(0, main.getBoundingClientRect().top));
+    update();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
+    observer?.observe(main);
+    window.addEventListener('resize', update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [phone]);
+
+  // Android sends Back to history.back() (main.tsx), and the browser does the
+  // same, so a guard entry on the history stack is enough: it closes the
+  // directions, then collapses the sheet, before a Back can leave Wander.
+  const backGuardRef = useRef(0);
+  const removingBackGuardRef = useRef(false);
+  const backStateRef = useRef({ directions: false, snap: 'peek' as SheetSnap });
+  // Keep the popstate handler's snapshot current without reading state through
+  // a stale closure: the handler is registered once for the page's lifetime.
+  useEffect(() => {
+    backStateRef.current = { directions: directionsTo !== null, snap: sheetSnap };
+  });
+  // All Trips already owns a history entry of its own, so Back closes it
+  // there; guarding the sheet would sit on top of that entry and swallow it.
+  const needsBackGuard = phone && !showAllTrips && (directionsTo !== null || sheetSnap !== 'peek');
+  useEffect(() => {
+    if (!phone) return;
+    const onPopState = () => {
+      if (removingBackGuardRef.current) {
+        removingBackGuardRef.current = false;
+        backGuardRef.current = 0;
+        return;
+      }
+      if (backGuardRef.current === 0) return;
+      backGuardRef.current = 0;
+      const state = backStateRef.current;
+      if (state.directions) {
+        setDirectionsTo(null);
+        // That Back closed the directions and consumed the guard entry. If the
+        // sheet is still raised, put a guard back so the next Back collapses it
+        // instead of leaving Wander.
+        if (state.snap !== 'peek') {
+          backGuardRef.current = Date.now();
+          window.history.pushState({ ...window.history.state, wanderSheetGuard: backGuardRef.current }, '');
+        }
+        return;
+      }
+      if (state.snap !== 'peek') {
+        setSheetSnap('peek');
+        return;
+      }
+      // It was closed by tapping while the entry was still on the stack: let
+      // this Back through instead of swallowing it.
+      window.history.back();
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [phone]);
+  useEffect(() => {
+    if (!phone) return;
+    if (needsBackGuard) {
+      if (backGuardRef.current === 0) {
+        backGuardRef.current = Date.now();
+        window.history.pushState({ ...window.history.state, wanderSheetGuard: backGuardRef.current }, '');
+      }
+      return;
+    }
+    if (backGuardRef.current === 0) return;
+    // A navigation (opening All Trips) can bury the guard below the new entry.
+    // Only an entry that is still on top can be popped; a buried one is left
+    // as a harmless same-page step.
+    const state = window.history.state as { wanderSheetGuard?: number } | null;
+    const onTop = state?.wanderSheetGuard === backGuardRef.current;
+    if (onTop) {
+      removingBackGuardRef.current = true;
+      window.history.back();
+    } else {
+      backGuardRef.current = 0;
+    }
+  }, [phone, needsBackGuard]);
+
+  // Leaving All Trips returns the sheet to its glance height.
+  const wasAllTripsRef = useRef(showAllTrips);
+  useEffect(() => {
+    if (phone && wasAllTripsRef.current && !showAllTrips) setSheetSnap('peek');
+    wasAllTripsRef.current = showAllTrips;
+  }, [phone, showAllTrips]);
 
   // Trip locations modal (clickable start/destination)
   const [tripLocations, setTripLocations] = useState<TripLocationsResponse | null>(null);
@@ -269,6 +376,8 @@ const Wander = () => {
   }, [familyMembers, peopleDirectory]);
   /** People grouped by the place they are in, for the "Merge nearby" view. */
   const memberGroups = useMemo(() => groupByPlace(familyMembers), [familyMembers]);
+  /** How many phones are reporting a position, for the "N of M sharing" line. */
+  const sharingCount = familyMembers.filter((m) => m.lat != null && m.lon != null).length;
   // A notice about someone opens Wander as ?person=<username>, focused on them
   // until another card is tapped.
   const personParam = searchParams.get('person')?.toLowerCase();
@@ -1005,6 +1114,930 @@ const Wander = () => {
     );
   };
 
+  /** One phone row: avatar, name, status and last-seen, tap to focus on the map. */
+  const renderMemberRow = (member: FamilyMemberStatus) => {
+    const person = memberPeople.get(member.id);
+    const near = nearOf(nearQuery.data?.near, person?.username ?? member.id);
+    const room = roomLabel(member, (iso) => relativeTime(iso));
+    const lat = member.lat;
+    const lon = member.lon;
+    const focused = focusMember === member.id;
+    return (
+      <div
+        key={member.id}
+        role="button"
+        tabIndex={0}
+        data-testid={`member-row-${member.id.replace(/^(person|user)\./, '')}`}
+        onClick={() => setFocusMember(member.id)}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setFocusMember(member.id); }}
+        title="Show on the live map"
+        className={`flex w-full cursor-pointer items-center gap-2 rounded-xl border px-2 py-2 transition-colors ${
+          focused ? 'border-purple-400/70 bg-purple-500/10' : 'border-white/5 hover:border-purple-500/30'
+        }`}
+      >
+        <UserAvatar
+          username={person?.username ?? member.id.replace(/^(person|user)\./, '')}
+          avatar={person?.avatar}
+          name={person?.display_name ?? member.name}
+          size={36}
+          className="shrink-0"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-sm font-semibold text-slate-100">{member.name}</span>
+            {member.name.toLowerCase() === currentUsername && (
+              <span className="shrink-0 rounded bg-purple-500/20 px-1 text-[10px] font-bold uppercase text-purple-300">
+                You
+              </span>
+            )}
+            {near && (
+              <span
+                data-testid="member-near"
+                className="shrink-0 rounded border border-emerald-500/30 bg-emerald-500/15 px-1 text-[10px] font-semibold text-emerald-200"
+              >
+                {bandLabel(near.band)}
+              </span>
+            )}
+          </div>
+          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-slate-400">
+            <MapPin size={11} className="shrink-0 text-purple-400" />
+            <span className="truncate">{member.zone}</span>
+            {room && (
+              <span
+                data-testid="member-room"
+                className={`min-w-0 truncate ${member.roomStale ? 'text-slate-500' : 'text-emerald-300'}`}
+              >
+                {room}
+              </span>
+            )}
+          </div>
+          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-slate-500">
+            <Gauge
+              size={11}
+              className={`shrink-0 ${member.isMoving || member.activity === 'driving' ? 'animate-pulse text-emerald-400' : 'text-slate-500'}`}
+            />
+            <span data-testid="member-motion" className="truncate">
+              {member.isMoving ? `${member.speedMph} mph (In Motion)` : motionLabel(member) ?? 'Speed not known'}
+            </span>
+          </div>
+          {member.name.toLowerCase() !== currentUsername && (
+            <MemberHeading
+              username={member.id.replace(/^(person|user)\./, '')}
+              isMoving={member.isMoving}
+            />
+          )}
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-0.5">
+          {member.lastUpdated && (
+            <span className="text-[10px] text-slate-500" title={new Date(member.lastUpdated).toLocaleString()}>
+              {relativeTime(member.lastUpdated)}
+            </span>
+          )}
+          {lat != null && lon != null && member.name.toLowerCase() !== currentUsername && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                openDirections({ name: member.name, lat, lon });
+              }}
+              aria-label={`Directions to ${member.name}`}
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-sky-300 hover:bg-white/10"
+            >
+              <Route size={16} />
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  /** The merged-by-place row; tapping it fans the people out underneath. */
+  const renderMergedRow = (group: MemberGroup) => {
+    const expanded = expandedGroups.includes(group.key);
+    const anyMoving = group.members.some((m) => m.isMoving);
+    const focusHere = group.members.some((m) => m.id === focusMember);
+    return (
+      <div key={group.key}>
+        <div
+          role="button"
+          tabIndex={0}
+          data-testid={`merged-${group.key}`}
+          aria-expanded={expanded}
+          onClick={() => toggleGroup(group.key)}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') toggleGroup(group.key); }}
+          title={expanded ? 'Collapse this place' : 'Expand to see everyone here'}
+          className={`flex w-full cursor-pointer items-center gap-2 rounded-xl border px-2 py-2 ${
+            focusHere ? 'border-purple-400/70 bg-purple-500/10' : 'border-white/5'
+          }`}
+        >
+          <div className="flex shrink-0 -space-x-3">
+            {group.members.slice(0, 3).map((member) => {
+              const person = memberPeople.get(member.id);
+              return (
+                <UserAvatar
+                  key={member.id}
+                  username={person?.username ?? member.id.replace(/^(person|user)\./, '')}
+                  avatar={person?.avatar}
+                  name={person?.display_name ?? member.name}
+                  size={32}
+                  className="shadow-md ring-2 ring-slate-900"
+                />
+              );
+            })}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold text-slate-100">{group.members.length} people</p>
+            <p className="truncate text-[11px] capitalize text-slate-400">{group.label}</p>
+          </div>
+          <span className="shrink-0 text-[11px] text-slate-500">{anyMoving ? 'Some in motion' : 'All stationary'}</span>
+          <span className="shrink-0 text-slate-400" aria-hidden>
+            {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+          </span>
+        </div>
+        {expanded && <div className="mt-1 space-y-1 pl-3">{group.members.map(renderMemberRow)}</div>}
+      </div>
+    );
+  };
+
+  const directionsPanel = (
+    <>
+      {directionsTo && (
+        <DirectionsPanel
+          from={routeStart}
+          locating={locating}
+          to={directionsTo}
+          mode={travelMode}
+          selected={chosenRoute}
+          onModeChange={(mode) => {
+            setTravelMode(mode);
+            setChosenRoute(0);
+          }}
+          onSelect={setChosenRoute}
+          onClose={() => setDirectionsTo(null)}
+        />
+      )}
+    </>
+  );
+
+  const placesVehicles = (
+    <>
+      <PlacesPanel
+        places={places.filter((p) => p.id.startsWith('zone.') && !p.custom)}
+        members={familyMembers.map((m) => ({ username: m.id.replace(/^(person|user)\./, '').toLowerCase(), name: m.name }))}
+        canEdit={Boolean(user?.is_admin)}
+        currentUser={currentUsername}
+        isAdmin={Boolean(user?.is_admin)}
+        onSaved={() => void queryClient.invalidateQueries({ queryKey: geoZonesQueryKey() })}
+        prefill={placePrefill}
+      />
+
+      <VehicleBluetoothPanel
+        vehicles={vehiclesQuery.data?.vehicles ?? []}
+        currentUser={currentUsername}
+        isAdmin={Boolean(user?.is_admin)}
+        onChanged={() => void queryClient.invalidateQueries({ queryKey: vehiclesQueryKey() })}
+      />
+
+      {/* Find family nearby, the offline chat, offline mode and car detection are
+          switched in Settings; the chat is in Chat and the parent controls in Guardian. */}
+      <Link
+        to="/settings#nearby-offline"
+        className="flex min-h-11 items-center gap-2 rounded-xl px-2 text-xs font-semibold text-purple-300 hover:bg-white/5"
+        data-testid="wander-nearby-link"
+      >
+        <Radio size={14} aria-hidden /> Nearby &amp; offline settings
+      </Link>
+    </>
+  );
+
+  const statsRibbon = (
+    <>
+    {/* Aggregate Statistics Ribbon */}
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="glass-panel p-4 rounded-xl border border-white/5 flex flex-col">
+        <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Total Trips</span>
+        <span className="text-xl sm:text-2xl font-bold text-white mt-1">{stats.count}</span>
+        <span className="text-[10px] text-slate-500 mt-0.5">{stats.sharedCount} shared rides</span>
+      </div>
+
+      <div className="glass-panel p-4 rounded-xl border border-white/5 flex flex-col">
+        <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Total Distance</span>
+        <span className="text-xl sm:text-2xl font-bold text-indigo-400 mt-1">{Number.isFinite(stats.miles) ? stats.miles.toFixed(1) : '0.0'} mi</span>
+        <span className="text-[10px] text-slate-500 mt-0.5">Immutable GPS distance</span>
+      </div>
+
+      <div className="glass-panel p-4 rounded-xl border border-white/5 flex flex-col">
+        <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Fuel Consumed</span>
+        <span className="text-xl sm:text-2xl font-bold text-purple-400 mt-1">{formatFuelSummary(stats.fuel)}</span>
+        <span className="text-[10px] text-slate-500 mt-0.5">Driving trips only</span>
+      </div>
+
+      <div className="glass-panel p-4 rounded-xl border border-white/5 flex flex-col">
+        <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Estimated Cost</span>
+        <span className="text-xl sm:text-2xl font-bold text-emerald-400 mt-1">{formatCostSummary(stats.cost)}</span>
+        <span className="text-[10px] text-slate-500 mt-0.5">Gas / Diesel fuel price</span>
+      </div>
+    </div>
+    </>
+  );
+
+  const tripsSection = (
+    <>
+    {/* Trips Section Header with Filter Tabs */}
+    <div ref={tripsHeaderRef} className="scroll-mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
+      {showAllTrips ? (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={closeAllTrips}
+            aria-label="Back to Wander"
+            className="min-h-11 min-w-11 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/5"
+          >
+            <ChevronLeft size={22} />
+          </button>
+          <div>
+            <h2 className="text-lg font-bold text-slate-100">All Trips</h2>
+            <p className="text-xs text-slate-400">
+              {displayedTrips.length} trip{displayedTrips.length === 1 ? '' : 's'} | {roundForDisplay(stats.miles)} mi | {formatCostSummary(stats.cost)}
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div>
+          <h2 className="text-lg font-bold text-slate-100 flex items-center gap-2">
+            <Route size={20} className="text-purple-400" />
+            Recent Trips
+          </h2>
+          <p className="text-xs text-slate-400">
+            Driving trips log automatically over 10 MPH. Workouts are manual. Vehicle, fuel, and activity editable by trip owner.
+          </p>
+        </div>
+      )}
+
+      {/* Tab Filters */}
+      <div className="flex items-center p-1 bg-slate-900/80 rounded-xl border border-white/10 self-start sm:self-auto">
+        <button
+          onClick={() => {
+            trigger('light');
+            setFilterTab('all');
+          }}
+          aria-pressed={filterTab === 'all'}
+          className={`px-3 py-2 rounded-lg text-xs font-medium transition-all min-h-11 pointer-coarse:min-h-11 ${
+            filterTab === 'all'
+              ? 'bg-purple-600 text-white shadow-md'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          Family trips
+        </button>
+        <button
+          onClick={() => {
+            trigger('light');
+            setFilterTab('mine');
+          }}
+          aria-pressed={filterTab === 'mine'}
+          className={`px-3 py-2 rounded-lg text-xs font-medium transition-all min-h-11 pointer-coarse:min-h-11 ${
+            filterTab === 'mine'
+              ? 'bg-purple-600 text-white shadow-md'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          My trips
+        </button>
+      </div>
+    </div>
+
+    {/* Trips List */}
+    {isLoading ? (
+      <div className="glass-panel p-12 text-center rounded-2xl border border-white/5">
+        <RefreshCw size={28} className="animate-spin text-purple-400 mx-auto mb-3" />
+        <p className="text-sm text-slate-400">Loading trips and telemetry...</p>
+      </div>
+    ) : displayedTrips.length === 0 && !loadError ? (
+      <div className="glass-panel p-12 text-center rounded-2xl border border-white/5 space-y-3">
+        <div className="p-3 bg-purple-500/10 text-purple-400 rounded-full w-fit mx-auto">
+          <Car size={32} />
+        </div>
+        <h3 className="text-base font-semibold text-slate-200">No recorded trips found</h3>
+        <p className="text-xs text-slate-400 max-w-md mx-auto">
+          Trips are logged automatically whenever GPS speed exceeds 10 MPH. With real telemetry, there&apos;s nothing to seed or simulate.
+        </p>
+      </div>
+    ) : (
+      showAllTrips ? (
+      <div className="space-y-6" data-testid="all-trips">
+        <div role="radiogroup" aria-label="Group trips by" className="flex p-1 bg-slate-900/80 rounded-xl border border-white/10 w-full sm:w-fit">
+          {(['day', 'week', 'month', 'year'] as const).map((p) => (
+            <button
+              key={p}
+              type="button"
+              role="radio"
+              aria-checked={tripPeriod === p}
+              onClick={() => chooseTripPeriod(p)}
+              className={`flex-1 sm:flex-none px-4 min-h-11 rounded-lg text-xs font-medium capitalize transition-all ${
+                tripPeriod === p ? 'bg-purple-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {p}
+            </button>
+          ))}
+        </div>
+        {periodView && (
+          <>
+            <div className="flex items-center justify-between gap-2 glass-panel rounded-2xl border border-white/5 px-2 py-1.5" data-testid="period-nav">
+              <button
+                type="button"
+                onClick={() => stepPeriod(-1)}
+                aria-label={`Previous ${tripPeriod}`}
+                className="min-h-11 min-w-11 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/5"
+              >
+                <ChevronLeft size={20} />
+              </button>
+              <div className="text-center min-w-0">
+                <p className="text-sm font-semibold text-slate-100" data-testid="period-title">{periodView.title}</p>
+                <p className="text-[11px] text-slate-400">
+                  {periodView.stats.count} trip{periodView.stats.count === 1 ? '' : 's'} | {roundForDisplay(periodView.stats.miles)} mi | {formatCostSummary(periodView.stats.cost)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => stepPeriod(1)}
+                disabled={atCurrentPeriod}
+                aria-label={`Next ${tripPeriod}`}
+                className="min-h-11 min-w-11 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/5 disabled:opacity-25 disabled:pointer-events-none"
+              >
+                <ChevronRight size={20} />
+              </button>
+            </div>
+            {periodView.trips.length === 0 ? (
+              <p className="text-center text-sm text-slate-400 py-10" data-testid="period-empty">
+                No trips {tripPeriod === 'day' ? 'on this day' : `this ${tripPeriod}`}.
+              </p>
+            ) : periodView.sections.length === 0 ? (
+              <div className="space-y-4">{periodView.trips.map(renderTripCard)}</div>
+            ) : (
+              periodView.sections.map((group) => (
+                <section key={group.key} className="space-y-3" data-testid="trip-group">
+                  <div className="flex items-baseline justify-between gap-3 border-b border-white/5 pb-1.5">
+                    <h3 className="text-sm font-semibold text-slate-200">{group.label}</h3>
+                    <span className="text-[11px] text-slate-500">
+                      {group.stats.count} trip{group.stats.count === 1 ? '' : 's'} | {roundForDisplay(group.stats.miles)} mi | {formatCostSummary(group.stats.cost)}
+                    </span>
+                  </div>
+                  <div className="space-y-4">{group.trips.map(renderTripCard)}</div>
+                </section>
+              ))
+            )}
+          </>
+        )}
+      </div>
+      ) : (
+      <div className="space-y-4">
+        {recentTrips.map(renderTripCard)}
+        {displayedTrips.length > RECENT_TRIP_COUNT && (
+          <button
+            type="button"
+            onClick={openAllTrips}
+            data-testid="see-all-trips"
+            className="w-full min-h-12 rounded-2xl border border-white/10 bg-slate-900/60 text-sm font-medium text-purple-300 hover:text-white hover:border-purple-500/40 flex items-center justify-center gap-2"
+          >
+            <CalendarDays size={16} /> See all {displayedTrips.length} trips by day, week, month or year
+          </button>
+        )}
+      </div>
+      )
+    )}
+    </>
+  );
+
+  const modals = (
+    <>
+    {/* Edit Trip Modal */}
+    <Modal
+      isOpen={Boolean(editingTrip)}
+      onClose={() => setEditingTrip(null)}
+      title="Edit Trip Details"
+      size="lg"
+    >
+      {editingTrip && (
+        <div className="space-y-5">
+          {/* Explanatory Notice */}
+          <div className="p-3.5 rounded-xl bg-purple-500/10 border border-purple-500/20 text-xs text-purple-200 space-y-1">
+            <div className="flex items-center gap-2 font-semibold">
+              <Lock size={14} className="text-purple-400" />
+              <span>GPS Verified Trip</span>
+            </div>
+            <p className="text-slate-400">
+              Distance ({roundForDisplay(editingTrip.distance_miles)} miles) comes from recorded GPS and can&apos;t be altered. Place names can be edited, or picked from nearby stores, restaurants, and zones; the street address stays stored with the coordinates.
+            </p>
+          </div>
+
+          {/* Route Locations: editable display names + nearby place picker */}
+          <div className="space-y-4">
+            <span className="text-xs font-semibold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+              <MapPinned size={14} className="text-purple-400" />
+              Route Locations
+            </span>
+            {[
+              { target: 'start' as const, label: 'Starting Place', value: editStartName, setValue: setEditStartName, address: editStartAddress },
+              { target: 'end' as const, label: 'Destination', value: editEndName, setValue: setEditEndName, address: editEndAddress },
+            ].map((field) => (
+              <div key={field.target} className="space-y-1.5 p-3 rounded-xl bg-slate-900/50 border border-white/5">
+                <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">{field.label}</p>
+                <input
+                  type="text"
+                  value={field.value}
+                  onChange={(e) => field.setValue(e.target.value)}
+                  placeholder={field.target === 'start' ? 'Starting place' : 'Destination'}
+                  aria-label={field.label}
+                  className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
+                />
+                {field.address && (
+                  <p className="text-[11px] text-slate-500 truncate" title={field.address}>
+                    {field.address}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleOpenSuggestions(field.target)}
+                  disabled={suggestLoading && suggestTarget === field.target}
+                  className="inline-flex max-sm:min-h-11 items-center gap-1.5 px-3 py-1.5 rounded-full text-xs bg-slate-800/80 border border-white/10 text-slate-200 hover:border-purple-500/50 hover:text-white transition-colors disabled:opacity-50"
+                >
+                  {suggestLoading && suggestTarget === field.target ? (
+                    <Loader2 size={13} className="animate-spin" />
+                  ) : (
+                    <MapPinned size={13} />
+                  )}
+                  Pick nearby place
+                </button>
+                {suggestTarget === field.target && (
+                  <div className="flex flex-wrap gap-2 pt-1" data-testid={`suggestions-${field.target}`}>
+                    {suggestLoading && <p className="text-[11px] text-slate-500">Looking around...</p>}
+                    {!suggestLoading && suggestions.length === 0 && (
+                      <p className="text-[11px] text-slate-500">
+                        No named places nearby. Keep the address or type a name.
+                      </p>
+                    )}
+                    {suggestions.map((s) => (
+                      <button
+                        key={`${s.kind}-${s.name}`}
+                        type="button"
+                        onClick={() => applySuggestion(s)}
+                        className="inline-flex max-sm:min-h-11 items-center gap-1.5 px-3 py-1.5 rounded-full text-xs bg-slate-800/80 border border-white/10 text-slate-200 hover:border-purple-500/50 hover:text-white transition-colors max-w-full"
+                      >
+                        <span className="truncate">{s.name}</span>
+                        <span className="text-slate-500 shrink-0">
+                          | {s.kind}
+                          {formatDistanceMeters(s.distance_m)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {/* Activity Type */}
+          <div className="space-y-1.5">
+            <label htmlFor="wander-activity-type" className="text-xs font-semibold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+              <Activity size={14} className="text-purple-400" />
+              Activity Type
+            </label>
+            <select id="wander-activity-type"
+              value={editActivityType}
+              onChange={(e) => setEditActivityType(e.target.value)}
+              className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-purple-500"
+            >
+              {Object.entries(ACTIVITY_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            {editActivityType !== 'driving' && (
+              <p className="text-[11px] text-slate-500">Non-driving activities don&apos;t consume fuel, so cost fields will be zeroed.</p>
+            )}
+          </div>
+
+          {/* Quick Vehicle Selector */}
+          <div className="space-y-1.5">
+            <label htmlFor="wander-saved-vehicle" className="text-xs font-semibold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+              <Car size={14} className="text-purple-400" />
+              Choose Saved Vehicle
+            </label>
+            <select id="wander-saved-vehicle"
+              value={selectedVehicleId}
+              onChange={(e) => handleVehicleSelect(e.target.value)}
+              className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-purple-500"
+            >
+              <option value="">Custom Vehicle Override</option>
+              {vehicles.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.name} ({roundForDisplay(v.mpg)} MPG, {v.fuel_type || 'gasoline'}, ${Number(v.cost_per_gallon ?? 0).toFixed(2)}/gal)
+                </option>
+              ))}
+            </select>
+          </div>
+          {editingTrip.vehicle_source === 'manual' && editingTrip.bt_vehicle_id && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs text-sky-100" data-testid="trip-vehicle-detected">
+              <span>
+                Bluetooth saw {vehicles.find((v) => v.id === editingTrip.bt_vehicle_id)?.name ?? 'a linked car'} on this trip.
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleUseDetectedVehicle()}
+                disabled={isSavingTrip}
+                className="min-h-11 rounded-lg px-3 font-semibold text-sky-200 underline disabled:opacity-50"
+              >
+                Use the detected car
+              </button>
+            </div>
+          )}
+
+          {/* Vehicle Name input */}
+          <div className="space-y-1.5">
+            <label htmlFor="wander-vehicle-name" className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+              Vehicle Name
+            </label>
+            <input id="wander-vehicle-name"
+              type="text"
+              value={editVehicleName}
+              onChange={(e) => setEditVehicleName(e.target.value)}
+              placeholder="e.g. 2011 Ford F-250 Super Duty"
+              className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
+            />
+          </div>
+
+          {/* Fuel Type & MPG Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {/* Fuel Type */}
+            <div className="space-y-1.5">
+              <label htmlFor="wander-fuel-type" className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+                Fuel Type
+              </label>
+              <select id="wander-fuel-type"
+                value={editFuelType}
+                onChange={(e) => setEditFuelType(e.target.value)}
+                className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
+              >
+                <option value="gasoline">Gasoline</option>
+                <option value="diesel">Diesel</option>
+                <option value="premium">Premium Gas</option>
+                <option value="e85">E85 / Flex Fuel</option>
+              </select>
+            </div>
+
+            {/* MPG */}
+            <div className="space-y-1.5">
+              <label htmlFor="wander-vehicle-mpg" className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+                Vehicle MPG
+              </label>
+              <input id="wander-vehicle-mpg"
+                type="number"
+                step="0.1"
+                min="1"
+                value={editMpg}
+                onChange={(e) => setEditMpg(e.target.value)}
+                className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
+              />
+            </div>
+
+            {/* Price per Gallon */}
+            <div className="space-y-1.5">
+              <label htmlFor="wander-fuel-price" className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+                Fuel Price ($/gal)
+              </label>
+              <input id="wander-fuel-price"
+                type="number"
+                step="0.01"
+                min="0"
+                value={editCostPerGallon}
+                onChange={(e) => setEditCostPerGallon(e.target.value)}
+                className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
+              />
+            </div>
+          </div>
+
+          {/* Notes */}
+          <div className="space-y-1.5">
+            <label htmlFor="wander-notes" className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+              Notes
+            </label>
+            <input id="wander-notes"
+              type="text"
+              value={editNotes}
+              onChange={(e) => setEditNotes(e.target.value)}
+              placeholder="e.g. Evening trail ride"
+              className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
+            />
+          </div>
+
+          {/* Live Recalculation Preview */}
+          <div className="p-4 rounded-xl bg-slate-900/80 border border-white/10 grid grid-cols-3 gap-3 text-center">
+            <div>
+              <span className="text-[10px] text-slate-400 uppercase font-semibold">Distance</span>
+              <p className="text-base font-bold text-white mt-0.5">{roundForDisplay(editingTrip.distance_miles)} mi</p>
+            </div>
+            <div>
+              <span className="text-[10px] text-slate-400 uppercase font-semibold">New Fuel Used</span>
+              <p className="text-base font-bold text-purple-300 mt-0.5">{previewFuelUsed} gal</p>
+            </div>
+            <div>
+              <span className="text-[10px] text-slate-400 uppercase font-semibold">Recalculated Cost</span>
+              <p className="text-base font-bold text-emerald-400 mt-0.5">${previewCost}</p>
+            </div>
+          </div>
+
+          {/* Modal Actions */}
+          <div className="flex items-center justify-end gap-3 pt-3 border-t border-white/10">
+            <button
+              type="button"
+              onClick={() => setEditingTrip(null)}
+              disabled={isSavingTrip}
+              className="max-sm:min-h-11 px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white transition-all"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveTrip}
+              disabled={isSavingTrip}
+              className="glass-button px-5 py-2 rounded-xl text-xs font-bold text-white bg-purple-600 hover:bg-purple-500 transition-all flex items-center gap-2 shadow-lg shadow-purple-600/30"
+            >
+              {isSavingTrip ? (
+                <>
+                  <RefreshCw size={14} className="animate-spin" />
+                  <span>Saving...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 size={14} />
+                  <span>Save Changes</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+    </Modal>
+
+    {/* Share Trip Modal */}
+    <Modal
+      isOpen={Boolean(sharingTrip)}
+      onClose={() => setSharingTrip(null)}
+      title="Share Trip"
+      size="md"
+    >
+      {sharingTrip && (
+        <div className="space-y-5">
+          <p className="text-xs text-slate-400">
+            Choose which family members rode along on this trip. This trip will appear in their history too.
+          </p>
+
+          {familyMembers.length === 0 ? (
+            <p className="text-xs text-slate-500">No family members available to share with.</p>
+          ) : (
+            <div className="space-y-2">
+              {familyMembers
+                .filter((m) => m.id.replace('person.', '').toLowerCase() !== currentUsername)
+                .map((member) => {
+                  const riderId = member.id.replace(/^(person|user)\./, '').toLowerCase();
+                  const selected = shareSelection.includes(riderId);
+                  return (
+                    <label
+                      key={member.id}
+                      className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
+                        selected
+                          ? 'bg-purple-500/10 border-purple-500/40'
+                          : 'bg-white/[0.02] border-white/5 hover:border-white/15'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={(e) => {
+                          setShareSelection((prev) =>
+                            e.target.checked ? [...prev, riderId] : prev.filter((id) => id !== riderId)
+                          );
+                        }}
+                        className="w-4 h-4 accent-purple-500"
+                      />
+                      <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-xs font-bold text-white">
+                        {member.name.charAt(0).toUpperCase()}
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-slate-200">{member.name}</p>
+                        <p className="text-[10px] text-slate-500">{member.zone}</p>
+                      </div>
+                    </label>
+                  );
+                })}
+            </div>
+          )}
+
+          {/* Modal Actions */}
+          <div className="flex items-center justify-end gap-3 pt-3 border-t border-white/10">
+            <button
+              type="button"
+              onClick={() => setSharingTrip(null)}
+              disabled={isSavingShare}
+              className="max-sm:min-h-11 px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white transition-all"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveShare}
+              disabled={isSavingShare}
+              className="glass-button px-5 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 transition-all flex items-center gap-2 shadow-lg shadow-indigo-600/30"
+            >
+              {isSavingShare ? (
+                <>
+                  <RefreshCw size={14} className="animate-spin" />
+                  <span>Saving...</span>
+                </>
+              ) : (
+                <>
+                  <Users size={14} />
+                  <span>Save Sharing</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+    </Modal>
+
+    {/* Trip Locations Map Modal */}
+    <Modal
+      isOpen={Boolean(tripLocations)}
+      onClose={() => { setTripLocations(null); setTripLocationsPath([]); }}
+      title={tripLocationsTitle || 'Trip Map'}
+      size="lg"
+    >
+      {tripLocations && (
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="bg-black/30 rounded-lg p-3">
+              <div className="flex items-center gap-2 text-emerald-400 mb-1">
+                <div className="w-2 h-2 rounded-full bg-emerald-400" />
+                <span className="font-semibold uppercase text-[10px]">{tripLocations.start.name}</span>
+              </div>
+              {tripLocations.start.lat != null && tripLocations.start.lon != null ? (
+                <p className="text-slate-400">{tripLocations.start.lat.toFixed(4)}, {tripLocations.start.lon.toFixed(4)}</p>
+              ) : (
+                <p className="text-slate-400">unknown</p>
+              )}
+            </div>
+            <div className="bg-black/30 rounded-lg p-3">
+              <div className="flex items-center gap-2 text-rose-400 mb-1">
+                <div className="w-2 h-2 rounded-full bg-rose-400" />
+                <span className="font-semibold uppercase text-[10px]">{tripLocations.end.name}</span>
+              </div>
+              {tripLocations.end.lat != null && tripLocations.end.lon != null ? (
+                <p className="text-slate-400">{tripLocations.end.lat.toFixed(4)}, {tripLocations.end.lon.toFixed(4)}</p>
+              ) : (
+                <p className="text-slate-400">unknown</p>
+              )}
+            </div>
+          </div>
+          <TripLocationsMap
+            start={tripLocations.start}
+            end={tripLocations.end}
+            path={tripLocationsPath}
+          />
+        </div>
+      )}
+    </Modal>
+    </>
+  );
+
+  if (phone) {
+    return (
+      <div className="space-y-4">
+        {/* The map owns the space between the app bar and the bottom bar. It is
+            fixed so panning and zooming never scroll it, and the sheet rides
+            above it instead of dimming it with a backdrop. */}
+        <div
+          ref={mapHostRef}
+          className="wander-map-layer fixed inset-x-0 z-0"
+          data-sheet-snap={sheetSnap}
+          style={{ top: mapTop, bottom: 'var(--bottom-bar)' }}
+          data-testid="wander-map-layer"
+        >
+          <LiveFamilyMap
+            height="fill"
+            compactAttribution
+            focusUserId={familyMembers.find((m) => m.id === focusMember)?.name.toLowerCase() ?? null}
+            zones={places}
+            people={peopleDirectory}
+            searchable
+            onSaveSearchResult={integrations.homehub ? savePickAsPlace : undefined}
+            onDirectionsTo={directionsToPick}
+            routes={directionsTo ? directions.data?.routes ?? null : null}
+            selectedRoute={chosenRoute}
+            onSelectRoute={setChosenRoute}
+          />
+        </div>
+
+        <SnapSheet
+          snap={sheetSnap}
+          onSnapChange={setSheetSnap}
+          label="Wander family"
+          testId="wander-sheet"
+        >
+          {directionsTo ? (
+            <div className="pt-1">{directionsPanel}</div>
+          ) : showAllTrips ? (
+            <div className="space-y-4">{tripsSection}</div>
+          ) : (
+            <div className="space-y-4" data-testid="wander-sheet-family">
+              {/* Tracking warnings sit at the top of the sheet, next to the map,
+                  instead of pushing it below the fold. */}
+              <SensorStatusBanner />
+              {loadError && (
+                <div
+                  role="alert"
+                  data-testid="wander-load-error"
+                  className="bg-red-500/20 border border-red-500/30 rounded-xl p-3 text-red-400 text-sm flex items-center justify-between gap-3"
+                >
+                  <span>Could not load trips and family locations.</span>
+                  <button
+                    onClick={refreshAll}
+                    className="underline text-xs shrink-0 min-h-11 pointer-coarse:min-h-11"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-start justify-between gap-2 px-1">
+                <div>
+                  <h2 className="text-base font-bold text-slate-100">Family</h2>
+                  <p className="text-[11px] text-slate-400">
+                    {sharingCount} of {familyMembers.length} sharing
+                  </p>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    data-testid="merge-nearby"
+                    aria-pressed={mergeNearby}
+                    onClick={() => setMergeNearby((on) => !on)}
+                    title={mergeNearby ? 'Show everyone separately' : 'Merge people who are in the same place'}
+                    className={`glass-button min-h-11 px-3 text-xs flex items-center gap-1.5 ${
+                      mergeNearby ? 'ring-1 ring-purple-400/50 text-purple-200' : 'text-slate-400'
+                    }`}
+                  >
+                    <Layers size={14} />
+                    {mergeNearby ? 'Merged' : 'Merge nearby'}
+                  </button>
+                  <button
+                    onClick={refreshAll}
+                    disabled={isRefreshing}
+                    aria-label="Refresh"
+                    title="Refresh trips and locations"
+                    className="glass-button flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-slate-300 hover:text-white"
+                  >
+                    <RefreshCw size={16} className={isRefreshing ? 'animate-spin text-purple-400' : ''} />
+                  </button>
+                </div>
+              </div>
+
+              <SafetyButtons fill />
+
+              {familyMembers.length === 0 ? (
+                <div className="glass-panel rounded-2xl border border-white/5 p-4 text-center">
+                  <p className="text-sm text-slate-400">No family presence entities reporting yet.</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Location tracking starts automatically once family members share their GPS from the mobile app.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-1" data-testid="family-member-list">
+                  {mergeNearby
+                    ? memberGroups.map((group) =>
+                        group.members.length > 1 && !expandedGroups.includes(group.key)
+                          ? renderMergedRow(group)
+                          : group.members.map((member) => renderMemberRow(member)),
+                      )
+                    : familyMembers.map((member) => renderMemberRow(member))}
+                </div>
+              )}
+
+              {placesVehicles}
+              {statsRibbon}
+              {tripsSection}
+            </div>
+          )}
+        </SnapSheet>
+
+        {modals}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       {/* A phone that stopped reporting must never look like "nobody moved". */}
@@ -1107,21 +2140,7 @@ const Wander = () => {
           onSelectRoute={setChosenRoute}
         />
 
-        {directionsTo && (
-          <DirectionsPanel
-            from={routeStart}
-            locating={locating}
-            to={directionsTo}
-            mode={travelMode}
-            selected={chosenRoute}
-            onModeChange={(mode) => {
-              setTravelMode(mode);
-              setChosenRoute(0);
-            }}
-            onSelect={setChosenRoute}
-            onClose={() => setDirectionsTo(null)}
-          />
-        )}
+        {directionsPanel}
 
         {familyMembers.length === 0 ? (
           <div className="glass-panel p-6 rounded-2xl border border-white/5 text-center">
@@ -1142,626 +2161,18 @@ const Wander = () => {
           </>
         )}
 
-        <PlacesPanel
-          places={places.filter((p) => p.id.startsWith('zone.') && !p.custom)}
-          members={familyMembers.map((m) => ({ username: m.id.replace(/^(person|user)\./, '').toLowerCase(), name: m.name }))}
-          canEdit={Boolean(user?.is_admin)}
-          currentUser={currentUsername}
-          isAdmin={Boolean(user?.is_admin)}
-          onSaved={() => void queryClient.invalidateQueries({ queryKey: geoZonesQueryKey() })}
-          prefill={placePrefill}
-        />
+        {placesVehicles}
 
-        <VehicleBluetoothPanel
-          vehicles={vehiclesQuery.data?.vehicles ?? []}
-          currentUser={currentUsername}
-          isAdmin={Boolean(user?.is_admin)}
-          onChanged={() => void queryClient.invalidateQueries({ queryKey: vehiclesQueryKey() })}
-        />
-
-        {/* Find family nearby, the offline chat, offline mode and car detection are
-            switched in Settings; the chat is in Chat and the parent controls in Guardian. */}
-        <Link
-          to="/settings#nearby-offline"
-          className="flex min-h-11 items-center gap-2 rounded-xl px-2 text-xs font-semibold text-purple-300 hover:bg-white/5"
-          data-testid="wander-nearby-link"
-        >
-          <Radio size={14} aria-hidden /> Nearby &amp; offline settings
-        </Link>
       </div>
 
-      {/* Aggregate Statistics Ribbon */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="glass-panel p-4 rounded-xl border border-white/5 flex flex-col">
-          <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Total Trips</span>
-          <span className="text-xl sm:text-2xl font-bold text-white mt-1">{stats.count}</span>
-          <span className="text-[10px] text-slate-500 mt-0.5">{stats.sharedCount} shared rides</span>
-        </div>
-
-        <div className="glass-panel p-4 rounded-xl border border-white/5 flex flex-col">
-          <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Total Distance</span>
-          <span className="text-xl sm:text-2xl font-bold text-indigo-400 mt-1">{Number.isFinite(stats.miles) ? stats.miles.toFixed(1) : '0.0'} mi</span>
-          <span className="text-[10px] text-slate-500 mt-0.5">Immutable GPS distance</span>
-        </div>
-
-        <div className="glass-panel p-4 rounded-xl border border-white/5 flex flex-col">
-          <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Fuel Consumed</span>
-          <span className="text-xl sm:text-2xl font-bold text-purple-400 mt-1">{formatFuelSummary(stats.fuel)}</span>
-          <span className="text-[10px] text-slate-500 mt-0.5">Driving trips only</span>
-        </div>
-
-        <div className="glass-panel p-4 rounded-xl border border-white/5 flex flex-col">
-          <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Estimated Cost</span>
-          <span className="text-xl sm:text-2xl font-bold text-emerald-400 mt-1">{formatCostSummary(stats.cost)}</span>
-          <span className="text-[10px] text-slate-500 mt-0.5">Gas / Diesel fuel price</span>
-        </div>
-      </div>
+      {statsRibbon}
 
       </>)}
 
-      {/* Trips Section Header with Filter Tabs */}
-      <div ref={tripsHeaderRef} className="scroll-mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
-        {showAllTrips ? (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={closeAllTrips}
-              aria-label="Back to Wander"
-              className="min-h-11 min-w-11 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/5"
-            >
-              <ChevronLeft size={22} />
-            </button>
-            <div>
-              <h2 className="text-lg font-bold text-slate-100">All Trips</h2>
-              <p className="text-xs text-slate-400">
-                {displayedTrips.length} trip{displayedTrips.length === 1 ? '' : 's'} | {roundForDisplay(stats.miles)} mi | {formatCostSummary(stats.cost)}
-              </p>
-            </div>
-          </div>
-        ) : (
-          <div>
-            <h2 className="text-lg font-bold text-slate-100 flex items-center gap-2">
-              <Route size={20} className="text-purple-400" />
-              Recent Trips
-            </h2>
-            <p className="text-xs text-slate-400">
-              Driving trips log automatically over 10 MPH. Workouts are manual. Vehicle, fuel, and activity editable by trip owner.
-            </p>
-          </div>
-        )}
+      {tripsSection}
 
-        {/* Tab Filters */}
-        <div className="flex items-center p-1 bg-slate-900/80 rounded-xl border border-white/10 self-start sm:self-auto">
-          <button
-            onClick={() => {
-              trigger('light');
-              setFilterTab('all');
-            }}
-            aria-pressed={filterTab === 'all'}
-            className={`px-3 py-2 rounded-lg text-xs font-medium transition-all min-h-11 pointer-coarse:min-h-11 ${
-              filterTab === 'all'
-                ? 'bg-purple-600 text-white shadow-md'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            Family trips
-          </button>
-          <button
-            onClick={() => {
-              trigger('light');
-              setFilterTab('mine');
-            }}
-            aria-pressed={filterTab === 'mine'}
-            className={`px-3 py-2 rounded-lg text-xs font-medium transition-all min-h-11 pointer-coarse:min-h-11 ${
-              filterTab === 'mine'
-                ? 'bg-purple-600 text-white shadow-md'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            My trips
-          </button>
-        </div>
-      </div>
+      {modals}
 
-      {/* Trips List */}
-      {isLoading ? (
-        <div className="glass-panel p-12 text-center rounded-2xl border border-white/5">
-          <RefreshCw size={28} className="animate-spin text-purple-400 mx-auto mb-3" />
-          <p className="text-sm text-slate-400">Loading trips and telemetry...</p>
-        </div>
-      ) : displayedTrips.length === 0 && !loadError ? (
-        <div className="glass-panel p-12 text-center rounded-2xl border border-white/5 space-y-3">
-          <div className="p-3 bg-purple-500/10 text-purple-400 rounded-full w-fit mx-auto">
-            <Car size={32} />
-          </div>
-          <h3 className="text-base font-semibold text-slate-200">No recorded trips found</h3>
-          <p className="text-xs text-slate-400 max-w-md mx-auto">
-            Trips are logged automatically whenever GPS speed exceeds 10 MPH. With real telemetry, there&apos;s nothing to seed or simulate.
-          </p>
-        </div>
-      ) : (
-        showAllTrips ? (
-        <div className="space-y-6" data-testid="all-trips">
-          <div role="radiogroup" aria-label="Group trips by" className="flex p-1 bg-slate-900/80 rounded-xl border border-white/10 w-full sm:w-fit">
-            {(['day', 'week', 'month', 'year'] as const).map((p) => (
-              <button
-                key={p}
-                type="button"
-                role="radio"
-                aria-checked={tripPeriod === p}
-                onClick={() => chooseTripPeriod(p)}
-                className={`flex-1 sm:flex-none px-4 min-h-11 rounded-lg text-xs font-medium capitalize transition-all ${
-                  tripPeriod === p ? 'bg-purple-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                {p}
-              </button>
-            ))}
-          </div>
-          {periodView && (
-            <>
-              <div className="flex items-center justify-between gap-2 glass-panel rounded-2xl border border-white/5 px-2 py-1.5" data-testid="period-nav">
-                <button
-                  type="button"
-                  onClick={() => stepPeriod(-1)}
-                  aria-label={`Previous ${tripPeriod}`}
-                  className="min-h-11 min-w-11 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/5"
-                >
-                  <ChevronLeft size={20} />
-                </button>
-                <div className="text-center min-w-0">
-                  <p className="text-sm font-semibold text-slate-100" data-testid="period-title">{periodView.title}</p>
-                  <p className="text-[11px] text-slate-400">
-                    {periodView.stats.count} trip{periodView.stats.count === 1 ? '' : 's'} | {roundForDisplay(periodView.stats.miles)} mi | {formatCostSummary(periodView.stats.cost)}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => stepPeriod(1)}
-                  disabled={atCurrentPeriod}
-                  aria-label={`Next ${tripPeriod}`}
-                  className="min-h-11 min-w-11 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/5 disabled:opacity-25 disabled:pointer-events-none"
-                >
-                  <ChevronRight size={20} />
-                </button>
-              </div>
-              {periodView.trips.length === 0 ? (
-                <p className="text-center text-sm text-slate-400 py-10" data-testid="period-empty">
-                  No trips {tripPeriod === 'day' ? 'on this day' : `this ${tripPeriod}`}.
-                </p>
-              ) : periodView.sections.length === 0 ? (
-                <div className="space-y-4">{periodView.trips.map(renderTripCard)}</div>
-              ) : (
-                periodView.sections.map((group) => (
-                  <section key={group.key} className="space-y-3" data-testid="trip-group">
-                    <div className="flex items-baseline justify-between gap-3 border-b border-white/5 pb-1.5">
-                      <h3 className="text-sm font-semibold text-slate-200">{group.label}</h3>
-                      <span className="text-[11px] text-slate-500">
-                        {group.stats.count} trip{group.stats.count === 1 ? '' : 's'} | {roundForDisplay(group.stats.miles)} mi | {formatCostSummary(group.stats.cost)}
-                      </span>
-                    </div>
-                    <div className="space-y-4">{group.trips.map(renderTripCard)}</div>
-                  </section>
-                ))
-              )}
-            </>
-          )}
-        </div>
-        ) : (
-        <div className="space-y-4">
-          {recentTrips.map(renderTripCard)}
-          {displayedTrips.length > RECENT_TRIP_COUNT && (
-            <button
-              type="button"
-              onClick={openAllTrips}
-              data-testid="see-all-trips"
-              className="w-full min-h-12 rounded-2xl border border-white/10 bg-slate-900/60 text-sm font-medium text-purple-300 hover:text-white hover:border-purple-500/40 flex items-center justify-center gap-2"
-            >
-              <CalendarDays size={16} /> See all {displayedTrips.length} trips by day, week, month or year
-            </button>
-          )}
-        </div>
-        )
-      )}
-
-      {/* Edit Trip Modal */}
-      <Modal
-        isOpen={Boolean(editingTrip)}
-        onClose={() => setEditingTrip(null)}
-        title="Edit Trip Details"
-        size="lg"
-      >
-        {editingTrip && (
-          <div className="space-y-5">
-            {/* Explanatory Notice */}
-            <div className="p-3.5 rounded-xl bg-purple-500/10 border border-purple-500/20 text-xs text-purple-200 space-y-1">
-              <div className="flex items-center gap-2 font-semibold">
-                <Lock size={14} className="text-purple-400" />
-                <span>GPS Verified Trip</span>
-              </div>
-              <p className="text-slate-400">
-                Distance ({roundForDisplay(editingTrip.distance_miles)} miles) comes from recorded GPS and can&apos;t be altered. Place names can be edited, or picked from nearby stores, restaurants, and zones; the street address stays stored with the coordinates.
-              </p>
-            </div>
-
-            {/* Route Locations: editable display names + nearby place picker */}
-            <div className="space-y-4">
-              <span className="text-xs font-semibold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-                <MapPinned size={14} className="text-purple-400" />
-                Route Locations
-              </span>
-              {[
-                { target: 'start' as const, label: 'Starting Place', value: editStartName, setValue: setEditStartName, address: editStartAddress },
-                { target: 'end' as const, label: 'Destination', value: editEndName, setValue: setEditEndName, address: editEndAddress },
-              ].map((field) => (
-                <div key={field.target} className="space-y-1.5 p-3 rounded-xl bg-slate-900/50 border border-white/5">
-                  <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">{field.label}</p>
-                  <input
-                    type="text"
-                    value={field.value}
-                    onChange={(e) => field.setValue(e.target.value)}
-                    placeholder={field.target === 'start' ? 'Starting place' : 'Destination'}
-                    aria-label={field.label}
-                    className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
-                  />
-                  {field.address && (
-                    <p className="text-[11px] text-slate-500 truncate" title={field.address}>
-                      {field.address}
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => void handleOpenSuggestions(field.target)}
-                    disabled={suggestLoading && suggestTarget === field.target}
-                    className="inline-flex max-sm:min-h-11 items-center gap-1.5 px-3 py-1.5 rounded-full text-xs bg-slate-800/80 border border-white/10 text-slate-200 hover:border-purple-500/50 hover:text-white transition-colors disabled:opacity-50"
-                  >
-                    {suggestLoading && suggestTarget === field.target ? (
-                      <Loader2 size={13} className="animate-spin" />
-                    ) : (
-                      <MapPinned size={13} />
-                    )}
-                    Pick nearby place
-                  </button>
-                  {suggestTarget === field.target && (
-                    <div className="flex flex-wrap gap-2 pt-1" data-testid={`suggestions-${field.target}`}>
-                      {suggestLoading && <p className="text-[11px] text-slate-500">Looking around...</p>}
-                      {!suggestLoading && suggestions.length === 0 && (
-                        <p className="text-[11px] text-slate-500">
-                          No named places nearby. Keep the address or type a name.
-                        </p>
-                      )}
-                      {suggestions.map((s) => (
-                        <button
-                          key={`${s.kind}-${s.name}`}
-                          type="button"
-                          onClick={() => applySuggestion(s)}
-                          className="inline-flex max-sm:min-h-11 items-center gap-1.5 px-3 py-1.5 rounded-full text-xs bg-slate-800/80 border border-white/10 text-slate-200 hover:border-purple-500/50 hover:text-white transition-colors max-w-full"
-                        >
-                          <span className="truncate">{s.name}</span>
-                          <span className="text-slate-500 shrink-0">
-                            | {s.kind}
-                            {formatDistanceMeters(s.distance_m)}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            {/* Activity Type */}
-            <div className="space-y-1.5">
-              <label htmlFor="wander-activity-type" className="text-xs font-semibold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-                <Activity size={14} className="text-purple-400" />
-                Activity Type
-              </label>
-              <select id="wander-activity-type"
-                value={editActivityType}
-                onChange={(e) => setEditActivityType(e.target.value)}
-                className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-purple-500"
-              >
-                {Object.entries(ACTIVITY_LABELS).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              {editActivityType !== 'driving' && (
-                <p className="text-[11px] text-slate-500">Non-driving activities don&apos;t consume fuel, so cost fields will be zeroed.</p>
-              )}
-            </div>
-
-            {/* Quick Vehicle Selector */}
-            <div className="space-y-1.5">
-              <label htmlFor="wander-saved-vehicle" className="text-xs font-semibold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-                <Car size={14} className="text-purple-400" />
-                Choose Saved Vehicle
-              </label>
-              <select id="wander-saved-vehicle"
-                value={selectedVehicleId}
-                onChange={(e) => handleVehicleSelect(e.target.value)}
-                className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-purple-500"
-              >
-                <option value="">Custom Vehicle Override</option>
-                {vehicles.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name} ({roundForDisplay(v.mpg)} MPG, {v.fuel_type || 'gasoline'}, ${Number(v.cost_per_gallon ?? 0).toFixed(2)}/gal)
-                  </option>
-                ))}
-              </select>
-            </div>
-            {editingTrip.vehicle_source === 'manual' && editingTrip.bt_vehicle_id && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs text-sky-100" data-testid="trip-vehicle-detected">
-                <span>
-                  Bluetooth saw {vehicles.find((v) => v.id === editingTrip.bt_vehicle_id)?.name ?? 'a linked car'} on this trip.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void handleUseDetectedVehicle()}
-                  disabled={isSavingTrip}
-                  className="min-h-11 rounded-lg px-3 font-semibold text-sky-200 underline disabled:opacity-50"
-                >
-                  Use the detected car
-                </button>
-              </div>
-            )}
-
-            {/* Vehicle Name input */}
-            <div className="space-y-1.5">
-              <label htmlFor="wander-vehicle-name" className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
-                Vehicle Name
-              </label>
-              <input id="wander-vehicle-name"
-                type="text"
-                value={editVehicleName}
-                onChange={(e) => setEditVehicleName(e.target.value)}
-                placeholder="e.g. 2011 Ford F-250 Super Duty"
-                className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
-              />
-            </div>
-
-            {/* Fuel Type & MPG Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {/* Fuel Type */}
-              <div className="space-y-1.5">
-                <label htmlFor="wander-fuel-type" className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
-                  Fuel Type
-                </label>
-                <select id="wander-fuel-type"
-                  value={editFuelType}
-                  onChange={(e) => setEditFuelType(e.target.value)}
-                  className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
-                >
-                  <option value="gasoline">Gasoline</option>
-                  <option value="diesel">Diesel</option>
-                  <option value="premium">Premium Gas</option>
-                  <option value="e85">E85 / Flex Fuel</option>
-                </select>
-              </div>
-
-              {/* MPG */}
-              <div className="space-y-1.5">
-                <label htmlFor="wander-vehicle-mpg" className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
-                  Vehicle MPG
-                </label>
-                <input id="wander-vehicle-mpg"
-                  type="number"
-                  step="0.1"
-                  min="1"
-                  value={editMpg}
-                  onChange={(e) => setEditMpg(e.target.value)}
-                  className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
-                />
-              </div>
-
-              {/* Price per Gallon */}
-              <div className="space-y-1.5">
-                <label htmlFor="wander-fuel-price" className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
-                  Fuel Price ($/gal)
-                </label>
-                <input id="wander-fuel-price"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={editCostPerGallon}
-                  onChange={(e) => setEditCostPerGallon(e.target.value)}
-                  className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
-                />
-              </div>
-            </div>
-
-            {/* Notes */}
-            <div className="space-y-1.5">
-              <label htmlFor="wander-notes" className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
-                Notes
-              </label>
-              <input id="wander-notes"
-                type="text"
-                value={editNotes}
-                onChange={(e) => setEditNotes(e.target.value)}
-                placeholder="e.g. Evening trail ride"
-                className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
-              />
-            </div>
-
-            {/* Live Recalculation Preview */}
-            <div className="p-4 rounded-xl bg-slate-900/80 border border-white/10 grid grid-cols-3 gap-3 text-center">
-              <div>
-                <span className="text-[10px] text-slate-400 uppercase font-semibold">Distance</span>
-                <p className="text-base font-bold text-white mt-0.5">{roundForDisplay(editingTrip.distance_miles)} mi</p>
-              </div>
-              <div>
-                <span className="text-[10px] text-slate-400 uppercase font-semibold">New Fuel Used</span>
-                <p className="text-base font-bold text-purple-300 mt-0.5">{previewFuelUsed} gal</p>
-              </div>
-              <div>
-                <span className="text-[10px] text-slate-400 uppercase font-semibold">Recalculated Cost</span>
-                <p className="text-base font-bold text-emerald-400 mt-0.5">${previewCost}</p>
-              </div>
-            </div>
-
-            {/* Modal Actions */}
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-white/10">
-              <button
-                type="button"
-                onClick={() => setEditingTrip(null)}
-                disabled={isSavingTrip}
-                className="max-sm:min-h-11 px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white transition-all"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveTrip}
-                disabled={isSavingTrip}
-                className="glass-button px-5 py-2 rounded-xl text-xs font-bold text-white bg-purple-600 hover:bg-purple-500 transition-all flex items-center gap-2 shadow-lg shadow-purple-600/30"
-              >
-                {isSavingTrip ? (
-                  <>
-                    <RefreshCw size={14} className="animate-spin" />
-                    <span>Saving...</span>
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 size={14} />
-                    <span>Save Changes</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        )}
-      </Modal>
-
-      {/* Share Trip Modal */}
-      <Modal
-        isOpen={Boolean(sharingTrip)}
-        onClose={() => setSharingTrip(null)}
-        title="Share Trip"
-        size="md"
-      >
-        {sharingTrip && (
-          <div className="space-y-5">
-            <p className="text-xs text-slate-400">
-              Choose which family members rode along on this trip. This trip will appear in their history too.
-            </p>
-
-            {familyMembers.length === 0 ? (
-              <p className="text-xs text-slate-500">No family members available to share with.</p>
-            ) : (
-              <div className="space-y-2">
-                {familyMembers
-                  .filter((m) => m.id.replace('person.', '').toLowerCase() !== currentUsername)
-                  .map((member) => {
-                    const riderId = member.id.replace(/^(person|user)\./, '').toLowerCase();
-                    const selected = shareSelection.includes(riderId);
-                    return (
-                      <label
-                        key={member.id}
-                        className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
-                          selected
-                            ? 'bg-purple-500/10 border-purple-500/40'
-                            : 'bg-white/[0.02] border-white/5 hover:border-white/15'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={selected}
-                          onChange={(e) => {
-                            setShareSelection((prev) =>
-                              e.target.checked ? [...prev, riderId] : prev.filter((id) => id !== riderId)
-                            );
-                          }}
-                          className="w-4 h-4 accent-purple-500"
-                        />
-                        <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-xs font-bold text-white">
-                          {member.name.charAt(0).toUpperCase()}
-                        </div>
-                        <div>
-                          <p className="text-sm font-semibold text-slate-200">{member.name}</p>
-                          <p className="text-[10px] text-slate-500">{member.zone}</p>
-                        </div>
-                      </label>
-                    );
-                  })}
-              </div>
-            )}
-
-            {/* Modal Actions */}
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-white/10">
-              <button
-                type="button"
-                onClick={() => setSharingTrip(null)}
-                disabled={isSavingShare}
-                className="max-sm:min-h-11 px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white transition-all"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveShare}
-                disabled={isSavingShare}
-                className="glass-button px-5 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 transition-all flex items-center gap-2 shadow-lg shadow-indigo-600/30"
-              >
-                {isSavingShare ? (
-                  <>
-                    <RefreshCw size={14} className="animate-spin" />
-                    <span>Saving...</span>
-                  </>
-                ) : (
-                  <>
-                    <Users size={14} />
-                    <span>Save Sharing</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        )}
-      </Modal>
-
-      {/* Trip Locations Map Modal */}
-      <Modal
-        isOpen={Boolean(tripLocations)}
-        onClose={() => { setTripLocations(null); setTripLocationsPath([]); }}
-        title={tripLocationsTitle || 'Trip Map'}
-        size="lg"
-      >
-        {tripLocations && (
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="bg-black/30 rounded-lg p-3">
-                <div className="flex items-center gap-2 text-emerald-400 mb-1">
-                  <div className="w-2 h-2 rounded-full bg-emerald-400" />
-                  <span className="font-semibold uppercase text-[10px]">{tripLocations.start.name}</span>
-                </div>
-                {tripLocations.start.lat != null && tripLocations.start.lon != null ? (
-                  <p className="text-slate-400">{tripLocations.start.lat.toFixed(4)}, {tripLocations.start.lon.toFixed(4)}</p>
-                ) : (
-                  <p className="text-slate-400">unknown</p>
-                )}
-              </div>
-              <div className="bg-black/30 rounded-lg p-3">
-                <div className="flex items-center gap-2 text-rose-400 mb-1">
-                  <div className="w-2 h-2 rounded-full bg-rose-400" />
-                  <span className="font-semibold uppercase text-[10px]">{tripLocations.end.name}</span>
-                </div>
-                {tripLocations.end.lat != null && tripLocations.end.lon != null ? (
-                  <p className="text-slate-400">{tripLocations.end.lat.toFixed(4)}, {tripLocations.end.lon.toFixed(4)}</p>
-                ) : (
-                  <p className="text-slate-400">unknown</p>
-                )}
-              </div>
-            </div>
-            <TripLocationsMap
-              start={tripLocations.start}
-              end={tripLocations.end}
-              path={tripLocationsPath}
-            />
-          </div>
-        )}
-      </Modal>
     </div>
   );
 };
