@@ -7,7 +7,8 @@ import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { api } from '../services/api';
 import type { Trip, TripLocation, TripUpdatePayload, TripLocationsResponse, TripLocationSuggestion, RoutePoint, TripsResponse } from '../types/api';
 import Modal from '../components/ui/Modal';
-import { SnapSheet, type SheetSnap } from '../components/ui/BottomSheet';
+import { SnapSheet } from '../components/ui/BottomSheet';
+import { snapSheetHeightPx, type SheetSnap } from '../lib/sheetSnap';
 import LiveFamilyMap from '../components/geo/LiveFamilyMap';
 import type { PlaceSearchPick } from '../components/geo/PlaceSearch';
 import DirectionsPanel from '../components/geo/DirectionsPanel';
@@ -1929,6 +1930,7 @@ const Wander = () => {
           <LiveFamilyMap
             height="fill"
             compactAttribution
+            bottomInset={snapSheetHeightPx(sheetSnap)}
             focusUserId={familyMembers.find((m) => m.id === focusMember)?.name.toLowerCase() ?? null}
             zones={places}
             people={peopleDirectory}
