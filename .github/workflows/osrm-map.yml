@@ -129,7 +129,26 @@ jobs:
       - name: Prepare (extract, partition, customize)
         run: |
           run() { docker run --rm -v "$WORK/ctx/data:/data" "$OSRM" "$@"; }
-          run osrm-extract -p /opt/${{ matrix.profile }}.lua /data/region.osm.pbf
+          # The stock car profile is tuned for Europe and plans below the limit:
+          # 80% of a mapped maxspeed (a 75 mph interstate became 60) and 56 mph
+          # on an interstate with no limit mapped, so long US drives came out
+          # 20-28% slower than Google (Phoenix to LA 6.7 h against about 5.75).
+          # Plan at 95% of the limit, and US defaults for unmapped highways.
+          # Written beside the stock profile so its require('lib/...') resolve.
+          # The sed anchors are checked: a new OSRM release that renames them
+          # fails the build instead of silently keeping the slow speeds.
+          if [ "${{ matrix.profile }}" = car ]; then
+            docker run --rm -v "$WORK/ctx/data:/data" "$OSRM" sh -euc '
+              sed -e "s/speed_reduction *= 0\.8,/speed_reduction = 0.95,/" \
+                  -e "s/^\( *\)motorway *= 90,/\1motorway = 105,/" \
+                  -e "s/^\( *\)trunk *= 85,/\1trunk = 95,/" /opt/car.lua > /opt/car-us.lua
+              grep -q "speed_reduction = 0.95," /opt/car-us.lua
+              grep -q "motorway = 105," /opt/car-us.lua
+              grep -q "trunk = 95," /opt/car-us.lua
+              osrm-extract -p /opt/car-us.lua /data/region.osm.pbf'
+          else
+            run osrm-extract -p /opt/${{ matrix.profile }}.lua /data/region.osm.pbf
+          fi
           run osrm-partition /data/region.osrm
           run osrm-customize /data/region.osrm
           rm "$WORK/ctx/data/region.osm.pbf"
