@@ -268,6 +268,25 @@ def test_a_label_is_used_only_once():
     assert labels[2] == "shortest"
 
 
+def test_a_route_that_qualifies_for_no_label_gets_none():
+    raw_fast = raw_route([
+        step("depart", name="A", m={"bearing_after": 0}, distance=100),
+        step("turn", "left", "I 10", "I 10", distance=500),
+        step("turn", "right", "C Avenue", distance=500),
+        step("turn", "left", "D Avenue", distance=500),
+        step("arrive", "right", distance=0),
+    ], duration=1000.0, distance=5000.0)
+    raw_plain = raw_route([
+        step("depart", name="A", m={"bearing_after": 0}, distance=100),
+        step("turn", "left", "B Avenue", distance=400),
+        step("turn", "right", "Red Mountain Expressway", "AZ 202", distance=100),
+        step("arrive", "right", distance=0),
+    ], duration=2000.0, distance=6000.0)
+    out = d.answer_from({"code": "Ok", "routes": [raw_fast, raw_plain], "waypoints": []})
+    labels = [r["label"] for r in out["routes"]]
+    assert labels == ["fastest", None]
+
+
 @pytest.mark.parametrize("ref,name", [
     ("I 10", ""), ("US 60", ""), ("SR 123", ""), ("Loop 12", ""),
     ("", "Red Mountain Freeway"), ("", "I-90 Expressway"),
