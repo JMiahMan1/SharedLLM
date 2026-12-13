@@ -128,8 +128,8 @@ def _is_turn_step(step: dict) -> bool:
     mod = m.get("modifier") or ""
     if kind in ("depart", "arrive", "new name"):
         return False
-    if kind == "continue" and mod in ("", "straight"):
-        return False
+    if kind == "continue":
+        return mod not in ("", "straight")
     return True
 
 
@@ -148,7 +148,7 @@ def _lane_list(lanes) -> list[dict] | None:
 
 def _same_point(a, b) -> bool:
     try:
-        return len(a) == 2 and len(b) == 2 and all(abs(float(x) - float(y)) < 1e-9 for x, y in zip(a, b))
+        return len(a) == 2 and len(b) == 2 and all(abs(float(x) - float(y)) < 1e-9 for x, y in zip(a, b, strict=True))
     except (TypeError, ValueError):
         return False
 
