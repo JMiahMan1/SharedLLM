@@ -103,7 +103,7 @@ interface LiveFamilyMapProps {
   /** A fixed pixel height, or 'fill' to take the height of its container. */
   height?: number | 'fill';
   className?: string;
-  /** Collapse the map credit to an info button (phone full-screen map). */
+  /** Compact attribution: collapse the credit to an info button (phone full-screen map). */
   compactAttribution?: boolean;
   /** Hide anyone whose fix is older than this (default 15 min). */
   maxAgeMs?: number;

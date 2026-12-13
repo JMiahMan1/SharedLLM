@@ -166,6 +166,7 @@ export function SnapSheet({ snap, onSnapChange, label, children, onClose, testId
     if (nearest !== snap) onSnapChange(nearest);
   };
 
+
   const handleClick = () => {
     // A drag ends with a click; do not let it also cycle the height.
     if (movedRef.current) {
