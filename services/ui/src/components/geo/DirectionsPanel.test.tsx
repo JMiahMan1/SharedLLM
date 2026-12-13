@@ -73,7 +73,7 @@ describe('DirectionsPanel', () => {
     expect(await screen.findByTestId('directions-summary')).toHaveTextContent('17 min');
     expect(screen.getByTestId('directions-summary')).toHaveTextContent('10 mi');
     expect(screen.getByTestId('directions-arrive')).toHaveTextContent(/^Arrive \d{1,2}:\d{2}/);
-    expect(screen.getByText('About: no live traffic')).toBeInTheDocument();
+    expect(screen.getByText('Usual speeds, without live traffic')).toBeInTheDocument();
     // The fastest card says what it is; the alternative says what it trades.
     expect(screen.getByText('Highway most of the way')).toBeInTheDocument();
     expect(screen.getByText('+1 min, 3 fewer turns, no highway')).toBeInTheDocument();

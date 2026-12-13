@@ -70,7 +70,7 @@ describe('tradeoff', () => {
   it('treats a missing turns or highway count as zero', () => {
     const bare = route({ turns: undefined, highway_m: undefined });
     expect(tradeoff(route({ duration_s: 18 * 60 }), bare)).toBe('+1 min');
-    expect(tradeoff(bare, route({ turns: 1, highway_m: 0 }))).toBe('1 fewer turns');
+    expect(tradeoff(bare, route({ turns: 1, highway_m: 0 }))).toBe('1 fewer turn');
   });
 
   it('rounds the extra time to whole minutes', () => {
