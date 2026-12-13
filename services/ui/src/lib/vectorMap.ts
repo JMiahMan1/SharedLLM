@@ -411,6 +411,8 @@ export interface VectorMapOptions {
   scheme?: MapScheme;
   interactive?: boolean;
   attribution?: boolean;
+  /** Collapse the credit to an info button on small screens. The credit stays. */
+  compactAttribution?: boolean;
   cooperativeGestures?: boolean;
 }
 
@@ -429,6 +431,7 @@ export function createVectorMap(container: HTMLElement, options: VectorMapOption
     cooperativeGestures: options.cooperativeGestures ?? false,
   };
   if (options.attribution === false) mapOptions.attributionControl = false;
+  else if (options.compactAttribution) mapOptions.attributionControl = { compact: true };
   return new MapLibreMap(mapOptions);
 }
 
