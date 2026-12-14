@@ -209,7 +209,7 @@ export default function DisplayKiosk() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [assistState, setAssistState] = useState<AssistState>('idle');
-  const [assistLevel, setAssistLevel] = useState(0);
+  const [talkerDbfs, setTalkerDbfs] = useState(-50);
   const [hardwareMuted, setHardwareMuted] = useState(false);
   const [hardwareVolume, setHardwareVolume] = useState(1);
   const [wakeWordModelReady, setWakeWordModelReady] = useState(false);
@@ -218,6 +218,7 @@ export default function DisplayKiosk() {
   const [dropInWith, setDropInWith] = useState<string | null>(null);
   const [satelliteTimers, setSatelliteTimers] = useState<Record<string, SatelliteTimer>>({});
   const [ringingAlarm, setRingingAlarm] = useState<RingingAlarm | null>(null);
+  const ringingAlarmRef = useRef<RingingAlarm | null>(null);
   const [ambientMode, setAmbientMode] = useState(false);
   const [ambientEnabled, setAmbientEnabled] = useState(true);
   const [ambientTimeoutMinutes, setAmbientTimeoutMinutes] = useState(DEFAULT_AMBIENT_TIMEOUT_MINUTES);
@@ -382,7 +383,13 @@ export default function DisplayKiosk() {
     setSatelliteTimers((current) => {
       if (command.all && (command.event === 'cancelled' || command.event === 'finished')) return {};
       if (command.event === 'cancelled') {
+        const alarm = ringingAlarmRef.current;
+        if (alarm && (command.all || alarm.timerId === command.timer_id)) {
+          void KioskHardware.stopAlarmRing({ timerId: alarm.timerId, broadcastStop: true }).catch(() => undefined);
+          setRingingAlarm(null);
+        }
         const next = { ...current };
+        if (command.all) return {};
         delete next[command.timer_id];
         return next;
       }
@@ -427,6 +434,9 @@ export default function DisplayKiosk() {
     let listener: { remove: () => Promise<void> } | null = null;
 
     const onHardware = (event: KioskHardwareEvent) => {
+      if (typeof event.talkerDb === 'number' && Number.isFinite(event.talkerDb)) {
+        setTalkerDbfs(event.talkerDb);
+      }
       if (event.type === 'action_press') {
         wakeDisplay();
         void KioskHardware.setDucking({ active: true, gain: 0.25 }).catch(() => undefined);
@@ -489,7 +499,7 @@ export default function DisplayKiosk() {
 
     const onAssist = (event: AssistEvent) => {
       if (event.type === 'level' && typeof event.level === 'number') {
-        setAssistLevel(event.level);
+        setTalkerDbfs(amplitudeToDbfs(event.level));
         return;
       }
       if (event.type !== 'state' || typeof event.text !== 'string') return;
@@ -500,7 +510,7 @@ export default function DisplayKiosk() {
       if (next === 'listening' || next === 'speaking') {
         wakeDisplay();
         void KioskHardware.setDucking({ active: true, gain: 0.25 }).catch(() => undefined);
-      } else if (next === 'idle' && !ringingAlarm) {
+      } else if (next === 'idle' && !ringingAlarmRef.current) {
         void KioskHardware.setDucking({ active: false }).catch(() => undefined);
       }
       sendSatelliteState();
@@ -515,7 +525,7 @@ export default function DisplayKiosk() {
       active = false;
       if (listener) void listener.remove();
     };
-  }, [ringingAlarm, sendSatelliteState, wakeDisplay]);
+  }, [sendSatelliteState, wakeDisplay]);
 
   useEffect(() => {
     // The native bridge reports whether an offline wake-word model is ready.
@@ -538,17 +548,23 @@ export default function DisplayKiosk() {
       onOpen: () => sendSatelliteState(),
       onAnnounce: (command) => {
         wakeDisplay();
-        void KioskHardware.setDucking({ active: true, gain: 0.25 }).catch(() => undefined);
-        if (command.message) {
-          void JarvisAssist.speak({ text: command.message }).catch(() => undefined);
-        } else if (command.media_id) {
+        void (async () => {
+          await KioskHardware.setDucking({ active: true, gain: 0.25 }).catch(() => undefined);
           try {
-            const mediaUrl = new URL(command.media_id, window.location.href).toString();
-            void new Audio(mediaUrl).play().catch(() => undefined);
-          } catch {
-            // An invalid media id never breaks the announcement command.
+            if (command.message) {
+              await JarvisAssist.speak({ text: command.message }).catch(() => undefined);
+            } else if (command.media_id) {
+              try {
+                const mediaUrl = new URL(command.media_id, window.location.href).toString();
+                await new Audio(mediaUrl).play().catch(() => undefined);
+              } catch {
+                // An invalid media id never breaks the announcement command.
+              }
+            }
+          } finally {
+            await KioskHardware.setDucking({ active: false }).catch(() => undefined);
           }
-        }
+        })().catch(() => undefined);
       },
       onStartConversation: (command) => {
         wakeDisplay();
@@ -637,9 +653,14 @@ export default function DisplayKiosk() {
     sendSatelliteState();
   }, [assistState, dnd, dropInWith, echoDropInState, hardwareMuted, sendSatelliteState]);
 
+  useEffect(() => {
+    ringingAlarmRef.current = ringingAlarm;
+  }, [ringingAlarm]);
+
   useEffect(() => () => {
     disconnectEchoDropIn();
-  }, [disconnectEchoDropIn]);
+    endCall();
+  }, [disconnectEchoDropIn, endCall]);
 
   const voiceDevice: EchoDeviceSummary | undefined = fleet.find((device) => device.lastHeard || device.lastReply);
   const voiceKey = voiceDevice
@@ -1192,7 +1213,7 @@ export default function DisplayKiosk() {
           thinking={assistState === 'thinking'}
           speaking={assistState === 'speaking'}
           dnd={dnd}
-          levelDbfs={amplitudeToDbfs(assistLevel)}
+          levelDbfs={talkerDbfs}
         />
       </div>
     </div>
