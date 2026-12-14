@@ -191,7 +191,7 @@ _REMEMBER_FACT_RE = re.compile(
 )
 #: Leading bullet / punctuation noise stripped from every extracted fact before
 #: deduping and ingesting.
-_BULLET_RE = re.compile(r"^[•\-*\s]+")
+_BULLET_RE = re.compile(r"^[\u2022\-*\s]+")
 
 
 def is_personal_user(user_id: str | None) -> bool:

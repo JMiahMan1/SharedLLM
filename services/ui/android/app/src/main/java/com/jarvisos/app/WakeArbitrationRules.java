@@ -10,8 +10,8 @@ import java.util.Locale;
  *
  * <p>Two modes:
  * <ul>
- *   <li>Mode 1 — Kiosk Satellite UDP {@link #KIOSK_PORT} (plaintext JSON).</li>
- *   <li>Mode 2 — hassmic signed {@code HMA1} UDP {@link #HMA1_PORT} (little-endian
+ *   <li>Mode 1 - Kiosk Satellite UDP {@link #KIOSK_PORT} (plaintext JSON).</li>
+ *   <li>Mode 2 - hassmic signed {@code HMA1} UDP {@link #HMA1_PORT} (little-endian
  *       binary frames with BLAKE2b tags).</li>
  * </ul>
  *
@@ -54,7 +54,7 @@ public final class WakeArbitrationRules {
     public static final int TAG_LEN = 16;
 
     /* ========================================================================
-     * Mode 1 — Kiosk Satellite (plaintext JSON, UDP 2330)
+     * Mode 1 - Kiosk Satellite (plaintext JSON, UDP 2330)
      * ======================================================================== */
 
     /** A parsed kiosk wake claim. */
@@ -182,7 +182,7 @@ public final class WakeArbitrationRules {
     }
 
     /* ========================================================================
-     * Mode 2 — hassmic signed HMA1 (UDP 28930)
+     * Mode 2 - hassmic signed HMA1 (UDP 28930)
      * ======================================================================== */
 
     /** A parsed HMA1 claim. */

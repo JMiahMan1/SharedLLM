@@ -5,7 +5,7 @@ package com.jarvisos.app;
  *
  * <p>Computes a 40-channel log-mel filterbank per 30 ms frame (480 samples, 10 ms
  * hop = 160 samples) with a Hann window, a radix-2 512-point FFT, 40 triangular
- * mel bins spanning 125–7500 Hz, and log-energy output quantized to int8 / uint8 /
+ * mel bins spanning 125-7500 Hz, and log-energy output quantized to int8 / uint8 /
  * float32 to match the TFLite model's input tensor (queried dynamically by
  * {@link MicroWakeWordDetector}).
  *
@@ -186,7 +186,7 @@ public final class MicroWakeWordFeatures {
      * @param frame float[MEL_BINS] log-mel output from {@link #computeFrame}
      * @param q     target quantization
      * @param scale / zero-point when quantized (ignored for FLOAT32)
-     * @return byte[] (INT8/UINT8) or float[] (FLOAT32) — Object return for simplicity
+     * @return byte[] (INT8/UINT8) or float[] (FLOAT32) - Object return for simplicity
      */
     public Object quantize(float[] frame, Quantization q, double scale, int zeroPoint) {
         switch (q) {
