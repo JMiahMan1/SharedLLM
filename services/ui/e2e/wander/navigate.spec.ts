@@ -100,7 +100,7 @@ test('phone navigation follows the route and reroutes when off course', async ({
   // The map stays bare while navigating: no search, Gas or legend over it.
   const map = page.getByTestId('live-family-map');
   await expect(map.getByRole('combobox', { name: 'Search places' })).toHaveCount(0);
-  await expect(page.getByTestId('gas-toggle')).toHaveCount(0);
+  await expect(page.getByTestId('place-kinds')).toHaveCount(0);
   await expect(page.getByTestId('live-map-count')).toHaveCount(0);
 
   // Panning stops following; Recentre brings it back.
