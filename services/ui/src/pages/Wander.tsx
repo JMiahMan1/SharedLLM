@@ -5,15 +5,17 @@ import { useAuth } from '../context/AuthContext';
 import { useHaptics } from '../hooks/useHaptics';
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { api } from '../services/api';
-import type { Trip, TripLocation, TripUpdatePayload, TripLocationsResponse, TripLocationSuggestion, RoutePoint, TripsResponse } from '../types/api';
+import type { Trip, TripLocation, TripUpdatePayload, TripLocationsResponse, TripLocationSuggestion, RoutePoint, TripsResponse, DirectionsRoute } from '../types/api';
 import Modal from '../components/ui/Modal';
 import { SnapSheet } from '../components/ui/BottomSheet';
 import { snapSheetHeightPx, type SheetSnap } from '../lib/sheetSnap';
 import LiveFamilyMap from '../components/geo/LiveFamilyMap';
 import type { PlaceSearchPick } from '../components/geo/PlaceSearch';
 import DirectionsPanel from '../components/geo/DirectionsPanel';
+import NavigationView from '../components/geo/NavigationView';
 import PersonCard from '../components/geo/PersonCard';
 import { useDirections, type RouteEnd, type TravelMode } from '../hooks/useDirections';
+import { useNavPosition } from '../hooks/useNavPosition';
 import { useMyPosition } from '../hooks/useMyPosition';
 import { useIntegrations } from '../hooks/useIntegrations';
 import SafetyButtons from '../components/family/SafetyButtons';
@@ -121,6 +123,8 @@ const Wander = () => {
   const [directionsTo, setDirectionsTo] = useState<RouteEnd | null>(null);
   const [travelMode, setTravelMode] = useState<TravelMode>('driving');
   const [chosenRoute, setChosenRoute] = useState(0);
+  const [navigation, setNavigation] = useState<{ route: DirectionsRoute; destination: RouteEnd; mode: TravelMode } | null>(null);
+  const [mapFollowing, setMapFollowing] = useState(true);
   const mapSectionRef = useRef<HTMLDivElement | null>(null);
   // Phones get a full-screen map with the rest in a bottom sheet; wider
   // screens keep the scrolling page. One layout at a time, never both.
@@ -129,12 +133,14 @@ const Wander = () => {
   const mapHostRef = useRef<HTMLDivElement | null>(null);
   const [mapTop, setMapTop] = useState(0);
   const { position: myPosition, locating } = useMyPosition(currentUsername, directionsTo !== null);
+  const { position: navPosition, error: navError } = useNavPosition(phone && navigation !== null);
   const routeStart = useMemo<RouteEnd | null>(
     () => (myPosition ? { name: 'You', lat: myPosition.lat, lon: myPosition.lon } : null),
     [myPosition],
   );
   const directions = useDirections(routeStart, directionsTo, travelMode);
   const openDirections = useCallback((to: RouteEnd) => {
+    setNavigation(null);
     setDirectionsTo(to);
     setChosenRoute(0);
     // On a phone the route lives in the sheet, opened halfway so the map and
@@ -146,6 +152,15 @@ const Wander = () => {
     (pick: PlaceSearchPick) => openDirections({ name: pick.name, lat: pick.lat, lon: pick.lon }),
     [openDirections],
   );
+  const startNavigation = useCallback((route: DirectionsRoute) => {
+    if (!phone || !directionsTo) return;
+    setNavigation({ route, destination: directionsTo, mode: travelMode });
+    setMapFollowing(true);
+  }, [directionsTo, phone, travelMode]);
+  const endNavigation = useCallback(() => {
+    setNavigation(null);
+    setMapFollowing(true);
+  }, []);
   // "Merge nearby" collapses people who are in the same place into one card.
   const [mergeNearby, setMergeNearby] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<string[]>([]);
@@ -203,7 +218,7 @@ const Wander = () => {
   // can leave Wander.
   const backGuardRef = useRef(0);
   const removingBackGuardRef = useRef(false);
-  const backStateRef = useRef({ directions: false, member: false, snap: 'peek' as SheetSnap });
+  const backStateRef = useRef({ navigation: false, directions: false, member: false, snap: 'peek' as SheetSnap });
   // The popstate handler is registered once, so it closes the person card
   // through a ref that always holds the current callback.
   const closeMemberRef = useRef<() => void>(() => {});
@@ -218,7 +233,19 @@ const Wander = () => {
       if (backGuardRef.current === 0) return;
       backGuardRef.current = 0;
       const state = backStateRef.current;
+      if (state.navigation) {
+        setNavigation(null);
+        setMapFollowing(true);
+        // Ending navigation returns to the directions sheet, so keep a guard so
+        // the next Back closes directions instead of leaving Wander.
+        if (state.directions) {
+          backGuardRef.current = Date.now();
+          window.history.pushState({ ...window.history.state, wanderSheetGuard: backGuardRef.current }, '');
+        }
+        return;
+      }
       if (state.directions) {
+        setNavigation(null);
         setDirectionsTo(null);
         // That Back closed the directions and consumed the guard entry. If the
         // sheet is still raised, put a guard back so the next Back collapses it
@@ -421,11 +448,11 @@ const Wander = () => {
 
   // All Trips already owns a history entry of its own, so Back closes it
   // there; guarding the sheet would sit on top of that entry and swallow it.
-  const needsBackGuard = phone && !showAllTrips && (directionsTo !== null || focusMember !== null || sheetSnap !== 'peek');
+  const needsBackGuard = phone && !showAllTrips && (navigation !== null || directionsTo !== null || focusMember !== null || sheetSnap !== 'peek');
   // Keep the popstate handler's snapshot current without reading state through
   // a stale closure: the handler is registered once for the page's lifetime.
   useEffect(() => {
-    backStateRef.current = { directions: directionsTo !== null, member: focusMember !== null, snap: sheetSnap };
+    backStateRef.current = { navigation: navigation !== null, directions: directionsTo !== null, member: focusMember !== null, snap: sheetSnap };
   });
   useEffect(() => {
     if (!phone) return;
@@ -1337,7 +1364,11 @@ const Wander = () => {
             setChosenRoute(0);
           }}
           onSelect={setChosenRoute}
-          onClose={() => setDirectionsTo(null)}
+          onStart={phone && routeStart ? startNavigation : undefined}
+          onClose={() => {
+            setNavigation(null);
+            setDirectionsTo(null);
+          }}
         />
       )}
     </>
@@ -1993,19 +2024,36 @@ const Wander = () => {
           <LiveFamilyMap
             height="fill"
             compactAttribution
-            bottomInset={snapSheetHeightPx(sheetSnap)}
+            bottomInset={navigation ? 0 : snapSheetHeightPx(sheetSnap)}
             focusUserId={familyMembers.find((m) => m.id === focusMember)?.name.toLowerCase() ?? null}
             zones={places}
             people={peopleDirectory}
             searchable
             onSaveSearchResult={integrations.homehub ? savePickAsPlace : undefined}
             onDirectionsTo={directionsToPick}
-            routes={directionsTo ? directions.data?.routes ?? null : null}
-            selectedRoute={chosenRoute}
-            onSelectRoute={setChosenRoute}
+            routes={navigation ? [navigation.route] : directionsTo ? directions.data?.routes ?? null : null}
+            selectedRoute={navigation ? 0 : chosenRoute}
+            onSelectRoute={navigation ? undefined : setChosenRoute}
+            followActive={Boolean(navigation)}
+            followPosition={navPosition ? { lat: navPosition.lat, lon: navPosition.lon, at: navPosition.at } : null}
+            following={mapFollowing}
+            onFollowingChange={setMapFollowing}
+            routeDurationLabels={!navigation}
           />
+          {navigation && (
+            <NavigationView
+              route={navigation.route}
+              destination={navigation.destination}
+              mode={navigation.mode}
+              position={navPosition}
+              positionError={navError}
+              onRouteChange={(route) => setNavigation((current) => current ? { ...current, route } : current)}
+              onEnd={endNavigation}
+            />
+          )}
         </div>
 
+        {!navigation && (
         <SnapSheet
           snap={sheetSnap}
           onSnapChange={setSheetSnap}
@@ -2112,6 +2160,7 @@ const Wander = () => {
             </div>
           )}
         </SnapSheet>
+        )}
 
         {modals}
       </div>
