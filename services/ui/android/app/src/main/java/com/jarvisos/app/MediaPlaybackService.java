@@ -56,6 +56,12 @@ public class MediaPlaybackService extends Service {
     private static volatile int lastVolume = 70;
     private static volatile NativeSendspinPlayer nativePlayer;
     private static volatile MediaPlaybackService instance;
+
+    /** Last desired duck state, applied to every (re)created native player, including
+     *  after a kiosk reconnect (M-2). */
+    private static volatile boolean desiredDucked = false;
+    /** Last desired duck gain, applied to every (re)created native player (M-2). */
+    private static volatile float desiredDuckGain = 0.25f;
     /** When kiosk mode is on, the native Sendspin player reconnects continuously. */
     private static volatile boolean kioskMode;
     /** Exponential backoff counter for kiosk reconnects. */
@@ -145,8 +151,11 @@ public class MediaPlaybackService extends Service {
         return wasPlaying;
     }
 
-    /** Duck/unduck the active native player (kiosk hardware arbitration + alarm). */
+    /** Duck/unduck the active native player (kiosk hardware arbitration + alarm).
+     *  Persists the desired state so it is reapplied to any (re)created player (M-2). */
     static void setDucked(boolean active, float gain) {
+        desiredDucked = active;
+        desiredDuckGain = gain;
         NativeSendspinPlayer p = nativePlayer;
         if (p != null) p.setDucked(active, gain);
     }
@@ -278,6 +287,9 @@ public class MediaPlaybackService extends Service {
                 });
             }
         });
+        // Apply the persisted duck state immediately, including after a kiosk
+        // reconnect (M-2).
+        nativePlayer.setDucked(desiredDucked, desiredDuckGain);
         acquireLocks();
         playing = true;
         // Give the WebView's own socket a moment to close, so Music Assistant

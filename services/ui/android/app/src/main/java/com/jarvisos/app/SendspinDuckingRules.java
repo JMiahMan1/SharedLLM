@@ -18,7 +18,7 @@ public final class SendspinDuckingRules {
     private static final float RAMP_STEP = 0.002f;
 
     private float currentGain = 1.0f;
-    private float targetGain = 1.0f;
+    private volatile float targetGain = 1.0f;
     private float duckGain = DEFAULT_DUCK_GAIN;
 
     public SendspinDuckingRules() {}

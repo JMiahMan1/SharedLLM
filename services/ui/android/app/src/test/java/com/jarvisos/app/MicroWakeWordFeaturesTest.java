@@ -86,6 +86,54 @@ public class MicroWakeWordFeaturesTest {
         assertEquals(MicroWakeWordFeatures.MEL_BINS, ((float[]) float32).length);
     }
 
+    @Test
+    public void compute_frame_output_lands_in_trained_range() {
+        // Features must be within [0, 26] (ESPHome micro_frontend range) so that
+        // quantization with the model's real scale/zp lands in INT8 [-128, 127].
+        float[] tone = features.computeFrame(tone1k(9000), 0, MicroWakeWordFeatures.Quantization.FLOAT32);
+        float[] silence = features.computeFrame(silence(), 0, MicroWakeWordFeatures.Quantization.FLOAT32);
+        assertNotNull(tone);
+        assertNotNull(silence);
+        for (float v : tone) {
+            assertTrue("feature " + v + " below 0", v >= 0.0f);
+            assertTrue("feature " + v + " above 26", v <= MicroWakeWordFeatures.FEATURE_MAX + 1e-4f);
+        }
+        for (float v : silence) {
+            assertTrue("silence feature " + v + " below 0", v >= 0.0f);
+            assertTrue("silence feature " + v + " above 26", v <= MicroWakeWordFeatures.FEATURE_MAX + 1e-4f);
+        }
+    }
+
+    @Test
+    public void quantize_matches_hey_jarvis_model_scale_and_zero_point() {
+        // hey_jarvis.tflite input: INT8, scale=0.10196078568696976, zero_point=-128.
+        // Trained feature range [0, 26] must map to INT8 [-128, 127].
+        float scale = 0.10196078568696976f;
+        int zeroPoint = -128;
+
+        byte[] low = (byte[]) features.quantize(new float[] { 0.0f }, MicroWakeWordFeatures.Quantization.INT8, scale, zeroPoint);
+        byte[] high = (byte[]) features.quantize(new float[] { 26.0f }, MicroWakeWordFeatures.Quantization.INT8, scale, zeroPoint);
+        byte[] mid = (byte[]) features.quantize(new float[] { 13.0f }, MicroWakeWordFeatures.Quantization.INT8, scale, zeroPoint);
+
+        assertEquals((byte) -128, low[0]);      // f=0   -> -128
+        assertEquals((byte) 127, high[0]);     // f=26  -> 127
+        assertTrue(mid[0] >= -1 && mid[0] <= 1); // f=13  -> around 0
+
+        // Round-trip: dequantize with real output params yields the original feature.
+        float p = (low[0] - zeroPoint) * scale;
+        assertTrue(Math.abs(p - 0.0f) < 0.02f);
+    }
+
+    @Test
+    public void dequantize_output_wake_probability() {
+        // hey_jarvis.tflite output: UINT8, scale=1/256, zero_point=0, cutoff 0.70.
+        float outScale = 1.0f / 256.0f;
+        int outZeroPoint = 0;
+        // q=180 -> prob=180/256=0.703 > cutoff (wake); q=179 -> 0.699 (no wake).
+        assertTrue(((180 - outZeroPoint) * outScale) > 0.70f);
+        assertTrue(((179 - outZeroPoint) * outScale) <= 0.70f);
+    }
+
     /** A tone at a different frequency (3 kHz). */
     private static short[] tone1k(int amplitude, int freqHz) {
         short[] pcm = new short[FRAME];

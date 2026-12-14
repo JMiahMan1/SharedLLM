@@ -78,31 +78,47 @@ public final class KioskButtonRules {
      *
      * @param keyCode      one of the {@code KEYCODE_*} constants above
      * @param isDown       {@code true} on key down, {@code false} on key up
-     * @param repeatCount  Android key repeat count; {@code > 0} is ignored
+     * @param repeatCount  Android key repeat count; {@code > 0} means the key is
+     *                     held. A single held volume key (not in a Vol+/Vol- pair
+     *                     chord) keeps returning its volume action so holding
+     *                     Volume Up/Down smoothly ramps instead of being swallowed
+     *                     (M-4). Repeats during a chord are ignored so combo
+     *                     detection is not disturbed.
      * @param nowMs        monotonic time in milliseconds
      * @return the action to take, or {@link Action#NONE}
      */
     public Action onKey(int keyCode, boolean isDown, int repeatCount, long nowMs) {
-        // Ignore key repeats entirely (no stepping on held keys).
-        if (repeatCount > 0) return Action.NONE;
-
         // Mute keys toggle immediately on down.
         if (keyCode == KEYCODE_MUTE || keyCode == KEYCODE_VOLUME_MUTE) {
             return isDown ? Action.MUTE_TOGGLE : Action.NONE;
+        }
+
+        boolean isVolumeUp;
+        if (keyCode == KEYCODE_VOLUME_UP) {
+            isVolumeUp = true;
+        } else if (keyCode == KEYCODE_VOLUME_DOWN) {
+            isVolumeUp = false;
+        } else {
+            return Action.NONE;
+        }
+
+        // Key repeats: a single held volume key ramps on every repeat; during a
+        // Vol+/Vol- chord repeats are ignored so combo detection is not disturbed.
+        if (repeatCount > 0) {
+            if (chordActive) return Action.NONE;
+            return isVolumeUp ? Action.VOLUME_UP : Action.VOLUME_DOWN;
         }
 
         boolean myDown;
         long myDownTime;
         boolean otherDown;
         long otherDownTime;
-        boolean isVolumeUp;
 
         if (keyCode == KEYCODE_VOLUME_UP) {
             myDown = upDown;
             myDownTime = upDownTime;
             otherDown = downDown;
             otherDownTime = downDownTime;
-            isVolumeUp = true;
             if (isDown) {
                 upDown = true;
                 upDownTime = nowMs;
@@ -114,12 +130,11 @@ public final class KioskButtonRules {
             } else {
                 upDown = false;
             }
-        } else if (keyCode == KEYCODE_VOLUME_DOWN) {
+        } else {
             myDown = downDown;
             myDownTime = downDownTime;
             otherDown = upDown;
             otherDownTime = upDownTime;
-            isVolumeUp = false;
             if (isDown) {
                 downDown = true;
                 downDownTime = nowMs;
@@ -131,8 +146,6 @@ public final class KioskButtonRules {
             } else {
                 downDown = false;
             }
-        } else {
-            return Action.NONE;
         }
 
         // ---- key up ----
