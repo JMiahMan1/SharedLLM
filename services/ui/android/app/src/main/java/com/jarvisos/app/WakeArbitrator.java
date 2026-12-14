@@ -19,6 +19,7 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Lightweight wake-word arbitration daemon over UDP.
@@ -55,14 +56,36 @@ public final class WakeArbitrator {
     private Thread hmaListener;
     private volatile boolean running = false;
 
+    /** Singleton: AssistService and KioskHardwarePlugin share one socket pair. */
+    private static volatile WakeArbitrator instance;
+
+    /** The application context used to lazily create the singleton. */
+    private static volatile Context instanceContext;
+
+    /** Obtain the shared arbitration daemon (one UDP 2330 + UDP 28930 socket pair). */
+    public static WakeArbitrator getInstance(Context context) {
+        WakeArbitrator inst = instance;
+        if (inst == null) {
+            synchronized (WakeArbitrator.class) {
+                inst = instance;
+                if (inst == null) {
+                    inst = new WakeArbitrator(context.getApplicationContext(), null);
+                    instance = inst;
+                    instanceContext = context.getApplicationContext();
+                }
+            }
+        }
+        return inst;
+    }
+
     /** Configured 32-byte mesh key (null until set). */
     private volatile byte[] netKey;
     /** Configured node name (null until set). */
     private volatile String nodeName;
     /** Node id derived from the node name (8 bytes). */
     private volatile byte[] nodeId;
-    /** Persisted monotonic counter (single-element array so listener threads can update). */
-    private final long[] lastCtr = { 0 };
+    /** Persisted monotonic counter (AtomicLong so nextCtr() and verifyClaim() are race-free). */
+    private final AtomicLong lastCtr = new AtomicLong(0);
 
     private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
     /** The arbitration currently in progress (set while {@link #arbitrateWake} runs), or null. */
@@ -113,9 +136,13 @@ public final class WakeArbitrator {
             ed.putString(PREFS_NODE, nodeName == null ? "" : nodeName);
         }
         ed.apply();
-        lastCtr[0] = loadCtr();
+        lastCtr.set(loadCtr());
         Log.i(TAG, "mesh key " + (netKey == null ? "cleared" : "configured")
                 + " node=" + nodeName);
+        // Open the HMA1 socket lazily when a mesh key is provisioned, but only if it
+        // is not already open (avoids BindException on re-configuration).
+        if (netKey != null && hmaSocket == null) openHma();
+        if (netKey == null) closeHma();
     }
 
     /** Whether HMA1 is currently configured. */
@@ -402,7 +429,7 @@ public final class WakeArbitrator {
                     WakeArbitrationRules.HmaClaim claim = WakeArbitrationRules.parseClaim(buf, len);
                     if (claim == null) continue;
                     // Verify tag + replay counter.
-                    if (!WakeArbitrationRules.verifyClaim(claim, netKey, lastCtr)) continue;
+                    if (!verifyClaim(claim)) continue;
                     // Ignore our own claim: a won=true rebroadcast must not look like a loss.
                     if (!Arrays.equals(claim.id, nodeIdBytes())) {
                         // A stronger peer HMA1 claim beats us: lose fast.
@@ -426,7 +453,7 @@ public final class WakeArbitrator {
                 case WakeArbitrationRules.T_MSG: {
                     WakeArbitrationRules.HmaClaim claim = WakeArbitrationRules.parseMsg(buf, len);
                     if (claim == null) continue;
-                    if (!WakeArbitrationRules.verifyClaim(claim, netKey, lastCtr)) continue;
+                    if (!verifyClaim(claim)) continue;
                     byte[] payload = WakeArbitrationRules.msgPayload(buf, len);
                     WakeArbitrationRules.Msg msg = WakeArbitrationRules.decodeMsg(payload);
                     if (msg == null) continue;
@@ -507,14 +534,20 @@ public final class WakeArbitrator {
         if (s != null) try { s.close(); } catch (Exception ignored) {}
     }
 
+    /** Close the HMA1 socket (when the mesh key is cleared). */
+    private void closeHma() {
+        close(hmaSocket);
+        hmaSocket = null;
+        if (hmaListener != null) { hmaListener.interrupt(); hmaListener = null; }
+    }
+
     private static byte[] TO_BROADCAST_BYTES() {
         return WakeArbitrationRules.TO_BROADCAST.clone();
     }
 
-    /** Persisted monotonic counter: next value, persisted. */
-    private synchronized long nextCtr() {
-        long c = lastCtr[0] + 1;
-        lastCtr[0] = c;
+    /** Persisted monotonic counter: next value, persisted (atomic, race-free). */
+    private long nextCtr() {
+        long c = lastCtr.incrementAndGet();
         persistCtr(c);
         return c;
     }
@@ -535,6 +568,14 @@ public final class WakeArbitrator {
         } catch (Exception e) {
             Log.w(TAG, "could not persist ctr: " + e.getMessage());
         }
+    }
+
+    /** Verify a signed HMA1 claim against the persisted monotonic counter (atomic). */
+    private boolean verifyClaim(HmaClaim claim) {
+        long[] ref = { lastCtr.get() };
+        boolean ok = WakeArbitrationRules.verifyClaim(claim, netKey, ref);
+        if (ok) lastCtr.set(ref[0]);
+        return ok;
     }
 
     private static byte[] nodeId(String name) {

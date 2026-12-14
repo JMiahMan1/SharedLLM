@@ -14,10 +14,25 @@ import java.nio.channels.FileChannel;
  * ({@code assets/wake/hey_jarvis.tflite}).
  *
  * <p>Loads the model via {@link org.tensorflow.lite.Interpreter}, inspects the
- * input/output tensor dtype &amp; shape at load time so it handles int8 / uint8 /
- * float32 streaming microWakeWord models safely, runs a sliding-window probability
- * average, and exposes {@link #isAvailable()} so {@link AssistService} falls back
- * gracefully when the model is unavailable or a custom wake phrase is set.
+ * input/output tensor dtype, shape <i>and quantization parameters</i> at load time
+ * so it handles int8 / uint8 / float32 streaming microWakeWord models safely.
+ *
+ * <p>Supports two streaming model layouts:
+ * <ul>
+ *   <li>{@code interpreter.getInputTensorCount() == 1} — TFLite Resource Variable
+ *   streaming model (ESPHome microWakeWord v2). Calls
+ *   {@link org.tensorflow.lite.Interpreter#resetVariableTensors()} on load/reset
+ *   and accumulates {@code inputShape[1]} feature frames per inference.</li>
+ *   <li>{@code interpreter.getInputTensorCount() > 1} — explicit state-tensor
+ *   streaming model. Allocates state buffers for inputs {@code 1..N-1} and copies
+ *   outputs {@code 1..N-1} back into the input state buffers via
+ *   {@link org.tensorflow.lite.Interpreter#runForMultipleInputsOutputs(Object[],
+ *   java.util.Map)}.</li>
+ * </ul>
+ *
+ * <p>Runs a sliding-window probability average, and exposes {@link #isAvailable()}
+ * so {@link AssistService} falls back gracefully when the model is unavailable or a
+ * custom wake phrase is set.
  */
 public final class MicroWakeWordDetector {
 
@@ -34,15 +49,36 @@ public final class MicroWakeWordDetector {
     private final MicroWakeWordFeatures features;
     private org.tensorflow.lite.Interpreter interpreter;
     private boolean available = false;
+
     /** Input tensor dtype: "FLOAT32", "INT8", or "UINT8". */
     private String inputType = "FLOAT32";
+    /** Output tensor dtype: "FLOAT32", "INT8", or "UINT8". */
+    private String outputType = "FLOAT32";
     private int[] inputShape;
     private int[] outputShape;
+    /** Real input quantization scale / zero-point (from the model). */
+    private float inputScale = 1.0f;
+    private int inputZeroPoint = 0;
+    /** Real output quantization scale / zero-point (from the model). */
+    private float outputScale = 1.0f;
+    private int outputZeroPoint = 0;
+
+    /** Number of feature frames the model consumes per inference (inputShape[1]). */
+    private int stride = 1;
+    /** Features per frame (last input dim). */
+    private int frameSize = 40;
+
+    /** Streaming input-count mode. */
+    private boolean resourceVariableMode;
+
+    /** Pending feature frames awaiting a full stride window (byte quantized). */
+    private byte[] windowBuf;
+    private int windowCount;
 
     /** Recent probabilities for the sliding window. */
     private final float[] window = new float[SLIDING_WINDOW_SIZE];
     private int windowPos = 0;
-    private int windowCount = 0;
+    private int windowCountAvg = 0;
     private int holdFramesRemaining = 0;
 
     public MicroWakeWordDetector(Context context) {
@@ -61,34 +97,74 @@ public final class MicroWakeWordDetector {
         return "hey jarvis";
     }
 
-    /** Reset the sliding window + hold suppression. */
+    /** Reset the sliding window + hold suppression + TFLite resource variables. */
     public void reset() {
         windowPos = 0;
-        windowCount = 0;
+        windowCountAvg = 0;
         holdFramesRemaining = 0;
+        windowCount = 0;
         for (int i = 0; i < window.length; i++) window[i] = 0f;
+        if (resourceVariableMode && interpreter != null) {
+            try {
+                interpreter.resetVariableTensors();
+            } catch (Exception e) {
+                Log.w(TAG, "resetVariableTensors failed: " + e.getMessage());
+            }
+        }
     }
 
     /**
-     * Feed one 10 ms hop of PCM16 (160 samples) and return true when the wake word
-     * is detected. Callers typically accumulate FRAME_SIZE=480 samples into 3 hops
-     * per frame; each hop advances the feature window by HOP_SIZE.
+     * Feed one feature frame (40 log-mel values, already computed by the caller from
+     * one 10 ms hop) and return true when the wake word is detected.
+     *
+     * <p>Frames are accumulated into a {@code [1, stride, frameSize]} window. Once a
+     * full window is buffered, inference runs and the window slides by one frame.
      */
-    public boolean feedFrame(short[] pcm, int off, int len) {
-        if (!isAvailable()) return false;
+    public boolean feedFrame(float[] frame) {
+        if (!isAvailable() || frame == null) return false;
         if (holdFramesRemaining > 0) {
             holdFramesRemaining--;
             return false;
         }
-        // Build a 480-sample analysis frame from the hop buffer. The caller is
-        // responsible for presenting a full FRAME_SIZE window each call.
-        float[] frame = features.computeFrame(pcm, off, MicroWakeWordFeatures.Quantization.FLOAT32);
-        if (frame == null) return false;
+        int needed = stride * frameSize;
+        if (inputShape != null) {
+            int n = 1;
+            for (int d : inputShape) n *= d;
+            needed = n;
+            frameSize = inputShape.length > 0 ? inputShape[inputShape.length - 1] : 40;
+            stride = inputShape.length >= 2 ? inputShape[1] : 1;
+        }
+        if (windowBuf == null || windowBuf.length != needed) {
+            windowBuf = new byte[needed];
+            windowCount = 0;
+        }
+        if (frame.length != frameSize) {
+            // Reshape to what the model expects (pad/truncate).
+            float[] f = new float[frameSize];
+            System.arraycopy(frame, 0, f, 0, Math.min(frame.length, frameSize));
+            frame = f;
+        }
+
         Object input = quantizeInput(frame);
         if (input == null) return false;
-        Object output = runInference(input);
-        if (output == null) return false;
-        float prob = probabilityFromOutput(output);
+
+        float prob;
+        if (resourceVariableMode) {
+            // windowBuf holds 'windowCount' frames; add the new one.
+            System.arraycopy(((byte[]) input), 0, windowBuf, windowCount * frameSize, frameSize);
+            windowCount++;
+            if (windowCount < stride) return false; // need a full window
+            prob = runInferenceResourceVariable(windowBuf);
+            // Slide window down by one frame (keep last stride-1 frames).
+            if (stride > 1) {
+                System.arraycopy(windowBuf, frameSize, windowBuf, 0, (stride - 1) * frameSize);
+                windowCount = stride - 1;
+            } else {
+                windowCount = 0;
+            }
+        } else {
+            prob = runInferenceExplicitState(input);
+        }
         return consider(prob);
     }
 
@@ -96,10 +172,10 @@ public final class MicroWakeWordDetector {
         // Sliding-window average.
         window[windowPos] = prob;
         windowPos = (windowPos + 1) % SLIDING_WINDOW_SIZE;
-        if (windowCount < SLIDING_WINDOW_SIZE) windowCount++;
+        if (windowCountAvg < SLIDING_WINDOW_SIZE) windowCountAvg++;
         float sum = 0f;
-        for (int i = 0; i < windowCount; i++) sum += window[i];
-        float avg = sum / windowCount;
+        for (int i = 0; i < windowCountAvg; i++) sum += window[i];
+        float avg = sum / windowCountAvg;
         if (avg >= PROBABILITY_CUTOFF) {
             holdFramesRemaining = HOLD_FRAMES;
             reset();
@@ -123,18 +199,45 @@ public final class MicroWakeWordDetector {
                     new org.tensorflow.lite.Interpreter.Options();
             interpreter = new org.tensorflow.lite.Interpreter(modelBuffer, opts);
 
-            // Inspect tensors dynamically.
-            int numInputs = interpreter.getInputTensor(0).numBytes() > 0 ? 1 : 0;
-            var inTensor = interpreter.getInputTensor(0);
+            int inputCount = interpreter.getInputTensorCount();
+            int outputCount = interpreter.getOutputTensorCount();
+            resourceVariableMode = (inputCount == 1);
+
+            org.tensorflow.lite.Tensor inTensor = interpreter.getInputTensor(0);
             inputType = dataTypeName(inTensor.dataType());
             inputShape = inTensor.shape();
-            var outTensor = interpreter.getOutputTensor(0);
+            inputScale = (float) inTensor.quantizationParams().getScale();
+            inputZeroPoint = inTensor.quantizationParams().getZeroPoint();
+
+            org.tensorflow.lite.Tensor outTensor = interpreter.getOutputTensor(0);
+            outputType = dataTypeName(outTensor.dataType());
             outputShape = outTensor.shape();
+            outputScale = outTensor.quantizationParams().getScale();
+            outputZeroPoint = outTensor.quantizationParams().getZeroPoint();
+
+            int n = 1;
+            for (int d : inputShape) n *= d;
+            frameSize = inputShape.length > 0 ? inputShape[inputShape.length - 1] : 40;
+            stride = inputShape.length >= 2 ? inputShape[1] : 1;
+            windowBuf = new byte[n];
+            windowCount = 0;
+
+            if (resourceVariableMode) {
+                // Reset the TFLite resource variables (stream/*/states) so a fresh
+                // stream starts from a clean state.
+                try {
+                    interpreter.resetVariableTensors();
+                } catch (Exception e) {
+                    Log.w(TAG, "resetVariableTensors unavailable: " + e.getMessage());
+                }
+            }
 
             available = true;
-            Log.i(TAG, "wake model loaded: input=" + inputType
+            Log.i(TAG, "wake model loaded: resourceVariable=" + resourceVariableMode
+                    + " input=" + inputType + " scale=" + inputScale + " zp=" + inputZeroPoint
                     + " shape=" + shapeString(inputShape)
-                    + " output=" + shapeString(outputShape));
+                    + " output=" + outputType + " scale=" + outputScale + " zp=" + outputZeroPoint
+                    + " shape=" + shapeString(outputShape));
         } catch (IOException e) {
             Log.w(TAG, "wake model unavailable: " + e.getMessage());
             available = false;
@@ -153,69 +256,76 @@ public final class MicroWakeWordDetector {
     /* ---------------------------------------------------------------- inference */
 
     private Object quantizeInput(float[] frame) {
-        int needed = 1;
-        for (int d : inputShape) needed *= d;
-        if (frame.length != needed) {
-            // Reshape to what the model expects (pad/truncate).
-            float[] f = new float[needed];
-            System.arraycopy(frame, 0, f, 0, Math.min(frame.length, needed));
-            frame = f;
-        }
-        switch (inputType) {
-            case "FLOAT32": {
-                float[][] in = new float[1][];
-                in[0] = frame;
-                return in;
-            }
-            case "INT8": {
-                // Requantize float log-mel to int8 with per-tensor scale/zp.
-                // Without the model's quantization params we use a rough scale.
-                byte[][] in = new byte[1][];
-                in[0] = new byte[frame.length];
-                for (int i = 0; i < frame.length; i++) {
-                    double v = frame[i] / 100.0 + 128; // rough log-mel -> int8
-                    if (v > 127) v = 127;
-                    if (v < -128) v = -128;
-                    in[0][i] = (byte) Math.round(v);
-                }
-                return in;
-            }
-            case "UINT8": {
-                byte[][] in = new byte[1][];
-                in[0] = new byte[frame.length];
-                for (int i = 0; i < frame.length; i++) {
-                    double v = frame[i] / 100.0 + 128;
-                    if (v > 255) v = 255;
-                    if (v < 0) v = 0;
-                    in[0][i] = (byte) Math.round(v);
-                }
-                return in;
-            }
-            default:
-                return null;
+        try {
+            return features.quantize(frame,
+                    "INT8".equals(inputType) ? MicroWakeWordFeatures.Quantization.INT8 :
+                            "UINT8".equals(inputType) ? MicroWakeWordFeatures.Quantization.UINT8 :
+                            MicroWakeWordFeatures.Quantization.FLOAT32,
+                    inputScale, inputZeroPoint);
+        } catch (Exception e) {
+            Log.w(TAG, "quantize input failed: " + e.getMessage());
+            return null;
         }
     }
 
+    /**
+     * Resource-variable streaming path: input is a single
+     * {@code [1, stride, frameSize]} int8 buffer; states live in resource variables.
+     */
     @SuppressWarnings("unchecked")
-    private Object runInference(Object input) {
+    private float runInferenceResourceVariable(byte[] input) {
         try {
-            // Determine output shape size.
             int outLen = 1;
             for (int d : outputShape) outLen *= d;
             Object output;
-            var outType = interpreter.getOutputTensor(0).dataType();
-            if (outType == org.tensorflow.lite.DataType.FLOAT32) {
+            org.tensorflow.lite.DataType outDt = interpreter.getOutputTensor(0).dataType();
+            if (outDt == org.tensorflow.lite.DataType.FLOAT32) {
                 output = new float[1][outLen];
-            } else if (outType == org.tensorflow.lite.DataType.UINT8) {
-                output = new byte[1][outLen];
             } else {
                 output = new byte[1][outLen];
             }
             interpreter.run(input, output);
-            return output;
+            return probabilityFromOutput(output);
         } catch (Exception e) {
-            Log.w(TAG, "inference failed: " + e.getMessage());
-            return null;
+            Log.w(TAG, "inference (resource variable) failed: " + e.getMessage());
+            return 0f;
+        }
+    }
+
+    /**
+     * Explicit state-tensor streaming path: inputs {@code 1..N-1} are state buffers,
+     * outputs {@code 1..N-1} are copied back into the input state buffers.
+     */
+    @SuppressWarnings("unchecked")
+    private float runInferenceExplicitState(Object input) {
+        try {
+            int inputCount = interpreter.getInputTensorCount();
+            Object[] inputs = new Object[inputCount];
+            inputs[0] = input;
+            java.util.Map<Integer, Object> outputs = new java.util.HashMap<>();
+            for (int i = 1; i < inputCount; i++) {
+                org.tensorflow.lite.Tensor st = interpreter.getInputTensor(i);
+                int sz = 1;
+                for (int d : st.shape()) sz *= d;
+                byte[] state = new byte[sz];
+                inputs[i] = state;
+                outputs.put(i, state);
+            }
+            int outLen = 1;
+            for (int d : outputShape) outLen *= d;
+            Object out0;
+            org.tensorflow.lite.DataType outDt = interpreter.getOutputTensor(0).dataType();
+            if (outDt == org.tensorflow.lite.DataType.FLOAT32) {
+                out0 = new float[1][outLen];
+            } else {
+                out0 = new byte[1][outLen];
+            }
+            outputs.put(0, out0);
+            interpreter.runForMultipleInputsOutputs(inputs, outputs);
+            return probabilityFromOutput(outputs.get(0));
+        } catch (Exception e) {
+            Log.w(TAG, "inference (explicit state) failed: " + e.getMessage());
+            return 0f;
         }
     }
 
@@ -228,14 +338,29 @@ public final class MicroWakeWordDetector {
         } else if (output instanceof byte[][]) {
             byte[][] b = (byte[][]) output;
             probs = new float[b[0].length];
-            for (int i = 0; i < b[0].length; i++) probs[i] = (b[0][i] & 0xFF) / 255f;
+            for (int i = 0; i < b[0].length; i++) {
+                int raw = b[0][i] & 0xFF;
+                probs[i] = (raw - outputZeroPoint) * outputScale;
+            }
+        } else if (output instanceof byte[]) {
+            byte[] b = (byte[]) output;
+            probs = new float[b.length];
+            for (int i = 0; i < b.length; i++) {
+                int raw = b[i] & 0xFF;
+                probs[i] = (raw - outputZeroPoint) * outputScale;
+            }
+        } else if (output instanceof float[]) {
+            probs = (float[]) output;
         } else {
             return 0f;
         }
-        // Wake probability is the max (single-class wake model) or index 1.
-        float best = 0f;
-        for (float p : probs) if (p > best) best = p;
-        return best;
+        // Wake probability: index 0 when there is a single output element; index 1
+        // (wake class) when there are 2+ elements.
+        int idx = (probs.length >= 2) ? 1 : 0;
+        float p = probs[idx];
+        if (p < 0f) p = 0f;
+        if (p > 1f) p = 1f;
+        return p;
     }
 
     private static String dataTypeName(org.tensorflow.lite.DataType dt) {

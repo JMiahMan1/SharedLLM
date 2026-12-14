@@ -152,6 +152,12 @@ public final class AssistService extends Service {
 
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     /**
+     * Dedicated background executor for wake arbitration: {@link WakeArbitrator#arbitrateWake}
+     * blocks on UDP sockets for up to the arbitration window, so it must never run on
+     * the {@link #captureLoop} thread (H-1).
+     */
+    private final ExecutorService arbitrate = Executors.newSingleThreadExecutor();
+    /**
      * The "one moment" ack runs on its own timer, not on {@link #work}: that
      * executor carries the chat call, so sleeping on it delayed the answer by the
      * whole ack delay and fired the ack before chat had even started.
@@ -188,6 +194,9 @@ public final class AssistService extends Service {
     private volatile boolean wakeMode;
     /** Whether the current wake-mode turn has been granted (set by captureLoop / onWakeTriggered). */
     private volatile boolean wakeGranted = true;
+    /** True while a background {@link #arbitrateWake} is in flight; capture keeps
+     *  rolling pre-roll and does not open the turn until it completes. (H-1) */
+    private volatile boolean wakeArbitrating = false;
     private volatile int floor;
     private volatile String conversation = VoiceClient.newConversation();
     private volatile int spoken;
@@ -198,10 +207,22 @@ public final class AssistService extends Service {
     private volatile long playbackStartedAt;
     /** AGC + talker-margin VAD on the capture (pure Java, no android.*). */
     private MicDspProcessor micDsp;
+    /** Feature frontend for the on-device micro wake-word detector. */
+    private final MicroWakeWordFeatures wakeFeatures = new MicroWakeWordFeatures();
     /** On-device micro wake-word detector ("hey jarvis"), null when unavailable. */
     private MicroWakeWordDetector wakeDetector;
     /** Wake arbitration daemon (kiosk UDP 2330 always; HMA1 UDP 28930 when configured). */
     private WakeArbitrator wakeArbitrator;
+    /** Our arbitration listener, kept as a single instance so we never add it twice
+     *  to the shared daemon (avoids the duplicate-listener conflict). */
+    private final WakeArbitrator.Listener assistArbitrationListener = new WakeArbitrator.Listener() {
+        @Override public void onPeerDuck(boolean active) {
+            MediaPlaybackService.setDucked(active, 0.20f);
+        }
+        @Override public void onPeerRing(String peerId, boolean ringing) {}
+        @Override public void onPeerStop(String peerId, int stopId) {}
+        @Override public void onPeerBeacon(String node, String ip) {}
+    };
     /** How long (ms) after speaking ends to re-open capture without a wake word. */
     private volatile int followUpWindowMs = 0;
     /** Whether the mic is currently open for a follow-up (no wake word required). */
@@ -275,6 +296,8 @@ public final class AssistService extends Service {
         }
         work.shutdownNow();
         ack.shutdownNow();
+        arbitrate.shutdownNow();
+        releaseDuck(); // I-2: Sendspin must never stay ducked after the service dies
         setState(STATE_IDLE);
         super.onDestroy();
     }
@@ -554,16 +577,12 @@ public final class AssistService extends Service {
         micDsp.setMode(MicDspProcessor.Mode.NORMAL);
         if (wakeMode && MicroWakeWordDetector.wakePhrase().equals(wakePhrase())) {
             wakeDetector = new MicroWakeWordDetector(this);
-            wakeArbitrator = new WakeArbitrator(this, new WakeArbitrator.Listener() {
-                @Override public void onPeerDuck(boolean active) {
-                    // A peer is speaking: duck our media so the peer is heard.
-                    MediaPlaybackService.setDucked(active, 0.20f);
-                }
-                @Override public void onPeerRing(String peerId, boolean ringing) {}
-                @Override public void onPeerStop(String peerId, int stopId) {}
-                @Override public void onPeerBeacon(String node, String ip) {}
-            });
-            wakeArbitrator.setMeshKey(null, null); // kiosk-only by default; HMA1 when a mesh key is provisioned
+            // Share the same arbitration daemon as KioskHardwarePlugin: one socket pair,
+            // configured mesh key included (H-2 / M-1). Do NOT clear the mesh key here.
+            wakeArbitrator = WakeArbitrator.getInstance(this);
+            wakeArbitrator.removeListener(assistArbitrationListener);
+            wakeArbitrator.addListener(assistArbitrationListener);
+            wakeArbitrator.start();
             wakeArbitrator.start();
         }
     }
@@ -576,6 +595,7 @@ public final class AssistService extends Service {
         }
         wakeDetector = null;
         micDsp = null;
+        releaseDuck();
     }
 
     private void startCapture() {
@@ -916,19 +936,28 @@ public final class AssistService extends Service {
             int rms = VoiceWav.rms(frame, 0, read);
             floor = VoiceTurnRules.nextFloor(floor, rms);
             boolean loud = VoiceTurnRules.speech(rms, floor);
-            emit(EV_LEVEL, "", Math.min(100, rms / 40));
+            // M-5: emit the real talker dBFS alongside the RMS level so the JS
+            // RingBandOverlay gets a true talker-dBFS meter.
+            double talkerDb = micDsp != null ? micDsp.talkerDb() : -40.0;
+            int level = Math.min(100, rms / 40);
+            emit(EV_LEVEL, String.format("%.1f", talkerDb), level);
 
             // Local micro wake-word detection (raw pre-gain PCM), "hey jarvis" only.
-            if (wakeMode && wakeDetector != null && micDsp != null && !wakeGranted) {
+            if (wakeMode && wakeDetector != null && micDsp != null && !wakeGranted
+                    && !wakeArbitrating) {
                 int hop = 0;
                 while (hop + 160 <= nSamples) {
                     System.arraycopy(rawPcm, hop, wakeAccum, wakeAccumPos, 160);
                     wakeAccumPos += 160;
                     hop += 160;
                     if (wakeAccumPos >= MicroWakeWordFeatures.FRAME_SIZE) {
-                        if (wakeDetector.feedFrame(wakeAccum, 0, MicroWakeWordFeatures.FRAME_SIZE)) {
-                            onWakeTriggered();
-                            wakeGranted = true;
+                        float[] feat = wakeFeatures.computeFrame(wakeAccum, 0,
+                                MicroWakeWordFeatures.Quantization.FLOAT32);
+                        if (feat != null && wakeDetector.feedFrame(feat)) {
+                            // H-1: arbitrate on the background executor so the capture
+                            // loop never blocks; keep rolling pre-roll while we wait.
+                            wakeArbitrating = true;
+                            arbitrate.execute(this::onWakeArbitrated);
                         }
                         wakeAccumPos = 0;
                     }
@@ -950,6 +979,7 @@ public final class AssistService extends Service {
                     preRoll.clear();
                     setState(STATE_LISTENING);
                     wakeGranted = !wakeMode;
+                    wakeArbitrating = false;
                     broadcastDuck(false);
                 }
                 continue;
@@ -966,7 +996,9 @@ public final class AssistService extends Service {
             }
 
             // In wake mode, only record a turn once the local wake detector granted it.
-            if (wakeMode && !wakeGranted) {
+            // While an arbitration is in flight we keep rolling pre-roll and do not
+            // open the turn until the background result arrives (H-1).
+            if (wakeMode && !wakeGranted && !wakeArbitrating) {
                 turn.reset();
                 preRoll.clear();
                 continue;
@@ -975,7 +1007,8 @@ public final class AssistService extends Service {
             totalMs += VoiceTurnRules.FRAME_MS;
             if (speechMs == 0) {
                 preRoll.addLast(java.util.Arrays.copyOf(frame, read));
-                while (preRoll.size() > 15) preRoll.removeFirst();
+                // ~800 ms of pre-roll at 20 ms frames (H-1).
+                while (preRoll.size() > 40) preRoll.removeFirst();
             }
             if (loud) {
                 if (speechMs == 0) {
@@ -998,6 +1031,7 @@ public final class AssistService extends Service {
                 silenceMs = 0;
                 totalMs = 0;
                 wakeGranted = !wakeMode;
+                wakeArbitrating = false;
                 finishTurn(pcmTurn);
             } else if (VoiceTurnRules.nothingHeard(speechMs) && totalMs > 8000) {
                 // Nothing said: with the wake word on, keep waiting quietly.
@@ -1014,19 +1048,35 @@ public final class AssistService extends Service {
         }
     }
 
-    /** A local micro wake-word trigger: arbitrate against peers before opening the turn. */
-    private void onWakeTriggered() {
-        if (!wakeMode || wakeArbitrator == null) return;
+    /** A local micro wake-word trigger: arbitrate against peers before opening the turn.
+     *  Runs on the background arbitration executor so the capture loop never blocks (H-1). */
+    private void onWakeArbitrated() {
+        if (!wakeMode || wakeArbitrator == null) {
+            main.post(() -> wakeArbitrating = false);
+            return;
+        }
         double energyDb = micDsp != null ? micDsp.talkerDb() : -40.0;
         int snrDb100 = micDsp != null ? (int) micDsp.snrDb100() : 0;
         boolean won = wakeArbitrator.arbitrateWake("hey jarvis", energyDb, snrDb100, 0, 700);
+        main.post(() -> onWakeArbitratedResult(won));
+    }
+
+    /** Delivered on the main thread once the background arbitration completes. */
+    private void onWakeArbitratedResult(boolean won) {
+        wakeArbitrating = false;
         if (!won) {
             // A closer Echo/kiosk won: drop the turn cleanly and keep listening.
             Log.i(TAG, "wake arbitration lost; dropping the turn");
+            if (wakeDetector != null) wakeDetector.reset();
+            if (micDsp != null) micDsp.reset();
+            preRoll.clear();
+            turn.reset();
             wakeGranted = false;
+            releaseDuck(); // I-2: never stay ducked after losing arbitration
             emit(EV_LEVEL, "", 0);
         } else {
             Log.i(TAG, "wake arbitration won; opening the turn");
+            wakeGranted = true;
             broadcastDuck(true);
         }
     }
@@ -1036,6 +1086,12 @@ public final class AssistService extends Service {
         if (wakeArbitrator != null) wakeArbitrator.broadcastDuck(active);
         // Duck local media while this turn is speaking so the answer is heard.
         MediaPlaybackService.setDucked(active, 0.20f);
+    }
+
+    /** Release any duck so Sendspin can never get stuck ducked (I-2). Call from
+     *  every terminal / error / onDestroy path. */
+    private void releaseDuck() {
+        MediaPlaybackService.setDucked(false, 1.0f);
     }
 
     // ---- the notification ---------------------------------------------------

@@ -34,6 +34,18 @@ public final class MicroWakeWordFeatures {
     /** Quantization schemes the TFLite micro model input tensor may declare. */
     public enum Quantization { INT8, UINT8, FLOAT32 }
 
+    /**
+     * The ESPHome microWakeWord v2 frontend trains on float features in the range
+     * {@code [0, 26]}. log-mel output from this processor is shifted by this
+     * offset (and clamped) so that {@link #quantize(float[], Quantization, double, int)}
+     * with the model's real scale/zero-point lands squarely in the trained dynamic
+     * range (INT8 {@code [-128, 127]} for {@code scale=0.10196078568696976, zp=-128}).
+     */
+    public static final float FEATURE_OFFSET = 13.0f;
+
+    /** Trained dynamic range ceiling (ESPHome micro_frontend output ceiling). */
+    public static final float FEATURE_MAX = 26.0f;
+
     private final boolean useHann;
     private final double[] window;
     private final double[][] melFilterbank;
@@ -155,13 +167,15 @@ public final class MicroWakeWordFeatures {
             melEnergies[m] = e;
             if (e > maxEnergy) maxEnergy = e;
         }
-        // 4. Log-mel, floored relative to max.
+        // 4. Log-mel, floored relative to max, then shifted/clamped into the
+        //    ESPHome-trained dynamic range [0, 26] so quantization with the model's
+        //    real scale/zero-point lands squarely in INT8 [-128, 127].
         float[] out = new float[MEL_BINS];
         double floor = Math.log10(maxEnergy) - LOG_FLOOR_DB / 20.0;
         for (int m = 0; m < MEL_BINS; m++) {
             double v = Math.log10(melEnergies[m]);
             if (v < floor) v = floor;
-            out[m] = (float) v;
+            out[m] = (float) Math.max(0.0, Math.min(FEATURE_MAX, v + FEATURE_OFFSET));
         }
         return out;
     }

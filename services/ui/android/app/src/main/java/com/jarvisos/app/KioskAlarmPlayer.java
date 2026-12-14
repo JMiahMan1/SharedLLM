@@ -78,13 +78,20 @@ public final class KioskAlarmPlayer {
     /** Stop ringing, restore media ducking and release the wake lock. */
     public synchronized void stop() {
         running = false;
-        if (renderThread != null) {
-            renderThread.interrupt();
-            renderThread = null;
+        Thread t = renderThread;
+        renderThread = null;
+        if (t != null) {
+            t.interrupt();
+            try { t.join(500); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         }
-        releaseTrack();
-        MediaPlaybackService.setDucked(false, 1.0f);
-        releaseWakeLock();
+        try {
+            releaseTrack();
+        } finally {
+            // Always restore ducking and release the wake lock, even if releasing
+            // the track throws (M-3).
+            MediaPlaybackService.setDucked(false, 1.0f);
+            releaseWakeLock();
+        }
         currentTimerId = null;
         currentKind = null;
     }

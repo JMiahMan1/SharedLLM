@@ -75,10 +75,7 @@ registerPlugin(CommsPlugin.class);
         registerPlugin(KeyboardMediaPlugin.class);
         registerPlugin(AppIconsPlugin.class);
         super.onCreate(savedInstanceState);
-        com.getcapacitor.PluginHandle handle = getBridge().getPlugin("KioskHardware");
-        if (handle != null && handle.getInstance() instanceof KioskHardwarePlugin) {
-            kioskHardwarePlugin = (KioskHardwarePlugin) handle.getInstance();
-        }
+        kioskHardwarePlugin = getKioskHardwarePlugin();
         // The chat's inline video players keep their own iframe navigations
         // (PlayerFrameRules); everything else is Capacitor's as before.
         getBridge().setWebViewClient(new PlayerFrameWebViewClient(getBridge()));
@@ -281,19 +278,40 @@ registerPlugin(CommsPlugin.class);
     }
 
     @Override
+    /** Lazily look up the KioskHardware plugin, in case the bridge was not ready
+     *  during {@link #onCreate} (M-4). */
+    private KioskHardwarePlugin getKioskHardwarePlugin() {
+        if (kioskHardwarePlugin != null) return kioskHardwarePlugin;
+        if (getBridge() == null) return null;
+        com.getcapacitor.PluginHandle handle = getBridge().getPlugin("KioskHardware");
+        if (handle != null && handle.getInstance() instanceof KioskHardwarePlugin) {
+            kioskHardwarePlugin = (KioskHardwarePlugin) handle.getInstance();
+        }
+        return kioskHardwarePlugin;
+    }
+
     public boolean dispatchKeyEvent(KeyEvent event) {
         // Intercept physical volume/mute keys only when kiosk hardware
         // interception is enabled, so normal phone buttons still work outside
         // kiosk mode.
-        if (kioskHardwarePlugin != null && kioskHardwarePlugin.isInterceptionEnabled()) {
+        KioskHardwarePlugin plugin = getKioskHardwarePlugin();
+        if (plugin != null && plugin.isInterceptionEnabled()) {
             int keyCode = event.getKeyCode();
             if (keyCode == KeyEvent.KEYCODE_VOLUME_UP
                     || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
                     || keyCode == KeyEvent.KEYCODE_MUTE
                     || keyCode == KeyEvent.KEYCODE_VOLUME_MUTE) {
                 boolean isDown = event.getAction() == KeyEvent.ACTION_DOWN;
-                kioskHardwarePlugin.onHardwareKey(keyCode, isDown, event.getRepeatCount(),
+                int repeatCount = event.getRepeatCount();
+                KioskButtonRules.Action action = plugin.onHardwareKey(keyCode, isDown, repeatCount,
                         SystemClock.elapsedRealtime());
+                // M-4: only consume events that KioskButtonRules actually handles.
+                // Pass through long-press single volume holds (repeatCount > 0,
+                // action NONE, not in a Vol+/Vol- chord) so holding Volume Up/Down
+                // smoothly ramps volume via the system instead of being swallowed.
+                if (repeatCount > 0 && action == KioskButtonRules.Action.NONE) {
+                    return super.dispatchKeyEvent(event);
+                }
                 return true; // consumed by the kiosk bridge
             }
         }

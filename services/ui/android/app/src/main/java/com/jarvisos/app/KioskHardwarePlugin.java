@@ -35,8 +35,10 @@ public class KioskHardwarePlugin extends Plugin {
 
     /** Whether physical key interception is active (kiosk mode). */
     private boolean interceptionEnabled;
-    /** Wake-word arbitration daemon (kiosk UDP always; HMA1 when a mesh key is provisioned). */
+    /** Shared wake-word arbitration daemon (one UDP 2330 + UDP 28930 socket pair). */
     private WakeArbitrator arbitrator;
+    /** Whether our arbitration listener has already been added to the shared daemon. */
+    private boolean arbitratorListenerAdded;
     /** Local alarm/timer ringer. */
     private KioskAlarmPlayer alarmPlayer;
     /** Last known local mute state, for MUTE_TOGGLE events. */
@@ -181,8 +183,11 @@ public class KioskHardwarePlugin extends Plugin {
         int kioskPort = call.getInt("kioskPort", WakeArbitrationRules.KIOSK_PORT);
         int hmaPort = call.getInt("hmaPort", WakeArbitrationRules.HMA1_PORT);
 
-        if (arbitrator == null) {
-            arbitrator = new WakeArbitrator(getContext(), new WakeArbitrator.Listener() {
+        // Use the shared arbitration daemon so AssistService and this plugin share
+        // ONE UDP 2330 + UDP 28930 socket pair (zero port bind conflicts).
+        arbitrator = WakeArbitrator.getInstance(getContext());
+        if (!arbitratorListenerAdded) {
+            arbitrator.addListener(new WakeArbitrator.Listener() {
                 @Override
                 public void onPeerDuck(boolean active) {
                     MediaPlaybackService.setDucked(active, 0.20f);
@@ -211,6 +216,7 @@ public class KioskHardwarePlugin extends Plugin {
                     // Peer presence; no media action required locally.
                 }
             });
+            arbitratorListenerAdded = true;
         }
 
         byte[] netKey = null;
@@ -255,10 +261,10 @@ public class KioskHardwarePlugin extends Plugin {
     /**
      * Package-private entry point called by {@link MainActivity#dispatchKeyEvent}
      * when kiosk hardware interception is enabled. Feeds physical keys into the
-     * button state machine and emits hardware events.
+     * button state machine and emits hardware events. Returns the action taken.
      */
-    void onHardwareKey(int keyCode, boolean isDown, int repeatCount, long nowMs) {
-        if (!interceptionEnabled) return;
+    KioskButtonRules.Action onHardwareKey(int keyCode, boolean isDown, int repeatCount, long nowMs) {
+        if (!interceptionEnabled) return KioskButtonRules.Action.NONE;
         KioskButtonRules.Action action = buttonRules.onKey(keyCode, isDown, repeatCount, nowMs);
         switch (action) {
             case VOLUME_UP:
@@ -279,6 +285,7 @@ public class KioskHardwarePlugin extends Plugin {
             default:
                 break;
         }
+        return action;
     }
 
     /* ---------------------------------------------------------------- internals */

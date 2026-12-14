@@ -38,16 +38,46 @@ public class KioskButtonRulesTest {
     }
 
     @Test
-    public void key_repeat_is_ignored() {
+    public void volume_key_repeat_ramps_volume() {
         KioskButtonRules r = rules();
         assertEquals(KioskButtonRules.Action.NONE,
                 r.onKey(KioskButtonRules.KEYCODE_VOLUME_UP, true, 0, T0));
-        // A repeat while held must not restart the press timer.
-        assertEquals(KioskButtonRules.Action.NONE,
+        // A repeat while a single volume key is held returns the volume action so
+        // holding Volume Up/Down smoothly ramps (M-4).
+        assertEquals(KioskButtonRules.Action.VOLUME_UP,
                 r.onKey(KioskButtonRules.KEYCODE_VOLUME_UP, true, 1, T0 + 100));
-        // Hold measured from the original down: still a short press.
+        assertEquals(KioskButtonRules.Action.VOLUME_UP,
+                r.onKey(KioskButtonRules.KEYCODE_VOLUME_UP, true, 2, T0 + 200));
+        // Hold measured from the original down: still a short press on release.
         assertEquals(KioskButtonRules.Action.VOLUME_UP,
                 r.onKey(KioskButtonRules.KEYCODE_VOLUME_UP, false, 0, T0 + 300));
+    }
+
+    @Test
+    public void volume_key_repeat_during_chord_is_ignored() {
+        KioskButtonRules r = rules();
+        assertEquals(KioskButtonRules.Action.NONE,
+                r.onKey(KioskButtonRules.KEYCODE_VOLUME_UP, true, 0, T0));
+        assertEquals(KioskButtonRules.Action.NONE,
+                r.onKey(KioskButtonRules.KEYCODE_VOLUME_DOWN, true, 0, T0 + 100));
+        // Repeat while both volume keys are down: ignored, combo detection intact.
+        assertEquals(KioskButtonRules.Action.NONE,
+                r.onKey(KioskButtonRules.KEYCODE_VOLUME_UP, true, 1, T0 + 200));
+    }
+
+    @Test
+    public void long_held_volume_key_repeats_ramp() {
+        KioskButtonRules r = rules();
+        assertEquals(KioskButtonRules.Action.NONE,
+                r.onKey(KioskButtonRules.KEYCODE_VOLUME_DOWN, true, 0, T0));
+        // Repeats during a long hold keep stepping down.
+        assertEquals(KioskButtonRules.Action.VOLUME_DOWN,
+                r.onKey(KioskButtonRules.KEYCODE_VOLUME_DOWN, true, 1, T0 + 1200));
+        assertEquals(KioskButtonRules.Action.VOLUME_DOWN,
+                r.onKey(KioskButtonRules.KEYCODE_VOLUME_DOWN, true, 2, T0 + 1300));
+        // Release after a long hold steps nothing (already stepped on repeats).
+        assertEquals(KioskButtonRules.Action.NONE,
+                r.onKey(KioskButtonRules.KEYCODE_VOLUME_DOWN, false, 0, T0 + 1500));
     }
 
     @Test
