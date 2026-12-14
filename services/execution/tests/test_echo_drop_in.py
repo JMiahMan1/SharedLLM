@@ -563,3 +563,103 @@ def test_action_alias_mapping(action_in: str, action_out: str):
 def test_unknown_action_still_raises():
     with pytest.raises(ValidationError):
         DropInRequest(action="jump")
+
+
+# --- Jarvis kiosk satellite Drop In targets -----------------------------------
+
+_KIOSK = "c9f1a6b2d3e4f5a6b7c8d9e0f1a2b3c4"  # a Jarvis kiosk's live device id
+
+
+def _kiosk_states() -> list[dict]:
+    return [
+        {"entity_id": "sensor.jarvis_show_drop_in", "state": "idle",
+         "attributes": {"friendly_name": "Jarvis Show"}},
+        {"entity_id": "button.jarvis_show_end_drop_in", "state": "unknown", "attributes": {}},
+        {"entity_id": "event.jarvis_show_drop_in_result", "state": OLD, "attributes": {"event_type": "unknown"}},
+        {"entity_id": "assist_satellite.jarvis_show", "state": "idle",
+         "attributes": {"friendly_name": "Jarvis Show"}},
+        {"entity_id": "sensor.den_drop_in", "state": "idle", "attributes": {"friendly_name": "Den"}},
+        {"entity_id": "button.den_end_drop_in", "state": "unknown", "attributes": {}},
+        {"entity_id": "event.den_drop_in_result", "state": OLD, "attributes": {}},
+        {"entity_id": "assist_satellite.den_echo", "state": "idle",
+         "attributes": {"friendly_name": "Den"}},
+    ]
+
+
+def _kiosk_registries() -> tuple[list[dict], list[dict]]:
+    entities = [
+        {"entity_id": "assist_satellite.jarvis_show", "device_id": _KIOSK, "area_id": "kitchen"},
+        {"entity_id": "sensor.jarvis_show_drop_in", "device_id": _KIOSK, "area_id": "kitchen"},
+        {"entity_id": "button.jarvis_show_end_drop_in", "device_id": _KIOSK, "area_id": "kitchen"},
+        {"entity_id": "event.jarvis_show_drop_in_result", "device_id": _KIOSK, "area_id": "kitchen"},
+        {"entity_id": "assist_satellite.den_echo", "device_id": _DOT, "area_id": "den"},
+        {"entity_id": "sensor.den_drop_in", "device_id": _DOT, "area_id": "den"},
+        {"entity_id": "button.den_end_drop_in", "device_id": _DOT, "area_id": "den"},
+        {"entity_id": "event.den_drop_in_result", "device_id": _DOT, "area_id": "den"},
+    ]
+    devices = [
+        {"id": _KIOSK, "name": "Jarvis Show", "manufacturer": "Jarvis",
+         "model": "Jarvis Android Kiosk",
+         "identifiers": [["jarvis_kiosk", "jarvis-show"]], "area_id": "kitchen"},
+        {"id": _DOT, "name": "Echo Den 1234", "name_by_user": "Den",
+         "configuration_url": "http://echo-den-1234.local/", "area_id": "den"},
+    ]
+    return entities, devices
+
+
+async def test_a_kiosk_source_routes_through_jarvis_kiosk_service(hub):
+    hub.listed.return_value = _kiosk_states()
+    hub.registry.entities, hub.registry.devices = _kiosk_registries()
+    hub.poll.side_effect = _result_poll("connected")
+
+    result = await drop_in.handle_drop_in(
+        _req(target_room="den"), _ctx(satellite="assist_satellite.jarvis_show")
+    )
+
+    assert result.status == "SUCCESS" and result.message == "Dropping in on Den."
+    hub.call.assert_awaited_once_with(
+        HUB, TOKEN, "jarvis_kiosk", "drop_in",
+        service_data={"source": "jarvis-show", "target": "echo-den-1234",
+                      "target_kind": "echo"},
+    )
+    assert result.detail["target"] == "den"
+
+
+def test_link_hardware_marks_a_jarvis_kiosk():
+    node = drop_in.DropInNode(node="jarvis_show", sensor="sensor.jarvis_show_drop_in")
+    states = [{"entity_id": "assist_satellite.jarvis_show", "state": "idle", "attributes": {}}]
+    drop_in._link_hardware(
+        {"jarvis_show": node}, states,
+        [{"entity_id": "sensor.jarvis_show_drop_in", "device_id": _KIOSK, "area_id": "kitchen"},
+         {"entity_id": "assist_satellite.jarvis_show", "device_id": _KIOSK}],
+        [{"id": _KIOSK, "name": "Jarvis Show", "manufacturer": "Jarvis",
+          "model": "Jarvis Android Kiosk",
+          "identifiers": [["jarvis_kiosk", "jarvis-show"]], "area_id": "kitchen"}],
+    )
+    assert node.device_id == _KIOSK
+    assert node.is_kiosk is True
+
+
+def test_link_hardware_marks_a_jarvis_kiosk_by_model_only():
+    node = drop_in.DropInNode(node="jarvis_show", sensor="sensor.jarvis_show_drop_in")
+    states = [{"entity_id": "assist_satellite.jarvis_show", "state": "idle", "attributes": {}}]
+    drop_in._link_hardware(
+        {"jarvis_show": node}, states,
+        [{"entity_id": "sensor.jarvis_show_drop_in", "device_id": _KIOSK}],
+        [{"id": _KIOSK, "name": "Jarvis Show", "model": "Jarvis Android Kiosk", "area_id": "kitchen"}],
+    )
+    assert node.is_kiosk is True
+
+
+def test_link_hardware_does_not_mark_an_esphome_echo_as_kiosk():
+    node = drop_in.DropInNode(node="echo_show", sensor="sensor.echo_show_drop_in")
+    states = [{"entity_id": "assist_satellite.echo_show", "state": "idle", "attributes": {}}]
+    drop_in._link_hardware(
+        {"echo_show": node}, states,
+        [{"entity_id": "sensor.echo_show_drop_in", "device_id": _SHOW}],
+        [{"id": _SHOW, "name": "Echo Show 8 624568", "name_by_user": "Jarvis Show",
+          "configuration_url": "http://echo-show-8-624568.local/", "area_id": "kitchen"}],
+    )
+    assert node.device_id == _SHOW
+    assert node.is_kiosk is False
+

@@ -42,6 +42,7 @@ from __future__ import annotations
 import asyncio
 import colorsys
 import contextlib
+import hashlib
 import inspect
 import json
 import logging
@@ -105,6 +106,7 @@ from services.homehub.core import (
     is_newer_version,
     utcnow,
 )
+from services.homehub.discovery import norm_mac
 from services.homehub.drivers.mjpeg import CameraTokens, camera_attributes
 
 DEFAULT_PORT = 6053
@@ -478,6 +480,48 @@ class ESPHomeDriver(Driver):
             self.hassmic.attach(client, device_info, services)
         except Exception:
             self.log.exception("ESPHome %s: managing it as a hassmic Echo failed", self.device_name)
+        # Register this hassmic Echo into the Echo Drop-In bridge. Never blocks the ESPHome connect:
+        # the /api/hello probe runs in a background task with a short timeout and a sha256 fallback.
+        mac = norm_mac(str(getattr(device_info, "mac_address", "") or ""))
+        node = str(getattr(device_info, "name", "") or self.device_name)
+        task = asyncio.create_task(self._register_drop_in_peer(node, self.host, mac))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _register_drop_in_peer(self, node: str, host: str, mac: str | None) -> None:
+        """Register a hassmic Echo into EchoDropInBridge, deriving peer_id from /api/hello pub[:8].
+
+        peer_id is 8 bytes: the Echo's unauthenticated ``http://<ip>:28931/api/hello`` ``pub`` hex
+        (32-byte x25519 key) truncated to 8 bytes, matching hassmic/dropin.c byte-for-byte. Falls back to
+        sha256(mac or node)[:8] when /api/hello is unreachable. Never blocks ESPHome connect.
+        """
+        from services.homehub import echo_dropin_bridge as _eb
+        from services.homehub.hassmic import WEB_PORT
+
+        bridge = getattr(self.hub, "echo_dropin_bridge", None)
+        if bridge is None:
+            return
+        peer_id: bytes | None = None
+        try:
+            import aiohttp
+
+            url = f"http://{host}:{WEB_PORT}/api/hello"
+            timeout = aiohttp.ClientTimeout(total=2.0)
+            async with aiohttp.ClientSession(timeout=timeout) as session, session.get(url) as resp:
+                if resp.status == 200:
+                    doc = await resp.json(content_type=None)
+                    pub = str(doc.get("pub") or "")
+                    if pub:
+                        peer_id = bytes.fromhex(pub)[:8]
+        except Exception:
+            peer_id = None
+        if peer_id is None:
+            material = mac or node or ""
+            peer_id = hashlib.sha256(material.encode("utf-8")).digest()[:8]
+        try:
+            bridge.register_peer(peer_id=peer_id, node=node, ip=host, port=_eb.DROPIN_PORT)
+        except Exception:
+            self.log.warning("ESPHome %s: registering drop-in peer into bridge failed", node)
 
     def _attach_bluetooth(self, client: Any, device_info: Any) -> None:
         """A node running ``bluetooth_proxy`` feeds the hub's Bluetooth bus over this connection."""
