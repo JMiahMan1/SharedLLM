@@ -561,6 +561,22 @@ def test_meetup_requires_a_signed_in_caller_and_forwards_the_viewer(anon_client,
     assert call["params"]["candidates"] == "X@1,2|Y@3,4"
 
 
+def test_meetup_forwards_kinds_and_cuts_them_to_64_characters(make_client, monkeypatch):
+    captured = _patch_geo(monkeypatch, payload={"mode": "driving", "people": [], "skipped": [], "places": []})
+    resp = make_client(user="kate").get("/api/geo/meetup", params={"people": "a,b", "kinds": "food,park,fuel,shop"})
+    assert resp.status_code == 200
+    call = captured["calls"][-1]
+    assert call["url"].endswith("/meetup")
+    assert call["params"]["kinds"] == "food,park,fuel,shop"
+    # A too-long kinds string is cut to 64 characters before it is sent.
+    long_kinds = "food," * 20
+    make_client(user="kate").get("/api/geo/meetup", params={"people": "a,b", "kinds": long_kinds})
+    assert captured["calls"][-1]["params"]["kinds"] == long_kinds[:64]
+    # Not asked -> not sent.
+    make_client(user="kate").get("/api/geo/meetup", params={"people": "a,b"})
+    assert "kinds" not in captured["calls"][-1]["params"]
+
+
 # the nearby-places proxy (Wander's map pins): authentication at the edge,
 # the params passed through, and `fuel` only when the app asks for diesel.
 
