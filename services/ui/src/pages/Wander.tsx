@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useHaptics } from '../hooks/useHaptics';
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { api } from '../services/api';
-import type { Trip, TripLocation, TripUpdatePayload, TripLocationsResponse, TripLocationSuggestion, RoutePoint, TripsResponse, DirectionsRoute } from '../types/api';
+import type { Trip, TripLocation, TripUpdatePayload, TripLocationsResponse, TripLocationSuggestion, RoutePoint, TripsResponse, DirectionsRoute, MeetupPlace } from '../types/api';
 import Modal from '../components/ui/Modal';
 import { SnapSheet } from '../components/ui/BottomSheet';
 import { snapSheetHeightPx, type SheetSnap } from '../lib/sheetSnap';
@@ -14,6 +14,7 @@ import type { PlaceSearchPick } from '../components/geo/PlaceSearch';
 import DirectionsPanel from '../components/geo/DirectionsPanel';
 import NavigationView from '../components/geo/NavigationView';
 import PersonCard from '../components/geo/PersonCard';
+import MeetupPanel from '../components/geo/MeetupPanel';
 import { useDirections, type RouteEnd, type TravelMode } from '../hooks/useDirections';
 import { useNavPosition } from '../hooks/useNavPosition';
 import { useMyPosition } from '../hooks/useMyPosition';
@@ -121,6 +122,11 @@ const Wander = () => {
   const [dismissedPerson, setDismissedPerson] = useState<string | null>(null);
   // Directions drawn on the map: where to, by car or on foot, which route.
   const [directionsTo, setDirectionsTo] = useState<RouteEnd | null>(null);
+  // Meet-in-the-middle: which sheet branch is up, where it returns to, and
+  // the result places so the map can draw pins and highlight the pick.
+  const [meetup, setMeetup] = useState<{ returnTo: 'person' | 'family'; focus?: string } | null>(null);
+  const [meetupPlaces, setMeetupPlaces] = useState<MeetupPlace[] | null>(null);
+  const [selectedMeetup, setSelectedMeetup] = useState<number | null>(null);
   const [travelMode, setTravelMode] = useState<TravelMode>('driving');
   const [chosenRoute, setChosenRoute] = useState(0);
   const [navigation, setNavigation] = useState<{ route: DirectionsRoute; destination: RouteEnd; mode: TravelMode } | null>(null);
@@ -152,6 +158,17 @@ const Wander = () => {
     (pick: PlaceSearchPick) => openDirections({ name: pick.name, lat: pick.lat, lon: pick.lon }),
     [openDirections],
   );
+  const openMeetup = useCallback((returnTo: 'person' | 'family', focus?: string) => {
+    setMeetup({ returnTo, focus });
+    setMeetupPlaces(null);
+    setSelectedMeetup(null);
+    if (phone) setSheetSnap('half');
+  }, [phone]);
+  const closeMeetup = useCallback(() => {
+    setMeetup(null);
+    setMeetupPlaces(null);
+    setSelectedMeetup(null);
+  }, []);
   const startNavigation = useCallback((route: DirectionsRoute) => {
     if (!phone || !directionsTo) return;
     setNavigation({ route, destination: directionsTo, mode: travelMode });
@@ -225,7 +242,7 @@ const Wander = () => {
   // can leave Wander.
   const backGuardRef = useRef(0);
   const removingBackGuardRef = useRef(false);
-  const backStateRef = useRef({ navigation: false, directions: false, member: false, snap: 'peek' as SheetSnap });
+  const backStateRef = useRef({ navigation: false, directions: false, meetup: false, member: false, snap: 'peek' as SheetSnap });
   // The popstate handler is registered once, so it closes the person card
   // through a ref that always holds the current callback.
   const closeMemberRef = useRef<() => void>(() => {});
@@ -257,6 +274,18 @@ const Wander = () => {
         // That Back closed the directions and consumed the guard entry. If the
         // sheet is still raised, put a guard back so the next Back collapses it
         // instead of leaving Wander.
+        if (state.snap !== 'peek') {
+          backGuardRef.current = Date.now();
+          window.history.pushState({ ...window.history.state, wanderSheetGuard: backGuardRef.current }, '');
+        }
+        return;
+      }
+      if (state.meetup) {
+        setMeetup(null);
+        setMeetupPlaces(null);
+        setSelectedMeetup(null);
+        // Meetup closed; the sheet may still be raised, so keep a guard for
+        // the next Back (to collapse it to peek or fall through to the card).
         if (state.snap !== 'peek') {
           backGuardRef.current = Date.now();
           window.history.pushState({ ...window.history.state, wanderSheetGuard: backGuardRef.current }, '');
@@ -398,6 +427,19 @@ const Wander = () => {
     }
     return byMember;
   }, [familyMembers, peopleDirectory]);
+  /** Sharing members for the meetup picker: whoever has a fix, minus me. */
+  const meetupMembers = useMemo(() => {
+    const seen = new Set<string>();
+    const out: { username: string; name: string }[] = [];
+    for (const m of familyMembers) {
+      if (m.lat == null || m.lon == null) continue;
+      const username = (memberPeople.get(m.id)?.username ?? m.id.replace(/^(person|user)\./, '')).toLowerCase();
+      if (!username || username === currentUsername || seen.has(username)) continue;
+      seen.add(username);
+      out.push({ username, name: m.name });
+    }
+    return out;
+  }, [familyMembers, memberPeople, currentUsername]);
   /** People grouped by the place they are in, for the "Merge nearby" view. */
   const memberGroups = useMemo(() => groupByPlace(familyMembers), [familyMembers]);
   /** How many phones are reporting a position, for the "N of M sharing" line. */
@@ -430,6 +472,16 @@ const Wander = () => {
   useEffect(() => {
     closeMemberRef.current = closeMember;
   });
+  // Meetup hands its chosen place to directions: close the meetup first so the
+  // Back guard has no stale meetup entry left behind.
+  const openDirectionsFromMeetup = useCallback(
+    (to: RouteEnd) => {
+      closeMeetup();
+      closeMember();
+      openDirections(to);
+    },
+    [closeMeetup, closeMember, openDirections],
+  );
   /** Choose a member: show their card, raised halfway on a phone. */
   const chooseMember = useCallback(
     (id: string) => {
@@ -455,11 +507,11 @@ const Wander = () => {
 
   // All Trips already owns a history entry of its own, so Back closes it
   // there; guarding the sheet would sit on top of that entry and swallow it.
-  const needsBackGuard = phone && !showAllTrips && (navigation !== null || directionsTo !== null || focusMember !== null || sheetSnap !== 'peek');
+  const needsBackGuard = phone && !showAllTrips && (navigation !== null || directionsTo !== null || meetup !== null || focusMember !== null || sheetSnap !== 'peek');
   // Keep the popstate handler's snapshot current without reading state through
   // a stale closure: the handler is registered once for the page's lifetime.
   useEffect(() => {
-    backStateRef.current = { navigation: navigation !== null, directions: directionsTo !== null, member: focusMember !== null, snap: sheetSnap };
+    backStateRef.current = { navigation: navigation !== null, directions: directionsTo !== null, meetup: meetup !== null, member: focusMember !== null, snap: sheetSnap };
   });
   useEffect(() => {
     if (!phone) return;
@@ -2046,6 +2098,9 @@ const Wander = () => {
             following={mapFollowing}
             onFollowingChange={setMapFollowing}
             routeDurationLabels={!navigation}
+            meetupPlaces={meetupPlaces}
+            selectedMeetup={selectedMeetup}
+            onSelectMeetup={setSelectedMeetup}
           />
           {navigation && (
             <NavigationView
@@ -2069,7 +2124,20 @@ const Wander = () => {
           label="Wander family"
           testId="wander-sheet"
         >
-          {directionsTo ? (
+          {meetup ? (
+            <div className="pt-1">
+              <MeetupPanel
+                currentUsername={currentUsername}
+                members={meetupMembers}
+                focusUsername={meetup.focus ?? null}
+                onClose={closeMeetup}
+                onDirections={openDirectionsFromMeetup}
+                onPlacesChange={setMeetupPlaces}
+                selected={selectedMeetup}
+                onSelect={setSelectedMeetup}
+              />
+            </div>
+          ) : directionsTo ? (
             <div className="pt-1">{directionsPanel}</div>
           ) : showAllTrips ? (
             <div className="space-y-4">{tripsSection}</div>
@@ -2086,6 +2154,7 @@ const Wander = () => {
                     ? () => openDirections({ name: focusCard.name, lat: focusCard.lat!, lon: focusCard.lon! })
                     : undefined
                 }
+                onMeet={() => openMeetup('person', focusUsername)}
               />
             </div>
           ) : (
@@ -2141,6 +2210,17 @@ const Wander = () => {
                   </button>
                 </div>
               </div>
+
+              {/* Meet in the middle opens the meetup sheet with only you picked. */}
+              <button
+                type="button"
+                data-testid="meetup-open-family"
+                onClick={() => openMeetup('family')}
+                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-sky-500/15 text-sm font-semibold text-sky-200 ring-1 ring-sky-400/30 hover:bg-sky-500/25"
+              >
+                <Users size={16} />
+                Meet in the middle
+              </button>
 
               <SafetyButtons fill />
 
@@ -2276,6 +2356,9 @@ const Wander = () => {
           routes={directionsTo ? directions.data?.routes ?? null : null}
           selectedRoute={chosenRoute}
           onSelectRoute={setChosenRoute}
+          meetupPlaces={meetupPlaces}
+          selectedMeetup={selectedMeetup}
+          onSelectMeetup={setSelectedMeetup}
         />
 
         {directionsPanel}

@@ -134,6 +134,12 @@ interface LiveFamilyMapProps {
   onFollowingChange?: (following: boolean) => void;
   /** Route duration chips are useful for choices, but clutter active navigation. */
   routeDurationLabels?: boolean;
+  /** Result places from meet in the middle, drawn as numbered pins while the meetup sheet is up. */
+  meetupPlaces?: { name: string; lat: number; lon: number }[] | null;
+  /** Which meetup pin is highlighted; matches the selected sheet row. */
+  selectedMeetup?: number | null;
+  /** Tapping a meetup pin selects that place, like tapping its row. */
+  onSelectMeetup?: (index: number) => void;
 }
 
 const NO_ROUTES: DirectionsRoute[] = [];
@@ -178,6 +184,9 @@ export default function LiveFamilyMap({
   following = true,
   onFollowingChange,
   routeDurationLabels = true,
+  meetupPlaces = null,
+  selectedMeetup = null,
+  onSelectMeetup,
 }: LiveFamilyMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   /** Read once at mount: the credit style is fixed for this map's lifetime. */
@@ -959,6 +968,68 @@ export default function LiveFamilyMap({
       labelMarkersRef.current = [];
     };
   }, [shownRoutes, selectedRoute, routeDurationLabels]);
+  // Meet-in-the-middle pins: numbered like the sheet's rows, so tapping a pin
+  // picks the row and vice versa. Same marker pattern as the duration chips.
+  const meetupMarkersRef = useRef<Marker[]>([]);
+  const meetupSelectRef = useRef(onSelectMeetup);
+  useEffect(() => {
+    meetupSelectRef.current = onSelectMeetup;
+  }, [onSelectMeetup]);
+  const meetupPlacesKey = (meetupPlaces ?? []).map((p) => `${p.name}:${p.lat},${p.lon}`).join('|');
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    meetupMarkersRef.current.forEach((marker) => marker.remove());
+    meetupMarkersRef.current = [];
+    const places = meetupPlaces ?? [];
+    if (places.length === 0) return;
+    const markers = places.map((place, index) => {
+      const element = document.createElement('button');
+      element.type = 'button';
+      element.dataset.testid = 'meetup-pin';
+      element.setAttribute('aria-pressed', index === selectedMeetup ? 'true' : 'false');
+      element.setAttribute('aria-label', `Meet at ${place.name}`);
+      element.textContent = String(index + 1);
+      element.className = index === selectedMeetup
+        ? 'flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-sky-400 text-[13px] font-bold text-slate-950 shadow ring-2 ring-white/70'
+        : 'flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-slate-900/90 text-[13px] font-bold text-white shadow ring-1 ring-white/40';
+      element.addEventListener('click', () => meetupSelectRef.current?.(index));
+      const marker = new Marker({ element, anchor: 'center' });
+      marker.setLngLat([place.lon, place.lat]).addTo(map);
+      return marker;
+    });
+    meetupMarkersRef.current = markers;
+    return () => {
+      markers.forEach((marker) => marker.remove());
+      if (meetupMarkersRef.current === markers) meetupMarkersRef.current = [];
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meetupPlacesKey, selectedMeetup]);
+  // Frame the meetup pins once per result set; a later press of a row must not refit.
+  const meetupFitRef = useRef<string | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    const places = meetupPlaces ?? [];
+    if (!map || places.length === 0) {
+      if (places.length === 0) meetupFitRef.current = null;
+      return;
+    }
+    if (meetupFitRef.current === meetupPlacesKey) return;
+    meetupFitRef.current = meetupPlacesKey;
+    const west = Math.min(...places.map((p) => p.lon));
+    const south = Math.min(...places.map((p) => p.lat));
+    const east = Math.max(...places.map((p) => p.lon));
+    const north = Math.max(...places.map((p) => p.lat));
+    // Keep the pins in the part of the map the sheet does not cover.
+    const mapHeight = map.getContainer().clientHeight;
+    const bottom = 48 + Math.max(0, Math.min(bottomInsetRef.current, mapHeight * 0.67 - 96));
+    map.fitBounds([[west, south], [east, north]], {
+      padding: { top: 64, left: 48, right: 48, bottom },
+      maxZoom: 14,
+      duration: 800,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meetupPlacesKey]);
   // Frame a new route once; picking an alternative or a new poll leaves the view alone.
   const framedRouteRef = useRef<string | null>(null);
   useEffect(() => {
