@@ -961,6 +961,11 @@ class VoicePendingEnrolment(SQLModel, table=True):  # type: ignore
     satellite: str | None = None
     model: str
     samples: str = "[]"
+    #: True when the take was taught at a shared satellite and must await the
+    #: owner's approval. Approved shared takes may displace the oldest existing
+    #: enrolled samples; regular enrolments never evict samples already in the
+    #: profile (they fill only free places).
+    require_approval: bool = False
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 

@@ -1924,9 +1924,16 @@ def approve_pending_voice(
     """Approve satellite takes taught for the caller: they join the caller's profile.
 
     Only the person they were taught for can approve them (anyone else gets a
-    404, as if there were nothing). Takes already in the profile are never
-    evicted to make room: if the caller enrolled elsewhere meanwhile, the
-    pending takes must sound like that profile and fill only free places.
+    404, as if there were nothing).
+
+    Regular enrolments: takes already in the profile are never evicted to make
+    room. If the caller enrolled elsewhere meanwhile, the pending takes must
+    sound like that profile and fill only free places.
+
+    Shared satellite enrolments (``require_approval``): newly approved takes
+    always survive, so they may displace the oldest existing enrolled samples
+    (oldest without per-window partials evicted first). Auto-added samples keep
+    their own cap and are never evicted by enrolled ones.
     """
     live = {r.session: r for r in _pending_enrolments(session, user.username)}
     row = live.get(pending_id)
@@ -1946,8 +1953,27 @@ def approve_pending_voice(
                 ),
             )
     enrolled = [x for x in existing if x.get("source") != voice.AUTO_SOURCE]
-    added = pending[:max(0, voice.MAX_SAMPLES - len(enrolled))]
-    samples = voice.trim(existing + added)
+    if row.require_approval:
+        # Shared satellite: newly approved takes always survive, so they may
+        # displace the oldest existing enrolled samples (oldest without
+        # partials evicted first). Auto-added samples keep their own cap and
+        # are never evicted by enrolled ones.
+        added = list(pending)[: voice.MAX_SAMPLES]
+        room = voice.MAX_SAMPLES - len(added)
+        kept_existing = []
+        if room > 0:
+            ranked = sorted(
+                enrolled,
+                key=lambda s: (bool(s.get("partials")), s.get("recorded_at") or ""),
+            )
+            kept_existing = ranked[-room:]
+        auto = [x for x in existing if x.get("source") == voice.AUTO_SOURCE]
+        samples = kept_existing + added + auto
+    else:
+        # Regular enrolment: never evict samples already in the profile;
+        # pending takes fill only free places.
+        added = pending[:max(0, voice.MAX_SAMPLES - len(enrolled))]
+        samples = voice.trim(existing + added)
     if profile is None:
         profile = VoiceSignature(username=user.username, model=voice.MODEL)
     profile.model = voice.MODEL
@@ -2156,6 +2182,13 @@ class VoiceEnrollRequest(BaseModel):
     session: str
     #: The satellite it was spoken at, for the audit trail.
     satellite: str | None = None
+    #: When true (enrolling from a shared satellite), stage every take in
+    #: ``VoicePendingEnrolment`` awaiting the owner's approval instead of writing
+    #: it straight to the profile - even when the person already has one.
+    require_approval: bool = False
+    #: Per-window vectors the proxy kept for this take, preserved with the sample
+    #: so they can later be used for matching (``voice.valid_partials``).
+    partials: list[list[float]] | None = None
 
 
 @app.post("/api/voice/enroll", dependencies=[Depends(require_internal)])
@@ -2173,6 +2206,11 @@ def enroll_voice_from_satellite(request: Request, req: VoiceEnrollRequest, sessi
     * The person has none: the takes are held apart, in
       ``VoicePendingEnrolment`` (``PENDING``), until the person approves them
       from their own signed-in app. Nothing in a profile is touched or evicted.
+
+    When ``require_approval`` is true (a shared satellite), every take is staged
+    in ``VoicePendingEnrolment`` awaiting approval - even if the person already
+    has a voice profile - so nobody at a shared speaker can overwrite it without
+    the owner tapping Approve in their own app.
 
     Either way someone else stepping in halfway is refused (422).
     """
@@ -2193,6 +2231,7 @@ def enroll_voice_from_satellite(request: Request, req: VoiceEnrollRequest, sessi
         "recorded_at": datetime.now(UTC).isoformat(),
         "source": "satellite",
         "session": req.session,
+        "partials": voice.valid_partials(req.partials),
     }
     pending = session.get(VoicePendingEnrolment, req.session)
     if pending is not None and pending.username != req.username:
@@ -2200,7 +2239,7 @@ def enroll_voice_from_satellite(request: Request, req: VoiceEnrollRequest, sessi
     row = session.get(VoiceSignature, req.username)
     samples = voice.load_samples(row.samples) if row and row.model == voice.MODEL else []
 
-    if row is not None and samples and pending is None:
+    if not req.require_approval and row is not None and samples and pending is None:
         this_session = [s for s in samples if s.get("session") == req.session]
         reference, against = (this_session, "the earlier ones") if this_session else (samples, "your voice profile")
         score = voice.cosine(embedding, voice.centroid(reference))
@@ -2237,8 +2276,10 @@ def enroll_voice_from_satellite(request: Request, req: VoiceEnrollRequest, sessi
     held = [*held, take][-voice.MAX_SAMPLES:]
     if pending is None:
         pending = VoicePendingEnrolment(session=req.session, username=req.username,
-                                        satellite=req.satellite, model=voice.MODEL)
+                                        satellite=req.satellite, model=voice.MODEL,
+                                        require_approval=req.require_approval)
     pending.samples = json.dumps(held)
+    pending.require_approval = req.require_approval
     pending.updated_at = datetime.now(UTC)
     session.add(pending)
     session.commit()
@@ -9444,6 +9485,22 @@ def internal_household(session: Session = Depends(get_session), _: None = Depend
         if not _is_system_default_user(user) and not getattr(user, "is_test_account", False)
     ]
     return {"status": "SUCCESS", "members": len(usernames), "usernames": usernames}
+
+
+@app.get("/api/internal/household-users", dependencies=[Depends(require_internal)])
+def internal_household_users(session: Session = Depends(get_session)):
+    """Internal: the household's people with the names they go by.
+
+    Used by a shared voice satellite to match a spoken first name ("Michelle")
+    to a household user ("Michele") before opening a shared teaching session.
+    Excludes the system-default / household account.
+    """
+    users = [
+        {"username": user.username, "display_name": user.display_name or user.username}
+        for user in session.exec(select(User)).all()
+        if not _is_system_default_user(user) and not getattr(user, "is_test_account", False)
+    ]
+    return {"status": "SUCCESS", "users": users}
 
 
 @app.get("/api/internal/may-view-raw")
