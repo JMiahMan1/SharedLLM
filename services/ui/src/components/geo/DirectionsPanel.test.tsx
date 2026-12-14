@@ -110,6 +110,21 @@ describe('DirectionsPanel', () => {
     await userEvent.click(screen.getByRole('radio', { name: 'Walk' }));
     expect(onModeChange).toHaveBeenCalledWith('walking');
   });
+
+  it('starts the selected route only when the phone supplies a handler', async () => {
+    const onStart = vi.fn();
+    renderPanel({ onStart });
+    const start = await screen.findByRole('button', { name: 'Start' });
+    await userEvent.click(start);
+    expect(onStart).toHaveBeenCalledWith(fast);
+  });
+
+  it('keeps the external hand-off without a Start button by default', async () => {
+    renderPanel();
+    await screen.findByTestId('directions-summary');
+    expect(screen.queryByRole('button', { name: 'Start' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Open in another maps app/ })).toBeInTheDocument();
+  });
 });
 
 describe('route helpers', () => {
