@@ -1173,8 +1173,9 @@ export default function LiveFamilyMap({
         {searchable && !followActive && (
           // Right of the zoom buttons (top-left; 44px wide on touch, plus
           // their 10px offset and ring, so left-16 clears them) so neither
-          // covers the other.
-          <div className="absolute left-16 right-2 top-2 z-10 sm:left-auto sm:w-80">
+          // covers the other. Above the place kind row (z-20), so the search
+          // results that drop over it stay tappable.
+          <div className="absolute left-16 right-2 top-2 z-20 sm:left-auto sm:w-80">
             <PlaceSearch onPick={showSearchPick} localPlaces={searchPlaces} getNear={getSearchNear} />
           </div>
         )}
