@@ -10,7 +10,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Battery, BatteryCharging, Check, MapPin, MessageCircle, Route, X } from 'lucide-react';
+import { Battery, BatteryCharging, Check, MapPin, MessageCircle, Route, Users, X } from 'lucide-react';
 import { api } from '../../services/api';
 import type { PersonWatch } from '../../types/api';
 import { personWatchesQueryKey, type ZonePlace } from '../../lib/wanderQueries';
@@ -33,6 +33,8 @@ interface PersonCardProps {
   onClose: () => void;
   /** Open directions to them; offered only when their position is known. */
   onDirections?: () => void;
+  /** Open "meet in the middle" with them; offered only when supplied. */
+  onMeet?: () => void;
 }
 
 /** A quiet one-line request state: text, not a spinner wall. */
@@ -59,7 +61,7 @@ const HOME_ZONE = 'zone.home';
 /** A newest stop whose last fix is this recent is where they still are. */
 const STILL_THERE_S = 10 * 60;
 
-export default function PersonCard({ member, username, avatar, places, onClose, onDirections }: PersonCardProps) {
+export default function PersonCard({ member, username, avatar, places, onClose, onDirections, onMeet }: PersonCardProps) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const user = username.toLowerCase();
@@ -251,6 +253,17 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
           >
             <Route size={15} />
             Directions
+          </button>
+        )}
+        {onMeet && (
+          <button
+            type="button"
+            data-testid="person-card-meet"
+            onClick={onMeet}
+            className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-sky-500/20 text-sm font-semibold text-sky-200 ring-1 ring-sky-400/30 hover:bg-sky-500/30"
+          >
+            <Users size={15} />
+            Meet
           </button>
         )}
         <button
