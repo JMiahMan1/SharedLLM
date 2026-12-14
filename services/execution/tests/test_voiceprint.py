@@ -52,6 +52,39 @@ def test_a_clip_without_enough_speech_is_refused():
         voiceprint.embed(_tone(0.5))
 
 
+def test_embed_samples_unpacks_resemblyzer_three_tuple(monkeypatch):
+    """Regression: ``embed_utterance(return_partials=True)`` returns
+    ``(embed, partial_embeds, wav_slices)``; a two-name unpack raised ValueError."""
+    import sys
+    import types
+
+    import numpy as np
+
+    embed = np.arange(256, dtype=np.float32)
+    partials = [
+        np.full(256, 0.5, dtype=np.float32),
+        np.full(256, 0.25, dtype=np.float32),
+    ]
+    wav_slices = [slice(0, 160), slice(160, 320)]
+
+    class FakeEncoder:
+        def embed_utterance(self, speech, return_partials=False):
+            assert return_partials is True
+            return embed, partials, wav_slices
+
+    fake_resemblyzer = types.ModuleType("resemblyzer")
+    fake_resemblyzer.preprocess_wav = lambda samples, source_sr: np.asarray(samples, dtype=np.float32)
+    monkeypatch.setitem(sys.modules, "resemblyzer", fake_resemblyzer)
+    monkeypatch.setattr(voiceprint, "_get_encoder", lambda: FakeEncoder())
+
+    signature = voiceprint.embed_samples(np.zeros(3 * voiceprint.SAMPLE_RATE, dtype=np.float32))
+
+    assert signature["embedding"] == [round(float(x), 6) for x in embed]
+    assert signature["partials"] == [[round(float(x), 6) for x in w] for w in partials]
+    assert signature["speech_seconds"] == 3.0
+    assert signature["model"] == voiceprint.MODEL
+
+
 def test_the_signature_route_is_registered():
     source = (Path(voiceprint.__file__).parent / "main.py").read_text()
     assert '@app.post("/voice/signature")' in source
