@@ -151,7 +151,7 @@ def embed_samples(samples: np.ndarray, min_speech_seconds: float = MIN_SPEECH_SE
             f"Only {speech_seconds:.1f}s of speech was heard; at least {min_speech_seconds:.0f}s is needed. "
             "Speak a full sentence close to the microphone."
         )
-    vector, partials = _get_encoder().embed_utterance(speech, return_partials=True)
+    vector, partials, _ = _get_encoder().embed_utterance(speech, return_partials=True)
     windows = [[round(float(x), 6) for x in w] for w in list(partials)[:PARTIALS_MAX]]
     return {
         "embedding": [round(float(x), 6) for x in vector],
