@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+from typing import Any
 from unittest.mock import patch
 
 from cryptography.fernet import Fernet
@@ -283,3 +284,128 @@ def test_echo_dropin_bridge_auto_registers_hassmic_peer_sha256_fallback(monkeypa
     expected = hashlib.sha256(b"02:00:00:00:3E:F8").digest()[:8]
     assert peer.peer_id == expected
     assert peer.ip == "192.168.2.166"
+
+
+# -- a stand-in for another integration's own driver (e.g. ESPHome) -----------
+
+class _SpyDriver:
+    """Minimal driver standing in for a non-kiosk integration, recording calls."""
+
+    platform = "esphome"
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, str, dict[str, Any]]] = []
+
+    async def async_setup(self) -> None:
+        return None
+
+    async def async_call(self, entity: EntityEntry, domain: str, service: str,
+                         data: dict[str, Any]) -> Any:
+        self.calls.append((entity.entity_id, domain, service, dict(data)))
+        return None
+
+
+def _add_esphome_entity(hub: Hub, entity_id: str, platform: str = "esphome") -> _SpyDriver:
+    """Register a non-kiosk entity served by a foreign (ESPHome-style) driver."""
+    ent = EntityEntry(
+        entity_id=entity_id, platform=platform,
+        unique_id="ext-" + entity_id.split(".", 1)[1], name=entity_id)
+    hub.entities[entity_id] = ent
+    spy = _SpyDriver()
+    hub.platform_drivers[platform] = spy
+    return spy
+
+
+# -- H-1: non-kiosk entities keep their own drivers even with JarvisKioskHub --
+
+def test_non_kiosk_entities_route_to_esphome_with_no_kiosks():
+    """JarvisKioskHub active (build_app starts it), zero kiosks: non-kiosk entities
+    route to their own driver."""
+    _app, _runtime, hub, _store = _build_app()
+    spy = _add_esphome_entity(hub, "switch.esphome_dnd")
+    _call(hub, "switch", "turn_on", {"entity_id": "switch.esphome_dnd"})
+    # _dispatch_entities strips entity_id/target/area_id/device_id before calling the driver.
+    assert spy.calls == [("switch.esphome_dnd", "switch", "turn_on", {})]
+
+
+def test_non_kiosk_entities_route_to_their_own_driver_with_a_kiosk_connected():
+    """JarvisKioskHub active, one kiosk connected: non-kiosk entities still
+    route to their own driver, never to JarvisKioskDriver."""
+    app, _runtime, hub, _store = _build_app()
+    switch_spy = _add_esphome_entity(hub, "switch.esphome_dnd", "esphome_switch")
+    button_spy = _add_esphome_entity(hub, "button.esphome_end", "esphome_button")
+    sat_spy = _add_esphome_entity(hub, "assist_satellite.esphome_sat", "esphome_sat")
+    with TestClient(app) as client, _connect_kiosk(client, node="jarvis-show"):
+        _call(hub, "switch", "turn_on", {"entity_id": "switch.esphome_dnd"})
+        _call(hub, "button", "press", {"entity_id": "button.esphome_end"})
+        _call(hub, "assist_satellite", "announce",
+              {"entity_id": "assist_satellite.esphome_sat", "message": "Dinner is ready"})
+        _call(hub, "assist_satellite", "timer_event",
+              {"entity_id": "assist_satellite.esphome_sat", "event": "started",
+               "timer_id": "t1", "total_seconds": 600, "seconds_left": 600,
+               "is_active": True})
+    assert switch_spy.calls == [("switch.esphome_dnd", "switch", "turn_on", {})]
+    assert button_spy.calls == [("button.esphome_end", "button", "press", {})]
+    assert sat_spy.calls == [
+        ("assist_satellite.esphome_sat", "assist_satellite", "announce",
+         {"message": "Dinner is ready"}),
+        ("assist_satellite.esphome_sat", "assist_satellite", "timer_event",
+         {"event": "started", "timer_id": "t1", "total_seconds": 600, "seconds_left": 600,
+          "is_active": True}),
+    ]
+
+
+# -- C-1: overlapping reconnect keeps the new WS live --------------------------
+
+def test_overlapping_reconnect_keeps_new_ws_live():
+    """A superseded stale socket never tears down the newer live connection or
+    marks its entities unavailable."""
+    app, _runtime, hub, _store = _build_app()
+    dev_id = [None]
+    with (
+        TestClient(app) as client,
+        _connect_kiosk(client, node="jarvis-show"),
+        _connect_kiosk(client, node="jarvis-show") as ws2,
+    ):
+        dev_id[0] = _devices(client)[0]["device_id"]
+        # Overlapping reconnect: a second hello for the same node while the first
+        # socket is still open. The old socket is superseded; ws2 stays live.
+        # New WS is live: a value-changing command is delivered on ws2.
+        _call(hub, "switch", "turn_on",
+              {"entity_id": "switch.jarvis_show_do_not_disturb"})
+        assert ws2.receive_json() == {"type": "set_dnd", "enabled": True}
+        devices = _devices(client)
+        assert len(devices) == 1
+        assert devices[0]["device_id"] == dev_id[0]
+        assert devices[0]["connected"] is True
+        st = hub.states.get("assist_satellite.jarvis_show")
+        assert st is not None and st.state != "unavailable"
+
+
+# -- M-4: Sendspin player discovered after kiosk hello still joins -------------
+
+def test_sendspin_player_discovered_after_hello_joins_kiosk():
+    """A music_assistant media_player registered after the kiosk said hello is
+    linked to the kiosk's device via the entity_registry_updated subscription."""
+    app, _runtime, hub, _store = _build_app()
+    dev_id = [None]
+    with TestClient(app) as client, _connect_kiosk(client, node="jarvis-show",
+                                                   sendspin_client_id="sendspin-jarvis-show"):
+        dev_id[0] = _devices(client)[0]["device_id"]
+        assert hub.entities.get("media_player.sendspin_jarvis_show") is None
+
+        async def _discover_after_hello() -> None:
+            ent = EntityEntry(
+                entity_id="media_player.sendspin_jarvis_show", platform="music_assistant",
+                unique_id="sendspin-jarvis-show", config_entry_id="jarvis_kiosk_hub",
+                name="Jarvis Show")
+            hub.entities[ent.entity_id] = ent
+            assert ent.device_id is None
+            hub.bus.fire("entity_registry_updated",
+                         {"action": "update", "entity_id": ent.entity_id})
+            await asyncio.sleep(0.05)  # let the subscribed _on_entity_registry_updated run
+
+        asyncio.run(_discover_after_hello())
+        ent = hub.entities["media_player.sendspin_jarvis_show"]
+        dev = hub.devices[dev_id[0]]
+        assert ent.device_id == dev.id

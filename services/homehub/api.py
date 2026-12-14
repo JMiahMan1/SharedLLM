@@ -1439,6 +1439,12 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
     from services.homehub import echo_dropin_bridge as _echo_dropin_bridge
 
     bridge = _echo_dropin_bridge.EchoDropInBridge()
+    try:
+        bridge.load_network_key_from_env()
+        log.info("echo drop-in network key loaded from HOMEHUB_ECHO_MESH_KEY")
+    except _echo_dropin_bridge.DropInBridgeError as exc:
+        # Never log the key value itself: only whether it is configured.
+        log.warning("echo drop-in not configured: %s", exc)
     app.state.echo_dropin_bridge = bridge
     runtime.hub.echo_dropin_bridge = bridge
 

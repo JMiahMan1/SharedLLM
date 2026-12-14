@@ -324,11 +324,23 @@ async def kiosk_ws(websocket: WebSocket):
         try:
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         finally:
+            pending = [task for task in tasks if not task.done()]
             for task in tasks:
                 task.cancel()
+            if pending:
+                with contextlib.suppress(Exception):
+                    # return_exceptions=True never raises; suppress is defensive.
+                    await asyncio.gather(*pending, return_exceptions=True)
+            # Consume every done task's result so none leaks or surfaces as an
+            # unretrieved-exception warning after the sockets close.
             for task in tasks:
-                with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await task
+                if task.done() and not task.cancelled():
+                    try:
+                        task.result()
+                    except asyncio.CancelledError:
+                        pass
+                    except Exception:
+                        log.exception("[kiosk] pump task failed")
     finally:
         with contextlib.suppress(Exception):
             if entered and conn is not None and hasattr(conn, "__aexit__"):
