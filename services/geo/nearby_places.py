@@ -52,6 +52,8 @@ def parse_kinds(raw: str | list[str]) -> list[str]:
     kinds: list[str] = []
     for part in parts:
         kind = part.strip().lower()
+        if not kind:
+            continue  # a trailing or doubled comma is not a kind
         if kind not in KINDS:
             raise ValueError(f"unknown place kind: {kind!r}")
         if kind not in kinds:
@@ -68,31 +70,47 @@ def clamp(radius_m: float, limit: int) -> tuple[int, int]:
     return radius, count
 
 
-def build_query(kind: str) -> str:
-    """The SQL for one kind: $1 lat, $2 lon, $3 west, $4 south, $5 east,
-    $6 north, $7 radius_m, $8 limit. The (class, type) pairs come only from
-    KINDS, never from caller text.
+def build_query(kinds: list[str]) -> str:
+    """The SQL for all the asked kinds in one scan: $1 lat, $2 lon, $3 west,
+    $4 south, $5 east, $6 north, $7 radius_m, $8 per-kind limit. The (class,
+    type) pairs come only from KINDS, never from caller text.
     """
-    if kind not in KINDS:
-        raise ValueError(f"unknown place kind: {kind!r}")
-    pairs = ", ".join(f"('{osm_class}','{osm_type}')" for osm_class, osm_type in KINDS[kind])
+    for kind in kinds:
+        if kind not in KINDS:
+            raise ValueError(f"unknown place kind: {kind!r}")
+    whens = []
+    for kind in kinds:
+        kind_pairs = ", ".join(f"('{osm_class}','{osm_type}')" for osm_class, osm_type in KINDS[kind])
+        whens.append(f"WHEN (class, type) IN ({kind_pairs}) THEN '{kind}'")
+    case = " ".join(whens)
+    class_list = ", ".join(
+        f"'{osm_class}'" for osm_class in dict.fromkeys(osm_class for kind in kinds for osm_class, _ in KINDS[kind])
+    )
+    pairs = ", ".join(f"('{osm_class}','{osm_type}')" for kind in kinds for osm_class, osm_type in KINDS[kind])
     # The envelope filter runs on plain geometry so Postgres uses the GIST
     # index; without it the radius filter alone read the whole region and the
-    # query took 10 s.
+    # query took 10 s. The plain class IN (...) line is on purpose: it lets
+    # Postgres drop most rows before the pair check.
     return f"""
-SELECT osm_type, osm_id, class, type, name->'name' AS name,
-       extratags->'brand' AS brand, extratags->'cuisine' AS cuisine,
-       extratags->'opening_hours' AS opening_hours,
-       COALESCE(housenumber, address->'housenumber') AS housenumber, address->'street' AS street,
-       ST_Y(centroid) AS lat, ST_X(centroid) AS lon,
-       ST_Distance(centroid::geography, ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography) AS distance_m
-FROM placex
-WHERE geometry && ST_MakeEnvelope($3, $4, $5, $6, 4326)
-  AND name ? 'name'
-  AND (class, type) IN ({pairs})
-  AND ST_DWithin(centroid::geography, ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography, $7)
-ORDER BY distance_m
-LIMIT $8
+SELECT * FROM (
+  SELECT osm_type, osm_id, class, type, name->'name' AS name,
+         extratags->'brand' AS brand, extratags->'cuisine' AS cuisine,
+         extratags->'opening_hours' AS opening_hours,
+         COALESCE(housenumber, address->'housenumber') AS housenumber, address->'street' AS street,
+         ST_Y(centroid) AS lat, ST_X(centroid) AS lon,
+         ST_Distance(centroid::geography, ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography) AS distance_m,
+         CASE {case} END AS kind,
+         row_number() OVER (PARTITION BY CASE {case} END ORDER BY
+           ST_Distance(centroid::geography, ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography)) AS kind_rank
+  FROM placex
+  WHERE geometry && ST_MakeEnvelope($3, $4, $5, $6, 4326)
+    AND name ? 'name'
+    AND class IN ({class_list})
+    AND (class, type) IN ({pairs})
+    AND ST_DWithin(centroid::geography, ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography, $7)
+) ranked
+WHERE kind_rank <= $8
+ORDER BY kind, distance_m
 """
 
 
@@ -174,11 +192,19 @@ def _place(row, kind: str) -> dict:
     return place
 
 
-async def query_kind(conn, kind: str, lat: float, lon: float, radius_m: int, limit: int) -> list[dict]:
-    """Ask the database for one kind of place, nearest first."""
+async def query_kinds(conn, kinds: list[str], lat: float, lon: float, radius_m: int, per_kind: int) -> dict[str, list[dict]]:
+    """Ask the database for all the asked kinds in one query.
+
+    Returns each asked kind's places nearest first, already passed through
+    _place; $7 goes to Postgres as a float because the radius filter is
+    metres, not degrees.
+    """
     west, south, east, north = envelope(lat, lon, radius_m)
-    rows = await conn.fetch(build_query(kind), lat, lon, west, south, east, north, radius_m, limit)
-    return [_place(row, kind) for row in rows]
+    rows = await conn.fetch(build_query(kinds), lat, lon, west, south, east, north, float(radius_m), per_kind)
+    places: dict[str, list[dict]] = {kind: [] for kind in kinds}
+    for row in rows:  # the SQL orders by kind then distance, so appending keeps each kind nearest first
+        places[row["kind"]].append(_place(row, row["kind"]))
+    return places
 
 
 def _warn_unavailable(reason: str) -> None:
@@ -224,10 +250,8 @@ async def nearby(lat: float, lon: float, radius_m: float, kinds: str | list[str]
     try:
         pool = await _pool()
         async with pool.acquire() as conn:
-            per_kind: dict[str, list[dict]] = {}
-            for kind in asked:
-                rows = await query_kind(conn, kind, lat, lon, radius, count * FETCH_MULTIPLIER)
-                per_kind[kind] = dedupe(rows)
+            fetched = await query_kinds(conn, asked, lat, lon, radius, count * FETCH_MULTIPLIER)
+            per_kind = {kind: dedupe(places) for kind, places in fetched.items()}
     except Exception as exc:  # any pool or query failure: report, never raise
         _warn_unavailable(f"{type(exc).__name__}: {exc}")
         return {"available": False, "places": []}
