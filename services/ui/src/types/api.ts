@@ -2739,6 +2739,35 @@ export interface DirectionsRoute {
   label?: 'fastest' | 'fewest_turns' | 'no_highway' | 'shortest' | null;
 }
 
+export type NearbyKind = 'food' | 'park' | 'fuel' | 'shop';
+
+export interface FuelPrices {
+  source: string;
+  regular: number;
+  diesel?: number;
+}
+
+/** A place returned by the nearby search (GET /api/geo/places/nearby). */
+export interface NearbyPlace {
+  id: string;
+  name: string;
+  kind: NearbyKind;
+  type: string;
+  lat: number;
+  lon: number;
+  distance_m: number;
+  brand?: string;
+  cuisine?: string;
+  opening_hours?: string;
+  address?: string;
+}
+
+export interface NearbyPlacesResponse {
+  available: boolean;
+  places: NearbyPlace[];
+  fuel_prices?: FuelPrices;
+}
+
 /** One place of a meetup (GET /api/geo/meetup). */
 export interface MeetupPlace {
   name: string;
@@ -2746,6 +2775,10 @@ export interface MeetupPlace {
   lon: number;
   max_s: number;
   per_person: Record<string, number>;
+  kind?: NearbyKind;
+  type?: string;
+  brand?: string;
+  address?: string;
 }
 
 export interface MeetupResponse {
@@ -2753,6 +2786,7 @@ export interface MeetupResponse {
   people: string[];
   skipped: { user_id: string; reason: string }[];
   places: MeetupPlace[];
+  fuel_prices?: FuelPrices;
 }
 
 export interface DirectionsResponse {

@@ -620,6 +620,38 @@ export async function mockFamilyPages(page: Page, opts: { today?: Date } = {}): 
       await new Promise((resolve) => setTimeout(resolve, 1500));
       return route.fulfill({ json: { status: 'SUCCESS', detail: { messages: [] } } }).catch(() => {});
     }
+    // Nearby places: answer depends on requested kinds; fuel prices only when fuel is asked.
+    if (p === '/api/geo/places/nearby') {
+      const kinds = (url.searchParams.get('kinds') ?? '').split(',').map((k) => k.trim()).filter(Boolean);
+      const catalog: Record<string, Array<{ id: string; name: string; kind: string; type: string; lat: number; lon: number; distance_m: number; address?: string }>> = {
+        food: [
+          { id: 'food-1', name: "Corner Diner", kind: 'food', type: 'restaurant', lat: HOME.lat + 0.002, lon: HOME.lon + 0.001, distance_m: 320, address: '12 Main St' },
+          { id: 'food-2', name: 'Bean Cafe', kind: 'food', type: 'cafe', lat: HOME.lat - 0.001, lon: HOME.lon + 0.002, distance_m: 540 },
+        ],
+        park: [
+          { id: 'park-1', name: 'City Park', kind: 'park', type: 'park', lat: HOME.lat + 0.003, lon: HOME.lon - 0.001, distance_m: 410, address: '100 Park Ave' },
+          { id: 'park-2', name: 'Kids Playground', kind: 'park', type: 'playground', lat: HOME.lat - 0.002, lon: HOME.lon - 0.002, distance_m: 680 },
+        ],
+        fuel: [
+          { id: 'fuel-1', name: 'Shell', kind: 'fuel', type: 'fuel', lat: HOME.lat + 0.004, lon: HOME.lon + 0.003, distance_m: 750, address: '500 Broadway' },
+          { id: 'fuel-2', name: 'Sinclair', kind: 'fuel', type: 'fuel', lat: HOME.lat - 0.003, lon: HOME.lon + 0.001, distance_m: 900 },
+        ],
+        shop: [
+          { id: 'shop-1', name: 'King Soopers', kind: 'shop', type: 'supermarket', lat: HOME.lat + 0.001, lon: HOME.lon - 0.003, distance_m: 480, address: '200 Market St' },
+          { id: 'shop-2', name: 'Ace Hardware', kind: 'shop', type: 'hardware', lat: HOME.lat - 0.004, lon: HOME.lon - 0.001, distance_m: 1100 },
+        ],
+      };
+      const places = kinds.flatMap((kind) => (catalog[kind] ?? []).slice(0, 2));
+      const body: Record<string, unknown> = { available: true, places };
+      if (kinds.includes('fuel')) {
+        body.fuel_prices = {
+          source: 'Colorado state average',
+          regular: 3.41,
+          ...(url.searchParams.get('fuel') === 'diesel' ? { diesel: 3.89 } : {}),
+        };
+      }
+      return route.fulfill({ json: body });
+    }
     // Meet in the middle: the answer depends on how many people were asked
     // about, so it lives here rather than in answer(). People with no shared
     // location cannot be routed; Home and Riverside stand in for the two
@@ -631,10 +663,34 @@ export async function mockFamilyPages(page: Page, opts: { today?: Date } = {}): 
         return route.fulfill({ status: 400, json: { detail: 'Fewer than two people can be located' } });
       }
       const mode = url.searchParams.get('mode') === 'walking' ? 'walking' : 'driving';
-      const buildPlace = (name: string, lat: number, lon: number, base: number) => {
+      const kinds = (url.searchParams.get('kinds') ?? '').split(',').map((k) => k.trim()).filter(Boolean);
+      const buildPlace = (name: string, lat: number, lon: number, base: number, extra: Record<string, unknown> = {}) => {
         const per_person = Object.fromEntries(people.map((person, i) => [person, base + i * 120]));
-        return { name, lat, lon, max_s: Math.max(...Object.values(per_person)), per_person };
+        return { name, lat, lon, max_s: Math.max(...Object.values(per_person)), per_person, ...extra };
       };
+      if (kinds.length > 0) {
+        const catalog: Record<string, Array<{ name: string; kind: string; type: string; lat: number; lon: number; base: number }>> = {
+          food: [
+            { name: "Corner Diner", kind: 'food', type: 'restaurant', lat: HOME.lat + 0.002, lon: HOME.lon + 0.001, base: 540 },
+            { name: 'Bean Cafe', kind: 'food', type: 'cafe', lat: HOME.lat - 0.001, lon: HOME.lon + 0.002, base: 720 },
+          ],
+          park: [
+            { name: 'City Park', kind: 'park', type: 'park', lat: HOME.lat + 0.003, lon: HOME.lon - 0.001, base: 600 },
+            { name: 'Kids Playground', kind: 'park', type: 'playground', lat: HOME.lat - 0.002, lon: HOME.lon - 0.002, base: 900 },
+          ],
+          fuel: [
+            { name: 'Shell', kind: 'fuel', type: 'fuel', lat: HOME.lat + 0.004, lon: HOME.lon + 0.003, base: 660 },
+            { name: 'Sinclair', kind: 'fuel', type: 'fuel', lat: HOME.lat - 0.003, lon: HOME.lon + 0.001, base: 840 },
+          ],
+          shop: [
+            { name: 'King Soopers', kind: 'shop', type: 'supermarket', lat: HOME.lat + 0.001, lon: HOME.lon - 0.003, base: 480 },
+            { name: 'Ace Hardware', kind: 'shop', type: 'hardware', lat: HOME.lat - 0.004, lon: HOME.lon - 0.001, base: 960 },
+          ],
+        };
+        const places = kinds.flatMap((kind) => (catalog[kind] ?? []).slice(0, 2))
+          .map((entry) => buildPlace(entry.name, entry.lat, entry.lon, entry.base, { kind: entry.kind, type: entry.type }));
+        return route.fulfill({ json: { mode, people, skipped: [], places } });
+      }
       return route.fulfill({ json: {
         mode,
         people,
