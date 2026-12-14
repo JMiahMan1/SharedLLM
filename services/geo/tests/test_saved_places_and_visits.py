@@ -21,7 +21,7 @@ SPOT = (40.0225, -105.3257)
 
 class R:
     def __init__(self):
-        self.kv, self.h = {}, {}
+        self.kv, self.h, self.s = {}, {}, {}
 
     async def get(self, k):
         return self.kv.get(k)
@@ -43,6 +43,19 @@ class R:
 
     async def hdel(self, k, f):
         return 1 if self.h.get(k, {}).pop(f, None) is not None else 0
+
+    async def sadd(self, k, *members):
+        self.s.setdefault(k, set()).update(members)
+        return len(members)
+
+    async def srem(self, k, *members):
+        current = self.s.get(k, set())
+        before = len(current)
+        current.difference_update(members)
+        return before - len(current)
+
+    async def smembers(self, k):
+        return set(self.s.get(k, set()))
 
 
 # --- a place, as HomeHub answers it --------------------------------------
