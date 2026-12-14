@@ -27,6 +27,7 @@ test('the phone person card shows a member and a watch can be set and undone', a
   await expect(page.getByTestId('person-heading')).toBeVisible();
   // Today's mocked stops render, newest first.
   await expect(page.getByTestId('person-today')).toContainText('Left Home');
+  await page.screenshot({ path: '../../.tmp/wander-person-card-mobile.png' });
 
   // Setting "Gets home" tells the geo service to watch for the arrival;
   // tapping the chip again unsets it.
