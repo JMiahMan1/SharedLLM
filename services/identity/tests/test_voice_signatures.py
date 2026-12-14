@@ -10,6 +10,7 @@ import random
 import pytest
 from fastapi import Depends, HTTPException
 from fastapi.testclient import TestClient
+from sqlalchemy import inspect, text
 from sqlmodel import Session, SQLModel, StaticPool, create_engine, select
 
 import services.identity.main as identity_main
@@ -324,3 +325,40 @@ def test_require_approval_false_still_stores_directly_to_profile(client, session
     with Session(identity_main.engine) as s:
         assert session.get(VoicePendingEnrolment, "s2") is None
         assert voice.load_samples(s.get(VoiceSignature, "alex").samples)[-1]["source"] == "satellite"
+
+
+def test_older_voicependingenrolment_table_gains_require_approval(tmp_path, monkeypatch):
+    """An old DB whose voicependingenrolment predates ``require_approval`` gains
+    the column on startup instead of failing with "no such column"."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'old.db'}")
+    SQLModel.metadata.create_all(engine)
+    with engine.begin() as conn:
+        conn.execute(text('DROP TABLE voicependingenrolment'))
+        conn.execute(text(
+            'CREATE TABLE voicependingenrolment ('
+            '"session" VARCHAR NOT NULL PRIMARY KEY, '
+            '"username" VARCHAR NOT NULL, '
+            '"satellite" VARCHAR, '
+            '"model" VARCHAR NOT NULL, '
+            '"samples" VARCHAR NOT NULL DEFAULT \'[]\', '
+            '"created_at" DATETIME NOT NULL, '
+            '"updated_at" DATETIME NOT NULL)'
+        ))
+
+    monkeypatch.setattr(identity_main, "engine", engine)
+    identity_main._ensure_schema_upgrades()
+
+    columns = {column["name"]: column for column in inspect(engine).get_columns("voicependingenrolment")}
+    assert "require_approval" in columns
+    assert not columns["require_approval"]["nullable"]
+    assert str(columns["require_approval"]["default"]) == "0"
+
+    # The migrated column is usable: a row can be inserted without specifying it.
+    with Session(engine) as save:
+        save.add(VoicePendingEnrolment(
+            session="s1", username="alex", model=voice.MODEL, samples="[]",
+        ))
+        save.commit()
+    with Session(engine) as check:
+        assert check.get(VoicePendingEnrolment, "s1") is not None
+        assert check.get(VoicePendingEnrolment, "s1").require_approval is False
