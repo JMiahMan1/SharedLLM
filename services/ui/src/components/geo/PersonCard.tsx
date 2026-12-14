@@ -56,6 +56,8 @@ function twelveHour(hhmm: string): string {
 const clock = (at: number) => new Date(at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 const HOME_ZONE = 'zone.home';
+/** A newest stop whose last fix is this recent is where they still are. */
+const STILL_THERE_S = 10 * 60;
 
 export default function PersonCard({ member, username, avatar, places, onClose, onDirections }: PersonCardProps) {
   const queryClient = useQueryClient();
@@ -149,15 +151,21 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
 
   // Today's stops, newest first, at most six rows: one row per arrival and
   // one per departure ("5:30 Left Riverside Park").
+  // The newest stop's end is only their latest fix while they are still there,
+  // so it counts as "Left" once the day was fetched well after it.
   const todayRows = useMemo(() => {
     const rows: Array<{ at: number; text: string }> = [];
-    for (const stop of day.data?.stops ?? []) {
+    const stops = day.data?.stops ?? [];
+    const newest = stops.reduce((max, s) => Math.max(max, s.since), 0);
+    const fetchedAt = day.dataUpdatedAt / 1000;
+    for (const stop of stops) {
       const place = stop.place || 'somewhere';
-      if (stop.until > stop.since) rows.push({ at: stop.until, text: `Left ${place}` });
+      const stillThere = stop.since === newest && fetchedAt - stop.until < STILL_THERE_S;
+      if (stop.until > stop.since && !stillThere) rows.push({ at: stop.until, text: `Left ${place}` });
       rows.push({ at: stop.since, text: `Arrived at ${place}` });
     }
     return rows.sort((a, b) => b.at - a.at).slice(0, 6);
-  }, [day.data]);
+  }, [day.data, day.dataUpdatedAt]);
 
   const chip = (testId: string, label: string, waiting: boolean, onTap: () => void) => (
     <button

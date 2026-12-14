@@ -257,6 +257,32 @@ describe('PersonCard', () => {
     );
   });
 
+  it('does not say they left the place they are still at', async () => {
+    // The newest stop ends at their latest fix while they are still there.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(t(15, 45) * 1000));
+    try {
+      vi.mocked(api.getPersonDay).mockResolvedValue({
+        user: 'jordan',
+        day: localDay(),
+        points: [],
+        stops: [
+          { lat: 39.74, lon: -104.99, since: t(6), until: t(8), fixes: 10, place: 'Home' },
+          { lat: 39.75, lon: -105.0, since: t(8, 30), until: t(15, 40), fixes: 40, place: 'Riverside Park' },
+        ],
+        timeline: [],
+      } as never);
+      renderCard();
+      await waitFor(() => expect(screen.getAllByTestId('person-today-row')).toHaveLength(3));
+      const rows = screen.getAllByTestId('person-today-row');
+      expect(rows[0]).toHaveTextContent('Arrived at Riverside Park');
+      expect(rows[1]).toHaveTextContent('Left Home');
+      expect(screen.queryByText('Left Riverside Park')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('says quietly when there are no stops today', async () => {
     renderCard();
     expect(await screen.findByText('No stops recorded today yet.')).toBeInTheDocument();
