@@ -97,6 +97,25 @@ test('phone navigation follows the route and reroutes when off course', async ({
 
   await page.screenshot({ path: '../../.tmp/wander-navigate-mobile.png' });
 
+  // The map stays bare while navigating: no search, Gas or legend over it.
+  const map = page.getByTestId('live-family-map');
+  await expect(map.getByRole('combobox', { name: 'Search places' })).toHaveCount(0);
+  await expect(page.getByTestId('gas-toggle')).toHaveCount(0);
+  await expect(page.getByTestId('live-map-count')).toHaveCount(0);
+
+  // Panning stops following; Recentre brings it back.
+  const box = (await map.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 40, y + 60, { steps: 6 });
+  await page.mouse.up();
+  const recentre = page.getByRole('button', { name: 'Recentre' });
+  await expect(recentre).toBeVisible();
+  await recentre.click();
+  await expect(recentre).toHaveCount(0);
+
   // Move 200m off route: navigation asks for a new route and shows it.
   await context.setGeolocation({ latitude: 33.4273, longitude: -111.947535, accuracy: 10 });
   await page.waitForTimeout(300);

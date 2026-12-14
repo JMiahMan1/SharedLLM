@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Volume2, VolumeX } from 'lucide-react';
+import { LocateFixed, Volume2, VolumeX } from 'lucide-react';
 import { api } from '../../services/api';
 import { directionsQueryKey, type RouteEnd, type TravelMode } from '../../hooks/useDirections';
 import type { DirectionsRoute, RouteStep } from '../../types/api';
@@ -89,6 +89,9 @@ interface NavigationViewProps {
   positionError?: string | null;
   onRouteChange: (route: DirectionsRoute) => void;
   onEnd: () => void;
+  /** False once the driver pans the map away from their position. */
+  following?: boolean;
+  onRecentre?: () => void;
 }
 
 /** Phone navigation controls float over the same map used to choose the route. */
@@ -100,6 +103,8 @@ export default function NavigationView({
   positionError = null,
   onRouteChange,
   onEnd,
+  following = true,
+  onRecentre,
 }: NavigationViewProps) {
   const queryClient = useQueryClient();
   const [stepsOpen, setStepsOpen] = useState(false);
@@ -113,6 +118,8 @@ export default function NavigationView({
     state: NavState | null;
   }>({ route, position: null, state: null });
   const handledFixRef = useRef<NavPosition | null>(null);
+  const rerouteTimerRef = useRef<number | null>(null);
+  const onRouteChangeRef = useRef(onRouteChange);
   const offRouteFixesRef = useRef(0);
   const offRouteSinceRef = useRef(0);
   const lastRerouteAtRef = useRef(Number.NEGATIVE_INFINITY);
@@ -140,6 +147,16 @@ export default function NavigationView({
   const nextStepIndex = progress?.nextStep ? route.steps.indexOf(progress.nextStep) : -1;
 
   useEffect(() => {
+    onRouteChangeRef.current = onRouteChange;
+  });
+
+  const clearRerouteTimer = () => {
+    if (rerouteTimerRef.current !== null) window.clearTimeout(rerouteTimerRef.current);
+    rerouteTimerRef.current = null;
+  };
+
+  useEffect(() => {
+    clearRerouteTimer();
     handledFixRef.current = null;
     offRouteFixesRef.current = 0;
     offRouteSinceRef.current = 0;
@@ -149,6 +166,9 @@ export default function NavigationView({
   useEffect(() => {
     if (!position || !progress || progress.arrived || handledFixRef.current === position) return;
     handledFixRef.current = position;
+    // The pending re-route belongs to fixes, not renders: a parent re-render
+    // must not cancel it, so it lives in a ref and only a new fix replaces it.
+    clearRerouteTimer();
     if (!progress.offRoute) {
       offRouteFixesRef.current = 0;
       offRouteSinceRef.current = 0;
@@ -174,7 +194,7 @@ export default function NavigationView({
       }).then((answer) => {
         if (!activeRef.current) return;
         const nextRoute = answer.routes[0];
-        if (nextRoute) onRouteChange(nextRoute);
+        if (nextRoute) onRouteChangeRef.current(nextRoute);
       }).catch(() => {
         // The next off-route fix can try again after the cooldown.
       }).finally(() => {
@@ -192,14 +212,17 @@ export default function NavigationView({
       : Math.max(0, REROUTE_DELAY_MS - (now - offRouteSinceRef.current));
     const cooldownDelay = Math.max(0, REROUTE_COOLDOWN_MS - (now - lastRerouteAtRef.current));
     const delay = Math.max(triggerDelay, cooldownDelay);
-    const timer = window.setTimeout(startReroute, delay);
-    return () => window.clearTimeout(timer);
-  }, [destination, mode, position, progress, queryClient, onRouteChange]);
+    rerouteTimerRef.current = window.setTimeout(() => {
+      rerouteTimerRef.current = null;
+      startReroute();
+    }, delay);
+  }, [destination, mode, position, progress, queryClient]);
 
   useEffect(() => {
     activeRef.current = true;
     return () => {
       activeRef.current = false;
+      clearRerouteTimer();
     };
   }, []);
 
@@ -319,17 +342,28 @@ export default function NavigationView({
             {positionError}
           </p>
         )}
-        {speechAvailable && (
-          <button
-            type="button"
-            onClick={toggleMute}
-            aria-label={muted ? 'Unmute voice' : 'Mute voice'}
-            aria-pressed={muted}
-            className="pointer-events-auto ml-auto mt-2 flex h-12 w-12 items-center justify-center rounded-full bg-slate-950/90 text-white shadow-lg ring-1 ring-white/15"
-          >
-            {muted ? <VolumeX size={21} /> : <Volume2 size={21} />}
-          </button>
-        )}
+        <div className="mt-2 flex items-start justify-between gap-2">
+          {!following && onRecentre ? (
+            <button
+              type="button"
+              onClick={onRecentre}
+              className="pointer-events-auto flex min-h-12 items-center justify-center gap-2 rounded-full bg-slate-950/90 px-4 text-sm font-semibold text-white shadow-lg ring-1 ring-white/15"
+            >
+              <LocateFixed size={18} aria-hidden="true" /> Recentre
+            </button>
+          ) : <span />}
+          {speechAvailable && (
+            <button
+              type="button"
+              onClick={toggleMute}
+              aria-label={muted ? 'Unmute voice' : 'Mute voice'}
+              aria-pressed={muted}
+              className="pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-950/90 text-white shadow-lg ring-1 ring-white/15"
+            >
+              {muted ? <VolumeX size={21} /> : <Volume2 size={21} />}
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="pointer-events-auto absolute inset-x-3 bottom-3 rounded-2xl border border-white/10 bg-slate-950/95 p-4 shadow-xl" data-testid="nav-trip">
