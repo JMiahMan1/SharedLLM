@@ -4589,7 +4589,7 @@ async def _voice_teaching_reply(query: str, creds: ResolvedCredentials, satellit
             except Exception as e:
                 log.warning(f"[VoiceTeaching] could not set awaiting-name at {satellite}: {e}")
             return (
-                "Sure — whose voice should I learn? Just say your first name. "
+                "Sure - whose voice should I learn? Just say your first name. "
                 "Say 'cancel' to stop."
             )
         if creds.identified_by == "voice" and creds.user != owner["username"]:
@@ -4987,7 +4987,7 @@ async def _fast_drop_in_answer(query: str, creds: Any, voice_context: dict | Non
             await _execution_post("/execute/talk", {
                 "action": "send",
                 "target_user": matched_username,
-                "message": f"Called you from {source} — call or message back when you can.",
+                "message": f"Called you from {source} - call or message back when you can.",
                 "user_context": user_context,
             })
         except Exception as exc:
@@ -17810,6 +17810,43 @@ async def get_geo_route(request: Request, to: str, mode: str = "driving"):
         if resp.status == 422:
             raise HTTPException(status_code=422, detail="from and to must be lat,lon")
     await _raise_scoped_failure(resp, "Directions are unavailable")
+
+
+@app.get("/api/geo/places/nearby")
+async def get_geo_places_nearby(
+    request: Request,
+    near: str,
+    kinds: str = "food,park,fuel,shop",
+    radius_m: int = 3000,
+    limit: int = 20,
+    fuel: str | None = None,
+):
+    """Nearby places around a point (restaurants, parks, gas, stores), read
+    from the household's own Nominatim database."""
+    await _require_authenticated(request)
+    params: dict[str, str] = {
+        "near": near[:64],
+        "kinds": kinds[:64],
+        "radius_m": str(radius_m),
+        "limit": str(limit),
+    }
+    if fuel == "diesel":
+        params["fuel"] = fuel
+    async with shared_http_client() as client:
+        resp = await client.get(
+            f"{GEO_SVC}/places/nearby",
+            params=params,
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=10.0),
+        )
+        if resp.status == 200:
+            return await resp.json()
+        if resp.status == 400:
+            err = await resp.json()
+            raise HTTPException(status_code=400, detail=err.get("detail", "Invalid request"))
+        if resp.status == 422:
+            raise HTTPException(status_code=422, detail="near must be lat,lon")
+    await _raise_scoped_failure(resp, "Nearby places are unavailable")
 
 
 @app.get("/api/geo/locations/suggestions")

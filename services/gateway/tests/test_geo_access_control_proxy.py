@@ -559,3 +559,39 @@ def test_meetup_requires_a_signed_in_caller_and_forwards_the_viewer(anon_client,
     assert call["params"]["people"] == "a,b"
     assert call["params"]["mode"] == "walking"
     assert call["params"]["candidates"] == "X@1,2|Y@3,4"
+
+
+# the nearby-places proxy (Wander's map pins): authentication at the edge,
+# the params passed through, and `fuel` only when the app asks for diesel.
+
+
+def test_nearby_places_needs_a_signed_in_caller(anon_client, monkeypatch):
+    captured = _patch_geo(monkeypatch, payload={"available": True, "places": []})
+    assert anon_client.get("/api/geo/places/nearby", params={"near": "33.42,-111.94"}).status_code == 401
+    assert captured["calls"] == []
+
+
+def test_nearby_places_forwards_the_params_and_caps_the_strings(make_client, monkeypatch):
+    captured = _patch_geo(monkeypatch, payload={"available": True, "places": []})
+    resp = make_client().get(
+        "/api/geo/places/nearby",
+        params={"near": "33.42,-111.94", "kinds": "food,park", "radius_m": 1500, "limit": 10},
+    )
+    assert resp.status_code == 200
+    call = captured["calls"][-1]
+    assert call["url"].endswith("/places/nearby")
+    assert call["params"] == {
+        "near": "33.42,-111.94",
+        "kinds": "food,park",
+        "radius_m": "1500",
+        "limit": "10",
+    }
+
+
+def test_nearby_places_sends_fuel_only_when_diesel(make_client, monkeypatch):
+    captured = _patch_geo(monkeypatch, payload={"available": True, "places": []})
+    make_client().get("/api/geo/places/nearby", params={"near": "33.42,-111.94", "fuel": "gasoline"})
+    assert "fuel" not in captured["calls"][-1]["params"]
+    captured["calls"].clear()
+    make_client().get("/api/geo/places/nearby", params={"near": "33.42,-111.94", "fuel": "diesel"})
+    assert captured["calls"][-1]["params"]["fuel"] == "diesel"
