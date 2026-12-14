@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Car, ChevronDown, ChevronUp, Footprints, Navigation, X } from 'lucide-react';
 import { useDirections, type RouteEnd, type TravelMode } from '../../hooks/useDirections';
-import type { DirectionsResponse, LaneStep } from '../../types/api';
+import type { DirectionsResponse, DirectionsRoute, LaneStep } from '../../types/api';
 import { arrivalTime, formatRouteDistance, formatRouteDuration, routeLabel, tradeoff } from '../../lib/routeFormat';
 
-/** The phone's maps app, for turn-by-turn while actually driving. */
+/** External hand-off stays available when another maps app is preferred. */
 function mapsAppUrl(to: RouteEnd, mode: TravelMode): string {
   const travelmode = mode === 'walking' ? 'walking' : 'driving';
   return `https://www.google.com/maps/dir/?api=1&destination=${to.lat.toFixed(6)},${to.lon.toFixed(6)}&travelmode=${travelmode}`;
@@ -69,6 +69,7 @@ export default function DirectionsPanel({
   onModeChange,
   onSelect,
   onClose,
+  onStart,
 }: {
   /** Where you are; null while it is not known. */
   from: RouteEnd | null;
@@ -80,6 +81,8 @@ export default function DirectionsPanel({
   onModeChange: (mode: TravelMode) => void;
   onSelect: (index: number) => void;
   onClose: () => void;
+  /** Supplied only for a phone route from the device's own position. */
+  onStart?: (route: DirectionsRoute) => void;
 }) {
   const query = useDirections(from, to, mode);
   const routes = query.data?.routes ?? [];
@@ -145,6 +148,16 @@ export default function DirectionsPanel({
         <p className="mt-3 text-sm text-slate-400" role="status" data-testid="directions-status">
           {status}
         </p>
+      )}
+
+      {route && onStart && (
+        <button
+          type="button"
+          onClick={() => onStart(route)}
+          className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-sky-400 px-4 text-sm font-semibold text-slate-950 hover:bg-sky-300"
+        >
+          <Navigation size={17} aria-hidden="true" /> Start
+        </button>
       )}
 
       {routes.length > 0 && (
@@ -213,7 +226,6 @@ export default function DirectionsPanel({
         </div>
       )}
 
-      {/* In-app turn-by-turn comes later; until then hand off to the phone's maps app. */}
       <a
         href={mapsAppUrl(to, mode)}
         target="_blank"
