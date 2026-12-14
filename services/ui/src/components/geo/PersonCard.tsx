@@ -8,9 +8,9 @@
  * printed as text.
  */
 import { useMemo, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Battery, BatteryCharging, Check, MapPin, Route, X } from 'lucide-react';
+import { Battery, BatteryCharging, Check, MapPin, MessageCircle, Route, X } from 'lucide-react';
 import { api } from '../../services/api';
 import type { PersonWatch } from '../../types/api';
 import { personWatchesQueryKey, type ZonePlace } from '../../lib/wanderQueries';
@@ -59,7 +59,24 @@ const HOME_ZONE = 'zone.home';
 
 export default function PersonCard({ member, username, avatar, places, onClose, onDirections }: PersonCardProps) {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const user = username.toLowerCase();
+
+  // The chat list opens a direct conversation through Talk, then selects the
+  // returned room. Reuse that route so this also starts a first conversation.
+  const message = useMutation({
+    mutationFn: async () => {
+      const response = await api.openTalkConversation({ target_user: user });
+      if (response.status !== 'SUCCESS') throw new Error(response.message || 'Could not open that conversation');
+      const token = (response.detail as { conversation?: { token?: string } } | undefined)?.conversation?.token;
+      if (!token) throw new Error('The conversation did not return a room to open');
+      return token;
+    },
+    onSuccess: (token) => {
+      void queryClient.invalidateQueries({ queryKey: ['talk-conversations'] });
+      navigate(`/family?chat=${encodeURIComponent(token)}`);
+    },
+  });
 
   // Where they are headed: polled every minute while the card is open (the
   // server caches the decision for a minute), sharing the member row's cache
@@ -215,10 +232,9 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
         </div>
       )}
 
-      {/* Actions. There is no "Message" here yet: chat has no per-person
-          screen to navigate to, so a button would have nowhere to go. */}
-      {onDirections && (
-        <div className="flex items-center gap-2">
+      {/* Actions use the same direct-chat route as the chat list. */}
+      <div className="flex items-center gap-2">
+        {onDirections && (
           <button
             type="button"
             data-testid="person-card-directions"
@@ -228,8 +244,20 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
             <Route size={15} />
             Directions
           </button>
-        </div>
-      )}
+        )}
+        <button
+          type="button"
+          data-testid="person-card-message"
+          disabled={message.isPending}
+          onClick={() => message.mutate()}
+          className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/5 text-sm font-semibold text-slate-200 ring-1 ring-white/10 hover:bg-white/10 disabled:opacity-50"
+        >
+          <MessageCircle size={15} />
+          Message
+        </button>
+      </div>
+      {message.isPending && <QuietLine>Opening their chat...</QuietLine>}
+      {message.isError && <QuietLine error>{errorText(message.error, 'Could not open that conversation')}</QuietLine>}
 
       {/* Tell me when: the viewer's one-shot watches on this person. */}
       <section data-testid="person-watches" className="space-y-2">

@@ -2014,7 +2014,7 @@ const Wander = () => {
                 onClose={closeMember}
                 onDirections={
                   focusCard.lat != null && focusCard.lon != null
-                    ? () => openDirections({ name: focusCard.name, lat: focusCard.lat, lon: focusCard.lon })
+                    ? () => openDirections({ name: focusCard.name, lat: focusCard.lat!, lon: focusCard.lon! })
                     : undefined
                 }
               />

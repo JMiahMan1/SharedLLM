@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import PersonCard from './PersonCard';
 import { api } from '../../services/api';
@@ -20,6 +20,7 @@ vi.mock('../../services/api', async (orig) => {
       getPersonWatches: vi.fn(),
       addPersonWatch: vi.fn(),
       removePersonWatch: vi.fn(),
+      openTalkConversation: vi.fn(),
     },
   };
 });
@@ -58,6 +59,11 @@ const watch = (over: Partial<PersonWatch>): PersonWatch => ({
 /** Epoch seconds for a household time on a fixed day, like the server keeps. */
 const t = (h: number, m = 0) => Math.floor(new Date(2026, 8, 30, h, m).getTime() / 1000);
 
+function RouterLocation() {
+  const location = useLocation();
+  return <div data-testid="router-location">{`${location.pathname}${location.search}`}</div>;
+}
+
 const renderCard = (props: { member?: FamilyMemberStatus; onDirections?: () => void; onClose?: () => void } = {}) =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -69,6 +75,7 @@ const renderCard = (props: { member?: FamilyMemberStatus; onDirections?: () => v
           onClose={props.onClose ?? vi.fn()}
           onDirections={props.onDirections ?? vi.fn()}
         />
+        <RouterLocation />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -87,6 +94,12 @@ describe('PersonCard', () => {
     vi.mocked(api.getPersonWatches).mockResolvedValue({ watches: [] } as never);
     vi.mocked(api.addPersonWatch).mockResolvedValue({ watch: watch({ id: 'w9' }) } as never);
     vi.mocked(api.removePersonWatch).mockResolvedValue({ removed: 'w1' } as never);
+    vi.mocked(api.openTalkConversation).mockResolvedValue({
+      status: 'SUCCESS',
+      message: 'Opened',
+      service: 'talk_open',
+      detail: { conversation: { token: 'room-jordan' } },
+    } as never);
   });
 
   it('shows the header: name, how fresh, the activity in words and the battery', async () => {
@@ -277,5 +290,22 @@ describe('PersonCard', () => {
     renderCard({ onDirections });
     await user.click(await screen.findByTestId('person-card-directions'));
     expect(onDirections).toHaveBeenCalled();
+  });
+
+  it('opens a direct chat with the person', async () => {
+    const user = userEvent.setup();
+    renderCard();
+    await user.click(await screen.findByTestId('person-card-message'));
+    await waitFor(() => expect(api.openTalkConversation).toHaveBeenCalledWith({ target_user: 'jordan' }));
+    expect(await screen.findByTestId('router-location')).toHaveTextContent('/family?chat=room-jordan');
+  });
+
+  it('says quietly when a direct chat cannot be opened', async () => {
+    vi.mocked(api.openTalkConversation).mockRejectedValue(new Error('Talk is unavailable'));
+    const user = userEvent.setup();
+    renderCard();
+    await user.click(await screen.findByTestId('person-card-message'));
+    expect(await screen.findByText('Talk is unavailable')).toBeInTheDocument();
+    expect(screen.getByTestId('router-location')).toHaveTextContent(/^\/$/);
   });
 });
