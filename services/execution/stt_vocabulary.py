@@ -334,7 +334,7 @@ async def place_names(ctx) -> dict[str, list[str]]:
               if isinstance(s, dict)}
     devices = []
     for eid in idx.media_targets():
-        cap = idx.get(eid)
+        cap = idx.get(eid) if callable(getattr(idx, "get", None)) else None
         friendly = str(((states.get(eid) or {}).get("attributes") or {}).get("friendly_name") or "")
         # Prefer the device's user-facing name (name_by_user / its first alias / its name) and every
         # device and sibling alias, so "Jarvis Show" biases Whisper just like "Echo Show 8 624568".

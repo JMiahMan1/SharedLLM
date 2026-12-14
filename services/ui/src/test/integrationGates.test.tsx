@@ -30,7 +30,7 @@ const HA_ONLY: HubIntegrations = { homehub: false, homeAssistant: true };
 const HOMEHUB_ONLY: HubIntegrations = { homehub: true, homeAssistant: false };
 const paths = (hubs: HubIntegrations, isAdmin = true) => navPagesFor(isAdmin, hubs).map((p) => p.path);
 
-const HOMEHUB_PAGES = ['/rooms', '/climate', '/cameras', '/energy', '/schedules', '/automations'];
+const HOMEHUB_PAGES = ['/automations', '/cameras', '/climate', '/energy', '/room-detection', '/rooms', '/schedules'];
 const ANY_HUB_PAGES = ['/remote', '/history', '/lists'];
 
 describe('nav pages and the home integrations', () => {
