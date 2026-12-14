@@ -4,6 +4,11 @@ import { mockHealth } from '../fixtures/healthMocks';
 import { mockBible } from '../fixtures/bibleMocks';
 import { mockFamilyPages } from '../fixtures/familyPagesMocks';
 
+function overlaps(a: { x: number; y: number; width: number; height: number } | null, b: typeof a): boolean {
+  if (!a || !b) return false;
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
 // Meet in the middle on a phone: open it from a person card, pick a place,
 // hand off to directions, then reopen it from the family list and close it
 // with Back.
@@ -65,6 +70,26 @@ test('meet in the middle from a person card and from the family list', async ({ 
   }
   // Raising the sheet resized the map; its credit stays folded off the legend.
   await expect(page.locator('.maplibregl-compact-show')).toHaveCount(0);
+  const map = page.getByTestId('live-family-map');
+  const mapBox = await map.boundingBox();
+  const legend = page.locator('.wander-map-legend');
+  const legendBox = (await legend.count()) > 0 ? await legend.boundingBox() : null;
+  const credit = page.locator('.maplibregl-ctrl-attrib');
+  const creditBox = (await credit.count()) > 0 ? await credit.boundingBox() : null;
+  const kindButtons = page.getByTestId('place-kinds').getByRole('button');
+  const count = await kindButtons.count();
+  expect(count).toBe(4);
+  for (let i = 0; i < count; i += 1) {
+    const box = await kindButtons.nth(i).boundingBox();
+    if (box && mapBox) {
+      expect(box.x).toBeGreaterThanOrEqual(mapBox.x - 1);
+      expect(box.y).toBeGreaterThanOrEqual(mapBox.y - 1);
+      expect(box.x + box.width).toBeLessThanOrEqual(mapBox.x + mapBox.width + 1);
+      expect(box.y + box.height).toBeLessThanOrEqual(mapBox.y + mapBox.height + 1);
+    }
+    if (legendBox) expect(overlaps(box, legendBox)).toBe(false);
+    if (creditBox) expect(overlaps(box, creditBox)).toBe(false);
+  }
   await page.screenshot({ path: '../../.tmp/wander-meetup-mobile.png' });
 
   // Tapping a pin picks its row; pick the second place, then hand off to directions.
