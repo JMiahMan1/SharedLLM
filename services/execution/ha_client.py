@@ -17,6 +17,11 @@ log = logging.getLogger("execution.ha_client")
 # HA is on the LAN: a connect that has not completed in 5 s is not going to. The
 # total stays long because some services (scripts, TTS) legitimately take time.
 _TIMEOUT = aiohttp.ClientTimeout(total=45.0, connect=5.0)
+#: Music Assistant can take ~30-45 s to resolve an artist/playlist's tracks before
+#: playback starts, so ``media_player.play_media`` gets a longer timeout than the
+#: default 45 s - above HomeHub's combined-play wrapper (70 s) and well under the
+#: gateway's 120 s cap.
+_PLAY_MEDIA_TIMEOUT = aiohttp.ClientTimeout(total=75.0, connect=5.0)
 
 
 def _note(ha_url: str, exc: BaseException | None = None) -> None:
@@ -109,6 +114,7 @@ async def call_service(
     return_response: bool = False,
     origin: str | dict | None = None,
     source_device: str | None = None,
+    timeout: aiohttp.ClientTimeout | None = None,
 ) -> dict:
     """Call a Home Assistant service and return the response JSON.
 
@@ -142,7 +148,15 @@ async def call_service(
     async with _ha_session(ha_url) as client:
         try:
             log.info(f"HA CALL: {domain}.{service} -> {entity_id or '(no target)'} | url={url} | payload={payload}")
-            async with client.post(url, headers=headers, json=payload, timeout=_TIMEOUT) as resp:
+            # ``media_player.play_media`` (track resolution + playback start) gets the
+            # longer play-media timeout; everything else keeps the default 45 s, and an
+            # explicit timeout always wins.
+            effective_timeout = timeout
+            if effective_timeout is None:
+                effective_timeout = (_PLAY_MEDIA_TIMEOUT
+                                     if domain == "media_player" and service == "play_media"
+                                     else _TIMEOUT)
+            async with client.post(url, headers=headers, json=payload, timeout=effective_timeout) as resp:
                 _note(ha_url)
                 if resp.status >= 400:
                     # The hub says why ({"message": ...}): "No playable items found" is an answer,

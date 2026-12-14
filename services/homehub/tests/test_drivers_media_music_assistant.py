@@ -8,9 +8,9 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from services.homehub.core import DeviceUnavailable, HubError
+from services.homehub.core import COMBINED_PLAY_TIMEOUT_S, DeviceUnavailable, HubError
 from services.homehub.drivers.media_common import F
-from services.homehub.drivers.music_assistant import MAConnection, MusicAssistantDriver
+from services.homehub.drivers.music_assistant import COMMAND_TIMEOUT_S, PLAY_MEDIA_TIMEOUT_S, MAConnection, MusicAssistantDriver
 from services.homehub.tests.conftest import make_hub
 
 TOKEN = "ma-token"
@@ -49,6 +49,7 @@ class FakeConn:
         self.server_info = {"base_url": "http://192.0.2.205:8095", "schema_version": 28}
         self.connected = False
         self.sent: list[tuple[str, dict]] = []
+        self.sent_timeouts: list[tuple[str, float | None]] = []
         self.players = [player(STUDY, "Den Speaker Smart Speaker"),
                         player(ROKU, "Playroom TV", supported_features=["power", "volume_mute"], powered=False)]
         self.queues = [queue(STUDY), queue(ROKU, active=False, state="idle", current_item=None)]
@@ -60,8 +61,9 @@ class FakeConn:
     async def close(self):
         self.connected = False
 
-    async def command(self, command, **args):
+    async def command(self, command, timeout=None, **args):
         self.sent.append((command, {k: v for k, v in args.items() if v is not None}))
+        self.sent_timeouts.append((command, timeout))
         if command == "players/all":
             return self.players
         if command == "player_queues/all":
@@ -204,6 +206,30 @@ async def test_media_player_services():
     assert hub.states.get("button.study_speaker_favorite_current_song").state != "unknown"
     with pytest.raises(DeviceUnavailable):
         await drv.async_call(hub.entities["media_player.rv_tv_2"], "media_player", "media_play", {})
+
+
+def test_play_media_timeout_is_sixty_seconds_and_combined_outlives_it():
+    """play_media gets 60 s to resolve tracks and start playback; plain commands keep 30 s,
+    and HomeHub's combined-play wrapper (70 s) never cuts an active play_media call off early."""
+    assert PLAY_MEDIA_TIMEOUT_S == 60.0
+    assert COMMAND_TIMEOUT_S == 30.0
+    assert COMBINED_PLAY_TIMEOUT_S == 70.0
+    assert COMBINED_PLAY_TIMEOUT_S > PLAY_MEDIA_TIMEOUT_S
+
+
+async def test_play_media_passes_play_media_timeout_to_cmd():
+    hub, drv, made = build()
+    await drv.async_setup()
+    c = made["c"]
+    ent = hub.entities["media_player.study_speaker"]
+    await drv.async_call(ent, "media_player", "play_media", {
+        "media_content_id": "library://playlist/3", "media_content_type": "playlist", "enqueue": "add"})
+    assert c.sent[-1] == ("player_queues/play_media", {"queue_id": STUDY, "media": ["library://playlist/3"],
+                                                       "option": "add"})
+    assert c.sent_timeouts[-1] == ("player_queues/play_media", PLAY_MEDIA_TIMEOUT_S)
+    # A plain transport command keeps the default (None => COMMAND_TIMEOUT_S, 30 s).
+    await drv.async_call(ent, "media_player", "media_pause", {})
+    assert c.sent_timeouts[-1] == ("players/cmd/pause", None)
 
 
 async def test_music_assistant_play_media_resolves_names():

@@ -39,7 +39,7 @@ COMBINED_MAIN_TIMEOUT_S = 6.0
 #: wait is given up, so the fallback played the same clip a few seconds after the main did (announcements
 #: heard twice). They wait this long, past every media driver's own load timeout, and move on only on an error.
 COMBINED_PLAY_SERVICES = frozenset({("media_player", "play_media")})
-COMBINED_PLAY_TIMEOUT_S = 40.0
+COMBINED_PLAY_TIMEOUT_S = 70.0
 
 # Entity services a domain answers. A driver may support fewer; the hub only
 # refuses a service no driver of that domain could ever handle.
