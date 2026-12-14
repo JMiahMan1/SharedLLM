@@ -312,6 +312,10 @@ export default function LiveFamilyMap({
         container.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
       collapseCredit();
       map.once('idle', collapseCredit);
+      // MapLibre reopens it on every resize (the sheet moving resizes the map)
+      // and on a style swap (day and night).
+      map.on('resize', collapseCredit);
+      map.on('styledata', collapseCredit);
     }
 
     // Dark at sunset, light at sunrise, or as the setting says.
@@ -993,8 +997,12 @@ export default function LiveFamilyMap({
       element.className = index === selectedMeetup
         ? 'flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-sky-400 text-[13px] font-bold text-slate-950 shadow ring-2 ring-white/70'
         : 'flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-slate-900/90 text-[13px] font-bold text-white shadow ring-1 ring-white/40';
+      // Results are saved places, so each pin would land on that place's own
+      // icon, and avatars of anyone there sit above it: badge its right side,
+      // above the other markers.
+      element.style.zIndex = index === selectedMeetup ? '4' : '3';
       element.addEventListener('click', () => meetupSelectRef.current?.(index));
-      const marker = new Marker({ element, anchor: 'center' });
+      const marker = new Marker({ element, anchor: 'left', offset: [14, 0] });
       marker.setLngLat([place.lon, place.lat]).addTo(map);
       return marker;
     });
@@ -1020,11 +1028,14 @@ export default function LiveFamilyMap({
     const south = Math.min(...places.map((p) => p.lat));
     const east = Math.max(...places.map((p) => p.lon));
     const north = Math.max(...places.map((p) => p.lat));
-    // Keep the pins in the part of the map the sheet does not cover.
+    // Keep the pins in the part of the map the sheet and the legend above it
+    // do not cover.
     const mapHeight = map.getContainer().clientHeight;
-    const bottom = 48 + Math.max(0, Math.min(bottomInsetRef.current, mapHeight * 0.67 - 96));
+    const bottom = 100 + Math.max(0, Math.min(bottomInsetRef.current, mapHeight * 0.67 - 96));
     map.fitBounds([[west, south], [east, north]], {
-      padding: { top: 64, left: 48, right: 48, bottom },
+      // Top clears the search bar and any avatar standing on a place; right
+      // leaves room for the badge.
+      padding: { top: 130, left: 48, right: 80, bottom },
       maxZoom: 14,
       duration: 800,
     });

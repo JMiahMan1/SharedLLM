@@ -51,10 +51,25 @@ test('meet in the middle from a person card and from the family list', async ({ 
   await expect(panel.getByTestId('meetup-place-1')).toContainText('Riverside Elementary');
   await expect(panel.getByText(/Everyone there in about/).first()).toBeVisible();
   await expect(panel.getByText('Fairest')).toBeVisible();
+  // Each place is a numbered pin on the map, not hidden under the place's own icon.
+  const pins = page.getByTestId('meetup-pin');
+  await expect(pins).toHaveCount(2);
+  // Let the map finish framing the pins.
+  await page.waitForTimeout(1200);
+  for (const i of [0, 1]) {
+    const pin = pins.nth(i);
+    const box = await pin.boundingBox();
+    expect(box).not.toBeNull();
+    const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.getAttribute('data-testid'), { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 });
+    expect(hit).toBe('meetup-pin');
+  }
+  // Raising the sheet resized the map; its credit stays folded off the legend.
+  await expect(page.locator('.maplibregl-compact-show')).toHaveCount(0);
   await page.screenshot({ path: '../../.tmp/wander-meetup-mobile.png' });
 
-  // Pick the second place, then hand off to directions.
-  await page.getByTestId('meetup-place-1').click();
+  // Tapping a pin picks its row; pick the second place, then hand off to directions.
+  await pins.nth(1).click();
+  await expect(page.getByTestId('meetup-place-1')).toHaveAttribute('aria-pressed', 'true');
   await page.getByTestId('meetup-directions').click();
   await expect(page.getByTestId('directions-panel')).toBeVisible();
   await expect(page.getByTestId('meetup-panel')).toHaveCount(0);
