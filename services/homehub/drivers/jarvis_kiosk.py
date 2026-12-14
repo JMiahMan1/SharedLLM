@@ -9,11 +9,12 @@ do-not-disturb, mute, drop-in and end-drop-in entities, and exposes entity
 services (``assist_satellite.announce``, ``switch.turn_on`` ...,
 ``jarvis_kiosk.drop_in``) that drive the kiosk back over the WS.
 
-Kiosk services are registered straight on the hub, so ``call_service`` finds
-them before ``_dispatch_entities``. ESPHome's ``assist_satellite.*`` entities
-keep working because their ``entry.domain`` is ``esphome`` not
-``assist_satellite``, so ``_dispatch_entities`` skips them when
-``call.domain == "assist_satellite"``.
+Kiosk entity services (``assist_satellite.announce``, ``switch.turn_on`` ...)
+are not registered on the hub: :meth:`Hub.call_service` dispatches them
+per-entity through ``_dispatch_entities`` -> ``driver.async_call``, so ESPHome's
+``assist_satellite``/``switch``/``button`` entities keep their own drivers and
+only the kiosk's own entities reach this hub over the WS. The only hub-registered
+action is ``jarvis_kiosk.drop_in``, addressed by source node, never by entity.
 """
 from __future__ import annotations
 
@@ -268,22 +269,25 @@ class JarvisKioskHub:
             unique_id=ENTRY_ID,
         )
         hub.config_entries[ENTRY_ID] = entry
-        driver = JarvisKioskDriver(hub, entry)
+        driver = JarvisKioskDriver(hub, entry, manager=self)
         hub.drivers[ENTRY_ID] = driver
         self._driver = driver
         self._started = True
         self._register_services()
+        # Subscribe once: Sendspin players that only appear in the registry after
+        # a kiosk said hello still join that kiosk's device.
+        self._entity_updated_unsub = self.hub.bus.subscribe(
+            self._on_entity_registry_updated, "entity_registry_updated")
         log.info("jarvis_kiosk: hub manager registered (%s)", ENTRY_ID)
         return driver
 
     def _register_services(self) -> None:
         hub = self.hub
-        hub.register_service("assist_satellite", "announce", self._svc_assist_satellite)
-        hub.register_service("assist_satellite", "start_conversation", self._svc_assist_satellite)
-        hub.register_service("assist_satellite", "timer_event", self._svc_assist_satellite)
-        hub.register_service("switch", "turn_on", self._svc_switch)
-        hub.register_service("switch", "turn_off", self._svc_switch)
-        hub.register_service("button", "press", self._svc_button_press)
+        # Only the kiosk's own action is registered straight on the hub: it is
+        # addressed by source node, never by entity, so it cannot shadow
+        # another integration's entities. assist_satellite/switch/button run
+        # per-entity through Hub._dispatch_entities -> driver.async_call, so
+        # ESPHome's assist_satellite/switch/button entities keep their own drivers.
         hub.register_service(DOMAIN, "drop_in", self._svc_drop_in)
 
     def _kiosk_for_entity(self, entity_id: str) -> KioskConnection | None:
@@ -292,67 +296,41 @@ class JarvisKioskHub:
     def _kiosk_for_node(self, node: str) -> KioskConnection | None:
         return self.kiosks.get(node)
 
+    def _kind_of(self, entity_id: str) -> str | None:
+        conn = self._kiosk_for_entity(entity_id)
+        if conn is None:
+            return None
+        for kind, eid in conn.by_kind.items():
+            if eid == entity_id:
+                return kind
+        return None
+
     def _rebuild_entity_index(self) -> None:
         self.entity_to_kiosk = {}
         for conn in self.kiosks.values():
             for eid in conn.entities:
                 self.entity_to_kiosk[eid] = conn
 
+    # -- registry updates -----------------------------------------------------
+
+    async def _on_entity_registry_updated(self, event_type: str, event: dict[str, Any]) -> None:
+        """Re-link Sendspin players discovered after a kiosk said hello.
+
+        A ``music_assistant`` ``media_player`` matching a connected kiosk (by
+        Sendspin client id, node or name) joins that kiosk's device even when it
+        was created or updated in the registry after the kiosk's ``hello``.
+        """
+        driver = self._driver
+        if driver is None:
+            return
+        entity_id = str((event or {}).get("entity_id") or "")
+        ent = self.hub.entities.get(entity_id) if entity_id else None
+        if ent is None or (ent.domain, ent.platform) != ("media_player", "music_assistant"):
+            return
+        for conn in list(self.kiosks.values()):
+            await conn._link_sendspin(driver)
+
     # -- service handlers -----------------------------------------------------
-
-    async def _svc_assist_satellite(self, hub: Hub, call: ServiceCall) -> Any:
-        conn = self._conn_for_call(call)
-        if conn is None:
-            raise ServiceNotFound(f"assist_satellite.{call.service}: no connected kiosk target")
-        payload = {"type": call.service}
-        if call.service == "announce":
-            payload["message"] = str(call.data.get("message") or "")
-            payload["media_id"] = str(call.data.get("media_id") or "")
-            payload["preannounce"] = bool(call.data.get("preannounce", False))
-        elif call.service == "start_conversation":
-            payload["start_message"] = str(call.data.get("start_message") or "")
-            payload["preannounce"] = bool(call.data.get("preannounce", False))
-        else:  # timer_event
-            payload["event"] = str(call.data.get("event") or "")
-            payload["timer_id"] = str(call.data.get("timer_id") or "")
-            payload["name"] = str(call.data.get("name") or "")
-            payload["total_seconds"] = call.data.get("total_seconds", 0)
-            payload["seconds_left"] = call.data.get("seconds_left", 0)
-            payload["is_active"] = bool(call.data.get("is_active", False))
-            if "all" in call.data:
-                payload["all"] = bool(call.data["all"])
-        await conn.send_json(payload)
-        return None
-
-    async def _svc_switch(self, hub: Hub, call: ServiceCall) -> Any:
-        conn = self._conn_for_call(call)
-        if conn is None:
-            raise ServiceNotFound(f"switch.{call.service}: no connected kiosk target")
-        entity_id = call.entity_ids[0] if call.entity_ids else str(call.data.get("entity_id") or "")
-        kind = self._kind_of(entity_id)
-        enabled = call.service == "turn_on"
-        if kind == "dnd":
-            conn.dnd = enabled
-            conn._publish_all()
-            await conn.send("set_dnd", enabled=enabled)
-        elif kind == "mute":
-            conn.muted = enabled
-            conn._publish_all()
-            await conn.send("set_mute", muted=enabled)
-        else:
-            raise ServiceNotFound(f"switch.{call.service} on {entity_id} is not a kiosk DND/mute switch")
-        return None
-
-    async def _svc_button_press(self, hub: Hub, call: ServiceCall) -> Any:
-        conn = self._conn_for_call(call)
-        if conn is None:
-            raise ServiceNotFound("button.press: no connected kiosk target")
-        entity_id = call.entity_ids[0] if call.entity_ids else str(call.data.get("entity_id") or "")
-        kind = self._kind_of(entity_id)
-        if kind != "end_drop_in":
-            raise ServiceNotFound(f"button.press on {entity_id} is not a kiosk end-drop-in button")
-        await conn.send("end_drop_in")
-        return None
 
     async def _svc_drop_in(self, hub: Hub, call: ServiceCall) -> Any:
         data = call.data or {}
@@ -366,21 +344,6 @@ class JarvisKioskHub:
         if conn is None:
             raise ServiceNotFound(f"jarvis_kiosk.drop_in: source kiosk {source!r} not connected")
         await conn.send("start_drop_in", target=target, target_kind=target_kind, room=room)
-        return None
-
-    def _conn_for_call(self, call: ServiceCall) -> KioskConnection | None:
-        entity_id = call.entity_ids[0] if call.entity_ids else str(call.data.get("entity_id") or "")
-        if entity_id:
-            return self._kiosk_for_entity(entity_id)
-        return None
-
-    @staticmethod
-    def _kind_of(entity_id: str) -> str | None:
-        for kind, (_domain, suffix) in _KIND_SUFFIX.items():
-            if suffix and entity_id.endswith(suffix) and "." in entity_id:
-                domain = entity_id.split(".", 1)[0]
-                if domain == _domain:
-                    return kind
         return None
 
     # -- device list ----------------------------------------------------------
@@ -441,7 +404,7 @@ class JarvisKioskHub:
             return
         finally:
             if conn is not None:
-                await self._disconnect(conn)
+                await self._disconnect(conn, websocket)
 
     async def _on_hello(
         self, websocket: WebSocket, message: dict[str, Any], driver: Driver
@@ -459,6 +422,7 @@ class JarvisKioskHub:
         # Idempotent reconnect: reuse an existing connection's device/entities.
         old = self.kiosks.get(node)
         if old is not None:
+            old_ws = old.ws
             old.connected = True
             old.ws = websocket
             old.name = name
@@ -466,10 +430,17 @@ class JarvisKioskHub:
             old.sendspin_client_id = sendspin_client_id or old.sendspin_client_id
             old.capabilities = list(capabilities)
             old.assist_state = old.assist_state or "idle"
-            await old._publish_all()
+            old._publish_all()
             await old._link_sendspin(driver)
             self.hub.bus.fire("device_registry_updated", {"action": "update", "device_id": old.device_id})
             self._rebuild_entity_index()
+            # Supersede the previous socket cleanly, before it can tear the new
+            # live connection down or mark the entities unavailable.
+            if old_ws is not None and old_ws is not websocket:
+                try:
+                    await old_ws.close(code=1000, reason="superseded")
+                except Exception:
+                    log.exception("jarvis_kiosk: %s: closing superseded WS failed", node)
             await old.send("hello_ack", node=node)
             return old
 
@@ -481,7 +452,11 @@ class JarvisKioskHub:
         log.info("jarvis_kiosk: %s connected (device %s)", node, conn.device_id)
         return conn
 
-    async def _disconnect(self, conn: KioskConnection) -> None:
+    async def _disconnect(self, conn: KioskConnection, websocket: WebSocket | None = None) -> None:
+        # A superseded socket never tears down the newer live connection it was
+        # replaced by, and never marks its entities unavailable.
+        if websocket is not None and conn.ws is not websocket:
+            return
         conn.connected = False
         if conn.node in self.kiosks:
             del self.kiosks[conn.node]
@@ -509,13 +484,80 @@ class JarvisKioskHub:
     # -- auth helper ----------------------------------------------------------
 
 class JarvisKioskDriver(Driver):
-    """The single ``jarvis_kiosk`` driver backing kiosk device/entity registration."""
+    """The single ``jarvis_kiosk`` driver backing kiosk device/entity registration.
+
+    Only serves this hub's own kiosk entities (assist_satellite, the DND/mute
+    switches, the end-drop-in button), driving them over the live WS. Anything
+    else is refused so :meth:`Hub._dispatch_entities` falls through to the
+    entity's real driver: ESPHome's ``assist_satellite``/``switch``/``button``
+    entities keep working through their own driver.
+    """
 
     platform = PLATFORM
     poll_interval = None  # push-only: kiosks push their own state over WS
 
+    def __init__(self, hub: Hub, entry: ConfigEntry,
+                 manager: JarvisKioskHub | None = None) -> None:
+        super().__init__(hub, entry)
+        self.manager = manager
+
     async def async_setup(self) -> None:
         return None
 
-    async def async_call(self, entity: EntityEntry, domain: str, service: str, data: dict[str, Any]) -> Any:
+    async def async_call(self, entity: EntityEntry, domain: str, service: str,
+                         data: dict[str, Any]) -> Any:
+        """Run an entity service on a connected kiosk's own entities."""
+        manager = self.manager
+        if manager is None:
+            raise ServiceNotFound(f"{self.platform} is not started")
+        conn = manager._kiosk_for_entity(entity.entity_id)
+        if conn is None:
+            raise ServiceNotFound(
+                f"{self.platform}: {entity.entity_id} is not a connected kiosk entity")
+        if domain == "assist_satellite" and service in ("announce", "start_conversation", "timer_event"):
+            payload: dict[str, Any] = {"type": service}
+            if service == "announce":
+                payload["message"] = str(data.get("message") or "")
+                payload["media_id"] = str(data.get("media_id") or "")
+                payload["preannounce"] = bool(data.get("preannounce", False))
+            elif service == "start_conversation":
+                payload["start_message"] = str(data.get("start_message") or "")
+                payload["preannounce"] = bool(data.get("preannounce", False))
+            else:  # timer_event
+                payload["event"] = str(data.get("event") or "")
+                payload["timer_id"] = str(data.get("timer_id") or "")
+                payload["name"] = str(data.get("name") or "")
+                payload["total_seconds"] = data.get("total_seconds", 0)
+                payload["seconds_left"] = data.get("seconds_left", 0)
+                payload["is_active"] = bool(data.get("is_active", False))
+                if "all" in data:
+                    payload["all"] = bool(data["all"])
+            await conn.send_json(payload)
+            return None
+        if domain == "switch" and service in ("turn_on", "turn_off", "toggle"):
+            kind = manager._kind_of(entity.entity_id)
+            if kind not in ("dnd", "mute"):
+                raise ServiceNotFound(
+                    f"switch.{service} on {entity.entity_id} is not a kiosk DND/mute switch")
+            current = conn.dnd if kind == "dnd" else conn.muted
+            enabled = not current if service == "toggle" else service == "turn_on"
+            # Only send set_dnd/set_mute over the WS when the value actually
+            # changed, unless the caller forced it.
+            if current == enabled and not data.get("force"):
+                return None
+            if kind == "dnd":
+                conn.dnd = enabled
+                conn._publish_all()
+                await conn.send("set_dnd", enabled=enabled)
+            else:
+                conn.muted = enabled
+                conn._publish_all()
+                await conn.send("set_mute", muted=enabled)
+            return None
+        if domain == "button" and service == "press":
+            if manager._kind_of(entity.entity_id) != "end_drop_in":
+                raise ServiceNotFound(
+                    f"button.press on {entity.entity_id} is not a kiosk end-drop-in button")
+            await conn.send("end_drop_in")
+            return None
         raise ServiceNotFound(f"{self.platform} cannot run {domain}.{service} on {entity.entity_id}")

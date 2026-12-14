@@ -365,6 +365,13 @@ class Recorder:
         self.skipped = 0
         self.excluded = 0
         self._unsub: Callable[[], None] | None = None
+        #: One worker: ``state_changed`` events are recorded in exact order and the recorder's
+        #: SQLite connection is never touched by two threads at once. Threads are only spawned
+        #: on the first submit, so a recorder that never goes off the loop costs nothing.
+        self._executor: concurrent.futures.ThreadPoolExecutor = concurrent.futures.ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="homehub-recorder")
+        self._pending: set[concurrent.futures.Future] = set()
+        self._pending_lock = threading.Lock()
         self.load_settings()
 
     # -- settings -------------------------------------------------------------
@@ -453,18 +460,75 @@ class Recorder:
             self._unsub = None
 
     def stop(self) -> None:
-        """Stop listening and commit what the writer holds (blocks: call it off the loop at shutdown)."""
+        """Stop listening, drain in-flight recordings into the writer, then commit and stop the writer.
+
+        The drain runs before ``writer.stop`` so a change still being recorded when shutdown
+        begins is committed instead of lost.
+        """
         self.detach()
         if self.writer is not None:
+            self.drain()
             self.writer.stop()
             if self.store.writer is self.writer:
                 self.store.writer = None
+        self.close()
+
+    def drain(self, timeout: float | None = None) -> None:
+        """Wait until every offloaded ``handle`` has submitted its row to the writer queue.
+
+        ``stop`` calls this before the writer is stopped, so nothing recorded so far is lost.
+        """
+        with self._pending_lock:
+            pending = list(self._pending)
+        if pending:
+            concurrent.futures.wait(pending, timeout=timeout)
+
+    def close(self) -> None:
+        """Shut down the executor after ``drain``; no more changes can be recorded afterwards."""
+        if self._executor is not None:
+            self._executor.shutdown(wait=True)
+            self._executor = None
+
+    def _offload(self, fn: Callable[..., Any], *args: Any) -> concurrent.futures.Future | None:
+        """Submit ``fn`` to the recorder's single worker and track it for ``drain``.
+
+        Returns None (and logs) when the executor is already shut down.
+        """
+        if self._executor is None:
+            return None
+        try:
+            fut = self._executor.submit(fn, *args)
+        except RuntimeError:
+            # Shut down between the None check and submit: nothing more can be recorded.
+            log.warning("recorder executor is shut down; state change not recorded")
+            return None
+        with self._pending_lock:
+            self._pending.add(fut)
+            fut.add_done_callback(self._pending.discard)
+        return fut
 
     def _on_change(self, _t: str, ev: dict[str, Any]) -> None:
         new, old = ev.get("new_state"), ev.get("old_state")
         if new is None:
             self._last.pop(ev.get("entity_id") or "", None)
             return
+        try:
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                # No event loop (e.g. a sync test driving states.set directly): record inline.
+                self.handle(new, old)
+                return
+            # ``handle`` writes history/restore state and the command journal with synchronous
+            # SQLite. Run it on the recorder's own single worker so bursts of state changes
+            # cannot stall the event loop, every change is recorded in exact ``state_changed``
+            # order, and the recorder connection is never accessed by two threads at once.
+            self._offload(self._record_change, new, old)
+        except Exception:
+            log.exception("recording %s failed", new.entity_id)
+
+    def _record_change(self, new: State, old: State | None) -> None:
+        """Run ``handle`` on the executor; log its failures instead of losing them."""
         try:
             self.handle(new, old)
         except Exception:

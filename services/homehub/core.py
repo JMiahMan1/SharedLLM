@@ -1613,5 +1613,5 @@ ENTITY_SERVICES: dict[str, tuple[str, ...]] = {
     "update": ("install", "skip", "clear_skipped"),
     "todo": ("add_item", "update_item", "remove_item", "remove_completed_items", "get_items"),
     "camera": ("snapshot",),
-    "assist_satellite": ("announce",),
+    "assist_satellite": ("announce", "start_conversation", "timer_event"),
 }
