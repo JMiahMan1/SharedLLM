@@ -14,7 +14,7 @@ AWAY = (39.8225, -105.1257)
 
 class R:
     def __init__(self):
-        self.kv, self.h = {}, {}
+        self.kv, self.h, self.s = {}, {}, {}
 
     async def get(self, k):
         return self.kv.get(k)
@@ -36,6 +36,20 @@ class R:
 
     async def hdel(self, k, f):
         return 1 if self.h.get(k, {}).pop(f, None) is not None else 0
+
+    async def sadd(self, k, *members):
+        s = self.s.setdefault(k, set())
+        s.update(members)
+        return len(members)
+
+    async def srem(self, k, *members):
+        s = self.s.get(k, set())
+        before = len(s)
+        s.difference_update(members)
+        return before - len(s)
+
+    async def smembers(self, k):
+        return set(self.s.get(k, set()))
 
 
 @pytest.fixture

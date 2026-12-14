@@ -60,6 +60,7 @@ from services.geo import (
     metric_history,
     place_reminders,
     place_search,
+    person_watches,
     proximity,
     safety,
     step_history,
@@ -753,6 +754,76 @@ async def delete_place_reminder(
     return {"removed": reminder_id}
 
 
+# Person watches ("tell me when Ava gets home"): a viewer watches someone
+# else's movements (services/geo/person_watches.py). The gateway pins ``user``
+# to the caller; these routes trust only it.
+
+@app.get("/person-watches")
+async def get_person_watches(
+    user: str,
+    x_internal_secret: str | None = Header(None, alias="X-Internal-Secret"),
+):
+    if not _verify_internal_secret(x_internal_secret):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    r = await get_redis()
+    if not r:
+        raise HTTPException(status_code=503, detail="Redis unavailable")
+    return {"watches": await person_watches.list_for(r, _place_reminder_user(user))}
+
+
+@app.post("/person-watches")
+async def post_person_watch(
+    user: str,
+    body: dict,
+    x_internal_secret: str | None = Header(None, alias="X-Internal-Secret"),
+):
+    if not _verify_internal_secret(x_internal_secret):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    watcher = _place_reminder_user(user)
+    try:
+        watch = person_watches.validate(body)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    # Only someone this viewer may see, and only a household zone: a watch on
+    # a place that does not exist, or on a person they cannot see, would wait
+    # forever or tell on someone it should not.
+    if not await _viewer_may_see(watcher, watch["person"]):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    try:
+        zones = {z["entity_id"]: z for z in hub_places.family(await _zones())}
+    except hub_places.PlacesUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    zone = zones.get(watch["zone"])
+    if not zone:
+        raise HTTPException(status_code=422, detail="That place is not one of the family's places")
+    r = await get_redis()
+    if not r:
+        raise HTTPException(status_code=503, detail="Redis unavailable")
+    try:
+        entry = await person_watches.add(
+            r, watcher, watch, zone["name"], ZoneInfo(APP_TIMEZONE), time.time(),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    return {"watch": entry}
+
+
+@app.delete("/person-watches/{watch_id}")
+async def delete_person_watch(
+    watch_id: str,
+    user: str,
+    x_internal_secret: str | None = Header(None, alias="X-Internal-Secret"),
+):
+    if not _verify_internal_secret(x_internal_secret):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    r = await get_redis()
+    if not r:
+        raise HTTPException(status_code=503, detail="Redis unavailable")
+    if not await person_watches.remove(r, _place_reminder_user(user), watch_id):
+        raise HTTPException(status_code=404, detail="No such person watch (it may have gone off already)")
+    return {"removed": watch_id}
+
+
 @app.get("/visit-suggestions")
 async def get_visit_suggestions(
     user: str,
@@ -1339,6 +1410,7 @@ async def _presence_transition(
     for ev in events:
         await _notify_presence(r, user, ev["kind"], ev["zone"])
         await _fire_place_reminders(r, user, ev["kind"], ev["zone"])
+        await _fire_person_watches(r, user, ev["kind"], ev["zone"])
     return events
 
 
@@ -1366,6 +1438,7 @@ async def _confirm_pending_arrival(r, user: str, zone_id: str, since: float, now
     }))
     await _notify_presence(r, user, "arrived", zone)
     await _fire_place_reminders(r, user, "arrived", zone)
+    await _fire_person_watches(r, user, "arrived", zone)
     return True
 
 
@@ -1394,6 +1467,36 @@ async def _fire_place_reminders(r, user: str, kind: str, zone: dict) -> None:
             tag=f"place-reminder:{entry['id']}", once=f"place-reminder:{entry['id']}",
             data={"zone": zone["entity_id"], "event": kind, "place_reminder": entry["id"]},
             actions=[notify.view_action(url)],
+        ))
+
+
+async def _fire_person_watches(r, user: str, kind: str, zone: dict) -> None:
+    """Tell this movement's watchers (services/geo/person_watches.py): one
+    notice each, to the watcher alone, and the watch is gone."""
+    for entry in await person_watches.due(r, user, kind, zone["entity_id"]):
+        watcher = entry["watcher"]
+        # Re-check: permission may have been taken away since they asked.
+        if not await _viewer_may_see(watcher, user):
+            continue
+        name = user.title()
+        child_info = (await _guardian_children_cached()).get(user)
+        if child_info and child_info.get("display_name"):
+            name = child_info["display_name"]
+        title, body = person_watches.fired_text(entry, name)
+        if kind == "departed" and zone["entity_id"] != "zone.home":
+            try:
+                eta = await compute_eta(user, "home")
+                if not eta.get("arrived"):
+                    body = f"Home in about {max(1, round(eta['duration_s'] / 60))} min by road."
+            except HTTPException:
+                pass
+        link = notify.link("wander", person=user)
+        await _send_notice(notify.notice(
+            watcher, "timers", title, body, priority=4,
+            tag=f"person-watch:{entry['id']}", once=f"person-watch:{entry['id']}",
+            link=link,
+            data={"zone": zone["entity_id"], "event": kind, "person_watch": entry["id"]},
+            actions=[notify.view_action(link, "Map")],
         ))
 
 
@@ -4394,7 +4497,8 @@ NOTICE_SWEEP_S = 300
 
 async def _notice_sweeper() -> None:
     """Notices that come from time passing rather than from a fix: long stops
-    somewhere unknown and the Sunday evening step summary."""
+    somewhere unknown, watches whose "isn't there by" time has passed, and the
+    Sunday evening step summary."""
     try:
         r = await get_redis()
         if r:
@@ -4414,6 +4518,7 @@ async def _notice_sweeper() -> None:
             _sweep_long_stops,
             _sweep_visit_stays,
             _sweep_weekly_summaries,
+            _sweep_person_watches,
         ):
             try:
                 await job(r)
@@ -4421,6 +4526,42 @@ async def _notice_sweeper() -> None:
                 raise
             except Exception as e:
                 log.warning(f"[Geo] {job.__name__} failed: {e}")
+
+
+async def _sweep_person_watches(r, now: float | None = None) -> int:
+    """Tell the watcher whose "isn't there by" time has passed that the person
+    is not at the watched zone yet; returns how many watchers were told."""
+    now = time.time() if now is None else now
+    told = 0
+    for entry in await person_watches.overdue(r, now):
+        if not entry.get("notify"):
+            continue  # they made it in time; the watch went quietly
+        watcher = entry["watcher"]
+        person = entry.get("person")
+        # Re-check: permission may have been taken away since they asked.
+        if not await _viewer_may_see(watcher, person):
+            continue
+        name = person.title()
+        child_info = (await _guardian_children_cached()).get(person)
+        if child_info and child_info.get("display_name"):
+            name = child_info["display_name"]
+        title, body = person_watches.overdue_text(entry, name, APP_TIMEZONE)
+        try:
+            eta = await compute_eta(person, entry.get("zone"))
+            if not eta.get("arrived"):
+                body = f"{body} About {max(1, round(eta['duration_s'] / 60))} min away by road."
+        except HTTPException:
+            pass
+        link = notify.link("wander", person=person)
+        await _send_notice(notify.notice(
+            watcher, "timers", title, body, priority=4,
+            tag=f"person-watch:{entry['id']}", once=f"person-watch:{entry['id']}",
+            link=link,
+            data={"zone": entry.get("zone"), "event": "not_there_by", "person_watch": entry["id"]},
+            actions=[notify.view_action(link, "Map")],
+        ))
+        told += 1
+    return told
 
 
 async def _sweep_visit_stays(r, now: float | None = None) -> int:
