@@ -58,6 +58,7 @@ from services.geo import (
     map_match,
     map_regions,
     metric_history,
+    nearby_places,
     person_watches,
     place_reminders,
     place_search,
@@ -160,6 +161,8 @@ async def lifespan(app: FastAPI):
     notices.cancel()
     fuel_prices.cancel()
     auto_workouts.cancel()
+    with contextlib.suppress(Exception):
+        await nearby_places.close()
     global _redis
     if _redis is not None:
         with contextlib.suppress(Exception):
@@ -3132,6 +3135,48 @@ async def get_route(
     server, profile, canonical = eta_route(mode)
     out = await directions.directions(a, b, server, profile)
     return {"mode": canonical, **out}
+
+
+@app.get("/places/nearby")
+async def get_places_nearby(
+    near: str = Query(..., description="Centre as lat,lon"),
+    kinds: str = Query("food,park,fuel,shop"),
+    radius_m: int = Query(3000),
+    limit: int = Query(20),
+    fuel: str | None = Query(None, description="diesel to include diesel prices"),
+    x_internal_secret: str | None = Header(None, alias="X-Internal-Secret"),
+):
+    """Real places near a point (restaurants, parks, gas stations, stores),
+    read from the household's own Nominatim database, so no position leaves
+    the house.
+
+    When a fuel station is in the answer, ``fuel_prices`` carries the AAA
+    area averages for the point -- state or metro averages, never one
+    station's price. The point resolves through the household's own
+    Nominatim only (reverse, never the public service) and is rounded to
+    2 decimals (about 1 km) so lookups share the price cache.
+    """
+    if not _verify_internal_secret(x_internal_secret):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    lat, lon = _point(near, "near")
+    try:
+        out = await nearby_places.nearby(lat, lon, radius_m, kinds, limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    if any(place.get("kind") == "fuel" for place in out.get("places", [])):
+        try:
+            prices = await _fuel_prices_for_location(f"{lat:.2f},{lon:.2f}")
+        except Exception as exc:
+            log.debug(f"[places] fuel prices unavailable for the nearby answer: {exc}")
+        else:
+            regular = (prices.get("prices") or {}).get("regular")
+            if regular is not None:
+                area = {"source": prices["source"], "regular": regular}
+                diesel = (prices.get("prices") or {}).get("diesel")
+                if diesel is not None and (fuel == "diesel" or await _household_has_diesel()):
+                    area["diesel"] = diesel
+                out["fuel_prices"] = area
+    return out
 
 
 @app.get("/people/{entity_id:path}/eta")
@@ -7971,6 +8016,17 @@ def _vehicle_fuel_key(fuel_type: str | None) -> str | None:
     if "diesel" in kind:
         return "diesel"
     return "regular"
+
+
+async def _household_has_diesel() -> bool:
+    """True when any household vehicle burns diesel (AAA sells it per area)."""
+    try:
+        r = await get_redis()
+        if r is None:
+            return False
+        return any(_vehicle_fuel_key(v.get("fuel_type")) == "diesel" for v in await _all_vehicles(r))
+    except Exception:
+        return False
 
 
 async def _home_fuel_location() -> str:
