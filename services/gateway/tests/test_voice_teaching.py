@@ -36,7 +36,7 @@ def _voice_of(seed: int) -> list[float]:
     return [rng.gauss(0, 1) for _ in range(voice.DIMENSIONS)]
 
 
-VOICES = {"robin": _voice_of(11), "casey": _voice_of(12)}
+VOICES = {"robin": _voice_of(11), "casey": _voice_of(12), "michele": _voice_of(13)}
 
 
 def _take(who: str, n: int) -> list[float]:
@@ -124,6 +124,7 @@ def world_fixture(monkeypatch):
     with Session(engine) as session:
         session.add(User(id=1, username="robin", display_name="Robin"))
         session.add(User(id=2, username="casey", display_name="Casey"))
+        session.add(User(id=3, username="michele", display_name="Michele"))
         # Control grants say nothing about whose satellite it is (the default user holds most of them).
         session.add(DeviceAssignment(device_id=NOBODYS, user_id=1))
         session.commit()
@@ -454,10 +455,100 @@ async def test_an_unassigned_satellite_says_how_to_assign_it(world, monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_a_shared_satellite_does_not_guess_whose_voice(world, monkeypatch):
+async def test_a_shared_satellite_asks_whose_voice_to_learn(world, monkeypatch):
+    """A shared satellite does not refuse: it asks whose voice, awaiting a name."""
     _, reply = await _turn(world, monkeypatch, "learn my voice", _take("robin", 0), satellite=SHARED)
-    assert "shared" in reply and "Users and Devices" in reply
+    assert "whose voice" in reply and "first name" in reply and "cancel" in reply
+    # No teaching session is opened yet; a short-lived awaiting-name state is set instead.
     assert gateway_main._teaching_state(SHARED) is None
+    assert world["store"].get(voice_enroll.awaiting_name_key(SHARED)) == "1"
+
+
+@pytest.mark.asyncio
+async def test_a_shared_satellite_can_cancel_awaiting_name(world, monkeypatch):
+    await _turn(world, monkeypatch, "learn my voice", _take("robin", 0), satellite=SHARED)
+    assert world["store"].get(voice_enroll.awaiting_name_key(SHARED)) == "1"
+    _, reply = await _turn(world, monkeypatch, "cancel", _take("robin", 0), satellite=SHARED)
+    assert "won't learn a voice" in reply
+    assert world["store"].get(voice_enroll.awaiting_name_key(SHARED)) is None
+
+
+@pytest.mark.asyncio
+async def test_a_shared_satellite_inline_name_opens_a_session(world, monkeypatch):
+    """'learn my voice, I'm Michele' at a shared satellite opens a 4-take shared session."""
+    _, reply = await _turn(
+        world, monkeypatch, "learn my voice, I'm Michele", _take("michele", 0), satellite=SHARED
+    )
+    assert reply.startswith("Okay, Michele.") and voice_enroll.sentence(0) in reply
+    assert gateway_main._teaching_state(SHARED) is not None
+    state = gateway_main._teaching_state(SHARED)
+    assert state["username"] == "michele" and state.get("shared") is True
+    await _turn(world, monkeypatch, voice_enroll.sentence(1), _take("michele", 1), satellite=SHARED)
+    # Shared takes are held pending, not written to the profile.
+    assert len(_held(world["engine"], "michele")) == 1
+    assert _samples(world["engine"], "michele") == []
+    assert world["store"].get(voice_enroll.awaiting_name_key(SHARED)) is None
+
+
+@pytest.mark.asyncio
+async def test_a_shared_satellite_two_step_name(world, monkeypatch):
+    """'learn my voice' then 'Michele' at a shared satellite opens a session."""
+    _, reply = await _turn(world, monkeypatch, "learn my voice", _take("michele", 0), satellite=SHARED)
+    assert "whose voice" in reply
+    _, reply = await _turn(world, monkeypatch, "Michele", _take("michele", 0), satellite=SHARED)
+    assert reply.startswith("Okay, Michele.") and voice_enroll.sentence(0) in reply
+    state = gateway_main._teaching_state(SHARED)
+    assert state["username"] == "michele" and state.get("shared") is True
+
+
+@pytest.mark.asyncio
+async def test_a_shared_satellite_fuzzy_name_match(world, monkeypatch):
+    """Whisper 'Michelle' matches household user 'Michele'."""
+    _, reply = await _turn(
+        world, monkeypatch, "learn my voice, I'm Michelle", _take("michele", 0), satellite=SHARED
+    )
+    assert reply.startswith("Okay, Michele.") and voice_enroll.sentence(0) in reply
+    assert gateway_main._teaching_state(SHARED)["username"] == "michele"
+
+
+@pytest.mark.asyncio
+async def test_a_shared_satellite_unknown_name_clarifies(world, monkeypatch):
+    _, reply = await _turn(
+        world, monkeypatch, "learn my voice, I'm Nobody", _take("robin", 0), satellite=SHARED
+    )
+    assert "not sure who that is" in reply
+    assert gateway_main._teaching_state(SHARED) is None
+
+
+@pytest.mark.asyncio
+async def test_shared_store_take_forwards_require_approval(world, monkeypatch):
+    """_store_take forwards require_approval=True when the session is shared."""
+    seen = {}
+
+    class _Client:
+        async def post(self, url, json=None, headers=None, timeout=None):
+            seen["json"] = json
+            class _R:
+                status = 200
+                async def json(self, content_type=None):
+                    return {"status": "PENDING", "pending": {"id": "s1", "samples": 1}}
+            return _R()
+
+    monkeypatch.setattr(gateway_main, "get_http_client", lambda: _Client())
+    state = {"username": "michele", "session": "s1", "got": 0, "misses": 0, "shared": True}
+    take = {"embedding": _take("michele", 0), "speech_seconds": 3.0, "model": voice.MODEL}
+    status, _detail, outcome = await gateway_main._store_take(state, take, SHARED)
+    assert status == 200 and outcome == "PENDING"
+    assert seen["json"]["require_approval"] is True
+    assert seen["json"]["username"] == "michele"
+    assert "partials" in seen["json"]
+
+
+@pytest.mark.asyncio
+async def test_assigned_satellite_still_requires_owner(world, monkeypatch):
+    """Assigned-satellite behavior is unchanged."""
+    _, reply = await _turn(world, monkeypatch, "learn my voice", _take("robin", 0), satellite=OFFICE)
+    assert reply.startswith("Okay, Robin.")
 
 
 @pytest.mark.asyncio

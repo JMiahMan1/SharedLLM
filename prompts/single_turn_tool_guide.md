@@ -164,8 +164,9 @@ Speak a message on the home's speakers, Echos and TVs. It always finds its own s
   - `{"tool": "AnnouncementRequest", "message": "The movie starts in five minutes", "device_name": "living room TV"}`
 
 ### TalkRequest
-The family chat (Nextcloud Talk). To send a family member a message, send it to them by name: it reaches their phone, from the person asking.
+The family chat (Nextcloud Talk). Send a one-to-one message with `target_user=<family member>` and `message`; it reaches their phone, from the person asking. Send to a group chat with `target_room=<room>` (e.g. `"Family"`) instead.
 - Example: `{"tool": "TalkRequest", "action": "send", "target_user": "<family member>", "message": "Please call me when you can"}`
+- Example: `{"tool": "TalkRequest", "action": "send", "target_room": "Family", "message": "Dinner is ready"}`
 
 ### HAServiceRequest
 Generic Home Assistant service call, for anything no other tool covers.
@@ -220,8 +221,8 @@ Arm, disarm, or ask about the alarm.
 - Fields: `tool`, `action`, optional `entity_id`.
 
 ### DropInRequest
-Echo-to-Echo Drop In: open a live audio channel to another room's Echo.
-- Fields: `tool`, `action` (`start`, `end`, `status`), `target_room` (a room name, or `room_of:<person>`), `target_device`, optional `source_satellite`.
+Echo-to-Echo Drop In: open a live audio channel to another room's Echo. Jarvis can also call family members from a voice device: `action=start` with `target_user_id=<person>` (or `target_room=<room>`) places a call that rings their Echo/Jarvis app; if they are not on an Echo the gateway alerts their app and sends a chat message instead.
+- Fields: `tool`, `action` (`start`, `end`, `status`), `target_room` (a room name, or `room_of:<person>`), `target_user_id` (a family member to call), `target_device`, optional `source_satellite`.
 
 ### LogbookRequest
 What happened lately in Home Assistant.

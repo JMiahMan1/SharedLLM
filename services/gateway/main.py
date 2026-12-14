@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import csv
+import difflib
 import hashlib
 import io
 import ipaddress
@@ -4149,6 +4150,36 @@ _VOICE_QUESTION_STARTS = (
     "tell me how ", "explain how ", "can you explain ",
 )
 
+#: The phrases that open a voice-teaching session. Broadened so natural speech
+#: works at both assigned and shared satellites.
+_VOICE_LEARN_PHRASES = (
+    "learn my voice",
+    "learning my voice",
+    "enroll my voice",
+    "enrol my voice",
+    "teach you my voice",
+    "update my voice",
+    "refresh my voice",
+    "retrain my voice",
+    "train my voice",
+    "improve my voice",
+    "remember my voice",
+    "learn my voiceprint",
+    "update my voiceprint",
+    "update my voice signature",
+    "refresh my voice signature",
+    "start voice learning",
+    "voice learning mode",
+    "add this to my voice",
+)
+
+#: Words that introduce a name spoken inline with the trigger ("I'm Jeremiah",
+#: "this is Michele", "for Michele", "my name is Jeremiah").
+_VOICE_NAME_INTROS = ("i'm ", "i am ", "this is ", "my name is ", "for ")
+
+#: Phrases that cancel a shared satellite awaiting the person's name.
+_VOICE_CANCEL_PHRASES = ("cancel", "never mind", "nevermind", "forget it", "stop")
+
 
 def _voice_words(text: object) -> str:
     """Lower-case words without punctuation, the way a transcript and a typed
@@ -4169,6 +4200,96 @@ def _wants_voice_learning(query: object) -> bool:
 
 def _wants_voice_learning_stop(query: object) -> bool:
     return _matches_voice_phrase(query, _VOICE_LEARN_STOP_PHRASES)
+
+
+def _extract_inline_name(query: object) -> str | None:
+    """Extract a first name spoken inline with a voice-teaching trigger.
+
+    Handles "learn my voice, I'm Jeremiah", "learn my voice for Michele",
+    "remember my voice, this is Jeremiah", "my name is Jeremiah, learn my
+    voice". Returns None when no name is spoken inline.
+    """
+    words = _voice_words(query)
+    if not words:
+        return None
+    intro = next((i for i in _VOICE_NAME_INTROS if i in words), None)
+    if intro is None:
+        return None
+    after = words.split(intro, 1)[1].strip()
+    # The name runs until the next trigger phrase or sentence boundary.
+    for phrase in _VOICE_LEARN_PHRASES:
+        after = after.split(phrase, 1)[0].strip()
+    name = after.split(",")[0].split(".")[0].strip().strip("'")
+    # Take the first word or two as the first name.
+    parts = [p for p in name.split() if p][:2]
+    return " ".join(parts) if parts else None
+
+
+def _wants_voice_learning_cancel(query: object) -> bool:
+    words = _voice_words(query)
+    return bool(words) and any(p in words for p in _VOICE_CANCEL_PHRASES)
+
+
+async def _household_users(satellite: str) -> list[dict]:
+    """Non-system-default household users from Identity (username + display name)."""
+    try:
+        resp = await get_http_client().get(
+            f"{IDENTITY_SVC}/api/internal/household-users",
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=5.0),
+        )
+        if resp.status != 200:
+            return []
+        body = await resp.json(content_type=None)
+        users = body.get("users") if isinstance(body, dict) else None
+        return users if isinstance(users, list) else []
+    except Exception as e:
+        log.warning(f"[VoiceTeaching] could not fetch household users at {satellite}: {e}")
+        return []
+
+
+def _match_household_user(spoken: str, users: list[dict]) -> str | None:
+    """Match a spoken first name to one household user, or None when ambiguous.
+
+    Matches case-insensitively on username, display_name and first name, with a
+    fuzzy close match (Whisper "Michelle" -> "Michele"). Returns None for no
+    match or ambiguity.
+    """
+    if not spoken or not users:
+        return None
+    target = spoken.lower()
+    scores: list[tuple[str, float]] = []
+    for u in users:
+        username = str(u.get("username", "")).lower()
+        display = str(u.get("display_name", "")).lower()
+        first = display.split()[0] if display else username
+        candidates = {username, display, first}
+        best = 0.0
+        for c in candidates:
+            if c == target:
+                best = 1.0
+            elif target in c or c in target:
+                best = max(best, 0.9)
+        if best < 1.0:
+            close = difflib.get_close_matches(target, [c for c in candidates if c], n=1, cutoff=0.78)
+            if close:
+                best = max(best, 0.85)
+        if best:
+            scores.append((str(u["username"]), best))
+    scores.sort(key=lambda s: -s[1])
+    if not scores:
+        return None
+    if len(scores) == 1 or scores[0][1] > scores[1][1] + 0.05:
+        return scores[0][0]
+    return None
+
+
+def _display_name_for(users: list[dict], username: str) -> str:
+    """The display name a household user goes by, falling back to their username."""
+    for u in users:
+        if str(u.get("username")) == username:
+            return str(u.get("display_name") or username)
+    return username
 
 
 def _start_voice_learning(username: str) -> bool:
@@ -4322,6 +4443,8 @@ async def _store_take(state: dict, take: dict, satellite: str) -> tuple[int, str
                 "model": take.get("model"),
                 "session": state["session"],
                 "satellite": satellite,
+                "partials": take.get("partials"),
+                "require_approval": bool(state.get("shared")),
             },
             headers={"X-Internal-Secret": INTERNAL_SECRET},
             timeout=aiohttp.ClientTimeout(total=10.0),
@@ -4383,23 +4506,89 @@ async def _voice_teaching_reply(query: str, creds: ResolvedCredentials, satellit
     else keeps the older "learn my voice" path, which refreshes their own profile.
     """
     from services.common import voice_enroll
+    from services.gateway.cache import get_redis
 
     state = await asyncio.to_thread(_teaching_state, satellite)
     if state is None:
+        # A shared satellite may be waiting for the person's first name
+        # (two-step shared enrollment: "learn my voice" -> "Jeremiah").
+        awaiting = False
+        try:
+            awaiting = get_redis().get(voice_enroll.awaiting_name_key(satellite)) is not None
+        except Exception as e:
+            log.warning(f"[VoiceTeaching] could not read awaiting-name at {satellite}: {e}")
+        if awaiting:
+            if _wants_voice_learning_cancel(query):
+                try:
+                    get_redis().delete(voice_enroll.awaiting_name_key(satellite))
+                except Exception as e:
+                    log.warning(f"[VoiceTeaching] could not clear awaiting-name at {satellite}: {e}")
+                return "Okay, I won't learn a voice just now."
+            spoken = (query or "").strip()
+            users = await _household_users(satellite)
+            matched = _match_household_user(spoken, users)
+            if matched is None:
+                return (
+                    "I'm not sure who that is in the household. Say your first name, "
+                    "or say 'cancel' to stop."
+                )
+            state = voice_enroll.new_session(matched, uuid.uuid4().hex, shared=True)
+            state["name"] = _display_name_for(users, matched)
+            try:
+                get_redis().delete(voice_enroll.awaiting_name_key(satellite))
+            except Exception as e:
+                log.warning(f"[VoiceTeaching] could not clear awaiting-name at {satellite}: {e}")
+            if not await asyncio.to_thread(_save_teaching, satellite, state):
+                return "I couldn't start learning your voice just now. Try again in a moment."
+            log.info(f"[VoiceTeaching] shared session started for {matched} at {satellite}")
+            return _say_this(
+                0,
+                f"Okay, {state['name']}. I'll learn your voice from {voice_enroll.TAKES} sentences, "
+                "spoken the way you normally talk to me. Say 'stop learning my voice' to stop.",
+            )
         if not _wants_voice_learning(query) or _wants_voice_learning_stop(query):
             return None
         owner = await _satellite_owner(satellite)
         if owner is None:
             return "I couldn't check who this satellite belongs to just now. Try again in a moment."
         if not owner.get("username"):
-            if owner.get("known"):
+            if not owner.get("known"):
                 return (
-                    "This satellite is shared, so I can't tell whose voice to learn here. Assign it to one "
-                    "person in Admin, Users and Devices, or record your samples in Settings, Vocal Signature."
+                    "This satellite isn't assigned to anyone, so I don't know whose voice to learn here. "
+                    "An admin can assign it to you in Admin, Users and Devices. Then say 'learn my voice' again."
                 )
+            # Shared / unassigned satellite: anyone in the household can teach
+            # their own voice, staged for their own approval in their app.
+            inline = _extract_inline_name(query)
+            users = await _household_users(satellite)
+            matched = _match_household_user(inline, users) if inline else None
+            if inline and matched is None:
+                return (
+                    "I'm not sure who that is in the household. Say 'learn my voice, I'm <name>' "
+                    "with a household member's first name, or say 'cancel' to stop."
+                )
+            if matched is not None:
+                state = voice_enroll.new_session(matched, uuid.uuid4().hex, shared=True)
+                state["name"] = _display_name_for(users, matched)
+                if not await asyncio.to_thread(_save_teaching, satellite, state):
+                    return "I couldn't start learning your voice just now. Try again in a moment."
+                log.info(f"[VoiceTeaching] shared session started for {matched} at {satellite}")
+                return _say_this(
+                    0,
+                    f"Okay, {state['name']}. I'll learn your voice from {voice_enroll.TAKES} sentences, "
+                    "spoken the way you normally talk to me. Say 'stop learning my voice' to stop.",
+                )
+            # No usable name yet: ask whose voice, and wait up to 90s for the answer.
+            try:
+                get_redis().set(
+                    voice_enroll.awaiting_name_key(satellite), "1",
+                    ex=voice_enroll.AWAITING_NAME_TTL_SECONDS,
+                )
+            except Exception as e:
+                log.warning(f"[VoiceTeaching] could not set awaiting-name at {satellite}: {e}")
             return (
-                "This satellite isn't assigned to anyone, so I don't know whose voice to learn here. "
-                "An admin can assign it to you in Admin, Users and Devices. Then say 'learn my voice' again."
+                "Sure — whose voice should I learn? Just say your first name. "
+                "Say 'cancel' to stop."
             )
         if creds.identified_by == "voice" and creds.user != owner["username"]:
             return None
@@ -4704,20 +4893,52 @@ def _voice_context_note(ctx: dict) -> str:
 
 
 async def _fast_drop_in_answer(query: str, creds: Any, voice_context: dict | None) -> str | None:
-    """Tier-1 Drop-In command dispatch without waiting on an LLM turn."""
+    """Tier-1 Drop-In / call command dispatch without waiting on an LLM turn.
+
+    ``"Call <target>"``/``"Ring <target>"`` are parsed as calls (``is_call``).
+    A target that matches a known household user is routed to that person
+    (``target_user_id``); otherwise it stays a room target. When a call to a
+    person can't reach an Echo, the target's Jarvis app is rung and a chat
+    message is posted instead.
+    """
     from services.gateway import fast_drop_in
 
     match = fast_drop_in.parse_drop_in_command(query)
     if not match:
         return None
+    is_call = bool(match.get("is_call"))
     payload = dict(match.get("payload") or {})
+    target = payload.get("target_room")
+
     # Forward what execution's UserContext reads, including who is asking and how
     # (identified_by / via limit a voice request to the entities exposed to voice).
     user_context = {
         field: getattr(creds, field, None)
         for field in ("user", "is_admin", "identified_by", "via", "ha_url", "ha_token")
     }
-    user_context["voice_satellite"] = (voice_context or {}).get("satellite") or getattr(creds, "voice_satellite", None)
+    satellite = (voice_context or {}).get("satellite") or getattr(creds, "voice_satellite", None)
+    user_context["voice_satellite"] = satellite
+
+    # Resolve a person target ("Drop in on Jeremiah" / "Call Michele") to a
+    # household user so it rings their devices/app instead of a room.
+    matched_username = None
+    matched_display = None
+    if target:
+        users = await _household_users(satellite or "")
+        if users:
+            matched_username = _match_household_user(target, users)
+            if matched_username:
+                for u in users:
+                    if str(u.get("username")) == matched_username:
+                        matched_display = str(u.get("display_name") or matched_username)
+                        break
+                payload["target_user_id"] = matched_username
+                payload["target_room"] = None
+
+    caller = str(getattr(creds, "user", "") or "Jarvis")
+    source = satellite or target or "a voice device"
+
+    data: dict = {}
     try:
         async with (
             borrow_http_client() as client,
@@ -4729,14 +4950,49 @@ async def _fast_drop_in_answer(query: str, creds: Any, voice_context: dict | Non
             ) as resp,
         ):
             if resp.status == 200:
-                data = await resp.json(content_type=None)
-                msg = str((data or {}).get("message") or "").strip()
-                if msg:
-                    return msg
-            log.warning("[FastPath] drop_in execution returned %s", resp.status)
+                data = await resp.json(content_type=None) or {}
     except Exception as exc:
         log.warning("[FastPath] drop_in execution failed: %s", type(exc).__name__)
-    return "Could not reach Drop In right now."
+
+    msg = str(data.get("message") or "").strip()
+    failed = data.get("success") is False or str(data.get("status", "")).upper() == "FAILURE"
+
+    if not failed:
+        if msg:
+            return msg
+        return "Could not reach Drop In right now."
+
+    # Call fallback: the target is a person we could not reach on an Echo.
+    if (is_call or matched_username) and matched_username:
+        display = matched_display or matched_username
+        # Ring the target's Jarvis app (urgent call notice).
+        try:
+            notice = _notify.notice(
+                matched_username,
+                "call",
+                f"Incoming call from {caller}",
+                "Tap to answer or message back.",
+                link=_notify.link("family", tab="calls"),
+                tag=f"call:{matched_username}",
+                priority=4,
+                data={"call": True, "caller": caller},
+            )
+            await _notify.send(notice)
+        except Exception as exc:
+            log.warning("[FastPath] call notice to %s failed: %s", matched_username, exc)
+        # Post a short Talk DM so they see it in chat too.
+        try:
+            await _execution_post("/execute/talk", {
+                "action": "send",
+                "target_user": matched_username,
+                "message": f"Called you from {source} — call or message back when you can.",
+                "user_context": user_context,
+            })
+        except Exception as exc:
+            log.warning("[FastPath] call talk DM to %s failed: %s", matched_username, exc)
+        return f"I couldn't reach {display} on an Echo, so I alerted their Jarvis app and sent them a message in chat."
+
+    return msg or "Could not reach Drop In right now."
 
 
 async def _fast_echo_bluetooth_answer(query: str, creds: dict, voice_context: dict | None) -> str | None:

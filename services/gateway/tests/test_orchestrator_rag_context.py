@@ -222,6 +222,20 @@ def test_the_household_is_never_asked_who_it_is_for_an_ordinary_request():
     assert "they can tell you their name" not in line
 
 
+def test_the_household_never_promises_to_remember_a_spoken_name():
+    # Names spoken on a shared speaker are never saved as personal facts, so the
+    # household line must not offer to remember a name and must point to voice
+    # enrollment instead.
+    line = orchestrator._speaker_line(orchestrator.ResolvedCredentials(user="household"))
+    assert "never claim you can remember their name" in line
+    assert "names spoken on a shared speaker are never saved" in line
+    assert "learn my voice, I'm <name>" in line
+    assert "Identity → Vocal Signature" in line
+    # Empty user is treated the same as the household.
+    line = orchestrator._speaker_line(orchestrator.ResolvedCredentials(user=""))
+    assert "learn my voice, I'm <name>" in line
+
+
 async def test_the_voice_note_reaches_the_question_and_raven_keeps_it_in_its_instructions(monkeypatch):
     seen = {}
 

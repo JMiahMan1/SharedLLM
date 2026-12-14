@@ -22,8 +22,9 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlparse
 
-from services.execution import capability_index, ha_client, hardware_router, room_presence
+from services.execution import capability_index, ha_client, hardware_router, media_vocabulary, room_presence
 from services.execution.schemas import ExecutionResult, UserContext
 from services.execution.schemas_drop_in import DropInRequest
 
@@ -60,14 +61,27 @@ class DropInNode:
     peer: str = ""
     dnd: bool = False
     muted: bool = False
+    #: The hub device the Drop In entities belong to (the registries' device_id).
+    device_id: str | None = None
+    #: The ESPHome hardware node with underscores ("echo_show_8_624568"): what the
+    #: Drop In action is really called, renamed Echo or not.
+    service_node: str | None = None
+    #: The hardware node as hassmic names it ("echo-dot-3-1a5cba"): what the
+    #: peer Echo answers to in its Drop In network.
+    peer_node: str | None = None
 
     @property
     def active(self) -> bool:
         return self.state in _ACTIVE_STATES
 
 
+def _slug(value: Any, sep: str) -> str:
+    """Lowercase letters and digits joined by one ``sep`` ("Echo Show 8 624568" -> "echo_show_8_624568")."""
+    return re.sub(r"[^a-z0-9]+", sep, str(value or "").strip().lower()).strip(sep)
+
+
 def _norm(value: Any) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", str(value or "").strip().lower()).strip("_")
+    return _slug(value, "_")
 
 
 def _room_slug(value: Any) -> str:
@@ -186,6 +200,98 @@ def _discover(states: list[dict] | None, idx: Any = None) -> dict[str, DropInNod
                 area_name = None
         node.label = str(friendly or area_name or _humanize(node.node)).strip()
     return nodes
+
+
+async def _fetch_registries(hub_url: str, hub_token: str) -> tuple[list, list]:
+    """The hub's entity and device registries; empty lists when either cannot be read."""
+    entities, devices = await asyncio.gather(
+        ha_client.hub_get_json(hub_url, hub_token, "/api/config/entity_registry/list"),
+        ha_client.hub_get_json(hub_url, hub_token, "/api/config/device_registry/list"),
+    )
+    return (entities if isinstance(entities, list) else []), (devices if isinstance(devices, list) else [])
+
+
+#: hassmic spells Latin-1 letters out when it makes a node name ("Küchen Echo"
+#: gets the node "kuechen-echo"), so the device-name fallback spells them the
+#: same way (main.c's latin1_ascii table, upper and lower case alike).
+_LATIN1 = (
+    "a", "a", "a", "a", "ae", "a", "ae", "c", "e", "e", "e", "e", "i", "i", "i", "i",
+    "d", "n", "o", "o", "o", "o", "oe", "", "o", "u", "u", "u", "ue", "y", "th", "ss",
+    "a", "a", "a", "a", "ae", "a", "ae", "c", "e", "e", "e", "e", "i", "i", "i", "i",
+    "d", "n", "o", "o", "o", "o", "oe", "", "o", "u", "u", "u", "ue", "y", "th", "y",
+)
+_LATIN1_MAP = str.maketrans({chr(0xC0 + i): text for i, text in enumerate(_LATIN1)})
+
+
+def _hardware_node(device: dict) -> str | None:
+    """An ESPHome device's hardware node name, from its registry entry.
+
+    The ``configuration_url`` host is the node itself (``echo-dot-3-1a5cba.local``
+    is the Echo whose node is ``echo-dot-3-1a5cba``); an address without a name
+    (an IP) says nothing, and the device's registry name ("Echo Show 8 624568")
+    is the next best.
+    """
+    host = ""
+    url = str(device.get("configuration_url") or "")
+    if url:
+        try:
+            host = (urlparse(url).hostname or "").strip().strip(".").lower()
+        except ValueError:
+            host = ""
+    if host.endswith(".local"):
+        host = host[: -len(".local")]
+    if not any(c.isalpha() for c in host):  # an IP address is not a node name
+        host = ""
+    return host or _slug(str(device.get("name") or "").translate(_LATIN1_MAP), "-") or None
+
+
+def _link_hardware(nodes: dict[str, DropInNode], states: list[dict] | None, entities: list, devices: list) -> None:
+    """Join each node to its ESPHome hardware through the hub's registries.
+
+    Renaming an Echo in the hub renames its entities, not its ESPHome node: the
+    Drop In action stays ``esphome.<hardware_node>_drop_in`` while the sensor
+    becomes ``sensor.<new_name>_drop_in`` (the live bug for "Jarvis Show", whose
+    action is ``esphome.echo_show_8_624568_drop_in``). The registries say which
+    device each entity belongs to and what that device's hardware is; they also
+    settle which ``assist_satellite.*`` and which room belong to the node, where
+    the states only ever suggest. Without a registry answer nothing is changed:
+    the entity slugs stay the only truth, as before.
+    """
+    by_entity = {str(e.get("entity_id")): e for e in entities or []
+                 if isinstance(e, dict) and e.get("entity_id")}
+    by_device = {str(d.get("id")): d for d in devices or [] if isinstance(d, dict) and d.get("id")}
+    if not by_entity or not by_device:
+        return
+    device_entities: dict[str, list[str]] = {}
+    for entity_id, entry in by_entity.items():
+        device_id = str(entry.get("device_id") or "")
+        if device_id:
+            device_entities.setdefault(device_id, []).append(entity_id)
+    present = set(_state_map(states))
+    for node in nodes.values():
+        device_id = ""
+        for entity_id in (node.sensor, node.button, node.event):
+            entry = by_entity.get(entity_id or "")
+            if entry and entry.get("device_id"):
+                device_id = str(entry["device_id"])
+                break
+        device = by_device.get(device_id)
+        if device is None:
+            continue
+        node.device_id = device_id
+        hardware = _hardware_node(device)
+        if hardware:
+            node.service_node = _slug(hardware, "_")
+            node.peer_node = _slug(hardware, "-")
+        owned = device_entities.get(device_id, [])
+        satellites = sorted(e for e in owned if e.startswith("assist_satellite.") and (not present or e in present))
+        if satellites:  # an authoritative satellite beats a fuzzy match, and a stale imported copy
+            node.satellite = next((e for e in satellites if e.split(".", 1)[-1] == node.node), satellites[0])
+        area = next((str(by_entity[e].get("area_id") or "") for e in owned if by_entity[e].get("area_id")), "")
+        if not area:
+            area = str(device.get("area_id") or "")
+        if area:
+            node.area_id = area
 
 
 def _source_node(nodes: dict[str, DropInNode], satellite: str | None) -> DropInNode | None:
@@ -371,9 +477,10 @@ def _precheck(source: DropInNode, destination: DropInNode) -> str | None:
     return None
 
 
-async def _person_room(req: DropInRequest, hub_url: str, hub_token: str) -> tuple[str | None, str | None]:
+async def _person_room(req: DropInRequest, hub_url: str, hub_token: str,
+                       person: str = "") -> tuple[str | None, str | None]:
     """``(room, person)`` for a person's current room, or the room as spoken."""
-    person = str(req.target_user_id or "").strip().lower()
+    person = (person or "").strip().lower() or str(req.target_user_id or "").strip().lower()
     named = room_presence.room_of_target(req.target_room or "")
     if not person and named:
         person = named
@@ -381,6 +488,133 @@ async def _person_room(req: DropInRequest, hub_url: str, hub_token: str) -> tupl
         return (str(req.target_room).strip() or None), None
     presence = await room_presence.resolve_room_target(person, hub_url, hub_token)
     return (presence.area_id or presence.room), person
+
+
+#: Accounts that are not people, so never a name to resolve or an Echo's owner.
+_NOT_PEOPLE = frozenset({"household", "default", "admin", "system", "guest", "jarvis", "raven"})
+
+
+async def _identity_json(path: str, params: dict | None = None) -> Any:
+    """One internal GET to Identity (name roster, device assignments); None when it cannot answer."""
+    import aiohttp
+
+    from services.config import IDENTITY_SVC_URL, INTERNAL_SECRET
+
+    base = (IDENTITY_SVC_URL or "").rstrip("/")
+    if not base:
+        return None
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5.0)) as client, client.get(
+            f"{base}{path}", params=params, headers={"X-Internal-Secret": INTERNAL_SECRET},
+        ) as resp:
+            if resp.status != 200:
+                log.info("[drop_in] identity %s answered HTTP %s", path, resp.status)
+                return None
+            return await resp.json(content_type=None)
+    except Exception as exc:
+        log.info("[drop_in] identity %s unavailable: %s", path, type(exc).__name__)
+        return None
+
+
+async def _resolve_person(spoken: str) -> str:
+    """The username a spoken person's name means, or the name as heard.
+
+    Speech hears "Michelle" for "michele", and a model may send a display name
+    where Identity wants the username. Identity's name roster is the truth; when
+    it cannot answer, the name as heard is used and the presence lookup says
+    plainly if it matches nobody.
+    """
+    name = (spoken or "").strip().lower()
+    if not name or name in _NOT_PEOPLE:
+        return name
+    roster = await _identity_json("/api/internal/name-roster")
+    if not isinstance(roster, list):
+        return name
+    forms: dict[str, str] = {}
+    for entry in roster:
+        if not isinstance(entry, dict):
+            continue
+        username = str(entry.get("username") or "").strip().lower()
+        if not username or username in _NOT_PEOPLE:
+            continue
+        display = str(entry.get("display_name") or username).strip()
+        for form in (username, display.lower(), *(display.lower().split()[:1])):
+            if form and form not in forms:
+                forms[form] = username
+    if name in forms:
+        return forms[name]
+    hit = media_vocabulary.best_match(name, list(forms))
+    resolved = forms.get(hit, name) if hit else name
+    if resolved != name:
+        log.info("[drop_in] heard %r, looking for %s", name, resolved)
+    return resolved
+
+
+async def _device_assignments(person: str) -> list[str] | None:
+    """The entity ids Identity has assigned to ``person``, or None when it cannot say."""
+    if not person:
+        return None
+    body = await _identity_json("/api/internal/user-device-assignments", {"username": person})
+    if not isinstance(body, dict) or not isinstance(body.get("device_ids"), list):
+        return None
+    return [str(item) for item in body["device_ids"] if str(item).strip()]
+
+
+def _words(value: Any) -> set[str]:
+    """The words in a name ("Jeremiah's Office" -> {"jeremiah", "s", "office"})."""
+    return {word for word in re.split(r"[^a-z0-9]+", str(value or "").lower()) if word}
+
+
+async def _persons_echo(nodes: dict[str, DropInNode], person: str, source: DropInNode,
+                        idx: Any = None) -> DropInNode | None:
+    """The Echo that answers for a person with no usable room: their own, else one named for them.
+
+    Identity's device assignments are the authority (the Echo assigned to the
+    person); an Echo named or roomed for them is the fallback ("Jeremiah" and the
+    office Echo called "Jeremiah's Office"). Only the house's own Echoes are
+    considered, never the one being asked from, and nothing outside the house.
+    """
+    for node in await _assigned_echoes(nodes, person):
+        if node.node != source.node:
+            return node
+    wanted = _slug(person, " ")
+    if not wanted:
+        return None
+    forms: list[tuple[DropInNode, str]] = []
+    for node in sorted(nodes.values(), key=lambda n: n.node):
+        if node.node == source.node:
+            continue
+        area = ""
+        if node.area_id and idx is not None:
+            try:
+                area = str(idx.area_name(node.area_id) or "")
+            except Exception:
+                area = ""
+        forms.extend((node, str(text)) for text in (node.label, area, node.area_id or "") if text)
+    spoken = wanted.split()
+    for node, text in forms:
+        if spoken and all(word in _words(text) for word in spoken):
+            return node
+    hit = media_vocabulary.best_match(wanted, [text for _, text in forms])
+    if hit:
+        for node, text in forms:
+            if text == hit:
+                return node
+    return None
+
+
+async def _assigned_echoes(nodes: dict[str, DropInNode], person: str) -> list[DropInNode]:
+    """The discovered Echoes Identity says are assigned to ``person`` (none when it cannot say)."""
+    assigned = await _device_assignments(person)
+    if not assigned:
+        return []
+    wanted = {entity_id.strip().lower() for entity_id in assigned}
+    found = []
+    for node in nodes.values():
+        owned = {node.satellite, node.sensor, node.button, node.event}
+        if any(entity_id and entity_id.lower() in wanted for entity_id in owned):
+            found.append(node)
+    return sorted(found, key=lambda node: node.node)
 
 
 async def _start(req: DropInRequest, user_context: UserContext, nodes: dict[str, DropInNode],
@@ -394,17 +628,34 @@ async def _start(req: DropInRequest, user_context: UserContext, nodes: dict[str,
     if source is None:
         return ExecutionResult.fail("That speaker cannot start an Echo Drop In.", service="drop_in")
 
+    # Who the call is for, as speech said it and then as Identity spells it
+    # ("Michelle" is the account "michele"): permission is checked for the
+    # account the presence lookup will need.
+    spoken = str(req.target_user_id or "").strip() or room_presence.room_of_target(req.target_room or "") or ""
+    person = await _resolve_person(spoken.lower()) if spoken else ""
+    caller = str(user_context.user or "").strip().lower()
     # Check permission before asking the hub for the room: a failed presence
     # lookup ("no beacon", "not home") would otherwise tell the caller where
-    # the family member is, or at least that their beacon is not set up.
-    person = str(req.target_user_id or "").strip().lower() or room_presence.room_of_target(req.target_room or "")
-    if person and not await room_presence.may_see_room(str(user_context.user or ""), person):
+    # the family member is, or at least that their beacon is not set up. The
+    # house's own voice (the shared "household" account acting through the
+    # assistant, e.g. the kitchen Echo Show) may call another in-home Echo for
+    # anyone in the family: Drop In resolves only in-home rooms and devices,
+    # never a phone, a GPS fix or anything outside the house. Every other caller
+    # still needs the identity rule to see where the person is.
+    in_home_voice = caller == "household" and str(user_context.via or "").strip().lower() == "assistant"
+    if person and not in_home_voice and not await room_presence.may_see_room(caller, person):
         # Never name the room of someone the caller may not see.
         return ExecutionResult.fail(f"I can't share where {person} is.", service="drop_in")
     try:
-        room, person = await _person_room(req, hub_url, hub_token)
+        room, person = await _person_room(req, hub_url, hub_token, person)
     except room_presence.RoomTargetError as exc:
-        return ExecutionResult.fail(f"Drop In not started: {exc}.", service="drop_in")
+        # No current room is not the end: the person's own Echo may still answer,
+        # so the reason is kept for the failure when nothing can.
+        if not person:
+            return ExecutionResult.fail(f"Drop In not started: {exc}.", service="drop_in")
+        room, room_error = None, exc
+    else:
+        room_error = None
 
     if req.target_device:
         destination = _find_device(nodes, req.target_device)
@@ -412,21 +663,32 @@ async def _start(req: DropInRequest, user_context: UserContext, nodes: dict[str,
             return ExecutionResult.fail(
                 f"I couldn't find an Echo called {req.target_device}.", service="drop_in"
             )
-    elif room:
-        try:
-            candidates = _nodes_in_room(nodes, room, idx)
-        except Exception as exc:
-            return ExecutionResult.fail(f"Drop In not started: {exc}.", service="drop_in")
-        if not candidates:
-            return ExecutionResult.fail(f"I couldn't find an Echo in the {_room_label(room, idx)}.", service="drop_in")
-        others = [node for node in candidates if node.node != source.node]
-        if not others:
-            return ExecutionResult.fail(
-                f"You are already in the {_room_label(room, idx)}.", service="drop_in"
-            )
-        destination = _pick_destination(candidates, source)
     else:
-        return ExecutionResult.fail("Tell me which room or Echo to drop in on.", service="drop_in")
+        destination = None
+        room_candidates: list[DropInNode] = []
+        if room:
+            try:
+                room_candidates = _nodes_in_room(nodes, room, idx)
+            except Exception as exc:
+                return ExecutionResult.fail(f"Drop In not started: {exc}.", service="drop_in")
+            if any(node.node != source.node for node in room_candidates):
+                destination = _pick_destination(room_candidates, source)
+        if destination is None and person:
+            # Not in a room with another Echo, or not home at all: the person's
+            # own Echo answers, and never the one being asked from.
+            destination = await _persons_echo(nodes, person, source, idx)
+        if destination is None:
+            if room_error is not None:
+                return ExecutionResult.fail(f"Drop In not started: {room_error}.", service="drop_in")
+            if room_candidates:
+                return ExecutionResult.fail(
+                    f"You are already in the {_room_label(room, idx)}.", service="drop_in"
+                )
+            if room:
+                return ExecutionResult.fail(
+                    f"I couldn't find an Echo in the {_room_label(room, idx)}.", service="drop_in"
+                )
+            return ExecutionResult.fail("Tell me which room or Echo to drop in on.", service="drop_in")
 
     if destination.node == source.node:
         return ExecutionResult.fail(
@@ -439,17 +701,23 @@ async def _start(req: DropInRequest, user_context: UserContext, nodes: dict[str,
 
     by_id = _state_map(states)
     before = _timestamp(by_id.get(source.event or ""))
+    # The action is named for the ESPHome hardware ("echo_show_8_624568"), not the
+    # renamed Echo ("jarvis_show"); the target is the node name the peer's hassmic
+    # matches on ("echo-dot-3-1a5cba"). Both fall back to the entity slugs when the
+    # registries could not say.
     try:
         called = await ha_client.call_service(
-            hub_url, hub_token, "esphome", f"{source.node}_drop_in",
-            service_data={"target": destination.node},
+            hub_url, hub_token, "esphome", f"{source.service_node or source.node}_drop_in",
+            service_data={"target": destination.peer_node or destination.node},
         )
     except Exception as exc:
-        log.warning("[drop_in] %s -> %s could not be started: %s", source.node, destination.node, exc)
+        log.warning("[drop_in] %s -> %s could not be started: %s", source.service_node or source.node,
+                    destination.peer_node or destination.node, exc)
         return ExecutionResult.fail(f"Drop In could not start: {exc}.", service="drop_in")
     if not called.get("ok"):
         error = str(called.get("error") or "the hub refused it")
-        log.warning("[drop_in] %s -> %s failed: %s", source.node, destination.node, error)
+        log.warning("[drop_in] %s -> %s failed: %s", source.service_node or source.node,
+                    destination.peer_node or destination.node, error)
         return ExecutionResult.fail(f"Drop In could not start: {error}.", service="drop_in")
 
     event = await _wait_for_result(hub_url, hub_token, source, before)
@@ -462,6 +730,10 @@ async def _start(req: DropInRequest, user_context: UserContext, nodes: dict[str,
     if result.detail is None:
         result.detail = {}
     result.detail.update({"target": destination.node, "source": source.node})
+    if destination.peer_node and destination.peer_node != destination.node:
+        result.detail["peer_node"] = destination.peer_node
+    if source.service_node and source.service_node != source.node:
+        result.detail["service_node"] = source.service_node
     return result
 
 
@@ -546,5 +818,12 @@ async def handle_drop_in(req: DropInRequest, user_context: UserContext) -> Execu
     if action == "end":
         return await _end(req, user_context, nodes, hub_url, hub_token)
     if action == "start":
+        try:
+            entities, devices = await _fetch_registries(hub_url, hub_token)
+        except Exception as exc:  # no registries is no disaster: the slugs still answer
+            log.warning("[drop_in] could not read the hub's registries: %s", exc)
+            entities = devices = []
+        if entities and devices:
+            _link_hardware(nodes, states, entities, devices)
         return await _start(req, user_context, nodes, states or [], hub_url, hub_token, idx)
     return ExecutionResult.fail(f"Unknown Drop In action {req.action!r}.", service="drop_in")
