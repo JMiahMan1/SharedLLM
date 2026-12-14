@@ -2315,6 +2315,33 @@ def normalize_single_turn_call(tool_data: dict) -> dict:
     if "state" in tool_data and "action" not in tool_data and "payload" not in tool_data:
         tool_data["action"] = tool_data.pop("state")
 
+    # A bare ``{"action": "send", "message": ..., "target_user/target_room": ...}
+    # without a tool name is a Nextcloud Talk message, not an HA action.
+    _send_action = re.sub(r"[\s_]+", "", str(tool_data.get("action", ""))).lower()
+    if _send_action == "send" and "tool" not in tool_data and "name" not in tool_data:
+        _pl = tool_data.get("payload")
+        if not isinstance(_pl, dict):
+            _pl = {}
+        # message/target may be at top level (the bare shape) or inside payload.
+        _message = (
+            _pl.get("message")
+            or tool_data.get("message")
+            or _pl.get("text_to_voice")
+            or tool_data.get("text_to_voice")
+        )
+        _target_user = _pl.get("target_user") or tool_data.get("target_user")
+        _target_room = _pl.get("target_room") or tool_data.get("target_room")
+        if _message and (_target_user or _target_room):
+            tool_data["action"] = "talkrequest"
+            _pl.setdefault("action", "send")
+            if _message:
+                _pl["message"] = _message
+            if _target_user:
+                _pl["target_user"] = _target_user
+            if _target_room:
+                _pl["target_room"] = _target_room
+            tool_data["payload"] = _pl
+
     # Smart routing: separate tool-name (for endpoint lookup) from HA action (for payload)
     # The model emits several shapes:
     #   {"name": "LightControlRequest", "arguments": {"action": "turn_off"}}
@@ -2940,7 +2967,12 @@ def _speaker_line(creds: ResolvedCredentials | None) -> str:
         return ("Speaker: the household (the default user: a shared device such as a voice satellite or "
                 "kiosk, and the voice was not recognised). Do what is asked as the household; never ask "
                 "who is speaking or for a name to play, control or answer anything. Only if they ask who "
-                "they are, say you could not tell from their voice. Never guess or invent a name.")
+                "they are, say you could not tell from their voice. Never guess or invent a name. Never "
+                "ask for their name and never claim you can remember their name from conversation: names "
+                "spoken on a shared speaker are never saved as personal facts. If they ask who you think "
+                "they are, why you did not recognise them, or ask you to remember them, tell them they can "
+                "teach you their voice right here by saying 'learn my voice, I'm <name>' (or enrol in the "
+                "Jarvis app under Identity → Vocal Signature).")
     how = " (recognised by their voice)" if getattr(creds, "identified_by", None) == "voice" else ""
     return f"Speaker: {user}{how}."
 

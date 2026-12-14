@@ -31,3 +31,25 @@ def test_there_is_a_sentence_for_every_take_and_they_end_cleanly():
     assert len(voice_enroll.SENTENCES) >= voice_enroll.TAKES
     assert all(s.endswith(".") and "?" not in s for s in voice_enroll.SENTENCES)
     assert voice_enroll.sentence(len(voice_enroll.SENTENCES)) == voice_enroll.SENTENCES[0]
+
+
+def test_a_shared_session_carries_the_shared_flag_and_round_trips():
+    state = voice_enroll.new_session("michele", "s1", shared=True)
+    assert state["shared"] is True
+    assert voice_enroll.decode(voice_enroll.encode(state))["shared"] is True
+    # default is backward compatible: not shared.
+    assert voice_enroll.new_session("robin", "s2")["shared"] is False
+
+
+def test_a_take_carries_partials():
+    raw = voice_enroll.encode_take({
+        "embedding": [0.1] * 256, "speech_seconds": 3.0, "model": "m",
+        "partials": [[0.5] * 256, [0.6] * 256],
+    })
+    take = voice_enroll.decode_take(raw)
+    assert take is not None and take["partials"] == [[0.5] * 256, [0.6] * 256]
+
+
+def test_awaiting_name_key_has_a_short_ttl():
+    assert voice_enroll.AWAITING_NAME_TTL_SECONDS == 90
+    assert voice_enroll.awaiting_name_key("sat") == "voice:enroll:awaiting_name:sat"

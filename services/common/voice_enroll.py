@@ -21,6 +21,9 @@ from services.common import voice_speaker
 
 #: How long a teaching session waits for the person's next sentence.
 TTL_SECONDS = 300
+#: How long a shared satellite waits for the person's first name before it can open
+#: a teaching session (two-step shared enrollment).
+AWAITING_NAME_TTL_SECONDS = 90
 #: Sentences a session records. One more than identity's minimum profile, so a
 #: single poor take does not decide the profile.
 TAKES = 4
@@ -49,14 +52,20 @@ def session_key(satellite: str) -> str:
     return "voice:enroll:session:" + satellite
 
 
+def awaiting_name_key(satellite: str) -> str:
+    """The Redis record of a shared satellite awaiting the person's first name."""
+    return "voice:enroll:awaiting_name:" + satellite
+
+
 def take_key(text: str) -> str | None:
     """Where the proxy keeps the signature of the command that said ``text``."""
     words = voice_speaker.normalize(text)
     return "voice:enroll:take:" + hashlib.sha256(words.encode()).hexdigest() if words else None
 
 
-def new_session(username: str, session_id: str) -> dict:
-    return {"username": username, "session": session_id, "got": 0, "misses": 0}
+def new_session(username: str, session_id: str, shared: bool = False) -> dict:
+    return {"username": username, "session": session_id, "got": 0, "misses": 0,
+            "shared": bool(shared)}
 
 
 def encode(state: dict) -> str:
@@ -90,11 +99,15 @@ def encode_take(signature: dict) -> str | None:
     embedding = signature.get("embedding") if isinstance(signature, dict) else None
     if not isinstance(embedding, list) or not embedding:
         return None
-    return json.dumps({
+    take = {
         "embedding": embedding,
         "speech_seconds": signature.get("speech_seconds"),
         "model": signature.get("model"),
-    })
+    }
+    partials = signature.get("partials")
+    if isinstance(partials, list):
+        take["partials"] = partials
+    return json.dumps(take)
 
 
 def decode_take(raw: str | bytes | bytearray | None) -> dict | None:

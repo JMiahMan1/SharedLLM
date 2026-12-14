@@ -15,7 +15,7 @@ from sqlmodel import Session, SQLModel, StaticPool, create_engine, select
 import services.identity.main as identity_main
 from services.identity import voice
 from services.identity.main import app, get_session, require_api_key, require_internal
-from services.identity.models import User, VoiceSignature
+from services.identity.models import User, VoicePendingEnrolment, VoiceSignature
 
 
 def _voice_of(seed: int) -> list[float]:
@@ -238,3 +238,89 @@ def test_the_fingerprint_cannot_be_set_by_hand(client, session):
     user = session.exec(select(User).where(User.username == "alex")).one()
     session.refresh(user)
     assert user.voice_fingerprint is None
+
+
+def _partials() -> list[list[float]]:
+    return [[0.5] * voice.DIMENSIONS]
+
+
+def test_require_approval_holds_takes_when_profile_exists(client, session):
+    """require_approval=True stages takes in VoicePendingEnrolment even with a profile."""
+    _enroll(client, "alex")
+    with Session(identity_main.engine) as s:
+        before = voice.load_samples(s.get(VoiceSignature, "alex").samples)
+    body = client.post("/api/voice/enroll", json={
+        "username": "alex", "embedding": _take("sam", 0), "speech_seconds": 3.0,
+        "model": voice.MODEL, "session": "s1", "require_approval": True,
+    })
+    assert body.status_code == 200 and body.json()["status"] == "PENDING"
+    # Profile untouched by the staged take.
+    with Session(identity_main.engine) as s:
+        assert voice.load_samples(s.get(VoiceSignature, "alex").samples) == before
+    rows = session.exec(select(VoicePendingEnrolment).where(VoicePendingEnrolment.username == "alex")).all()
+    assert len(rows) == 1
+    assert voice.load_samples(rows[0].samples)[0]["source"] == "satellite"
+
+
+def test_approving_pending_appends_partials_to_existing_profile(client, session):
+    """Approving a pending enrolment appends the take (with partials) to the profile."""
+    _enroll(client, "alex")
+    client.post("/api/voice/enroll", json={
+        "username": "alex", "embedding": _take("alex", 50), "speech_seconds": 3.0,
+        "model": voice.MODEL, "session": "s1", "require_approval": True,
+        "partials": _partials(),
+    })
+    client.act_as("alex")
+    resp = client.post("/api/users/me/voice/pending/s1")
+    assert resp.status_code == 200 and resp.json()["added"] >= 1
+    row = session.get(VoiceSignature, "alex")
+    samples = voice.load_samples(row.samples)
+    appended = [s for s in samples if s.get("partials")]
+    assert appended, "the approved take should keep its partials"
+    assert appended[0]["source"] == "satellite"
+    # Pending cleared.
+    assert session.exec(select(VoicePendingEnrolment).where(VoicePendingEnrolment.username == "alex")).all() == []
+
+
+def test_approving_pending_when_at_max_samples_keeps_all_new_takes(client, session):
+    """Approving pending takes when already at MAX_SAMPLES keeps every newly
+    approved take (with partials), displacing the oldest existing samples first
+    (oldest without partials evicted first)."""
+    _enroll(client, "alex", takes=voice.MAX_SAMPLES)  # 6 enrolled samples, no partials
+    client.act_as("alex")
+    for n in range(4):
+        body = client.post("/api/voice/enroll", json={
+            "username": "alex", "embedding": _take("alex", 100 + n),
+            "speech_seconds": 3.0, "model": voice.MODEL, "session": "s1",
+            "require_approval": True, "partials": _partials(),
+        })
+        assert body.status_code == 200, body.json()
+        assert body.json()["status"] == "PENDING"
+    resp = client.post("/api/users/me/voice/pending/s1")
+    assert resp.status_code == 200, resp.json()
+    assert resp.json()["added"] == 4, resp.json()
+    row = session.get(VoiceSignature, "alex")
+    samples = voice.load_samples(row.samples)
+    enrolled = [s for s in samples if s.get("source") != voice.AUTO_SOURCE]
+    assert len(enrolled) == voice.MAX_SAMPLES, samples
+    # All 4 newly approved takes (with partials) survived the displacement.
+    new_takes = [s for s in enrolled
+                 if s.get("source") == "satellite" and s.get("session") == "s1"]
+    assert len(new_takes) == 4, samples
+    assert all(s.get("partials") for s in new_takes), "new takes keep their partials"
+    # Pending cleared.
+    assert session.exec(select(VoicePendingEnrolment).where(
+        VoicePendingEnrolment.username == "alex")).all() == []
+
+
+def test_require_approval_false_still_stores_directly_to_profile(client, session):
+    """Without require_approval, a matching take is stored straight to the profile (unchanged)."""
+    _enroll(client, "alex")
+    body = client.post("/api/voice/enroll", json={
+        "username": "alex", "embedding": _take("alex", 60), "speech_seconds": 3.0,
+        "model": voice.MODEL, "session": "s2",
+    })
+    assert body.status_code == 200 and body.json()["status"] == "STORED"
+    with Session(identity_main.engine) as s:
+        assert session.get(VoicePendingEnrolment, "s2") is None
+        assert voice.load_samples(s.get(VoiceSignature, "alex").samples)[-1]["source"] == "satellite"
