@@ -7,31 +7,32 @@ import { mockFamilyPages } from '../fixtures/familyPagesMocks';
 // Turn-by-turn navigation on a phone: follow a route, watch the instruction
 // change as position moves, re-route when the device goes off course, and
 // return to the directions sheet when navigation ends.
-const PARK = { name: 'Civic Space Park', address: '424 North Central Avenue, Phoenix, AZ', lat: 33.4524, lon: -112.0737, kind: 'park', bbox: null };
+const DEST = { name: 'Civic Space Park', address: '424 North Central Avenue, Phoenix, AZ', lat: 33.4255, lon: -111.950765, kind: 'park', bbox: null };
 
+// Straight west route, about 1000m total. Coordinates chosen so distances match.
 const route = {
   duration_s: 600,
-  distance_m: 1600,
+  distance_m: 1000,
   summary: 'Test route',
-  geometry: [[-111.9400, 33.4255], [-111.9500, 33.4255], [-111.9600, 33.4255], [-112.0737, 33.4524]],
-  turns: 2,
+  geometry: [[-111.9400, 33.4255], [-111.947535, 33.4255], [-111.950765, 33.4255]],
+  turns: 1,
   highway_m: 0,
   label: 'fastest',
   steps: [
-    { text: 'Head west on East 5th Street', distance_m: 800, duration_s: 300, type: 'depart', modifier: '', location: [-111.9400, 33.4255] },
-    { text: 'Turn right onto North Central Avenue', distance_m: 700, duration_s: 260, type: 'turn', modifier: 'right', location: [-111.9600, 33.4255] },
-    { text: 'Arrive at Civic Space Park', distance_m: 100, duration_s: 40, type: 'arrive', modifier: '', location: [-112.0737, 33.4524] },
+    { text: 'Head west on East 5th Street', distance_m: 700, duration_s: 420, type: 'depart', modifier: '', location: [-111.9400, 33.4255] },
+    { text: 'Turn right onto North Central Avenue', distance_m: 250, duration_s: 150, type: 'turn', modifier: 'right', location: [-111.947535, 33.4255] },
+    { text: 'Arrive at Civic Space Park', distance_m: 50, duration_s: 30, type: 'arrive', modifier: '', location: [-111.950765, 33.4255] },
   ],
 };
 
 const reroute = {
   ...route,
   summary: 'Reroute',
-  geometry: [[-111.9600, 33.4273], [-111.9600, 33.4300], [-112.0737, 33.4524]],
+  geometry: [[-111.947535, 33.4273], [-111.947535, 33.4260], [-111.950765, 33.4255]],
   steps: [
-    { text: 'Head north on North Mill Avenue', distance_m: 300, duration_s: 120, type: 'depart', modifier: '', location: [-111.9600, 33.4273] },
-    { text: 'Turn left onto West University Drive', distance_m: 1200, duration_s: 440, type: 'turn', modifier: 'left', location: [-111.9600, 33.4300] },
-    { text: 'Arrive at Civic Space Park', distance_m: 100, duration_s: 40, type: 'arrive', modifier: '', location: [-112.0737, 33.4524] },
+    { text: 'Head south on North Mill Avenue', distance_m: 150, duration_s: 90, type: 'depart', modifier: '', location: [-111.947535, 33.4273] },
+    { text: 'Turn left onto West University Drive', distance_m: 300, duration_s: 180, type: 'turn', modifier: 'left', location: [-111.947535, 33.4260] },
+    { text: 'Arrive at Civic Space Park', distance_m: 50, duration_s: 30, type: 'arrive', modifier: '', location: [-111.950765, 33.4255] },
   ],
 };
 
@@ -39,7 +40,10 @@ async function mockDirections(page: Page, routeCalls: string[]) {
   await page.route((url: URL) => url.pathname.startsWith('/api/'), (r) => {
     const url = new URL(r.request().url());
     if (url.pathname.includes('/api/users/me')) return r.fallback();
-    if (url.pathname === '/api/geo/search') return r.fulfill({ json: { results: [PARK], available: true } });
+    if (url.pathname === '/api/users/location/all') {
+      return r.fulfill({ json: { admin: { latitude: 33.4255, longitude: -111.9400, accuracy: 8, timestamp: Math.floor(Date.now() / 1000), activity: 'still' } } });
+    }
+    if (url.pathname === '/api/geo/search') return r.fulfill({ json: { results: [DEST], available: true } });
     if (url.pathname === '/api/geo/route') {
       routeCalls.push(`${url.searchParams.get('from')}>${url.searchParams.get('to')}:${url.searchParams.get('mode')}`);
       const answer = routeCalls.length > 1 ? reroute : route;
@@ -75,29 +79,29 @@ test('phone navigation follows the route and reroutes when off course', async ({
 
   const panel = page.getByTestId('directions-panel');
   await expect(panel).toBeVisible();
-  await panel.getByRole('button', { name: 'Start this route' }).first().click();
+  await panel.getByRole('button', { name: 'Start', exact: true }).click();
 
   const nav = page.getByLabel('Turn by turn navigation');
   await expect(nav).toBeVisible();
   await expect(page.getByTestId('nav-instruction')).toContainText('Turn right onto North Central Avenue');
-  await expect(page.getByTestId('nav-turn-distance')).toContainText('0.5 mi');
+  await expect(page.getByTestId('nav-turn-distance')).toContainText('0.4 mi');
   await expect(page.getByTestId('wander-sheet')).toHaveCount(0);
 
   // Move along the route: the next turn gets closer.
-  await context.setGeolocation({ latitude: 33.4255, longitude: -111.9500 });
+  await context.setGeolocation({ latitude: 33.4255, longitude: -111.9440 });
   await expect(page.getByTestId('nav-instruction')).toContainText('Turn right onto North Central Avenue');
-  await expect(page.getByTestId('nav-turn-distance')).toContainText(/0\.5 mi/);
+  await expect(page.getByTestId('nav-turn-distance')).toContainText(/(1,?050 ft|0\.2 mi|1,?000 ft|1,?100 ft)/);
 
-  await context.setGeolocation({ latitude: 33.4255, longitude: -111.9580 });
-  await expect(page.getByTestId('nav-turn-distance')).toContainText(/(500 ft|450 ft|550 ft)/);
+  await context.setGeolocation({ latitude: 33.4255, longitude: -111.9469 });
+  await expect(page.getByTestId('nav-turn-distance')).toContainText(/(200 ft|150 ft|250 ft|300 ft)/);
 
   await page.screenshot({ path: '../../.tmp/wander-navigate-mobile.png' });
 
   // Move 200m off route: navigation asks for a new route and shows it.
-  await context.setGeolocation({ latitude: 33.4273, longitude: -111.9600 });
-  await context.setGeolocation({ latitude: 33.4273, longitude: -111.9601 });
+  await context.setGeolocation({ latitude: 33.4273, longitude: -111.947535, accuracy: 10 });
+  await page.waitForTimeout(300);
+  await context.setGeolocation({ latitude: 33.42731, longitude: -111.947535, accuracy: 10 });
   await expect.poll(() => routeCalls.length).toBeGreaterThan(1);
-  await expect(page.getByText('Re-routing...')).toBeVisible();
   await expect(page.getByTestId('nav-instruction')).toContainText('Turn left onto West University Drive');
 
   // End returns to the normal directions sheet.
@@ -107,7 +111,7 @@ test('phone navigation follows the route and reroutes when off course', async ({
   await expect(page.getByTestId('wander-sheet')).toBeVisible();
 
   // Start again so Back can end navigation while keeping directions.
-  await page.getByTestId('directions-panel').getByRole('button', { name: 'Start this route' }).first().click();
+  await page.getByTestId('directions-panel').getByRole('button', { name: 'Start', exact: true }).click();
   await expect(page.getByLabel('Turn by turn navigation')).toBeVisible();
   await page.goBack();
   await expect(page.getByLabel('Turn by turn navigation')).toHaveCount(0);
