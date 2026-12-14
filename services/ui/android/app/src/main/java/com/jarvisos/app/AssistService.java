@@ -197,6 +197,11 @@ public final class AssistService extends Service {
     /** True while a background {@link #arbitrateWake} is in flight; capture keeps
      *  rolling pre-roll and does not open the turn until it completes. (H-1) */
     private volatile boolean wakeArbitrating = false;
+    /** Rolling pre-roll buffer and the current turn buffer: shared between the
+     *  capture loop and the arbitration-result callback so a lost arbitration
+     *  can drop the turn cleanly without keeping stale audio (H-1). */
+    private final Deque<byte[]> preRoll = new ArrayDeque<>();
+    private final ByteArrayOutputStream turn = new ByteArrayOutputStream();
     private volatile int floor;
     private volatile String conversation = VoiceClient.newConversation();
     private volatile int spoken;
@@ -886,8 +891,6 @@ public final class AssistService extends Service {
      */
     private void captureLoop() {
         byte[] frame = new byte[VoiceTurnRules.FRAME_BYTES];
-        Deque<byte[]> preRoll = new ArrayDeque<>();
-        ByteArrayOutputStream turn = new ByteArrayOutputStream();
         int speechMs = 0;
         int silenceMs = 0;
         int totalMs = 0;

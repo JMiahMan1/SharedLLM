@@ -571,7 +571,7 @@ public final class WakeArbitrator {
     }
 
     /** Verify a signed HMA1 claim against the persisted monotonic counter (atomic). */
-    private boolean verifyClaim(HmaClaim claim) {
+    private boolean verifyClaim(WakeArbitrationRules.HmaClaim claim) {
         long[] ref = { lastCtr.get() };
         boolean ok = WakeArbitrationRules.verifyClaim(claim, netKey, ref);
         if (ok) lastCtr.set(ref[0]);
