@@ -18,7 +18,6 @@ import contextlib
 import inspect
 import logging
 import re
-from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 
@@ -94,7 +93,9 @@ def _no_homehub_message() -> str:
 
 @router.get("/status")
 async def echo_dropin_status(request: Request):
-    await automation_routes._admin(request)
+    from services.gateway import main as gateway_main
+
+    await gateway_main._require_authenticated(request)
     status, body = await automation_routes._hub("GET", "/hub/echo_dropin/status")
     return automation_routes._answer(status, body)
 
@@ -103,7 +104,9 @@ async def echo_dropin_status(request: Request):
 async def echo_dropin_hangup(call_id: str, request: Request):
     if not _CALL_ID.match(call_id or ""):
         raise HTTPException(status_code=404, detail="Unknown call_id")
-    await automation_routes._admin(request)
+    from services.gateway import main as gateway_main
+
+    await gateway_main._require_authenticated(request)
     status, body = await automation_routes._hub(
         "POST", f"/hub/echo_dropin/hangup/{call_id}"
     )
@@ -123,7 +126,7 @@ def _extract_token(websocket: WebSocket) -> str:
 
 
 async def _authenticate(websocket: WebSocket) -> bool:
-    """Return True when the caller is an authenticated admin."""
+    """Return True when the caller is an authenticated household user or admin."""
     from services.gateway import main as gateway_main
 
     token = _extract_token(websocket)
@@ -161,9 +164,8 @@ async def _authenticate(websocket: WebSocket) -> bool:
                 timeout=__import__("aiohttp").ClientTimeout(total=10.0),
             )
             status = resp.status
-            body: Any = None
             with contextlib.suppress(Exception):
-                body = await resp.json(content_type=None)
+                await resp.json(content_type=None)
     except Exception as exc:
         log.warning("[echo_dropin] identity service unreachable: %s", type(exc).__name__)
         await websocket.close(code=1011, reason="Auth service unavailable")
@@ -176,17 +178,7 @@ async def _authenticate(websocket: WebSocket) -> bool:
         await websocket.close(code=1008, reason="Invalid token")
         return False
 
-    is_admin = False
-    if isinstance(body, dict):
-        is_admin = bool(
-            body.get("is_admin")
-            or body.get("is_system_default")
-            or body.get("family_role") == "father"
-            or body.get("user") == "default"
-        )
-    if not is_admin:
-        await websocket.close(code=1008, reason="Admin only")
-        return False
+    # Any authenticated household user (or admin) may use Echo drop-in.
     return True
 
 

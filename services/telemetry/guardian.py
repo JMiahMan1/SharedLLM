@@ -47,7 +47,14 @@ SETTINGS_CACHE_SECONDS = 60
 MODEL_TIMEOUT_SECONDS = 25
 # A photo check can wait for the vision model to be loaded back onto the card
 # (about 25 s after a chat model displaced it) and then answer (about 10 s).
-MEDIA_MODEL_TIMEOUT_SECONDS = 60
+# A burst of phone photos shares one model card, so the timeout is long enough
+# for a queued photo to wait its turn and still be answered.
+MEDIA_MODEL_TIMEOUT_SECONDS = 150
+
+#: One vision scan at a time: the local model card holds one batch, so a burst
+#: of concurrent phone photos is scanned sequentially instead of every photo
+#: timing out and the gateway returning 503.
+_media_scan_lock = asyncio.Semaphore(1)
 
 
 class MediaScanUnavailable(Exception):
@@ -281,9 +288,10 @@ async def scan_media_item(
         "enable_thinking": False,
     }
     try:
-        content = await llm.local_chat_content(
-            session, f"{url.rstrip('/')}/v1/chat/completions", payload, MEDIA_MODEL_TIMEOUT_SECONDS, background=True
-        )
+        async with _media_scan_lock:
+            content = await llm.local_chat_content(
+                session, f"{url.rstrip('/')}/v1/chat/completions", payload, MEDIA_MODEL_TIMEOUT_SECONDS, background=True
+            )
     except BackendUnavailable as exc:
         # The GPU box is off (logged once by the breaker). Not checked is not clean:
         # the caller answers 503 with Retry-After and the phone keeps the picture.
@@ -512,13 +520,14 @@ async def verify_media_frame(session, category: str, image_b64: str) -> dict[str
         "enable_thinking": False,
     }
     try:
-        content = await llm.local_chat_content(
-            session,
-            f"{url.rstrip('/')}/v1/chat/completions",
-            payload,
-            MEDIA_MODEL_TIMEOUT_SECONDS,
-            background=True,
-        )
+        async with _media_scan_lock:
+            content = await llm.local_chat_content(
+                session,
+                f"{url.rstrip('/')}/v1/chat/completions",
+                payload,
+                MEDIA_MODEL_TIMEOUT_SECONDS,
+                background=True,
+            )
         check = concern_review.parse_media_check(content)
     except Exception as exc:
         if not isinstance(exc, BackendUnavailable):

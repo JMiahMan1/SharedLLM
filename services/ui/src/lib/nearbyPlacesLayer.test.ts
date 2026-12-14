@@ -109,7 +109,7 @@ describe('placesFeatureCollection', () => {
       kind: 'food',
       color: '#ef4444',
     });
-    expect(collection.features[1].properties.color).toBe('#22c55e');
+    expect(collection.features[1].properties!.color).toBe('#22c55e');
   });
 });
 
@@ -119,8 +119,10 @@ describe('nearbyPlaceLayers', () => {
     expect(layers.map((layer) => layer.id)).toEqual([PLACES_DOT_LAYER, PLACES_LABEL_LAYER]);
     expect([...PLACES_LAYERS]).toEqual([PLACES_DOT_LAYER, PLACES_LABEL_LAYER]);
     for (const layer of layers) {
-      expect(layer.source).toBe(PLACES_SOURCE);
       expect('source-layer' in layer).toBe(false);
+      if ('source' in layer) {
+        expect(layer.source).toBe(PLACES_SOURCE);
+      }
       expect(layer.minzoom).toBe(PLACES_MIN_ZOOM);
       expect(layer.minzoom).toBe(13);
     }

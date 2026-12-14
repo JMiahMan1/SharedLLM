@@ -40,6 +40,10 @@ def _unreachable(e: Exception) -> str:
 # stays correct across multiple users sharing one ABS server.
 _CACHE: dict[str, dict[str, Any]] = {}
 _CACHE_TTL = 1800  # 30 minutes
+#: After a 401 from POST /login, back off this long so stale username/password
+#: credentials never hammer the login endpoint repeatedly (10-15 minutes).
+_ABS_LOGIN_COOLDOWN_S = 12 * 60
+_abs_login_until: dict[str, float] = {}
 
 
 def _cache_get(abs_url: str, field: str) -> Any | None:
@@ -97,20 +101,39 @@ async def abs_login(abs_url: str, username: str, password: str, force: bool = Fa
     Caches the token per ABS server (TTL-based) so repeated searches do not
     re-authenticate on every request. Falls back to a cached (possibly stale)
     token if the live login fails.
+
+    After a 401, the server is backed off for ``_ABS_LOGIN_COOLDOWN_S`` so
+    stale username/password credentials never hammer ``POST /login``
+    repeatedly; a successful login clears the cooldown.
     """
     cache_key = f"token:{username}"
+    norm_url = abs_url.rstrip("/")
     if not force:
         cached = _cache_get(abs_url, cache_key)
         if cached:
             return cached
+    until = _abs_login_until.get(norm_url, 0.0)
+    if not force and time.time() < until:
+        # Cooldown after a 401: don't hammer POST /login with stale creds.
+        return _cache_get(abs_url, cache_key)
     # This ABS is served behind a Caddy prefix, so login lives at the *root*
     # `/login`, not under `/api` (verified live: /login -> 200 + token,
     # /api/login -> 401). Do not "fix" this to /api/login.
-    url = f"{abs_url.rstrip('/')}/login"
+    url = f"{norm_url}/login"
     async with _abs_session(abs_url) as client:
         try:
             async with client.post(url, json={"username": username, "password": password}, timeout=_TIMEOUT) as resp:
-                resp.raise_for_status()
+                try:
+                    resp.raise_for_status()
+                except aiohttp.ClientResponseError as exc:
+                    if exc.status == 401:
+                        _abs_login_until[norm_url] = time.time() + _ABS_LOGIN_COOLDOWN_S
+                        log.warning(
+                            "[abs_client] ABS login rejected with 401 for %s; backing off POST /login for %d s",
+                            norm_url,
+                            _ABS_LOGIN_COOLDOWN_S,
+                        )
+                    return _cache_get(abs_url, cache_key)
                 data = await resp.json()
                 user = data.get("user", {})
                 # ABS 2.26+ issues a short-lived JWT ``accessToken`` and keeps
@@ -119,12 +142,13 @@ async def abs_login(abs_url: str, username: str, password: str, force: bool = Fa
                 token = user.get("accessToken") or user.get("token")
                 if token:
                     _cache_set(abs_url, cache_key, token, ttl=_token_ttl(token))
+                # A successful login clears any prior cooldown.
+                _abs_login_until.pop(norm_url, None)
                 return token
         except Exception as e:
             log.error(f"[abs_client] Login failed: {_unreachable(e)}")
             # Fall back to a cached token if the live login failed
-            cached = _cache_get(abs_url, cache_key)
-            return cached
+            return _cache_get(abs_url, cache_key)
 
 
 async def abs_get(
