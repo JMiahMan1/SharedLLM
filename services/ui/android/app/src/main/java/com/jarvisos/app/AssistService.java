@@ -186,6 +186,8 @@ public final class AssistService extends Service {
     /** The scheduled "one moment" line, cancelled the moment an answer exists. */
     private volatile ScheduledFuture<?> pendingAck;
     private volatile boolean wakeMode;
+    /** Whether the current wake-mode turn has been granted (set by captureLoop / onWakeTriggered). */
+    private volatile boolean wakeGranted = true;
     private volatile int floor;
     private volatile String conversation = VoiceClient.newConversation();
     private volatile int spoken;
@@ -874,7 +876,7 @@ public final class AssistService extends Service {
         short[] wakeAccum = new short[MicroWakeWordFeatures.FRAME_SIZE];
         int wakeAccumPos = 0;
         // Whether a local wake grant has opened the current turn (wake mode only).
-        boolean wakeGranted = !wakeMode;
+        wakeGranted = !wakeMode;
         while (alive.get() && !Thread.currentThread().isInterrupted()) {
             // Take the recorder once: a restart on a route change releases this
             // one while the thread is still in read(), and the thread must not

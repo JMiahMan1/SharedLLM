@@ -2,12 +2,13 @@ package com.jarvisos.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.net.DatagramPacket;
-import android.net.DatagramSocket;
-import android.net.InetAddress;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.IOException;
@@ -17,6 +18,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Lightweight wake-word arbitration daemon over UDP.
@@ -63,12 +65,30 @@ public final class WakeArbitrator {
     private final long[] lastCtr = { 0 };
 
     private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
+    /** The arbitration currently in progress (set while {@link #arbitrateWake} runs), or null. */
+    private volatile ActiveArbitration activeArb = null;
 
     public interface Listener {
         void onPeerDuck(boolean active);
         void onPeerRing(String peerId, boolean ringing);
         void onPeerStop(String peerId, int stopId);
         void onPeerBeacon(String node, String ip);
+    }
+
+    /**
+     * The state of a single in-flight arbitration: the claims we broadcast and a
+     * flag any peer listener thread flips when it hears a stronger competing claim.
+     */
+    private static final class ActiveArbitration {
+        final WakeArbitrationRules.KioskClaim kioskClaim;
+        final WakeArbitrationRules.HmaClaim hmaClaim;
+        final AtomicBoolean beaten = new AtomicBoolean(false);
+
+        ActiveArbitration(WakeArbitrationRules.KioskClaim kioskClaim,
+                          WakeArbitrationRules.HmaClaim hmaClaim) {
+            this.kioskClaim = kioskClaim;
+            this.hmaClaim = hmaClaim;
+        }
     }
 
     public WakeArbitrator(Context context, Listener listener) {
@@ -128,12 +148,16 @@ public final class WakeArbitrator {
     /* ---------------------------------------------------------------- arbitrate */
 
     /**
-     * Broadcast a wake claim and wait {@code windowMs} for competing claims.
+     * Broadcast a wake claim and wait {@code windowMs} for competing claims, yielding
+     * to any stronger peer claim heard during the window.
      *
      * <p>Sends 3 copies: at 0/15/30 ms on kiosk (always) and, when HMA1 is
-     * configured, at 0/30/80 ms on HMA1. Blocks {@code windowMs} while the
-     * listener threads collect peer claims; returns {@code true} when no stronger
-     * peer claim was heard (we won). When we win on HMA1 we broadcast {@code won=1}.
+     * configured, at 0/30/80 ms on HMA1 with {@code won=false}. While the window is
+     * open the kiosk/HMA1 listener threads flip {@link ActiveArbitration#beaten} when
+     * they hear a stronger competing claim; we bail early once beaten. When we win on
+     * HMA1 we broadcast a final {@code won=true} T_CLAIM so peers yield to us.
+     *
+     * @return {@code true} when no stronger peer claim was heard (we won).
      */
     public synchronized boolean arbitrateWake(final String phrase, final double energyDb,
                                               final int snrDb100, final int prio,
@@ -145,48 +169,76 @@ public final class WakeArbitrator {
         if (score < 0) score = 0;
         if (score > 0xFFFFFFFFL) score = 0xFFFFFFFFL;
 
-        final byte[] kioskClaim = WakeArbitrationRules.encodeKioskClaim(
-                nodeIdHex(), hashSeq(), norm, energyDb);
+        final WakeArbitrationRules.KioskClaim ourKioskClaim =
+                new WakeArbitrationRules.KioskClaim(nodeIdHex(), hashSeq(), norm, energyDb);
 
-        final boolean[] won = { true };
+        final boolean hma = isHmaConfigured();
+        final WakeArbitrationRules.HmaClaim ourHmaClaim;
+        if (hma) {
+            long ctr = nextCtr();
+            byte[] tag = WakeArbitrationRules.signClaim(netKey, nodeIdBytes(), nodeIdBytes(),
+                    ctr, kw, score, prio, false);
+            ourHmaClaim = new WakeArbitrationRules.HmaClaim(
+                    netKeyBytes(), nodeIdBytes(), ctr, kw, score, prio, false, tag);
+        } else {
+            ourHmaClaim = null;
+        }
 
-        worker.post(() -> {
-            try {
-                // Kiosk: 3 copies @ 0/15/30 ms to 255.255.255.255:2330.
-                sendKiosk(kioskClaim);
-                sleepMs(15);
-                sendKiosk(kioskClaim);
-                sleepMs(15);
-                sendKiosk(kioskClaim);
+        final ActiveArbitration arb = new ActiveArbitration(ourKioskClaim, ourHmaClaim);
+        activeArb = arb;
+        try {
+            // Kiosk: 3 copies @ 0/15/30 ms to 255.255.255.255:2330.
+            sendKiosk(WakeArbitrationRules.encodeKioskClaim(
+                    nodeIdHex(), hashSeq(), norm, energyDb));
+            sleepMs(15);
+            sendKiosk(WakeArbitrationRules.encodeKioskClaim(
+                    nodeIdHex(), hashSeq(), norm, energyDb));
+            sleepMs(15);
+            sendKiosk(WakeArbitrationRules.encodeKioskClaim(
+                    nodeIdHex(), hashSeq(), norm, energyDb));
 
-                // HMA1: 3 copies @ 0/30/80 ms to 255.255.255.255:28930.
-                if (isHmaConfigured()) {
-                    long ctr = nextCtr();
-                    byte[] tag = WakeArbitrationRules.signClaim(netKey, nodeIdBytes(), nodeIdBytes(),
-                            ctr, kw, score, prio, true);
-                    byte[] claim = WakeArbitrationRules.encodeClaim(
-                            netKeyBytes(), nodeIdBytes(), ctr, kw, score, prio, true, tag);
-                    sendHma(claim);
-                    sleepMs(30);
-                    sendHma(claim);
-                    sleepMs(50);
-                    sendHma(claim);
-                    // We won our own claim: broadcast won=1 on HMA1.
-                    byte[] wonClaim = WakeArbitrationRules.encodeClaim(
-                            netKeyBytes(), nodeIdBytes(), nextCtr(), kw, score, prio, true,
-                            WakeArbitrationRules.signClaim(netKey, nodeIdBytes(), nodeIdBytes(),
-                                    nextCtr(), kw, score, prio, true));
-                    sendHma(wonClaim);
-                }
-            } catch (Exception e) {
-                Log.w(TAG, "arbitrate send failed: " + e.getMessage());
+            // HMA1: 3 copies @ 0/30/80 ms to 255.255.255.255:28930, won=false.
+            if (hma && ourHmaClaim != null) {
+                byte[] claim = WakeArbitrationRules.encodeClaim(
+                        netKeyBytes(), nodeIdBytes(), ourHmaClaim.ctr, ourHmaClaim.kw,
+                        ourHmaClaim.score, ourHmaClaim.prio, false, ourHmaClaim.tag);
+                sendHma(claim);
+                sleepMs(30);
+                sendHma(claim);
+                sleepMs(50);
+                sendHma(claim);
             }
-        });
 
-        // Wait the arbitration window while peer listeners run.
-        sleepMs((int) Math.min(windowMs, 5000));
+            // Wait the arbitration window, bailing early if a stronger peer claim is heard.
+            long window = Math.min(windowMs, 5000);
+            long deadline = SystemClock.elapsedRealtime() + window;
+            while (true) {
+                if (arb.beaten.get()) {
+                    break;
+                }
+                long remaining = deadline - SystemClock.elapsedRealtime();
+                if (remaining <= 0) {
+                    break;
+                }
+                sleepMs((int) Math.min(remaining, 20));
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "arbitrate send failed: " + e.getMessage());
+        } finally {
+            activeArb = null;
+        }
 
-        return won[0];
+        boolean won = !arb.beaten.get();
+        if (won && hma && ourHmaClaim != null) {
+            // We won: broadcast won=true HMA1 T_CLAIM so peers yield to us.
+            long ctr = nextCtr();
+            byte[] tag = WakeArbitrationRules.signClaim(netKey, nodeIdBytes(), nodeIdBytes(),
+                    ctr, kw, score, prio, true);
+            byte[] wonClaim = WakeArbitrationRules.encodeClaim(
+                    netKeyBytes(), nodeIdBytes(), ctr, kw, score, prio, true, tag);
+            sendHma(wonClaim);
+        }
+        return won;
     }
 
     /* ---------------------------------------------------------------- peer broadcast */
@@ -297,6 +349,12 @@ public final class WakeArbitrator {
             WakeArbitrationRules.KioskClaim claim =
                     WakeArbitrationRules.parseKioskClaim(pkt.getData(), pkt.getLength());
             if (claim == null) continue;
+            // A stronger peer kiosk claim beats us: lose fast.
+            ActiveArbitration arb = activeArb;
+            if (arb != null && arb.kioskClaim != null
+                    && WakeArbitrationRules.kioskBeaten(arb.kioskClaim, claim)) {
+                arb.beaten.set(true);
+            }
             String peerIp = pkt.getAddress().getHostAddress();
             final String peerNode = "kiosk:" + claim.id;
             main.post(() -> {
@@ -345,6 +403,15 @@ public final class WakeArbitrator {
                     if (claim == null) continue;
                     // Verify tag + replay counter.
                     if (!WakeArbitrationRules.verifyClaim(claim, netKey, lastCtr)) continue;
+                    // Ignore our own claim: a won=true rebroadcast must not look like a loss.
+                    if (!Arrays.equals(claim.id, nodeIdBytes())) {
+                        // A stronger peer HMA1 claim beats us: lose fast.
+                        ActiveArbitration arb = activeArb;
+                        if (arb != null && arb.hmaClaim != null
+                                && WakeArbitrationRules.hmaBeaten(arb.hmaClaim, claim)) {
+                            arb.beaten.set(true);
+                        }
+                    }
                     String peerNode = "hma:" + bytesToHex(claim.id);
                     main.post(() -> {
                         for (Listener l : listeners) {
