@@ -620,6 +620,31 @@ export async function mockFamilyPages(page: Page, opts: { today?: Date } = {}): 
       await new Promise((resolve) => setTimeout(resolve, 1500));
       return route.fulfill({ json: { status: 'SUCCESS', detail: { messages: [] } } }).catch(() => {});
     }
+    // Meet in the middle: the answer depends on how many people were asked
+    // about, so it lives here rather than in answer(). People with no shared
+    // location cannot be routed; Home and Riverside stand in for the two
+    // saved places, per person times offset by arrival order.
+    if (p === '/api/geo/meetup') {
+      const peopleParam = url.searchParams.get('people') ?? '';
+      const people = peopleParam.split(',').map((part) => part.trim()).filter(Boolean);
+      if (people.length < 2) {
+        return route.fulfill({ status: 400, json: { detail: 'Fewer than two people can be located' } });
+      }
+      const mode = url.searchParams.get('mode') === 'walking' ? 'walking' : 'driving';
+      const buildPlace = (name: string, lat: number, lon: number, base: number) => {
+        const per_person = Object.fromEntries(people.map((person, i) => [person, base + i * 120]));
+        return { name, lat, lon, max_s: Math.max(...Object.values(per_person)), per_person };
+      };
+      return route.fulfill({ json: {
+        mode,
+        people,
+        skipped: [],
+        places: [
+          buildPlace('Home', HOME.lat, HOME.lon, 540),
+          buildPlace('Riverside Elementary', SCHOOL.lat, SCHOOL.lon, 1200),
+        ],
+      } });
+    }
     const body = answer(p, url, req.method(), opts.today, req.postData() ?? undefined);
     if (body === undefined) return route.fallback();
     return route.fulfill({ json: body });
