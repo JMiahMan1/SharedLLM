@@ -47,15 +47,33 @@ def _result_poll(outcome: str, *, advance: bool = True):
     return get_state
 
 
+def _registry_stub():
+    """``hub_get_json`` answering the hub's entity and device registries, empty until set."""
+    registry = SimpleNamespace(entities=None, devices=None)
+
+    async def get_json(_url, _token, path):
+        if "entity_registry" in path:
+            return registry.entities
+        if "device_registry" in path:
+            return registry.devices
+        return None
+
+    get_json.registry = registry
+    return get_json
+
+
 @pytest.fixture
 def hub(monkeypatch):
     """A kitchen Echo asking for the den, with a quiet hub and a fresh identity check."""
     states = _states()
+    registries = _registry_stub()
     monkeypatch.setattr(hardware_router, "hub_pair", lambda ctx: (HUB, TOKEN))
     monkeypatch.setattr(ha_client, "get_states", AsyncMock(return_value=states))
     monkeypatch.setattr(capability_index, "routing_index", AsyncMock(return_value=None))
     monkeypatch.setattr(ha_client, "call_service", AsyncMock(return_value={"ok": True}))
     monkeypatch.setattr(ha_client, "get_state", AsyncMock(return_value=None))
+    monkeypatch.setattr(ha_client, "hub_get_json", registries)  # no registry answer: slugs only
+    monkeypatch.setattr(drop_in, "_identity_json", AsyncMock(return_value=None))  # and no Identity
     monkeypatch.setattr(room_presence, "may_see_room", AsyncMock(return_value=True))
     monkeypatch.setattr(room_presence, "resolve_room_target", AsyncMock(
         return_value=room_presence.RoomPresence("known", "alex", room="Den", area_id="den")))
@@ -63,11 +81,11 @@ def hub(monkeypatch):
     monkeypatch.setattr(drop_in, "DROP_IN_POLL_S", 0.005)
     return SimpleNamespace(states=states, listed=ha_client.get_states, call=ha_client.call_service,
                            poll=ha_client.get_state, see=room_presence.may_see_room,
-                           resolve=room_presence.resolve_room_target)
+                           resolve=room_presence.resolve_room_target, registry=registries.registry)
 
 
-def _ctx(satellite: str | None = SOURCE_SAT, user: str = "sam") -> UserContext:
-    return UserContext(user=user, ha_url=HUB, ha_token=TOKEN, voice_satellite=satellite)
+def _ctx(satellite: str | None = SOURCE_SAT, user: str = "sam", via: str | None = None) -> UserContext:
+    return UserContext(user=user, ha_url=HUB, ha_token=TOKEN, voice_satellite=satellite, via=via)
 
 
 def _req(action: str = "start", **kwargs) -> DropInRequest:
@@ -218,6 +236,216 @@ async def test_a_disallowed_viewer_is_refused_before_room_resolution(hub, field,
 
 
 async def test_a_person_whose_room_cannot_be_resolved_fails_loudly(hub):
+    hub.resolve.side_effect = room_presence.RoomTargetError("room detection says alex is not home")
+
+    result = await drop_in.handle_drop_in(_req(target_user_id="alex"), _ctx())
+
+    assert result.status == "FAILURE" and "not home" in result.message
+    hub.call.assert_not_awaited()
+
+
+# --- renamed Echo hardware vs entity slugs (the live "Jarvis Show" bug) ------
+#
+# Renaming an Echo in the hub renames its entities, not its ESPHome node: the
+# Drop In action stays esphome.<hardware_node>_drop_in and the peer's hassmic
+# only answers to its hardware node name. The registries say which is which.
+
+_SHOW = "a3cdfe822b2e418aa6cadbcfe4dc2e4c"  # Jarvis Show's live device id
+_DOT = "b47d2f0a91c64d7f8e2a1100c0ffee00"  # Office Jarvis Echo's
+
+
+def _renamed_states() -> list[dict]:
+    return [
+        {"entity_id": "sensor.jarvis_show_drop_in", "state": "idle", "attributes": {"friendly_name": "Jarvis Show"}},
+        {"entity_id": "button.jarvis_show_end_drop_in", "state": "unknown", "attributes": {}},
+        {"entity_id": "event.jarvis_show_drop_in_result", "state": OLD, "attributes": {"event_type": "unknown"}},
+        {"entity_id": "assist_satellite.jarvis_show", "state": "idle", "attributes": {"friendly_name": "Jarvis Show"}},
+        {"entity_id": "sensor.office_jarvis_echo_drop_in", "state": "idle", "attributes": {}},
+        {"entity_id": "button.office_jarvis_echo_end_drop_in", "state": "unknown", "attributes": {}},
+        {"entity_id": "event.office_jarvis_echo_drop_in_result", "state": OLD, "attributes": {}},
+        {"entity_id": "assist_satellite.office_jarvis_echo", "state": "idle", "attributes": {}},
+    ]
+
+
+def _renamed_registries() -> tuple[list[dict], list[dict]]:
+    entities = [
+        {"entity_id": "assist_satellite.jarvis_show", "device_id": _SHOW, "area_id": "kitchen"},
+        {"entity_id": "sensor.jarvis_show_drop_in", "device_id": _SHOW, "area_id": "kitchen"},
+        {"entity_id": "button.jarvis_show_end_drop_in", "device_id": _SHOW, "area_id": "kitchen"},
+        {"entity_id": "event.jarvis_show_drop_in_result", "device_id": _SHOW, "area_id": "kitchen"},
+        {"entity_id": "assist_satellite.office_jarvis_echo", "device_id": _DOT, "area_id": "office"},
+        {"entity_id": "sensor.office_jarvis_echo_drop_in", "device_id": _DOT, "area_id": "office"},
+        {"entity_id": "button.office_jarvis_echo_end_drop_in", "device_id": _DOT, "area_id": "office"},
+        {"entity_id": "event.office_jarvis_echo_drop_in_result", "device_id": _DOT, "area_id": "office"},
+    ]
+    devices = [
+        {"id": _SHOW, "name": "Echo Show 8 624568", "name_by_user": "Jarvis Show",
+         "configuration_url": "http://echo-show-8-624568.local/", "area_id": "kitchen"},
+        {"id": _DOT, "name": "Echo Dot 3 1A5CBA", "name_by_user": "Office Jarvis Echo",
+         "configuration_url": "http://echo-dot-3-1a5cba.local/", "area_id": "office"},
+    ]
+    return entities, devices
+
+
+async def test_a_renamed_echo_calls_its_hardware_action_and_the_peers_real_node(hub):
+    hub.listed.return_value = _renamed_states()
+    hub.registry.entities, hub.registry.devices = _renamed_registries()
+    hub.poll.side_effect = _result_poll("connected")
+
+    result = await drop_in.handle_drop_in(
+        _req(target_device="Office Jarvis Echo"), _ctx(satellite="assist_satellite.jarvis_show")
+    )
+
+    assert result.status == "SUCCESS" and result.message == "Dropping in on Office Jarvis Echo."
+    hub.call.assert_awaited_once_with(
+        HUB, TOKEN, "esphome", "echo_show_8_624568_drop_in", service_data={"target": "echo-dot-3-1a5cba"}
+    )
+    assert all(call.args == (HUB, TOKEN, "event.jarvis_show_drop_in_result")
+               for call in hub.poll.await_args_list)
+    assert result.detail["target"] == "office_jarvis_echo"  # the entity slug stays the detail's name
+    assert result.detail["peer_node"] == "echo-dot-3-1a5cba"
+    assert result.detail["service_node"] == "echo_show_8_624568"
+
+
+def test_link_hardware_links_the_registry_satellite_room_and_hardware():
+    node = drop_in.DropInNode(node="jarvis_show", sensor="sensor.jarvis_show_drop_in")
+    states = [{"entity_id": "assist_satellite.jarvis_show", "state": "idle", "attributes": {}}]
+    drop_in._link_hardware(
+        {"jarvis_show": node}, states,
+        [{"entity_id": "sensor.jarvis_show_drop_in", "device_id": _SHOW, "area_id": "kitchen"},
+         {"entity_id": "assist_satellite.jarvis_show", "device_id": _SHOW},
+         {"entity_id": "assist_satellite.jarvis_show_stale", "device_id": _SHOW}],  # an imported copy
+        [{"id": _SHOW, "name": "Echo Show 8 624568", "name_by_user": "Jarvis Show",
+          "configuration_url": "http://echo-show-8-624568.local/", "area_id": "kitchen"}],
+    )
+    assert node.device_id == _SHOW
+    assert node.satellite == "assist_satellite.jarvis_show"  # the live one, not the stale copy
+    assert node.area_id == "kitchen"
+    assert (node.service_node, node.peer_node) == ("echo_show_8_624568", "echo-show-8-624568")
+
+
+def test_link_hardware_without_a_configuration_url_slugs_the_device_name():
+    node = drop_in.DropInNode(node="office_jarvis_echo", sensor="sensor.office_jarvis_echo_drop_in")
+    drop_in._link_hardware(
+        {"office_jarvis_echo": node}, [],
+        [{"entity_id": "sensor.office_jarvis_echo_drop_in", "device_id": _DOT}],
+        [{"id": _DOT, "name": "Echo Dot 3 1A5CBA", "area_id": "office"}],
+    )
+    assert (node.service_node, node.peer_node) == ("echo_dot_3_1a5cba", "echo-dot-3-1a5cba")
+    assert node.area_id == "office"  # the device's room when the entity names none
+    assert node.satellite is None  # no satellite entity on the device: nothing to claim
+
+
+def test_a_hardware_node_ignores_an_ip_address():
+    device = {"configuration_url": "http://192.168.1.50:8123/", "name": "Echo Dot 3 1A5CBA"}
+    assert drop_in._hardware_node(device) == "echo-dot-3-1a5cba"
+    assert drop_in._hardware_node({"name": "Küchen Echo"}) == "kuechen-echo"
+
+
+# --- the household's shared voice satellite ---------------------------------
+
+async def test_the_households_voice_satellite_can_drop_in_on_a_family_member(hub):
+    hub.see.return_value = False  # identity cannot answer for the shared account: irrelevant here
+    hub.poll.side_effect = _result_poll("connected")
+
+    result = await drop_in.handle_drop_in(_req(target_user_id="alex"), _ctx(user="household", via="assistant"))
+
+    assert result.status == "SUCCESS"
+    hub.see.assert_not_awaited()
+    hub.call.assert_awaited_once_with(HUB, TOKEN, "esphome", "kitchen_drop_in", service_data={"target": "den"})
+
+
+@pytest.mark.parametrize("ctx", [
+    _ctx(user="household"),  # the shared account away from the assistant: the old rule holds
+    _ctx(user="guest", via="assistant"),  # an assistant caller who is not the household too
+])
+async def test_anyone_but_the_households_voice_still_needs_permission(hub, ctx):
+    hub.see.return_value = False
+
+    result = await drop_in.handle_drop_in(_req(target_user_id="alex"), ctx)
+
+    assert result.status == "FAILURE" and result.message == "I can't share where alex is."
+    hub.see.assert_awaited_once_with(ctx.user, "alex")
+    hub.call.assert_not_awaited()
+
+
+# --- a person's own Echo when room presence cannot answer --------------------
+
+def _office_echo_states() -> list[dict]:
+    return _states(
+        {"entity_id": "sensor.office_echo_drop_in", "state": "idle", "attributes": {}},
+        {"entity_id": "button.office_echo_end_drop_in", "state": "unknown", "attributes": {}},
+        {"entity_id": "event.office_echo_drop_in_result", "state": OLD, "attributes": {}},
+        {"entity_id": "assist_satellite.office_echo", "state": "idle", "attributes": {}},
+    )
+
+
+async def test_a_person_with_no_room_drops_in_on_their_assigned_echo(hub, monkeypatch):
+    hub.resolve.side_effect = room_presence.RoomTargetError("room detection says alex is not home")
+    hub.poll.side_effect = _result_poll("connected")
+    hub.listed.return_value = _office_echo_states()
+
+    async def identity(path, params=None):
+        if "user-device-assignments" in path:
+            return {"device_ids": ["assist_satellite.office_echo"]}
+        return None
+
+    monkeypatch.setattr(drop_in, "_identity_json", identity)
+
+    result = await drop_in.handle_drop_in(_req(target_user_id="alex"), _ctx())
+
+    assert result.status == "SUCCESS"
+    hub.call.assert_awaited_once_with(HUB, TOKEN, "esphome", "kitchen_drop_in",
+                                      service_data={"target": "office_echo"})
+
+
+async def test_a_person_in_a_room_without_an_echo_falls_back_to_their_own(hub, monkeypatch):
+    hub.resolve.return_value = room_presence.RoomPresence("known", "alex", room="Garage", area_id="garage")
+    hub.poll.side_effect = _result_poll("connected")
+    hub.listed.return_value = _office_echo_states()
+
+    async def identity(path, params=None):
+        if "user-device-assignments" in path:
+            return {"device_ids": ["assist_satellite.office_echo"]}
+        return None
+
+    monkeypatch.setattr(drop_in, "_identity_json", identity)
+
+    result = await drop_in.handle_drop_in(_req(target_user_id="alex"), _ctx())
+
+    assert result.status == "SUCCESS"
+    hub.call.assert_awaited_once_with(HUB, TOKEN, "esphome", "kitchen_drop_in",
+                                      service_data={"target": "office_echo"})
+
+
+async def test_a_misheard_name_finds_the_person_and_the_echo_named_for_them(hub, monkeypatch):
+    hub.resolve.side_effect = room_presence.RoomTargetError("room detection says michele is not home")
+    hub.poll.side_effect = _result_poll("connected")
+    hub.listed.return_value = _states(
+        {"entity_id": "sensor.office_echo_drop_in", "state": "idle", "attributes": {}},
+        {"entity_id": "button.office_echo_end_drop_in", "state": "unknown", "attributes": {}},
+        {"entity_id": "event.office_echo_drop_in_result", "state": OLD, "attributes": {}},
+        {"entity_id": "assist_satellite.office_echo", "state": "idle",
+         "attributes": {"friendly_name": "Michele's Office"}},
+    )
+
+    async def identity(path, params=None):
+        if "name-roster" in path:
+            return [{"username": "michele", "display_name": "Michele Sommers"}]
+        return None
+
+    monkeypatch.setattr(drop_in, "_identity_json", identity)
+
+    result = await drop_in.handle_drop_in(_req(target_user_id="Michelle"), _ctx())
+
+    assert result.status == "SUCCESS"
+    hub.resolve.assert_awaited_once_with("michele", HUB, TOKEN)  # the roster's spelling, not the speech
+    hub.see.assert_awaited_once_with("sam", "michele")
+    hub.call.assert_awaited_once_with(HUB, TOKEN, "esphome", "kitchen_drop_in",
+                                      service_data={"target": "office_echo"})
+
+
+async def test_a_person_with_no_echo_of_their_own_fails_with_the_presence_reason(hub):
     hub.resolve.side_effect = room_presence.RoomTargetError("room detection says alex is not home")
 
     result = await drop_in.handle_drop_in(_req(target_user_id="alex"), _ctx())

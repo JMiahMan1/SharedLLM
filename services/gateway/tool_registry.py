@@ -766,7 +766,10 @@ _RAVEN_TOOL_TABLE: tuple[tuple, ...] = (
      "Timers, alarms, and household reminders: create, list, pause, resume, reset, stop, cancel across one or multiple devices (speakers, ESPHome screens, mobile app).",
      "payload fields: action, type, id, query, title, duration_str, time_str, recurrence, target_device, target_devices, scope, emoji, sound, tts_enabled, esphome_script, flash_screen."),
     ("DropInRequest", SVC_EXECUTION, "POST", "/execute/drop_in", False,
-     "Native Echo-to-Echo Drop In: drop in on a room or on the room a person is in, hang up, or list active Drop Ins.",
+     "Native Echo-to-Echo Drop In: drop in on a room or on the room a person is in, hang up, or list active Drop Ins. "
+     "Jarvis can also call family members from a voice device: action=start with target_user_id=<person> (or "
+     "target_room=<room>) places a call that rings their Echo/Jarvis app; if they are not on an Echo the gateway "
+     "alerts their app and sends a chat message instead.",
      "payload fields: action, target_room, target_user_id, target_device, source_satellite. action is start, end or status; target_room may be 'room_of:<person>'."),
     ("TodoListRequest", SVC_EXECUTION, "POST", "/execute/todo", False,
      "The home's to-do lists (the hub's shopping list and reminder lists): add items (\"add milk to the shopping "
@@ -775,10 +778,11 @@ _RAVEN_TOOL_TABLE: tuple[tuple, ...] = (
      "payload fields: action, list_name, item, items, include_completed. action is add, list, complete, uncomplete, "
      "remove or lists; list_name is the list as the person said it (leave it out when they named none)."),
     ("TalkRequest", SVC_EXECUTION, "POST", "/execute/talk", False,
-     "The family chat (Nextcloud Talk): list conversations, read messages, send. To send a family member a "
-     "message, action=send with target_user=<their name> and message: it goes to their phone from the person "
-     "asking, in their one-to-one chat.",
-     "payload fields: action, token, target_user, message, text_to_voice, limit."),
+     "The family chat (Nextcloud Talk): list conversations, read messages, send. Send a one-to-one message with "
+     "action=send and target_user=<their name> plus message, or a group message with target_room=<room> (e.g. "
+     "\"Family\"); it reaches their phone from the person asking. From a voice assistant this is how Jarvis sends "
+     "a chat message after calling a family member who is not on an Echo.",
+     "payload fields: action, token, target_user, target_room, message, text_to_voice, limit."),
     ("WebSearchRequest", SVC_EXECUTION, "POST", "/execute/web_search", False,
      "Web search for current/external information.",
      "payload fields: query, max_results."),

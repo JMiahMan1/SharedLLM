@@ -691,6 +691,7 @@ class TalkRequest(BaseRequest):
     action: Literal["list", "open", "messages", "wait", "send", "send_voice", "send_file", "edit_message", "delete_message", "message", "mentions", "reactions", "react", "unreact", "polls", "create_poll", "vote_poll", "mark_read", "post_card", "game", "call_join", "call_leave", "create_group", "delete_conversation", "participants", "add_participant", "remove_participant", "people"]
     token: str | None = None
     target_user: str | None = None
+    target_room: str = Field(default="", description="Optional group/chat room name (e.g. 'Family') to send to in one turn without knowing its token.")
     message: str | None = None
     limit: int = Field(50, ge=1, le=200)
     audio_base64: str | None = None

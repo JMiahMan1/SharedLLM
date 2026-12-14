@@ -7,6 +7,7 @@ import pytest
 
 from services.gateway import main as gw_main
 from services.gateway.fast_drop_in import parse_drop_in_command
+from services.gateway.orchestrator import normalize_single_turn_call
 from services.gateway.schemas import ResolvedCredentials
 
 
@@ -146,3 +147,155 @@ async def test_drop_in_forwards_who_is_asking_and_how(monkeypatch):
     assert ctx["user"] == "parent-a" and ctx["is_admin"] is True
     assert ctx["identified_by"] == "voice" and ctx["via"] == "assistant"
     assert ctx["voice_satellite"] == "assist_satellite.den"
+
+
+@pytest.mark.parametrize(
+    ("query", "target"),
+    [
+        ("call the den", "den"),
+        ("call the kitchen", "kitchen"),
+        ("call office", "office"),
+        ("call jeremiah", "jeremiah"),
+        ("call michele", "michele"),
+        ("call mom", "mom"),
+        ("call dad", "dad"),
+        ("ring michele", "michele"),
+        ("  Call Michele.  ", "michele"),
+    ],
+)
+def test_call_and_ring_phrases(query: str, target: str):
+    assert parse_drop_in_command(query) == {
+        "tool": "DropInRequest",
+        "payload": {"action": "start", "target_room": target},
+        "is_call": True,
+    }
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "call me Bob",
+        "call it a day",
+        "what do you call this",
+        "so called",
+        "call 911",
+        "call 555-1234",
+        "call a taxi",
+        "call a plumber",
+        "call for help",
+        "call off the search",
+        "call out my name",
+        "call",
+        "call me",
+        "drop in on the kitchen",
+    ],
+)
+def test_call_negative_guards(query: str):
+    result = parse_drop_in_command(query)
+    if query == "drop in on the kitchen":
+        assert result is not None and "is_call" not in result
+    else:
+        assert result is None
+
+
+@pytest.mark.asyncio
+async def test_call_person_falls_back_to_app_notice_and_chat(monkeypatch):
+    """Calling a household user with no reachable Echo rings their app and posts a Talk DM."""
+    from contextlib import asynccontextmanager
+
+    client_calls: list = []
+    sent_notices: list = []
+    sent_talks: list = []
+
+    class _Resp:
+        status = 200
+
+        async def json(self, content_type=None):
+            return {"success": False, "message": "No Echo reachable for michele"}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class _Client:
+        def __init__(self) -> None:
+            self.last_json = None
+
+        def post(self, url, *, headers=None, json=None, timeout=None):
+            self.last_json = json
+            return _Resp()
+
+    @asynccontextmanager
+    async def _borrow():
+        c = _Client()
+        client_calls.append(c)
+        yield c
+
+    async def _household_users(satellite: str) -> list[dict]:
+        return [
+            {"username": "michele", "display_name": "Michele"},
+            {"username": "jeremiah", "display_name": "Jeremiah"},
+        ]
+
+    async def _notify_send(payload: dict) -> bool:
+        sent_notices.append(payload)
+        return True
+
+    async def _execution_post(path: str, payload: dict, timeout: float = 120.0) -> dict:
+        sent_talks.append((path, payload))
+        return {"status": "SUCCESS"}
+
+    monkeypatch.setattr(gw_main, "borrow_http_client", _borrow)
+    monkeypatch.setattr(gw_main, "EXECUTION_SVC", "http://execution:8002")
+    monkeypatch.setattr(gw_main, "INTERNAL_SECRET", "s3cr3t")
+    monkeypatch.setattr(gw_main, "_household_users", _household_users)
+    monkeypatch.setattr(gw_main._notify, "send", _notify_send)
+    monkeypatch.setattr(gw_main, "_execution_post", _execution_post)
+
+    creds = ResolvedCredentials(user="jeremiah", identified_by="voice", via="assistant")
+    reply = await gw_main._fast_drop_in_answer("call michele", creds, {"satellite": "assist_satellite.den"})
+    assert "michele" in reply.lower()
+    assert "Jarvis app" in reply and "message in chat" in reply
+
+    # drop_in targeted the person (target_user_id), not a room
+    assert client_calls, "expected the drop_in execution call"
+    payload = client_calls[0].last_json or {}
+    assert payload.get("target_user_id") == "michele"
+    assert payload.get("target_room") is None
+
+    # urgent call notice to the target's Jarvis app
+    assert sent_notices, "expected an urgent call notice"
+    notice = sent_notices[0]
+    assert notice["user"] == "michele"
+    assert notice["category"] == "call"
+    assert "Incoming call" in notice["title"]
+
+    # short Talk DM so they see it in chat too
+    assert sent_talks, "expected a Talk DM"
+    path, talk = sent_talks[0]
+    assert path == "/execute/talk"
+    assert talk["action"] == "send"
+    assert talk["target_user"] == "michele"
+
+
+def test_talk_request_normalized_without_tool():
+    """{"action": "send", ...} with no tool normalizes to TalkRequest, not HA."""
+    out = normalize_single_turn_call({
+        "action": "send", "message": "call me back when you can", "target_user": "michele",
+    })
+    assert out["action"] == "talkrequest"
+    assert out["payload"]["action"] == "send"
+    assert out["payload"]["target_user"] == "michele"
+    assert out["payload"]["message"] == "call me back when you can"
+
+
+def test_talk_request_target_room_normalized_without_tool():
+    """A group-chat send (target_room) without a tool normalizes to TalkRequest."""
+    out = normalize_single_turn_call({
+        "action": "send", "message": "Dinner is ready", "target_room": "Family",
+    })
+    assert out["action"] == "talkrequest"
+    assert out["payload"]["target_room"] == "Family"
+    assert out["payload"]["action"] == "send"

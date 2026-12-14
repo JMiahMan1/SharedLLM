@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import binascii
+import difflib
 import json
 import logging
 import re
@@ -961,6 +962,54 @@ async def fetch_talk_file(req: Any) -> tuple[int, str, bytes]:
     return await provider.download_file(path)
 
 
+def _normalized_name(value: str) -> str:
+    return " ".join(value.lower().split())
+
+
+async def _autocomplete_people(provider: Any, search: str) -> tuple[list[tuple[str, str]] | None, str]:
+    """Nextcloud users matching ``search``; ``None`` means the lookup failed."""
+    ok, data, message = await _talk_request_with_retry(
+        provider, "GET", "/ocs/v2.php/core/autocomplete/get",
+        params={"search": search, "itemType": "call", "itemId": "new", "shareTypes[]": "0", "limit": "20"},
+    )
+    if not ok:
+        return None, message or "Could not look up who that is."
+    people: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for item in data or []:
+        if not isinstance(item, dict) or not item.get("id") or item.get("source") not in (None, "users"):
+            continue
+        user_id = str(item["id"])
+        if user_id in seen:
+            continue
+        seen.add(user_id)
+        people.append((user_id, str(item.get("label") or user_id)))
+    return people, ""
+
+
+def _fuzzy_person_match(want: str, people: list[tuple[str, str]]) -> tuple[tuple[str, str] | None, bool]:
+    """The unique closest person, or ``(None, True)`` when the best match is tied."""
+    scored: list[tuple[float, tuple[str, str]]] = []
+    for person in people:
+        variants: list[str] = []
+        for value in (person[0], person[1], person[1].split()[0] if person[1].split() else ""):
+            variant = _normalized_name(value)
+            if variant and variant not in variants:
+                variants.append(variant)
+        if not variants:
+            continue
+        close = difflib.get_close_matches(want, variants, n=len(variants), cutoff=0.75)
+        if not close:
+            continue
+        score = max(difflib.SequenceMatcher(None, want, variant).ratio() for variant in close)
+        scored.append((score, person))
+    if not scored:
+        return None, False
+    best = max(score for score, _person in scored)
+    winners = [person for score, person in scored if score == best]
+    return (winners[0], False) if len(winners) == 1 else (None, True)
+
+
 async def _direct_chat_with(provider: Any, person: str) -> tuple[str | None, str | None, str]:
     """The one-to-one conversation with a family member named as said ("Sam", "sam"); opened if new.
 
@@ -968,18 +1017,51 @@ async def _direct_chat_with(provider: Any, person: str) -> tuple[str | None, str
     the Nextcloud users the caller can message: an exact id or display name, or
     a first name only one of them has.
     """
-    want = " ".join(person.lower().split())
-    ok, data, message = await _talk_request_with_retry(
-        provider, "GET", "/ocs/v2.php/core/autocomplete/get",
-        params={"search": person, "itemType": "call", "itemId": "new", "shareTypes[]": "0", "limit": "20"},
-    )
-    if not ok:
-        return None, None, message or "Could not look up who that is."
-    people = [(str(i.get("id")), str(i.get("label") or i.get("id"))) for i in (data or [])
-              if isinstance(i, dict) and i.get("id") and i.get("source") in (None, "users")]
-    exact = [p for p in people if want in (p[0].lower(), p[1].lower())]
-    first = [p for p in people if p[1].lower().split()[:1] == [want]]
-    match = exact[:1] or (first if len(first) == 1 else []) or (people if len(people) == 1 else [])
+    spoken = " ".join(person.split())
+    want = _normalized_name(person)
+    people, why = await _autocomplete_people(provider, person)
+    if people is None:
+        return None, None, why
+
+    exact = [p for p in people if want in (_normalized_name(p[0]), _normalized_name(p[1]))]
+    first = [p for p in people if _normalized_name(p[1]).split()[:1] == [want]]
+    substring = [p for p in people if want and (want in _normalized_name(p[0]) or want in _normalized_name(p[1]))]
+    match = exact[:1] or (first if len(first) == 1 else []) or (substring if len(substring) == 1 else []) or (people if len(people) == 1 else [])
+
+    if not match:
+        # Whisper often adds or drops a letter ("Michelle" for "Michele"). A
+        # shorter autocomplete search can reveal the intended account when the
+        # full spoken name did not.
+        candidates = list(people)
+        seen = {user_id for user_id, _label in candidates}
+        if not candidates:
+            fallback_found = False
+            for length in (3, 2):
+                if len(spoken) <= length:
+                    continue
+                found, _error = await _autocomplete_people(provider, spoken[:length])
+                if found:
+                    fallback_found = True
+                for candidate in found or []:
+                    if candidate[0] not in seen:
+                        seen.add(candidate[0])
+                        candidates.append(candidate)
+                if fallback_found:
+                    break
+            if not fallback_found:
+                found, _error = await _autocomplete_people(provider, "")
+                for candidate in found or []:
+                    if candidate[0] not in seen:
+                        seen.add(candidate[0])
+                        candidates.append(candidate)
+
+        fuzzy_match, tied = _fuzzy_person_match(want, candidates)
+        if tied:
+            names = ", ".join(label for _id, label in candidates[:5])
+            return None, None, f"Several people match {person!r}: {names}. Which one?"
+        if fuzzy_match:
+            match = [fuzzy_match]
+
     if not match:
         names = ", ".join(label for _id, label in people[:5])
         return None, None, (f"Several people match {person!r}: {names}. Which one?" if people
@@ -994,10 +1076,89 @@ async def _direct_chat_with(provider: Any, person: str) -> tuple[str | None, str
     return str(token), display, ""
 
 
+def _room_name_key(value: str) -> str:
+    """A comparable room name, without a spoken ``chat``/``group``/``room`` suffix."""
+    text = " ".join(value.lower().split())
+    suffixes = (" chat", " group", " room")
+    while text:
+        for suffix in suffixes:
+            if text.endswith(suffix):
+                text = text[: -len(suffix)].strip()
+                break
+        else:
+            break
+    return text
+
+
+async def _room_by_name(provider: Any, room_name: str) -> tuple[str | None, str | None, str]:
+    """Find a group conversation by its spoken name and return its token."""
+    want = _room_name_key(room_name)
+    if not want:
+        return None, None, "A room name is required."
+    ok, data, message = await _talk_request_with_retry(
+        provider, "GET", "/ocs/v2.php/apps/spreed/api/v4/room", params={"includeStatus": "true"},
+    )
+    if not ok:
+        return None, None, message or "Could not load conversations."
+
+    rooms: list[tuple[str, str, str]] = []
+    for room in data or []:
+        if not isinstance(room, dict) or not room.get("token"):
+            continue
+        moved = room.get("isMoved")
+        if moved is True or str(moved).strip().lower() in {"true", "1"}:
+            continue
+        if str(room.get("type", "")) == "1" or room.get("isPrivate") is True:
+            continue
+        display = str(room.get("displayName") or room.get("name") or room["token"])
+        key = _room_name_key(display)
+        if key:
+            rooms.append((str(room["token"]), display, key))
+
+    exact = [room for room in rooms if room[2] == want]
+    if exact:
+        return exact[0][0], exact[0][1], ""
+    want_tokens = want.split()
+    substring = [room for room in rooms if want in room[2] or room[2] in want_tokens]
+    if len(substring) == 1:
+        return substring[0][0], substring[0][1], ""
+    if len(substring) > 1:
+        names = ", ".join(room[1] for room in substring[:5])
+        return None, None, f"Several conversations match {room_name!r}: {names}. Which one?"
+
+    scored: list[tuple[float, tuple[str, str, str]]] = []
+    for room in rooms:
+        close = difflib.get_close_matches(want, [room[2]], n=1, cutoff=0.78)
+        if close:
+            scored.append((difflib.SequenceMatcher(None, want, close[0]).ratio(), room))
+    if scored:
+        best = max(score for score, _room in scored)
+        winners = [room for score, room in scored if score == best]
+        if len(winners) == 1:
+            return winners[0][0], winners[0][1], ""
+        names = ", ".join(room[1] for room in winners[:5])
+        return None, None, f"Several conversations match {room_name!r}: {names}. Which one?"
+    return None, None, f"No conversation called {room_name!r} could be found."
+
+
+def _voice_satellite_label(satellite: str | None) -> str:
+    """A readable room label for the Echo that heard a shared voice message."""
+    name = (satellite or "").strip()
+    if name.startswith("assist_satellite."):
+        name = name[len("assist_satellite."):]
+    name = name.replace("_", " ").strip()
+    return name.title() or "Home speaker"
+
+
 async def handle_talk(req: TalkRequest) -> ExecutionResult:
     provider = resolve_personal_data_provider(req.user_context)
-    if not provider:
-        return ExecutionResult(status="FAILURE", message=missing_account_message(req.user_context), service="talk")
+    used_bot_fallback = False
+    if provider is None:
+        if req.user_context.user == "household" or req.user_context.via == "assistant":
+            provider = _jarvis_bot()
+            used_bot_fallback = provider is not None
+        if provider is None:
+            return ExecutionResult(status="FAILURE", message=missing_account_message(req.user_context), service="talk")
 
     action = req.action
     log.info("[talk] action=%s user=%s token=%s target=%s", action, req.user_context.user, req.token, req.target_user)
@@ -1298,18 +1459,45 @@ async def handle_talk(req: TalkRequest) -> ExecutionResult:
                 detail={"poll": _poll_summary(data) if isinstance(data, dict) else {}},
             )
 
+        token = None
         sent_to = None
-        if action == "send" and not req.token and req.target_user and req.message:
-            # "Send <person> a message": their one-to-one chat, from the person asking.
-            token, sent_to, why = await _direct_chat_with(provider, req.target_user)
-            if not token:
-                return ExecutionResult(status="FAILURE", message=why, service="talk_send")
-            req = req.model_copy(update={"token": token})
+        sent_room = False
+        if action == "send" and not req.token and req.message:
+            target_room = (req.target_room or "").strip()
+            if target_room:
+                token, sent_to, why = await _room_by_name(provider, target_room)
+                sent_room = token is not None
+                if not token:
+                    return ExecutionResult(status="FAILURE", message=why, service="talk_send")
+            elif req.target_user:
+                # "Send <person> a message": their one-to-one chat, from the person asking.
+                token, sent_to, why = await _direct_chat_with(provider, req.target_user)
+                if not token:
+                    # The planner may put a group name in target_user ("family chat").
+                    target_name = _normalized_name(req.target_user)
+                    looks_like_room = _room_name_key(req.target_user) != target_name
+                    if str(why or "").startswith("No one called ") or looks_like_room:
+                        room_token, room_name, _room_why = await _room_by_name(provider, req.target_user)
+                        if room_token:
+                            token, sent_to = room_token, room_name
+                            sent_room = True
+                if not token:
+                    return ExecutionResult(status="FAILURE", message=why, service="talk_send")
+            if token:
+                req = req.model_copy(update={"token": token})
 
         if action == "send":
             if not req.token or not req.message:
                 return ExecutionResult(status="FAILURE", message="Conversation token and message are required.", service="talk_send")
             text = (req.message or "").strip()
+            outgoing_message = req.message
+            if (
+                (req.user_context.user == "household" or used_bot_fallback)
+                and req.message
+                and not req.message.startswith("[From ")
+            ):
+                label = _voice_satellite_label(req.user_context.voice_satellite)
+                outgoing_message = f"[From {label}] {req.message}"
             # A private chat's encrypted message is passed through untouched:
             # never a game answer, a stop word or a question for Jarvis.
             sealed = is_sealed(text)
@@ -1326,7 +1514,7 @@ async def handle_talk(req: TalkRequest) -> ExecutionResult:
                 provider,
                 "POST",
                 f"/ocs/v2.php/apps/spreed/api/v1/chat/{urllib.parse.quote(req.token)}",
-                data={"message": req.message, **({"replyTo": str(req.reply_to)} if req.reply_to else {})},
+                data={"message": outgoing_message, **({"replyTo": str(req.reply_to)} if req.reply_to else {})},
             )
             if not ok:
                 return ExecutionResult(status="FAILURE", message=message or "Failed to send message.", service="talk_send")
@@ -1354,7 +1542,11 @@ async def handle_talk(req: TalkRequest) -> ExecutionResult:
 
             return ExecutionResult(
                 status="SUCCESS",
-                message=f"Sent {sent_to} the message in your chat with them." if sent_to else "Chat message sent.",
+                message=(
+                    f"Sent the message to {sent_to}."
+                    if sent_room and sent_to
+                    else f"Sent {sent_to} the message in your chat with them." if sent_to else "Chat message sent."
+                ),
                 service="talk_send",
                 detail={"message_record": _message_summary(data)},
             )
