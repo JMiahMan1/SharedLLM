@@ -157,6 +157,13 @@ const Wander = () => {
     setNavigation({ route, destination: directionsTo, mode: travelMode });
     setMapFollowing(true);
   }, [directionsTo, phone, travelMode]);
+  const changeNavigationRoute = useCallback((route: DirectionsRoute) => {
+    setNavigation((current) => current ? { ...current, route } : current);
+  }, []);
+  const navFollowPosition = useMemo(
+    () => (navPosition ? { lat: navPosition.lat, lon: navPosition.lon, at: navPosition.at } : null),
+    [navPosition],
+  );
   const endNavigation = useCallback(() => {
     setNavigation(null);
     setMapFollowing(true);
@@ -2035,7 +2042,7 @@ const Wander = () => {
             selectedRoute={navigation ? 0 : chosenRoute}
             onSelectRoute={navigation ? undefined : setChosenRoute}
             followActive={Boolean(navigation)}
-            followPosition={navPosition ? { lat: navPosition.lat, lon: navPosition.lon, at: navPosition.at } : null}
+            followPosition={navFollowPosition}
             following={mapFollowing}
             onFollowingChange={setMapFollowing}
             routeDurationLabels={!navigation}
@@ -2047,8 +2054,10 @@ const Wander = () => {
               mode={navigation.mode}
               position={navPosition}
               positionError={navError}
-              onRouteChange={(route) => setNavigation((current) => current ? { ...current, route } : current)}
+              onRouteChange={changeNavigationRoute}
               onEnd={endNavigation}
+              following={mapFollowing}
+              onRecentre={() => setMapFollowing(true)}
             />
           )}
         </div>

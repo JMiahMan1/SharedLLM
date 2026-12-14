@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Marker, NavigationControl, Point, Popup, type Map as MapLibreMap } from 'maplibre-gl';
-import { Fuel, LocateFixed } from 'lucide-react';
+import { Fuel } from 'lucide-react';
 import { api } from '../../services/api';
 import { userLocationsQuery } from '../../lib/wanderQueries';
 import {
@@ -1045,10 +1045,10 @@ export default function LiveFamilyMap({
         <div
           ref={containerRef}
           style={{ height: mapHeight, width: '100%' }}
-          className={`relative z-0 ${fill ? '' : 'rounded-xl'}`}
+          className={`relative z-0 ${fill ? '' : 'rounded-xl'} ${followActive ? '[&_.maplibregl-ctrl-top-left]:hidden' : ''}`}
           data-map-scheme={scheme}
         />
-        {searchable && (
+        {searchable && !followActive && (
           // Right of the zoom buttons (top-left; 44px wide on touch, plus
           // their 10px offset and ring, so left-16 clears them) so neither
           // covers the other.
@@ -1056,16 +1056,8 @@ export default function LiveFamilyMap({
             <PlaceSearch onPick={showSearchPick} localPlaces={searchPlaces} getNear={getSearchNear} />
           </div>
         )}
-        {followActive && !following && (
-          <button
-            type="button"
-            onClick={() => onFollowingChange?.(true)}
-            style={{ bottom: Math.max(12, bottomInset + 12) }}
-            className="absolute right-3 z-10 flex min-h-11 items-center justify-center gap-2 rounded-full bg-slate-950/90 px-4 text-sm font-semibold text-white shadow-lg ring-1 ring-white/15"
-          >
-            <LocateFixed size={18} aria-hidden="true" /> Recentre
-          </button>
-        )}
+        {/* Navigation keeps the map bare: the turn banner and trip panel own it. */}
+        {!followActive && (
         <button
           type="button"
           onClick={() => setGasOn((on) => !on)}
@@ -1083,7 +1075,8 @@ export default function LiveFamilyMap({
         >
           <Fuel size={14} aria-hidden="true" /> Gas
         </button>
-        {gasChip && (
+        )}
+        {gasChip && !followActive && (
           <div
             data-testid="gas-price-chip"
             className="wander-map-gas-chip absolute bottom-12 left-2 z-10 max-w-[calc(100%-1rem)] rounded-full bg-slate-900/90 px-3 py-1 text-[11px] font-medium text-slate-100 shadow"
@@ -1092,6 +1085,7 @@ export default function LiveFamilyMap({
           </div>
         )}
       </div>
+      {!followActive && (
       <div
         className={
           fill
@@ -1112,6 +1106,7 @@ export default function LiveFamilyMap({
         </span>
         <span data-testid="live-map-count">{countText}</span>
       </div>
+      )}
     </div>
   );
 }

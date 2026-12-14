@@ -27,14 +27,17 @@ export function useNavPosition(active: boolean): NavPositionState {
     let nativeWatch: string | null = null;
     let browserWatch: number | null = null;
 
-    const update = (next: GeolocationPosition) => {
+    const update = (next: {
+      coords: { latitude: number; longitude: number; accuracy: number; speed?: number | null; heading?: number | null };
+      timestamp: number;
+    }) => {
       if (stopped) return;
       setPosition({
         lat: next.coords.latitude,
         lon: next.coords.longitude,
         accuracy: next.coords.accuracy,
-        speed: next.coords.speed,
-        heading: next.coords.heading,
+        speed: next.coords.speed ?? null,
+        heading: next.coords.heading ?? null,
         at: next.timestamp,
       });
       setError(null);
@@ -46,7 +49,7 @@ export function useNavPosition(active: boolean): NavPositionState {
 
     if (Capacitor.isNativePlatform()) {
       void Geolocation.watchPosition(options, (next, watchError) => {
-        if (next) update(next as GeolocationPosition);
+        if (next) update(next);
         if (watchError) fail(watchError.message);
       }).then((id) => {
         if (stopped) void Geolocation.clearWatch({ id });
