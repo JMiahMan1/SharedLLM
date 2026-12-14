@@ -310,6 +310,9 @@ SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # The app a child installed, as the phone described it: version, source, size, what it can
     # reach, its signer and file hash. An install already holding an answer keeps an empty one.
     ("guardrequest", "meta", "ALTER TABLE guardrequest ADD COLUMN meta VARCHAR NOT NULL DEFAULT ''"),
+    # New voice enrolment takes taught at a shared satellite record whether the
+    # owner must approve them before they reach a voice profile.
+    ("voicependingenrolment", "require_approval", "ALTER TABLE voicependingenrolment ADD COLUMN require_approval BOOLEAN NOT NULL DEFAULT 0"),
 )
 
 
