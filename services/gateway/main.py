@@ -18561,13 +18561,16 @@ async def get_geo_closest(request: Request, to: str):
 
 
 @app.get("/api/geo/meetup")
-async def get_geo_meetup(request: Request, people: str, candidates: str | None = None, mode: str = "driving"):
+async def get_geo_meetup(request: Request, people: str, candidates: str | None = None, mode: str = "driving",
+                         kinds: str | None = None):
     """Places where the named people can all get soonest (by OSRM table),
     among those who share their location with the caller."""
     _, viewer, is_admin = await _read_target(request, None)
     params = {"people": people, "mode": mode, "viewer": viewer, "is_admin": is_admin}
     if candidates is not None:
         params["candidates"] = candidates
+    if kinds is not None:
+        params["kinds"] = kinds[:64]
     async with shared_http_client() as client:
         resp = await client.get(
             f"{GEO_SVC}/meetup",

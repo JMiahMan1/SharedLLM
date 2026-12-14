@@ -2975,10 +2975,15 @@ async def get_closest(
     return {"to": dest["name"], "mode": canonical, "people": ranked}
 
 
-async def _meetup_candidates(candidates: str | None, usable: list[tuple[str, dict]]) -> list[dict]:
-    """The candidate places: given as ``name@lat,lon`` entries, else the
-    household's places (the saved places and home hub zones), limited to the
-    25 nearest the group's centroid."""
+async def _meetup_candidates(candidates: str | None, usable: list[tuple[str, dict]],
+                             kinds: str | None = None) -> tuple[list[dict], bool]:
+    """The candidate places: given as ``name@lat,lon`` entries, else, with
+    ``kinds``, real places of those kinds (restaurants, parks, gas stations,
+    stores) near the middle of the group, read from the household's own
+    Nominatim database so nothing leaves the house -- else the household's
+    places (the saved places and home hub zones), limited to the 25 nearest
+    the group's centroid. Returns the places and whether the nearby lookup,
+    when it was used, had data to search (the older paths: True)."""
     if candidates is not None and candidates.strip():
         places: list[dict] = []
         for item in candidates.split("|"):
@@ -2990,22 +2995,44 @@ async def _meetup_candidates(candidates: str | None, usable: list[tuple[str, dic
                 raise HTTPException(status_code=400, detail=f"Bad candidate {item!r}: name@lat,lon")
             lat, lon = _point(coords, "candidate")
             places.append({"name": name.strip(), "lat": lat, "lon": lon})
-        return places
+        return places, True
+    cx = sum(f["lat"] for _, f in usable) / len(usable)
+    cy = sum(f["lon"] for _, f in usable) / len(usable)
+    if kinds and kinds.strip():
+        # Search wide enough to cover the whole group (half the widest
+        # spread), never narrower than a walk nor wider than a whole town.
+        spread = max(_haversine_distance(cx, cy, f["lat"], f["lon"]) for _, f in usable)
+        radius_m = min(25000, max(1500, spread / 2))
+        # OSRM's default max table size is 100, so keep people x places inside it.
+        limit = max(1, 100 // len(usable))
+        try:
+            found = await nearby_places.nearby(cx, cy, radius_m, kinds.strip(), limit)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        places = []
+        for place in found.get("places", []):
+            entry = {"name": place["name"], "lat": place["lat"], "lon": place["lon"],
+                     "kind": place["kind"], "type": place["type"]}
+            if place.get("brand"):
+                entry["brand"] = place["brand"]
+            if place.get("address"):
+                entry["address"] = place["address"]
+            places.append(entry)
+        return places, bool(found.get("available"))
     try:
         zones = await _zones()
     except hub_places.PlacesUnavailable:
-        return []
-    cx = sum(f["lat"] for _, f in usable) / len(usable)
-    cy = sum(f["lon"] for _, f in usable) / len(usable)
+        return [], True
     known = hub_places.family(zones)
     known.sort(key=lambda z: _haversine_distance(cx, cy, z["latitude"], z["longitude"]))
-    return [{"name": z["name"], "lat": z["latitude"], "lon": z["longitude"]} for z in known[:25]]
+    return [{"name": z["name"], "lat": z["latitude"], "lon": z["longitude"]} for z in known[:25]], True
 
 
 @app.get("/meetup")
 async def get_meetup(
     people: str = Query(..., description="Comma-separated usernames (2 to 6)"),
     candidates: str | None = Query(None, description="|-separated name@lat,lon entries; default: the household's places"),
+    kinds: str | None = Query(None, description="food,park,fuel,shop: meet at real places of these kinds near the middle"),
     mode: str = Query("driving", description="driving (default) or walking"),
     viewer: str | None = None,
     is_admin: str | None = None,
@@ -3017,6 +3044,10 @@ async def get_meetup(
     not see them or they have no fresh position."""
     if not _verify_internal_secret(x_internal_secret):
         raise HTTPException(status_code=403, detail="Forbidden")
+    # Through FastAPI these are strings or None; called directly (as the
+    # tests do) the Query default objects leak through -- absent either way.
+    candidates = candidates if isinstance(candidates, str) else None
+    kinds = kinds if isinstance(kinds, str) else None
     wanted: list[str] = []
     for name in (people or "").split(","):
         # The same cleaning _require_may_view applies, so "AVA" finds ava's
@@ -3043,15 +3074,21 @@ async def get_meetup(
         usable.append((user, fix))
     if len(usable) < 2:
         raise HTTPException(status_code=400, detail="Fewer than 2 usable people")
-    places = await _meetup_candidates(candidates, usable)
+    # The middle of the group: only used to search/price the area, never returned.
+    cx = sum(f["lat"] for _, f in usable) / len(usable)
+    cy = sum(f["lon"] for _, f in usable) / len(usable)
+    places, nearby_available = await _meetup_candidates(candidates, usable, kinds=kinds)
     # The people's own positions are origins, never meetup places.
     own = {(round(f["lat"], 6), round(f["lon"], 6)) for _, f in usable}
     places = [p for p in places
               if (round(p["lat"], 6), round(p["lon"], 6)) not in own]
     server, profile, canonical = eta_route(mode)
     if not places:
-        return {"mode": canonical, "people": [u for u, _ in usable], "skipped": skipped,
-                "places": []}
+        answer = {"mode": canonical, "people": [u for u, _ in usable], "skipped": skipped,
+                  "places": []}
+        if not nearby_available:
+            answer["nearby_available"] = False
+        return answer
     # OSRM's default max table size is 100, so keep people x candidates inside it.
     places = places[: max(1, 100 // len(usable))]
     matrix = await map_match.table([(f["lat"], f["lon"]) for _, f in usable],
@@ -3069,11 +3106,46 @@ async def get_meetup(
                 break
             per_person[user] = round(d)
         else:
-            ranked.append({"name": p["name"], "lat": p["lat"], "lon": p["lon"],
-                           "max_s": max(per_person.values()), "per_person": per_person})
+            entry = {"name": p["name"], "lat": p["lat"], "lon": p["lon"],
+                     "max_s": max(per_person.values()), "per_person": per_person}
+            for key in ("kind", "type", "brand", "address"):
+                if key in p:
+                    entry[key] = p[key]
+            ranked.append(entry)
     ranked.sort(key=lambda x: (x["max_s"], sum(x["per_person"].values())))
-    return {"mode": canonical, "people": [u for u, _ in usable], "skipped": skipped,
-            "places": ranked[:5]}
+    asked: list[str] = []
+    if kinds and kinds.strip() and not (candidates is not None and candidates.strip()):
+        for kind in kinds.split(","):
+            kind = kind.strip()
+            if kind and kind not in asked:
+                asked.append(kind)
+    if asked:
+        # One good place of every asked kind first (even when another kind
+        # ranks higher), then fill by rank; the list stays sorted by rank.
+        picked: list[dict] = []
+        for kind in asked:
+            for entry in ranked:
+                if entry.get("kind") == kind and not any(e is entry for e in picked):
+                    picked.append(entry)
+                    break
+        for entry in ranked:
+            if len(picked) >= max(5, len(asked)):
+                break
+            if not any(e is entry for e in picked):
+                picked.append(entry)
+        picked.sort(key=lambda x: (x["max_s"], sum(x["per_person"].values())))
+        chosen = picked
+    else:
+        chosen = ranked[:5]
+    answer = {"mode": canonical, "people": [u for u, _ in usable], "skipped": skipped,
+              "places": chosen}
+    if not nearby_available:
+        answer["nearby_available"] = False
+    if any(p.get("kind") == "fuel" for p in chosen):
+        prices = await _area_fuel_prices(cx, cy, None)
+        if prices is not None:
+            answer["fuel_prices"] = prices
+    return answer
 
 
 @app.get("/eta")
@@ -3137,6 +3209,26 @@ async def get_route(
     return {"mode": canonical, **out}
 
 
+async def _area_fuel_prices(lat: float, lon: float, fuel: str | None) -> dict | None:
+    """The AAA area averages for a point as ``{"source", "regular", optional
+    "diesel"}``, or None when they cannot be fetched. The point is rounded
+    to 2 decimals (about 1 km) so lookups share the price cache, and diesel
+    is included only when asked for or a household vehicle burns it."""
+    try:
+        prices = await _fuel_prices_for_location(f"{lat:.2f},{lon:.2f}")
+    except Exception as exc:
+        log.debug(f"[places] fuel prices unavailable for the nearby answer: {exc}")
+        return None
+    regular = (prices.get("prices") or {}).get("regular")
+    if regular is None:
+        return None
+    area = {"source": prices["source"], "regular": regular}
+    diesel = (prices.get("prices") or {}).get("diesel")
+    if diesel is not None and (fuel == "diesel" or await _household_has_diesel()):
+        area["diesel"] = diesel
+    return area
+
+
 @app.get("/places/nearby")
 async def get_places_nearby(
     near: str = Query(..., description="Centre as lat,lon"),
@@ -3164,18 +3256,9 @@ async def get_places_nearby(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     if any(place.get("kind") == "fuel" for place in out.get("places", [])):
-        try:
-            prices = await _fuel_prices_for_location(f"{lat:.2f},{lon:.2f}")
-        except Exception as exc:
-            log.debug(f"[places] fuel prices unavailable for the nearby answer: {exc}")
-        else:
-            regular = (prices.get("prices") or {}).get("regular")
-            if regular is not None:
-                area = {"source": prices["source"], "regular": regular}
-                diesel = (prices.get("prices") or {}).get("diesel")
-                if diesel is not None and (fuel == "diesel" or await _household_has_diesel()):
-                    area["diesel"] = diesel
-                out["fuel_prices"] = area
+        area = await _area_fuel_prices(lat, lon, fuel)
+        if area is not None:
+            out["fuel_prices"] = area
     return out
 
 
