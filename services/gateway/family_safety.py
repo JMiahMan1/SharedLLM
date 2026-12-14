@@ -568,6 +568,37 @@ async def remove_place_reminder(request: Request, reminder_id: str):
     return await _geo_answer("DELETE", f"/place-reminders/{reminder_id}", await _caller(request))
 
 
+# Person watches ("tell me when Ava gets home"): the caller may only watch
+# people they are allowed to see, so the person named in the body is all geo
+# gets; the watcher is always the caller.
+
+@router.get("/api/geo/person-watches")
+async def list_person_watches(request: Request):
+    """The caller's waiting person watches."""
+    return await _geo_answer("GET", "/person-watches", await _caller(request))
+
+
+@router.post("/api/geo/person-watches")
+async def add_person_watch(request: Request):
+    """Watch a person: ``{person, zone, on: arrive|leave|not_there_by, by?}``.
+    ``by`` is a 24-hour ``HH:MM`` household time, required for not_there_by only."""
+    user = await _caller(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=422, detail="The body must be an object")
+    payload = {k: body.get(k) for k in ("person", "zone", "on", "by")}
+    return await _geo_answer("POST", "/person-watches", user, json=payload)
+
+
+@router.delete("/api/geo/person-watches/{watch_id}")
+async def remove_person_watch(request: Request, watch_id: str):
+    """Cancel one of the caller's person watches (404 once it went off)."""
+    return await _geo_answer("DELETE", f"/person-watches/{watch_id}", await _caller(request))
+
+
 # Saved places made from Wander: one shared family list plus each person's own.
 # Whoever adds a place owns it; only the owner or an admin may change or remove
 # one, and nobody (an admin included) sees someone else's private place. They
