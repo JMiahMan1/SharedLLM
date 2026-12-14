@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Car, ChevronDown, ChevronUp, Footprints, Navigation, X } from 'lucide-react';
 import { useDirections, type RouteEnd, type TravelMode } from '../../hooks/useDirections';
-import type { DirectionsResponse, DirectionsRoute, LaneStep } from '../../types/api';
+import type { DirectionsResponse, DirectionsRoute } from '../../types/api';
 import { arrivalTime, formatRouteDistance, formatRouteDuration, routeLabel, tradeoff } from '../../lib/routeFormat';
+import DirectionStepRow from './DirectionStep';
 
 /** External hand-off stays available when another maps app is preferred. */
 function mapsAppUrl(to: RouteEnd, mode: TravelMode): string {
@@ -15,44 +16,6 @@ const PROBLEMS: Record<NonNullable<DirectionsResponse['problem']>, string> = {
   no_route: 'No road or path connects these two places.',
   unavailable: 'Directions are unavailable right now.',
 };
-
-/** A straight arrow, turned to match the manoeuvre; a u-turn gets its own bend. */
-const ARROW_PATH = 'M6 10.5V2.5M3 5.5 6 2.5l3 3';
-const UTURN_PATH = 'M3.5 10.5V6a2.5 2.5 0 0 1 5 0v2.5M7 7l1.5 1.5L10 7';
-
-/** How a lane's arrow points, from the manoeuvre OSRM named for it. */
-function laneArrow(indications: string[]): { path: string; rotate: number } {
-  const first = indications[0] ?? 'straight';
-  if (first.includes('uturn')) return { path: UTURN_PATH, rotate: 0 };
-  const side = first.includes('left') ? -1 : first.includes('right') ? 1 : 0;
-  return { path: ARROW_PATH, rotate: side * (first.includes('slight') ? 45 : 90) };
-}
-
-/** "Use the 2 left lanes": what a step's lane boxes read out as. */
-function laneAriaLabel(lanes: LaneStep[]): string {
-  const usable = lanes.filter((lane) => lane.valid);
-  const direction = (usable[0] ?? lanes[0])?.indications[0] ?? 'straight';
-  const count = usable.length || lanes.length;
-  const word = direction === 'uturn' ? 'u-turn' : direction;
-  return `Use ${count === 1 ? 'the' : `the ${count}`} ${word} lane${count === 1 ? '' : 's'}`;
-}
-
-/** One lane box: the manoeuvre's arrow, solid when that is the lane to use. */
-function LaneBox({ lane }: { lane: LaneStep }) {
-  const arrow = laneArrow(lane.indications);
-  return (
-    <span
-      aria-hidden="true"
-      className={`inline-flex h-6 w-6 items-center justify-center rounded border ${
-        lane.valid ? 'border-sky-300/70 bg-sky-400/10 text-sky-200' : 'border-white/10 text-slate-500 opacity-50'
-      }`}
-    >
-      <svg width="12" height="12" viewBox="0 0 12 12" style={arrow.rotate ? { transform: `rotate(${arrow.rotate}deg)` } : undefined}>
-        <path d={arrow.path} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </span>
-  );
-}
 
 /**
  * Directions on Wander: the arrival time up top, the route choices with what
@@ -205,21 +168,7 @@ export default function DirectionsPanel({
           {stepsOpen && (
             <ol className="mt-1 max-h-72 divide-y divide-white/5 overflow-y-auto pr-1" data-testid="directions-steps">
               {route.steps.map((step, i) => (
-                <li key={i} className="flex items-baseline justify-between gap-3 py-2 text-sm">
-                  <span className="min-w-0">
-                    <span className="text-slate-200">{step.text}</span>
-                    {step.lanes && step.lanes.length > 0 && (
-                      <span className="mt-1 flex flex-wrap gap-1" role="img" aria-label={laneAriaLabel(step.lanes)}>
-                        {step.lanes.map((lane, j) => (
-                          <LaneBox key={j} lane={lane} />
-                        ))}
-                      </span>
-                    )}
-                  </span>
-                  {step.distance_m > 0 && i < route.steps.length - 1 && (
-                    <span className="shrink-0 text-xs text-slate-500">{formatRouteDistance(step.distance_m)}</span>
-                  )}
-                </li>
+                <DirectionStepRow key={i} step={step} showDistance={i < route.steps.length - 1} />
               ))}
             </ol>
           )}
