@@ -573,6 +573,31 @@ async def test_a_player_ma_adds_later_gets_its_entity_and_moves_onto_the_node_on
     assert hub.states.get(ent.entity_id).state == "unavailable"
 
 
+async def test_an_esphome_device_adopted_after_the_player_takes_the_entity_over():
+    """The race: MA lists a Sendspin satellite before ESPHome has adopted its node.
+
+    The player's entity is registered on a device of Music Assistant's own; the node's device appears
+    later and fires only ``device_registry_updated`` (the player's info never changes), which must still
+    move the entity onto the node.
+    """
+    hub, drv, made = build_sat([])
+    await drv.async_setup()
+    up, proto = sat_players()
+    made["c"].on_event({"event": "player_added", "object_id": SAT_PROTO, "data": proto})
+    made["c"].on_event({"event": "player_added", "object_id": SAT_UP, "data": up})
+    ent = ma_entities(hub, drv)[SAT_UP]
+    orphan = ent.device_id
+    assert hub.devices[orphan].config_entries == [drv.entry.entry_id]
+    node = add_esphome_node(hub, "dev_sat", "echo-dot-3-abc123", name="Office Satellite")
+    hub.bus.fire("device_registry_updated", {"action": "create", "device_id": node.id})
+    assert ent.device_id == "dev_sat"
+    assert drv.entry.entry_id in node.config_entries
+    assert hub.states.get(ent.entity_id).state == "idle"
+    # The emptied Music Assistant device stays: the prune review lists empty devices, it does not
+    # delete them behind a person's back.
+    assert orphan in hub.devices and hub.device_entities(orphan) == []
+
+
 async def test_player_updated_with_unchanged_info_does_no_registry_work(monkeypatch):
     hub, drv, made = build_sat(sat_players())
     add_esphome_node(hub, "dev_sat", "echo-dot-3-abc123")

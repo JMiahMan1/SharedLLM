@@ -248,6 +248,8 @@ class MusicAssistantDriver(Driver):
         self._seen: dict[str, tuple[Any, ...]] = {}
         #: Reloads MA's ``hass`` provider (its link back to this hub) when it failed during a HomeHub restart.
         self.hass_link = HassLinkWatch(self.cmd, self.log)
+        #: Re-checks players for links when another integration adopts their hardware after MA saw them.
+        self._unsub_devices: Callable[[], None] | None = None
 
     # -- lifecycle ------------------------------------------------------------------
     async def async_setup(self) -> None:
@@ -255,7 +257,15 @@ class MusicAssistantDriver(Driver):
             raise HubError("music_assistant has no URL: set the entry's url (Settings > Integrations > Music Assistant)")
         for service, schema in SERVICE_SCHEMAS.items():
             self.hub.register_service("music_assistant", service, _ma_service, schema)
-        await self._connect()
+        self._unsub_devices = self.hub.bus.subscribe(self._on_device_registry_updated,
+                                                     "device_registry_updated")
+        try:
+            await self._connect()
+        except Exception:
+            if self._unsub_devices is not None:
+                self._unsub_devices()
+                self._unsub_devices = None
+            raise
 
     async def _connect(self) -> None:
         if self.conn is not None:
@@ -283,6 +293,9 @@ class MusicAssistantDriver(Driver):
         self.hass_link.kick()
 
     async def async_unload(self) -> None:
+        if self._unsub_devices is not None:
+            self._unsub_devices()
+            self._unsub_devices = None
         await self.hass_link.stop()
         if self.conn is not None:
             await self.conn.close()
@@ -403,6 +416,30 @@ class MusicAssistantDriver(Driver):
         hits = {d.id: d for d, entry in esphome
                 if names & {_slug(d.name), _slug(d.name_by_user), _slug((entry.data or {}).get("device_name"))}}
         return next(iter(hits.values())) if len(hits) == 1 else None
+
+    def _on_device_registry_updated(self, _event_type: str, data: dict[str, Any]) -> None:
+        """Re-check players whose hardware's device another integration just created or changed.
+
+        Music Assistant can list a satellite that connected itself over Sendspin before ESPHome adopts
+        its node, so the player's entity was registered on a device of Music Assistant's own. The node's
+        device is created later (or gains the name or MAC the player links by) and fires
+        ``device_registry_updated``; the player itself is unchanged, so no ``player_updated`` follows.
+        Ignored for a device this entry already owns: joining one appends this entry before firing the
+        event, which keeps the join from recursing, and Music Assistant's own devices have nothing to
+        join. Music Assistant's emptied device is left in place -- the prune review lists empty devices
+        rather than deleting them behind a person's back.
+        """
+        if data.get("action") not in ("create", "update"):
+            return
+        dev = self.hub.devices.get(str(data.get("device_id") or ""))
+        if dev is None or self.entry.entry_id in dev.config_entries:
+            return
+        for player_id, p in list(self.players.items()):
+            ent = self.registry_entity("media_player", player_id)
+            current = self.hub.devices.get(ent.device_id) if ent is not None and ent.device_id else None
+            if current is None or self.entry.entry_id not in current.config_entries or self._shared(current):
+                continue
+            self._ensure_player_entity(player_id, p, force=True)
 
     # -- events -----------------------------------------------------------------------
     def _on_event(self, msg: dict[str, Any]) -> None:
