@@ -19,6 +19,8 @@ export interface KioskHardwareEvent {
   timerId?: string;
   title?: string;
   kind?: 'alarm' | 'timer';
+  /** Live talker level in dBFS reported by the hardware microphone. */
+  talkerDb?: number;
 }
 
 /** The hardware controls exposed to a kiosk browser. */
