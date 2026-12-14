@@ -1488,7 +1488,7 @@ async def _fire_person_watches(r, user: str, kind: str, zone: dict) -> None:
                 eta = await compute_eta(user, "home")
                 if not eta.get("arrived"):
                     body = f"Home in about {max(1, round(eta['duration_s'] / 60))} min by road."
-            except HTTPException:
+            except Exception:  # the notice matters more than the travel time
                 pass
         link = notify.link("wander", person=user)
         await _send_notice(notify.notice(
@@ -3108,7 +3108,7 @@ def _point(text: str, what: str) -> tuple[float, float]:
         lat_s, lon_s = (p.strip() for p in (text or "").split(","))
         lat, lon = float(lat_s), float(lon_s)
     except ValueError:
-        raise HTTPException(status_code=422, detail=f"{what} must be lat,lon")
+        raise HTTPException(status_code=422, detail=f"{what} must be lat,lon") from None
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):
         raise HTTPException(status_code=422, detail=f"{what} is out of range")
     return lat, lon
@@ -4550,7 +4550,7 @@ async def _sweep_person_watches(r, now: float | None = None) -> int:
             eta = await compute_eta(person, entry.get("zone"))
             if not eta.get("arrived"):
                 body = f"{body} About {max(1, round(eta['duration_s'] / 60))} min away by road."
-        except HTTPException:
+        except Exception:  # the notice matters more than the travel time
             pass
         link = notify.link("wander", person=person)
         await _send_notice(notify.notice(
