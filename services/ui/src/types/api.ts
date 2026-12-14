@@ -3833,6 +3833,18 @@ export interface VisitSuggestion {
   place: string;
 }
 
+/** One waiting person watch, as geo keeps it (server-local state, fires once). */
+export interface PersonWatch {
+  id: string;
+  person: string;
+  zone: string;
+  zone_name: string;
+  on: 'arrive' | 'leave' | 'not_there_by';
+  /** 24-hour household time; only for a not_there_by watch, null otherwise. */
+  by: string | null;
+  created_at: number;
+}
+
 export type TelemetryReportType = 'health' | 'power';export type TelemetryReportPeriod = 'daily' | 'weekly' | 'monthly' | 'yearly';
 
 export interface TelemetrySchedule {
