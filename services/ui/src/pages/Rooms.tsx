@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, House, MapPin, Pencil, Plus, RefreshCw, Thermometer, Trash2, Zap } from 'lucide-react';
+import { Bluetooth, ChevronDown, ChevronRight, House, MapPin, Pencil, Plus, RefreshCw, Thermometer, Trash2, Zap } from 'lucide-react';
 import { CameraTile, EntityControl, SensorChip } from '../components/dashboards/EntityControls';
 import { MoreControlsContext } from '../components/dashboards/moreControls';
 import ControlSheet from '../components/devices/controls/ControlSheet';
@@ -114,9 +114,12 @@ export default function Rooms() {
         actions={(
           <nav className="flex flex-wrap gap-2" aria-label="Related pages">
             {isAdmin && (
-              <button type="button" onClick={() => setAdding(true)} className={HEADER_ACTION} data-testid="add-room">
-                <Plus size={14} aria-hidden />Add room
-              </button>
+              <>
+                <button type="button" onClick={() => setAdding(true)} className={HEADER_ACTION} data-testid="add-room">
+                  <Plus size={14} aria-hidden />Add room
+                </button>
+                <Link to="/room-detection" className={HEADER_ACTION} data-testid="map-rooms"><Bluetooth size={14} aria-hidden />Map rooms (BLE)</Link>
+              </>
             )}
             <Link to="/climate" className={HEADER_ACTION}><Thermometer size={14} aria-hidden />Climate</Link>
             <Link to="/energy" className={HEADER_ACTION}><Zap size={14} aria-hidden />Energy</Link>

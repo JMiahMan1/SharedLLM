@@ -54,6 +54,7 @@ const Media = lazy(() => import('./pages/Media'));
 const Remote = lazy(() => import('./pages/Remote'));
 const Cameras = lazy(() => import('./pages/Cameras'));
 const Rooms = lazy(() => import('./pages/Rooms'));
+const RoomDetection = lazy(() => import('./pages/RoomDetection'));
 const Energy = lazy(() => import('./pages/Energy'));
 const HistoryPage = lazy(() => import('./pages/History'));
 const Lists = lazy(() => import('./pages/Lists'));
@@ -251,6 +252,7 @@ function App() {
             <Route path="/remote" element={<ProtectedRoute isMobile={isMobile}><HubRequired requires="hub" page="Remote"><Remote /></HubRequired></ProtectedRoute>} />
             <Route path="/cameras" element={<ProtectedRoute isMobile={isMobile}><HubRequired requires="homehub" page="Cameras"><Cameras /></HubRequired></ProtectedRoute>} />
             <Route path="/rooms" element={<ProtectedRoute isMobile={isMobile}><HubRequired requires="homehub" page="Rooms"><Rooms /></HubRequired></ProtectedRoute>} />
+            <Route path="/room-detection" element={<ProtectedRoute isMobile={isMobile}><HubRequired requires="homehub" page="Room detection"><RoomDetection /></HubRequired></ProtectedRoute>} />
             <Route path="/energy" element={<ProtectedRoute isMobile={isMobile}><HubRequired requires="homehub" page="Energy"><Energy /></HubRequired></ProtectedRoute>} />
             <Route path="/history" element={<ProtectedRoute isMobile={isMobile}><HubRequired requires="hub" page="History"><HistoryPage /></HubRequired></ProtectedRoute>} />
             <Route path="/lists" element={<ProtectedRoute isMobile={isMobile}><HubRequired requires="hub" page="Lists"><Lists /></HubRequired></ProtectedRoute>} />
