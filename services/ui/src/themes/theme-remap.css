@@ -259,6 +259,7 @@
 [data-site-theme-active] .border-sky-300\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-sky-300\/40 { border-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .border-sky-300\/60 { border-color: color-mix(in srgb, var(--site-accent) 60%, transparent) !important; }
+[data-site-theme-active] .border-sky-300\/70 { border-color: color-mix(in srgb, var(--site-accent) 70%, transparent) !important; }
 [data-site-theme-active] .border-sky-400 { border-color: var(--site-accent) !important; }
 [data-site-theme-active] .border-sky-400\/20 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-sky-400\/25 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
@@ -266,6 +267,7 @@
 [data-site-theme-active] .border-sky-400\/40 { border-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .border-sky-400\/50 { border-color: color-mix(in srgb, var(--site-accent) 50%, transparent) !important; }
 [data-site-theme-active] .border-sky-400\/60 { border-color: color-mix(in srgb, var(--site-accent) 60%, transparent) !important; }
+[data-site-theme-active] .border-sky-400\/80 { border-color: color-mix(in srgb, var(--site-accent) 80%, transparent) !important; }
 [data-site-theme-active] .border-sky-500\/10 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-sky-500\/20 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-sky-500\/25 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
@@ -948,6 +950,7 @@
 [data-theme-scheme="light"] .text-slate-300 { color: var(--site-text) !important; }
 [data-theme-scheme="light"] .text-slate-300\/90 { color: color-mix(in srgb, var(--site-text) 90%, transparent) !important; }
 [data-theme-scheme="light"] .text-slate-400 { color: var(--site-text-muted) !important; }
+[data-theme-scheme="light"] .text-slate-50 { color: var(--site-text) !important; }
 [data-theme-scheme="light"] .text-slate-500 { color: var(--site-text-muted) !important; }
 [data-theme-scheme="light"] .text-slate-500\/70 { color: color-mix(in srgb, var(--site-text-muted) 70%, transparent) !important; }
 [data-theme-scheme="light"] .text-stone-500 { color: var(--site-text-muted) !important; }

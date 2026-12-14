@@ -12,6 +12,7 @@ import { snapSheetHeightPx, type SheetSnap } from '../lib/sheetSnap';
 import LiveFamilyMap from '../components/geo/LiveFamilyMap';
 import type { PlaceSearchPick } from '../components/geo/PlaceSearch';
 import DirectionsPanel from '../components/geo/DirectionsPanel';
+import PersonCard from '../components/geo/PersonCard';
 import { useDirections, type RouteEnd, type TravelMode } from '../hooks/useDirections';
 import { useMyPosition } from '../hooks/useMyPosition';
 import { useIntegrations } from '../hooks/useIntegrations';
@@ -112,6 +113,10 @@ const Wander = () => {
   const currentUsername = (user?.username || '').toLowerCase();
 
   const [chosenMember, setFocusMember] = useState<string | null>(null);
+  // A card opened from a ?person= notice, then closed with its own button,
+  // must not spring back from the URL on the next render: this remembers the
+  // dismissal until a different person is linked.
+  const [dismissedPerson, setDismissedPerson] = useState<string | null>(null);
   // Directions drawn on the map: where to, by car or on foot, which route.
   const [directionsTo, setDirectionsTo] = useState<RouteEnd | null>(null);
   const [travelMode, setTravelMode] = useState<TravelMode>('driving');
@@ -194,18 +199,14 @@ const Wander = () => {
 
   // Android sends Back to history.back() (main.tsx), and the browser does the
   // same, so a guard entry on the history stack is enough: it closes the
-  // directions, then collapses the sheet, before a Back can leave Wander.
+  // directions, then the person card, then collapses the sheet, before a Back
+  // can leave Wander.
   const backGuardRef = useRef(0);
   const removingBackGuardRef = useRef(false);
-  const backStateRef = useRef({ directions: false, snap: 'peek' as SheetSnap });
-  // Keep the popstate handler's snapshot current without reading state through
-  // a stale closure: the handler is registered once for the page's lifetime.
-  useEffect(() => {
-    backStateRef.current = { directions: directionsTo !== null, snap: sheetSnap };
-  });
-  // All Trips already owns a history entry of its own, so Back closes it
-  // there; guarding the sheet would sit on top of that entry and swallow it.
-  const needsBackGuard = phone && !showAllTrips && (directionsTo !== null || sheetSnap !== 'peek');
+  const backStateRef = useRef({ directions: false, member: false, snap: 'peek' as SheetSnap });
+  // The popstate handler is registered once, so it closes the person card
+  // through a ref that always holds the current callback.
+  const closeMemberRef = useRef<() => void>(() => {});
   useEffect(() => {
     if (!phone) return;
     const onPopState = () => {
@@ -228,6 +229,16 @@ const Wander = () => {
         }
         return;
       }
+      if (state.member) {
+        closeMemberRef.current();
+        // The card is gone but the sheet may still be raised: keep a guard for
+        // the next Back to collapse it with.
+        if (state.snap !== 'peek') {
+          backGuardRef.current = Date.now();
+          window.history.pushState({ ...window.history.state, wanderSheetGuard: backGuardRef.current }, '');
+        }
+        return;
+      }
       if (state.snap !== 'peek') {
         setSheetSnap('peek');
         return;
@@ -239,28 +250,6 @@ const Wander = () => {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, [phone]);
-  useEffect(() => {
-    if (!phone) return;
-    if (needsBackGuard) {
-      if (backGuardRef.current === 0) {
-        backGuardRef.current = Date.now();
-        window.history.pushState({ ...window.history.state, wanderSheetGuard: backGuardRef.current }, '');
-      }
-      return;
-    }
-    if (backGuardRef.current === 0) return;
-    // A navigation (opening All Trips) can bury the guard below the new entry.
-    // Only an entry that is still on top can be popped; a buried one is left
-    // as a harmless same-page step.
-    const state = window.history.state as { wanderSheetGuard?: number } | null;
-    const onTop = state?.wanderSheetGuard === backGuardRef.current;
-    if (onTop) {
-      removingBackGuardRef.current = true;
-      window.history.back();
-    } else {
-      backGuardRef.current = 0;
-    }
-  }, [phone, needsBackGuard]);
 
   // Leaving All Trips returns the sheet to its glance height.
   const wasAllTripsRef = useRef(showAllTrips);
@@ -384,8 +373,69 @@ const Wander = () => {
   const personParam = searchParams.get('person')?.toLowerCase();
   const focusMember =
     chosenMember ??
-    familyMembers.find((m) => personParam && m.id.replace(/^(person|user)\./, '').toLowerCase() === personParam)?.id ??
+    familyMembers.find(
+      (m) =>
+        personParam &&
+        personParam !== dismissedPerson &&
+        m.id.replace(/^(person|user)\./, '').toLowerCase() === personParam,
+    )?.id ??
     null;
+  /** The chosen member's card data, for the sheet's person-card branch. */
+  const focusCard = focusMember ? familyMembers.find((m) => m.id === focusMember) ?? null : null;
+  /** Who the person card's requests are about (their username). */
+  const focusUsername = focusCard
+    ? (memberPeople.get(focusCard.id)?.username ?? focusCard.id.replace(/^(person|user)\./, '')).toLowerCase()
+    : '';
+
+  /** Close the person card: back to the list, and keep a ?person= card closed. */
+  const closeMember = useCallback(() => {
+    setFocusMember(null);
+    setDismissedPerson(personParam ?? null);
+  }, [personParam]);
+  useEffect(() => {
+    closeMemberRef.current = closeMember;
+  });
+  /** Choose a member: show their card, raised halfway on a phone. */
+  const chooseMember = useCallback(
+    (id: string) => {
+      setFocusMember(id);
+      // On a phone the card lives in the sheet, raised halfway so the map and
+      // the card read together. Desktop has no sheet to raise.
+      if (phone) setSheetSnap('half');
+    },
+    [phone],
+  );
+
+  // All Trips already owns a history entry of its own, so Back closes it
+  // there; guarding the sheet would sit on top of that entry and swallow it.
+  const needsBackGuard = phone && !showAllTrips && (directionsTo !== null || focusMember !== null || sheetSnap !== 'peek');
+  // Keep the popstate handler's snapshot current without reading state through
+  // a stale closure: the handler is registered once for the page's lifetime.
+  useEffect(() => {
+    backStateRef.current = { directions: directionsTo !== null, member: focusMember !== null, snap: sheetSnap };
+  });
+  useEffect(() => {
+    if (!phone) return;
+    if (needsBackGuard) {
+      if (backGuardRef.current === 0) {
+        backGuardRef.current = Date.now();
+        window.history.pushState({ ...window.history.state, wanderSheetGuard: backGuardRef.current }, '');
+      }
+      return;
+    }
+    if (backGuardRef.current === 0) return;
+    // A navigation (opening All Trips) can bury the guard below the new entry.
+    // Only an entry that is still on top can be popped; a buried one is left
+    // as a harmless same-page step.
+    const state = window.history.state as { wanderSheetGuard?: number } | null;
+    const onTop = state?.wanderSheetGuard === backGuardRef.current;
+    if (onTop) {
+      removingBackGuardRef.current = true;
+      window.history.back();
+    } else {
+      backGuardRef.current = 0;
+    }
+  }, [phone, needsBackGuard]);
 
   const refreshAll = useCallback(() => {
     trigger('light');
@@ -1129,8 +1179,8 @@ const Wander = () => {
         role="button"
         tabIndex={0}
         data-testid={`member-row-${member.id.replace(/^(person|user)\./, '')}`}
-        onClick={() => setFocusMember(member.id)}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setFocusMember(member.id); }}
+        onClick={() => chooseMember(member.id)}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') chooseMember(member.id); }}
         title="Show on the live map"
         className={`flex w-full cursor-pointer items-center gap-2 rounded-xl border px-2 py-2 transition-colors ${
           focused ? 'border-purple-400/70 bg-purple-500/10' : 'border-white/5 hover:border-purple-500/30'
@@ -1953,6 +2003,21 @@ const Wander = () => {
             <div className="pt-1">{directionsPanel}</div>
           ) : showAllTrips ? (
             <div className="space-y-4">{tripsSection}</div>
+          ) : focusCard ? (
+            <div className="pt-1" data-testid="wander-sheet-person">
+              <PersonCard
+                member={focusCard}
+                username={focusUsername}
+                avatar={memberPeople.get(focusCard.id)?.avatar}
+                places={places}
+                onClose={closeMember}
+                onDirections={
+                  focusCard.lat != null && focusCard.lon != null
+                    ? () => openDirections({ name: focusCard.name, lat: focusCard.lat, lon: focusCard.lon })
+                    : undefined
+                }
+              />
+            </div>
           ) : (
             <div className="space-y-4" data-testid="wander-sheet-family">
               {/* Tracking warnings sit at the top of the sheet, next to the map,

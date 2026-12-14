@@ -41,6 +41,15 @@ export function geoZonesQueryKey() {
   return ['geo-zones'] as const;
 }
 
+/**
+ * The caller's waiting person watches (the "Tell me when" chips on a person
+ * card). Like the other Wander keys, it carries no user id: the endpoint is
+ * scoped to whoever the gateway says is calling.
+ */
+export function personWatchesQueryKey() {
+  return ['geo-person-watches'] as const;
+}
+
 /** One of the family's places: an HA zone from geo's `GET /zones`. */
 export interface ZonePlace {
   id: string;

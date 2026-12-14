@@ -257,3 +257,13 @@ export function motionLabel(member: Pick<FamilyMemberStatus, 'isMoving' | 'speed
   if (member.speedKnown === false) return null;
   return 'Stationary';
 }
+
+/**
+ * The activity in words only ("Driving"), for the person card's header line:
+ * unlike `motionLabel` it never turns into a speed, so a driving member
+ * still reads as Driving even at 32 mph.
+ */
+export function activityLabel(member: Pick<FamilyMemberStatus, 'activity' | 'paused'>): string | null {
+  if (member.paused) return 'Paused';
+  return member.activity ? ACTIVITY_LABEL[member.activity] ?? null : null;
+}
