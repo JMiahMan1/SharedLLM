@@ -1066,13 +1066,21 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
         return ExecutionResult(status="FAILURE", message=f"Timer error: {e!s}", service="timer")
 
 
+def _is_phone_target(target: str) -> bool:
+    """An explicit phone-only request: never route a voice-set alarm to a satellite."""
+    return target.strip().lower() in {"phone", "my phone", "mobile", "cell", "cell phone", "smartphone"}
+
+
 async def _resolve_timer_satellite(req: TimerRequest, primary_device: str | None) -> str | None:
     """Resolve the voice satellite for a timer: a named room's satellite, else the caller's.
 
     When a timer targets a room ("set a 10 minute pasta timer in the kitchen"), route its
     satellite countdown/ring to that room's ``assist_satellite.*`` via ``resolve_room_satellite``.
     An explicitly named room with no satellite returns ``None`` so the timer never rings in a
-    different room. Offline/unconfigured hubs fall back cleanly so setting a timer never fails.
+    different room. A spoken device / friendly name ("Jarvis Show", "Echo Show", "Kitchen")
+    resolves to its ``assist_satellite.*`` entity by entity id or friendly name. An explicit
+    phone-only target returns ``None`` (the alarm rings on the phone only). Offline/unconfigured
+    hubs fall back cleanly so setting a timer never fails.
     """
     fallback = satellite_timers.valid_satellite(req.user_context.voice_satellite)
     target = str(primary_device or "").strip()
@@ -1081,12 +1089,28 @@ async def _resolve_timer_satellite(req: TimerRequest, primary_device: str | None
     direct = satellite_timers.valid_satellite(target)
     if direct:
         return direct
+    if _is_phone_target(target):
+        return None
 
     from services.execution import ha_client, hardware_router
 
     hub_url, hub_token = hardware_router.hub_pair(req.user_context)
     if not (hub_url and hub_token):
         return fallback
+
+    # Every assist_satellite.* the hub exposes: spoken device / friendly names resolve here,
+    # and a room resolves here when the hub has no capability index.
+    all_states: list[dict] = []
+    try:
+        states = await ha_client.get_states(hub_url, hub_token)
+        if isinstance(states, list):
+            all_states = states
+    except Exception as exc:
+        log.warning("Could not read hub states for timer satellite %r: %s", target, exc)
+
+    named = satellite_timers.resolve_room_satellite(all_states, target, fallback_satellite=None, idx=None)
+    if named:
+        return named
 
     idx = None
     try:
@@ -1095,18 +1119,6 @@ async def _resolve_timer_satellite(req: TimerRequest, primary_device: str | None
         idx = await routing_index(hub_url, hub_token, "resolving room timer satellite")
     except Exception as exc:
         log.warning("Could not load capability index for room timer %r: %s", target, exc)
-
-    all_states: list[dict] = []
-    if idx is None:
-        try:
-            states = await ha_client.get_states(hub_url, hub_token)
-            if isinstance(states, list):
-                all_states = states
-        except Exception as exc:
-            log.warning("Could not read states for room timer %r: %s", target, exc)
-            return fallback
-        if not all_states:
-            return fallback
 
     if idx is not None:
         if idx.area_id_for(target) is not None:

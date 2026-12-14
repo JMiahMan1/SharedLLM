@@ -111,7 +111,14 @@ def event_data(timer: dict[str, Any], event: str, now: datetime | None = None) -
     """The hub's ``assist_satellite.timer_event`` data for one timer."""
     if event not in EVENTS:
         raise ValueError(f"unknown satellite timer event {event!r}; expected one of {', '.join(EVENTS)}")
-    total = max(1, int(timer.get("duration_sec") or 0) or seconds_left(timer, now) or 1)
+    try:
+        total = int(timer.get("duration_sec") or 0)
+    except (TypeError, ValueError):
+        total = 0
+    # total_seconds is always a positive int (>= 1): a clock-time alarm may carry no
+    # duration_sec, so fall back to seconds_left, then to 1. On "finished" the satellite
+    # still sees seconds_left=0 and is_active=False, so its core_timer_finished always rings.
+    total = max(1, total or seconds_left(timer, now) or 1)
     left = 0 if event in ("finished", "cancelled") else seconds_left(timer, now)
     return {
         "event": event,
@@ -139,6 +146,7 @@ async def send(timer: dict[str, Any], event: str, ha_url: str | None, ha_token: 
     result = await ha_client.call_service(ha_url, ha_token or "", "assist_satellite", "timer_event",
                                           entity_id=satellite, service_data=event_data(timer, event, now))
     if result.get("ok"):
+        log.info("[satellite timer] %s %s for %s sent ok", event, timer.get("id"), satellite)
         return {"satellite": satellite, "event": event, "ok": True}
     error = str(result.get("error") or "the hub refused it")
     log.warning("[satellite timer] %s %s for %s failed: %s", event, timer.get("id"), satellite, error)

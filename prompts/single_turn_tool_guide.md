@@ -148,7 +148,7 @@ Control thermostat/climate.
 Set, check, or cancel timers and alarms.
 - Fields: `tool`, `action` (`add`, `list`, `delete`), optional `duration_str` (e.g. "10 minutes"), `title`.
 - For a clock time rather than a countdown, use `time_str` (e.g. "6:30 am"); `recurrence` repeats it (`daily`, `weekdays`, or days of the week).
-- Optional `target_device` / `target_devices` and `scope` ring a particular speaker; `sound`, `emoji`, `tts_enabled` and `flash_screen` shape how it announces itself.
+- Optional `target_device` / `target_devices` and `scope` ring a particular speaker. Omitting `target_device` rings the voice speaker that set the timer or alarm (the caller's satellite) plus their phone; pass `target_device="phone"` (or `"my phone"` / `"mobile"`) to ring the phone only. `sound`, `emoji`, `tts_enabled` and `flash_screen` shape how it announces itself.
 
 ### EntitySearchRequest
 Search for Home Assistant entities/devices by name, domain, or area. Reachable devices are listed first; a device that is `off` can still be turned on. Not needed before an announcement.
