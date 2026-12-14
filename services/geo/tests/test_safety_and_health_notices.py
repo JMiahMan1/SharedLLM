@@ -36,6 +36,22 @@ class R:
     async def hgetall(self, k):
         return dict(self.h.get(k, {}))
 
+    async def hdel(self, k, f):
+        return 1 if self.h.get(k, {}).pop(f, None) is not None else 0
+
+    async def sadd(self, k, *members):
+        self.s.setdefault(k, set()).update(members)
+        return len(members)
+
+    async def srem(self, k, *members):
+        current = self.s.get(k, set())
+        before = len(current)
+        current.difference_update(members)
+        return before - len(current)
+
+    async def smembers(self, k):
+        return set(self.s.get(k, set()))
+
     async def scan_iter(self, match):
         for k in list(self.kv) + list(self.h):
             if fnmatch.fnmatch(k, match):

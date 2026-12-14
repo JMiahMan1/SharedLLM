@@ -12,7 +12,7 @@ WORK = {"entity_id": "zone.work", "name": "Work", "latitude": 39.8725, "longitud
 
 class R:
     def __init__(self):
-        self.kv, self.h, self.z = {}, {}, {}
+        self.kv, self.h, self.z, self.s = {}, {}, {}, {}
 
     async def get(self, k):
         return self.kv.get(k)
@@ -34,6 +34,19 @@ class R:
 
     async def hdel(self, k, f):
         self.h.get(k, {}).pop(f, None)
+
+    async def sadd(self, k, *members):
+        self.s.setdefault(k, set()).update(members)
+        return len(members)
+
+    async def srem(self, k, *members):
+        current = self.s.get(k, set())
+        before = len(current)
+        current.difference_update(members)
+        return before - len(current)
+
+    async def smembers(self, k):
+        return set(self.s.get(k, set()))
 
     async def zrevrange(self, k, a, b):
         items = sorted(self.z.get(k, {}).items(), key=lambda kv: kv[1], reverse=True)

@@ -16,7 +16,7 @@ PRIVATE = {"id": "b" * 32, "name": "Made-up Den", "lat": 10.6, "lon": 20.6, "rad
 
 class R:
     def __init__(self):
-        self.kv, self.h = {}, {}
+        self.kv, self.h, self.s = {}, {}, {}
 
     async def get(self, k):
         return self.kv.get(k)
@@ -30,6 +30,25 @@ class R:
 
     async def hset(self, k, f, v):
         self.h.setdefault(k, {})[f] = v
+
+    async def hget(self, k, f):
+        return self.h.get(k, {}).get(f)
+
+    async def hdel(self, k, f):
+        return 1 if self.h.get(k, {}).pop(f, None) is not None else 0
+
+    async def sadd(self, k, *members):
+        self.s.setdefault(k, set()).update(members)
+        return len(members)
+
+    async def srem(self, k, *members):
+        current = self.s.get(k, set())
+        before = len(current)
+        current.difference_update(members)
+        return before - len(current)
+
+    async def smembers(self, k):
+        return set(self.s.get(k, set()))
 
     async def scan_iter(self, match):
         prefix = match.rstrip("*")
