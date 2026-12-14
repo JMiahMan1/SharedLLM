@@ -111,8 +111,12 @@ CHAPTER_PREFETCH_MAX_CHARS = _bounded("CHAPTER_PREFETCH_MAX_CHARS", 24000, 1000,
 RAG_PREFETCH_K = _bounded("RAG_PREFETCH_K", 3, 1, 3, int)
 #: Cosine floor for a pre-fetched hit. Measured with nomic-embed-text-v1.5 on household
 #: questions: the right device/file/capability scored 0.54-0.82, the best unrelated row
-#: 0.41-0.50.
-RAG_PREFETCH_MIN_SIMILARITY = _bounded("RAG_PREFETCH_MIN_SIMILARITY", 0.53, -1.0, 1.0)
+#: 0.41-0.50. Personal user_facts are intentionally scored lower (0.40) so a stored
+#: preference reliably reaches the initial prompt instead of forcing a second tool call.
+RAG_PREFETCH_MIN_SIMILARITY = _bounded("RAG_PREFETCH_MIN_SIMILARITY", 0.45, -1.0, 1.0)
+#: Cosine floor for a pre-fetched hit from the personal ``user_facts`` collection:
+#: stored user preferences/facts reliably make it into the initial prompt.
+RAG_USER_FACTS_MIN_SIMILARITY = float(os.getenv("RAG_USER_FACTS_MIN_SIMILARITY", "0.40"))
 #: Cosine floor for a search the model asked for (ContextSearchRequest): looser, since
 #: the model chose the collection and the words.
 RAG_SEARCH_MIN_SIMILARITY = _bounded("RAG_SEARCH_MIN_SIMILARITY", 0.45, -1.0, 1.0)

@@ -80,7 +80,7 @@ async def update_history(user_id: str, role: str, content: str):
         r = get_redis()
         await asyncio.to_thread(_write_capped_list, r, key, msg)
         if role == "user":
-            _schedule_fact_extraction(user_id)
+            _schedule_fact_extraction(user_id, content)
     except Exception as e:
         log.warning(f"History write error: {e}")
 
@@ -171,7 +171,7 @@ MAX_LONG_TERM_MEMORY_CHARS = 400
 #: a user's long-term facts.
 _NON_PERSONAL_USERS = frozenset({"", "default", "household", "anonymous"})
 #: Throttle the extractor: a chatty user must not start an LLM call per turn.
-FACT_EXTRACTION_INTERVAL_S = 300.0
+FACT_EXTRACTION_INTERVAL_S = 30.0
 _last_fact_extraction: dict[str, float] = {}
 _fact_tasks: set[asyncio.Task] = set()
 
@@ -182,7 +182,16 @@ _PREFERENCE_RE = re.compile(
     r"\bI\s+(prefer|like|love|use|work as|work at|live in|am from)\s+([^.!?\n]{1,100})",
     re.IGNORECASE,
 )
-_REMEMBER_RE = re.compile(r"\bremember that I\s+([^.!?\n]{1,100})", re.IGNORECASE)
+#: Explicit personal statements ("remember my favorite color is Forest Green",
+#: "remember that I'm allergic to peanuts"). Deliberately does NOT match task
+#: reminders ("remember to take out the trash", "remind me to ..."): after
+#: "remember" we require "that I"/"I"/"my", never "to".
+_REMEMBER_FACT_RE = re.compile(
+    r"\bremember\s+(?:that\s+)?(?:I(?:'m)?\s+|my\s+)([^.!?\n]{1,100})", re.IGNORECASE
+)
+#: Leading bullet / punctuation noise stripped from every extracted fact before
+#: deduping and ingesting.
+_BULLET_RE = re.compile(r"^[•\-*\s]+")
 
 
 def is_personal_user(user_id: str | None) -> bool:
@@ -204,9 +213,9 @@ def _deterministic_facts(history: list) -> list[str]:
         match = _PREFERENCE_RE.search(text)
         if match:
             facts.append(f"User {match.group(1).strip().lower()} {match.group(2).strip()}")
-        match = _REMEMBER_RE.search(text)
+        match = _REMEMBER_FACT_RE.search(text)
         if match:
-            facts.append(f"Remember: the user {match.group(1).strip()}")
+            facts.append(match.group(1).strip())
     return _unique_facts(facts)
 
 
@@ -214,7 +223,7 @@ def _unique_facts(facts: list[str]) -> list[str]:
     seen: set[str] = set()
     unique: list[str] = []
     for fact in facts:
-        cleaned = str(fact or "").strip().strip("-* ").strip()
+        cleaned = _BULLET_RE.sub("", str(fact or "")).strip().strip("-* ").strip()
         if len(cleaned) < 5 or cleaned.upper() == "NONE":
             continue
         key = re.sub(r"\W+", " ", cleaned.lower()).strip()
@@ -234,7 +243,7 @@ async def _llm_facts(history: list, model: str, ollama_url: str) -> list[str] | 
     from services.gateway.main import shared_http_client
 
     recent_text = ""
-    for message in list(history)[-2:]:
+    for message in list(history)[-4:]:
         role = "USER" if message.get("role") == "user" else "ASSISTANT"
         recent_text += f"{role}: {message.get('content')}\n"
     prompt = f"""Extract 1-3 permanent user facts, preferences, or life details from this exchange.
@@ -308,13 +317,21 @@ async def _existing_user_facts(user_id: str, facts: list[str]) -> set[str]:
     }
 
 
-def _schedule_fact_extraction(user_id: str) -> None:
-    """Fire-and-forget after a user turn; never blocks or fails the reply."""
+def _schedule_fact_extraction(user_id: str, content: str | None = None) -> None:
+    """Fire-and-forget after a user turn; never blocks or fails the reply.
+
+    A single-turn voice statement that yields deterministic facts bypasses the
+    cooldown throttle entirely: a just-spoken preference is saved immediately
+    even if another extraction ran seconds ago.
+    """
     owner = str(user_id or "").strip().lower()
     if not is_personal_user(owner):
         return
     now = time.monotonic()
-    if now - _last_fact_extraction.get(owner, 0.0) < FACT_EXTRACTION_INTERVAL_S:
+    deterministic_now = bool(
+        content and _deterministic_facts([{"role": "user", "content": content}])
+    )
+    if not deterministic_now and now - _last_fact_extraction.get(owner, 0.0) < FACT_EXTRACTION_INTERVAL_S:
         return
     _last_fact_extraction[owner] = now
     try:
@@ -342,7 +359,7 @@ async def extract_and_store_user_facts(user_id: str, history: list):
     memory.
     """
     owner = str(user_id or "").strip().lower()
-    if not is_personal_user(owner) or not history or len(history) < 2:
+    if not is_personal_user(owner) or not history:
         return
 
     try:
@@ -359,7 +376,10 @@ async def extract_and_store_user_facts(user_id: str, history: list):
         ollama_url = _get(settings, "llm_local_url")
         rag_svc = _get(settings, "rag_svc_url")
         facts: list[str] = []
-        if librarian_model and ollama_url and local_ai.uses_local_llm(settings) and not local_ai.LLM.is_down():
+        # The LLM needs conversational context; a single-turn voice statement
+        # ("My favorite color is Forest Green") is handled by deterministic
+        # extraction alone, with no cooldown throttle.
+        if len(history) >= 2 and librarian_model and ollama_url and local_ai.uses_local_llm(settings) and not local_ai.LLM.is_down():
             try:
                 extracted = await _llm_facts(history, librarian_model, ollama_url)
             except Exception as e:
