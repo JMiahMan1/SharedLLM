@@ -413,6 +413,8 @@ class DeviceEntry:
     hidden_by: str | None = None
     entry_type: str | None = None
     labels: list[str] = field(default_factory=list)
+    #: Names a person gave this device (an alias or ``name_by_user`` becomes its canonical display name).
+    aliases: list[str] = field(default_factory=list)
     configuration_url: str | None = None
     #: The ``DEVICE_INFO_FIELDS`` the device itself reported (through its driver or the flow that added it).
     confirmed: list[str] = field(default_factory=list)
@@ -422,7 +424,7 @@ class DeviceEntry:
 
     @property
     def display_name(self) -> str:
-        return self.name_by_user or self.name or ""
+        return self.name_by_user or (self.aliases[0] if self.aliases else None) or self.name or ""
 
     def info_source(self) -> dict[str, str]:
         """``field -> "device" | "imported"`` for every info field that has a value."""
@@ -916,6 +918,34 @@ class Hub:
                 return f"{dev_name} {own}"
             return dev_name or own or entity.entity_id.split(".", 1)[1].replace("_", " ")
         return own or dev_name or entity.entity_id.split(".", 1)[1].replace("_", " ")
+
+    def spoken_name_for(self, entity_id: str) -> str:
+        """Clean user-facing name for an entity: a device's ``name_by_user`` or first alias wins,
+        then the entity's own name or first alias, then the device name, then the state's
+        ``friendly_name``, then the original name, and finally a humanized slug. Never a raw
+        entity_id or hardware id such as "echo show 8 624568"."""
+        ent = self.entities.get(entity_id)
+        dev = self.devices.get(ent.device_id) if (ent is not None and ent.device_id) else None
+        if dev is not None:
+            if dev.name_by_user:
+                return dev.name_by_user
+            if dev.aliases:
+                return dev.aliases[0]
+        if ent is not None:
+            if ent.name:
+                return ent.name
+            if ent.aliases:
+                return ent.aliases[0]
+        if dev is not None and dev.name:
+            return dev.name
+        if ent is not None:
+            st = self.states.get(entity_id)
+            fn = (st.attributes or {}).get("friendly_name") if st is not None else None
+            if fn:
+                return fn
+            if ent.original_name:
+                return ent.original_name
+        return entity_id.split(".", 1)[1].replace("_", " ")
 
     # -- states -------------------------------------------------------------
     def publish(self, entity: EntityEntry | str, state: Any, attributes: dict[str, Any] | None = None) -> State:

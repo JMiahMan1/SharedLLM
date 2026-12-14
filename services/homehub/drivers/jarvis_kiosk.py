@@ -161,13 +161,20 @@ class KioskConnection:
 
     def _publish_all(self) -> None:
         hub = self.hub
-        attrs = {"friendly_name": self.name, "area": self.area} if self.area else {"friendly_name": self.name}
-        hub.publish(self.by_kind.get("satellite", ""), self.assist_state, dict(attrs))
-        hub.publish(self.by_kind.get("dnd", ""), "on" if self.dnd else "off", dict(attrs))
-        hub.publish(self.by_kind.get("mute", ""), "on" if self.muted else "off", dict(attrs))
-        hub.publish(self.by_kind.get("drop_in", ""), self.drop_in_state, {**dict(attrs), "drop_in_with": self.drop_in_with})
-        hub.publish(self.by_kind.get("drop_in_with", ""), self.drop_in_with, dict(attrs))
-        hub.publish(self.by_kind.get("end_drop_in", ""), "unknown", dict(attrs))
+        area = self.area
+        for eid, state, extra in (
+            (self.by_kind["satellite"], self.assist_state, {}),
+            (self.by_kind["dnd"], "on" if self.dnd else "off", {}),
+            (self.by_kind["mute"], "on" if self.muted else "off", {}),
+            (self.by_kind["drop_in"], self.drop_in_state, {"drop_in_with": self.drop_in_with}),
+            (self.by_kind["drop_in_with"], self.drop_in_with, {}),
+            (self.by_kind["end_drop_in"], "unknown", {}),
+        ):
+            ent = hub.entities.get(eid)
+            attrs = {"friendly_name": hub.friendly_name(ent)}
+            if area:
+                attrs["area"] = area
+            hub.publish(eid, state, {**attrs, **extra})
 
     # -- sendspin / music assistant ------------------------------------------
 

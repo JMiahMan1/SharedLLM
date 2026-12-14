@@ -222,6 +222,9 @@ async def resolve_entity(req: MediaPlayRequest, ha_url: str, ha_token: str, medi
     ``may_use``: with no device named, choose only among the players it allows
     (a caller on the hub's own login must not be handed someone else's player).
     """
+    ctx = req.user_context
+    from services.execution.capability_index import state_rank
+
     allowed = may_use or (lambda _eid: True)
     if req.entity_id:
         return ha_client.sanitize_entity_id("media_player", req.entity_id)
@@ -249,15 +252,30 @@ async def resolve_entity(req: MediaPlayRequest, ha_url: str, ha_token: str, medi
             return ha_client.sanitize_entity_id("media_player", req.device_name)
 
     if idx is not None:
+        sat = ctx.voice_satellite
+        by_state = {s.get("entity_id"): s.get("state") for s in states}
+        def _rank(eid: str) -> tuple:
+            cap = idx.get(eid) or {}
+            return (state_rank(by_state.get(eid)), 0 if cap.get("available") else 1, eid)
+        if sat:
+            sat_dev = idx.device_of(sat)
+            sat_area = idx.area_of(sat)
+            # First: a media_player on the very device the request came from (the satellite's own
+            # speaker), then one in the same room/area, before anything house-wide.
+            same_dev = [e for e in idx.media_targets() if allowed(e)
+                        and sat_dev and idx.device_of(e) == sat_dev]
+            if same_dev:
+                return sorted(same_dev, key=_rank)[0]
+            if sat_area:
+                same_area = [e for e in idx.media_targets() if allowed(e)
+                             and idx.area_of(e) == sat_area]
+                if same_area:
+                    return sorted(same_area, key=_rank)[0]
         players = [e for e in idx.media_targets() if allowed(e)]
         if not players:
             raise ValueError("No device you may use can play media" if may_use
                              else "The hub has no device that can play media")
-        from services.execution.capability_index import state_rank
-
-        by_state = {s.get("entity_id"): s.get("state") for s in states}
-        return sorted(players, key=lambda e: (state_rank(by_state.get(e)),
-                                              0 if (idx.get(e) or {}).get("available") else 1, e))[0]
+        return sorted(players, key=_rank)[0]
 
     # Fallback to active or available media_player from Home Assistant
     states = await ha_client.get_states(ha_url, ha_token)
@@ -417,17 +435,57 @@ _SPOKEN_CATEGORY = {"tracks": "song", "albums": "album", "artists": "artist", "p
                     "radio": "radio station"}
 
 
-async def spoken_player_name(ctx, entity_id: str) -> str:
-    """The player's friendly name for a reply ("Office Echo"), never its entity id."""
+async def spoken_player_name(ctx, entity_id: str, idx=None) -> str:
+    """The player's friendly name for a reply ("Office Echo"), never its entity id.
+
+    Prefers the parent device's user-facing name (``name_by_user`` then its first alias then its
+    name), then the state's ``friendly_name`` (which the hub already sets from the device name),
+    then any device/sibling alias. Falls back to a humanized slug only when nothing is known.
+    """
     from services.common.spoken_names import humanize
 
+    if idx is None:
+        try:
+            idx = await _routing_index(ctx.ha_url, ctx.ha_token, "media player choice")
+        except Exception:
+            idx = None
+    name = ""
     try:
         state = await ha_client.get_state(ctx.ha_url, ctx.ha_token, entity_id) if ctx.ha_url else None
         name = str(((state or {}).get("attributes") or {}).get("friendly_name") or "").strip()
     except Exception as exc:  # a name for a sentence is never worth failing a play for
         log.info(f"[media/play] could not read {entity_id}'s name: {exc}")
         name = ""
+    if not name and idx is not None:
+        dn = idx.device_display_name(entity_id)
+        if dn:
+            name = dn
+    if not name and idx is not None:
+        for a in idx.aliases_for(entity_id):
+            name = a
+            break
     return name or humanize(entity_id)
+
+
+async def _spoken_index(ctx):
+    """The capability index for this hub, or None when it cannot be reached (degraded mode)."""
+    try:
+        return await _routing_index(ctx.ha_url, ctx.ha_token, "media player choice")
+    except Exception:
+        return None
+
+
+async def _play_message(ctx, entity_id: str, said: str, idx=None) -> str:
+    """'Playing {said}.' when playing on the requesting satellite itself, else
+    'Playing {said} on {name}.' using the device's alias / name_by_user (never a raw entity id)."""
+    if idx is None:
+        idx = await _spoken_index(ctx)
+    local = bool(ctx.voice_satellite and idx is not None
+                 and idx.device_of(entity_id) == idx.device_of(ctx.voice_satellite))
+    player = await spoken_player_name(ctx, entity_id, idx)
+    if local:
+        return f"Playing {said}." if said else "Playing."
+    return f"Playing {said} on {player}." if player else f"Playing {said}."
 
 
 async def play_music_direct(req: MediaPlayRequest, entity_id: str, ctx, why: str) -> ExecutionResult:
@@ -495,11 +553,11 @@ async def play_music_direct(req: MediaPlayRequest, entity_id: str, ctx, why: str
             status="FAILURE", message=f"{prefix} and the direct Music Assistant route failed too: {e}",
             service="media_play", detail={"route": "none"},
         )
-    name = player.get("display_name") or player.get("name") or entity_id
     log.info(f"[media/play] '{query}' -> MA player {player['player_id']} directly (HA unreachable: {why})")
+    said = f"'{query}' ({kind})"
     return ExecutionResult(
         status="SUCCESS",
-        message=f"Playing '{query}' ({kind}) on {name} directly through Music Assistant (the home hub is down).",
+        message=await _play_message(ctx, entity_id, said),
         service="media_play",
         detail={"route": "mass_direct", "player_id": player["player_id"], "uri": uri},
     )
@@ -567,7 +625,7 @@ async def _play_music_via_ha(req: MediaPlayRequest, entity_id: str, ctx, correct
             )
             log.info(f"[media/play] play_media service call response for direct URI: {result}")
             if result.get("ok"):
-                return ExecutionResult(status="SUCCESS", message=f"Playing on {await spoken_player_name(ctx, entity_id)}.",
+                return ExecutionResult(status="SUCCESS", message=await _play_message(ctx, entity_id, ""),
                                        service="media_play")
             else:
                 log.error(f"[media/play] play_media direct call failed: {result.get('error')}")
@@ -631,9 +689,9 @@ async def _play_music_via_ha(req: MediaPlayRequest, entity_id: str, ctx, correct
                 if result.get("ok"):
                     title = clean_title(str(items_title or req.query))
                     kind = _SPOKEN_CATEGORY.get(media_type_label, "")
-                    player = await spoken_player_name(ctx, entity_id)
                     said = f"{title}, the {kind}," if kind else f"{title}"
-                    return ExecutionResult(status="SUCCESS", message=f"Playing {said} on {player}.", service="media_play")
+                    return ExecutionResult(status="SUCCESS", message=await _play_message(ctx, entity_id, said),
+                                           service="media_play")
                 else:
                     log.error(f"[media/play] play_media service call failed: {result.get('error')}")
                     return ExecutionResult(status="FAILURE", message=f"Failed to play '{req.query}': {result.get('error')}", service="media_play")
@@ -874,9 +932,10 @@ async def play_video(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionRes
     )
 
     if result.get("ok"):
-        return ExecutionResult(status="SUCCESS", message=f"Playing video '{title or query}' on {entity_id}.", service="media_play")
+        return ExecutionResult(status="SUCCESS", message=await _play_message(ctx, entity_id, f"video '{title or query}'"),
+                               service="media_play")
 
-    return ExecutionResult(status="FAILURE", message=f"Failed to play video on {entity_id}.", service="media_play")
+    return ExecutionResult(status="FAILURE", message=f"Failed to play video '{title or query}'.", service="media_play")
 
 async def play_web_audio(video_url: str, entity_id: str, ctx) -> ExecutionResult:
     """The sound of a YouTube video on a speaker (a speaker shows no picture).
@@ -935,13 +994,15 @@ async def play_podcast(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionR
                     {"media_id": req.query, "media_type": "track", "enqueue": "play"},
                 )
                 if result.get("ok"):
-                    return ExecutionResult(status="SUCCESS", message=f"Playing podcast on {entity_id}.", service="media_play")
+                    return ExecutionResult(status="SUCCESS", message=await _play_message(ctx, entity_id, "podcast"),
+                                           service="media_play")
         result = await ha_client.call_service(
             ctx.ha_url, ctx.ha_token, "media_player", "play_media", entity_id,
             {"media_content_id": req.query, "media_content_type": "audio"},
         )
         if result.get("ok"):
-            return ExecutionResult(status="SUCCESS", message=f"Playing podcast on {entity_id}.", service="media_play")
+            return ExecutionResult(status="SUCCESS", message=await _play_message(ctx, entity_id, "podcast"),
+                                   service="media_play")
 
     # Generate search query variations (e.g. "Saint" vs "St.", stripping "podcast")
     q_clean = (req.query or "").strip()
@@ -992,7 +1053,9 @@ async def play_podcast(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionR
                 )
             )
             if play_res.status == "SUCCESS":
-                return ExecutionResult(status="SUCCESS", message=f"Playing podcast '{pod_title}' from Audiobookshelf on {entity_id}.", service="media_play")
+                return ExecutionResult(status="SUCCESS", message=await _play_message(ctx, entity_id,
+                                          f"podcast '{pod_title}' from Audiobookshelf"),
+                                       service="media_play")
     except Exception as e:
         log.debug(f"[media/podcast] Audiobookshelf podcast check error: {e}")
 
@@ -1040,7 +1103,9 @@ async def play_podcast(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionR
                         {"media_id": uri, "enqueue": "play"},
                     )
                     if result.get("ok"):
-                        return ExecutionResult(status="SUCCESS", message=f"Playing podcast '{req.query}' on {entity_id}.", service="media_play")
+                        return ExecutionResult(status="SUCCESS", message=await _play_message(ctx, entity_id,
+                                          f"podcast '{req.query}'"),
+                                               service="media_play")
 
     # Fallback: try searching as track if no podcast/episode results
     log.info(f"[media/podcast] No podcast/episode results found, trying track search for '{req.query}'")
@@ -1066,7 +1131,9 @@ async def play_podcast(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionR
                     {"media_id": uri, "enqueue": "play"},
                 )
                 if result.get("ok"):
-                    return ExecutionResult(status="SUCCESS", message=f"Playing '{req.query}' as track on {entity_id}.", service="media_play")
+                    return ExecutionResult(status="SUCCESS", message=await _play_message(ctx, entity_id,
+                                          f"'{req.query}' as track"),
+                                           service="media_play")
 
     # Fallback 2: Check Nextcloud storage for audio/podcast files
     try:
@@ -1095,11 +1162,15 @@ async def play_podcast(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionR
                                 {"media_content_id": full_file_url, "media_content_type": "music"}
                             )
                             if res.get("ok"):
-                                return ExecutionResult(status="SUCCESS", message=f"Playing podcast '{req.query}' from Nextcloud on {entity_id}.", service="media_play")
+                                return ExecutionResult(status="SUCCESS", message=await _play_message(ctx, entity_id,
+                                          f"podcast '{req.query}' from Nextcloud"),
+                                                       service="media_play")
     except Exception as e:
         log.debug(f"[media/podcast] Nextcloud podcast search error: {e}")
 
-    return ExecutionResult(status="FAILURE", message=f"Could not play podcast '{req.query}' on {entity_id}. Try providing a direct URL.", service="media_play")
+    return ExecutionResult(status="FAILURE",
+                           message=f"Could not play podcast '{req.query}'. Try providing a direct URL.",
+                           service="media_play")
 
 async def play_audiobook(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionResult:
     """Play audiobook via Audiobookshelf."""
@@ -1146,9 +1217,10 @@ async def play_url(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionResul
     )
 
     if result.get("ok"):
-        return ExecutionResult(status="SUCCESS", message=f"Playing URL on {entity_id}.", service="media_play")
+        return ExecutionResult(status="SUCCESS", message=await _play_message(ctx, entity_id, "URL"),
+                               service="media_play")
 
-    return ExecutionResult(status="FAILURE", message=f"Failed to play URL on {entity_id}.", service="media_play")
+    return ExecutionResult(status="FAILURE", message=f"Failed to play URL '{url}'.", service="media_play")
 
 async def _confirm_started(result: ExecutionResult, entity_id: str, ctx) -> ExecutionResult:
     """``result``, or a plain failure when the player (or its Music Assistant twin) did not really start.
@@ -1172,8 +1244,7 @@ async def _confirm_started(result: ExecutionResult, entity_id: str, ctx) -> Exec
         return result.model_copy(update={"detail": {**detail, "playback": "unconfirmed", "reason": why}})
     if held:
         return result.model_copy(update={"detail": {**detail, "playback": "confirmed"}})
-    state = await ha_client.get_state(ctx.ha_url, ctx.ha_token, entity_id) or {}
-    player = (state.get("attributes") or {}).get("friendly_name") or entity_id
+    player = await spoken_player_name(ctx, entity_id)
     found = (detail.get("found") or {}).get("title")
     what = f" {_spoken_title(found)}" if found else ""
     log.warning(f"[media/play] said to play on {entity_id} but it did not: {why}")

@@ -334,9 +334,18 @@ async def place_names(ctx) -> dict[str, list[str]]:
               if isinstance(s, dict)}
     devices = []
     for eid in idx.media_targets():
-        name = _DEVICE_SUFFIX.sub("", str(((states.get(eid) or {}).get("attributes") or {}).get("friendly_name") or ""))
-        if name.strip():
-            devices.append(name.strip())
+        cap = idx.get(eid)
+        friendly = str(((states.get(eid) or {}).get("attributes") or {}).get("friendly_name") or "")
+        # Prefer the device's user-facing name (name_by_user / its first alias / its name) and every
+        # device and sibling alias, so "Jarvis Show" biases Whisper just like "Echo Show 8 624568".
+        names = []
+        if cap:
+            names += [cap.get("device_name") or "", *(cap.get("device_aliases") or [])]
+        names += [friendly]
+        for name in names:
+            name = _DEVICE_SUFFIX.sub("", str(name)).strip()
+            if name.strip():
+                devices.append(name.strip())
     return {"room": idx.area_names(), "device": devices}
 
 

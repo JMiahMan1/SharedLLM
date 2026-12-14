@@ -256,6 +256,8 @@ class MusicAssistantDriver(Driver):
         self.hass_link = HassLinkWatch(self.cmd, self.log)
         #: Re-checks players for links when another integration adopts their hardware after MA saw them.
         self._unsub_devices: Callable[[], None] | None = None
+        #: Best-effort player-name pushes to Music Assistant: kept so they are not garbage-collected.
+        self._name_tasks: dict[str, asyncio.Task] = {}
 
     # -- lifecycle ------------------------------------------------------------------
     async def async_setup(self) -> None:
@@ -355,6 +357,9 @@ class MusicAssistantDriver(Driver):
             return ent
         dev = self._player_device(player_id, p, ent)
         self._seen[player_id] = sig
+        final = self.registry_entity("media_player", player_id)
+        if final is not None:
+            self._sync_player_name_with_ma(player_id, p, dev)
         return ent if ent is not None else self.ensure_entity("media_player", player_id, None, device=dev)
 
     def _player_device(self, player_id: str, p: dict[str, Any], ent: EntityEntry | None) -> Any:
@@ -396,6 +401,36 @@ class MusicAssistantDriver(Driver):
         """True when another integration's entry also owns ``dev``."""
         return any(e != self.entry.entry_id for e in dev.config_entries)
 
+    def _sync_player_name_with_ma(self, player_id: str, p: dict[str, Any], dev: Any) -> None:
+        """A linked player's hardware device has a user name or alias: push it to Music Assistant
+        (best-effort, never blocks) and refresh the media_player's friendly_name right away."""
+        if dev is None or not (dev.name_by_user or dev.aliases):
+            return
+        name = str(p.get("display_name") or p.get("name") or player_id)
+        display = dev.display_name
+        if not display or display == name:
+            return
+        self.publish_player(player_id)
+        with contextlib.suppress(RuntimeError):
+            # Best-effort push; no running loop means it happens on the next poll instead.
+            task = asyncio.create_task(self._save_player_name(player_id, display))
+            self._name_tasks[player_id] = task
+            task.add_done_callback(lambda _t: self._name_tasks.pop(player_id, None))
+
+    async def _save_player_name(self, player_id: str, name: str) -> None:
+        """Best-effort: tell Music Assistant a player's user-facing name via config/players/save."""
+        try:
+            timeout = aiohttp.ClientTimeout(total=5.0)
+            async with aiohttp.ClientSession() as session, session.post(
+                f"{self.base_url}/api/config/players/save",
+                json={"player_id": player_id, "name": name},
+                timeout=timeout,
+            ) as resp:
+                resp.raise_for_status()
+        except Exception:
+            self.log.debug("Music Assistant did not accept the renamed player %s (%s)",
+                           player_id, name)
+
     def _linked_device(self, p: dict[str, Any], mac: str | None, ip: str) -> Any:
         """Another integration's device that is the same hardware as player ``p``, or None.
 
@@ -420,8 +455,18 @@ class MusicAssistantDriver(Driver):
         names = {_slug(p.get("name")), _slug(p.get("display_name"))} - {""}
         if not names:
             return None
-        hits = {d.id: d for d, entry in esphome
-                if names & {_slug(d.name), _slug(d.name_by_user), _slug((entry.data or {}).get("device_name"))}}
+        hits = {}
+        for d, entry in esphome:
+            # Match the player's name against the device's name, name_by_user, every device alias and
+            # every alias/name of an entity on that device (a satellite's media_player, for instance).
+            dev_names = [_slug(d.name), _slug(d.name_by_user)] + [_slug(a) for a in d.aliases] \
+                + [_slug((entry.data or {}).get("device_name"))]
+            for ent in self.hub.entities.values():
+                if ent.device_id == d.id:
+                    dev_names += [str(ent.name or ""), str(ent.original_name or "")]
+                    dev_names += [_slug(a) for a in ent.aliases]
+            if names & {n for n in dev_names if n}:
+                hits[d.id] = d
         return next(iter(hits.values())) if len(hits) == 1 else None
 
     def _on_device_registry_updated(self, _event_type: str, data: dict[str, Any]) -> None:
@@ -447,6 +492,9 @@ class MusicAssistantDriver(Driver):
             if current is None or self.entry.entry_id not in current.config_entries or self._shared(current):
                 continue
             self._ensure_player_entity(player_id, p, force=True)
+            ent = self.registry_entity("media_player", player_id)
+            linked = self.hub.devices.get(ent.device_id) if ent is not None and ent.device_id else None
+            self._sync_player_name_with_ma(player_id, p, linked)
 
     # -- events -----------------------------------------------------------------------
     def _on_event(self, msg: dict[str, Any]) -> None:

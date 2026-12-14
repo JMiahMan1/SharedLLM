@@ -238,6 +238,7 @@ def entity_capabilities(hub: Any, entity_id: str) -> dict[str, Any]:
     domain = entity_id.split(".", 1)[0]
     platform = ent.platform if ent is not None else None
     entry = hub.config_entries.get(ent.config_entry_id or "") if ent is not None else None
+    dev = hub.devices.get(ent.device_id or "") if (ent is not None and ent.device_id) else None
     features = _features(attrs, ent)
     abilities: set[str] = set()
     details: dict[str, Any] = {}
@@ -423,6 +424,14 @@ def entity_capabilities(hub: Any, entity_id: str) -> dict[str, Any]:
         "entity_id": entity_id, "domain": domain, "platform": platform,
         "integration": entry.domain if entry is not None else platform,
         "device_id": ent.device_id if ent is not None else None,
+        #: The parent device's user-facing name (``name_by_user`` then its first alias then its name),
+        #: so the execution service can speak it instead of a raw entity id or hardware id.
+        "device_name_by_user": dev.name_by_user if dev is not None else None,
+        "device_name": dev.display_name if dev is not None else None,
+        "device_aliases": [str(a) for a in dev.aliases] if dev is not None else [],
+        #: This entity's own aliases, plus its device's aliases and any sibling media_player /
+        #: assist_satellite entity aliases on the same device ("Jarvis Show" matches all of them).
+        "aliases": [str(a) for a in ent.aliases] if ent is not None else [],
         "area_id": area_id, "area_source": area_source,
         "name": st.name if st is not None else (hub.friendly_name(ent) if ent is not None else entity_id),
         "available": st is not None and st.state != UNAVAILABLE,

@@ -519,18 +519,62 @@ class Recorder:
                 # No event loop (e.g. a sync test driving states.set directly): record inline.
                 self.handle(new, old)
                 return
-            # ``handle`` writes history/restore state and the command journal with synchronous
-            # SQLite. Run it on the recorder's own single worker so bursts of state changes
-            # cannot stall the event loop, every change is recorded in exact ``state_changed``
-            # order, and the recorder connection is never accessed by two threads at once.
-            self._offload(self._record_change, new, old)
+            eid = new.entity_id
+            # Queue the restore state immediately (a non-blocking enqueue to the writer) so a
+            # restart can always restore this state, even if shutdown races the recorder worker.
+            # The rest stays on the event loop; only the slow synchronous SQLite physical-change
+            # journal queries go to the single homehub-recorder worker.
+            if self.writer is not None:
+                self.writer.submit("last", (eid, json.dumps(new.as_dict(), default=str)))
+            else:
+                self.store.save_last_state(new)
+            if self._excluded(eid):
+                self.excluded += 1
+                return
+            if self.writer is not None:
+                for lost in self.writer.take_uncommitted():
+                    self._last[lost] = NOT_RECORDED  # its last row never reached the database
+            canonical = canonical_attrs(self.recorded_attributes(new))
+            digest = attrs_hash(canonical)
+            prev = self._last.get(eid)
+            if prev is None and old is not None and old.state == new.state:
+                prev = (old.state, attrs_hash(canonical_attrs(self.recorded_attributes(old))))
+            if prev == (new.state, digest):
+                self.skipped += 1
+                return
+            # Only the synchronous SQLite physical-change journal runs on the executor: it never
+            # stalls the event loop and is guarded against a closed database at teardown.
+            self._offload(self._record_physical_change, new)
+            row = (eid, new.state, canonical, digest, new.last_changed.timestamp(),
+                   new.last_updated.timestamp(), int(old is None or old.state != new.state), new.context_id)
+            if self.writer is not None:
+                if not self.writer.submit("row", row):
+                    # Dropped (the queue is full): it was never recorded, so the next identical
+                    # state must be recorded when it comes again.
+                    self._last[eid] = NOT_RECORDED
+                    return
+                # Queued: a commit that fails later hands the entity back through take_uncommitted.
+                self._last[eid] = (new.state, digest)
+            else:
+                self._last[eid] = NOT_RECORDED  # until it is written: a failed write must not count as recorded
+                with self.store._lock:
+                    self.store.write_history(self.store._db, [row])
+                self._last[eid] = (new.state, digest)
+            self.recorded += 1
         except Exception:
             log.exception("recording %s failed", new.entity_id)
 
     def _record_change(self, new: State, old: State | None) -> None:
-        """Run ``handle`` on the executor; log its failures instead of losing them."""
+        """Run ``handle`` on the executor; log its failures instead of losing them.
+
+        Guarded against ``sqlite3.ProgrammingError`` so a closed database at teardown never
+        logs a traceback.
+        """
         try:
             self.handle(new, old)
+        except sqlite3.ProgrammingError:
+            # The database was closed while this was queued: nothing more can be recorded.
+            return
         except Exception:
             log.exception("recording %s failed", new.entity_id)
 
@@ -546,19 +590,19 @@ class Recorder:
         return self.PHYSICAL_WINDOW_S.get(domain, self.PHYSICAL_WINDOW_DEFAULT_S)
 
     def _record_physical_change(self, new: State) -> None:
-        """A real state change with no recent command: changed at the device / outside Jarvis."""
+        """A real state change with no recent command: changed at the device / outside Jarvis.
+
+        Guarded against ``sqlite3.ProgrammingError`` so a closed database at teardown never
+        logs a traceback.
+        """
         eid = new.entity_id
         if new.state in (None, "", "unknown", "unavailable"):
             return
-        window = self._physical_window(eid)
-        when = new.last_changed.isoformat() if hasattr(new.last_changed, "isoformat") else datetime.now(UTC).isoformat()
         try:
+            window = self._physical_window(eid)
+            when = new.last_changed.isoformat() if hasattr(new.last_changed, "isoformat") else datetime.now(UTC).isoformat()
             if self.store.has_recent_command(eid, within_s=window, before=when):
                 return
-        except Exception:
-            log.exception("physical-change check failed for %s", eid)
-            return
-        try:
             event_id = self.store.append_device_event(
                 time=when,
                 domain=eid.split(".", 1)[0],
@@ -574,6 +618,9 @@ class Recorder:
             )
             self.store.link_event_targets(event_id, [eid])
             self._link_physical_event(event_id, eid, when)
+        except sqlite3.ProgrammingError:
+            # The database was closed while this was queued: nothing more can be recorded.
+            return
         except Exception:
             log.exception("physical-change journal failed for %s", eid)
 
