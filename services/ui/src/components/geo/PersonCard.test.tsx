@@ -64,7 +64,7 @@ function RouterLocation() {
   return <div data-testid="router-location">{`${location.pathname}${location.search}`}</div>;
 }
 
-const renderCard = (props: { member?: FamilyMemberStatus; onDirections?: () => void; onClose?: () => void } = {}) =>
+const renderCard = (props: { member?: FamilyMemberStatus; onDirections?: () => void; onClose?: () => void; onMeet?: () => void } = {}) =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter>
@@ -74,6 +74,7 @@ const renderCard = (props: { member?: FamilyMemberStatus; onDirections?: () => v
           places={PLACES}
           onClose={props.onClose ?? vi.fn()}
           onDirections={props.onDirections ?? vi.fn()}
+          onMeet={props.onMeet}
         />
         <RouterLocation />
       </MemoryRouter>
@@ -308,6 +309,17 @@ describe('PersonCard', () => {
     renderCard({ onClose });
     await user.click(await screen.findByTestId('person-card-close'));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('offers meet when an onMeet handler is given, and hides it otherwise', async () => {
+    const onMeet = vi.fn();
+    const user = userEvent.setup();
+    const { unmount } = renderCard({ onMeet });
+    await user.click(await screen.findByTestId('person-card-meet'));
+    expect(onMeet).toHaveBeenCalled();
+    unmount();
+    renderCard();
+    expect(screen.queryByTestId('person-card-meet')).not.toBeInTheDocument();
   });
 
   it('offers directions when the position is known', async () => {
