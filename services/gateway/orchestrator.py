@@ -32,6 +32,7 @@ from services.gateway.config import (
     RAG_PREFETCH_VOICE_MAX_CHARS,
     RAG_SEARCH_MIN_SIMILARITY,
     RAG_SVC,
+    RAG_USER_FACTS_MIN_SIMILARITY,
     STORAGE_SVC,
     WORKSPACE_RUNTIME_SVC,
 )
@@ -1323,9 +1324,18 @@ def _above_floor(hits: list, floor: float | None, collection: str) -> list:
     nothing about relevance. A hit RAG kept as a whole-query keyword match
     (``phrase_match``) stays, as it does there. A hit with no ``similarity`` at
     all cannot be checked here; it is kept on RAG's word and logged.
+
+    The personal ``user_facts`` collection uses a softer floor
+    (``RAG_USER_FACTS_MIN_SIMILARITY``) so a stored user preference or fact
+    reliably reaches the initial prompt instead of being dropped and forcing a
+    second search call. ``floor`` is the caller's floor; the effective floor for
+    ``user_facts`` is ``min(floor, RAG_USER_FACTS_MIN_SIMILARITY)``.
     """
     if floor is None:
         return list(hits)
+    effective_floor = floor
+    if collection == "user_facts":
+        effective_floor = min(floor, RAG_USER_FACTS_MIN_SIMILARITY)
     kept: list = []
     unchecked = 0
     for hit in hits:
@@ -1333,14 +1343,14 @@ def _above_floor(hits: list, floor: float | None, collection: str) -> list:
         if sim is None:
             unchecked += 1
             kept.append(hit)
-        elif hit.get("phrase_match") or float(sim) >= floor:
+        elif hit.get("phrase_match") or float(sim) >= effective_floor:
             kept.append(hit)
     if unchecked:
         log.warning("[RAG prefetch] %d %s hit(s) carried no similarity; the %.2f floor was not re-checked",
-                    unchecked, collection, floor)
+                    unchecked, collection, effective_floor)
     dropped = len(hits) - len(kept)
     if dropped:
-        log.info("[RAG prefetch] dropped %d %s hit(s) under the %.2f similarity floor", dropped, collection, floor)
+        log.info("[RAG prefetch] dropped %d %s hit(s) under the %.2f similarity floor", dropped, collection, effective_floor)
     return kept
 
 
@@ -1483,8 +1493,11 @@ async def _fetch_rag_context(
                 "user_id": user_id,
                 "k": MAX_HITS_PER_COLL,
             }
-            if min_similarity is not None:
-                search_body["min_similarity"] = min_similarity
+            floor = min_similarity
+            if floor is not None and coll == "user_facts":
+                floor = min(floor, RAG_USER_FACTS_MIN_SIMILARITY)
+            if floor is not None:
+                search_body["min_similarity"] = floor
             return await breaker.call(
                 lambda: client.post(
                     f"{rag_svc}/rag/search",

@@ -18,6 +18,7 @@ from services.gateway.config import (
     RAG_PREFETCH_K,
     RAG_PREFETCH_MAX_CHARS,
     RAG_PREFETCH_MIN_SIMILARITY,
+    RAG_USER_FACTS_MIN_SIMILARITY,
 )
 
 
@@ -231,3 +232,44 @@ async def test_a_raven_mission_records_its_prompt_size(monkeypatch):
     snap = prompt_budget.snapshot()
     assert snap["paths"]["raven"]["requests"] == 1
     assert snap["recent"][0]["sections"]["system"] == len("RAVEN PROTOCOL")
+
+
+# --- Fix 1: user_facts uses a softer prefetch floor --------------------------
+
+async def test_user_facts_hits_below_the_general_floor_survive(hub, monkeypatch):
+    """user_facts uses RAG_USER_FACTS_MIN_SIMILARITY (0.40), so 0.42-0.50 hits
+    survive prefetch instead of dropping to 0 chars and forcing a second call."""
+    session = _Session({
+        "user_facts": [
+            {"content": "User likes dark roast coffee", "similarity": 0.42},
+            {"content": "User is allergic to peanuts", "similarity": 0.48},
+        ]
+    })
+    monkeypatch.setattr(
+        orchestrator, "_collections_for_query", lambda *a, **k: ["user_facts"],
+    )
+    ctx = await _fetch(session, "what do you remember about my allergies")
+    assert "dark roast coffee" in ctx
+    assert "allergic to peanuts" in ctx
+    # The search asked for the soft user_facts floor, not the general 0.45 floor.
+    assert session.searches == [{
+        "collection_name": "user_facts",
+        "query": "what do you remember about my allergies",
+        "user_id": "u",
+        "k": RAG_PREFETCH_K,
+        "min_similarity": RAG_USER_FACTS_MIN_SIMILARITY,
+    }]
+
+
+async def test_non_personal_collection_still_uses_the_general_floor(hub, monkeypatch):
+    """Noisy non-personal collections keep the stricter RAG_PREFETCH_MIN_SIMILARITY."""
+    session = _Session({
+        "home_devices": [
+            {"content": "Device: Porch Light", "similarity": 0.42},
+        ]
+    })
+    monkeypatch.setattr(
+        orchestrator, "_collections_for_query", lambda *a, **k: ["home_devices"],
+    )
+    ctx = await _fetch(session, "turn on the porch light")
+    assert "Porch Light" not in ctx
