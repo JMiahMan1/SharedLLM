@@ -75,6 +75,8 @@ final class NativeSendspinPlayer {
     private Thread writer;
     private AudioTrack track;
     private int burstLeft;
+    /** Smooth gain ramp applied to every PCM block before it hits AudioTrack. */
+    private final SendspinDuckingRules ducking = new SendspinDuckingRules();
     private long probeSentUs = -1;
 
     NativeSendspinPlayer(String socketUrl, String playerId, String name, int volume, boolean resume, Listener listener) {
@@ -140,6 +142,11 @@ final class NativeSendspinPlayer {
 
     boolean isPlaying() {
         return format != null && !closed;
+    }
+
+    /** Duck/unduck the media output with a smooth gain ramp. */
+    void setDucked(boolean active, float gain) {
+        ducking.setDucked(active, gain);
     }
 
     private interface Message {
@@ -352,6 +359,9 @@ final class NativeSendspinPlayer {
                     waitedFor = gen;
                 }
                 try {
+                    // Apply ducking gain (smooth ramp) before the write so the
+                    // assistant's voice is never masked by media.
+                    ducking.applyPcm16Le(next.data, next.offset, next.length());
                     t.write(next.data, next.offset, next.length());
                 } catch (IllegalStateException e) {
                     // The track was released under us (stream end / close).

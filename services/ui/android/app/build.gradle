@@ -40,6 +40,9 @@ android {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+            // Keep .tflite wake models uncompressed so AssetFileDescriptor / MappedByteBuffer
+            // can memory-map them straight from the APK (TensorFlow Lite requirement).
+            noCompress "tflite"
         }
     }
     // The web app's theme packs, bundled so native surfaces (widgets, the lock
@@ -129,6 +132,8 @@ dependencies {
     coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.5"
     // WebSocket for the native Music Assistant player (NativeSendspinPlayer).
     implementation "com.squareup.okhttp3:okhttp:4.12.0"
+    // TensorFlow Lite for on-device micro wake-word detection (hey_jarvis.tflite).
+    implementation "org.tensorflow:tensorflow-lite:2.16.1"
     // Health Connect import (sleep, resting heart rate, HRV, weight, workouts)
     // and the periodic worker that posts it (HealthConnectSyncWorker).
     implementation "androidx.health.connect:connect-client:1.1.0"

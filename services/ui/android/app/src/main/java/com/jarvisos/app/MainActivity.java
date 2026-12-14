@@ -6,6 +6,8 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -22,6 +24,8 @@ public class MainActivity extends BridgeActivity {
     static final String EXTRA_SECTION_OPENED = "com.jarvisos.app.EXTRA_SECTION_OPENED";
     /** A Drop In call that arrived on a locked phone is showing over the lock screen. */
     private boolean dropInOverLock = false;
+    /** The kiosk hardware plugin, obtained after the bridge exists. */
+    private KioskHardwarePlugin kioskHardwarePlugin;
     /**
      * Jarvis mode (opened from the screen-time lock) started or ended: show over
      * Android's lock screen or stop, and tell the web app which parts are open.
@@ -55,6 +59,7 @@ registerPlugin(CommsPlugin.class);
         registerPlugin(DeviceInfoPlugin.class);
         registerPlugin(DropInPlugin.class);
         registerPlugin(JarvisAssistPlugin.class);
+        registerPlugin(KioskHardwarePlugin.class);
         registerPlugin(BleBeaconPlugin.class);
         registerPlugin(VehicleBluetoothPlugin.class);
         registerPlugin(ProximityPlugin.class);
@@ -70,6 +75,7 @@ registerPlugin(CommsPlugin.class);
         registerPlugin(KeyboardMediaPlugin.class);
         registerPlugin(AppIconsPlugin.class);
         super.onCreate(savedInstanceState);
+        kioskHardwarePlugin = (KioskHardwarePlugin) getBridge().getPlugin("KioskHardware");
         // The chat's inline video players keep their own iframe navigations
         // (PlayerFrameRules); everything else is Capacitor's as before.
         getBridge().setWebViewClient(new PlayerFrameWebViewClient(getBridge()));
@@ -269,6 +275,26 @@ registerPlugin(CommsPlugin.class);
     public void onDestroy() {
         GuardService.removeJarvisModeListener(onJarvisModeChange);
         super.onDestroy();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        // Intercept physical volume/mute keys only when kiosk hardware
+        // interception is enabled, so normal phone buttons still work outside
+        // kiosk mode.
+        if (kioskHardwarePlugin != null && kioskHardwarePlugin.interceptionEnabled) {
+            int keyCode = event.getKeyCode();
+            if (keyCode == KeyEvent.KEYCODE_VOLUME_UP
+                    || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
+                    || keyCode == KeyEvent.KEYCODE_MUTE
+                    || keyCode == KeyEvent.KEYCODE_VOLUME_MUTE) {
+                boolean isDown = event.getAction() == KeyEvent.ACTION_DOWN;
+                kioskHardwarePlugin.onHardwareKey(keyCode, isDown, event.getRepeatCount(),
+                        SystemClock.elapsedRealtime());
+                return true; // consumed by the kiosk bridge
+            }
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     /**
