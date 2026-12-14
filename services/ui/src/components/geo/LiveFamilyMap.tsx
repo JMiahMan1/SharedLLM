@@ -431,14 +431,17 @@ export default function LiveFamilyMap({
     [placeKinds, placesQuery.data],
   );
 
-  const areaPrices = zoom < PLACES_MIN_ZOOM
-    ? (gasPrices.data?.prices?.regular != null ? { source: gasPrices.data.source, regular: gasPrices.data.prices.regular } : undefined)
-    : (placesQuery.data?.fuel_prices ?? (gasPrices.data?.prices?.regular != null ? { source: gasPrices.data.source, regular: gasPrices.data.prices.regular } : undefined));
+  // The plain area query never shows diesel: only the places answer knows
+  // whether the household has a diesel vehicle. Below street zoom the places
+  // answer is for a view the map has left, so only the area query counts.
+  const areaRegular = gasPrices.data?.prices?.regular;
+  const plainArea = areaRegular != null && gasPrices.data ? { source: gasPrices.data.source, regular: areaRegular } : undefined;
+  const areaPrices = zoom < PLACES_MIN_ZOOM ? plainArea : (placesQuery.data?.fuel_prices ?? plainArea);
   const gasChip = gasOn && zoom >= GAS_PRICE_MIN_ZOOM ? fuelPriceText(areaPrices) : null;
 
-  // Places are basemap features, so they need no request. Draw them like the
-  // routes: again whenever the style settles, since a light/dark swap drops
-  // custom layers.
+  // Places come from the household's own Nominatim (one request per settled
+  // view and kinds). Draw them like the routes: again whenever the style
+  // settles, since a light/dark swap drops custom layers.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
