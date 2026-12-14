@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Marker, NavigationControl, Point, Popup, type Map as MapLibreMap } from 'maplibre-gl';
-import { Fuel } from 'lucide-react';
+import { Fuel, ShoppingBag, Trees, Utensils } from 'lucide-react';
 import { api } from '../../services/api';
 import { userLocationsQuery } from '../../lib/wanderQueries';
 import {
@@ -36,20 +36,23 @@ import {
 } from './liveLocations';
 import { createVectorMap, schemeAtMapCentre, setMapScheme } from '../../lib/vectorMap';
 import PlaceSearch, { type PlaceSearchPick } from './PlaceSearch';
-import type { DirectionsRoute } from '../../types/api';
+import type { DirectionsRoute, NearbyKind, NearbyPlace } from '../../types/api';
 import { drawRoutes, routeBounds, routeMidpoint, ROUTE_LAYERS } from '../../lib/routeLayer';
 import { formatRouteDuration } from '../../lib/routeFormat';
+import { GAS_PRICE_MIN_ZOOM, gasCentreKey } from '../../lib/gasStations';
 import {
-  GAS_LAYERS,
-  GAS_PRICE_MIN_ZOOM,
-  drawGasStations,
-  gasCentreKey,
-  gasPriceChipText,
-  gasStationName,
-  gasToggleStored,
-  removeGasStations,
-  setGasToggleStored,
-} from '../../lib/gasStations';
+  PLACE_KINDS,
+  PLACES_LAYERS,
+  PLACES_MIN_ZOOM,
+  drawNearbyPlaces,
+  fuelPriceText,
+  placeDetailLines,
+  placesCentreKey,
+  removeNearbyPlaces,
+  setStoredPlaceKinds,
+  storedPlaceKinds,
+  toggleKind,
+} from '../../lib/nearbyPlacesLayer';
 
 /** Continental-US view used until there is a home zone or a member to centre on. */
 const DEFAULT_CENTER: [number, number] = [-98.35, 39.5];
@@ -209,11 +212,13 @@ export default function LiveFamilyMap({
   /** Light or dark follows the same setting as the rest of Wander. */
   const [scheme, setScheme] = useState<MapScheme>(() => resolveMapScheme(getMapStyle(), Date.now()));
   const appliedSchemeRef = useRef<MapScheme>(scheme);
-  /** Gas stations are off until asked for; the choice is remembered here. */
-  const [gasOn, setGasOn] = useState<boolean>(() => gasToggleStored());
+  /** Nearby places are off until asked for; the choice is remembered here. */
+  const [placeKinds, setPlaceKinds] = useState<NearbyKind[]>(() => storedPlaceKinds());
+  const gasOn = placeKinds.includes('fuel');
   /** The map centre's rounded key: where the area fuel price comes from. */
   const [gasCentre, setGasCentre] = useState('');
-  const gasPopupRef = useRef<Popup | null>(null);
+  const [placesCentre, setPlacesCentre] = useState('');
+  const placePopupRef = useRef<Popup | null>(null);
 
   // The one shared location query (see wanderQueries); freshness is worked out
   // in `select`, against the time the data arrived, so render stays pure.
@@ -331,6 +336,7 @@ export default function LiveFamilyMap({
     const followCentre = () => {
       const centre = map.getCenter();
       setGasCentre(gasCentreKey(centre.lat, centre.lng));
+      setPlacesCentre(placesCentreKey(centre.lat, centre.lng, map.getZoom()));
     };
     followCentre();
     map.on('moveend', followCentre);
@@ -393,10 +399,10 @@ export default function LiveFamilyMap({
     setMapScheme(map, scheme);
   }, [scheme]);
 
-  // Remember the Gas choice for the next visit.
+  // Remember the place choices for the next visit.
   useEffect(() => {
-    setGasToggleStored(gasOn);
-  }, [gasOn]);
+    setStoredPlaceKinds(placeKinds);
+  }, [placeKinds]);
 
   // One area price for the map centre while Gas is on and the view is local
   // enough for an area average to mean something. An hour's staleness is fine:
@@ -408,9 +414,29 @@ export default function LiveFamilyMap({
     staleTime: 60 * 60_000,
     retry: false,
   });
-  const gasChip = gasOn && zoom >= GAS_PRICE_MIN_ZOOM ? gasPriceChipText(gasPrices.data) : null;
 
-  // Stations are basemap features, so they need no request. Draw them like the
+  const placesQuery = useQuery({
+    queryKey: ['geo', 'places-nearby', placesCentre, placeKinds.join(',')],
+    queryFn: ({ signal }) => {
+      const [lat, lon, radius] = placesCentre.split(',').map(Number);
+      return api.getNearbyPlaces({ lat, lon }, placeKinds, { radiusM: radius, limit: 60 }, signal);
+    },
+    enabled: placeKinds.length > 0 && zoom >= PLACES_MIN_ZOOM && placesCentre.length > 0,
+    staleTime: 10 * 60_000,
+    placeholderData: (previous) => previous,
+    retry: false,
+  });
+  const shownPlaces = useMemo(
+    () => (placeKinds.length > 0 ? (placesQuery.data?.places ?? []).filter((p) => placeKinds.includes(p.kind)) : []),
+    [placeKinds, placesQuery.data],
+  );
+
+  const areaPrices = zoom < PLACES_MIN_ZOOM
+    ? (gasPrices.data?.prices?.regular != null ? { source: gasPrices.data.source, regular: gasPrices.data.prices.regular } : undefined)
+    : (placesQuery.data?.fuel_prices ?? (gasPrices.data?.prices?.regular != null ? { source: gasPrices.data.source, regular: gasPrices.data.prices.regular } : undefined));
+  const gasChip = gasOn && zoom >= GAS_PRICE_MIN_ZOOM ? fuelPriceText(areaPrices) : null;
+
+  // Places are basemap features, so they need no request. Draw them like the
   // routes: again whenever the style settles, since a light/dark swap drops
   // custom layers.
   useEffect(() => {
@@ -418,8 +444,8 @@ export default function LiveFamilyMap({
     if (!map) return;
     const redraw = () => {
       try {
-        if (gasOn) drawGasStations(map, scheme);
-        else removeGasStations(map);
+        if (placeKinds.length > 0) drawNearbyPlaces(map, scheme, shownPlaces);
+        else removeNearbyPlaces(map);
       } catch {
         // The style is mid-change; the next styledata draws it.
       }
@@ -431,7 +457,7 @@ export default function LiveFamilyMap({
       map.off('styledata', redraw);
       map.off('load', redraw);
     };
-  }, [gasOn, scheme]);
+  }, [placeKinds, shownPlaces, scheme]);
 
   // The search pin and the station popup both route through this ref, so a new
   // callback identity never forces their map listeners to be re-registered.
@@ -441,26 +467,38 @@ export default function LiveFamilyMap({
     directionsToRef.current = onDirectionsTo;
   }, [onDirectionsTo]);
 
-  // A station tap opens a small popup with its name and, when the page can
-  // route, a Directions button. This is the same route endpoint the search
-  // pin uses; no price is ever attached to the station.
+  const shownPlacesRef = useRef<NearbyPlace[]>(shownPlaces);
+  useEffect(() => {
+    shownPlacesRef.current = shownPlaces;
+  }, [shownPlaces]);
+
+  const hasPlaceKinds = placeKinds.length > 0;
+  // A place tap opens a small popup with its details and, when the page can
+  // route, a Directions button. No price is ever attached to the place.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !gasOn) return;
+    if (!map || !hasPlaceKinds) return;
     const onClick = (event: {
       lngLat?: { lat: number; lng: number };
       features?: Array<{ properties?: Record<string, unknown> | null }>;
     }) => {
       const lngLat = event.lngLat;
       if (!lngLat) return;
-      const name = gasStationName(event.features?.[0]?.properties);
+      const id = event.features?.[0]?.properties?.id;
+      const place = shownPlacesRef.current.find((p) => p.id === String(id));
+      if (!place) return;
       const body = document.createElement('div');
       body.className = 'space-y-1 text-xs text-slate-600';
-      body.dataset.testid = 'gas-station-popup';
+      body.dataset.testid = 'place-popup';
       const title = document.createElement('div');
       title.className = 'text-sm font-semibold text-slate-900';
-      title.textContent = name;
+      title.textContent = place.name;
       body.appendChild(title);
+      for (const line of placeDetailLines(place).slice(0, -1)) {
+        const row = document.createElement('div');
+        row.textContent = line;
+        body.appendChild(row);
+      }
       if (directionsToRef.current) {
         const actions = document.createElement('div');
         actions.className = 'mt-1';
@@ -470,20 +508,20 @@ export default function LiveFamilyMap({
         go.className = 'min-h-9 rounded-lg border border-sky-500/60 px-2 font-semibold text-sky-700';
         go.addEventListener('click', () => {
           directionsToRef.current?.({
-            name,
-            address: '',
-            lat: lngLat.lat,
-            lon: lngLat.lng,
-            kind: 'fuel',
+            name: place.name,
+            address: place.address ?? '',
+            lat: place.lat,
+            lon: place.lon,
+            kind: place.kind,
             bbox: null,
           });
-          gasPopupRef.current?.remove();
+          placePopupRef.current?.remove();
         });
         actions.appendChild(go);
         body.appendChild(actions);
       }
-      gasPopupRef.current?.remove();
-      gasPopupRef.current = new Popup({ closeButton: true, maxWidth: '240px' })
+      placePopupRef.current?.remove();
+      placePopupRef.current = new Popup({ closeButton: true, maxWidth: '240px' })
         .setLngLat(lngLat)
         .setDOMContent(body)
         .addTo(map);
@@ -494,22 +532,21 @@ export default function LiveFamilyMap({
     const plain = () => {
       map.getCanvas().style.cursor = '';
     };
-    // Both the dot and its name are tappable: the label sits over the ring.
-    for (const layer of GAS_LAYERS) {
+    for (const layer of PLACES_LAYERS) {
       map.on('click', layer, onClick as never);
       map.on('mouseenter', layer, pointer);
       map.on('mouseleave', layer, plain);
     }
     return () => {
-      for (const layer of GAS_LAYERS) {
+      for (const layer of PLACES_LAYERS) {
         map.off('click', layer, onClick as never);
         map.off('mouseenter', layer, pointer);
         map.off('mouseleave', layer, plain);
       }
-      gasPopupRef.current?.remove();
-      gasPopupRef.current = null;
+      placePopupRef.current?.remove();
+      placePopupRef.current = null;
     };
-  }, [gasOn]);
+  }, [hasPlaceKinds]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1140,23 +1177,34 @@ export default function LiveFamilyMap({
         )}
         {/* Navigation keeps the map bare: the turn banner and trip panel own it. */}
         {!followActive && (
-        <button
-          type="button"
-          onClick={() => setGasOn((on) => !on)}
-          aria-label="Gas"
-          aria-pressed={gasOn}
-          title="Show gas stations and local fuel prices"
-          data-testid="gas-toggle"
-          className={`absolute right-2 z-10 flex min-h-12 min-w-11 items-center justify-center gap-1 rounded-xl border px-3 text-xs font-semibold shadow ${
-            searchable ? 'top-14' : 'top-2'
-          } ${
-            gasOn
-              ? 'border-amber-300 bg-amber-400 text-slate-900'
-              : 'glass-panel border-white/10 text-slate-200'
-          }`}
+        <div
+          role="group"
+          aria-label="Show places"
+          data-testid="place-kinds"
+          className={`absolute right-2 z-10 flex flex-col gap-1 ${searchable ? 'top-14' : 'top-2'}`}
         >
-          <Fuel size={14} aria-hidden="true" /> Gas
-        </button>
+          {PLACE_KINDS.map(({ kind, label, color }) => {
+            const on = placeKinds.includes(kind);
+            const Icon = kind === 'food' ? Utensils : kind === 'park' ? Trees : kind === 'fuel' ? Fuel : ShoppingBag;
+            return (
+              <button
+                key={kind}
+                type="button"
+                onClick={() => setPlaceKinds((k) => toggleKind(k, kind))}
+                aria-label={label}
+                aria-pressed={on}
+                data-testid={`place-kind-${kind}`}
+                title={`Show ${label.toLowerCase()} nearby`}
+                className={`flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl border px-3 text-xs font-semibold shadow ${
+                  on ? 'text-slate-900 border-white/40' : 'glass-panel border-white/10 text-slate-200'
+                }`}
+                style={on ? { backgroundColor: color } : undefined}
+              >
+                <Icon size={14} aria-hidden="true" /> {label}
+              </button>
+            );
+          })}
+        </div>
         )}
         {gasChip && !followActive && (
           <div
