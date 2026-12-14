@@ -75,7 +75,7 @@ export default function MeetupPanel({
     queryKey: ['geo', 'meetup', sorted, mode, kinds],
     queryFn: ({ signal }) => api.getMeetup(peopleKey, mode, undefined, signal, kinds.length ? kinds : undefined),
     enabled: ready,
-    staleTime: 0,
+    staleTime: 60_000,
     retry: false,
   });
 
