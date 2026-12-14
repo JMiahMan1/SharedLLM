@@ -97,6 +97,45 @@ class CapabilityIndex:
             aid = cap.get("area_id")
             if aid and aid not in self.areas:
                 self.areas[aid] = {"area_id": aid, "name": aid, "aliases": []}
+        # Propagate every parent device's name_by_user / aliases and every sibling media_player /
+        # assist_satellite entity alias onto all entities on that device_id, so "Jarvis Show"
+        # resolves identically for media playback, Drop In, timers, volume and STT.
+        self._device_caps: dict[str, dict[str, Any]] = {}
+        self._device_entities: dict[str, list[str]] = {}
+        for eid, cap in self.by_entity.items():
+            dev_id = cap.get("device_id")
+            if not dev_id:
+                continue
+            self._device_entities.setdefault(dev_id, []).append(eid)
+            info = self._device_caps.setdefault(dev_id, {"name_by_user": None, "name": None, "aliases": set()})
+            if cap.get("device_name_by_user"):
+                info["name_by_user"] = cap["device_name_by_user"]
+            if cap.get("device_name"):
+                info["name"] = cap["device_name"]
+            for a in cap.get("device_aliases") or []:
+                info["aliases"].add(a)
+            # Sibling entity aliases (a satellite's media_player names this same device).
+            for a in cap.get("aliases") or []:
+                info["aliases"].add(a)
+        # Merge each device's name_by_user / aliases and its siblings' aliases onto every entity on it.
+        for _eid, cap in self.by_entity.items():
+            dev_id = cap.get("device_id")
+            if not dev_id or dev_id not in self._device_caps:
+                continue
+            info = self._device_caps[dev_id]
+            merged: list[str] = []
+            seen: set[str] = set()
+            for a in [*(cap.get("aliases") or []), info["name_by_user"],
+                      *sorted(info["aliases"])]:
+                if not a:
+                    continue
+                key = str(a).strip().lower()
+                if key and key not in seen:
+                    seen.add(key)
+                    merged.append(str(a))
+            cap["aliases"] = merged
+            cap["device_name"] = info["name_by_user"] or info["name"]
+            cap["device_aliases"] = sorted(a for a in info["aliases"] if a)
 
     def __contains__(self, entity_id: object) -> bool:
         return entity_id in self.by_entity
@@ -157,6 +196,24 @@ class CapabilityIndex:
     def device_of(self, entity_id: str) -> str | None:
         cap = self.by_entity.get(entity_id)
         return (cap.get("device_id") or None) if cap else None
+
+    def device_display_name(self, entity_id: str) -> str | None:
+        """The parent device's user-facing name (``name_by_user`` then its first alias then its name),
+        or None when the entity has no device or its device has no name."""
+        cap = self.by_entity.get(entity_id)
+        if not cap:
+            return None
+        return cap.get("device_name") or None
+
+    def device_aliases(self, entity_id: str) -> list[str]:
+        """Every alias on this entity's parent device and its sibling media_player/assist_satellite entities."""
+        cap = self.by_entity.get(entity_id)
+        return list(cap.get("device_aliases") or []) if cap else []
+
+    def aliases_for(self, entity_id: str) -> list[str]:
+        """All names this entity answers to: its own aliases, its device's name/aliases and siblings' aliases."""
+        cap = self.by_entity.get(entity_id)
+        return list(cap.get("aliases") or []) if cap else []
 
     def in_area(self, area_id: str, *abilities: str, any_of: tuple[str, ...] = (), domain: str | None = None,
                 integration: str | None = None, available_only: bool = False) -> list[str]:

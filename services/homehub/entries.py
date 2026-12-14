@@ -372,9 +372,10 @@ async def reconfigure_entry(runtime: Any, entry_id: str, body: dict[str, Any]) -
 # -- devices ------------------------------------------------------------------------------
 
 def update_device(runtime: Any, device_id: str, body: dict[str, Any]) -> dict[str, Any]:
-    """``{"name_by_user"?: str|null, "area_id"?: str|null, "labels"?: [label ids], "hidden"?: bool}``.
+    """``{"name_by_user"?: str|null, "aliases"?: [str], "area_id"?: str|null, "labels"?: [label ids], "hidden"?: bool}``.
 
     An area by id or name. ``hidden`` hides the device from what people and Jarvis browse (duplicates.py).
+    Giving a device a ``name_by_user`` or an alias makes it its canonical display name everywhere.
     """
     from services.homehub import duplicates, registries
 
@@ -390,6 +391,9 @@ def update_device(runtime: Any, device_id: str, body: dict[str, Any]) -> dict[st
     if "name_by_user" in body:
         name = body.get("name_by_user")
         dev.name_by_user = str(name).strip() or None if name is not None else None
+    if "aliases" in body:
+        raw = body.get("aliases")
+        dev.aliases = [] if raw is None else [str(a).strip() for a in raw if str(a).strip()]
     if "area_id" in body:
         area = body.get("area_id")
         if area in (None, ""):
@@ -413,8 +417,9 @@ def update_device(runtime: Any, device_id: str, body: dict[str, Any]) -> dict[st
             attrs = dict(st.attributes)
             attrs["friendly_name"] = hub.friendly_name(ent)
             hub.states.set(eid, st.state, attrs)
-    return {"id": dev.id, "name": dev.display_name, "name_by_user": dev.name_by_user, "area_id": dev.area_id,
-            "labels": list(dev.labels), "hidden": bool(dev.hidden_by), "hidden_by": dev.hidden_by}
+    return {"id": dev.id, "name": dev.display_name, "name_by_user": dev.name_by_user, "aliases": list(dev.aliases),
+            "area_id": dev.area_id, "labels": list(dev.labels), "hidden": bool(dev.hidden_by),
+            "hidden_by": dev.hidden_by}
 
 
 def _delete_row(store: Any, table: str, column: str, key: str) -> None:

@@ -167,7 +167,7 @@ def device_view(runtime: Any, dev: DeviceEntry, *, areas: dict[str, str] | None 
     shared = entry is not None and entry.domain in entries.SHARED_ENTRIES
     return {
         "id": dev.id, "name": dev.display_name or (entry.title if entry else dev.id),
-        "original_name": dev.name, "name_by_user": dev.name_by_user,
+        "original_name": dev.name, "name_by_user": dev.name_by_user, "aliases": list(dev.aliases),
         "manufacturer": dev.manufacturer, "model": dev.model, "model_id": dev.model_id,
         "sw_version": dev.sw_version, "hw_version": dev.hw_version, "serial_number": dev.serial_number,
         "area_id": dev.area_id, "area": areas.get(dev.area_id or ""),
@@ -410,8 +410,8 @@ def _clear_state(hub: Any, entity_id: str) -> None:
 
 
 async def update_entity(runtime: Any, entity_id: str, body: dict[str, Any]) -> dict[str, Any]:
-    """``{"name"?: str|null, "area_id"?: str|null, "hidden"?: bool, "disabled"?: bool, "rotation"?: int,
-    "labels"?: [label ids]}``.
+    """``{"name"?: str|null, "aliases"?: [str], "area_id"?: str|null, "hidden"?: bool, "disabled"?: bool,
+    "rotation"?: int, "labels"?: [label ids]}``.
 
     ``rotation`` (cameras only) turns the picture clockwise by 0, 90, 180 or 270 degrees wherever Jarvis
     shows it, for a camera mounted on its side or upside down. The video itself is untouched.
@@ -423,7 +423,7 @@ async def update_entity(runtime: Any, entity_id: str, body: dict[str, Any]) -> d
     ent = hub.entities.get(entity_id)
     if ent is None:
         raise entries.EntryError("No such entity", 404)
-    unknown = sorted(set(body) - {"name", "area_id", "hidden", "disabled", "rotation", "labels", "voice"})
+    unknown = sorted(set(body) - {"name", "aliases", "area_id", "hidden", "disabled", "rotation", "labels", "voice"})
     if unknown:
         raise entries.EntryError(f"An entity cannot change {', '.join(unknown)}")
     from services.homehub import registries
@@ -453,6 +453,9 @@ async def update_entity(runtime: Any, entity_id: str, body: dict[str, Any]) -> d
     if "name" in body:
         name = body.get("name")
         ent.name = (str(name).strip() or None) if name is not None else None
+    if "aliases" in body:
+        raw = body.get("aliases")
+        ent.aliases = [] if raw is None else [str(a).strip() for a in raw if str(a).strip()]
     if "area_id" in body:
         area = body.get("area_id")
         if area in (None, ""):
@@ -478,7 +481,7 @@ async def update_entity(runtime: Any, entity_id: str, body: dict[str, Any]) -> d
     runtime.store.save_entity(ent)
     hub.bus.fire("entity_registry_updated", {"action": "update", "entity_id": entity_id})
     st = hub.states.get(entity_id)
-    if st is not None and ("name" in body):
+    if st is not None and ("name" in body or "aliases" in body):
         attrs = dict(st.attributes)
         attrs["friendly_name"] = hub.friendly_name(ent)
         hub.states.set(entity_id, st.state, attrs)

@@ -274,7 +274,7 @@ def _entity_device_name(hub: Any, entity_id: str) -> str | None:
     dev = hub.devices.get(ent.device_id)
     if dev is None:
         return None
-    return dev.name_by_user or dev.name or None
+    return dev.display_name or None
 
 
 def _entity_ids_for_device(hub: Any, entity_or_device: str) -> list[str]:
@@ -301,11 +301,11 @@ def _resolve_query_entities(hub: Any, entity: str | None, device: str | None, ar
         if dev is not None:
             out.extend([e.entity_id for e in hub.entities.values() if e.device_id == device])
         else:
-            # fuzzy device name
+            # fuzzy device name: match against name_by_user, name and every alias
             q = device.lower()
             for d in hub.devices.values():
-                name = (d.name_by_user or d.name or "").lower()
-                if q in name or name in q:
+                names = [(d.name_by_user or ""), (d.name or "")] + [str(a) for a in d.aliases]
+                if any(q in n.lower() or n.lower() in q for n in names):
                     out.extend([e.entity_id for e in hub.entities.values() if e.device_id == d.id])
     if area:
         aid = area
@@ -332,13 +332,15 @@ def _fuzzy_entities(hub: Any, query: str) -> list[str]:
         return []
     scored: list[tuple[int, str]] = []
     for eid, ent in hub.entities.items():
-        name = (ent.name or ent.original_name or eid).lower()
+        # Match against the entity's own name, original name, entity id and every alias.
+        candidates = [ent.name or "", ent.original_name or "", eid] + [str(a) for a in ent.aliases]
+        names = [c.lower() for c in candidates if c]
         score = 0
-        if q == eid.lower() or q == name:
+        if q == eid.lower() or q in names:
             score = 100
-        elif q in eid.lower() or q in name:
+        elif any(q in n or n in q for n in names):
             score = 50
-        elif any(tok and tok in name for tok in q.replace("_", " ").split()):
+        elif any(tok and tok in n for n in names for tok in q.replace("_", " ").split()):
             score = 10
         if score:
             scored.append((score, eid))
