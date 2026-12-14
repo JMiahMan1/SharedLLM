@@ -564,3 +564,30 @@ def test_echo_dropin_status_and_hangup_api(tmp_path) -> None:
         assert ok.status_code == 200
         assert ok.json() == {"call_id": "cafe1234", "state": "ended", "reason": "hangup"}
         assert "kitchen" not in client.app.state.echo_dropin_bridge.sessions  # type: ignore[attr-defined]
+
+
+def test_echo_dropin_bridge_configured_from_sealed_store_when_env_unset(monkeypatch, tmp_path):
+    """build_app() configures the bridge from HomeHub's sealed hassmic store when the env override is unset."""
+    from cryptography.fernet import Fernet
+    from fastapi.testclient import TestClient
+
+    from services.homehub.api import build_app
+    from services.homehub.auth import Auth
+    from services.homehub.core import Hub
+    from services.homehub.hassmic import Authority
+    from services.homehub.runtime import Runtime
+    from services.homehub.store import Store
+
+    monkeypatch.delenv("HOMEHUB_ECHO_MESH_KEY", raising=False)
+
+    store = Store(str(tmp_path / "hub.db"), Fernet.generate_key().decode())
+    hub = Hub(time_zone="Etc/GMT+7")
+    hub.store = store
+    runtime = Runtime(hub, store)
+    auth = Auth(store, "internal-secret")
+
+    with TestClient(build_app(runtime, auth)) as client:
+        bridge = client.app.state.echo_dropin_bridge
+        assert bridge.configured is True
+        # The key came from the sealed store, never from the env override.
+        assert bridge._network_key == Authority.for_hub(hub).net_key

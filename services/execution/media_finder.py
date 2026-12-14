@@ -593,7 +593,10 @@ async def _abs_login(ctx) -> tuple[str, str]:
     from services.execution import abs_client
 
     url, key, user, password = abs_client.resolve_abs_credentials(ctx)
-    if user and password:
+    # A filed API key (AUDIOBOOKSHELF_API_KEY) is authoritative: never hammer
+    # POST /login with username/password when one is already configured. Only
+    # fall back to username/password login when no filed API key is present.
+    if not key and user and password:
         key = await abs_client.abs_login(url, user, password) or key
     if not url or not key:
         raise RuntimeError("no Audiobookshelf login")

@@ -1437,14 +1437,22 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
     app.include_router(tasmota_templates_api.build_router(runtime, auth))  # Tasmota templates
 
     from services.homehub import echo_dropin_bridge as _echo_dropin_bridge
+    from services.homehub import hassmic
 
     bridge = _echo_dropin_bridge.EchoDropInBridge()
     try:
         bridge.load_network_key_from_env()
         log.info("echo drop-in network key loaded from HOMEHUB_ECHO_MESH_KEY")
-    except _echo_dropin_bridge.DropInBridgeError as exc:
-        # Never log the key value itself: only whether it is configured.
-        log.warning("echo drop-in not configured: %s", exc)
+    except _echo_dropin_bridge.DropInBridgeError:
+        # Explicit env override is unset: fall back to HomeHub's sealed hassmic store
+        # (never log the key itself, only that it was loaded).
+        try:
+            net_key = hassmic.Authority.for_hub(runtime.hub).net_key
+            bridge.set_network_key(net_key)
+            log.info("echo drop-in network key loaded from sealed store")
+        except Exception as exc:  # HassmicError (store unreadable/damaged) or DropInBridgeError (bad key length)
+            # Neither env nor sealed store is available; the bridge stays unconfigured.
+            log.warning("echo drop-in network key not available from env or sealed store: %s", exc)
     app.state.echo_dropin_bridge = bridge
     runtime.hub.echo_dropin_bridge = bridge
 

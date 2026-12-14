@@ -705,3 +705,29 @@ async def test_a_featured_artist_and_an_apostrophe_are_found(real_library_lists)
 async def test_a_short_title_by_the_wrong_artist_is_not_played(real_library_lists):
     result = await _lookup("Up by Totally Other Group")
     assert result.detail["action"] == "none"
+
+
+# --------------------------------------------------------------------------- #
+# Audiobookshelf login                                                       #
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.asyncio
+async def test_abs_login_skips_post_login_when_api_key_configured(monkeypatch):
+    """A filed API key is authoritative: _abs_login must not call POST /login."""
+    import services.execution.abs_client as abs_client
+
+    calls: list[tuple] = []
+
+    async def fake_login(abs_url, username, password, force=False):
+        calls.append((abs_url, username, password))
+        raise AssertionError("POST /login must not be called when an API key is configured")
+
+    monkeypatch.setattr(abs_client, "abs_login", fake_login)
+    abs_client._CACHE.clear()
+
+    c = ctx(audiobookshelf_url="http://abs.test:13378", audiobookshelf_api_key="sk-abc123",
+            audiobookshelf_user="u", audiobookshelf_pass="p")
+    url, key = await mf._abs_login(c)
+    assert url == "http://abs.test:13378"
+    assert key == "sk-abc123"
+    assert calls == []

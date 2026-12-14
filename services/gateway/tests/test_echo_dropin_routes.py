@@ -1,10 +1,11 @@
-"""Echo drop-in routes: admin-gated status/hangup and the WebSocket proxy."""
+"""Echo drop-in routes: any authenticated household user may read status/hangup and open the WebSocket proxy."""
 import asyncio
 import json
 from contextlib import asynccontextmanager
 
 import pytest
 import websockets
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -28,32 +29,36 @@ def hub(monkeypatch):
 
 
 @pytest.fixture
-def member(monkeypatch):
-    async def not_admin(request):
-        raise __import__("fastapi").HTTPException(status_code=403, detail="Admin only")
+def authed(monkeypatch):
+    """An authenticated household user (non-admin) -- the new gate for drop-in."""
 
-    monkeypatch.setattr(automation_routes, "_admin", not_admin)
+    async def _authed(request):
+        return "member"
+
+    monkeypatch.setattr(gateway_main, "_require_authenticated", _authed)
 
 
 @pytest.fixture
-def admin(monkeypatch):
-    async def _always_admin(request):
-        return True
+def no_auth(monkeypatch):
+    """An unauthenticated caller, rejected with 401 / WS 1008."""
 
-    monkeypatch.setattr(automation_routes, "_admin", _always_admin)
+    async def _no_auth(request):
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    monkeypatch.setattr(gateway_main, "_require_authenticated", _no_auth)
 
 
-def test_status_forwards_for_admin(client, hub, admin):
+def test_status_forwards_for_authenticated(client, hub, authed):
     seen, _ = hub
     resp = client.get("/api/homehub/echo_dropin/status")
     assert resp.status_code == 200
     assert seen == [("GET", "/hub/echo_dropin/status", "secret", None)]
 
 
-def test_status_rejects_non_admin(client, hub, member):
+def test_status_rejects_unauthenticated(client, hub, no_auth):
     seen, _ = hub
     resp = client.get("/api/homehub/echo_dropin/status")
-    assert resp.status_code == 403
+    assert resp.status_code == 401
     assert seen == []
 
 
@@ -68,17 +73,17 @@ def test_hangup_validates_hex(client, hub):
     assert seen == []
 
 
-def test_hangup_forwards_valid_hex(client, hub, admin):
+def test_hangup_forwards_valid_hex(client, hub, authed):
     seen, _ = hub
     resp = client.post("/api/homehub/echo_dropin/hangup/abc123")
     assert resp.status_code == 200
     assert seen == [("POST", "/hub/echo_dropin/hangup/abc123", "secret", None)]
 
 
-def test_hangup_rejects_non_admin(client, hub, member):
+def test_hangup_rejects_unauthenticated(client, hub, no_auth):
     seen, _ = hub
     resp = client.post("/api/homehub/echo_dropin/hangup/abc123")
-    assert resp.status_code == 403
+    assert resp.status_code == 401
     assert seen == []
 
 
@@ -176,11 +181,12 @@ def test_ws_invalid_token(monkeypatch):
 
 
 def test_ws_non_admin_token(monkeypatch):
-    _patch_ws(monkeypatch, identity_status=200, identity_body={"is_admin": False})
+    # Any authenticated household user (not just admins) may open drop-in.
+    upstream = _patch_ws(monkeypatch, identity_status=200, identity_body={"is_admin": False})
     client = TestClient(gateway_main.app)
-    with client.websocket_connect("/api/homehub/echo_dropin/ws/node1?token=good") as ws, pytest.raises(WebSocketDisconnect) as closed:
-        ws.receive_text()
-    assert closed.value.code == 1008
+    with client.websocket_connect("/api/homehub/echo_dropin/ws/node1?token=good") as ws:
+        ws.close()
+    assert "/hub/echo_dropin/ws/node1" in getattr(upstream, "url", "")
 
 
 def test_ws_unreachable_identity(monkeypatch):
@@ -261,15 +267,17 @@ def test_ws_header_token(monkeypatch):
 
 # ---------- Regression tests for fixed bugs ----------
 
-def test_ws_admin_body_without_is_admin_rejected(monkeypatch):
+
+def test_ws_non_admin_body_without_is_admin_succeeds(monkeypatch):
+    # Previously rejected; any authenticated household user now passes.
     _patch_ws(monkeypatch, identity_status=200, identity_body={"user": "kid"})
     client = TestClient(gateway_main.app)
-    with client.websocket_connect("/api/homehub/echo_dropin/ws/node1?token=good") as ws, pytest.raises(WebSocketDisconnect) as closed:
-        ws.receive_text()
-    assert closed.value.code == 1008
+    with client.websocket_connect("/api/homehub/echo_dropin/ws/node1?token=good") as ws:
+        ws.close()
 
 
-def test_ws_malformed_json_200_rejected(monkeypatch):
+def test_ws_malformed_json_200_authenticated(monkeypatch):
+    # A 200 from identity means the token is valid; we no longer inspect the body.
     from contextlib import asynccontextmanager
 
     @asynccontextmanager
@@ -301,9 +309,8 @@ def test_ws_malformed_json_200_rejected(monkeypatch):
     monkeypatch.setattr(_ws, "connect", connect)
 
     client = TestClient(gateway_main.app)
-    with client.websocket_connect("/api/homehub/echo_dropin/ws/node1?token=good") as ws, pytest.raises(WebSocketDisconnect) as closed:
-        ws.receive_text()
-    assert closed.value.code == 1008
+    with client.websocket_connect("/api/homehub/echo_dropin/ws/node1?token=good") as ws:
+        ws.close()
 
 
 def test_ws_trailing_slash_homehub_url(monkeypatch):
