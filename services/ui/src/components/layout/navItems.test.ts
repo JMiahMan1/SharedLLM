@@ -45,6 +45,22 @@ describe('nav pages', () => {
     expect(recipes?.label).toBe('Recipes');
   });
 
+  it('offers Room detection to admins only, with BLE and presence keywords', () => {
+    const page = NAV_PAGES.find((page) => page.path === '/room-detection');
+    expect(page).toMatchObject({
+      label: 'Room detection',
+      path: '/room-detection',
+      adminOnly: true,
+      requires: 'homehub',
+      group: 'home',
+    });
+    for (const word of ['ble', 'bluetooth', 'presence', 'train', 'map rooms', 'room detection', 'fingerprint', 'beacon']) {
+      expect(page?.keywords).toMatch(new RegExp(word));
+    }
+    expect(navPagesFor(true).some((page) => page.path === '/room-detection')).toBe(true);
+    expect(navPagesFor(false).some((page) => page.path === '/room-detection')).toBe(false);
+  });
+
   describe('sections', () => {
     const labelsIn = (isAdmin: boolean, key: string) =>
       navSectionsFor(isAdmin).find((section) => section.key === key)?.pages.map((page) => page.label) ?? [];
@@ -54,8 +70,8 @@ describe('nav pages', () => {
       for (const page of NAV_PAGES) expect(keys.has(page.group)).toBe(true);
     });
 
-    it('groups the everyday home controls under Home', () => {
-      expect(labelsIn(true, 'home')).toEqual(['Rooms', 'Climate', 'Cameras', 'Energy', 'Remote']);
+    it('groups the everyday home controls under Home, with Room detection next to Rooms', () => {
+      expect(labelsIn(true, 'home')).toEqual(['Rooms', 'Room detection', 'Climate', 'Cameras', 'Energy', 'Remote']);
     });
 
     it('groups setting up the home under Manage home, with Devices for an admin', () => {
