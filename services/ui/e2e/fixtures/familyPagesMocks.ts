@@ -523,6 +523,21 @@ function answer(p: string, url: URL, method: string, today?: Date, rawBody?: str
   if (/^\/api\/geo\/people\/[^/]+\/heading$/.test(p)) {
     return { heading_to: { name: 'Home' }, eta_s: 1260 };
   }
+  // A person's day on the card: a couple of stops, newest first in the UI.
+  const personDay = /^\/api\/geo\/people\/([^/]+)\/day$/.exec(p);
+  if (personDay) {
+    const user = decodeURIComponent(personDay[1]).toLowerCase();
+    return {
+      user,
+      day: url.searchParams.get('day') ?? day(),
+      points: [],
+      stops: [
+        { lat: HOME.lat, lon: HOME.lon, since: SEC - 3600, until: SEC - 1800, fixes: 20, place: 'Home' },
+        { lat: SCHOOL.lat, lon: SCHOOL.lon, since: SEC - 7200, until: SEC - 5400, fixes: 12, place: 'Riverside Elementary School And Community Recreation Center' },
+      ],
+      timeline: [],
+    };
+  }
   switch (p) {
     // Chat.
     case '/api/communication/talk/conversations': return { status: 'SUCCESS', detail: { conversations: CONVERSATIONS } };
