@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Marker, NavigationControl, Point, Popup, type Map as MapLibreMap } from 'maplibre-gl';
-import { Fuel } from 'lucide-react';
+import { Fuel, LocateFixed } from 'lucide-react';
 import { api } from '../../services/api';
 import { userLocationsQuery } from '../../lib/wanderQueries';
 import {
@@ -127,6 +127,13 @@ interface LiveFamilyMapProps {
   selectedRoute?: number;
   /** Tapping a grey alternative picks it. */
   onSelectRoute?: (index: number) => void;
+  /** Follow each navigation fix until the driver pans the map. */
+  followActive?: boolean;
+  followPosition?: { lat: number; lon: number; at: number } | null;
+  following?: boolean;
+  onFollowingChange?: (following: boolean) => void;
+  /** Route duration chips are useful for choices, but clutter active navigation. */
+  routeDurationLabels?: boolean;
 }
 
 const NO_ROUTES: DirectionsRoute[] = [];
@@ -166,6 +173,11 @@ export default function LiveFamilyMap({
   routes = null,
   selectedRoute = 0,
   onSelectRoute,
+  followActive = false,
+  followPosition = null,
+  following = true,
+  onFollowingChange,
+  routeDurationLabels = true,
 }: LiveFamilyMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   /** Read once at mount: the credit style is fixed for this map's lifetime. */
@@ -336,6 +348,28 @@ export default function LiveFamilyMap({
       hasFitMembersRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!followActive) return;
+    const map = mapRef.current;
+    if (!map) return;
+    // MapLibre fires dragstart for a person's pan, not for a programmatic fix.
+    const stopFollowing = () => onFollowingChange?.(false);
+    map.on('dragstart', stopFollowing);
+    return () => {
+      map.off('dragstart', stopFollowing);
+    };
+  }, [followActive, onFollowingChange]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !followActive || !following || !followPosition) return;
+    map.easeTo({
+      center: [followPosition.lon, followPosition.lat],
+      zoom: 16.5,
+      duration: 250,
+    });
+  }, [followActive, followPosition, following]);
 
   // Re-style in place. The style keeps the same source and layer ids, so the
   // diff only changes paint values; markers are DOM overlays and stay put.
@@ -907,7 +941,7 @@ export default function LiveFamilyMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const markers = shownRoutes.map((route, index) => {
+    const markers = (routeDurationLabels ? shownRoutes : NO_ROUTES).map((route, index) => {
       const at = routeMidpoint(route);
       const element = document.createElement('div');
       element.dataset.testid = 'route-duration-label';
@@ -924,7 +958,7 @@ export default function LiveFamilyMap({
       markers.forEach((marker) => marker.remove());
       labelMarkersRef.current = [];
     };
-  }, [shownRoutes, selectedRoute]);
+  }, [shownRoutes, selectedRoute, routeDurationLabels]);
   // Frame a new route once; picking an alternative or a new poll leaves the view alone.
   const framedRouteRef = useRef<string | null>(null);
   useEffect(() => {
@@ -1021,6 +1055,16 @@ export default function LiveFamilyMap({
           <div className="absolute left-16 right-2 top-2 z-10 sm:left-auto sm:w-80">
             <PlaceSearch onPick={showSearchPick} localPlaces={searchPlaces} getNear={getSearchNear} />
           </div>
+        )}
+        {followActive && !following && (
+          <button
+            type="button"
+            onClick={() => onFollowingChange?.(true)}
+            style={{ bottom: Math.max(12, bottomInset + 12) }}
+            className="absolute right-3 z-10 flex min-h-11 items-center justify-center gap-2 rounded-full bg-slate-950/90 px-4 text-sm font-semibold text-white shadow-lg ring-1 ring-white/15"
+          >
+            <LocateFixed size={18} aria-hidden="true" /> Recentre
+          </button>
         )}
         <button
           type="button"
