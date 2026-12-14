@@ -207,6 +207,18 @@ const ZONES = {
   ],
 };
 
+/** A household place's name by its zone id, for person watch chips. */
+const ZONE_NAMES = new Map(ZONES.features.map((f) => [f.properties.entity_id as string, f.properties.friendly_name as string]));
+
+/**
+ * A tiny in-memory stand-in for geo's one-shot person watches: POST adds one,
+ * DELETE removes it, and GET answers what is waiting, so a chip that is set
+ * stays set the way it does against the real service.
+ */
+const personWatches: Array<{ id: string; person: string; zone: string; zone_name: string;
+  on: 'arrive' | 'leave' | 'not_there_by'; by: string | null; created_at: number }> = [];
+let watchSeq = 0;
+
 const SAVED_PLACES = [
   { id: 'p1', entity_id: 'zone.wander_grandmas', name: 'Grandma and Grandpa\'s Farmhouse Out Past The County Line', lat: 39.8, lon: -105.1,
     radius: 150, scope: 'family', owner: 'parent', important: false, notify: [], created_at: SEC - 86400 * 30 },
@@ -442,7 +454,13 @@ function memberAnswer(p: string, url: URL): unknown {
   if (/^\/api\/geo\/people\/[^/]+\/day$/.test(p)) {
     const t = SEC - 3 * 3600;
     return { user: 'jordan', day: url.searchParams.get('day'), points: [{ t, lat: HOME.lat, lon: HOME.lon },
-      { t: t + 600, lat: SCHOOL.lat, lon: SCHOOL.lon }], stops: [], timeline: [] };
+      { t: t + 600, lat: SCHOOL.lat, lon: SCHOOL.lon }],
+      stops: [
+        { lat: SCHOOL.lat, lon: SCHOOL.lon, since: SEC - 5 * 3600, until: SEC - Math.floor(3.5 * 3600), fixes: 40,
+          place: 'Riverside Elementary School And Community Recreation Center', zone: 'zone.school' },
+        { lat: HOME.lat, lon: HOME.lon, since: SEC - 2 * 3600, until: SEC - 3600, fixes: 90, place: 'Home', zone: 'zone.home' },
+      ],
+      timeline: [] };
   }
   if (/^\/api\/geo\/people\/[^/]+\/driving$/.test(p)) {
     return { user: 'jordan', days: 7, trips: 0, miles: 0, drive_minutes: 0, top_speed_mph: 0,
@@ -469,8 +487,29 @@ function memberAnswer(p: string, url: URL): unknown {
 // ---- The handler -------------------------------------------------------------
 
 /** Paths answered here (exact). */
-function answer(p: string, url: URL, method: string, today?: Date): unknown {
+function answer(p: string, url: URL, method: string, today?: Date, rawBody?: string): unknown {
   if (method !== 'GET') {
+    // Person watches are remembered, so a chip set in the UI stays set on reload.
+    if (p === '/api/geo/person-watches' && method === 'POST') {
+      let payload: { person?: string; zone?: string; on?: string; by?: string };
+      try {
+        payload = rawBody ? JSON.parse(rawBody) : {};
+      } catch {
+        payload = {};
+      }
+      const watch = { id: `w${++watchSeq}`, person: payload.person ?? '', zone: payload.zone ?? '',
+        zone_name: ZONE_NAMES.get(payload.zone ?? '') ?? '', on: (payload.on ?? 'arrive') as 'arrive' | 'leave' | 'not_there_by',
+        by: payload.on === 'not_there_by' ? (payload.by ?? null) : null, created_at: SEC };
+      personWatches.push(watch);
+      return { watch };
+    }
+    const watchDelete = /^\/api\/geo\/person-watches\/([^/]+)$/.exec(p);
+    if (watchDelete && method === 'DELETE') {
+      const id = decodeURIComponent(watchDelete[1]);
+      const at = personWatches.findIndex((w) => w.id === id);
+      if (at >= 0) personWatches.splice(at, 1);
+      return { removed: id };
+    }
     if (p === '/api/communication/talk/conversations/open') return { status: 'SUCCESS', detail: { token: 'room-sky' } };
     // The cookbook (the Create tab) reads by POST.
     if (p === '/api/recipes/catalog') return { recipes: RECIPES, me: 'parent', is_admin: true };
@@ -524,6 +563,7 @@ function answer(p: string, url: URL, method: string, today?: Date): unknown {
       return { trips, total_trips: trips.length };
     }
     case '/api/geo/place-reminders': return { reminders: [] };
+    case '/api/geo/person-watches': return { watches: personWatches };
     case '/api/geo/proximity/near': return { viewer: 'parent', near: [{ user_id: 'robin', band: 'same_room', last_seen: SEC - 60 }] };
     case '/api/geo/eta': {
       const user = url.searchParams.get('user_id') ?? '';
@@ -565,7 +605,7 @@ export async function mockFamilyPages(page: Page, opts: { today?: Date } = {}): 
       await new Promise((resolve) => setTimeout(resolve, 1500));
       return route.fulfill({ json: { status: 'SUCCESS', detail: { messages: [] } } }).catch(() => {});
     }
-    const body = answer(p, url, req.method(), opts.today);
+    const body = answer(p, url, req.method(), opts.today, req.postData() ?? undefined);
     if (body === undefined) return route.fallback();
     return route.fulfill({ json: body });
   });
