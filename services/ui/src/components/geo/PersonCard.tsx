@@ -174,7 +174,7 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
             <button
               type="button"
               data-testid="person-card-close"
-              aria-label="Close person card"
+              aria-label="Close"
               onClick={onClose}
               className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10"
             >
@@ -233,7 +233,7 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
 
       {/* Tell me when: the viewer's one-shot watches on this person. */}
       <section data-testid="person-watches" className="space-y-2">
-        <h4 className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Tell me when</h4>
+        <h4 className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Tell me when {member.name}</h4>
         {watches.isPending && <QuietLine>Loading your watches...</QuietLine>}
         {watches.isError && (
           <QuietLine error>Could not load your watches: {errorText(watches.error, 'try again later')}</QuietLine>

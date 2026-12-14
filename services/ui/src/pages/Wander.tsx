@@ -387,6 +387,7 @@ const Wander = () => {
     ? (memberPeople.get(focusCard.id)?.username ?? focusCard.id.replace(/^(person|user)\./, '')).toLowerCase()
     : '';
 
+
   /** Close the person card: back to the list, and keep a ?person= card closed. */
   const closeMember = useCallback(() => {
     setFocusMember(null);
