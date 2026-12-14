@@ -1628,7 +1628,21 @@ async def execute_trigger(payload: dict[str, Any]):
     from services.execution import satellite_timers
     # The person's own hub login, else the hub's: the ringing devices are the household's.
     hub_url, hub_token = hardware_router.hub_pair(creds)
-    await satellite_timers.send(timer_data, "finished", hub_url, hub_token)
+    sat_res = await satellite_timers.send(timer_data, "finished", hub_url, hub_token)
+    satellite = satellite_timers.valid_satellite(timer_data.get("satellite"))
+    if satellite and not (isinstance(sat_res, dict) and sat_res.get("ok")):
+        # The satellite could not be rung (timer_event failed or timed out): still make the
+        # Echo Show audibly go off with a spoken announcement on that satellite.
+        kind = str(timer_data.get("type") or "timer")
+        title = str(timer_data.get("title") or kind.title())
+        spoken = f"Alarm: {title}" if kind == "alarm" else f"Timer finished: {title}"
+        try:
+            await ha_client.call_service(
+                hub_url, hub_token or "", "assist_satellite", "announce",
+                entity_id=satellite, service_data={"message": spoken},
+            )
+        except Exception as announce_err:
+            log.warning("Timer alert fallback announce on %s failed: %s", satellite, announce_err)
     await timer.remember_fired_satellite(timer_data)  # a Stop or Snooze from a phone still reaches it
 
     # Execute the actual alert across all assigned hardware devices (ESPHome + TVs + Home Assistant Speakers)
@@ -1641,7 +1655,8 @@ async def execute_trigger(payload: dict[str, Any]):
         ]
 
         if not hw_targets:
-            return _ok(f"Triggered {timer_data.get('title')} on phone", "automation_trigger")
+            where = f" on {satellite} and phone" if satellite else " on phone"
+            return _ok(f"Triggered {timer_data.get('title')}{where}", "automation_trigger")
 
         kind = str(timer_data.get("type") or "timer")
         title = str(timer_data.get("title") or kind.title())
