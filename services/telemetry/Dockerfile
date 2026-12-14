@@ -1,5 +1,10 @@
 ARG BASE_IMAGE=ghcr.io/jmiahman1/sharedllm-base:latest
 FROM ${BASE_IMAGE} AS base
+# This service's own libraries (pywebpush for Web Push, timezonefinder for the
+# household time zone). The base image does not read requirements.txt, so Web
+# Push was disabled. Before the build args so a code change reuses this layer.
+COPY services/telemetry/requirements.txt /tmp/telemetry-requirements.txt
+RUN pip install --no-cache-dir -r /tmp/telemetry-requirements.txt
 ARG GIT_SHA=unknown
 ARG BUILD_DATE=unknown
 ARG SERVICE_NAME=telemetry
