@@ -1,5 +1,10 @@
 ARG BASE_IMAGE=ghcr.io/jmiahman1/sharedllm-base:latest
 FROM ${BASE_IMAGE} AS base
+# This service's own libraries (timezonefinder for the household time zone).
+# The base image does not read requirements.txt; before the build args and
+# the source copy so a code change reuses this layer.
+COPY services/gateway/requirements.txt /tmp/gateway-requirements.txt
+RUN pip install --no-cache-dir -r /tmp/gateway-requirements.txt
 ARG GIT_SHA=unknown
 ARG BUILD_DATE=unknown
 ARG SERVICE_NAME=gateway

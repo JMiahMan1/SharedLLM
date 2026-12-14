@@ -1,5 +1,13 @@
 ARG BASE_IMAGE=ghcr.io/jmiahman1/sharedllm-base:latest
 FROM ${BASE_IMAGE} AS base
+# This service's own libraries (timezonefinder for the household time zone).
+# Whisper is left out: the base image installs it without triton (about 900 MB
+# of GPU compilers this CPU stack never uses), and installing it by name again
+# would bring triton back.
+COPY services/execution/requirements.txt /tmp/execution-requirements.txt
+RUN grep -v '^openai-whisper' /tmp/execution-requirements.txt > /tmp/execution-requirements-no-whisper.txt \
+    && pip install --no-cache-dir -r /tmp/execution-requirements-no-whisper.txt \
+    && ! pip show triton >/dev/null 2>&1
 # Layer order matters for size. Everything heavy (apt, browsers, models) comes
 # first and depends on nothing in the repo, so CI reuses it from cache; the
 # per-commit build args and the source copy come LAST. With GIT_SHA declared up
