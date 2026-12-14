@@ -1184,7 +1184,7 @@ export default function LiveFamilyMap({
           role="group"
           aria-label="Show places"
           data-testid="place-kinds"
-          className={`absolute right-2 z-10 flex flex-col gap-1 ${searchable ? 'top-14' : 'top-2'}`}
+          className={`absolute right-2 z-10 flex flex-row gap-1 ${searchable ? 'top-14 left-16 justify-end sm:left-auto' : 'top-2'}`}
         >
           {PLACE_KINDS.map(({ kind, label, color }) => {
             const on = placeKinds.includes(kind);
@@ -1198,12 +1198,12 @@ export default function LiveFamilyMap({
                 aria-pressed={on}
                 data-testid={`place-kind-${kind}`}
                 title={`Show ${label.toLowerCase()} nearby`}
-                className={`flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl border px-3 text-xs font-semibold shadow ${
+                className={`flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl border px-2 sm:px-3 text-xs font-semibold shadow ${
                   on ? 'text-slate-900 border-white/40' : 'glass-panel border-white/10 text-slate-200'
                 }`}
                 style={on ? { backgroundColor: color } : undefined}
               >
-                <Icon size={14} aria-hidden="true" /> {label}
+                <Icon size={14} aria-hidden="true" /> <span className="hidden sm:inline">{label}</span>
               </button>
             );
           })}

@@ -100,11 +100,17 @@ test('place kind toggles are visible, off, and clear of the map controls', async
 
   const searchBox = await map.getByRole('combobox', { name: 'Search places' }).boundingBox();
   const zoomBox = await page.locator('.maplibregl-ctrl-zoom-in').boundingBox();
+  const legend = page.locator('.wander-map-legend');
+  const legendBox = (await legend.count()) > 0 ? await legend.boundingBox() : null;
+  const credit = page.locator('.maplibregl-ctrl-attrib');
+  const creditBox = (await credit.count()) > 0 ? await credit.boundingBox() : null;
   for (const button of [food, parks, gas, shops]) {
     const box = await button.boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
     expect(overlaps(box, searchBox)).toBe(false);
     expect(overlaps(box, zoomBox)).toBe(false);
+    if (legendBox) expect(overlaps(box, legendBox)).toBe(false);
+    if (creditBox) expect(overlaps(box, creditBox)).toBe(false);
   }
   expect(await overflowing(page)).toEqual([]);
 });
