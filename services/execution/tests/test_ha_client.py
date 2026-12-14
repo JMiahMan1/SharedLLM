@@ -1,5 +1,6 @@
 import asyncio
 
+import aiohttp
 import pytest
 
 from services.execution.ha_client import resolve_entity_by_name
@@ -183,3 +184,56 @@ def test_resolve_name_match_dominates_capability_bonuses(device_name, media_type
             ha_client.get_states = original
 
     asyncio.run(run())
+
+
+def test_call_service_media_player_play_media_uses_long_timeout(monkeypatch):
+    """media_player.play_media uses the 75 s play-media timeout; every other call keeps the 45 s default,
+    and an explicitly passed timeout always wins."""
+    from services.execution import ha_client
+    from services.execution.ha_client import _PLAY_MEDIA_TIMEOUT, _TIMEOUT
+
+    seen: list[object] = []
+
+    class FakeResponse:
+        status = 200
+        request_info = None
+        history = None
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def json(self):
+            return {}
+
+        async def text(self):
+            return ""
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        def post(self, url, *, headers, json, timeout):
+            seen.append(timeout)
+            return FakeResponse()
+
+    def fake_session(ha_url, verify=True):
+        return FakeClient()
+
+    monkeypatch.setattr(ha_client, "_ha_session", fake_session)
+    asyncio.run(ha_client.call_service("http://ha.local", "token", "media_player", "play_media",
+                                       entity_id="media_player.den_speaker"))
+    asyncio.run(ha_client.call_service("http://ha.local", "token", "light", "turn_on",
+                                       entity_id="light.den"))
+    asyncio.run(ha_client.call_service("http://ha.local", "token", "media_player", "volume_set",
+                                       entity_id="media_player.den_speaker"))
+    explicit = aiohttp.ClientTimeout(total=10.0, connect=2.0)
+    asyncio.run(ha_client.call_service("http://ha.local", "token", "switch", "turn_on",
+                                       entity_id="switch.den", timeout=explicit))
+
+    assert seen == [_PLAY_MEDIA_TIMEOUT, _TIMEOUT, _TIMEOUT, explicit]

@@ -59,6 +59,11 @@ from services.homehub.drivers.media_common import F, as_list, clamp01, clean, no
 from services.homehub.drivers.music_assistant_hass_link import HassLinkWatch
 
 COMMAND_TIMEOUT_S = 30.0
+#: Resolving an artist/playlist/album's tracks and starting playback can take far
+#: longer than a plain transport command, so ``player_queues/play_media`` gets its
+#: own, longer timeout. HomeHub's combined-play wrapper allows 70 s and the
+#: execution client 75 s, both above this.
+PLAY_MEDIA_TIMEOUT_S = 60.0
 FAVORITE_SUFFIX = "_favorite_now_playing"
 
 #: HA's music_assistant base feature set (every MA player), then the optional bits.
@@ -171,7 +176,8 @@ class MAConnection:
             result = self._partial.pop(mid) + list(result or [])
         fut.set_result(result)
 
-    async def command(self, command: str, **args: Any) -> Any:
+    async def command(self, command: str, timeout: float | None = None,
+                      **args: Any) -> Any:
         if not self.connected:
             raise DeviceUnavailable("Music Assistant is not connected")
         mid = uuid.uuid4().hex
@@ -183,7 +189,7 @@ class MAConnection:
             msg["args"] = payload
         try:
             await self._ws.send_str(json.dumps(msg))  # type: ignore[union-attr]
-            return await asyncio.wait_for(fut, COMMAND_TIMEOUT_S)
+            return await asyncio.wait_for(fut, timeout if timeout is not None else COMMAND_TIMEOUT_S)
         except TimeoutError as exc:
             raise DeviceUnavailable(f"Music Assistant did not answer {command}") from exc
         finally:
@@ -313,10 +319,11 @@ class MusicAssistantDriver(Driver):
         self._ensure_player_entities()
         self.publish_all()
 
-    async def cmd(self, command: str, **args: Any) -> Any:
+    async def cmd(self, command: str, timeout: float | None = None,
+                  **args: Any) -> Any:
         if self.conn is None or not self.conn.connected:
             raise DeviceUnavailable("Music Assistant is not connected")
-        return await self.conn.command(command, **args)
+        return await self.conn.command(command, timeout=timeout, **args)
 
     # -- registry ---------------------------------------------------------------------
     def _ensure_player_entities(self) -> None:
@@ -758,7 +765,8 @@ class MusicAssistantDriver(Driver):
         uris = await self.resolve_uris(media_ids, media_type, artist, album)
         option = ENQUEUE.get(str(enqueue)) if enqueue else None
         await self.cmd("player_queues/play_media", queue_id=player_id, media=uris, option=option,
-                       radio_mode=True if radio_mode else None, user=str(user) if user else None)
+                       radio_mode=True if radio_mode else None, user=str(user) if user else None,
+                       timeout=PLAY_MEDIA_TIMEOUT_S)
 
     async def play_announcement(self, player_id: str, url: str, use_pre_announce: Any = None,
                                 announce_volume: Any = None, pre_announce_url: str | None = None) -> None:
