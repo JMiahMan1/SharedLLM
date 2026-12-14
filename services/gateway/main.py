@@ -111,6 +111,7 @@ from services.gateway import (
     garden_routes,
     helper_routes,
     hub_registry_routes,
+    kiosk_routes,
     light_group_routes,
     local_ai,
     mdm,
@@ -1167,6 +1168,7 @@ app.include_router(stt_vocabulary_routes.router)  # The household's names for th
 app.include_router(camera_live_routes.router)  # Real-time camera video (go2rtc)
 app.include_router(discovery_routes.router)  # New devices
 app.include_router(echo_dropin_routes.router)  # Echo Drop-In status, hangup, and WebSocket audio proxy
+app.include_router(kiosk_routes.router)  # Kiosk satellite WebSocket and device proxy
 app.include_router(echo_ota_routes.router)  # Echo OTA status and update-all
 app.include_router(firmware_routes.router)  # Firmware page: versions, updates, install
 app.include_router(voice_hold_music_routes.router)  # Voice satellites' hold music (HomeHub setting)

@@ -1440,6 +1440,14 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
 
     bridge = _echo_dropin_bridge.EchoDropInBridge()
     app.state.echo_dropin_bridge = bridge
+    runtime.hub.echo_dropin_bridge = bridge
+
+    from services.homehub.drivers.jarvis_kiosk import JarvisKioskHub
+
+    jarvis_kiosk = JarvisKioskHub(runtime.hub)
+    jarvis_kiosk.ensure_driver()
+    runtime.jarvis_kiosk = jarvis_kiosk
+    app.state.jarvis_kiosk = jarvis_kiosk
 
     from services.homehub.echo_tunnel import EchoTunnelManager
 
@@ -1511,6 +1519,22 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
             log.exception("echo drop-in websocket failed for node %s", node)
             with contextlib.suppress(Exception):
                 await websocket.close(code=1011, reason=f"echo drop-in failed: {type(exc).__name__}"[:120])
+
+    @app.get("/hub/kiosk/devices")
+    async def kiosk_devices(request: Request) -> list[dict[str, Any]]:
+        """Connected/registered Jarvis kiosk satellites (any authenticated caller may read)."""
+        principal(request)
+        return jarvis_kiosk.devices_list()
+
+    @app.websocket("/hub/kiosk/ws")
+    async def kiosk_ws(websocket: WebSocket) -> None:
+        """Authenticated kiosk satellite WebSocket (bearer / X-Internal-Secret / ?token=)."""
+        principal = _ws_authenticate(websocket)
+        if principal is None:
+            await websocket.close(code=1008, reason="Unauthorized")
+            return
+        await websocket.accept()
+        await jarvis_kiosk.handle_connection(websocket)
 
     # ---- Echo Tunnel Routes ----
 

@@ -69,6 +69,9 @@ class DropInNode:
     #: The hardware node as hassmic names it ("echo-dot-3-1a5cba"): what the
     #: peer Echo answers to in its Drop In network.
     peer_node: str | None = None
+    #: True when this node's HomeHub device is a Jarvis kiosk satellite, so the
+    #: call is routed through the jarvis_kiosk service instead of esphome.
+    is_kiosk: bool = False
 
     @property
     def active(self) -> bool:
@@ -279,6 +282,20 @@ def _link_hardware(nodes: dict[str, DropInNode], states: list[dict] | None, enti
         if device is None:
             continue
         node.device_id = device_id
+        # A Jarvis kiosk satellite device routes its Drop In through the
+        # jarvis_kiosk service instead of esphome.{node}_drop_in.
+        manufacturer = str(device.get("manufacturer") or "")
+        model = str(device.get("model") or "")
+        identifiers = device.get("identifiers") or []
+        is_kiosk = (
+            manufacturer == "Jarvis"
+            or model == "Jarvis Android Kiosk"
+            or any(
+                isinstance(ident, (list, tuple)) and len(ident) >= 1 and str(ident[0]) == "jarvis_kiosk"
+                for ident in identifiers
+            )
+        )
+        node.is_kiosk = bool(is_kiosk)
         hardware = _hardware_node(device)
         if hardware:
             node.service_node = _slug(hardware, "_")
@@ -704,16 +721,32 @@ async def _start(req: DropInRequest, user_context: UserContext, nodes: dict[str,
     # The action is named for the ESPHome hardware ("echo_show_8_624568"), not the
     # renamed Echo ("jarvis_show"); the target is the node name the peer's hassmic
     # matches on ("echo-dot-3-1a5cba"). Both fall back to the entity slugs when the
-    # registries could not say.
-    try:
-        called = await ha_client.call_service(
-            hub_url, hub_token, "esphome", f"{source.service_node or source.node}_drop_in",
-            service_data={"target": destination.peer_node or destination.node},
-        )
-    except Exception as exc:
-        log.warning("[drop_in] %s -> %s could not be started: %s", source.service_node or source.node,
-                    destination.peer_node or destination.node, exc)
-        return ExecutionResult.fail(f"Drop In could not start: {exc}.", service="drop_in")
+    # registries could not say. A Jarvis kiosk source is called through the
+    # jarvis_kiosk.drop_in service instead of esphome.{node}_drop_in.
+    if source.is_kiosk:
+        try:
+            called = await ha_client.call_service(
+                hub_url, hub_token, "jarvis_kiosk", "drop_in",
+                service_data={
+                    "source": source.peer_node or source.node,
+                    "target": destination.peer_node or destination.node,
+                    "target_kind": "kiosk" if destination.is_kiosk else "echo",
+                },
+            )
+        except Exception as exc:
+            log.warning("[drop_in] kiosk %s -> %s could not be started: %s",
+                        source.node, destination.node, exc)
+            return ExecutionResult.fail(f"Drop In could not start: {exc}.", service="drop_in")
+    else:
+        try:
+            called = await ha_client.call_service(
+                hub_url, hub_token, "esphome", f"{source.service_node or source.node}_drop_in",
+                service_data={"target": destination.peer_node or destination.node},
+            )
+        except Exception as exc:
+            log.warning("[drop_in] %s -> %s could not be started: %s", source.service_node or source.node,
+                        destination.peer_node or destination.node, exc)
+            return ExecutionResult.fail(f"Drop In could not start: {exc}.", service="drop_in")
     if not called.get("ok"):
         error = str(called.get("error") or "the hub refused it")
         log.warning("[drop_in] %s -> %s failed: %s", source.service_node or source.node,
