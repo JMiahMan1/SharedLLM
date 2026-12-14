@@ -303,9 +303,9 @@ async def test_remember_personal_statements_extract_but_task_reminders_do_not(mo
 
 
 async def test_leading_bullets_are_stripped_from_stored_facts(monkeypatch):
-    """Leading • / - / * noise is stripped before deduping and ingesting."""
+    """Leading bullet / - / * noise is stripped before deduping and ingesting."""
     cleaned = history._unique_facts(
-        ["• User's dog is Rex", "- User likes dark roast", "* User lives in Berlin"]
+        ["\u2022 User's dog is Rex", "- User likes dark roast", "* User lives in Berlin"]
     )
     assert cleaned == ["User's dog is Rex", "User likes dark roast", "User lives in Berlin"]
 

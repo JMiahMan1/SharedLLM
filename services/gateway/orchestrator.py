@@ -2985,7 +2985,7 @@ def _speaker_line(creds: ResolvedCredentials | None) -> str:
                 "spoken on a shared speaker are never saved as personal facts. If they ask who you think "
                 "they are, why you did not recognise them, or ask you to remember them, tell them they can "
                 "teach you their voice right here by saying 'learn my voice, I'm <name>' (or enrol in the "
-                "Jarvis app under Identity → Vocal Signature).")
+                "Jarvis app under Identity > Vocal Signature).")
     how = " (recognised by their voice)" if getattr(creds, "identified_by", None) == "voice" else ""
     return f"Speaker: {user}{how}."
 

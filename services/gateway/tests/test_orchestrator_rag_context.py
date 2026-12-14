@@ -230,7 +230,7 @@ def test_the_household_never_promises_to_remember_a_spoken_name():
     assert "never claim you can remember their name" in line
     assert "names spoken on a shared speaker are never saved" in line
     assert "learn my voice, I'm <name>" in line
-    assert "Identity → Vocal Signature" in line
+    assert "Identity > Vocal Signature" in line
     # Empty user is treated the same as the household.
     line = orchestrator._speaker_line(orchestrator.ResolvedCredentials(user=""))
     assert "learn my voice, I'm <name>" in line

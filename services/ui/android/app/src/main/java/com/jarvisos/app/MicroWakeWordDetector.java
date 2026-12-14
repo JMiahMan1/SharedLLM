@@ -19,11 +19,11 @@ import java.nio.channels.FileChannel;
  *
  * <p>Supports two streaming model layouts:
  * <ul>
- *   <li>{@code interpreter.getInputTensorCount() == 1} — TFLite Resource Variable
+ *   <li>{@code interpreter.getInputTensorCount() == 1} - TFLite Resource Variable
  *   streaming model (ESPHome microWakeWord v2). Calls
  *   {@link org.tensorflow.lite.Interpreter#resetVariableTensors()} on load/reset
  *   and accumulates {@code inputShape[1]} feature frames per inference.</li>
- *   <li>{@code interpreter.getInputTensorCount() > 1} — explicit state-tensor
+ *   <li>{@code interpreter.getInputTensorCount() > 1} - explicit state-tensor
  *   streaming model. Allocates state buffers for inputs {@code 1..N-1} and copies
  *   outputs {@code 1..N-1} back into the input state buffers via
  *   {@link org.tensorflow.lite.Interpreter#runForMultipleInputsOutputs(Object[],
