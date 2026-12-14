@@ -406,6 +406,18 @@ const Wander = () => {
     },
     [phone],
   );
+  // A notification can choose the member through ?person= instead of a tap.
+  // Raise that card once too, without fighting a later manual sheet drag.
+  const raisedMemberRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusMember) {
+      raisedMemberRef.current = null;
+      return;
+    }
+    if (!phone || raisedMemberRef.current === focusMember) return;
+    raisedMemberRef.current = focusMember;
+    setSheetSnap('half');
+  }, [phone, focusMember]);
 
   // All Trips already owns a history entry of its own, so Back closes it
   // there; guarding the sheet would sit on top of that entry and swallow it.
