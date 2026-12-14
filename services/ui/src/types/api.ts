@@ -2787,6 +2787,7 @@ export interface MeetupResponse {
   skipped: { user_id: string; reason: string }[];
   places: MeetupPlace[];
   fuel_prices?: FuelPrices;
+  nearby_available?: boolean;
 }
 
 export interface DirectionsResponse {

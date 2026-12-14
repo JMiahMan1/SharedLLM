@@ -62,9 +62,9 @@ describe('MeetupPanel', () => {
 
   it('sends the chosen people and mode to getMeetup', async () => {
     renderPanel({ focusUsername: 'jordan' });
-    await waitFor(() => expect(api.getMeetup).toHaveBeenCalledWith('jordan,parent', 'driving'));
+    await waitFor(() => expect(api.getMeetup).toHaveBeenCalledWith('jordan,parent', 'driving', undefined, expect.anything(), undefined));
     await userEvent.click(screen.getByRole('radio', { name: /walk/i }));
-    await waitFor(() => expect(api.getMeetup).toHaveBeenCalledWith('jordan,parent', 'walking'));
+    await waitFor(() => expect(api.getMeetup).toHaveBeenCalledWith('jordan,parent', 'walking', undefined, expect.anything(), undefined));
   });
 
   it('shows each place with per-person times and a Fairest tag on the first', async () => {
@@ -113,7 +113,6 @@ describe('MeetupPanel', () => {
   it('selects a row and hands the place to directions', async () => {
     const onSelect = vi.fn();
     const onDirections = vi.fn();
-    const selected = { value: null as number | null };
     const { rerender } = render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <MeetupPanel
@@ -125,7 +124,6 @@ describe('MeetupPanel', () => {
           selected={null}
           onSelect={(i) => {
             onSelect(i);
-            selected.value = i;
           }}
         />
       </QueryClientProvider>,
@@ -148,5 +146,67 @@ describe('MeetupPanel', () => {
     );
     await userEvent.click(screen.getByTestId('meetup-directions'));
     expect(onDirections).toHaveBeenCalledWith({ name: 'School', lat: 39.7484, lon: -104.9998 });
+  });
+
+  it('shows Saved places pressed and the four kinds unpressed', () => {
+    renderPanel();
+    expect(screen.getByTestId('meetup-kind-saved')).toHaveAttribute('aria-pressed', 'true');
+    for (const kind of ['food', 'park', 'fuel', 'shop']) {
+      expect(screen.getByTestId(`meetup-kind-${kind}`)).toHaveAttribute('aria-pressed', 'false');
+    }
+  });
+
+  it('toggles kinds and passes them as the 5th getMeetup argument', async () => {
+    renderPanel({ focusUsername: 'jordan' });
+    await waitFor(() => expect(api.getMeetup).toHaveBeenCalled());
+    await userEvent.click(screen.getByTestId('meetup-kind-food'));
+    await waitFor(() => expect(api.getMeetup).toHaveBeenLastCalledWith('jordan,parent', 'driving', undefined, expect.anything(), ['food']));
+    await userEvent.click(screen.getByTestId('meetup-kind-fuel'));
+    await waitFor(() => expect(api.getMeetup).toHaveBeenLastCalledWith('jordan,parent', 'driving', undefined, expect.anything(), ['food', 'fuel']));
+    expect(screen.getByTestId('meetup-kind-saved')).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(screen.getByTestId('meetup-kind-saved'));
+    expect(screen.getByTestId('meetup-kind-saved')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('meetup-kind-food')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('meetup-kind-fuel')).toHaveAttribute('aria-pressed', 'false');
+    // Saved places means no kinds filter (undefined); the initial call already used it.
+    expect(api.getMeetup).toHaveBeenCalledWith('jordan,parent', 'driving', undefined, expect.anything(), undefined);
+  });
+
+  it('shows kind, brand, and address for a nearby place row', async () => {
+    vi.mocked(api.getMeetup).mockResolvedValue({
+      ...PLACES,
+      places: [
+        { name: 'Diner', lat: 1, lon: 2, max_s: 300, per_person: { jordan: 300, parent: 200 }, kind: 'food', brand: 'Chain', address: '1 Main St' },
+      ],
+    } as never);
+    renderPanel({ focusUsername: 'jordan' });
+    expect(await screen.findByText('Food - Chain - 1 Main St')).toBeInTheDocument();
+  });
+
+  it('shows fuel prices with diesel when provided', async () => {
+    vi.mocked(api.getMeetup).mockResolvedValue({
+      ...PLACES,
+      fuel_prices: { source: 'EIA', regular: 3.259, diesel: 3.899 },
+    } as never);
+    renderPanel({ focusUsername: 'jordan' });
+    expect(await screen.findByTestId('meetup-fuel-prices')).toHaveTextContent('Regular about $3.26, diesel about $3.90 (EIA)');
+  });
+
+  it('shows the unavailable text when nearby search is unavailable', async () => {
+    vi.mocked(api.getMeetup).mockResolvedValue({
+      ...PLACES,
+      places: [],
+      nearby_available: false,
+    } as never);
+    renderPanel({ focusUsername: 'jordan' });
+    expect(await screen.findByText('Place search is unavailable right now. Try Saved places.')).toBeInTheDocument();
+  });
+
+  it('shows a kind-specific empty message when a kind was asked', async () => {
+    vi.mocked(api.getMeetup).mockResolvedValue({ ...PLACES, places: [] } as never);
+    renderPanel({ focusUsername: 'jordan' });
+    await screen.findByText('None of your saved places work for everyone. Save a place on the map to use it here.');
+    await userEvent.click(screen.getByTestId('meetup-kind-food'));
+    expect(await screen.findByText('No food found between everyone.')).toBeInTheDocument();
   });
 });
