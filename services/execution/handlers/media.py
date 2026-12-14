@@ -252,7 +252,7 @@ async def resolve_entity(req: MediaPlayRequest, ha_url: str, ha_token: str, medi
             return ha_client.sanitize_entity_id("media_player", req.device_name)
 
     if idx is not None:
-        sat = ctx.voice_satellite
+        sat = getattr(ctx, "voice_satellite", None)
         by_state = {s.get("entity_id"): s.get("state") for s in states}
         def _rank(eid: str) -> tuple:
             cap = idx.get(eid) or {}
@@ -480,8 +480,8 @@ async def _play_message(ctx, entity_id: str, said: str, idx=None) -> str:
     'Playing {said} on {name}.' using the device's alias / name_by_user (never a raw entity id)."""
     if idx is None:
         idx = await _spoken_index(ctx)
-    local = bool(ctx.voice_satellite and idx is not None
-                 and idx.device_of(entity_id) == idx.device_of(ctx.voice_satellite))
+    local = bool(getattr(ctx, "voice_satellite", None) and idx is not None
+                 and idx.device_of(entity_id) == idx.device_of(getattr(ctx, "voice_satellite", None)))
     player = await spoken_player_name(ctx, entity_id, idx)
     if local:
         return f"Playing {said}." if said else "Playing."
