@@ -18,6 +18,7 @@ import android.media.AudioRecord;
 import android.media.AudioRecordingConfiguration;
 import android.media.MediaRecorder;
 import android.media.audiofx.AcousticEchoCanceler;
+import android.media.audiofx.NoiseSuppressor;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -165,8 +166,12 @@ public final class AssistService extends Service {
     private volatile AudioRecord record;
     /** The echo canceller on the capture, so Jarvis's own speaker is not heard as a question. */
     private AcousticEchoCanceler echoCanceler;
+    /** The noise suppressor on the capture (guarded, API 23+). */
+    private NoiseSuppressor noiseSuppressor;
     /** Set while the canceller is attached: barge-in may then trust the room's own loudness. */
     private volatile boolean echoCancelled;
+    /** Set while the noise suppressor is attached. */
+    private volatile boolean noiseSuppressed;
     private Thread capture;
     private Thread speaker;
     private final Object captureLock = new Object();
@@ -189,6 +194,16 @@ public final class AssistService extends Service {
     private volatile long firstSentenceAt;
     /** When the line now playing started (elapsed realtime), so its first moment is never read as barge-in. */
     private volatile long playbackStartedAt;
+    /** AGC + talker-margin VAD on the capture (pure Java, no android.*). */
+    private MicDspProcessor micDsp;
+    /** On-device micro wake-word detector ("hey jarvis"), null when unavailable. */
+    private MicroWakeWordDetector wakeDetector;
+    /** Wake arbitration daemon (kiosk UDP 2330 always; HMA1 UDP 28930 when configured). */
+    private WakeArbitrator wakeArbitrator;
+    /** How long (ms) after speaking ends to re-open capture without a wake word. */
+    private volatile int followUpWindowMs = 0;
+    /** Whether the mic is currently open for a follow-up (no wake word required). */
+    private volatile boolean followUpOpen;
 
     @Override
     public void onCreate() {
@@ -242,6 +257,7 @@ public final class AssistService extends Service {
         wakeMode = false;
         cancelAck();
         stopCapture();
+        stopWakeChain();
         unwatchInputs();
         if (player != null) player.stop();
         // The speaker waits on this lock: without the wake-up it never sees the
@@ -446,8 +462,18 @@ public final class AssistService extends Service {
     private void afterAnswer() {
         boolean followUp = lastReply.trim().endsWith("?");
         if (wakeMode || followUp) {
+            // Re-open capture; a follow-up question needs no new wake word.
             beginTurn();
+        } else if (followUpWindowMs > 0) {
+            // Re-open capture briefly after the window for a follow-up, no wake word required.
+            main.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (alive.get() && STATE_IDLE.equals(state)) beginTurn();
+                }
+            }, followUpWindowMs);
         } else {
+            // Turn fully done: release the duck so peers can speak again.
+            broadcastDuck(false);
             stopSelf();
         }
     }
@@ -456,6 +482,8 @@ public final class AssistService extends Service {
         if (wakeMode) {
             beginTurn();
         } else {
+            // Turn fully done: release the duck so peers can speak again.
+            broadcastDuck(false);
             stopSelf();
         }
     }
@@ -495,6 +523,59 @@ public final class AssistService extends Service {
         }
     }
 
+    /** Attach Android's noise suppressor to the capture when available (API 23+, minSdk 28). */
+    private void attachNoiseSuppressor(AudioRecord active) {
+        noiseSuppressed = false;
+        if (noiseSuppressor != null) {
+            try {
+                noiseSuppressor.release();
+            } catch (Exception ignored) {
+            }
+            noiseSuppressor = null;
+        }
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
+            if (!NoiseSuppressor.isAvailable()) return;
+            NoiseSuppressor ns = NoiseSuppressor.create(active.getAudioSessionId());
+            if (ns == null) return;
+            noiseSuppressor = ns;
+            noiseSuppressed = true;
+        } catch (Exception e) {
+            Log.w(TAG, "wake word: could not attach the noise suppressor: " + e.getMessage());
+        }
+    }
+
+    /** Start the AGC/VAD processor and (when waking on "hey jarvis") the on-device detector + arbitrator. */
+    private void startWakeChain() {
+        micDsp = new MicDspProcessor();
+        micDsp.setTargetDb(-26.0);
+        micDsp.setMode(MicDspProcessor.Mode.NORMAL);
+        if (wakeMode && MicroWakeWordDetector.wakePhrase().equals(wakePhrase())) {
+            wakeDetector = new MicroWakeWordDetector(this);
+            wakeArbitrator = new WakeArbitrator(this, new WakeArbitrator.Listener() {
+                @Override public void onPeerDuck(boolean active) {
+                    // A peer is speaking: duck our media so the peer is heard.
+                    MediaPlaybackService.setDucked(active, 0.20f);
+                }
+                @Override public void onPeerRing(String peerId, boolean ringing) {}
+                @Override public void onPeerStop(String peerId, int stopId) {}
+                @Override public void onPeerBeacon(String node, String ip) {}
+            });
+            wakeArbitrator.setMeshKey(null, null); // kiosk-only by default; HMA1 when a mesh key is provisioned
+            wakeArbitrator.start();
+        }
+    }
+
+    /** Stop the wake chain and release the arbitrator. */
+    private void stopWakeChain() {
+        if (wakeArbitrator != null) {
+            wakeArbitrator.stop();
+            wakeArbitrator = null;
+        }
+        wakeDetector = null;
+        micDsp = null;
+    }
+
     private void startCapture() {
         if (!hasMic()) {
             emit(EV_ERROR, "Jarvis needs the microphone.", 0);
@@ -518,6 +599,10 @@ public final class AssistService extends Service {
                 // Cancel the phone's own speaker out of the capture: without this
                 // Jarvis hears his own answer and cuts himself off mid-sentence.
                 attachEchoCanceler(record);
+                // Reduce background noise so the AGC and wake word hear the talker.
+                attachNoiseSuppressor(record);
+                // Start the pure-Java AGC/VAD chain and, in wake mode, the on-device detector.
+                startWakeChain();
                 // Reading a Bluetooth microphone can move the link to the call
                 // profile, which takes A2DP (the phone player) away. Listen on
                 // the phone's own mic; only a spoken turn may ever use the headset.
@@ -544,6 +629,7 @@ public final class AssistService extends Service {
 
     private void stopCapture() {
         capturing = false;
+        stopWakeChain();
         synchronized (captureLock) {
             // Ask before releasing: getActiveRecordingConfigurations() counts this
             // recorder too, and "more than one" is what says a call owns the route.
@@ -567,6 +653,15 @@ public final class AssistService extends Service {
             }
             echoCanceler = null;
         }
+        if (noiseSuppressor != null) {
+            try {
+                noiseSuppressor.release();
+            } catch (Exception ignored) {
+                // released already
+            }
+            noiseSuppressor = null;
+        }
+        noiseSuppressed = false;
         echoCancelled = false;
         if (active == null) return;
         try {
@@ -701,6 +796,8 @@ public final class AssistService extends Service {
     }
 
     private static String productName(AudioDeviceInfo device) {
+        // getProductName() is API 29+: minSdk is 28, so guard the call.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "unnamed";
         try {
             CharSequence name = device.getProductName();
             return name == null || name.length() == 0 ? "unnamed" : name.toString();
@@ -757,6 +854,13 @@ public final class AssistService extends Service {
      * Twenty milliseconds at a time: is this speech, has the turn ended, and is
      * someone talking over the answer. The pre-roll keeps the first syllable,
      * which is the one a threshold always clips.
+     *
+     * <p>Every captured frame is split into two 10 ms halves: the raw pre-gain PCM
+     * is kept for the on-device micro wake-word detector, while the AGC-normalized
+     * PCM (from {@link MicDspProcessor}) is what goes to STT/voiceprint. In
+     * continuous {@link #wakeMode} with the "hey jarvis" phrase and an available
+     * on-device detector, a local trigger gates the turn through
+     * {@link WakeArbitrator#arbitrateWake} so a closer Echo/kiosk can win instead.
      */
     private void captureLoop() {
         byte[] frame = new byte[VoiceTurnRules.FRAME_BYTES];
@@ -766,6 +870,11 @@ public final class AssistService extends Service {
         int silenceMs = 0;
         int totalMs = 0;
         int loudMs = 0;
+        // Wake-detection accumulator across 10 ms hops (480 samples = 30 ms frame).
+        short[] wakeAccum = new short[MicroWakeWordFeatures.FRAME_SIZE];
+        int wakeAccumPos = 0;
+        // Whether a local wake grant has opened the current turn (wake mode only).
+        boolean wakeGranted = !wakeMode;
         while (alive.get() && !Thread.currentThread().isInterrupted()) {
             // Take the recorder once: a restart on a route change releases this
             // one while the thread is still in read(), and the thread must not
@@ -782,10 +891,48 @@ public final class AssistService extends Service {
                 if (active != record || !alive.get()) break;
                 continue;
             }
+            int nSamples = read / 2;
+            short[] pcm = new short[nSamples];
+            for (int i = 0; i < nSamples; i++) {
+                pcm[i] = (short) ((frame[i * 2] & 0xFF) | ((frame[i * 2 + 1] & 0xFF) << 8));
+            }
+            // Raw pre-gain copy for the wake-word detector (never the AGC output).
+            short[] rawPcm = pcm.clone();
+
+            // AGC + talker-margin VAD on the PCM that goes to STT/voiceprint.
+            if (micDsp != null) {
+                micDsp.process(pcm, 0, Math.min(160, nSamples));
+                if (nSamples > 160) micDsp.process(pcm, 160, nSamples - 160);
+                micDsp.stepVad();
+            }
+            // Write AGC-normalized PCM back to the frame bytes for the turn buffer.
+            for (int i = 0; i < nSamples; i++) {
+                frame[i * 2] = (byte) (pcm[i] & 0xFF);
+                frame[i * 2 + 1] = (byte) ((pcm[i] >> 8) & 0xFF);
+            }
+
             int rms = VoiceWav.rms(frame, 0, read);
             floor = VoiceTurnRules.nextFloor(floor, rms);
             boolean loud = VoiceTurnRules.speech(rms, floor);
             emit(EV_LEVEL, "", Math.min(100, rms / 40));
+
+            // Local micro wake-word detection (raw pre-gain PCM), "hey jarvis" only.
+            if (wakeMode && wakeDetector != null && micDsp != null && !wakeGranted) {
+                int hop = 0;
+                while (hop + 160 <= nSamples) {
+                    System.arraycopy(rawPcm, hop, wakeAccum, wakeAccumPos, 160);
+                    wakeAccumPos += 160;
+                    hop += 160;
+                    if (wakeAccumPos >= MicroWakeWordFeatures.FRAME_SIZE) {
+                        if (wakeDetector.feedFrame(wakeAccum, 0, MicroWakeWordFeatures.FRAME_SIZE)) {
+                            onWakeTriggered();
+                            wakeGranted = true;
+                        }
+                        wakeAccumPos = 0;
+                    }
+                }
+                // Carry any leftover samples (less than a hop) is dropped; fine for detection.
+            }
 
             if (STATE_SPEAKING.equals(state)) {
                 loudMs = loud ? loudMs + VoiceTurnRules.FRAME_MS : 0;
@@ -800,6 +947,8 @@ public final class AssistService extends Service {
                     turn.reset();
                     preRoll.clear();
                     setState(STATE_LISTENING);
+                    wakeGranted = !wakeMode;
+                    broadcastDuck(false);
                 }
                 continue;
             }
@@ -809,6 +958,13 @@ public final class AssistService extends Service {
                 speechMs = 0;
                 silenceMs = 0;
                 totalMs = 0;
+                turn.reset();
+                preRoll.clear();
+                continue;
+            }
+
+            // In wake mode, only record a turn once the local wake detector granted it.
+            if (wakeMode && !wakeGranted) {
                 turn.reset();
                 preRoll.clear();
                 continue;
@@ -833,13 +989,14 @@ public final class AssistService extends Service {
             }
 
             if (speechMs >= VoiceTurnRules.MIN_SPEECH_MS && VoiceTurnRules.endOfTurn(speechMs, silenceMs, totalMs)) {
-                byte[] pcm = turn.toByteArray();
+                byte[] pcmTurn = turn.toByteArray();
                 turn.reset();
                 preRoll.clear();
                 speechMs = 0;
                 silenceMs = 0;
                 totalMs = 0;
-                finishTurn(pcm);
+                wakeGranted = !wakeMode;
+                finishTurn(pcmTurn);
             } else if (VoiceTurnRules.nothingHeard(speechMs) && totalMs > 8000) {
                 // Nothing said: with the wake word on, keep waiting quietly.
                 if (!wakeMode) {
@@ -853,6 +1010,30 @@ public final class AssistService extends Service {
                 preRoll.clear();
             }
         }
+    }
+
+    /** A local micro wake-word trigger: arbitrate against peers before opening the turn. */
+    private void onWakeTriggered() {
+        if (!wakeMode || wakeArbitrator == null) return;
+        double energyDb = micDsp != null ? micDsp.talkerDb() : -40.0;
+        int snrDb100 = micDsp != null ? (int) micDsp.snrDb100() : 0;
+        boolean won = wakeArbitrator.arbitrateWake("hey jarvis", energyDb, snrDb100, 0, 700);
+        if (!won) {
+            // A closer Echo/kiosk won: drop the turn cleanly and keep listening.
+            Log.i(TAG, "wake arbitration lost; dropping the turn");
+            wakeGranted = false;
+            emit(EV_LEVEL, "", 0);
+        } else {
+            Log.i(TAG, "wake arbitration won; opening the turn");
+            broadcastDuck(true);
+        }
+    }
+
+    /** Broadcast duck state to peers (HMA1) and local media playback. */
+    private void broadcastDuck(boolean active) {
+        if (wakeArbitrator != null) wakeArbitrator.broadcastDuck(active);
+        // Duck local media while this turn is speaking so the answer is heard.
+        MediaPlaybackService.setDucked(active, 0.20f);
     }
 
     // ---- the notification ---------------------------------------------------

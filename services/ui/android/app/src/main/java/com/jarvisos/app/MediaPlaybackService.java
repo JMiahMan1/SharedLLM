@@ -56,6 +56,10 @@ public class MediaPlaybackService extends Service {
     private static volatile int lastVolume = 70;
     private static volatile NativeSendspinPlayer nativePlayer;
     private static volatile MediaPlaybackService instance;
+    /** When kiosk mode is on, the native Sendspin player reconnects continuously. */
+    private static volatile boolean kioskMode;
+    /** Exponential backoff counter for kiosk reconnects. */
+    private static volatile int reconnectAttempts;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wakeLock;
@@ -141,6 +145,12 @@ public class MediaPlaybackService extends Service {
         return wasPlaying;
     }
 
+    /** Duck/unduck the active native player (kiosk hardware arbitration + alarm). */
+    static void setDucked(boolean active, float gain) {
+        NativeSendspinPlayer p = nativePlayer;
+        if (p != null) p.setDucked(active, gain);
+    }
+
     static void stop(Context context) {
         // stopService is always allowed. startService with a "stop" action is
         // refused from the background (Android 8+), which is where a paused
@@ -210,6 +220,8 @@ public class MediaPlaybackService extends Service {
             String name = intent.getStringExtra("playerName");
             if (name != null && !name.isEmpty()) lastPlayerName = name;
             lastVolume = intent.getIntExtra("volume", lastVolume);
+            kioskMode = intent.getBooleanExtra("kioskMode", false);
+            reconnectAttempts = 0;
             startNative();
             publish();
             return START_NOT_STICKY;
@@ -260,6 +272,9 @@ public class MediaPlaybackService extends Service {
                         publish();
                     }
                     releaseLocks();
+                    // Kiosk mode: keep Music Assistant Sendspin connected
+                    // continuously with exponential backoff reconnects.
+                    if (kioskMode) scheduleReconnect();
                 });
             }
         });
@@ -313,6 +328,15 @@ public class MediaPlaybackService extends Service {
         if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
         wakeLock = null;
         wifiLock = null;
+    }
+
+    /** Reconnect the native player after an exponential backoff (kiosk mode only). */
+    private void scheduleReconnect() {
+        int delayMs = Math.min(1000 * (1 << Math.min(reconnectAttempts, 10)), 30_000);
+        reconnectAttempts++;
+        main.postDelayed(() -> {
+            if (kioskMode && nativePlayer == null) startNative();
+        }, delayMs);
     }
 
     @Override
