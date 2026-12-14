@@ -44,4 +44,23 @@ test('the phone person card shows a member and a watch can be set and undone', a
   await expect(page.getByTestId('person-card')).toHaveCount(0);
   await expect(page.getByTestId('wander-sheet-family')).toBeVisible();
   await expect(sheet).toHaveAttribute('data-snap', 'half');
+
+  // The card's own Close button returns to the same family list.
+  await page.getByTestId('member-row-jordan').click();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByTestId('person-card')).toHaveCount(0);
+  await expect(page.getByTestId('wander-sheet-family')).toBeVisible();
+});
+
+test('a person notification opens the phone card at half height', async ({ page }, info) => {
+  test.skip((info.project.use.viewport?.width ?? 1000) > 500, 'phone layout only');
+  await mockHome(page, 'admin');
+  await mockHealth(page);
+  await mockBible(page);
+  await mockFamilyPages(page);
+  await page.goto('/wander?person=jordan');
+
+  await expect(page.getByTestId('person-card')).toBeVisible();
+  await expect(page.getByTestId('person-card-name')).toHaveText('Jordan');
+  await expect(page.getByTestId('wander-sheet')).toHaveAttribute('data-snap', 'half');
 });
