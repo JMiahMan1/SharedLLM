@@ -220,6 +220,8 @@ import type {
   PlaceSearchResponse,
   DirectionsResponse,
   MeetupResponse,
+  NearbyKind,
+  NearbyPlacesResponse,
   Workout,
   WorkoutsResponse,
   StepsResponse,
@@ -444,6 +446,8 @@ export type {
   RouteStep,
   MeetupResponse,
   MeetupPlace,
+  NearbyKind,
+  NearbyPlacesResponse,
   TripsResponse,
   TripRouteResponse,
   Workout,
@@ -2876,15 +2880,37 @@ export const api = {
     return resp.data;
   },
 
+  /** Nearby places around a point, filtered by kind (GET /api/geo/places/nearby). */
+  async getNearbyPlaces(
+    near: { lat: number; lon: number },
+    kinds: NearbyKind[],
+    opts: { radiusM?: number; limit?: number; diesel?: boolean } = {},
+    signal?: AbortSignal,
+  ): Promise<NearbyPlacesResponse> {
+    const params: Record<string, string | number> = {
+      near: `${near.lat.toFixed(5)},${near.lon.toFixed(5)}`,
+      kinds: kinds.join(','),
+    };
+    if (opts.radiusM !== undefined) params.radius_m = opts.radiusM;
+    if (opts.limit !== undefined) params.limit = opts.limit;
+    // Only request diesel pricing when the household actually has a diesel vehicle.
+    if (opts.diesel) params.fuel = 'diesel';
+    const resp = await apiClient.get('/api/geo/places/nearby', { params, signal });
+    return resp.data;
+  },
+
   /** Places where the given people can all get soonest (by OSRM table). */
   async getMeetup(
     people: string,
     mode: 'driving' | 'walking',
     candidates?: string,
     signal?: AbortSignal,
+    kinds?: NearbyKind[],
   ): Promise<MeetupResponse> {
-    const params: { people: string; mode: 'driving' | 'walking'; candidates?: string } = { people, mode };
+    const params: { people: string; mode: 'driving' | 'walking'; candidates?: string; kinds?: string } = { people, mode };
     if (candidates) params.candidates = candidates;
+    // Only send kinds when explicitly requested so existing callers stay unchanged.
+    if (kinds && kinds.length > 0) params.kinds = kinds.join(',');
     const resp = await apiClient.get('/api/geo/meetup', { params, signal });
     return resp.data;
   },

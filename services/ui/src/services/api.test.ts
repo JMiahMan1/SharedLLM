@@ -142,4 +142,47 @@ describe('api service', () => {
     });
     expect(result).toEqual(mockResult);
   });
+
+  it('getNearbyPlaces should send the right params and include fuel only with diesel', async () => {
+    const mockResult = { available: true, places: [] };
+    vi.mocked(apiClient.get).mockResolvedValue({ data: mockResult } as AxiosResponse);
+
+    await api.getNearbyPlaces({ lat: 39.7392, lon: -104.9903 }, ['food', 'park'], { radiusM: 3000, limit: 20 });
+    expect(apiClient.get).toHaveBeenCalledWith('/api/geo/places/nearby', {
+      params: {
+        near: '39.73920,-104.99030',
+        kinds: 'food,park',
+        radius_m: 3000,
+        limit: 20,
+      },
+      signal: undefined,
+    });
+
+    await api.getNearbyPlaces({ lat: 39.7392, lon: -104.9903 }, ['fuel'], { diesel: true });
+    expect(apiClient.get).toHaveBeenLastCalledWith('/api/geo/places/nearby', {
+      params: {
+        near: '39.73920,-104.99030',
+        kinds: 'fuel',
+        fuel: 'diesel',
+      },
+      signal: undefined,
+    });
+  });
+
+  it('getMeetup should send kinds only when given', async () => {
+    const mockResult = { mode: 'driving', people: ['a', 'b'], skipped: [], places: [] };
+    vi.mocked(apiClient.get).mockResolvedValue({ data: mockResult } as AxiosResponse);
+
+    await api.getMeetup('a,b', 'driving');
+    expect(apiClient.get).toHaveBeenCalledWith('/api/geo/meetup', {
+      params: { people: 'a,b', mode: 'driving' },
+      signal: undefined,
+    });
+
+    await api.getMeetup('a,b', 'driving', undefined, undefined, ['food', 'park']);
+    expect(apiClient.get).toHaveBeenLastCalledWith('/api/geo/meetup', {
+      params: { people: 'a,b', mode: 'driving', kinds: 'food,park' },
+      signal: undefined,
+    });
+  });
 });
