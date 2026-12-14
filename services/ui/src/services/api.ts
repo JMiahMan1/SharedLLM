@@ -92,7 +92,7 @@ import {
   type WakeVoiceSummary,
 } from '../lib/wakeVoice';
 import type { DeviceSortMode, WidgetVisibility, WidgetSize, DeviceEntry, CalendarPerson } from '../types/widget';
-import type { ActiveCall, DropInSettings, ArcadeCastResult, ArcadeScreen, PartyRoomSummary, SavedPlace, SavedPlaceInput, VisitSuggestion } from '../types/api';
+import type { ActiveCall, DropInSettings, ArcadeCastResult, ArcadeScreen, PartyRoomSummary, PersonWatch, SavedPlace, SavedPlaceInput, VisitSuggestion } from '../types/api';
 import type {
   SongJob,
   VoiceCheck,
@@ -459,6 +459,7 @@ export type {
   ActivityGoals,
   SavedPlace,
   SavedPlaceInput,
+  PersonWatch,
   VisitSuggestion,
   PantryGoalIn,
   PantryGoalOut,
@@ -2608,6 +2609,28 @@ export const api = {
 
   async removePlaceReminder(id: string): Promise<{ removed: string }> {
     const resp = await apiClient.delete(`/api/geo/place-reminders/${encodeURIComponent(id)}`);
+    return resp.data;
+  },
+
+  /** The caller's waiting person watches ("tell me when Ava gets home"); fired ones are gone. */
+  async getPersonWatches(): Promise<{ watches: PersonWatch[] }> {
+    const resp = await apiClient.get('/api/geo/person-watches');
+    return resp.data;
+  },
+
+  /** Watch a person: arriving at or leaving a family place, or not being there by HH:MM. */
+  async addPersonWatch(payload: {
+    person: string;
+    zone: string;
+    on: 'arrive' | 'leave' | 'not_there_by';
+    by?: string | null;
+  }): Promise<{ watch: PersonWatch }> {
+    const resp = await apiClient.post('/api/geo/person-watches', payload);
+    return resp.data;
+  },
+
+  async removePersonWatch(id: string): Promise<{ removed: string }> {
+    const resp = await apiClient.delete(`/api/geo/person-watches/${encodeURIComponent(id)}`);
     return resp.data;
   },
 
