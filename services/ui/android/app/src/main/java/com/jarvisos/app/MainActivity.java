@@ -277,7 +277,6 @@ registerPlugin(CommsPlugin.class);
         super.onDestroy();
     }
 
-    @Override
     /** Lazily look up the KioskHardware plugin, in case the bridge was not ready
      *  during {@link #onCreate} (M-4). */
     private KioskHardwarePlugin getKioskHardwarePlugin() {
