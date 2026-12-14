@@ -202,7 +202,7 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
             <MapPin size={11} className="shrink-0 text-purple-400" />
             <span className="min-w-0 truncate">
               {member.lastUpdated ? `Updated ${relativeTime(member.lastUpdated)}` : 'Not reporting'}
-              {activityLabel(member) ? ` | ${activityLabel(member)}` : ''}
+              {activityLabel(member) ? ` · ${activityLabel(member)}` : ''}
             </span>
             {member.battery != null && (
               <span className="flex shrink-0 items-center gap-0.5">
