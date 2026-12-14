@@ -124,7 +124,8 @@ public class KioskHardwarePlugin extends Plugin {
     @PluginMethod
     public void setDucking(PluginCall call) {
         boolean active = call.getBoolean("active", false);
-        float gain = (float) call.getDouble("gain", 0.20);
+        Double gainObj = call.getDouble("gain", 0.20);
+        float gain = gainObj != null ? gainObj.floatValue() : 0.20f;
         MediaPlaybackService.setDucked(active, gain);
         call.resolve();
     }
@@ -224,6 +225,11 @@ public class KioskHardwarePlugin extends Plugin {
         arbitrator.start();
         interceptionEnabled = true;
         call.resolve();
+    }
+
+    /** Public getter for {@link #interceptionEnabled} used by {@link MainActivity#dispatchKeyEvent}. */
+    public boolean isInterceptionEnabled() {
+        return interceptionEnabled;
     }
 
     /* ---------------------------------------------------------------- state */

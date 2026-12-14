@@ -75,7 +75,10 @@ registerPlugin(CommsPlugin.class);
         registerPlugin(KeyboardMediaPlugin.class);
         registerPlugin(AppIconsPlugin.class);
         super.onCreate(savedInstanceState);
-        kioskHardwarePlugin = (KioskHardwarePlugin) getBridge().getPlugin("KioskHardware");
+        com.getcapacitor.PluginHandle handle = getBridge().getPlugin("KioskHardware");
+        if (handle != null && handle.getInstance() instanceof KioskHardwarePlugin) {
+            kioskHardwarePlugin = (KioskHardwarePlugin) handle.getInstance();
+        }
         // The chat's inline video players keep their own iframe navigations
         // (PlayerFrameRules); everything else is Capacitor's as before.
         getBridge().setWebViewClient(new PlayerFrameWebViewClient(getBridge()));
@@ -282,7 +285,7 @@ registerPlugin(CommsPlugin.class);
         // Intercept physical volume/mute keys only when kiosk hardware
         // interception is enabled, so normal phone buttons still work outside
         // kiosk mode.
-        if (kioskHardwarePlugin != null && kioskHardwarePlugin.interceptionEnabled) {
+        if (kioskHardwarePlugin != null && kioskHardwarePlugin.isInterceptionEnabled()) {
             int keyCode = event.getKeyCode();
             if (keyCode == KeyEvent.KEYCODE_VOLUME_UP
                     || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
