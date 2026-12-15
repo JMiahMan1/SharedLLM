@@ -199,9 +199,13 @@ async function blobToBase64(blob: Blob): Promise<string> {
 function playBase64(b64: string, mime: string): Promise<void> {
   return new Promise((resolve) => {
     let settled = false;
+    let url = '';
     const finish = () => {
       if (settled) return;
       settled = true;
+      // Pause and play() rejection fire neither `ended` nor `error`. Revoke on
+      // every settlement so stopping an answer cannot retain its blob URL.
+      if (url) URL.revokeObjectURL(url);
       audioStop = null;
       resolve();
     };
@@ -209,16 +213,10 @@ function playBase64(b64: string, mime: string): Promise<void> {
       const bytes = atob(b64);
       const buffer = new Uint8Array(bytes.length);
       for (let i = 0; i < bytes.length; i += 1) buffer[i] = bytes.charCodeAt(i);
-      const url = URL.createObjectURL(new Blob([buffer], { type: mime || 'audio/wav' }));
+      url = URL.createObjectURL(new Blob([buffer], { type: mime || 'audio/wav' }));
       audio = new Audio(url);
-      audio.onended = () => {
-        URL.revokeObjectURL(url);
-        finish();
-      };
-      audio.onerror = () => {
-        URL.revokeObjectURL(url);
-        finish();
-      };
+      audio.onended = finish;
+      audio.onerror = finish;
       // "Stop talking" pauses the clip, which fires neither event above: without
       // this the speech queue would wait forever on an answer nobody is hearing.
       audioStop = () => {
