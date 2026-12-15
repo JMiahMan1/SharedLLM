@@ -1742,3 +1742,53 @@ class DropInRequest(BaseRequest):
     source_satellite: str | None = Field(
         None, description="assist_satellite.* entity that heard the request; defaults to the voice satellite."
     )
+
+
+class VacuumRequest(BaseRequest):
+    """Room-targeted vacuum commands: clean a room, start/pause/stop/dock, locate, or status.
+
+    ``rooms`` names the areas to clean; ``room`` is the singular alias. ``here`` means the
+    room the speaker (or their voice satellite) is in. ``exclude_occupied`` skips areas a
+    family member is presently in. ``vacuum_name`` picks one vacuum by friendly name, alias
+    or entity id; omitted when only one vacuum exists. ``repeat`` is how many passes.
+    """
+
+    @model_validator(mode="before")
+    @classmethod
+    def map_vacuum_aliases(cls, data: Any) -> Any:
+        """Map common LLM action and target aliases to the canonical fields."""
+        if isinstance(data, dict):
+            data = dict(data)
+            action = data.get("action")
+            if action is not None and isinstance(action, str):
+                low = action.strip().lower()
+                if low in ("clean", "clean_room", "vacuum"):
+                    data["action"] = "clean_room"
+                elif low in ("go", "begin", "run", "start_cleaning"):
+                    data["action"] = "start"
+                elif low in ("halt", "kill", "end", "abort"):
+                    data["action"] = "stop"
+                elif low in ("return_home", "go_home", "home", "base", "charge"):
+                    data["action"] = "dock"
+                elif low in ("find", "locating"):
+                    data["action"] = "locate"
+            if "room" in data and "rooms" not in data:
+                room = data.pop("room")
+                if (isinstance(room, str) and room.strip()) or room is not None:
+                    data["rooms"] = [room]
+            if "vacuum" in data and "vacuum_name" not in data:
+                vac = data.pop("vacuum")
+                if isinstance(vac, str) and vac.strip():
+                    data["vacuum_name"] = vac
+        return data
+
+    action: Literal["clean_room", "start", "pause", "stop", "dock", "locate", "status"] = Field(
+        "start", description="clean_room, start, pause, stop, dock, locate or status."
+    )
+    rooms: list[str] = Field(default_factory=list, description="Area or room names to clean.")
+    room: str | None = Field(None, description="Singular alias for rooms (one room).")
+    here: bool = Field(False, description="Clean the room the speaker or satellite is in.")
+    exclude_occupied: bool = Field(False, description="Skip areas a family member is in.")
+    vacuum_name: str | None = Field(None, description="Friendly name, alias or entity id of the vacuum.")
+    repeat: int = Field(1, ge=1, description="How many cleaning passes.")
+    user_context: UserContext | None = None

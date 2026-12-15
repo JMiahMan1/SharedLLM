@@ -771,6 +771,13 @@ _RAVEN_TOOL_TABLE: tuple[tuple, ...] = (
      "target_room=<room>) places a call that rings their Echo/Jarvis app; if they are not on an Echo the gateway "
      "alerts their app and sends a chat message instead.",
      "payload fields: action, target_room, target_user_id, target_device, source_satellite. action is start, end or status; target_room may be 'room_of:<person>'."),
+    ("VacuumRequest", SVC_EXECUTION, "POST", "/execute/vacuum", False,
+     "Room-targeted vacuum commands: clean one or more rooms, start/pause/stop/dock the vacuum, locate it, or ask where it is. "
+     "``action`` is clean_room, start, pause, stop, dock, locate or status (default start); ``rooms`` lists room or area names; "
+     "``here: true`` means the room the speaker or their voice satellite is in; ``exclude_occupied: true`` skips rooms a "
+     "family member is in; ``vacuum_name`` picks one vacuum by friendly name, alias or entity id; ``repeat`` is pass count.",
+     "payload fields: action, rooms, room, here, exclude_occupied, vacuum_name, repeat, user_context. "
+     "action is clean_room, start, pause, stop, dock, locate or status."),
     ("TodoListRequest", SVC_EXECUTION, "POST", "/execute/todo", False,
      "The home's to-do lists (the hub's shopping list and reminder lists): add items (\"add milk to the shopping "
      "list\"), read what is on a list, tick an item off or back on, remove one, or name the lists. Every "
@@ -1087,6 +1094,7 @@ HUB_TOOLS: frozenset[str] = frozenset({
     "DocumentBroadcastRequest",
     "NightModeRequest",
     "DropInRequest",
+    "VacuumRequest",
 })
 
 #: Said in the tool guide in place of the hub tools while no hub is set up.
