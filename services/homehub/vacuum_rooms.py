@@ -24,6 +24,35 @@ KV_VACUUM_ROOMS = "vacuum_room_maps"
 
 _ROOM_PLACEHOLDER = re.compile(r"^room\s*\d+$")
 
+#: Floor keywords -> normalized floor. Anything a person might say that clearly
+#: means one of the three canonical floors.
+_FLOOR_ALIASES: dict[str, set[str]] = {
+    "downstairs": {
+        "downstairs", "down stairs", "down-stairs", "1st floor", "first floor",
+        "ground floor", "lower level", "ground",
+    },
+    "upstairs": {
+        "upstairs", "up stairs", "up-stairs", "2nd floor", "second floor",
+        "upper level", "upper",
+    },
+    "basement": {"basement", "cellar"},
+}
+
+
+def normalize_floor(value: Any) -> str | None:
+    """Normalize a free-form floor value to ``downstairs``/``upstairs``/``basement``
+    or another lowercased, trimmed string. Empty or None -> None."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    low = text.lower()
+    for floor, aliases in _FLOOR_ALIASES.items():
+        if low in aliases:
+            return floor
+    return low
+
 
 def _normalize(text: Any) -> str:
     """Lower-case, strip everything that is not a letter or digit."""
@@ -76,6 +105,100 @@ class VacuumRoomManager:
         data[entity_id] = vac
         self._save_all(data)
 
+    # -- floor resolution -----------------------------------------------------
+    def _floor_hint(self, text: str) -> str | None:
+        """Unmistakable floor keyword (downstairs/upstairs/basement) in text."""
+        low = text.lower()
+        if "downstairs" in low:
+            return "downstairs"
+        if "upstairs" in low:
+            return "upstairs"
+        if "basement" in low:
+            return "basement"
+        return None
+
+    def area_floor(self, area_id: str) -> str | None:
+        """Floor of an area: (1) persisted ``_area_floors[area_id]``, (2) the
+        HomeHub area's ``floor_id``, (3) an unmistakable floor word in the
+        area's name/area_id, else None."""
+        area_id = str(area_id)
+        # (1) persisted per-area floor overrides
+        all_data = self._all()
+        area_floors = all_data.get("_area_floors") or {}
+        if area_id in area_floors:
+            f = normalize_floor(area_floors.get(area_id))
+            if f:
+                return f
+        # (2) HomeHub area.floor_id
+        areas = getattr(self.hub, "areas", None) or {}
+        area = areas.get(area_id)
+        if area is not None and getattr(area, "floor_id", None):
+            f = normalize_floor(area.floor_id)
+            if f:
+                return f
+        # (3) unmistakable name hint
+        name = getattr(area, "name", None) or area_id
+        return self._floor_hint(str(name))
+
+    def _vacuum_area_id(self, entity_id: str) -> str | None:
+        """The HomeHub area a vacuum is assigned to (entity area_id, else device area_id)."""
+        hub = self.hub
+        ent = hub.entities.get(entity_id) if hasattr(hub, "entities") else None
+        if ent is not None and getattr(ent, "area_id", None):
+            return str(ent.area_id)
+        dev = None
+        if ent is not None and ent.device_id:
+            dev = hub.devices.get(ent.device_id) if hasattr(hub, "devices") else None
+        if dev is not None and getattr(dev, "area_id", None):
+            return str(dev.area_id)
+        return None
+
+    def _vacuum_display_name(self, entity_id: str) -> str:
+        """Best human name for a vacuum: device display name, else friendly_name."""
+        hub = self.hub
+        ent = hub.entities.get(entity_id) if hasattr(hub, "entities") else None
+        dev = None
+        if ent is not None and ent.device_id:
+            dev = hub.devices.get(ent.device_id) if hasattr(hub, "devices") else None
+        if dev is not None and dev.display_name:
+            return dev.display_name
+        state = hub.states.get(entity_id) if hasattr(hub, "states") else None
+        if state is not None:
+            return str((state.attributes or {}).get("friendly_name") or "")
+        return entity_id
+
+    def vacuum_floor(self, entity_id: str) -> str | None:
+        """Floor of a vacuum: (1) persisted vacuum ``floor``, (2) its device's
+        area -> ``area_floor``, (3) an unmistakable floor word in its display
+        name, else None."""
+        # (1) persisted per-vacuum floor
+        vac = self._vacuum(entity_id)
+        floor = vac.get("floor")
+        if floor is not None:
+            f = normalize_floor(floor)
+            if f:
+                return f
+        # (2) vacuum device's area_id -> area_floor
+        area_id = self._vacuum_area_id(entity_id)
+        if area_id:
+            f = self.area_floor(area_id)
+            if f:
+                return f
+        # (3) unmistakable floor word in the vacuum's display name
+        return self._floor_hint(self._vacuum_display_name(entity_id))
+
+    def _floor_source(self, entity_id: str) -> str | None:
+        """Where the vacuum's resolved floor came from: manual/area/name/None."""
+        vac = self._vacuum(entity_id)
+        if vac.get("floor") is not None:
+            return "manual"
+        area_id = self._vacuum_area_id(entity_id)
+        if area_id and self.area_floor(area_id):
+            return "area"
+        if self._floor_hint(self._vacuum_display_name(entity_id)):
+            return "name"
+        return None
+
     # -- BLE auto-calibration -----------------------------------------------
     def attach(self) -> None:
         """Subscribe once to ``state_changed`` on ``hub.bus``."""
@@ -119,7 +242,16 @@ class VacuumRoomManager:
 
         When a segment has at least 2 votes and a strict majority (>50%) for one
         area, and that area was not mapped manually, the mapping is persisted.
+
+        Cross-floor bleed-through guard: if the vacuum is on a known floor and
+        the area the tracker was heard in is on a different known floor, the
+        sighting is ignored so an upstairs scanner hearing a downstairs vacuum
+        through the ceiling can never corrupt the downstairs map.
         """
+        vac_floor = self.vacuum_floor(entity_id)
+        room_floor = self.area_floor(area_id)
+        if vac_floor is not None and room_floor is not None and vac_floor != room_floor:
+            return
         vac = self._vacuum(entity_id)
         votes = vac.setdefault("ble_votes", {})
         seg_votes = votes.setdefault(str(segment_id), {})
@@ -200,8 +332,13 @@ class VacuumRoomManager:
                          exclude_occupied: bool = False) -> dict[str, Any]:
         """Resolve area ids / room names / segment ids to vacuum segment ids.
 
+        Cross-floor safety guard: every candidate area's floor is compared
+        against the vacuum's floor. When both are known and differ, that area's
+        segment is never included and the area is recorded in
+        ``wrong_floor_rooms``.
+
         Returns ``{"segment_ids", "matched_rooms", "unmapped_rooms",
-        "skipped_occupied"}``.
+        "skipped_occupied", "wrong_floor_rooms"}``.
         """
         hub = self.hub
         segs = self._segments(entity_id)
@@ -221,6 +358,10 @@ class VacuumRoomManager:
         matched_rooms: list[str] = []
         unmapped_rooms: list[str] = []
         skipped_occupied: list[str] = []
+        wrong_floor_rooms: list[dict[str, Any]] = []
+
+        #: The vacuum's resolved floor; used to refuse cross-floor cleaning.
+        vac_floor = self.vacuum_floor(entity_id)
 
         def add_segment(seg_id: int, label: str) -> None:
             sid = int(seg_id)
@@ -298,6 +439,23 @@ class VacuumRoomManager:
                     kept.append(aid)
             candidate_areas = kept
 
+        # Cross-floor safety guard: never include an area on a different known
+        # floor than the vacuum. Record each refused area in wrong_floor_rooms.
+        floor_kept: list[str] = []
+        for aid in candidate_areas:
+            room_floor = self.area_floor(aid)
+            if vac_floor is not None and room_floor is not None and vac_floor != room_floor:
+                area = hub.areas.get(aid) if hasattr(hub, "areas") else None
+                wrong_floor_rooms.append({
+                    "area_id": aid,
+                    "name": getattr(area, "name", aid) if area is not None else aid,
+                    "room_floor": room_floor,
+                    "vacuum_floor": vac_floor,
+                })
+            else:
+                floor_kept.append(aid)
+        candidate_areas = floor_kept
+
         for aid in candidate_areas:
             sid = resolve_area_to_segment(aid)
             if sid is None:
@@ -317,6 +475,7 @@ class VacuumRoomManager:
             "matched_rooms": matched_rooms,
             "unmapped_rooms": unmapped_rooms,
             "skipped_occupied": skipped_occupied,
+            "wrong_floor_rooms": wrong_floor_rooms,
         }
 
     # -- REST view helpers ----------------------------------------------------
@@ -380,6 +539,8 @@ class VacuumRoomManager:
             "ble_tracker": vac.get("ble_tracker"),
             "ble_auto_learn": vac.get("ble_auto_learn", True),
             "ble_votes": vac.get("ble_votes", {}),
+            "floor": self.vacuum_floor(entity_id),
+            "floor_source": self._floor_source(entity_id),
         }
 
     def list_vacuums(self) -> dict[str, Any]:
@@ -396,6 +557,7 @@ class VacuumRoomManager:
                 "area_id": area.area_id,
                 "name": area.name,
                 "aliases": list(getattr(area, "aliases", []) or []),
+                "floor": self.area_floor(area.area_id),
             })
         return {"vacuums": vacuums, "areas": areas}
 
@@ -405,7 +567,9 @@ class VacuumRoomManager:
     def update_vacuum(self, entity_id: str, *,
                       area_map: dict[str, Any] | None = None,
                       ble_tracker: Any = None,
-                      ble_auto_learn: Any = None) -> dict[str, Any] | None:
+                      ble_auto_learn: Any = None,
+                      floor: str | None = None,
+                      area_floors: dict[str, str | None] | None = None) -> dict[str, Any] | None:
         hub = self.hub
         if hub.states.get(entity_id) is None:
             return None
@@ -428,5 +592,32 @@ class VacuumRoomManager:
             vac["ble_tracker"] = ble_tracker
         if ble_auto_learn is not None:
             vac["ble_auto_learn"] = bool(ble_auto_learn)
+        if floor is not None:
+            vac["floor"] = normalize_floor(floor)
+        if area_floors is not None:
+            data = self._all()
+            af = dict(data.get("_area_floors") or {})
+            for aid, f in area_floors.items():
+                nf = normalize_floor(f)
+                if nf:
+                    af[str(aid)] = nf
+                elif str(aid) in af:
+                    del af[str(aid)]
+            data["_area_floors"] = af
+            self._save_all(data)
         self._persist(entity_id, vac)
         return self._vacuum_view(entity_id)
+
+    def set_area_floors(self, area_floors: dict[str, str | None]) -> dict[str, str | None]:
+        """Persist top-level ``_area_floors`` overrides (vacuum-agnostic)."""
+        data = self._all()
+        af = dict(data.get("_area_floors") or {})
+        for aid, f in area_floors.items():
+            nf = normalize_floor(f)
+            if nf:
+                af[str(aid)] = nf
+            elif str(aid) in af:
+                del af[str(aid)]
+        data["_area_floors"] = af
+        self._save_all(data)
+        return af

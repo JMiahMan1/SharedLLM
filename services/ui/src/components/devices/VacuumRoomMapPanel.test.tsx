@@ -24,6 +24,7 @@ const vacuums: roomMap.VacuumRoomEntry[] = [
     entity_id: 'vacuum.downstairs',
     name: 'Roborock S5 Max',
     state: 'docked',
+    floor: null,
     current_room_id: null,
     current_room: null,
     current_area_id: null,

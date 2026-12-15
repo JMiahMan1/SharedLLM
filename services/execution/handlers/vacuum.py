@@ -35,6 +35,24 @@ def _is_placeholder(name: Any) -> bool:
 def _slug(text: Any) -> str:
     return re.sub(r"[^a-z0-9]+", "", str(text or "").lower())
 
+_FLOOR_NAMES = frozenset({"downstairs", "upstairs", "basement"})
+
+
+def _floor_hint(text: str) -> str | None:
+    """Unmistakable floor keyword (downstairs/upstairs/basement) in free text."""
+    low = (text or "").lower()
+    if "downstairs" in low:
+        return "downstairs"
+    if "upstairs" in low:
+        return "upstairs"
+    if "basement" in low:
+        return "basement"
+    return None
+
+
+def _is_floor_name(room: str) -> bool:
+    return _slug(room) in _FLOOR_NAMES
+
 
 def _attrs(state: dict[str, Any]) -> dict[str, Any]:
     return state.get("attributes") or {}
@@ -254,26 +272,87 @@ async def handle_vacuum(req: VacuumRequest) -> ExecutionResult:
                                          "Vacuuming empty rooms")
             return ExecutionResult.fail("Which room would you like me to vacuum?", service="vacuum")
 
-        # Resolve room names to (area id, area name) pairs.
-        resolved: list[tuple[str, str]] = []
+        # Room -> floor lookup from HomeHub's /hub/vacuum/rooms areas.
+        area_floors_by_id = {str(a.get("area_id")): a.get("floor")
+                             for a in (rooms_view.get("areas") or []) if isinstance(a, dict)}
+        areas_by_id = {str(a.get("area_id")): a for a in (rooms_view.get("areas") or []) if isinstance(a, dict)}
+
+        def room_floor(room_name: str) -> str | None:
+            aid = area_lookup.get(_slug(room_name))
+            if aid is None and idx is not None:
+                aid = idx.area_id_for(room_name)
+            if aid:
+                f = area_floors_by_id.get(aid)
+                if f:
+                    return f
+                return _floor_hint(str((areas_by_id.get(aid) or {}).get("name") or aid))
+            return _floor_hint(room_name)
+
+        # Floor-name request ("vacuum downstairs/upstairs/basement"): clean every
+        # mapped room on that floor, using the vacuum on that floor.
+        if len(requested) == 1 and _is_floor_name(requested[0]):
+            target_floor = _slug(requested[0])
+            floor_vacs = [v for v in _vacuum_states(states)
+                          if (hub_vacs.get(str(v.get("entity_id"))) or {}).get("floor") == target_floor]
+            if not floor_vacs:
+                return ExecutionResult.fail(
+                    f"No vacuum is on the {target_floor} floor.", service="vacuum")
+            vac = floor_vacs[0]
+            entity_id = str(vac.get("entity_id", ""))
+            label = _friendly(vac)
+            hub_view = hub_vacs.get(entity_id) or {}
+            area_map = {str(k): int(v2) for k, v2 in (hub_view.get("area_map") or {}).items() if v2 is not None}
+            if not await verify_entity_access(ctx, entity_id):
+                return ExecutionResult.fail(f"Access denied to {label}.", service="vacuum")
+            target_area_ids = [aid for aid, f in area_floors_by_id.items() if f == target_floor]
+            lead = f"Vacuuming {target_floor}"
+            if not target_area_ids:
+                # No rooms mapped on that floor yet: just start the vacuum there.
+                return await _clean_area(ctx, url, token, entity_id, label, [], [], False, req.repeat, lead)
+            return await _clean_area(ctx, url, token, entity_id, label, target_area_ids, [], False, req.repeat, lead)
+
+        # Resolve room names to (area id, area name, floor) triples.
+        resolved: list[tuple[str, str, str | None]] = []
         unresolved_names: list[str] = []
         for room in requested:
             aid = area_lookup.get(_slug(room))
             name = None
+            rfloor = None
             if aid is None and idx is not None:
                 aid = idx.area_id_for(room)
                 name = idx.area_name(aid) if aid else None
             if aid is None:
                 name = name or (area_lookup.get(_slug(room)) and room)
+                rfloor = _floor_hint(room)
                 unresolved_names.append(room)
-                continue
-            if name is None:
-                name = next((nm for nm, a2 in resolved if a2 == aid), None) or room
-            if not any(a2 == aid for _, a2 in resolved):
-                resolved.append((aid, name))
+            else:
+                if name is None:
+                    name = next((nm for nm, a2, _ in resolved if a2 == aid), None) or room
+                f = area_floors_by_id.get(aid)
+                rfloor = f if f else _floor_hint(str((areas_by_id.get(aid) or {}).get("name") or aid))
+                if not any(a2 == aid for _, a2, _ in resolved):
+                    resolved.append((aid, name, rfloor))
+
+        # Floor-aware vacuum selection when no vacuum was named and all requested
+        # rooms share a single floor: prefer the vacuum on that floor.
+        if req.vacuum_name is None:
+            target_floors = {f for _, _, f in resolved if f}
+            if len(target_floors) == 1 and len(_vacuum_states(states)) > 1:
+                (tf,) = target_floors
+                floor_vacs = [v for v in _vacuum_states(states)
+                              if (hub_vacs.get(str(v.get("entity_id"))) or {}).get("floor") == tf]
+                if floor_vacs:
+                    vac = floor_vacs[0]
+                    entity_id = str(vac.get("entity_id", ""))
+                    label = _friendly(vac)
+                    hub_view = hub_vacs.get(entity_id) or {}
+                    area_map = {str(k): int(v2) for k, v2 in (hub_view.get("area_map") or {}).items()
+                                if v2 is not None}
+                    if not await verify_entity_access(ctx, entity_id):
+                        return ExecutionResult.fail(f"Access denied to {label}.", service="vacuum")
 
         # Guidance when none of the requested rooms are mapped on this vacuum.
-        if resolved and not any(aid in area_map for aid, _ in resolved):
+        if resolved and not any(aid in area_map for aid, _, _ in resolved):
             names = ", ".join(unresolved_names) if unresolved_names else ", ".join(requested)
             return ExecutionResult.fail(
                 f"I don't know where {names} is on {label}. Open Room detection in Jarvis to "
@@ -286,11 +365,34 @@ async def handle_vacuum(req: VacuumRequest) -> ExecutionResult:
                 f"I couldn't match {', '.join(requested)} to a room on this hub.", service="vacuum"
             )
 
-        resolved_area_ids = [aid for aid, _ in resolved]
-        resolved_names = [name.title() for _, name in resolved]
-        which = "empty rooms" if req.exclude_occupied else ", ".join(resolved_names)
-        return await _clean_area(ctx, url, token, entity_id, label, resolved_area_ids, requested, req.exclude_occupied,
-                                 req.repeat, f"Vacuuming {which}")
+        # Hard cross-floor safety guard: selected vacuum has a known floor and ALL
+        # requested rooms are on a different known floor -> refuse, never start it.
+        vac_floor = (hub_vacs.get(entity_id) or {}).get("floor")
+        wrong = [(aid, name, f) for aid, name, f in resolved if f and vac_floor and f != vac_floor]
+        same = [(aid, name, f) for aid, name, f in resolved if not (f and vac_floor and f != vac_floor)]
+        room_floors = {f for _, _, f in resolved if f}
+        if vac_floor and room_floors and all(f and f != vac_floor for f in room_floors):
+            room_names = ", ".join(name.title() for _, name, _ in resolved)
+            floor_list = ", ".join(sorted({str(f) for f in room_floors if f}))
+            return ExecutionResult.fail(
+                f"{label} is on the {vac_floor} floor, so I did not start it for {room_names} ({floor_list}).",
+                service="vacuum",
+            )
+
+        # Send only same-floor rooms; note any skipped wrong-floor rooms.
+        send_area_ids = [aid for aid, _, _ in same]
+        send_names = [name for _, name, _ in same]
+        if wrong and same:
+            skipped = ", ".join(name.title() for _, name, _ in wrong)
+            skipped_floors = ", ".join(sorted({str(f) for _, _, f in wrong if f}))
+            lead = (f"Vacuuming {', '.join(n.title() for n in send_names)} "
+                    f"(skipped {skipped} on the {skipped_floors} floor)")
+        elif send_names:
+            lead = f"Vacuuming {', '.join(n.title() for n in send_names)}"
+        else:
+            lead = "Vacuuming empty rooms" if req.exclude_occupied else "Vacuuming"
+        return await _clean_area(ctx, url, token, entity_id, label, send_area_ids, send_names,
+                                 req.exclude_occupied, req.repeat, lead)
 
     return ExecutionResult.fail(f"Unknown vacuum action {req.action!r}.", service="vacuum")
 
