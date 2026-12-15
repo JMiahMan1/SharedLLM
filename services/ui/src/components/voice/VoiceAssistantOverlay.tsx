@@ -42,12 +42,14 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
   const reactionTimer = useRef<number | null>(null);
   const native = Capacitor.isNativePlatform();
   const scroller = useRef<HTMLDivElement | null>(null);
-  const closeButton = useRef<HTMLButtonElement | null>(null);
+  const sheet = useRef<HTMLDivElement | null>(null);
 
+  // Focus moves to the sheet itself, not to Close: a focused button draws its
+  // ring on every open, and the app opens this sheet from a deep link.
   useEffect(() => {
     if (!isOpen) return;
     const previous = document.activeElement;
-    closeButton.current?.focus();
+    sheet.current?.focus({ preventScroll: true });
     return () => {
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
@@ -232,7 +234,9 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-[100] flex flex-col overflow-hidden text-white"
+          ref={sheet}
+          tabIndex={-1}
+          className="fixed inset-0 z-[100] flex flex-col overflow-hidden text-white outline-none"
           style={{ background: 'var(--color-bg-base, #0b0d12)' }}
           role="dialog"
           aria-modal="true"
@@ -253,7 +257,6 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
               <Sparkles size={12} /> Jarvis
             </span>
             <button
-              ref={closeButton}
               onClick={close}
               aria-label="Close"
               className="grid h-10 w-10 place-items-center rounded-full border border-white/10 bg-white/5 text-white/60 transition-colors hover:bg-white/10 hover:text-white"

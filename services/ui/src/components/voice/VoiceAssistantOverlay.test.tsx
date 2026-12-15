@@ -133,7 +133,7 @@ describe('the Ask Jarvis sheet', () => {
     const { rerender } = render(<VoiceAssistantOverlay isOpen onClose={() => undefined} />);
     await act(async () => undefined);
 
-    expect(document.activeElement).toBe(screen.getByLabelText('Close'));
+    expect(document.activeElement).toBe(screen.getByRole('dialog', { name: 'Ask Jarvis' }));
 
     rerender(<VoiceAssistantOverlay isOpen={false} onClose={() => undefined} />);
     expect(document.activeElement).toBe(opener);
