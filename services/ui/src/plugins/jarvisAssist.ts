@@ -481,12 +481,14 @@ async function finishTurn(blob: Blob, covered: number) {
       emit({ type: 'error', text: error instanceof Error ? error.message : 'That did not work.' });
     }
   } finally {
-    releaseMic();
-    if (!answered) {
-      setState('idle');
-      // A quiet take must not end the session: one silence used to stop
-      // hands-free listening for good, which reads as "it stopped working".
-      rearm();
+    if (seq === turnSeq) {
+      releaseMic();
+      if (!answered) {
+        setState('idle');
+        // A quiet take must not end the session: one silence used to stop
+        // hands-free listening for good, which reads as "it stopped working".
+        rearm();
+      }
     }
   }
 }
@@ -533,6 +535,7 @@ async function webStart() {
   turnSeq += 1;
   listenAbort?.abort();
   listenAbort = new AbortController();
+  releaseMic();
   // Bumped by stop(): a start still waiting on a permission prompt must not come
   // back and leave a recording nobody is listening to.
   const seq = ++startSeq;
