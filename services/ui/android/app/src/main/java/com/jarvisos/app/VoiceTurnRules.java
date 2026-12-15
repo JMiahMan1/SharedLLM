@@ -116,6 +116,27 @@ public final class VoiceTurnRules {
     }
 
     /**
+     * What "stop talking" does once the player has stopped: in wake mode the
+     * turn ends the way a barge-in does (back to waiting for the wake word,
+     * duck released, service still listening), because a hands-free satellite
+     * must not be left stuck mid-answer; outside wake mode there is no turn to
+     * keep, so the service stops.
+     */
+    public static boolean stopSpeakingEndsTurn(boolean wakeMode) {
+        return wakeMode;
+    }
+
+    /**
+     * Whether a chat stream callback still belongs to the current answer:
+     * "stop talking" moves the answer's generation on, and a callback of an
+     * older generation must stay silent instead of queueing the rest of an
+     * answer the person asked to stop.
+     */
+    public static boolean answerStreamCurrent(int capturedGeneration, int currentGeneration) {
+        return capturedGeneration == currentGeneration;
+    }
+
+    /**
      * Whether a transcript begins with the wake phrase, so "Hey Jarvis, what's
      * the weather" and a bare "Hey Jarvis" both count, while "Jarvis said..."
      * does not.

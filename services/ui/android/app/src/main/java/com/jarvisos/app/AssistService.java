@@ -42,6 +42,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The phone as a satellite of the house, without a satellite: it hears a turn,
@@ -206,6 +207,12 @@ public final class AssistService extends Service {
     private volatile String conversation = VoiceClient.newConversation();
     private volatile int spoken;
     private volatile boolean streamDone;
+    /**
+     * Which answer the chat stream belongs to: {@link #ask} captures it when it
+     * starts and "stop talking" moves it on, so callbacks of an older
+     * generation stay silent instead of queueing a stopped answer.
+     */
+    private final AtomicInteger answerGen = new AtomicInteger();
     private volatile String lastReply = "";
     private volatile long firstSentenceAt;
     /** When the line now playing started (elapsed realtime), so its first moment is never read as barge-in. */
@@ -261,7 +268,22 @@ public final class AssistService extends Service {
                 sentenceLock.notifyAll();
             }
             cancelAck();
-            if (!wakeMode) stopSelf();
+            // The chat stream of this answer is dead too: callbacks arriving
+            // after the stop must not queue the rest of what was asked to stop.
+            answerGen.incrementAndGet();
+            if (VoiceTurnRules.stopSpeakingEndsTurn(wakeMode)) {
+                // Wake mode: end the turn the way a barge-in does - the next
+                // question needs the wake word again, the peers' duck is
+                // released, and the service keeps listening. Left undone, the
+                // speaker waited on an empty queue with the state stuck on
+                // "speaking": afterAnswer and beginTurn never ran, so the
+                // hands-free microphone never listened again.
+                wakeGranted = false;
+                broadcastDuck(false);
+                beginTurn();
+            } else {
+                stopSelf();
+            }
             return START_NOT_STICKY;
         }
         wakeMode = intent != null && intent.getBooleanExtra(EXTRA_WAKE, false);
@@ -380,9 +402,13 @@ public final class AssistService extends Service {
                 say(VoiceTurnRules.ack(VoiceTurnRules.Ack.THINKING));
             }
         }, 900, TimeUnit.MILLISECONDS);
+        // This answer's generation: a stop (or a later turn) moves it on, and
+        // these callbacks must then stay silent.
+        final int gen = answerGen.get();
         work.execute(() -> client.chat(question, conversation, new VoiceClient.Stream() {
             @Override
             public void sentence(String said) {
+                if (!VoiceTurnRules.answerStreamCurrent(gen, answerGen.get())) return;
                 if (firstSentenceAt == 0) {
                     firstSentenceAt = SystemClock.elapsedRealtime();
                     cancelAck();
@@ -392,6 +418,7 @@ public final class AssistService extends Service {
 
             @Override
             public void done(String reply) {
+                if (!VoiceTurnRules.answerStreamCurrent(gen, answerGen.get())) return;
                 cancelAck();
                 lastReply = reply == null ? "" : reply;
                 emit(EV_REPLY, lastReply, 0);
@@ -403,6 +430,7 @@ public final class AssistService extends Service {
 
             @Override
             public void failed(String reason) {
+                if (!VoiceTurnRules.answerStreamCurrent(gen, answerGen.get())) return;
                 cancelAck();
                 if (VoiceClient.signInProblem(reason)) {
                     emit(EV_ERROR, "Sign in to Jarvis again on this phone.", 0);
