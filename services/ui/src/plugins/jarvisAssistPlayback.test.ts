@@ -187,6 +187,21 @@ describe('ordered parallel speech', () => {
   });
 });
 
+describe('browser audio cleanup', () => {
+  it('revokes the object URL when an answer is stopped before it ends', async () => {
+    mocks.voiceSpeak.mockResolvedValue(audio('1'));
+    const speaking = JarvisAssist.speak({ text: 'One.' });
+    await flush();
+    expect(playback).toEqual(['play:1']);
+
+    await JarvisAssist.stop();
+    await speaking;
+
+    expect(audioInstances[0].paused).toBe(true);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:1');
+  });
+});
+
 describe('native assistant audio', () => {
   beforeEach(() => {
     mocks.nativePlatform = true;
