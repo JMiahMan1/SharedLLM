@@ -154,7 +154,8 @@ const SEARCH_BIAS_MIN_ZOOM = 7;
 
 /** One shared empty list, so "no data yet" is the same array every render. */
 const NO_MEMBERS: LiveFamilyMember[] = [];
-const NO_KINDS: import('../../types/api').NearbyKind[] = [];
+/** No nearby kinds: a map without the place buttons shows none of them. */
+const NO_KINDS: NearbyKind[] = [];
 
 function elementFromHtml(html: string): HTMLElement {
   const template = document.createElement('template');
