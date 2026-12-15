@@ -372,6 +372,7 @@ export async function askJarvis(text: string, userId?: string): Promise<void> {
   turnAbort?.abort();
   const controller = new AbortController();
   turnAbort = controller;
+  stopSpeech();
   beginSpeech();
   emit({ type: 'transcript', text: question });
   setState('thinking');
