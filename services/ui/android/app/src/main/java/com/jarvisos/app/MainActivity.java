@@ -273,6 +273,7 @@ registerPlugin(CommsPlugin.class);
 
     @Override
     public void onDestroy() {
+        if (kioskHardwarePlugin != null) kioskHardwarePlugin.handleOnDestroy();
         GuardService.removeJarvisModeListener(onJarvisModeChange);
         super.onDestroy();
     }

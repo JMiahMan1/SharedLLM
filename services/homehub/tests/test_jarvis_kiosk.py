@@ -10,6 +10,7 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
+from services.homehub import flows
 from services.homehub.api import build_app
 from services.homehub.auth import Auth
 from services.homehub.core import ConfigEntry, EntityEntry, Hub
@@ -66,12 +67,15 @@ def _build_app():
 
 @contextlib.contextmanager
 def _connect_kiosk(client, node="jarvis-show", name="Jarvis Show", area="kitchen",
-                   sendspin_client_id="sendspin-jarvis-show", token=SECRET):
+                   sendspin_client_id="sendspin-jarvis-show", token=SECRET,
+                   capabilities=None):
+    if capabilities is None:
+        capabilities = ["wake", "timers", "announce", "drop_in", "video_call"]
     with client.websocket_connect(f"/hub/kiosk/ws?token={token}") as ws:
         ws.send_json({
             "type": "hello", "node": node, "name": name, "area": area,
             "sendspin_client_id": sendspin_client_id,
-            "capabilities": ["wake", "timers", "announce", "drop_in", "video_call"],
+            "capabilities": capabilities,
         })
         msg = ws.receive_json()
         assert msg["type"] == "hello_ack", msg
@@ -409,3 +413,152 @@ def test_sendspin_player_discovered_after_hello_joins_kiosk():
         ent = hub.entities["media_player.sendspin_jarvis_show"]
         dev = hub.devices[dev_id[0]]
         assert ent.device_id == dev.id
+
+
+# -- BLE scanner proxy --------------------------------------------------------
+
+def _scanner_id(node: str) -> str:
+    return f"kiosk_{flows.slugify(node)}"
+
+
+def _setup_bluetooth(hub, store):
+    from services.homehub.bluetooth import BluetoothManager
+
+    mgr = BluetoothManager(hub, store, adapter="", discovery=lambda: None)
+    return mgr
+
+
+def _ble_caps():
+    return ["wake", "timers", "announce", "drop_in", "video_call", "ble_scan"]
+
+
+def test_hello_with_ble_scan_registers_passive_scanner():
+    app, _runtime, hub, _store = _build_app()
+    _setup_bluetooth(hub, _store)
+    with TestClient(app) as client, _connect_kiosk(client, node="jarvis-show",
+                                                   capabilities=_ble_caps()) as ws:
+        devices = _devices(client)
+        d = devices[0]
+        sc = hub.bluetooth.scanners[_scanner_id("jarvis-show")]
+        assert sc.kind == "jarvis_kiosk"
+        assert sc.name == "Jarvis Show"
+        assert sc.source == "jarvis-show"
+        assert sc.device_id == d["device_id"]
+        assert sc.mode == "passive"
+        assert sc.connected is True
+
+
+def test_ble_adv_ingests_advertisements():
+    app, _runtime, hub, _store = _build_app()
+    _setup_bluetooth(hub, _store)
+    received = []
+    hub.bluetooth.listen("AA:BB:CC:DD:EE:FF", lambda adv: received.append(adv))
+    with TestClient(app) as client, _connect_kiosk(client, node="jarvis-show",
+                                                   capabilities=_ble_caps()) as ws:
+        ws.send_json({
+            "type": "ble_adv",
+            "items": [{
+                "address": "AA:BB:CC:DD:EE:FF",
+                "rssi": -50,
+                "name": "Beacon",
+                "manufacturer_data": {"004c": "02150102"},
+                "service_data": {"0000180f-0000-1000-8000-00805f9b34fb": "01"},
+                "service_uuids": ["0000180f-0000-1000-8000-00805f9b34fb"],
+                "tx_power": -59,
+            }],
+        })
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json() == {"type": "pong"}
+    assert len(received) == 1
+    adv = received[0]
+    assert adv.address == "AA:BB:CC:DD:EE:FF"
+    assert adv.rssi == -50
+    assert adv.name == "Beacon"
+    assert adv.scanner_id == _scanner_id("jarvis-show")
+    assert adv.manufacturer_data[0x004C] == b"\x02\x15\x01\x02"
+    assert adv.service_data["0000180f-0000-1000-8000-00805f9b34fb"] == b"\x01"
+    assert adv.service_uuids == ["0000180f-0000-1000-8000-00805f9b34fb"]
+    assert adv.tx_power == -59
+
+
+def test_ble_adv_registers_scanner_without_hello_capability():
+    """A ble_adv frame makes the kiosk a scanner even when hello did not say ble_scan."""
+    app, _runtime, hub, _store = _build_app()
+    _setup_bluetooth(hub, _store)
+    with TestClient(app) as client, _connect_kiosk(client, node="jarvis-show",
+                                                   capabilities=["wake", "timers"]) as ws:
+        ws.send_json({
+            "type": "ble_adv",
+            "items": [{"address": "AA:BB:CC:DD:EE:FF", "rssi": -60}],
+        })
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json() == {"type": "pong"}
+        sc = hub.bluetooth.scanners[_scanner_id("jarvis-show")]
+        assert sc is not None
+        assert sc.kind == "jarvis_kiosk"
+        assert sc.connected is True
+    # Scanner persists after disconnect (marked not connected).
+    sc = hub.bluetooth.scanners[_scanner_id("jarvis-show")]
+    assert sc.kind == "jarvis_kiosk"
+    assert sc.connected is False
+
+
+def test_disconnect_marks_ble_scanner_not_connected():
+    app, _runtime, hub, _store = _build_app()
+    _setup_bluetooth(hub, _store)
+    with TestClient(app) as client, _connect_kiosk(client, node="jarvis-show",
+                                                   capabilities=_ble_caps()):
+        assert hub.bluetooth.scanners[_scanner_id("jarvis-show")].connected is True
+    assert hub.bluetooth.scanners[_scanner_id("jarvis-show")].connected is False
+
+
+def test_hello_reconnect_updates_ble_scanner_name_and_device_id():
+    app, _runtime, hub, _store = _build_app()
+    _setup_bluetooth(hub, _store)
+    sid = _scanner_id("jarvis-show")
+    with TestClient(app) as client, _connect_kiosk(client, node="jarvis-show",
+                                                   name="Old Show", capabilities=_ble_caps()):
+        sc = hub.bluetooth.scanners[sid]
+        assert sc.name == "Old Show"
+        dev_id = sc.device_id
+    with TestClient(app) as client, _connect_kiosk(client, node="jarvis-show",
+                                                   name="New Show", capabilities=_ble_caps()):
+        sc = hub.bluetooth.scanners[sid]
+        assert sc.name == "New Show"
+        assert sc.device_id == dev_id
+        assert sc.connected is True
+
+
+def test_ble_adv_batch_cap_and_malformed_entries_skipped():
+    app, _runtime, hub, _store = _build_app()
+    _setup_bluetooth(hub, _store)
+    received = []
+    hub.bluetooth.listen("AA:BB:CC:DD:EE:FF", lambda adv: received.append(adv))
+    items = [{"address": "AA:BB:CC:DD:EE:FF", "rssi": -50}] * 70
+    items.append({"not": "an advertisement"})
+    with TestClient(app) as client, _connect_kiosk(client, node="jarvis-show",
+                                                   capabilities=_ble_caps()) as ws:
+        ws.send_json({"type": "ble_adv", "items": items})
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json() == {"type": "pong"}
+    # Capped to 64 and the malformed entry skipped.
+    assert len(received) == 64
+
+
+def test_rssi_clamped_to_valid_range():
+    app, _runtime, hub, _store = _build_app()
+    _setup_bluetooth(hub, _store)
+    received_a = []
+    received_b = []
+    hub.bluetooth.listen("AA:BB:CC:DD:EE:FF", lambda adv: received_a.append(adv))
+    hub.bluetooth.listen("11:22:33:44:55:66", lambda adv: received_b.append(adv))
+    with TestClient(app) as client, _connect_kiosk(client, node="jarvis-show",
+                                                   capabilities=_ble_caps()) as ws:
+        ws.send_json({"type": "ble_adv", "items": [
+            {"address": "AA:BB:CC:DD:EE:FF", "rssi": -999},
+            {"address": "11:22:33:44:55:66", "rssi": 999},
+        ]})
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json() == {"type": "pong"}
+    assert received_a[0].rssi == -127
+    assert received_b[0].rssi == 20

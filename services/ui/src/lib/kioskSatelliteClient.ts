@@ -1,5 +1,7 @@
 import { directRequestConfig } from '../services/api';
 import { storageGetSync } from './storage';
+import { type PluginListenerHandle } from '@capacitor/core';
+import KioskHardware, { type KioskBleBatchItem } from '../plugins/kioskHardware';
 
 /** The assistant state shared with the Home Hub satellite. */
 export type KioskAssistState = 'idle' | 'listening' | 'thinking' | 'speaking';
@@ -133,6 +135,9 @@ export class KioskSatelliteClient {
   private reconnectAttempt = 0;
   private shouldRun = false;
   private state: KioskSatelliteConnectionState = 'idle';
+  private capabilities: string[] = [...CAPABILITIES];
+  private bleScanActive = false;
+  private bleListener: PluginListenerHandle | null = null;
 
   constructor(options: KioskSatelliteClientOptions) {
     this.options = options;
@@ -183,6 +188,17 @@ export class KioskSatelliteClient {
       }
     }
     this.options.onClose?.();
+    // Stop BLE scanning and drop the batch listener on teardown.
+    if (this.bleListener) {
+      try {
+        this.bleListener.remove();
+      } catch {
+        // Ignore.
+      }
+      this.bleListener = null;
+    }
+    void KioskHardware.stopBleScan();
+    this.bleScanActive = false;
   }
 
   /** Share the kiosk's visible state with Home Hub. */
@@ -207,6 +223,39 @@ export class KioskSatelliteClient {
     this.send({ type: 'duck', active });
   }
 
+  /** Start the native BLE scanner on Android kiosks, best-effort. */
+  private async initBleScan(): Promise<void> {
+    try {
+      const status = await KioskHardware.startBleScan();
+      if (status.supported && !this.bleScanActive) {
+        this.bleScanActive = true;
+        if (!this.capabilities.includes('ble_scan')) {
+          this.capabilities.push('ble_scan');
+        }
+        // Re-announce so the hub registers the kiosk as a BLE scanner.
+        this.sendHello();
+        this.bleListener = await KioskHardware.addListener('kioskBleBatch', (ev) => {
+          this.sendBleBatch(ev.items);
+        });
+      }
+    } catch {
+      // Permission not granted or Bluetooth off: keep the voice kiosk running
+      // normally without surfacing errors to the person.
+    }
+  }
+
+  /** Send a BLE advertisement batch to the hub over the WS. */
+  sendBleBatch(items: KioskBleBatchItem[]): void {
+    if (!items || items.length === 0) return;
+    this.send({ type: 'ble_adv', items });
+  }
+
+  /** Update the capabilities announced to the hub (re-sends hello when connected). */
+  setCapabilities(capabilities: string[]): void {
+    this.capabilities = [...capabilities];
+    if (this.isConnected()) this.sendHello();
+  }
+
   private openSocket(): void {
     this.state = this.reconnectAttempt === 0 ? 'connecting' : 'reconnecting';
     let socket: WebSocket;
@@ -229,6 +278,9 @@ export class KioskSatelliteClient {
       this.sendHello();
       this.startHeartbeat();
       this.options.onOpen?.();
+      // Native Android kiosks double as room BLE listeners; web/browsers report
+      // unsupported and the voice kiosk keeps running unchanged.
+      this.initBleScan();
     };
 
     socket.onmessage = (event: MessageEvent) => {
@@ -262,7 +314,7 @@ export class KioskSatelliteClient {
       name: this.options.name,
       area: this.options.area ?? '',
       sendspin_client_id: this.options.sendspinClientId ?? '',
-      capabilities: [...CAPABILITIES],
+      capabilities: [...this.capabilities],
     });
   }
 

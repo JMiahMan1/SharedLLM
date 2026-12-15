@@ -23,6 +23,22 @@ export interface KioskHardwareEvent {
   talkerDb?: number;
 }
 
+/** A BLE batch reported by the kiosk's native scanner. */
+export interface KioskBleBatchItem {
+  address: string;
+  rssi: number;
+  name?: string;
+  manufacturer_data: Record<string, string>;
+  service_data: Record<string, string>;
+  service_uuids: string[];
+  tx_power?: number;
+}
+
+export interface KioskBleBatchEvent {
+  type: 'kioskBleBatch';
+  items: KioskBleBatchItem[];
+}
+
 /** The hardware controls exposed to a kiosk browser. */
 export interface KioskHardwarePlugin {
   /** Wake the display and turn the screen on. */
@@ -33,6 +49,15 @@ export interface KioskHardwarePlugin {
   setBrightness(opts: { level: number }): Promise<void>;
   /** Duck Sendspin/media audio while the assistant is using the speaker. */
   setDucking(opts: { active: boolean; gain?: number }): Promise<void>;
+  /** Start the native BLE scanner (Android kiosk only). */
+  startBleScan(opts?: { mode?: 'low_power' | 'balanced' }): Promise<{
+    running: boolean;
+    supported: boolean;
+  }>;
+  /** Stop the native BLE scanner. */
+  stopBleScan(): Promise<{ running: boolean; supported: boolean }>;
+  /** Read the native BLE scanner status. */
+  getBleScanStatus(): Promise<{ running: boolean; supported: boolean }>;
   /** Start the local alarm/timer ring. */
   startAlarmRing(opts: { timerId: string; title: string; kind: 'alarm' | 'timer' }): Promise<void>;
   /** Stop one local ring, or all local rings when no timer id is supplied. */
@@ -56,6 +81,11 @@ export interface KioskHardwarePlugin {
     eventName: 'hardware',
     listener: (ev: KioskHardwareEvent) => void,
   ): Promise<PluginListenerHandle>;
+  /** Listen for BLE advertisement batches from the native scanner. */
+  addListener(
+    eventName: 'kioskBleBatch',
+    listener: (ev: KioskBleBatchEvent) => void,
+  ): Promise<PluginListenerHandle>;
 }
 
 type HardwareListener = (event: KioskHardwareEvent) => void;
@@ -78,6 +108,7 @@ export class KioskHardwareWeb implements KioskHardwarePlugin {
   private alarmContext: AudioContext | null = null;
   private alarmSources = new Set<OscillatorNode>();
   private alarmTimer: number | null = null;
+  private readonly bleListeners = new Set<(ev: KioskBleBatchEvent) => void>();
 
   async wakeScreen(): Promise<void> {
     // Native-only. A successful no-op is preferable to a browser exception.
@@ -102,6 +133,22 @@ export class KioskHardwareWeb implements KioskHardwarePlugin {
     if (typeof opts.gain === 'number' && Number.isFinite(opts.gain)) {
       this.duckGain = Math.max(0, Math.min(1, opts.gain));
     }
+  }
+
+  async startBleScan(_opts?: { mode?: 'low_power' | 'balanced' }): Promise<{
+    running: boolean;
+    supported: boolean;
+  }> {
+    // BLE scanning is native-only; the web fallback reports it unsupported.
+    return { running: false, supported: false };
+  }
+
+  async stopBleScan(): Promise<{ running: boolean; supported: boolean }> {
+    return { running: false, supported: false };
+  }
+
+  async getBleScanStatus(): Promise<{ running: boolean; supported: boolean }> {
+    return { running: false, supported: false };
   }
 
   async startAlarmRing(opts: { timerId: string; title: string; kind: 'alarm' | 'timer' }): Promise<void> {
@@ -164,13 +211,29 @@ export class KioskHardwareWeb implements KioskHardwarePlugin {
   }
 
   async addListener(
-    _eventName: 'hardware',
-    listener: (ev: KioskHardwareEvent) => void,
+    eventName: 'hardware',
+    listener: HardwareListener,
+  ): Promise<PluginListenerHandle>;
+  async addListener(
+    eventName: 'kioskBleBatch',
+    listener: (ev: KioskBleBatchEvent) => void,
+  ): Promise<PluginListenerHandle>;
+  async addListener(
+    eventName: string,
+    listener: (ev: any) => void,
   ): Promise<PluginListenerHandle> {
-    this.listeners.add(listener);
+    if (eventName === 'kioskBleBatch') {
+      this.bleListeners.add(listener as (ev: KioskBleBatchEvent) => void);
+    } else {
+      this.listeners.add(listener as HardwareListener);
+    }
     return {
       remove: async () => {
-        this.listeners.delete(listener);
+        if (eventName === 'kioskBleBatch') {
+          this.bleListeners.delete(listener as (ev: KioskBleBatchEvent) => void);
+        } else {
+          this.listeners.delete(listener as HardwareListener);
+        }
       },
     };
   }
