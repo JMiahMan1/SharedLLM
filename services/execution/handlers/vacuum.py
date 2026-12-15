@@ -50,6 +50,47 @@ def _floor_hint(text: str) -> str | None:
     return None
 
 
+#: Multi-word floor phrases and the canonical floor they mean.
+_FLOOR_PHRASES: tuple[tuple[str, str], ...] = (
+    ("the whole downstairs", "downstairs"),
+    ("entire upstairs", "upstairs"),
+    ("all of downstairs", "downstairs"),
+    ("upstairs floor", "upstairs"),
+    ("downstairs floor", "downstairs"),
+    ("first floor", "downstairs"),
+    ("1st floor", "downstairs"),
+    ("ground floor", "downstairs"),
+    ("main floor", "downstairs"),
+    ("second floor", "upstairs"),
+    ("2nd floor", "upstairs"),
+    ("basement", "basement"),
+    ("downstairs", "downstairs"),
+    ("upstairs", "upstairs"),
+    ("basement", "basement"),
+)
+
+
+def _normalize_floor_phrase(room: str) -> str:
+    """Normalize a multi-word floor phrase to a canonical floor name.
+
+    Returns ``downstairs``/``upstairs``/``basement`` for recognized phrases,
+    else the slugged room text unchanged.
+    """
+    low = (room or "").strip().lower()
+    for phrase, floor in _FLOOR_PHRASES:
+        if low == phrase:
+            return floor
+    return _slug(low)
+
+
+def _vac_segments(vac: dict[str, Any], hub_view: dict[str, Any]) -> list[dict[str, Any]]:
+    """The vacuum's room segments, from state attributes or the hub view."""
+    segs = _attrs(vac).get("segments") or []
+    if segs:
+        return segs
+    return hub_view.get("segments") or []
+
+
 def _is_floor_name(room: str) -> bool:
     return _slug(room) in _FLOOR_NAMES
 
@@ -192,6 +233,85 @@ async def _here_room(
     return None, "Which room would you like me to vacuum?"
 
 
+async def _clean_multiple_floors(
+    ctx: UserContext,
+    url: str,
+    token: str,
+    states: list[dict[str, Any]],
+    hub_vacs: dict[str, Any],
+    area_floors_by_id: dict[str, str],
+    floor_names: list[str],
+    exclude_occupied: bool,
+    repeat: int,
+) -> ExecutionResult:
+    """Clean several floors, each with its own vacuum, never crossing floors.
+
+    Returns one combined result naming which floors started and which have no
+    vacuum assigned.
+    """
+    started: list[str] = []
+    no_vacuum: list[str] = []
+    for floor in floor_names:
+        floor_vacs = [v for v in _vacuum_states(states)
+                      if (hub_vacs.get(str(v.get("entity_id"))) or {}).get("floor") == floor]
+        if not floor_vacs:
+            no_vacuum.append(floor)
+            continue
+        floor_vac = floor_vacs[0]
+        f_entity_id = str(floor_vac.get("entity_id", ""))
+        f_label = _friendly(floor_vac)
+        f_hub_view = hub_vacs.get(f_entity_id) or {}
+        if not await verify_entity_access(ctx, f_entity_id):
+            no_vacuum.append(f"{floor} ({f_label}, access denied)")
+            continue
+        f_segs = _vac_segments(floor_vac, f_hub_view)
+        if not f_segs:
+            # Optical / non-LiDAR: plain start, no room map.
+            try:
+                called = await ha_client.call_service(url, token, _DOMAIN, "start",
+                                                      {"entity_id": f_entity_id})
+            except Exception as exc:  # pragma: no cover - network/hub failure
+                log.warning("[vacuum] multi-floor start %s failed: %s", f_entity_id, exc)
+                no_vacuum.append(f"{floor} ({f_label}, could not start)")
+                continue
+            if not called.get("ok"):
+                no_vacuum.append(f"{floor} ({f_label}, hub refused)")
+                continue
+            started.append(f"{f_label} ({floor})")
+            continue
+        # LiDAR: clean all mapped areas on this floor.
+        target_area_ids = [aid for aid, f in area_floors_by_id.items() if f == floor]
+        if not target_area_ids:
+            # No rooms mapped on that floor yet: plain start.
+            try:
+                called = await ha_client.call_service(url, token, _DOMAIN, "start",
+                                                      {"entity_id": f_entity_id})
+            except Exception as exc:  # pragma: no cover
+                log.warning("[vacuum] multi-floor start %s failed: %s", f_entity_id, exc)
+                no_vacuum.append(f"{floor} ({f_label}, could not start)")
+                continue
+            if not called.get("ok"):
+                no_vacuum.append(f"{floor} ({f_label}, hub refused)")
+                continue
+            started.append(f"{f_label} ({floor})")
+            continue
+        result = await _clean_area(ctx, url, token, f_entity_id, f_label, target_area_ids, [],
+                                   exclude_occupied, repeat, f"Vacuuming {floor}")
+        if result.status == "SUCCESS":
+            started.append(f"{f_label} ({floor})")
+        else:
+            no_vacuum.append(f"{floor} ({f_label}, {result.message})")
+
+    parts: list[str] = []
+    if started:
+        parts.append("Started " + ", ".join(started) + ".")
+    if no_vacuum:
+        parts.append("No vacuum assigned for " + ", ".join(no_vacuum) + ".")
+    if not parts:
+        return ExecutionResult.fail("No vacuum found for any requested floor.", service="vacuum")
+    return ExecutionResult.ok(" ".join(parts), service="vacuum")
+
+
 async def handle_vacuum(req: VacuumRequest) -> ExecutionResult:
     """Handle one vacuum request."""
     ctx = req.user_context
@@ -277,6 +397,16 @@ async def handle_vacuum(req: VacuumRequest) -> ExecutionResult:
                              for a in (rooms_view.get("areas") or []) if isinstance(a, dict)}
         areas_by_id = {str(a.get("area_id")): a for a in (rooms_view.get("areas") or []) if isinstance(a, dict)}
 
+        # Normalize any floor phrases; collect canonical floor names.
+        normalized = [_normalize_floor_phrase(r) for r in requested]
+        floor_names = [f for f in normalized if f in _FLOOR_NAMES]
+
+        # Multi-floor dispatch: each floor gets its own vacuum, never crossing floors.
+        if len(floor_names) > 1:
+            return await _clean_multiple_floors(ctx, url, token, states, hub_vacs,
+                                                area_floors_by_id, floor_names,
+                                                req.exclude_occupied, req.repeat)
+
         def room_floor(room_name: str) -> str | None:
             aid = area_lookup.get(_slug(room_name))
             if aid is None and idx is not None:
@@ -288,28 +418,73 @@ async def handle_vacuum(req: VacuumRequest) -> ExecutionResult:
                 return _floor_hint(str((areas_by_id.get(aid) or {}).get("name") or aid))
             return _floor_hint(room_name)
 
-        # Floor-name request ("vacuum downstairs/upstairs/basement"): clean every
-        # mapped room on that floor, using the vacuum on that floor.
-        if len(requested) == 1 and _is_floor_name(requested[0]):
-            target_floor = _slug(requested[0])
+        # Floor-name request ("vacuum downstairs/upstairs/basement" or a phrase):
+        # clean every mapped room on that floor, using the vacuum on that floor.
+        floor_request = None
+        if len(requested) == 1:
+            fn = _normalize_floor_phrase(requested[0])
+            if fn in _FLOOR_NAMES:
+                floor_request = fn
+
+        if floor_request is not None:
+            target_floor = floor_request
             floor_vacs = [v for v in _vacuum_states(states)
                           if (hub_vacs.get(str(v.get("entity_id"))) or {}).get("floor") == target_floor]
             if not floor_vacs:
                 return ExecutionResult.fail(
                     f"No vacuum is on the {target_floor} floor.", service="vacuum")
-            vac = floor_vacs[0]
-            entity_id = str(vac.get("entity_id", ""))
-            label = _friendly(vac)
+            floor_vac = floor_vacs[0]
+            entity_id = str(floor_vac.get("entity_id", ""))
+            label = _friendly(floor_vac)
             hub_view = hub_vacs.get(entity_id) or {}
             area_map = {str(k): int(v2) for k, v2 in (hub_view.get("area_map") or {}).items() if v2 is not None}
             if not await verify_entity_access(ctx, entity_id):
                 return ExecutionResult.fail(f"Access denied to {label}.", service="vacuum")
             target_area_ids = [aid for aid, f in area_floors_by_id.items() if f == target_floor]
             lead = f"Vacuuming {target_floor}"
+
+            # Non-LiDAR / optical (segments == []): plain start or occupied warning.
+            vac_segs = _vac_segments(floor_vac, hub_view)
+            if not vac_segs:
+                if req.exclude_occupied:
+                    return ExecutionResult.fail(
+                        f"{label} does not have a room map, so it cannot skip occupied rooms. "
+                        f'Say "vacuum {target_floor}" to clean the whole floor normally.',
+                        service="vacuum",
+                    )
+                try:
+                    called = await ha_client.call_service(url, token, _DOMAIN, "start",
+                                                          {"entity_id": entity_id})
+                except Exception as exc:
+                    log.warning("[vacuum] start %s failed: %s", entity_id, exc)
+                    return ExecutionResult.fail(f"Could not start {label}.", service="vacuum")
+                if not called.get("ok"):
+                    error = str(called.get("error") or "the hub refused it")
+                    return ExecutionResult.fail(f"Could not start {label}: {error}.", service="vacuum")
+                return ExecutionResult.ok(
+                    f"Starting {label} to vacuum {target_floor}.", service="vacuum",
+                    detail={"entity_id": entity_id, "name": label, "floor": target_floor},
+                )
+
+            # LiDAR vacuum with segments: clean all mapped areas on this floor
+            # (or plain start when nothing is mapped yet) so unmapped rooms are
+            # not silently skipped.
             if not target_area_ids:
-                # No rooms mapped on that floor yet: just start the vacuum there.
-                return await _clean_area(ctx, url, token, entity_id, label, [], [], False, req.repeat, lead)
-            return await _clean_area(ctx, url, token, entity_id, label, target_area_ids, [], False, req.repeat, lead)
+                try:
+                    called = await ha_client.call_service(url, token, _DOMAIN, "start",
+                                                          {"entity_id": entity_id})
+                except Exception as exc:
+                    log.warning("[vacuum] start %s failed: %s", entity_id, exc)
+                    return ExecutionResult.fail(f"Could not start {label}.", service="vacuum")
+                if not called.get("ok"):
+                    error = str(called.get("error") or "the hub refused it")
+                    return ExecutionResult.fail(f"Could not start {label}: {error}.", service="vacuum")
+                return ExecutionResult.ok(
+                    f"Starting {label} to vacuum {target_floor}.", service="vacuum",
+                    detail={"entity_id": entity_id, "name": label, "floor": target_floor},
+                )
+            return await _clean_area(ctx, url, token, entity_id, label, target_area_ids, [],
+                                     req.exclude_occupied, req.repeat, lead)
 
         # Resolve room names to (area id, area name, floor) triples.
         resolved: list[tuple[str, str, str | None]] = []
@@ -350,6 +525,19 @@ async def handle_vacuum(req: VacuumRequest) -> ExecutionResult:
                                 if v2 is not None}
                     if not await verify_entity_access(ctx, entity_id):
                         return ExecutionResult.fail(f"Access denied to {label}.", service="vacuum")
+
+        # Non-LiDAR / optical vacuum with a specific-room request: no room map,
+        # so room-by-room cleaning isn't supported. Offer whole-floor instead.
+        if floor_request is None and requested:
+            vac_segs_here = _vac_segments(vac, hub_view)
+            if not vac_segs_here:
+                target_floor_here = (hub_vacs.get(entity_id) or {}).get("floor")
+                floor_hint = f" {target_floor_here}" if target_floor_here else ""
+                return ExecutionResult.fail(
+                    f"{label} does not support room-by-room cleaning (no room map). "
+                    f'Say "vacuum{floor_hint}" to clean the whole floor.',
+                    service="vacuum",
+                )
 
         # Guidance when none of the requested rooms are mapped on this vacuum.
         if resolved and not any(aid in area_map for aid, _, _ in resolved):

@@ -511,3 +511,77 @@ async def test_the_current_room_uses_the_apps_room_names():
     props.map_content.map_data = SimpleNamespace(rooms={}, vacuum_room=17, vacuum_room_name=None)
     hub, *_ = await setup(props)
     assert hub.states.get("sensor.roborock_s5_max_current_room").state == "Hallway"
+
+
+def make_e4_props():
+    """Props for an optical (non-LiDAR) Roborock E4: no rooms, no map content."""
+    return SimpleNamespace(
+        status=Status(state_name="charging", battery=100, clean_time=0,
+                      square_meter_clean_area=0, error_code_name="none", fan_power=101,
+                      water_box_mode=200, mop_mode=300, water_box_status=0,
+                      water_box_carriage_status=0, water_shortage_status=0, in_cleaning=0,
+                      current_cleaning_mode_name="vacuum"),
+        clean_summary=Trait(),
+        consumables=Trait(),
+        sound_volume=Volume(volume=60),
+        dnd=Dnd(enabled=1, start_hour=22, start_minute=0, end_hour=8, end_minute=30),
+        maps=Trait(current_map_info=SimpleNamespace(name="Map 0", map_flag=0), current_map=0,
+                   map_info=[SimpleNamespace(name="Map 0", map_flag=0)]),
+        rooms=None,
+        map_content=None,
+        command=Command(),
+    )
+
+
+def test_segments_empty_when_rooms_and_map_content_none():
+    props = make_e4_props()
+    assert rr.segments(props) == []
+
+
+def test_current_room_none_when_map_data_none():
+    props = make_e4_props()
+    assert rr.current_room(props) is None
+
+
+async def test_publish_device_does_not_crash_without_rooms_or_map():
+    hub, driver, props, _ = await setup(make_e4_props())
+    # Must not raise and must not drop the vacuum device.
+    driver.publish_device(DUID)
+    v = hub.states.get("vacuum.roborock_s5_max")
+    assert v is not None
+    assert v.attributes["segments"] == []
+
+
+async def test_async_setup_discovers_all_vacuums():
+    from services.homehub.tests.conftest import make_hub
+
+    e4_duid = "AAAA1111BBBB2222CCCC3333"
+
+    class MultiManager:
+        def __init__(self):
+            self.device1 = SimpleNamespace(duid=DUID, v1_properties=make_props())
+            self.device2 = SimpleNamespace(duid=e4_duid, v1_properties=make_e4_props())
+            self.closed = False
+
+        async def get_devices(self):
+            return [self.device1, self.device2]
+
+        async def close(self):
+            self.closed = True
+
+    hub, entry = make_hub("roborock", DATA, ENTITIES, options={"drawables": {}})
+    driver = RoborockDriver(hub, entry)
+    manager = MultiManager()
+
+    async def create():
+        return manager
+
+    driver._create_manager = create
+    await driver.async_setup()
+
+    assert len(driver.devices) == 2
+    assert DUID.lower() in driver.devices
+    assert e4_duid.lower() in driver.devices
+    await driver.async_unload()
+    assert manager.closed
+

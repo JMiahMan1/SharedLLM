@@ -315,9 +315,13 @@ class RoborockDriver(Driver):
         if not self.devices:
             raise HubError("no supported Roborock vacuum on this account")
         for duid, dev in self.devices.items():
-            status = dev.v1_properties.status
-            with contextlib.suppress(Exception):
-                self._unsubs.append(status.add_update_listener(lambda d=duid: self.publish_device(d)))
+            try:
+                status = dev.v1_properties.status
+            except Exception:
+                status = None
+            if status is not None:
+                with contextlib.suppress(Exception):
+                    self._unsubs.append(status.add_update_listener(lambda d=duid: self.publish_device(d)))
             await self.refresh_device(duid, slow=True)
 
     async def async_unload(self) -> None:
@@ -459,7 +463,7 @@ class RoborockDriver(Driver):
     def publish_entity(self, ent: EntityEntry, key: str, props: Any) -> None:
         attrs: dict[str, Any] = {}
         if ent.domain == "vacuum" and key == "":
-            status = props.status
+            status = _get(props, "status")
             speeds = list((_get(status, "fan_speed_mapping") or {}).values()) or [
                 getattr(m, "value", m) for m in _get(status, "fan_speed_options") or []]
             segs = segments(props)

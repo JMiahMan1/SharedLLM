@@ -127,6 +127,53 @@ _VACUUM_STATUS_RE = re.compile(
     re.IGNORECASE,
 )
 
+#: Multi-word floor phrases and the canonical floor they mean.
+#: Patterns are checked in order; the first match wins per phrase.
+_FLOOR_PHRASE_PATTERNS = [
+    (re.compile(r"\bthe\s+whole\s+(downstairs|upstairs|basement)\b", re.IGNORECASE), r"\1"),
+    (re.compile(r"\bentire\s+(downstairs|upstairs|basement)\b", re.IGNORECASE), r"\1"),
+    (re.compile(r"\ball\s+of\s+(downstairs|upstairs|basement)\b", re.IGNORECASE), r"\1"),
+    (re.compile(r"\b(downstairs|upstairs|basement)\s+floor\b", re.IGNORECASE), r"\1"),
+    (re.compile(r"\b(first|1st|ground|main)\s+floor\b", re.IGNORECASE), "downstairs"),
+    (re.compile(r"\b(second|2nd)\s+floor\b", re.IGNORECASE), "upstairs"),
+    (re.compile(r"\bbasement\b", re.IGNORECASE), "basement"),
+    (re.compile(r"\b(downstairs|upstairs)\b", re.IGNORECASE), r"\1"),
+]
+
+
+def _floor_phrases(text: str) -> list[str]:
+    """Extract canonical floor names from free text, in order of appearance.
+
+    Multi-word phrases ('the whole downstairs', 'first floor', 'main floor',
+    'second floor', 'basement') are normalized to 'downstairs'/'upstairs'/'basement'.
+    Returns [] when no floor phrase is found.
+    """
+    found: list[str] = []
+    low = text.lower()
+    # Mark which character positions are already consumed by a longer phrase,
+    # so a single word inside a multi-word phrase isn't double-counted.
+    consumed = [False] * len(low)
+    # Try longer/more specific patterns first by scanning all patterns at each position.
+    for i in range(len(low)):
+        if consumed[i]:
+            continue
+        best: tuple[int, str] | None = None  # (match_end, canonical_floor)
+        for pattern, repl in _FLOOR_PHRASE_PATTERNS:
+            m = pattern.match(low, i)
+            if m:
+                end = m.end()
+                # Prefer the longest match at this position.
+                if best is None or end > best[0]:
+                    floor = re.sub(r"\\([0-9]+)", lambda mm: m.group(int(mm.group(1))), repl)
+                    best = (end, floor)
+        if best is not None:
+            end, floor = best
+            for j in range(i, end):
+                consumed[j] = True
+            if floor not in found:
+                found.append(floor)
+    return found
+
 
 def _vacuum_voice_fast_path(query: str) -> dict[str, Any] | None:
     """Match a room-targeted vacuum voice command.
@@ -135,6 +182,12 @@ def _vacuum_voice_fast_path(query: str) -> dict[str, Any] | None:
     or None when the query is not a vacuum command. Only phrases that name a
     vacuum ("vacuum", "roborock", "roomba") match, so "clean the kitchen"
     without a vacuum keyword is intentionally left to the normal path.
+
+    Whole-floor phrases ('the whole downstairs', 'entire upstairs',
+    'first floor', 'ground floor', 'second floor', 'basement', ...) are
+    recognized and passed through as floor targets. Multi-floor requests
+    ('vacuum upstairs and downstairs') yield multiple floor rooms so the
+    execution handler dispatches each floor's vacuum independently.
     """
     q = (query or "").strip()
     low = q.lower()
@@ -152,6 +205,14 @@ def _vacuum_voice_fast_path(query: str) -> dict[str, Any] | None:
         return {"action": "dock", **base}
     if re.search(r"\bstop\b|\bhalt\b|\bkill\b", low):
         return {"action": "stop", **base}
+
+    floors = _floor_phrases(low)
+    if floors:
+        here = bool(re.search(r"\bvacuum\s+in\s+here\b|\bvacuum\s+this\s+room\b", low))
+        exclude_occupied = bool(
+            re.search(r"\bempty\s+rooms\b|\beverywhere\s+except\s+occupied\b|\bexcept\s+occupied\b", low)
+        )
+        return {"action": "clean_room", "rooms": floors, "here": here, "exclude_occupied": exclude_occupied}
 
     here = bool(re.search(r"\bvacuum\s+in\s+here\b|\bvacuum\s+this\s+room\b", low))
     exclude_occupied = bool(
