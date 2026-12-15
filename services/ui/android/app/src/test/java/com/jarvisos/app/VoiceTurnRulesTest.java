@@ -83,6 +83,18 @@ public class VoiceTurnRulesTest {
     }
 
     @Test
+    public void a_stop_button_press_ends_the_turn_in_wake_mode_and_stops_the_service_outside_it() {
+        assertTrue(VoiceTurnRules.stopSpeakingEndsTurn(true));
+        assertFalse(VoiceTurnRules.stopSpeakingEndsTurn(false));
+    }
+
+    @Test
+    public void stream_callbacks_of_a_stopped_answer_stay_silent() {
+        assertTrue(VoiceTurnRules.answerStreamCurrent(2, 2));
+        assertFalse(VoiceTurnRules.answerStreamCurrent(2, 3));
+    }
+
+    @Test
     public void a_reply_is_cut_into_breaths_not_into_fragments() {
         List<String> said = VoiceTurnRules.sentences(
                 "The kitchen lamp is on. It has been on since six. Shall I turn it off?", 200);
