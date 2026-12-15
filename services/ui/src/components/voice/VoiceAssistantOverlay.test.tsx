@@ -126,6 +126,18 @@ async function emit(event: { type: string; text?: string; level?: number }) {
 }
 
 describe('the Ask Jarvis sheet', () => {
+  it('keeps the answer live region mounted before the first answer arrives', async () => {
+    const { container } = render(<VoiceAssistantOverlay isOpen onClose={() => undefined} />);
+    await act(async () => undefined);
+
+    const liveAnswer = container.querySelector('[aria-live="polite"]');
+    expect(liveAnswer).not.toBeNull();
+    expect(liveAnswer?.textContent).toBe('');
+
+    await emit({ type: 'reply', text: 'The answer is ready.' });
+    expect(liveAnswer?.textContent).toBe('The answer is ready.');
+  });
+
   it('does not run one turn\'s answer into the next turn\'s', async () => {
     render(<VoiceAssistantOverlay isOpen onClose={() => undefined} />);
     await act(async () => undefined);
