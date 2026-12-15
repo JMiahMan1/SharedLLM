@@ -251,6 +251,35 @@ describe('Today tab', () => {
     expect(screen.getByText('Psalm 119:164')).toBeInTheDocument();
   });
 
+  it('renders a 3-day milestone without literal dash entities', async () => {
+    apiMock.getBibleDevotionalWorks.mockResolvedValue({ works: [] });
+    apiMock.getBiblePlans.mockResolvedValue({ catalogue: [], mine: [] });
+    apiMock.getBibleDaily.mockResolvedValue({
+      day: '2026-10-21',
+      verse_of_day: { reference: 'Psalm 23:1', text: 'The LORD is my shepherd.' },
+      devotional: { entry: null, skipped: [], reason: 'none' },
+      sources: [],
+      streaks: { read_streak_current: 3, days_read: 20, chapters_read: 10 },
+    });
+    apiMock.getBibleStreakMilestoneVerse.mockResolvedValue({
+      reference: 'Ecclesiastes 4:12',
+      text: 'And though a man might prevail against one who is alone, two will withstand him: a threefold cord is not quickly broken.',
+      book: 'Ecclesiastes',
+      chapter: 4,
+      verse: 12,
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <BibleToday onOpenRef={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    const milestone = await screen.findByTestId('bible-streak-milestone');
+    expect(milestone).toHaveTextContent('Three days, a cord not quickly broken.');
+    expect(milestone.textContent).not.toContain('&mdash;');
+    expect(milestone.textContent).not.toMatch(/&[a-z]+;/);
+  });
+
   it('shows grace day offer when streak > 0 but no reading today', async () => {
     apiMock.getBibleDevotionalWorks.mockResolvedValue({ works: [] });
     apiMock.getBiblePlans.mockResolvedValue({ catalogue: [], mine: [] });

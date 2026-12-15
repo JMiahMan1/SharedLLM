@@ -282,12 +282,13 @@ export default function BibleToday({
             </p>
             <button
               type="button"
+              data-testid="bible-welcome-back-verse"
               onClick={() => onOpenRef(welcomeBackVerse.reference)}
-              className="w-full text-left min-h-11 pointer-coarse:min-h-11 rounded-xl px-4 py-3 border border-green-400/30 bg-green-400/5 transition-colors"
+              className="w-full text-left min-h-11 pointer-coarse:min-h-11 rounded-xl px-4 py-3 border border-[var(--page-rule)] transition-colors"
               style={pageStyle(page)}
             >
-              <p className="text-xs font-semibold text-green-300">{welcomeBackVerse.reference}</p>
-              <p className="mt-2 font-serif text-base sm:text-lg leading-relaxed text-slate-200">&ldquo;{welcomeBackVerse.text}&rdquo;</p>
+              <p className="text-xs font-semibold text-[var(--page-number)]">{welcomeBackVerse.reference}</p>
+              <p className="mt-2 font-serif text-base sm:text-lg leading-relaxed text-[var(--page-ink)]">&ldquo;{welcomeBackVerse.text}&rdquo;</p>
             </button>
           </div>
         </section>
@@ -303,20 +304,21 @@ export default function BibleToday({
           <div className="space-y-2">
             <p className="text-sm text-amber-200/90 leading-relaxed">
               {currentStreak === 1 ? 'Your first day in the Word.' :
-               currentStreak === 3 ? 'Three days&mdash;a cord not quickly broken.' :
+               currentStreak === 3 ? 'Three days, a cord not quickly broken.' :
                currentStreak === 7 ? 'A full week of faithfulness.' :
-               currentStreak === 14 ? 'Two weeks&mdash;steadfast and growing.' :
+               currentStreak === 14 ? 'Two weeks, steadfast and growing.' :
                currentStreak === 30 ? 'A month of daily bread.' :
-               'One hundred days&mdash;a testimony of grace.'}
+               'One hundred days, a testimony of grace.'}
             </p>
             <button
               type="button"
+              data-testid="bible-streak-milestone-verse"
               onClick={() => onOpenRef(milestoneVerse.reference)}
-              className="w-full text-left min-h-11 pointer-coarse:min-h-11 rounded-xl px-4 py-3 border border-amber-400/30 bg-amber-400/5 transition-colors"
+              className="w-full text-left min-h-11 pointer-coarse:min-h-11 rounded-xl px-4 py-3 border border-[var(--page-rule)] transition-colors"
               style={pageStyle(page)}
             >
-              <p className="text-xs font-semibold text-amber-300">{milestoneVerse.reference}</p>
-              <p className="mt-2 font-serif text-base sm:text-lg leading-relaxed text-slate-200">&ldquo;{milestoneVerse.text}&rdquo;</p>
+              <p className="text-xs font-semibold text-[var(--page-number)]">{milestoneVerse.reference}</p>
+              <p className="mt-2 font-serif text-base sm:text-lg leading-relaxed text-[var(--page-ink)]">&ldquo;{milestoneVerse.text}&rdquo;</p>
             </button>
           </div>
         </section>
@@ -331,7 +333,7 @@ export default function BibleToday({
           </div>
           <div className="space-y-2">
             <p className="text-sm text-blue-200/90 leading-relaxed">
-              You have a {streaks?.read_streak_current}-day streak. Missed today? Use your one grace day to keep it going&mdash;it covers one missed day.
+              You have a {streaks?.read_streak_current}-day streak. Missed today? Use your one grace day to keep it going, it covers one missed day.
             </p>
             <button
               type="button"
@@ -385,7 +387,7 @@ export default function BibleToday({
               </p>
               {dailyEncouragement && reminderTime && (
                 <p className="text-xs leading-relaxed text-amber-200/80 mt-2 italic">
-                  &ldquo;{dailyEncouragement.text}&rdquo; &mdash; {dailyEncouragement.reference}
+                  &ldquo;{dailyEncouragement.text}&rdquo; - {dailyEncouragement.reference}
                 </p>
               )}
             </div>
