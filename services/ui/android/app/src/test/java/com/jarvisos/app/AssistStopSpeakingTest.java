@@ -145,9 +145,22 @@ public class AssistStopSpeakingTest {
         FetchWaitsVoice voice = new FetchWaitsVoice();
         field(AssistService.class, "lineVoice").set(service, voice);
         List<String> said = new CopyOnWriteArrayList<>();
-        AssistService.addListener((type, text, level) -> {
+        AssistService.Listener listener = (type, text, level) -> {
             if (AssistService.EV_SENTENCE.equals(type)) said.add(text);
-        });
+        };
+        AssistService.addListener(listener);
+        try {
+            speakAfterCut(service, voice, said);
+        } finally {
+            // The listener is static and the speaker thread runs while alive:
+            // neither may outlive this test.
+            AssistService.removeListener(listener);
+            ((AtomicBoolean) field(AssistService.class, "alive").get(service)).set(false);
+        }
+    }
+
+    private static void speakAfterCut(AssistService service, FetchWaitsVoice voice, List<String> said)
+            throws Exception {
         method(AssistService.class, "startSpeaker").invoke(service);
 
         // A sentence is queued while nothing plays: the speaker polls it and
