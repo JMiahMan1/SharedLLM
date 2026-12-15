@@ -17,9 +17,10 @@ async function contrastRatio(
 ): Promise<number> {
   return page.evaluate((sel) => {
     function parseColor(value: string): [number, number, number, number] {
-      const m = value.match(/rgba?\(([^)]+)\)/);
-      if (!m) return [0, 0, 0, 1];
-      const parts = m[1].split(',').map((s) => parseFloat(s.trim()));
+      const start = value.indexOf('(');
+      const end = value.lastIndexOf(')');
+      if (start === -1 || end === -1) return [0, 0, 0, 1];
+      const parts = value.slice(start + 1, end).split(',').map((s) => parseFloat(s.trim()));
       return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 1];
     }
 
