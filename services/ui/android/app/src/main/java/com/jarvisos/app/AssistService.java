@@ -170,6 +170,8 @@ public final class AssistService extends Service {
 
     private VoiceClient client;
     private AssistPlayer player;
+    /** How a polled line becomes audio: swappable so tests can hold a fetch mid-flight. */
+    private volatile LineVoice lineVoice;
     private volatile AudioRecord record;
     /** The echo canceller on the capture, so Jarvis's own speaker is not heard as a question. */
     private AcousticEchoCanceler echoCanceler;
@@ -246,6 +248,7 @@ public final class AssistService extends Service {
         audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         client = new VoiceClient(this);
         player = new AssistPlayer(this);
+        lineVoice = client::speak;
         watchInputs();
         channel();
     }
@@ -258,19 +261,7 @@ public final class AssistService extends Service {
             return START_NOT_STICKY;
         }
         if (ACTION_STOP_SPEAKING.equals(action)) {
-            player.stop();
-            // The rest of the answer dies with the stop: queued sentences that
-            // stayed in the deque used to resume playing the moment the player
-            // was free, which read as "stop" doing nothing.
-            synchronized (sentenceLock) {
-                sentences.clear();
-                streamDone = false;
-                sentenceLock.notifyAll();
-            }
-            cancelAck();
-            // The chat stream of this answer is dead too: callbacks arriving
-            // after the stop must not queue the rest of what was asked to stop.
-            answerGen.incrementAndGet();
+            cutAnswer();
             if (VoiceTurnRules.stopSpeakingEndsTurn(wakeMode)) {
                 // Wake mode: end the turn the way a barge-in does - the next
                 // question needs the wake word again, the peers' duck is
@@ -354,6 +345,29 @@ public final class AssistService extends Service {
         ScheduledFuture<?> pending = pendingAck;
         pendingAck = null;
         if (pending != null) pending.cancel(false);
+    }
+
+    /**
+     * Cut the whole answer, not just the line playing: the player, the queued
+     * sentences, the "one moment" ack, and the live chat stream, whose older-
+     * generation callbacks must queue nothing afterwards. Shared by "stop
+     * talking" and barge-in - leaving any of these alive kept an answer the
+     * person cut talking over whatever was said next.
+     */
+    void cutAnswer() {
+        player.stop();
+        // The rest of the answer dies with the stop: queued sentences that
+        // stayed in the deque used to resume playing the moment the player
+        // was free, which read as "stop" doing nothing.
+        synchronized (sentenceLock) {
+            sentences.clear();
+            streamDone = false;
+            sentenceLock.notifyAll();
+        }
+        cancelAck();
+        // The chat stream of this answer is dead too: callbacks arriving
+        // after the cut must not queue the rest of what was cut.
+        answerGen.incrementAndGet();
     }
 
     /** A finished recording: words, then the house, then the answer as it is written. */
@@ -459,6 +473,11 @@ public final class AssistService extends Service {
         queue(line);
     }
 
+    /** How a line becomes audio: the network fetch, swappable so tests can hold one mid-flight. */
+    interface LineVoice {
+        byte[] speak(String line) throws Exception;
+    }
+
     /**
      * Speaks queued sentences in order. Every line is fetched while the previous
      * one is playing, so the pause between sentences is the audio's own, not the
@@ -472,6 +491,7 @@ public final class AssistService extends Service {
             // (and a UI that eventually stops responding).
             while (alive.get() && !Thread.currentThread().isInterrupted()) {
                 String line;
+                int gen;
                 synchronized (sentenceLock) {
                     while (sentences.isEmpty() && !streamDone && alive.get()) {
                         try {
@@ -482,6 +502,11 @@ public final class AssistService extends Service {
                     }
                     if (!alive.get()) return;
                     line = sentences.pollFirst();
+                    // The generation this line belongs to, taken while it is
+                    // the head of the queue: a cut that lands later moves the
+                    // generation on, and the check after the fetch must then
+                    // drop this line instead of playing it.
+                    gen = answerGen.get();
                     if (line == null) {
                         if (streamDone && alive.get()) {
                             afterAnswer();
@@ -492,12 +517,16 @@ public final class AssistService extends Service {
                 }
                 byte[] wav;
                 try {
-                    wav = client.speak(line);
+                    wav = lineVoice.speak(line);
                 } catch (Exception e) {
                     VoiceClient.log("could not speak a line: " + e.getMessage());
                     continue;
                 }
                 if (wav.length <= VoiceWav.HEADER_BYTES || !alive.get()) continue;
+                // The fetch can outlive the answer it belongs to: a barge-in
+                // or "stop talking" that landed while it was in flight must
+                // not have this line play over the new question.
+                if (!VoiceTurnRules.answerStreamCurrent(gen, answerGen.get())) continue;
                 spoken++;
                 setState(STATE_SPEAKING);
                 emit(EV_SENTENCE, line, 0);
@@ -1000,8 +1029,12 @@ public final class AssistService extends Service {
                 loudMs = loud ? loudMs + VoiceTurnRules.FRAME_MS : 0;
                 long sinceStart = SystemClock.elapsedRealtime() - playbackStartedAt;
                 if (VoiceTurnRules.bargeIn(loudMs, sinceStart, rms, floor, echoCancelled)) {
-                    // Talking over the answer wins: stop, and hear the new question.
-                    player.stop();
+                    // Talking over the answer wins: stop, and hear the new
+                    // question. The whole answer goes with the player - the
+                    // queue, the live stream, and any line whose fetch is
+                    // still in flight - or the old answer kept talking over
+                    // the person asking.
+                    cutAnswer();
                     loudMs = 0;
                     speechMs = 0;
                     silenceMs = 0;
