@@ -986,6 +986,7 @@
 [data-theme-scheme="light"] .text-yellow-300 { color: oklch(55.4% 0.135 66.442) !important; }
 [data-theme-scheme="light"] .text-yellow-300\/80 { color: color-mix(in srgb, oklch(55.4% 0.135 66.442) 80%, transparent) !important; }
 [data-theme-scheme="light"] .text-yellow-400 { color: oklch(55.4% 0.135 66.442) !important; }
+[data-theme-scheme="light"] .text-zinc-300 { color: var(--site-text) !important; }
 [data-theme-scheme="light"] .to-amber-900\/10 { --tw-gradient-to: color-mix(in srgb, oklch(96.2% 0.059 95.617) 60%, transparent); }
 [data-theme-scheme="light"] .to-amber-950\/40 { --tw-gradient-to: color-mix(in srgb, oklch(96.2% 0.059 95.617) 60%, transparent); }
 [data-theme-scheme="light"] .to-black\/15 { --tw-gradient-to: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
