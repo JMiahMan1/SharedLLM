@@ -112,7 +112,7 @@ export function MiniMapCard({ username, height = 200 }: { username: string; heig
   const places = useMemo(() => zonePlaces(zones), [zones]);
   return (
     <MemberCard title="Location" icon={MapPinned} tone="text-emerald-300" testId="member-minimap">
-      <LiveFamilyMap height={height} focusUserId={username} zones={places} people={people} />
+      <LiveFamilyMap height={height} focusUserId={username} zones={places} people={people} placeButtons={false} />
     </MemberCard>
   );
 }

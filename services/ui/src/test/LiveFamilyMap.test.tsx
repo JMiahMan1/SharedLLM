@@ -503,6 +503,57 @@ describe('LiveFamilyMap', () => {
       setMapStyle('auto');
     }
   });
+
+  it('renders place kinds by default', async () => {
+    renderMap();
+    await waitFor(() => {
+      expect(screen.getByTestId('place-kinds')).toBeInTheDocument();
+    });
+  });
+
+  it('hides place kinds with placeButtons=false', async () => {
+    const client2 = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    render(
+      <QueryClientProvider client={client2}>
+        <LiveFamilyMap zones={[]} placeButtons={false} />
+      </QueryClientProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId('live-map-count')).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId('place-kinds')).not.toBeInTheDocument();
+  });
+
+  it('hides place kinds and makes no place/fuel requests when placeButtons=false with stored kinds', async () => {
+    localStorage.setItem('wander.map.places', 'food,fuel');
+    const nearbyCalls: string[] = [];
+    const fuelCalls: string[] = [];
+    server.use(
+      http.get('/api/geo/places/nearby', ({ request }) => {
+        nearbyCalls.push(new URL(request.url).search);
+        return HttpResponse.json({ places: [], fuel_prices: undefined });
+      }),
+      http.get('/api/geo/fuel-prices', ({ request }) => {
+        fuelCalls.push(new URL(request.url).search);
+        return HttpResponse.json({ location: 'test', source: 'test', prices: { regular: null, midgrade: null, premium: null, diesel: null } });
+      })
+    );
+    const client2 = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    render(
+      <QueryClientProvider client={client2}>
+        <LiveFamilyMap zones={[]} placeButtons={false} />
+      </QueryClientProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId('live-map-count')).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId('place-kinds')).not.toBeInTheDocument();
+    // Give any potential requests time to fire (they shouldn't)
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(nearbyCalls.length).toBe(0);
+    expect(fuelCalls.length).toBe(0);
+    expect(localStorage.getItem('wander.map.places')).toBe('food,fuel');
+  });
 });
 
 describe('map style', () => {
