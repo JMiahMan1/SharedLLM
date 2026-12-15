@@ -387,19 +387,26 @@ export async function askJarvis(text: string, userId?: string): Promise<void> {
       conversationId: session,
       signal: controller.signal,
       onSentence: (sentence) => {
+        if (turnAbort !== controller) return;
         if (state === 'thinking') setState('speaking');
         emit({ type: 'sentence', text: sentence.text });
         enqueueSpeech(sentence.text, sentence.voice);
       },
       onReply: (full) => {
+        if (turnAbort !== controller) return;
         answer = full;
         emit({ type: 'reply', text: full });
       },
     });
     await speechTail;
-    if (!answer) emit({ type: 'error', text: 'I heard you but got no answer.' });
+    if (!answer && turnAbort === controller) {
+      emit({ type: 'error', text: 'I heard you but got no answer.' });
+    }
   } catch (error) {
-    if (!(error instanceof DOMException && error.name === 'AbortError')) {
+    if (
+      turnAbort === controller
+      && !(error instanceof DOMException && error.name === 'AbortError')
+    ) {
       emit({ type: 'error', text: error instanceof Error ? error.message : 'That did not work.' });
     }
   } finally {

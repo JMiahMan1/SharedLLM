@@ -308,4 +308,29 @@ describe('quick question turns', () => {
     second.resolve('new answer');
     await newAsk;
   });
+
+  it('does not show a reply callback from an aborted older question', async () => {
+    const first = deferred<string>();
+    const second = deferred<string>();
+    let oldOptions: { onReply?: (full: string) => void };
+    mocks.voiceChatStream
+      .mockImplementationOnce(async (_question, options) => {
+        oldOptions = options;
+        return first.promise;
+      })
+      .mockImplementationOnce(async (_question, options) => {
+        options.onReply?.('new answer');
+        return second.promise;
+      });
+
+    const oldAsk = askJarvis('old question');
+    const newAsk = askJarvis('new question');
+    events = [];
+    oldOptions!.onReply?.('stale answer');
+    first.resolve('old answer');
+    second.resolve('new answer');
+    await Promise.all([oldAsk, newAsk]);
+
+    expect(events.filter((event) => event.type === 'reply')).toEqual([]);
+  });
 });
