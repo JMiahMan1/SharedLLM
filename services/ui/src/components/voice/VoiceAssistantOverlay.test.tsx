@@ -126,6 +126,20 @@ async function emit(event: { type: string; text?: string; level?: number }) {
 }
 
 describe('the Ask Jarvis sheet', () => {
+  it('moves focus into the dialog and returns it to the opener on close', async () => {
+    const opener = document.createElement('button');
+    document.body.appendChild(opener);
+    opener.focus();
+    const { rerender } = render(<VoiceAssistantOverlay isOpen onClose={() => undefined} />);
+    await act(async () => undefined);
+
+    expect(document.activeElement).toBe(screen.getByLabelText('Close'));
+
+    rerender(<VoiceAssistantOverlay isOpen={false} onClose={() => undefined} />);
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
   it('keeps the answer live region mounted before the first answer arrives', async () => {
     const { container } = render(<VoiceAssistantOverlay isOpen onClose={() => undefined} />);
     await act(async () => undefined);
