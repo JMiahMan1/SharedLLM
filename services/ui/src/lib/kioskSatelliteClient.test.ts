@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { KioskSatelliteClient, type KioskTimerEventCommand } from './kioskSatelliteClient';
-import {
-  startBleScan,
-  stopBleScan,
-  getBleScanStatus,
-  addListener,
+import KioskHardware, {
   type KioskBleBatchEvent,
   type KioskBleBatchItem,
 } from '../plugins/kioskHardware';
@@ -22,21 +18,21 @@ vi.mock('../plugins/kioskHardware', () => {
   const startBleScan = mockFn();
   const stopBleScan = mockFn();
   const getBleScanStatus = mockFn();
-  const addListener = vi.fn((_name: string, listener: any) => {
-    bleBatchListener = listener;
+  const addListener = vi.fn((_name: string, listener: unknown) => {
+    bleBatchListener = listener as ((ev: KioskBleBatchEvent) => void) | null;
     const remove = vi.fn();
     removeHandle = remove;
     return Promise.resolve({ remove });
   });
+  const hardware = { startBleScan, stopBleScan, getBleScanStatus, addListener };
   return {
     __esModule: true,
-    default: { startBleScan, stopBleScan, getBleScanStatus, addListener },
-    startBleScan,
-    stopBleScan,
-    getBleScanStatus,
-    addListener,
+    default: hardware,
+    KioskHardware: hardware,
   };
 });
+
+const mockedHardware = vi.mocked(KioskHardware);
 
 class MockWebSocket {
   static readonly CONNECTING = 0;
@@ -96,12 +92,12 @@ beforeEach(() => {
   MockWebSocket.instances = [];
   bleBatchListener = null;
   removeHandle = null;
-  startBleScan.mockReset();
-  stopBleScan.mockReset();
-  getBleScanStatus.mockReset();
-  addListener.mockReset();
-  startBleScan.mockResolvedValue({ running: false, supported: false });
-  stopBleScan.mockResolvedValue({ running: false, supported: false });
+  mockedHardware.startBleScan.mockReset();
+  mockedHardware.stopBleScan.mockReset();
+  mockedHardware.getBleScanStatus.mockReset();
+  mockedHardware.addListener.mockReset();
+  mockedHardware.startBleScan.mockResolvedValue({ running: false, supported: false });
+  mockedHardware.stopBleScan.mockResolvedValue({ running: false, supported: false });
   vi.stubGlobal('WebSocket', MockWebSocket as unknown as typeof WebSocket);
   vi.useFakeTimers();
 });
@@ -139,7 +135,7 @@ describe('KioskSatelliteClient', () => {
   });
 
   it('does not announce ble_scan on a web (unsupported) kiosk', async () => {
-    startBleScan.mockResolvedValue({ running: false, supported: false });
+    mockedHardware.startBleScan.mockResolvedValue({ running: false, supported: false });
     const client = new KioskSatelliteClient({
       node: 'crown',
       name: 'Kitchen Show',
@@ -152,11 +148,11 @@ describe('KioskSatelliteClient', () => {
     await flush();
     const hello = JSON.parse(socket.sent[0]);
     expect(hello.capabilities).not.toContain('ble_scan');
-    expect(stopBleScan).not.toHaveBeenCalled();
+    expect(mockedHardware.stopBleScan).not.toHaveBeenCalled();
   });
 
   it('starts BLE scanning and announces ble_scan on a native Android kiosk', async () => {
-    startBleScan.mockResolvedValue({ running: true, supported: true });
+    mockedHardware.startBleScan.mockResolvedValue({ running: true, supported: true });
     const client = new KioskSatelliteClient({
       node: 'crown',
       name: 'Kitchen Show',
@@ -168,11 +164,11 @@ describe('KioskSatelliteClient', () => {
     socket.open();
     await flush();
 
-    expect(startBleScan).toHaveBeenCalled();
+    expect(mockedHardware.startBleScan).toHaveBeenCalled();
     const hello = lastSent(socket);
     expect(hello.type).toBe('hello');
     expect(hello.capabilities).toContain('ble_scan');
-    expect(addListener).toHaveBeenCalledWith('kioskBleBatch', expect.any(Function));
+    expect(mockedHardware.addListener).toHaveBeenCalledWith('kioskBleBatch', expect.any(Function));
   });
 
   it('sendBleBatch sends ble_adv over an open socket and drops when empty or closed', async () => {
@@ -207,7 +203,7 @@ describe('KioskSatelliteClient', () => {
   });
 
   it('forwards kioskBleBatch events to sendBleBatch', async () => {
-    startBleScan.mockResolvedValue({ running: true, supported: true });
+    mockedHardware.startBleScan.mockResolvedValue({ running: true, supported: true });
     const client = new KioskSatelliteClient({
       node: 'crown',
       name: 'Kitchen Show',
@@ -231,7 +227,7 @@ describe('KioskSatelliteClient', () => {
   });
 
   it('stops BLE scanning and removes the listener on disconnect', async () => {
-    startBleScan.mockResolvedValue({ running: true, supported: true });
+    mockedHardware.startBleScan.mockResolvedValue({ running: true, supported: true });
     const client = new KioskSatelliteClient({
       node: 'crown',
       name: 'Kitchen Show',
@@ -242,10 +238,10 @@ describe('KioskSatelliteClient', () => {
     const socket = MockWebSocket.instances[0];
     socket.open();
     await flush();
-    expect(addListener).toHaveBeenCalled();
+    expect(mockedHardware.addListener).toHaveBeenCalled();
 
     client.disconnect();
-    expect(stopBleScan).toHaveBeenCalled();
+    expect(mockedHardware.stopBleScan).toHaveBeenCalled();
     expect(removeHandle).toHaveBeenCalled();
   });
 

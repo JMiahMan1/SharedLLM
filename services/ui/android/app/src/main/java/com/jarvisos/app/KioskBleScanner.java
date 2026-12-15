@@ -1,8 +1,9 @@
 package com.jarvisos.app;
 
 import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothLeScanner;
+import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
+import android.util.SparseArray;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
 import android.content.Context;
@@ -278,7 +279,13 @@ public class KioskBleScanner {
             Integer tx = null;
             if (record != null) {
                 name = record.getDeviceName();
-                mfg = record.getManufacturerSpecificData();
+                SparseArray<byte[]> mfgArray = record.getManufacturerSpecificData();
+                if (mfgArray != null) {
+                    mfg = new LinkedHashMap<>();
+                    for (int i = 0; i < mfgArray.size(); i++) {
+                        mfg.put(mfgArray.keyAt(i), mfgArray.valueAt(i));
+                    }
+                }
                 if (record.getServiceData() != null) {
                     svc = new LinkedHashMap<>();
                     for (Map.Entry<android.os.ParcelUuid, byte[]> kv : record.getServiceData().entrySet()) {
