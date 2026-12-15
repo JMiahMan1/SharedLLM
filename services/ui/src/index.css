@@ -61,6 +61,14 @@ body {
   }
 }
 
+/* Map popups keep MapLibre's white card, but inherited the theme's light text,
+   so a name popup or the people-at-a-place list read white on white. Dark
+   text on every popup; popups that style their own text still win. Two class
+   selectors so this beats maplibre-gl.css, which loads after this file. */
+.maplibregl-popup .maplibregl-popup-content {
+  color: #1e293b;
+}
+
 /* On the phone Wander map the credit collapses to an info button. It is still
    a control, so give it the same thumb-sized target as the zoom buttons. The
    icon is drawn as the button's own background at 24px, so without
