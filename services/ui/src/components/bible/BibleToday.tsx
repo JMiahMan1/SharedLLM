@@ -333,7 +333,7 @@ export default function BibleToday({
           </div>
           <div className="space-y-2">
             <p className="text-sm text-blue-200/90 leading-relaxed">
-              You have a {streaks?.read_streak_current}-day streak. Missed today? Use your one grace day to keep it going, it covers one missed day.
+              You have a {streaks?.read_streak_current}-day streak. Missed today? Use your one grace day to keep it going. It covers one missed day.
             </p>
             <button
               type="button"
