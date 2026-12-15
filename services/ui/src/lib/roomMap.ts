@@ -44,6 +44,52 @@ export interface RoomMap {
   confusion: Record<string, Record<string, number>>;
   overall_accuracy: number | null;
   stale_reason?: string | null;
+  /** Coverage and live-reading diagnostics for the room map UI. */
+  diagnostics?: RoomMapDiagnostics;
+}
+
+/** One floor's listener coverage. */
+export interface FloorDiagnostic {
+  floor_id: string | null;
+  name: string;
+  scanner_count: number;
+  mapped_areas: number;
+  total_areas: number;
+}
+
+/** One warning or info note about the map's coverage or quality. */
+export interface WarningDiagnostic {
+  code: 'floor_no_scanners' | 'colocated_scanners' | 'single_session_areas';
+  severity: 'warning' | 'info';
+  message: string;
+}
+
+/** One live scanner reading from one tracked device. */
+export interface ScannerReading {
+  scanner_id: string;
+  scanner_name: string;
+  area_name: string | null;
+  rssi: number;
+}
+
+/** One tracked device's live presence. */
+export interface TrackerDiagnostic {
+  key: string;
+  name: string;
+  state: string;
+  area_id: string | null;
+  area_name: string | null;
+  method: string | null;
+  confidence: number;
+  last_seen: string | null;
+  rssi: ScannerReading[];
+}
+
+/** Coverage and live-reading diagnostics for the room map. */
+export interface RoomMapDiagnostics {
+  floors: FloorDiagnostic[];
+  warnings: WarningDiagnostic[];
+  trackers: TrackerDiagnostic[];
 }
 
 const BASE = '/api/homehub/bluetooth/map';

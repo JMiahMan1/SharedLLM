@@ -720,3 +720,151 @@ def test_a_beacon_that_stays_quiet_is_still_refused_after_the_wait(env, monkeypa
     monkeypatch.setattr(api, "HEARD_WAIT_S", 0.6)
     r = c.post("/hub/bluetooth/map/sessions", headers=ADMIN, json={"area_id": "den", "tracker": key})
     assert r.status_code == 409 and "not been heard" in r.json()["message"]
+
+
+# -- room-detection hardening: scanner weights, sigma floor, median spike filter, hysteresis ---
+
+def _models_with_scanners():
+    """Two mapped areas whose models name two scanners each."""
+    return {
+        "den": bp.AreaModel("den", samples=24, scanners={
+            DEN: (0.9, -55.0, 3.0),
+            LOFT: (0.7, -78.0, 3.0),
+        }),
+        "hall": bp.AreaModel("hall", samples=24, scanners={
+            HALL: (0.9, -57.0, 3.0),
+            DEN: (0.7, -74.0, 3.0),
+        }),
+    }
+
+
+def test_compute_scanner_weights_co_located_scanners_share_weight():
+    """Scanners sharing an area split weight so one room can't double-count itself."""
+    weights = bp.compute_scanner_weights([DEN, LOFT, HALL], {DEN: "den", LOFT: "den", HALL: "hall"})
+    assert weights[DEN] == pytest.approx(0.5)
+    assert weights[LOFT] == pytest.approx(0.5)
+    assert weights[HALL] == pytest.approx(1.0)
+
+
+def test_compute_scanner_weights_unique_and_null_areas_keep_one():
+    weights = bp.compute_scanner_weights([DEN, LOFT], {DEN: "den", LOFT: None})
+    assert weights[DEN] == 1.0 and weights[LOFT] == 1.0
+
+
+def test_compute_scanner_weights_empty():
+    assert bp.compute_scanner_weights([], {}) == {}
+
+
+def test_single_session_variance_floor_widens_sigma():
+    """A single-session area keeps sigma at SINGLE_SESSION_MIN_SIGMA_DB instead of collapsing."""
+    sessions = {"den": [{"samples": [{"esphome_020000000a01": -55.0}] * 5}]}  # one session, zero variance
+    models = bp.build_models(sessions)
+    den = models["den"]
+    # Zero variance + floor 6.0 dB -> sigma >= 6.0
+    assert den.scanners[DEN][2] >= bp.SINGLE_SESSION_MIN_SIGMA_DB
+    assert den.scanners[DEN][2] >= bp.MIN_SIGMA_DB
+
+
+def test_multi_session_area_keeps_narrow_sigma():
+    """Well-mapped multi-session areas keep their real sigma (no floor)."""
+    samples = [{"esphome_020000000a01": v} for v in (-55, -54, -56, -55, -54, -56,
+                                                       -55, -54, -56, -55, -54, -56)]
+    sessions = {"den": [{"samples": samples}, {"samples": samples}]}
+    models = bp.build_models(sessions)
+    den = models["den"]
+    assert bp.MIN_SIGMA_DB < den.scanners[DEN][2] < bp.SINGLE_SESSION_MIN_SIGMA_DB
+
+
+def test_median_spike_filter_rejects_isolated_spike():
+    """An isolated single-packet spike is replaced by the rolling median (no EMA lag)."""
+    sight = bp.Sighting("k1")
+    # steady -60, then a spike to -40, then back to -60: the spike is rejected
+    sight.hear(DEN, -60.0, 1000.0, bp.PresenceParams().ema_alpha, 20.0)
+    sight.hear(DEN, -40.0, 1000.5, bp.PresenceParams().ema_alpha, 20.0)
+    sight.hear(DEN, -60.0, 1001.0, bp.PresenceParams().ema_alpha, 20.0)
+    ema_after_spike = sight.readings[DEN].ema
+    # With spike rejection, the EMA stays near -60 rather than being dragged toward -40.
+    assert ema_after_spike < -55.0
+
+
+def test_median_spike_filter_passes_steady_transition():
+    """A real room transition adapts immediately (no median masking)."""
+    sight = bp.Sighting("k1")
+    sight.hear(DEN, -60.0, 1000.0, bp.PresenceParams().ema_alpha, 20.0)
+    sight.hear(DEN, -60.0, 1000.5, bp.PresenceParams().ema_alpha, 20.0)
+    sight.hear(DEN, -50.0, 1001.0, bp.PresenceParams().ema_alpha, 20.0)
+    ema_after_transition = sight.readings[DEN].ema
+    # Latest raw -50 flows straight into the EMA; no spike masking, so it moves toward -50.
+    assert ema_after_transition > -60.0
+
+
+def test_median_spike_filter_buffer_resets_after_window_gap():
+    """A gap larger than reading_window_s resets the rolling buffer."""
+    params = bp.PresenceParams()
+    sight = bp.Sighting("k1")
+    sight.hear(DEN, -60.0, 1000.0, params.ema_alpha, params.reading_window_s)
+    sight.hear(DEN, -40.0, 1000.5, params.ema_alpha, params.reading_window_s)  # spike
+    # gap bigger than the window
+    sight.hear(DEN, -60.0, 1030.0, params.ema_alpha, params.reading_window_s)
+    assert len(sight.readings[DEN].raw) == 1  # fresh buffer with one value
+
+
+def test_switch_allowed_fingerprint_requires_margin_over_current_room():
+    params = bp.PresenceParams(switch_margin=0.08)
+    state = bp.RoomState(area_id="den")
+    candidate = bp.Candidate("hall", "fingerprint", 0.80, HALL, -57.0)
+    posterior = {"den": 0.75, "hall": 0.80}
+    # 0.80 - 0.75 = 0.05 < 0.08 -> not allowed
+    assert bp._switch_allowed(state, candidate, params, posterior, current_area_loudest_db=-57.0) is False
+    candidate.confidence = 0.90
+    posterior = {"den": 0.75, "hall": 0.90}
+    # 0.90 - 0.75 = 0.15 >= 0.08 -> allowed
+    assert bp._switch_allowed(state, candidate, params, posterior, current_area_loudest_db=-57.0) is True
+
+
+def test_switch_allowed_fingerprint_allows_when_current_prob_collapsed():
+    params = bp.PresenceParams(switch_margin=0.08)
+    state = bp.RoomState(area_id="den")
+    candidate = bp.Candidate("hall", "fingerprint", 0.40, HALL, -57.0)
+    posterior = {"den": 0.10, "hall": 0.40}
+    assert bp._switch_allowed(state, candidate, params, posterior, current_area_loudest_db=-57.0) is True
+
+
+def test_switch_allowed_nearest_scanner_requires_db_margin():
+    params = bp.PresenceParams(nearest_switch_margin_db=4.0)
+    state = bp.RoomState(area_id="den")
+    candidate = bp.Candidate("loft", "nearest_scanner", 0.9, LOFT, -60.0)
+    # challenger -60 vs current area loudest -65 -> lead 5 >= 4 -> allowed
+    assert bp._switch_allowed(state, candidate, params, None, current_area_loudest_db=-65.0) is True
+    candidate = bp.Candidate("loft", "nearest_scanner", 0.9, LOFT, -68.0)
+    # challenger -68 vs current area loudest -65 -> quieter -> not allowed
+    assert bp._switch_allowed(state, candidate, params, None, current_area_loudest_db=-65.0) is False
+    # current area has no online reading -> always allowed
+    assert bp._switch_allowed(state, candidate, params, None, current_area_loudest_db=None) is True
+
+
+def test_map_view_returns_diagnostics(env):
+    hub, _store, _runtime, mgr, clock, _disc = env
+    mgr.add_scanner("extra_scanner", "esphome", "Extra", source="test")
+    mgr.set_scanner("extra_scanner", {"area_id": "den"})
+    # Give den two mapped sessions, loft one session.
+    rng = random.Random(5)
+    key = bp.beacon_key(BEACON_UUID, 1, 2)
+    run(mgr, clock, 4, ROOMS["den"], rng=rng)
+    mgr.start_session("den", key, 40)
+    run(mgr, clock, 42, ROOMS["den"], rng=rng)
+    run(mgr, clock, 4, ROOMS["loft"], rng=rng)
+    mgr.start_session("loft", key, 40)
+    run(mgr, clock, 42, ROOMS["loft"], rng=rng)
+    view = mgr.map_view()
+    assert "diagnostics" in view
+    d = view["diagnostics"]
+    assert set(d) == {"floors", "warnings", "trackers"}
+    # floors from hub.floors
+    hub.floors["1"] = {"name": "Downstairs", "level": 1}
+    view = mgr.map_view()
+    floors = view["diagnostics"]["floors"]
+    assert any(f["floor_id"] == "1" and f["name"] == "Downstairs" for f in floors)
+    # warnings include single_session_areas for loft (1 session)
+    codes = {w["code"] for w in view["diagnostics"]["warnings"]}
+    assert "single_session_areas" in codes

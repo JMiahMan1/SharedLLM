@@ -57,6 +57,13 @@ APPLE_COMPANY_ID = 0x004C
 DEFAULT_REF_POWER = -59
 #: A Gaussian's spread never goes below this (dB): two sessions of a steady beacon would otherwise be needles.
 MIN_SIGMA_DB = 4.0
+#: For an area with only one recorded session (or fewer than 12 samples), floor sigma here instead: a
+#: single pass of a room would otherwise give an artificially narrow Gaussian that steals predictions.
+SINGLE_SESSION_MIN_SIGMA_DB = 6.0
+#: A single packet whose RSSI departs from the current EMA by more than this (dB) is treated as a
+#: multipath spike/drop and replaced by the rolling median; smaller deviations use the raw value, which
+#: keeps the EMA byte-for-byte identical to the pre-filter behaviour on steady signals.
+SPIKE_GUARD_DB = 6.0
 #: The mean RSSI assumed for a scanner a room never heard the beacon on.
 UNHEARD_MEAN_DB = -100.0
 UNHEARD_SIGMA_DB = 8.0
@@ -75,6 +82,12 @@ class PresenceParams:
     near_rssi: float = -75.0
     path_loss_n: float = 2.0
     publish_min_s: float = 10.0
+    #: Posterior margin needed to switch rooms when already in a known room (fingerprint mode). Stops
+    #: borderline 0.36 vs 0.35 ping-ponging on a beacon sitting between two rooms.
+    switch_margin: float = 0.08
+    #: In nearest_scanner mode, a challenger must beat the current area's loudest scanner by this many dB
+    #: to switch away from a room that still has an online calibrated reading.
+    nearest_switch_margin_db: float = 4.0
 
     def public(self) -> dict[str, float]:
         return dict(self.__dict__)
@@ -162,6 +175,10 @@ class Reading:
     ema: float
     last: float
     count: int = 1
+    #: Raw RSSI values heard recently (last 3 within reading_window_s), used to median-filter spikes.
+    raw: list[float] = field(default_factory=list)
+    #: Monotonic time the most recent raw value was added, to detect a gap that resets the buffer.
+    raw_last: float | None = None
 
 
 @dataclass
@@ -173,12 +190,34 @@ class Sighting:
     measured_power: int | None = None
     last_heard: float | None = None
 
-    def hear(self, scanner_id: str, rssi: float, t: float, alpha: float, measured_power: int | None = None) -> None:
+    def hear(self, scanner_id: str, rssi: float, t: float, alpha: float, reading_window_s: float,
+             measured_power: int | None = None) -> None:
         r = self.readings.get(scanner_id)
         if r is None or t - r.last > 60.0:
+            # A fresh (or long-stale) scanner reading: the EMA starts at this RSSI.
             self.readings[scanner_id] = Reading(float(rssi), t)
+            r = self.readings[scanner_id]
+            r.raw = [float(rssi)]
+            r.raw_last = t
         else:
-            r.ema = alpha * float(rssi) + (1 - alpha) * r.ema
+            # Rolling raw buffer: keep the last 3 raw RSSI values within reading_window_s; a gap larger
+            # than the window resets it so a beacon that reappears after a long silence starts fresh.
+            if r.raw_last is None or t - r.raw_last > reading_window_s:
+                r.raw = []
+            r.raw.append(float(rssi))
+            if len(r.raw) > 3:
+                r.raw = r.raw[-3:]
+            r.raw_last = t
+            # Use the latest raw reading for steady signals and real room transitions (exact prior EMA
+            # behaviour). Only feed the rolling median into the EMA when the previous raw value is an
+            # isolated spike: it differs from both neighbours by more than SPIKE_GUARD_DB, so a single
+            # multipath outlier is removed while a sustained room transition adapts immediately.
+            med = r.raw[-1]
+            if len(r.raw) >= 3:
+                prev, prev2 = r.raw[-2], r.raw[-3]
+                if abs(prev - prev2) > SPIKE_GUARD_DB and abs(prev - float(rssi)) > SPIKE_GUARD_DB:
+                    med = _median(r.raw)
+            r.ema = alpha * med + (1 - alpha) * r.ema
             r.last = t
             r.count += 1
         if measured_power is not None:
@@ -188,6 +227,15 @@ class Sighting:
     def current(self, now: float, window_s: float, online: set[str]) -> dict[str, float]:
         """Smoothed RSSI per scanner that heard it within the window and is still online."""
         return {sid: r.ema for sid, r in self.readings.items() if now - r.last <= window_s and sid in online}
+
+
+def _median(values: list[float]) -> float:
+    """Median of a short list (1-3 values); for even length the lower middle."""
+    s = sorted(values)
+    mid = len(s) // 2
+    if len(s) % 2 == 1:
+        return s[mid]
+    return (s[mid - 1] + s[mid]) / 2.0
 
 
 def distance_m(rssi: float, ref_power: float, n: float) -> float:
@@ -221,6 +269,11 @@ def build_models(sessions_by_area: dict[str, list[dict[str, Any]]]) -> dict[str,
             continue
         per: dict[str, tuple[float, float, float]] = {}
         n = len(samples)
+        # A single pass of a room (one session, or fewer than 12 samples) cannot support a narrow
+        # Gaussian: floor sigma wider so an under-sampled room cannot steal predictions from a
+        # well-mapped one.
+        single_session = len(sessions) == 1 or n < 12
+        floor_sigma = SINGLE_SESSION_MIN_SIGMA_DB if single_session else MIN_SIGMA_DB
         for sid in all_scanners:
             values = [float(v) for sample in samples if (v := sample.get(sid)) is not None]
             # Laplace smoothing: a scanner always or never heard there is never certain either way.
@@ -228,7 +281,7 @@ def build_models(sessions_by_area: dict[str, list[dict[str, Any]]]) -> dict[str,
             if values:
                 mean = sum(values) / len(values)
                 var = sum((v - mean) ** 2 for v in values) / len(values)
-                sigma = math.sqrt(var + MIN_SIGMA_DB ** 2)
+                sigma = math.sqrt(var + floor_sigma ** 2)
             else:
                 mean, sigma = UNHEARD_MEAN_DB, UNHEARD_SIGMA_DB
             per[sid] = (p, mean, sigma)
@@ -240,12 +293,38 @@ def _log_gauss(x: float, mean: float, sigma: float) -> float:
     return -0.5 * ((x - mean) / sigma) ** 2 - math.log(sigma * math.sqrt(2 * math.pi))
 
 
-def classify(models: dict[str, AreaModel], vector: Sample, usable: set[str] | None = None
+def compute_scanner_weights(online_scanners: list[str], scanner_areas: dict[str, str | None]
+                            ) -> dict[str, float]:
+    """Weight per online scanner so co-located scanners do not double-count a room.
+
+    When two or more online scanners share the same non-null area_id (e.g. the host adapter and an
+    Echo Dot both in the Office), each gets weight 1.0 / N so that room's log-likelihood is not
+    inflated just because it has extra listeners. Scanners with a unique area_id, or area_id None,
+    keep weight 1.0.
+    """
+    counts: dict[str, int] = {}
+    for sid in online_scanners:
+        area = scanner_areas.get(sid)
+        if area is not None:
+            counts[area] = counts.get(area, 0) + 1
+    weights: dict[str, float] = {}
+    for sid in online_scanners:
+        area = scanner_areas.get(sid)
+        n = counts.get(area, 0) if area is not None else 0
+        weights[sid] = 1.0 / n if n >= 2 else 1.0
+    return weights
+
+
+def classify(models: dict[str, AreaModel], vector: Sample, usable: set[str] | None = None,
+             scanner_weights: dict[str, float] | None = None
              ) -> tuple[str | None, float, dict[str, float]]:
     """``(area, confidence, posterior)`` for one RSSI vector (``None`` = not heard).
 
     ``usable``: the scanners that are online now; one that has gone is left out of the score (its silence
     says nothing about the room). ``None`` uses every scanner the map or the vector names.
+    ``scanner_weights``: per-scanner weight (see compute_scanner_weights); None means every scanner
+    weighs 1.0. Each scanner's log-likelihood is multiplied by its weight and the score is tempered
+    by the total weight instead of the scanner count, so co-located listeners cannot double-count a room.
     """
     if not models:
         return None, 0.0, {}
@@ -256,32 +335,51 @@ def classify(models: dict[str, AreaModel], vector: Sample, usable: set[str] | No
         names &= usable
     if not names or not any(vector.get(s) is not None for s in names):
         return None, 0.0, {}
+    weights = scanner_weights or {}
+    total_weight = sum(float(weights.get(sid, 1.0)) for sid in names)
     scores: dict[str, float] = {}
     for area, model in models.items():
         ll = 0.0
         for sid in names:
             p, mean, sigma = model.scanners.get(sid, (1 / (model.samples + 2), UNHEARD_MEAN_DB, UNHEARD_SIGMA_DB))
             x = vector.get(sid)
+            w = float(weights.get(sid, 1.0))
             if x is None:
-                ll += math.log(1 - p)
+                ll += w * math.log(1 - p)
             else:
-                ll += math.log(p) + _log_gauss(float(x), mean, sigma)
-        # Tempered by the number of scanners: the samples are not independent, and an untempered product of
-        # Gaussians calls every answer certain.
-        scores[area] = ll / max(1, len(names))
+                ll += w * (math.log(p) + _log_gauss(float(x), mean, sigma))
+        # Tempered by the total scanner weight: co-located scanners share weight so they cannot
+        # double-count a room, and the temper keeps any one scanner from calling an answer certain.
+        scores[area] = ll / max(1.0, total_weight)
     top = max(scores.values())
-    weights = {a: math.exp(s - top) for a, s in scores.items()}
-    total = sum(weights.values())
-    posterior = {a: w / total for a, w in weights.items()}
+    weights_ = {a: math.exp(s - top) for a, s in scores.items()}
+    total = sum(weights_.values())
+    posterior = {a: w / total for a, w in weights_.items()}
     best = max(posterior, key=lambda a: (posterior[a], a))
     return best, round(posterior[best], 3), posterior
 
 
-def cross_validate(sessions_by_area: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+def classify_scores(models: dict[str, AreaModel], vector: Sample, usable: set[str] | None = None,
+                    scanner_weights: dict[str, float] | None = None
+                    ) -> dict[str, float]:
+    """The posterior over areas for one RSSI vector (see ``classify``); ``{}`` when nothing can be scored.
+
+    Lets hysteresis compare ``best_prob`` against ``current_area``'s own probability without
+    re-computing the estimate.
+    """
+    _best, _conf, posterior = classify(models, vector, usable, scanner_weights)
+    return posterior
+
+
+def cross_validate(sessions_by_area: dict[str, list[dict[str, Any]]],
+                   scanner_weights: dict[str, float] | None = None
+                   ) -> dict[str, Any]:
     """Leave-one-session-out accuracy per area, the confusion matrix and the overall accuracy.
 
     Only areas with two or more sessions can be checked (the left-out session needs another one of its
     room to be compared with). Overall accuracy needs two such areas; otherwise it is ``None``.
+    ``scanner_weights``: per-scanner weight (see compute_scanner_weights); None means every scanner
+    weighs 1.0.
     """
     per_area: dict[str, float | None] = {a: None for a in sessions_by_area}
     confusion: dict[str, dict[str, int]] = {}
@@ -296,7 +394,7 @@ def cross_validate(sessions_by_area: dict[str, list[dict[str, Any]]]) -> dict[st
                      for a, ss in sessions_by_area.items()}
             models = build_models(train)
             for sample in held.get("samples") or []:
-                guess, _conf, _post = classify(models, sample)
+                guess, _conf, _post = classify(models, sample, scanner_weights=scanner_weights)
                 if guess is None:
                     continue
                 confusion.setdefault(area, {}).setdefault(guess, 0)
@@ -353,13 +451,14 @@ def nearest_candidate(readings: dict[str, float], scanner_area: dict[str, str | 
 
 
 def choose(readings: dict[str, float], scanner_area: dict[str, str | None], offsets: dict[str, float],
-           models: dict[str, AreaModel], online: set[str], params: PresenceParams) -> Candidate | None:
+           models: dict[str, AreaModel], online: set[str], params: PresenceParams,
+           scanner_weights: dict[str, float] | None = None) -> Candidate | None:
     """This moment's answer, before dwell: the fingerprint once two rooms are mapped, else the nearest scanner."""
     nearest = nearest_candidate(readings, scanner_area, offsets)
     if len(models) < 2:
         return nearest
     vector: Sample = {sid: readings.get(sid) for sid in online}
-    area, confidence, _post = classify(models, vector, online)
+    area, confidence, _post = classify(models, vector, online, scanner_weights)
     if nearest is not None and nearest.area_id not in models:
         # A room nobody mapped wins only when its own scanner is clearly the loudest and close.
         others = [rssi + offsets.get(sid, 0.0) for sid, rssi in readings.items()
@@ -373,8 +472,30 @@ def choose(readings: dict[str, float], scanner_area: dict[str, str | None], offs
     return Candidate(area, "fingerprint", confidence, strongest, readings[strongest] + offsets.get(strongest, 0.0))
 
 
+def _switch_allowed(state: RoomState, candidate: Candidate, params: PresenceParams,
+                    posterior: dict[str, float] | None,
+                    current_area_loudest_db: float | None) -> bool:
+    """Whether a different candidate may displace the tracker's current known room.
+
+    First estimate (unknown -> room) and return from not_home are handled by the caller and always apply
+    immediately; this only guards a switch away from a room the tracker is already in.
+    """
+    if candidate.method == "fingerprint":
+        best_prob = candidate.confidence
+        current_area_prob = (posterior or {}).get(state.area_id, 0.0) if state.area_id else 0.0
+        # Require a real posterior margin over the current room, unless the current room's own
+        # probability has collapsed (then the beacon really has left it).
+        return (best_prob - current_area_prob >= params.switch_margin) or current_area_prob < 0.15
+    # nearest_scanner: if the current area still has an online calibrated reading, the challenger must
+    # beat its loudest scanner by the dB margin; with no current reading there is nothing to hold us.
+    if current_area_loudest_db is None:
+        return True
+    return candidate.rssi >= current_area_loudest_db + params.nearest_switch_margin_db
+
+
 def step(state: RoomState, candidate: Candidate | None, *, now: float, heard: bool, last_heard: float | None,
-         params: PresenceParams) -> RoomState:
+         params: PresenceParams, posterior: dict[str, float] | None = None,
+         current_area_loudest_db: float | None = None) -> RoomState:
     """Apply one moment's answer to the room state: dwell before a switch, ``not_home`` after ``away_s``."""
     if last_heard is None:
         return state
@@ -385,10 +506,18 @@ def step(state: RoomState, candidate: Candidate | None, *, now: float, heard: bo
         return state
     if candidate is None:
         return state
+    # First estimate (unknown -> room) and return from not_home apply at once: no artificial delay.
     if state.status != "room" or state.area_id is None:
         state.status, state.area_id, state.pending = "room", candidate.area_id, None
     elif candidate.area_id == state.area_id:
         state.pending = None
+    elif not _switch_allowed(state, candidate, params, posterior, current_area_loudest_db):
+        # Not enough margin to leave the current room: keep it and reset any pending transition so a
+        # borderline beacon cannot ping-pong between two rooms.
+        state.pending = None
+        state.method = candidate.method
+        state.confidence = round(max(0.0, 1 - candidate.confidence), 3)
+        return state
     elif state.pending != candidate.area_id:
         state.pending, state.pending_since = candidate.area_id, now
     elif now - state.pending_since >= params.dwell_s:

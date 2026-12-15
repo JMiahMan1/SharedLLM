@@ -46,6 +46,25 @@ const MAP = {
   method: 'fingerprint', scanners: [], overall_accuracy: 0.78, stale_reason: null,
   confusion: { den: { den: 50, loft: 6 }, loft: { loft: 30 } },
   areas: [{ area_id: 'den', name: 'Den', samples: 56, sessions: 1, last_recorded: new Date().toISOString(), accuracy: 0.89 }],
+  diagnostics: {
+    floors: [{ floor_id: '1', name: 'Downstairs', scanner_count: 1, mapped_areas: 2, total_areas: 3 }],
+    warnings: [
+      { code: 'floor_no_scanners', severity: 'warning' as const, message: 'Floor Garage has 0 mapped rooms but no online listeners.' },
+      { code: 'colocated_scanners', severity: 'info' as const, message: 'Den has 2 online listeners.' },
+      { code: 'single_session_areas', severity: 'info' as const, message: 'Only one mapping pass recorded for Den.' },
+    ],
+    trackers: [
+      {
+        key: `${UUID}-1-2`, name: "Alex's Phone", state: 'room', area_id: 'den', area_name: 'Den',
+        method: 'fingerprint', confidence: 0.92, last_seen: new Date().toISOString(),
+        rssi: [
+          { scanner_id: 'esphome_020000000a01', scanner_name: 'Den proxy', area_name: 'Den', rssi: -55 },
+          { scanner_id: 'esphome_020000000a02', scanner_name: 'Loft proxy', area_name: 'Loft', rssi: -78 },
+        ],
+      },
+      { key: 'tag-1-2', name: 'Keys', state: 'not_home', area_id: null, area_name: null, method: null, confidence: 0, last_seen: null, rssi: [] },
+    ],
+  },
 };
 
 const wrap = () => render(
@@ -135,5 +154,26 @@ describe('RoomMapPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /Clear all/ }));
     await waitFor(() => expect(roomMap.clearWholeMap).toHaveBeenCalled());
     expect(confirmDialog).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders coverage warning banners from diagnostics', async () => {
+    wrap();
+    await waitFor(() => expect(screen.getByTestId('room-map-diagnostics')).toBeInTheDocument());
+    const banners = screen.getAllByTestId('room-map-diagnostics');
+    // One container with three banners inside
+    expect(banners).toHaveLength(1);
+    expect(screen.getByText(/Floor Garage has 0 mapped rooms but no online listeners/)).toBeInTheDocument();
+    expect(screen.getByText(/Den has 2 online listeners/)).toBeInTheDocument();
+    expect(screen.getByText(/Only one mapping pass recorded for Den/)).toBeInTheDocument();
+  });
+
+  it('renders live tracker presence and per-scanner RSSI from diagnostics', async () => {
+    wrap();
+    await waitFor(() => expect(screen.getByTestId('room-map-live-trackers')).toBeInTheDocument());
+    expect(screen.getByTestId('room-map-tracker-name-00000000-0000-4000-8000-0000000000aa-1-2')).toHaveTextContent("Alex's Phone");
+    expect(screen.getByTestId('room-map-tracker-rssi-00000000-0000-4000-8000-0000000000aa-1-2')).toHaveTextContent('-55 dBm');
+    expect(screen.getByTestId('room-map-tracker-rssi-00000000-0000-4000-8000-0000000000aa-1-2')).toHaveTextContent('-78 dBm');
+    // not_home tracker shows no rssi
+    expect(screen.getByTestId('room-map-tracker-name-tag-1-2')).toHaveTextContent('Keys');
   });
 });
