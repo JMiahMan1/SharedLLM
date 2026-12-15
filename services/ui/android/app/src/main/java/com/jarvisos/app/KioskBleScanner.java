@@ -300,7 +300,7 @@ public class KioskBleScanner {
                 }
                 tx = record.getTxPowerLevel();
             }
-            onScanResult(address, result.getRssi(), name, mfg, svc, uuids, tx, System.currentTimeMillis());
+            KioskBleScanner.this.onScanResult(address, result.getRssi(), name, mfg, svc, uuids, tx, System.currentTimeMillis());
         }
     };
 }
