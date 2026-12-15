@@ -25,7 +25,9 @@ import {
   validTagId,
   type RoomRow,
   type SessionStatus,
+  type TrackerDiagnostic,
   type TrackerOption,
+  type WarningDiagnostic,
 } from '../../lib/roomMap';
 import { holdScreenOn, type AwakeHold } from '../../lib/keepAwake';
 import { relativeTime } from '../../lib/wanderTrips';
@@ -46,6 +48,62 @@ const STATE_TONE: Record<RoomRow['state'], string> = {
   mapped: 'bg-emerald-500/15 text-emerald-300',
   stale: 'bg-amber-500/15 text-amber-300',
 };
+
+const WARNING_TONE: Record<WarningDiagnostic['code'], { icon: string; color: string }> = {
+  floor_no_scanners: { icon: 'alert-triangle', color: 'text-amber-300' },
+  colocated_scanners: { icon: 'info', color: 'text-sky-300' },
+  single_session_areas: { icon: 'clock', color: 'text-sky-300' },
+};
+
+/** One coverage warning banner. */
+function WarningBanner({ w }: { w: WarningDiagnostic }) {
+  const tone = WARNING_TONE[w.code];
+  return (
+    <div className="rounded-lg border border-white/10 bg-amber-500/10 p-3" role="status" aria-live="polite">
+      <p className={`flex items-center gap-2 text-xs ${tone.color}`}>
+        <span className={tone.icon === 'alert-triangle' ? 'text-amber-400' : 'text-sky-400'} aria-hidden="true">{'⚠️'}</span>
+        <span>{w.message}</span>
+      </p>
+    </div>
+  );
+}
+
+/** The live tracked devices and their per-scanner RSSI readings. */
+function LiveTrackers({ trackers }: { trackers: TrackerDiagnostic[] }) {
+  return (
+    <section className="mt-4 space-y-2 rounded-xl border border-white/10 p-3" data-testid="room-map-live-trackers">
+      <h3 className="flex items-center gap-2 text-xs font-semibold text-white uppercase tracking-wider">
+        <span className="[&>svg]:h-4 [&>svg]:w-4 text-sky-400" aria-hidden="true">|</span> Live presence
+      </h3>
+      <ul className="divide-y divide-white/5">
+        {trackers.map((t) => (
+          <li key={t.key} className="pt-2 pb-1" data-testid="room-map-tracker">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-sm text-white" data-testid={`room-map-tracker-name-${t.key}`}>{t.name}</p>
+                <p className="text-xs text-slate-400">
+                  {t.state === 'room' ? `In ${t.area_name ?? t.area_id ?? 'unknown'}` : t.state}
+                  {t.method ? ` | ${t.method}` : ''}
+                  {t.confidence != null && ` | ${Math.round(t.confidence * 100)}%`}
+                </p>
+              </div>
+              {t.rssi.length > 0 && (
+                <dl className="flex flex-col gap-1 text-right" data-testid={`room-map-tracker-rssi-${t.key}`}>
+                  {t.rssi.map((r) => (
+                    <div key={r.scanner_id} className="text-xs">
+                      <span className="text-slate-500">{r.scanner_name}</span>
+                      <span className="ml-1 font-mono text-white">{r.rssi} dBm</span>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 type Phase = 'ready' | 'starting' | 'recording' | 'done' | 'failed';
 
@@ -267,6 +325,7 @@ export default function RoomMapPanel() {
   const rows = useMemo(() => roomRows(areas.data ?? [], map.data), [areas.data, map.data]);
   const names = useMemo(() => Object.fromEntries(rows.map((r) => [r.area_id, r.name])), [rows]);
   const pairs = useMemo(() => confusedPairs(map.data?.confusion, names), [map.data, names]);
+  const diagnostics = map.data?.diagnostics;
   const refresh = useCallback(() => void queryClient.invalidateQueries({ queryKey: MAP_KEY }), [queryClient]);
 
   const clearRoom = useMutation({
@@ -290,6 +349,12 @@ export default function RoomMapPanel() {
         </span>
         {map.data && <span className="text-xs text-slate-400" data-testid="room-map-overall">Accuracy {percent(map.data.overall_accuracy)}</span>}
       </header>
+
+      {diagnostics?.warnings.length && (
+        <div className="px-4 py-2 space-y-1" data-testid="room-map-diagnostics">
+          {diagnostics.warnings.map((w) => <WarningBanner key={w.code} w={w} />)}
+        </div>
+      )}
 
       {recording ? (
         <Recorder
@@ -406,6 +471,8 @@ export default function RoomMapPanel() {
           )}
 
           {error && <p className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-200" role="alert">{error}</p>}
+
+          {diagnostics?.trackers.length && <LiveTrackers trackers={diagnostics.trackers} />}
         </div>
       )}
     </section>

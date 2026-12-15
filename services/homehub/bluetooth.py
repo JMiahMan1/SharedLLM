@@ -418,7 +418,8 @@ class BluetoothManager:
         sight = self.sightings.get(beacon.key)
         if sight is None:
             sight = self.sightings[beacon.key] = bp.Sighting(beacon.key)
-        sight.hear(adv.scanner_id, adv.rssi, adv.time, self.params.ema_alpha, beacon.tx_power)
+        sight.hear(adv.scanner_id, adv.rssi, adv.time, self.params.ema_alpha,
+                   self.params.reading_window_s, beacon.tx_power)
         for s in self.sessions.values():
             if s.status == "recording" and s.key == beacon.key:
                 s.window[adv.scanner_id] = max(s.window.get(adv.scanner_id, -999.0), float(adv.rssi))
@@ -584,9 +585,23 @@ class BluetoothManager:
                   offsets: dict[str, float], models: dict[str, bp.AreaModel]) -> None:
         sight = self.sightings.get(t.key)
         readings = sight.current(now, self.params.reading_window_s, online) if sight else {}
-        cand = bp.choose(readings, areas, offsets, models, online, self.params) if readings else None
+        # Co-located scanners share weight so a room with extra listeners cannot double-count itself.
+        weights = bp.compute_scanner_weights(sorted(online), areas)
+        cand = bp.choose(readings, areas, offsets, models, online, self.params,
+                         scanner_weights=weights) if readings else None
+        # Posterior for fingerprint switch hysteresis (best prob vs current room's own prob).
+        posterior = bp.classify_scores(
+            models, {sid: readings.get(sid) for sid in online}, online, scanner_weights=weights) if readings else None
+        # Current area's loudest calibrated reading for nearest_scanner switch hysteresis.
+        current_area_loudest_db = None
+        if t.state.area_id and readings:
+            cur = t.state.area_id
+            vals = [readings[sid] + offsets.get(sid, 0.0) for sid in readings if areas.get(sid) == cur]
+            if vals:
+                current_area_loudest_db = max(vals)
         st = bp.step(t.state, cand, now=now, heard=bool(readings),
-                     last_heard=sight.last_heard if sight else None, params=self.params)
+                     last_heard=sight.last_heard if sight else None, params=self.params,
+                     posterior=posterior, current_area_loudest_db=current_area_loudest_db)
         if readings:
             sid = max(readings, key=lambda s: readings[s] + offsets.get(s, 0.0))
             rssi = readings[sid] + offsets.get(sid, 0.0)
@@ -815,9 +830,128 @@ class BluetoothManager:
                           "samples": sum(len(s.get("samples") or []) for s in sessions), "sessions": len(sessions),
                           "last_recorded": max((s.get("recorded_at") for s in sessions), default=None),
                           "accuracy": cv["per_area"].get(a)})
+        diagnostics = self._map_diagnostics()
         return {"method": "fingerprint" if len(models) >= 2 else "nearest_scanner", "areas": areas,
                 "scanners": [self.scanner_public(sid) for sid in sorted(set(self.scanners) | set(self.settings))],
-                "confusion": cv["confusion"], "overall_accuracy": cv["overall"], "stale_reason": self.stale_reason()}
+                "confusion": cv["confusion"], "overall_accuracy": cv["overall"], "stale_reason": self.stale_reason(),
+                "diagnostics": diagnostics}
+
+    def _map_diagnostics(self) -> dict[str, Any]:
+        """Coverage and live-reading diagnostics for the room map UI.
+
+        Floors and warnings show where more Bluetooth listeners are needed; trackers expose each
+        tracked device's live presence and per-scanner RSSI (sanitized: no MACs or secrets).
+        """
+        now = self.clock()
+        online = self.online(now)
+        offsets = self._offsets()
+
+        def scanner_name(sid: str) -> str:
+            return self._scanner_name(sid)
+
+        # --- floors ----------------------------------------------------------------
+        floor_area_ids: dict[str | None, list[str]] = {}
+        for aid, area in self.hub.areas.items():
+            floor_area_ids.setdefault(area.floor_id, []).append(aid)
+        for a in self.map:
+            if a not in self.hub.areas:
+                floor_area_ids.setdefault(None, []).append(a)
+        floor_scanners: dict[str | None, int] = {fid: 0 for fid in floor_area_ids}
+        for sid in online:
+            sa = self.scanner_area(sid)
+            if sa is None:
+                continue
+            for fid, aids in floor_area_ids.items():
+                if sa in aids:
+                    floor_scanners[fid] = floor_scanners.get(fid, 0) + 1
+                    break
+
+        def mapped(aid: str) -> bool:
+            return bool(self.map.get(aid))
+
+        floors: list[dict[str, Any]] = []
+        for fid in self.hub.floors:
+            aids = floor_area_ids.get(fid, [])
+            floors.append({
+                "floor_id": fid,
+                "name": str((self.hub.floors[fid] or {}).get("name") or fid),
+                "scanner_count": floor_scanners.get(fid, 0),
+                "mapped_areas": sum(1 for a in aids if mapped(a)),
+                "total_areas": len(aids),
+            })
+        # Only surface unassigned (null floor) areas when at least one is mapped.
+        null_aids = floor_area_ids.get(None, [])
+        if null_aids and any(mapped(a) for a in null_aids):
+            floors.append({
+                "floor_id": None,
+                "name": "Unassigned",
+                "scanner_count": floor_scanners.get(None, 0),
+                "mapped_areas": sum(1 for a in null_aids if mapped(a)),
+                "total_areas": len(null_aids),
+            })
+
+        # --- warnings --------------------------------------------------------------
+        warnings: list[dict[str, str]] = []
+        for f in floors:
+            if f["scanner_count"] == 0 and (f["mapped_areas"] > 0 or f["total_areas"] >= 2):
+                warnings.append({
+                    "code": "floor_no_scanners",
+                    "severity": "warning",
+                    "message": (f"Floor '{f['name']}' has {f['mapped_areas']} mapped room(s) but no online "
+                                "Bluetooth listeners. Add a listener on that floor or room detection there "
+                                "falls back to the nearest listener elsewhere."),
+                })
+        for aid, area in self.hub.areas.items():
+            listeners = [sid for sid in online if self.scanner_area(sid) == aid]
+            if len(listeners) >= 2:
+                names = ", ".join(scanner_name(sid) for sid in listeners)
+                warnings.append({
+                    "code": "colocated_scanners",
+                    "severity": "info",
+                    "message": (f"'{area.name}' has {len(listeners)} online listeners ({names}). Two listeners "
+                                "in one room double-weight it in the fingerprint; moving one to an uncovered "
+                                "room improves accuracy. Duplicate weight is automatically balanced."),
+                })
+        single = [a for a in self.map if self.map.get(a) and len(self.map[a]) == 1]
+        if single:
+            names = ", ".join(self.hub.areas[a].name if a in self.hub.areas else a for a in single)
+            warnings.append({
+                "code": "single_session_areas",
+                "severity": "info",
+                "message": (f"Only one mapping pass recorded for {names}. Record a second pass in each to "
+                            "unlock cross-checked accuracy."),
+            })
+
+        # --- trackers (live presence readings) -------------------------------------
+        trackers: list[dict[str, Any]] = []
+        for t in sorted(self.trackers.values(), key=lambda x: x.name):
+            sight = self.sightings.get(t.key)
+            recent = sight.current(now, self.params.reading_window_s, online) if sight else {}
+            rssi_list: list[dict[str, Any]] = []
+            for sid, rssi in sorted(recent.items(),
+                                    key=lambda kv: kv[1] + offsets.get(kv[0], 0.0), reverse=True):
+                sa = self.scanner_area(sid)
+                rssi_list.append({
+                    "scanner_id": sid,
+                    "scanner_name": scanner_name(sid),
+                    "area_name": self.hub.areas[sa].name if sa in self.hub.areas else None,
+                    "rssi": round(rssi + offsets.get(sid, 0.0), 1),
+                })
+            st = t.state
+            area_name = self.hub.areas[st.area_id].name if st.area_id in self.hub.areas else None
+            trackers.append({
+                "key": t.key,
+                "name": t.name,
+                "state": st.status,
+                "area_id": st.area_id,
+                "area_name": area_name,
+                "method": st.method,
+                "confidence": round(st.confidence, 3),
+                "last_seen": self._iso(sight.last_heard) if sight and sight.last_heard is not None else None,
+                "rssi": rssi_list,
+            })
+
+        return {"floors": floors, "warnings": warnings, "trackers": trackers}
 
     # -- views -----------------------------------------------------------------------------
     def _iso(self, mono: float) -> str:
