@@ -151,6 +151,29 @@ describe('ordered parallel speech', () => {
     expect(playback).toEqual(['play:1', 'end:1', 'play:2', 'end:2', 'play:3', 'end:3']);
   });
 
+  it('stops the old answer audio when a new typed question starts', async () => {
+    mocks.voiceSpeak.mockImplementation(async (text: string) => audio(text === 'Old.' ? '1' : '22'));
+    mocks.voiceChatStream.mockImplementation(async (question, options) => {
+      const line = question === 'old question' ? 'Old.' : 'New.';
+      options.onSentence({ text: line, voice: null });
+      options.onReply?.(line);
+      return line;
+    });
+
+    const oldAsk = askJarvis('old question');
+    await flush();
+    expect(playback).toEqual(['play:1']);
+
+    const newAsk = askJarvis('new question');
+    await flush();
+    const oldPaused = audioInstances[0].paused;
+    audioInstances.forEach((instance) => instance.finish());
+    await Promise.all([oldAsk, newAsk]);
+
+    expect(oldPaused).toBe(true);
+    expect(playback).toContain('play:2');
+  });
+
   it('Stop aborts prefetch, prevents later playback, and leaves no unhandled rejection', async () => {
     const unhandled = vi.fn();
     process.on('unhandledRejection', unhandled);
