@@ -284,11 +284,9 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
               className="min-h-0 w-full max-w-md flex-1 space-y-3 overflow-y-auto overscroll-contain pb-1 text-center [scrollbar-width:none]"
             >
               {heard && <p className="text-xl font-medium leading-snug text-white/95 sm:text-2xl">{heard}</p>}
-              {said && (
-                <p aria-live="polite" className="text-base leading-relaxed text-white/70">
-                  {cleanVoiceDisplayText(said)}
-                </p>
-              )}
+              <p aria-live="polite" className="text-base leading-relaxed text-white/70">
+                {cleanVoiceDisplayText(said)}
+              </p>
             </div>
           </div>
 
