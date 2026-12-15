@@ -304,7 +304,7 @@ export default function VacuumRoomMapPanel() {
     if (!vacuum) return;
     setTrackerChoice(value);
     setSaving(true);
-    let tracker: string | null = null;
+    let tracker: string | null;
     if (value === THIS_PHONE) tracker = THIS_PHONE;
     else if (value === TAG) tracker = customTag.trim() || null;
     else tracker = value || null;
