@@ -135,7 +135,7 @@ export class KioskHardwareWeb implements KioskHardwarePlugin {
     }
   }
 
-  async startBleScan(_opts?: { mode?: 'low_power' | 'balanced' }): Promise<{
+  async startBleScan(): Promise<{
     running: boolean;
     supported: boolean;
   }> {
@@ -218,8 +218,12 @@ export class KioskHardwareWeb implements KioskHardwarePlugin {
     eventName: 'kioskBleBatch',
     listener: (ev: KioskBleBatchEvent) => void,
   ): Promise<PluginListenerHandle>;
+  // `any` is intentional here: the implementation signature must be a common
+  // supertype of the two overloads' listener param types for overload
+  // compatibility (TS2394). Callers are typed by the overloads above.
   async addListener(
     eventName: string,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     listener: (ev: any) => void,
   ): Promise<PluginListenerHandle> {
     if (eventName === 'kioskBleBatch') {
