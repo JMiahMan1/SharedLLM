@@ -319,6 +319,11 @@ export class Popup extends Evented {
     return this;
   }
 
+  setDOMContent(node: Node): this {
+    this.content.replaceChildren(node);
+    return this;
+  }
+
   setLngLat(lngLat: [number, number]): this {
     this.lngLat = lngLat;
     return this;

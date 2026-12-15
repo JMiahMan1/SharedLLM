@@ -492,6 +492,19 @@ const Wander = () => {
     },
     [phone],
   );
+
+  const selectMemberFromMap = useCallback(
+    (userId: string) => {
+      const needle = userId.toLowerCase();
+      const byUsername = familyMembers.find((m) => {
+        const username = (memberPeople.get(m.id)?.username ?? m.id.replace(/^(person|user)\./, '')).toLowerCase();
+        return username === needle;
+      });
+      const match = byUsername ?? familyMembers.find((m) => m.name.toLowerCase() === needle);
+      if (match) chooseMember(match.id);
+    },
+    [familyMembers, memberPeople, chooseMember],
+  );
   // A notification can choose the member through ?person= instead of a tap.
   // Raise that card once too, without fighting a later manual sheet drag.
   const raisedMemberRef = useRef<string | null>(null);
@@ -2101,6 +2114,7 @@ const Wander = () => {
             meetupPlaces={meetupPlaces}
             selectedMeetup={selectedMeetup}
             onSelectMeetup={setSelectedMeetup}
+            onSelectMember={navigation ? undefined : selectMemberFromMap}
           />
           {navigation && (
             <NavigationView
@@ -2359,6 +2373,7 @@ const Wander = () => {
           meetupPlaces={meetupPlaces}
           selectedMeetup={selectedMeetup}
           onSelectMeetup={setSelectedMeetup}
+          onSelectMember={selectMemberFromMap}
         />
 
         {directionsPanel}
