@@ -221,7 +221,8 @@ public class KioskBleScanner {
         stop();
         if (ctx == null) return;
         try {
-            adapter = (BluetoothAdapter) ctx.getSystemService(Context.BLUETOOTH_SERVICE);
+            BluetoothManager bm = (BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE);
+            adapter = bm == null ? null : bm.getAdapter();
             if (adapter == null || !adapter.isEnabled()) return;
             if (!hasScanPermission(ctx)) return;
             scanner = adapter.getBluetoothLeScanner();
