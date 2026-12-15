@@ -493,6 +493,9 @@ const Wander = () => {
     [phone],
   );
 
+  /** Set by a pin tap on desktop: scroll the card that opens into view. */
+  const scrollToPersonRef = useRef(false);
+  const personCardRef = useRef<HTMLDivElement | null>(null);
   const selectMemberFromMap = useCallback(
     (userId: string) => {
       const needle = userId.toLowerCase();
@@ -501,10 +504,23 @@ const Wander = () => {
         return username === needle;
       });
       const match = byUsername ?? familyMembers.find((m) => m.name.toLowerCase() === needle);
-      if (match) chooseMember(match.id);
+      if (!match) return;
+      // Desktop shows the card under the map, often below the fold: bring it
+      // into view, or the tap looks like it did nothing.
+      if (!phone && match.id === focusMember) {
+        personCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        return;
+      }
+      if (!phone) scrollToPersonRef.current = true;
+      chooseMember(match.id);
     },
-    [familyMembers, memberPeople, chooseMember],
+    [familyMembers, memberPeople, chooseMember, phone, focusMember],
   );
+  useEffect(() => {
+    if (!scrollToPersonRef.current || !focusMember) return;
+    scrollToPersonRef.current = false;
+    personCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [focusMember]);
   // A notification can choose the member through ?person= instead of a tap.
   // Raise that card once too, without fighting a later manual sheet drag.
   const raisedMemberRef = useRef<string | null>(null);
@@ -2080,6 +2096,26 @@ const Wander = () => {
     </>
   );
 
+  /**
+   * The chosen person's card: Directions, their day and place alerts. Meet in
+   * the middle lives in the phone sheet only; desktop has no meetup panel.
+   */
+  const renderPersonCard = (member: FamilyMemberStatus, withMeet: boolean) => (
+    <PersonCard
+      member={member}
+      username={focusUsername}
+      avatar={memberPeople.get(member.id)?.avatar}
+      places={places}
+      onClose={closeMember}
+      onDirections={
+        member.lat != null && member.lon != null
+          ? () => openDirections({ name: member.name, lat: member.lat!, lon: member.lon! })
+          : undefined
+      }
+      onMeet={withMeet ? () => openMeetup('person', focusUsername) : undefined}
+    />
+  );
+
   if (phone) {
     return (
       <div className="space-y-4">
@@ -2157,19 +2193,7 @@ const Wander = () => {
             <div className="space-y-4">{tripsSection}</div>
           ) : focusCard ? (
             <div className="pt-1" data-testid="wander-sheet-person">
-              <PersonCard
-                member={focusCard}
-                username={focusUsername}
-                avatar={memberPeople.get(focusCard.id)?.avatar}
-                places={places}
-                onClose={closeMember}
-                onDirections={
-                  focusCard.lat != null && focusCard.lon != null
-                    ? () => openDirections({ name: focusCard.name, lat: focusCard.lat!, lon: focusCard.lon! })
-                    : undefined
-                }
-                onMeet={() => openMeetup('person', focusUsername)}
-              />
+              {renderPersonCard(focusCard, true)}
             </div>
           ) : (
             <div className="space-y-4" data-testid="wander-sheet-family">
@@ -2375,6 +2399,10 @@ const Wander = () => {
           onSelectMeetup={setSelectedMeetup}
           onSelectMember={selectMemberFromMap}
         />
+
+        {focusCard && !directionsTo && (
+          <div ref={personCardRef} data-testid="wander-person">{renderPersonCard(focusCard, false)}</div>
+        )}
 
         {directionsPanel}
 

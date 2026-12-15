@@ -484,6 +484,15 @@ export default function LiveFamilyMap({
     shownPlacesRef.current = shownPlaces;
   }, [shownPlaces]);
 
+  // Pins read the latest callback through a ref: a page that hands a new one
+  // each render must not rebuild every marker. Only whether there is one
+  // (pin taps choose a person, or open the plain popup) changes the markers.
+  const onSelectMemberRef = useRef(onSelectMember);
+  useEffect(() => {
+    onSelectMemberRef.current = onSelectMember;
+  }, [onSelectMember]);
+  const selectsMembers = Boolean(onSelectMember);
+
   const hasPlaceKinds = effectiveKinds.length > 0;
   // A place tap opens a small popup with its details and, when the page can
   // route, a Directions button. No price is ever attached to the place.
@@ -629,12 +638,12 @@ export default function LiveFamilyMap({
     const bindSelect = (element: HTMLElement, userId: string) => {
       const select = (event: Event) => {
         event.stopPropagation();
-        onSelectMember?.(userId);
+        onSelectMemberRef.current?.(userId);
       };
       const onKey = (event: KeyboardEvent) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          onSelectMember?.(userId);
+          onSelectMemberRef.current?.(userId);
         }
       };
       element.addEventListener('click', select);
@@ -781,68 +790,35 @@ export default function LiveFamilyMap({
       });
       const lngLat: [number, number] = [place.lon, place.lat];
       const popupOffset: [number, number] = [0, -(layout.height + PLACE_PIN_SIZE / 2 + PLACE_GROUP_LIFT_PX)];
-      if (onSelectMember) {
+      if (selectsMembers) {
+        // Each person is a button: it closes the list and opens their card.
         const container = document.createElement('div');
         container.className = 'space-y-1';
-        const heading = document.createElement('div');
-        heading.className = 'text-sm font-semibold text-slate-900';
+        const heading = document.createElement('strong');
         heading.textContent = place.name;
         container.appendChild(heading);
-        const list = document.createElement('div');
-        list.className = 'space-y-1';
-        container.appendChild(list);
-
-        const buttons: Array<{ button: HTMLButtonElement; userId: string }> = [];
+        const buttons: HTMLButtonElement[] = [];
         unique.forEach((m, index) => {
           const age = ageLabel(m.ageMs);
           const label = peopleAtPlace[index].label;
-          const ageText = m.freshness === 'stale' ? `last seen ${age}` : age;
           const button = document.createElement('button');
           button.type = 'button';
-          button.className = 'flex min-h-11 w-full items-center rounded px-2 text-left text-xs text-slate-700 hover:bg-slate-100';
+          button.className = 'flex min-h-11 w-full items-center gap-1 rounded px-2 text-left text-xs hover:bg-black/10';
           button.setAttribute('aria-label', `Show options for ${label}`);
-          const nameEl = document.createElement('strong');
-          nameEl.textContent = label;
-          button.appendChild(nameEl);
-          button.appendChild(document.createTextNode(` | ${ageText}`));
-          list.appendChild(button);
-          buttons.push({ button, userId: m.userId });
-        });
-
-        const popup = new Popup({ offset: popupOffset, closeButton: true, closeOnClick: true, maxWidth: '280px' });
-        popup.setDOMContent(container);
-        popup.on('close', () => {
-          if (!redrawingRef.current) openPopupRef.current = null;
-        });
-        popups.push(popup);
-        const open = () => {
-          popups.forEach((candidate) => {
-            if (candidate !== popup) candidate.remove();
-          });
-          popup.setLngLat(lngLat).addTo(map);
-          openPopupRef.current = `place:${key}`;
-        };
-        groupElement.addEventListener('click', (event) => {
-          event.stopPropagation();
-          open();
-        });
-        groupElement.addEventListener('keydown', (event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            open();
-          }
-        });
-        groupElement.tabIndex = 0;
-        groupElement.style.cursor = 'pointer';
-
-        for (const { button, userId } of buttons) {
+          const name = document.createElement('strong');
+          name.textContent = label;
+          // A flex row drops a text node's leading space: the gap spaces the parts.
+          button.append(name, `| ${m.freshness === 'stale' ? `last seen ${age}` : age}`);
           button.addEventListener('click', (event) => {
             event.stopPropagation();
             openPopupRef.current = null;
             popup.remove();
-            onSelectMember(userId);
+            onSelectMemberRef.current?.(m.userId);
           });
-        }
+          buttons.push(button);
+        });
+        container.append(...buttons);
+        const popup = bindPopup(groupElement, `place:${key}`, container, lngLat, popupOffset);
       } else {
         const list = unique
           .map((m, index) => {
@@ -890,7 +866,7 @@ export default function LiveFamilyMap({
       if (peopleInCluster.length === 1) {
         const pin = elementFromHtml(avatarMarkerHtml(peopleInCluster[0]));
         addMarker(pin, lngLat, { anchor: 'center' });
-        if (onSelectMember) {
+        if (selectsMembers) {
           bindSelect(pin, uniqueMembers[0].userId);
         } else {
           bindPopup(
@@ -930,7 +906,7 @@ export default function LiveFamilyMap({
           }
           const pin = elementFromHtml(avatarMarkerHtml(peopleInCluster[index]));
           addMarker(pin, [spot.lng, spot.lat], { anchor: 'center' });
-          if (onSelectMember) {
+          if (selectsMembers) {
             bindSelect(pin, m.userId);
           } else {
             bindPopup(
@@ -970,7 +946,7 @@ export default function LiveFamilyMap({
       redrawingRef.current = false;
       avatarUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [members, zones, personByUser, avatarTargets, avatarDataKey, placeKeys, zoom, expandedKey, onSelectMember]);
+  }, [members, zones, personByUser, avatarTargets, avatarDataKey, placeKeys, zoom, expandedKey, selectsMembers]);
 
   // "Show on map" from a family card. Fly only when the person or their spot
   // changes: a poll that brings the same fix must not move the camera again.

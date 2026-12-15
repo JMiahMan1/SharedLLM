@@ -480,12 +480,13 @@ describe('LiveFamilyMap', () => {
       ])),
     );
     renderMap([HOME], { onSelectMember });
-    const pill = await waitFor(() => {
-      const found = document.querySelector('[data-testid="map-place-group"]');
-      expect(found).not.toBeNull();
-      return found as HTMLElement;
+    await waitFor(() => {
+      expect(document.querySelector('[data-testid="map-place-group"]')).not.toBeNull();
     });
-    fireEvent.click(pill.closest('.maplibregl-marker') as HTMLElement);
+    // Let the markers settle (pictures and the directory rebuild them once),
+    // so the button tapped is the one on screen.
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    fireEvent.click(document.querySelector('[data-testid="map-place-group"]')!.closest('.maplibregl-marker') as HTMLElement);
     const button = await waitFor(() => {
       const found = screen.getByRole('button', { name: 'Show options for Sam Parker' });
       expect(found).toBeInTheDocument();
