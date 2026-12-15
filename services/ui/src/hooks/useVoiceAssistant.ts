@@ -22,6 +22,7 @@ export function useVoiceAssistant() {
   const recognitionRef = useRef<SpeechRecognition | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
   const animationFrameRef = useRef<number>(0);
   const onVolumeChangeRef = useRef<((frequencies: number[]) => void) | null>(null);
 
@@ -72,6 +73,7 @@ export function useVoiceAssistant() {
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
       const audioContext = new AudioContext();
       const analyser = audioContext.createAnalyser();
       const source = audioContext.createMediaStreamSource(stream);
@@ -115,6 +117,8 @@ export function useVoiceAssistant() {
 
   const stopAudioVisualization = useCallback(() => {
     cancelAnimationFrame(animationFrameRef.current);
+    mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
+    mediaStreamRef.current = null;
     if (audioContextRef.current) {
       audioContextRef.current.close().catch(() => {});
       audioContextRef.current = null;
