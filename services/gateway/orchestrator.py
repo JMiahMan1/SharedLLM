@@ -117,6 +117,58 @@ def _trailing_place(query: str) -> str | None:
     return m.group(1).strip() if m else None
 
 
+#: Words that name a vacuum, so "clean the kitchen" without one never matches.
+_VACUUM_RE = re.compile(r"\bvacuum\b|\broborock\b|\broomba\b", re.IGNORECASE)
+#: "where is the vacuum" / "what room is the vacuum in" style status questions.
+_VACUUM_STATUS_RE = re.compile(
+    r"\bwhere\b.*\bvacuum\b|\bvacuum\b.*\bwhere\b|\bwhat\s+room\b.*\bvacuum\b"
+    r"|\bvacuum\b.*\bwhat\s+room\b|\bwhere\s+is\s+the\s+vacuum\b"
+    r"|\bwhat\s+room\s+is\s+the\s+vacuum\s+in\b",
+    re.IGNORECASE,
+)
+
+
+def _vacuum_voice_fast_path(query: str) -> dict[str, Any] | None:
+    """Match a room-targeted vacuum voice command.
+
+    Returns a VacuumRequest-style dict (action, rooms, here, exclude_occupied)
+    or None when the query is not a vacuum command. Only phrases that name a
+    vacuum ("vacuum", "roborock", "roomba") match, so "clean the kitchen"
+    without a vacuum keyword is intentionally left to the normal path.
+    """
+    q = (query or "").strip()
+    low = q.lower()
+    if not _VACUUM_RE.search(low):
+        return None
+
+    base = {"rooms": [], "here": False, "exclude_occupied": False}
+
+    if _VACUUM_STATUS_RE.search(low):
+        return {"action": "status", **base}
+
+    if re.search(r"\bpause\b", low):
+        return {"action": "pause", **base}
+    if re.search(r"\bdock\b|\bsend\s+(?:the\s+)?vacuum\s+home\b", low):
+        return {"action": "dock", **base}
+    if re.search(r"\bstop\b|\bhalt\b|\bkill\b", low):
+        return {"action": "stop", **base}
+
+    here = bool(re.search(r"\bvacuum\s+in\s+here\b|\bvacuum\s+this\s+room\b", low))
+    exclude_occupied = bool(
+        re.search(r"\bempty\s+rooms\b|\beverywhere\s+except\s+occupied\b|\bexcept\s+occupied\b", low)
+    )
+
+    text = low
+    text = re.sub(r"\bvacuum\b|\broborock\b|\broomba\b", " ", text)
+    text = re.sub(r"\b(send|clean|the|to|with|in|here|this|everywhere|except|occupied|empty|rooms)\b", " ", text)
+    parts = re.split(r"\s+and\s+|[,;]", text)
+    rooms = [part.strip() for part in parts if part.strip() and part.strip() != "room"]
+    if here:
+        rooms = []
+
+    return {"action": "clean_room", "rooms": rooms, "here": here, "exclude_occupied": exclude_occupied}
+
+
 def _voice_history(history: list, query: str = "") -> list:
     """The last exchanges of a spoken conversation, each cut to a sentence or two.
 
@@ -1079,7 +1131,27 @@ async def process_full_orchestration(job_payload: dict[str, Any], chunk_callback
     include_curriculum = job_payload.get("include_curriculum", True)
     rag_budget: dict[str, int | bool] = {}
     is_voice = bool(job_payload.get("voice_context")) and not is_autonomous
+    # Voice fast-path: room-targeted vacuum commands, handled without the model.
     if is_voice:
+        match = _vacuum_voice_fast_path(query)
+        if match is not None:
+            exec_svc = EXECUTION_SVC
+            if exec_svc:
+                try:
+                    from services.gateway.main import shared_http_client
+                    async with shared_http_client() as client:
+                        resp = await client.post(
+                            f"{exec_svc}/execute/vacuum",
+                            json={"user_context": creds.model_dump(), **match},
+                            headers={"X-Internal-Secret": INTERNAL_SECRET},
+                            timeout=aiohttp.ClientTimeout(total=20.0),
+                        )
+                    if resp.status == 200:
+                        data = await resp.json()
+                        if isinstance(data, dict) and data.get("message"):
+                            return str(data["message"])
+                except Exception as exc:  # execution down: fall through to the model
+                    log.warning("[vacuum] voice fast-path unavailable: %s", type(exc).__name__)
         # A voice satellite cannot use workspaces, the CLI toolchain or Raven's protocol lessons.
         include_curriculum = False
         rag_budget = {"search_chars": VOICE_RAG_CHARS, "max_hits": VOICE_RAG_HITS, "devices_first": True}
@@ -3498,7 +3570,7 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
             if file_path:
                 from services.gateway.agent_loop import run_post_write_lint
                 settings = await get_all_settings()
-                exec_svc = _get(settings, "execution_svc_url")
+                exec_svc = EXECUTION_SVC
                 user_ctx = payload.get("user_context") or creds.model_dump()
                 lint_feedback = await run_post_write_lint(
                     file_path, exec_svc, INTERNAL_SECRET, log, user_ctx, workspace_id=workspace_id

@@ -224,6 +224,11 @@ Arm, disarm, or ask about the alarm.
 Echo-to-Echo Drop In: open a live audio channel to another room's Echo. Jarvis can also call family members from a voice device: `action=start` with `target_user_id=<person>` (or `target_room=<room>`) places a call that rings their Echo/Jarvis app; if they are not on an Echo the gateway alerts their app and sends a chat message instead.
 - Fields: `tool`, `action` (`start`, `end`, `status`), `target_room` (a room name, or `room_of:<person>`), `target_user_id` (a family member to call), `target_device`, optional `source_satellite`.
 
+### VacuumRequest
+Room-targeted vacuum commands: clean a room, start/pause/stop/dock, locate, or status.
+- Fields: `tool`, `action` (`clean_room`, `start`, `pause`, `stop`, `dock`, `locate`, `status`), optional `rooms` (list), `room` (singular), `here` (bool), `exclude_occupied` (bool), `vacuum_name`, `repeat`.
+- Examples: `{"tool": "VacuumRequest", "action": "clean_room", "rooms": ["kitchen"]}`, `{"tool": "VacuumRequest", "action": "clean_room", "here": true}`, `{"tool": "VacuumRequest", "action": "dock"}`.
+
 ### LogbookRequest
 What happened lately in Home Assistant.
 - Fields: `tool`, optional `entity_id`, optional `days` (default 1).

@@ -65,6 +65,7 @@ from services.execution.handlers import (
     storage,
     talk,
     timer,
+    vacuum,
     video,
     workspace,
 )
@@ -145,6 +146,7 @@ from services.execution.schemas import (
     TTSRequest,
     TVCastRequest,
     UserContext,
+    VacuumRequest,
     VideoPlayRequest,
     VolumeInventoryRequest,
     WebReadRequest,
@@ -1210,6 +1212,11 @@ async def execute_climate(req: climate.ClimateRequest):
 @app.post("/execute/security", response_model=ExecutionResult)
 async def execute_security(req: security.SecurityRequest):
     return await security.handle_security(req)
+
+@app.post("/execute/vacuum", response_model=ExecutionResult)
+async def execute_vacuum(req: VacuumRequest):
+    """Room-targeted vacuum commands (clean_room, start, pause, stop, dock, locate, status)."""
+    return await vacuum.handle_vacuum(req)
 
 @app.post("/execute/calendar", response_model=ExecutionResult)
 async def execute_calendar(req: CalendarRequest):
