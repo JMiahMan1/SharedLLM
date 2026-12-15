@@ -6,6 +6,7 @@ import android.os.Build;
 import android.os.PowerManager;
 import android.view.WindowManager;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -20,6 +21,8 @@ import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Base64;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Native bridge for kiosk hardware (Echo Show 8 style): screen wake/keep-on,
@@ -43,6 +46,8 @@ public class KioskHardwarePlugin extends Plugin {
     private KioskAlarmPlayer alarmPlayer;
     /** Last known local mute state, for MUTE_TOGGLE events. */
     private boolean muted;
+    /** BLE scanner controller (native Android only). */
+    private KioskBleScanner bleScanner;
 
     /* ---------------------------------------------------------------- screen */
 
@@ -130,6 +135,76 @@ public class KioskHardwarePlugin extends Plugin {
         float gain = gainObj != null ? gainObj.floatValue() : 0.20f;
         MediaPlaybackService.setDucked(active, gain);
         call.resolve();
+    }
+
+    /* ---------------------------------------------------------------- ble scanning */
+
+    @PluginMethod
+    public void startBleScan(PluginCall call) {
+        String mode = call.getString("mode", "low_power");
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("no context");
+            return;
+        }
+        if (bleScanner == null) {
+            bleScanner = new KioskBleScanner();
+            bleScanner.setBatchListener(items -> {
+                JSArray arr = new JSArray();
+                for (KioskBleScanner.Item it : items) {
+                    JSObject o = new JSObject();
+                    o.put("address", it.address);
+                    o.put("rssi", it.rssi);
+                    if (it.name != null) o.put("name", it.name);
+                    JSObject mfg = new JSObject();
+                    for (Map.Entry<Integer, String> kv : it.manufacturerData.entrySet()) {
+                        mfg.put(String.valueOf(kv.getKey()), kv.getValue());
+                    }
+                    o.put("manufacturer_data", mfg);
+                    JSObject svc = new JSObject();
+                    for (Map.Entry<String, String> kv : it.serviceData.entrySet()) {
+                        svc.put(kv.getKey(), kv.getValue());
+                    }
+                    o.put("service_data", svc);
+                    JSArray uuids = new JSArray();
+                    for (String u : it.serviceUuids) uuids.put(u);
+                    o.put("service_uuids", uuids);
+                    if (it.txPower != null) o.put("tx_power", it.txPower);
+                    arr.put(o);
+                }
+                JSObject payload = new JSObject();
+                payload.put("items", arr);
+                notifyListeners("kioskBleBatch", payload);
+            });
+        }
+        bleScanner.start(ctx, mode);
+        call.resolve(bleStatus());
+    }
+
+    @PluginMethod
+    public void stopBleScan(PluginCall call) {
+        if (bleScanner != null) bleScanner.stop();
+        call.resolve(bleStatus());
+    }
+
+    @PluginMethod
+    public void getBleScanStatus(PluginCall call) {
+        call.resolve(bleStatus());
+    }
+
+    /** Public teardown hook called by {@link MainActivity#onDestroy}. */
+    public void handleOnDestroy() {
+        if (bleScanner != null) {
+            bleScanner.destroy();
+            bleScanner = null;
+        }
+    }
+
+    private JSObject bleStatus() {
+        JSObject ret = new JSObject();
+        ret.put("running", bleScanner != null && bleScanner.isScanning());
+        ret.put("supported", true);
+        return ret;
     }
 
     /* ---------------------------------------------------------------- alarm */

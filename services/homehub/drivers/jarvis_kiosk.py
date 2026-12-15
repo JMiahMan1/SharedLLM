@@ -25,6 +25,7 @@ from typing import Any
 from fastapi import WebSocket, WebSocketDisconnect
 
 from services.homehub import flows
+from services.homehub.bluetooth import Advertisement
 from services.homehub.core import (
     UNAVAILABLE,
     ConfigEntry,
@@ -407,6 +408,8 @@ class JarvisKioskHub:
                     await self._relay("duck", conn.node, {"active": active, "from": conn.node}, exclude=conn)
                 elif mtype == "ping":
                     await conn.send("pong")
+                elif mtype == "ble_adv":
+                    self._ingest_ble_adv(conn, message)
         except WebSocketDisconnect:
             return
         finally:
@@ -437,6 +440,10 @@ class JarvisKioskHub:
             old.sendspin_client_id = sendspin_client_id or old.sendspin_client_id
             old.capabilities = list(capabilities)
             old.assist_state = old.assist_state or "idle"
+            if "ble_scan" in old.capabilities:
+                self._register_ble_scanner(old)
+            else:
+                self._drop_ble_scanner(old)
             old._publish_all()
             await old._link_sendspin(driver)
             self.hub.bus.fire("device_registry_updated", {"action": "update", "device_id": old.device_id})
@@ -455,6 +462,8 @@ class JarvisKioskHub:
         await conn.register(driver)
         self.kiosks[node] = conn
         self._rebuild_entity_index()
+        if "ble_scan" in conn.capabilities:
+            self._register_ble_scanner(conn)
         await conn.send("hello_ack", node=node)
         log.info("jarvis_kiosk: %s connected (device %s)", node, conn.device_id)
         return conn
@@ -465,6 +474,7 @@ class JarvisKioskHub:
         if websocket is not None and conn.ws is not websocket:
             return
         conn.connected = False
+        self._drop_ble_scanner(conn)
         if conn.node in self.kiosks:
             del self.kiosks[conn.node]
         self._rebuild_entity_index()
@@ -478,6 +488,125 @@ class JarvisKioskHub:
             except Exception:
                 log.exception("jarvis_kiosk: %s: marking %s unavailable failed", conn.node, eid)
         log.info("jarvis_kiosk: %s disconnected (entities left unavailable)", conn.node)
+
+    # -- bluetooth scanner --------------------------------------------------------
+
+    def _ble_scanner_id(self, node: str) -> str:
+        return f"kiosk_{_slug(node)}"
+
+    def _ensure_bluetooth(self) -> Any:
+        return getattr(self.hub, "bluetooth", None)
+
+    def _register_ble_scanner(self, conn: KioskConnection) -> None:
+        """Register (or refresh) this kiosk as a passive BLE scanner on the hub bus."""
+        mgr = self._ensure_bluetooth()
+        if mgr is None:
+            return
+        sid = self._ble_scanner_id(conn.node)
+        sc = mgr.add_scanner(sid, "jarvis_kiosk", conn.name, source=conn.node,
+                             device_id=conn.device_id)
+        sc.mode = "passive"
+        sc.connected = True
+
+    def _drop_ble_scanner(self, conn: KioskConnection) -> None:
+        """Mark this kiosk's BLE scanner disconnected on the hub bus."""
+        mgr = self._ensure_bluetooth()
+        if mgr is None:
+            return
+        mgr.scanner_gone(self._ble_scanner_id(conn.node), "disconnected")
+
+    @staticmethod
+    def _hex_map_int_keys(value: Any) -> dict:
+        """Convert {company_id: hex_str} -> {int: bytes} (manufacturer data)."""
+        out: dict = {}
+        if not isinstance(value, dict):
+            return out
+        for key, hex_str in value.items():
+            try:
+                company_id = int(key)
+            except (TypeError, ValueError):
+                try:
+                    company_id = int(str(key), 16)
+                except (TypeError, ValueError):
+                    continue
+            if not isinstance(hex_str, str):
+                continue
+            try:
+                out[company_id] = bytes.fromhex(hex_str)
+            except ValueError:
+                continue
+        return out
+
+    @staticmethod
+    def _hex_map_str_keys(value: Any) -> dict:
+        """Convert {uuid: hex_str} -> {str: bytes} (service data)."""
+        out: dict = {}
+        if not isinstance(value, dict):
+            return out
+        for key, hex_str in value.items():
+            if not isinstance(key, str):
+                continue
+            if not isinstance(hex_str, str):
+                continue
+            try:
+                out[key] = bytes.fromhex(hex_str)
+            except ValueError:
+                continue
+        return out
+
+    def _parse_ble_item(self, conn: KioskConnection, item: Any, sid: str, t: float) -> Advertisement | None:
+        """Parse one ``ble_adv`` batch entry into an Advertisement, or None if malformed."""
+        if not isinstance(item, dict):
+            return None
+        address = item.get("address")
+        if not isinstance(address, str) or not address:
+            return None
+        rssi = item.get("rssi")
+        if not isinstance(rssi, int) or isinstance(rssi, bool):
+            return None
+        rssi = max(-127, min(20, rssi))
+        name = item.get("name")
+        if name is not None and not isinstance(name, str):
+            name = None
+        manufacturer_data = self._hex_map_int_keys(item.get("manufacturer_data"))
+        service_data = self._hex_map_str_keys(item.get("service_data"))
+        service_uuids = item.get("service_uuids")
+        if not isinstance(service_uuids, list):
+            service_uuids = []
+        else:
+            service_uuids = [str(u) for u in service_uuids if isinstance(u, str)]
+        tx_power = item.get("tx_power")
+        if tx_power is not None and (not isinstance(tx_power, int) or isinstance(tx_power, bool)):
+            tx_power = None
+        return Advertisement(
+            address=address, rssi=rssi, scanner_id=sid, time=t,
+            name=name, manufacturer_data=manufacturer_data, service_data=service_data,
+            service_uuids=service_uuids, tx_power=tx_power)
+
+    def _ingest_ble_adv(self, conn: KioskConnection, message: dict[str, Any]) -> None:
+        """Ingest one ``ble_adv`` batch from a kiosk into the hub Bluetooth bus."""
+        mgr = self._ensure_bluetooth()
+        if mgr is None:
+            return
+        # A ble_adv arriving means the kiosk is scanning even if hello did not
+        # advertise ble_scan: register the scanner now (idempotent).
+        self._register_ble_scanner(conn)
+        sid = self._ble_scanner_id(conn.node)
+        items = message.get("items")
+        if not isinstance(items, list):
+            items = []
+        # Cap the batch to 64 items per message.
+        if len(items) > 64:
+            items = items[:64]
+        t = mgr.clock()
+        for item in items:
+            try:
+                adv = self._parse_ble_item(conn, item, sid, t)
+            except Exception:
+                # Skip malformed entries safely.
+                continue
+            if adv is not None:
+                mgr.ingest(adv)
 
     async def _relay(
         self, message_type: str, from_node: str, fields: dict[str, Any], exclude: KioskConnection | None

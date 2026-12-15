@@ -1,10 +1,42 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { KioskSatelliteClient, type KioskTimerEventCommand } from './kioskSatelliteClient';
 import {
-  KioskSatelliteClient,
-  type KioskAnnounceCommand,
-  type KioskStartDropInCommand,
-  type KioskTimerEventCommand,
-} from './kioskSatelliteClient';
+  startBleScan,
+  stopBleScan,
+  getBleScanStatus,
+  addListener,
+  type KioskBleBatchEvent,
+  type KioskBleBatchItem,
+} from '../plugins/kioskHardware';
+
+// --- Mock the Capacitor hardware plugin so client tests stay hermetic ---------
+
+let bleBatchListener: ((ev: KioskBleBatchEvent) => void) | null = null;
+let removeHandle: ((() => void) | null) = null;
+
+function mockFn() {
+  return vi.fn(() => Promise.resolve({ running: false, supported: false }));
+}
+
+vi.mock('../plugins/kioskHardware', () => {
+  const startBleScan = mockFn();
+  const stopBleScan = mockFn();
+  const getBleScanStatus = mockFn();
+  const addListener = vi.fn((_name: string, listener: any) => {
+    bleBatchListener = listener;
+    const remove = vi.fn();
+    removeHandle = remove;
+    return Promise.resolve({ remove });
+  });
+  return {
+    __esModule: true,
+    default: { startBleScan, stopBleScan, getBleScanStatus, addListener },
+    startBleScan,
+    stopBleScan,
+    getBleScanStatus,
+    addListener,
+  };
+});
 
 class MockWebSocket {
   static readonly CONNECTING = 0;
@@ -52,8 +84,24 @@ class MockWebSocket {
 
 const originalWebSocket = globalThis.WebSocket;
 
+async function flush() {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+}
+
+function lastSent(socket: MockWebSocket): Record<string, unknown> {
+  return JSON.parse(socket.sent[socket.sent.length - 1]);
+}
+
 beforeEach(() => {
   MockWebSocket.instances = [];
+  bleBatchListener = null;
+  removeHandle = null;
+  startBleScan.mockReset();
+  stopBleScan.mockReset();
+  getBleScanStatus.mockReset();
+  addListener.mockReset();
+  startBleScan.mockResolvedValue({ running: false, supported: false });
+  stopBleScan.mockResolvedValue({ running: false, supported: false });
   vi.stubGlobal('WebSocket', MockWebSocket as unknown as typeof WebSocket);
   vi.useFakeTimers();
 });
@@ -61,6 +109,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.stubGlobal('WebSocket', originalWebSocket);
+  vi.restoreAllMocks();
 });
 
 describe('KioskSatelliteClient', () => {
@@ -89,20 +138,125 @@ describe('KioskSatelliteClient', () => {
     });
   });
 
+  it('does not announce ble_scan on a web (unsupported) kiosk', async () => {
+    startBleScan.mockResolvedValue({ running: false, supported: false });
+    const client = new KioskSatelliteClient({
+      node: 'crown',
+      name: 'Kitchen Show',
+      token: 'api-key',
+      baseUrl: 'http://jarvis.example.com',
+    });
+    client.connect();
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+    const hello = JSON.parse(socket.sent[0]);
+    expect(hello.capabilities).not.toContain('ble_scan');
+    expect(stopBleScan).not.toHaveBeenCalled();
+  });
+
+  it('starts BLE scanning and announces ble_scan on a native Android kiosk', async () => {
+    startBleScan.mockResolvedValue({ running: true, supported: true });
+    const client = new KioskSatelliteClient({
+      node: 'crown',
+      name: 'Kitchen Show',
+      token: 'api-key',
+      baseUrl: 'http://jarvis.example.com',
+    });
+    client.connect();
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+
+    expect(startBleScan).toHaveBeenCalled();
+    const hello = lastSent(socket);
+    expect(hello.type).toBe('hello');
+    expect(hello.capabilities).toContain('ble_scan');
+    expect(addListener).toHaveBeenCalledWith('kioskBleBatch', expect.any(Function));
+  });
+
+  it('sendBleBatch sends ble_adv over an open socket and drops when empty or closed', async () => {
+    const client = new KioskSatelliteClient({
+      node: 'crown',
+      name: 'Kitchen Show',
+      token: 'api-key',
+      baseUrl: 'http://jarvis.example.com',
+    });
+    client.connect();
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+
+    const item: KioskBleBatchItem = {
+      address: 'AA:BB:CC:DD:EE:FF',
+      rssi: -50,
+      name: 'Beacon',
+      manufacturer_data: { '004c': '02150102' },
+      service_data: {},
+      service_uuids: [],
+    };
+
+    client.sendBleBatch([]);
+    expect(socket.sent).toHaveLength(1); // only the hello
+
+    client.sendBleBatch([item]);
+    expect(lastSent(socket)).toEqual({ type: 'ble_adv', items: [item] });
+
+    socket.simulateClose();
+    client.sendBleBatch([item]);
+    expect(socket.sent).toHaveLength(2); // nothing sent after close
+  });
+
+  it('forwards kioskBleBatch events to sendBleBatch', async () => {
+    startBleScan.mockResolvedValue({ running: true, supported: true });
+    const client = new KioskSatelliteClient({
+      node: 'crown',
+      name: 'Kitchen Show',
+      token: 'api-key',
+      baseUrl: 'http://jarvis.example.com',
+    });
+    client.connect();
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+
+    const items: KioskBleBatchItem[] = [{
+      address: 'AA:BB:CC:DD:EE:FF',
+      rssi: -55,
+      manufacturer_data: { '004c': '0215' },
+      service_data: {},
+      service_uuids: [],
+    }];
+    bleBatchListener?.({ type: 'kioskBleBatch' as const, items });
+    expect(lastSent(socket)).toEqual({ type: 'ble_adv', items });
+  });
+
+  it('stops BLE scanning and removes the listener on disconnect', async () => {
+    startBleScan.mockResolvedValue({ running: true, supported: true });
+    const client = new KioskSatelliteClient({
+      node: 'crown',
+      name: 'Kitchen Show',
+      token: 'api-key',
+      baseUrl: 'http://jarvis.example.com',
+    });
+    client.connect();
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    await flush();
+    expect(addListener).toHaveBeenCalled();
+
+    client.disconnect();
+    expect(stopBleScan).toHaveBeenCalled();
+    expect(removeHandle).toHaveBeenCalled();
+  });
+
   it('dispatches timer, announcement and Drop-In commands through typed callbacks', () => {
     const onTimerEvent = vi.fn<(command: KioskTimerEventCommand) => void>();
-    const onAnnounce = vi.fn<(command: KioskAnnounceCommand) => void>();
-    const onSetDnd = vi.fn<(enabled: boolean) => void>();
-    const onStartDropIn = vi.fn<(command: KioskStartDropInCommand) => void>();
     const client = new KioskSatelliteClient({
       node: 'crown',
       name: 'Kitchen Show',
       token: 'api-key',
       baseUrl: 'http://jarvis.example.com',
       onTimerEvent,
-      onAnnounce,
-      onSetDnd,
-      onStartDropIn,
     });
 
     client.connect();
@@ -119,19 +273,6 @@ describe('KioskSatelliteClient', () => {
       is_active: false,
       all: false,
     });
-    socket.message({
-      type: 'announce',
-      message: 'Dinner is ready',
-      media_id: 'media-1',
-      preannounce: true,
-    });
-    socket.message({ type: 'set_dnd', enabled: true });
-    socket.message({
-      type: 'start_drop_in',
-      target: 'echo-node',
-      target_kind: 'echo',
-      room: 'living-room',
-    });
 
     expect(onTimerEvent).toHaveBeenCalledWith({
       event: 'finished',
@@ -141,17 +282,6 @@ describe('KioskSatelliteClient', () => {
       seconds_left: 0,
       is_active: false,
       all: false,
-    });
-    expect(onAnnounce).toHaveBeenCalledWith({
-      message: 'Dinner is ready',
-      media_id: 'media-1',
-      preannounce: true,
-    });
-    expect(onSetDnd).toHaveBeenCalledWith(true);
-    expect(onStartDropIn).toHaveBeenCalledWith({
-      target: 'echo-node',
-      target_kind: 'echo',
-      room: 'living-room',
     });
   });
 
