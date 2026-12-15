@@ -66,6 +66,7 @@ from services.homehub.auth import Auth, Principal, bearer
 from services.homehub.core import DeviceUnavailable, HubError, Origin, State, camera_rotation
 from services.homehub.mobile_app_webhook import registry_view  # hides phones' webhook ids from non-admins
 from services.homehub.runtime import Runtime
+from services.homehub.vacuum_rooms import VacuumRoomManager
 
 log = logging.getLogger("homehub.api")
 
@@ -501,6 +502,10 @@ async def history_by_entity(runtime: Runtime, ids: list[str] | None, start: date
 def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | None = None) -> FastAPI:
     app = FastAPI(title="homehub", docs_url=None, redoc_url=None, openapi_url=None)
     hub = runtime.hub
+    vacuum_rooms = VacuumRoomManager(hub)
+    vacuum_rooms.attach()
+    hub.vacuum_rooms = vacuum_rooms
+    app.state.vacuum_rooms = vacuum_rooms
     hooks = admin_hooks or {}
     api = APIRouter()
 
@@ -549,6 +554,76 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
             with contextlib.suppress(Exception):  # size and backlog; the full report is GET /hub/recorder/size
                 out["recorder"] = rec.health()
         return out
+
+    # ---- vacuum room mapping ------------------------------------------------
+    @app.get("/hub/vacuum/rooms")
+    async def vacuum_rooms_list(request: Request) -> dict[str, Any]:
+        principal(request)
+        vr = app.state.vacuum_rooms
+        return vr.list_vacuums() if vr is not None else {"vacuums": [], "areas": []}
+
+    @app.get("/hub/vacuum/rooms/{entity_id}")
+    async def vacuum_rooms_get(entity_id: str, request: Request) -> dict[str, Any]:
+        principal(request)
+        vr = app.state.vacuum_rooms
+        if vr is None:
+            raise HTTPException(404, detail="unknown vacuum")
+        view = vr.get_vacuum(entity_id)
+        if view is None:
+            raise HTTPException(404, detail="unknown vacuum")
+        return view
+
+    @app.put("/hub/vacuum/rooms/{entity_id}")
+    async def vacuum_rooms_update(entity_id: str, request: Request) -> dict[str, Any]:
+        admin(request)
+        vr = app.state.vacuum_rooms
+        if vr is None:
+            raise HTTPException(404, detail="unknown vacuum")
+        raw = await request.body()
+        try:
+            data = json.loads(raw) if raw else {}
+        except ValueError:
+            raise HTTPException(400, detail="Data should be valid JSON.") from None
+        if not isinstance(data, dict):
+            raise HTTPException(400, detail="Data should be a JSON object.")
+        view = vr.update_vacuum(
+            entity_id,
+            area_map=data.get("area_map"),
+            ble_tracker=data.get("ble_tracker"),
+            ble_auto_learn=data.get("ble_auto_learn"),
+        )
+        if view is None:
+            raise HTTPException(404, detail="unknown vacuum")
+        return view
+
+    @app.post("/hub/vacuum/rooms/{entity_id}/test_segment")
+    async def vacuum_rooms_test_segment(entity_id: str, request: Request) -> dict[str, Any]:
+        admin(request)
+        hub = runtime.hub
+        raw = await request.body()
+        try:
+            data = json.loads(raw) if raw else {}
+        except ValueError:
+            raise HTTPException(400, detail="Data should be valid JSON.") from None
+        if not isinstance(data, dict):
+            raise HTTPException(400, detail="Data should be a JSON object.")
+        segment_id = data.get("segment_id")
+        try:
+            segment_id = int(segment_id)
+        except (TypeError, ValueError):
+            raise HTTPException(400, detail="segment_id must be an integer") from None
+        p = admin(request)
+        origin = _origin_from_request(request, p)
+        await hub.call_service(
+            "vacuum", "clean_area",
+            {"entity_id": entity_id, "segments": [segment_id]},
+            origin=origin,
+            source_device=(request.headers.get("x-jarvis-source-device")
+                           or p.detail or None),
+            caller_address=(request.client.host if request.client else None),
+            caller_token=bearer(request.headers.get("authorization")),
+        )
+        return {"ok": True}
 
     @api.get("/api/")
     async def root(request: Request) -> dict[str, str]:

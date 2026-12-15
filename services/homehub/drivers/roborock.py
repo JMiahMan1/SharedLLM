@@ -462,13 +462,40 @@ class RoborockDriver(Driver):
             status = props.status
             speeds = list((_get(status, "fan_speed_mapping") or {}).values()) or [
                 getattr(m, "value", m) for m in _get(status, "fan_speed_options") or []]
+            segs = segments(props)
             attrs.update({
                 "fan_speed_list": speeds,
                 "battery_level": _get(status, "battery"),
                 "fan_speed": _get(status, "fan_speed_name"),
                 "supported_features": VACUUM_FEATURES,
-                "segments": segments(props),
+                "segments": segs,
             })
+            current_room_id = None
+            map_data = _get(props, "map_content", "map_data")
+            if map_data is not None:
+                room = getattr(map_data, "vacuum_room", None)
+                if room is not None:
+                    try:
+                        current_room_id = int(room)
+                    except (TypeError, ValueError):
+                        current_room_id = None
+            attrs["current_room_id"] = current_room_id
+            resolved_room = None
+            if current_room_id is not None:
+                vr = getattr(self.hub, "vacuum_rooms", None)
+                area_id = None
+                if vr is not None:
+                    area_id = vr.area_for_segment(ent.entity_id, current_room_id)
+                if area_id is not None and hasattr(self.hub, "areas"):
+                    area = self.hub.areas.get(area_id)
+                    if area is not None and getattr(area, "name", None):
+                        resolved_room = area.name
+                if resolved_room is None:
+                    for s in segs:
+                        if int(s["id"]) == current_room_id:
+                            resolved_room = s.get("name")
+                            break
+            attrs["current_room"] = resolved_room
             self.publish(ent, activity(_get(status, "state_name")), attrs)
         elif ent.domain == "sensor" and key in SENSORS:
             attrs.update(SENSOR_INFO.get(key, {}))
@@ -602,7 +629,10 @@ class RoborockDriver(Driver):
         props = self.devices[duid].v1_properties
         result: Any = None
         if entity.domain == "vacuum" and key == "":
-            result = await self._vacuum_call(props, service, data)
+            if service == "clean_area":
+                result = await self._clean_area_call(props, entity, data)
+            else:
+                result = await self._vacuum_call(props, service, data)
         elif entity.domain == "select" and service == "select_option":
             await self._select(props, key, str(data.get("option", "")))
         elif entity.domain == "number" and key == "volume" and service == "set_value":
@@ -643,6 +673,52 @@ class RoborockDriver(Driver):
                     raise HubError(f"this map has no room {', '.join(map(str, unknown))}; its rooms are {rooms}")
             return await self._send(props, str(command), data.get("params"))
         raise ServiceNotFound(f"roborock cannot run vacuum.{service}")
+
+    async def _clean_area_call(self, props: Any, entity: EntityEntry, data: dict[str, Any]) -> Any:
+        """``vacuum.clean_area``: clean the segments that back named areas/rooms.
+
+        Accepts ``area_id``, ``area_ids``, ``room``, ``rooms``, ``segments``,
+        ``exclude_occupied`` and ``repeat`` (1..3). Resolves segments through
+        ``hub.vacuum_rooms.resolve_segments`` then runs ``app_segment_clean``.
+        """
+        vr = getattr(self.hub, "vacuum_rooms", None)
+        if vr is None:
+            raise HubError("vacuum room mapping is not available on this hub")
+        area_ids = list(data.get("area_ids") or [])
+        if data.get("area_id") is not None:
+            area_ids.append(str(data.get("area_id")))
+        rooms = list(data.get("rooms") or [])
+        if data.get("room") is not None:
+            rooms.append(str(data.get("room")))
+        seg_ids = list(data.get("segments") or [])
+        try:
+            repeat = int(data.get("repeat", 1))
+        except (TypeError, ValueError) as exc:
+            raise HubError("repeat must be 1, 2 or 3") from exc
+        if repeat < 1 or repeat > 3:
+            raise HubError("repeat must be 1, 2 or 3")
+        exclude_occupied = bool(data.get("exclude_occupied", False))
+        resolved = vr.resolve_segments(
+            entity.entity_id,
+            area_ids=area_ids or None,
+            rooms=rooms or None,
+            segments=seg_ids or None,
+            exclude_occupied=exclude_occupied,
+        )
+        ids = resolved["segment_ids"]
+        if not ids:
+            detail = "clean_area resolved no segments"
+            unmapped = resolved["unmapped_rooms"]
+            if unmapped:
+                detail += f"; unmapped rooms: {', '.join(unmapped)}"
+            elif resolved["skipped_occupied"]:
+                detail += f"; all areas occupied: {', '.join(resolved['skipped_occupied'])}"
+            raise HubError(detail)
+        known = {s["id"] for s in segments(props)}
+        if unknown := sorted(set(ids) - known):
+            rooms_desc = ", ".join(f"{s['id']} ({s['name']})" for s in segments(props))
+            raise HubError(f"this map has no room {', '.join(map(str, unknown))}; its rooms are {rooms_desc}")
+        return await self._send(props, SEGMENT_CLEAN, [{"segments": ids, "repeat": repeat}])
 
     async def _set_dnd_time(self, props: Any, key: str, value: Any) -> None:
         """``time.set_value`` on the do-not-disturb start or end: the device takes the whole window at once."""

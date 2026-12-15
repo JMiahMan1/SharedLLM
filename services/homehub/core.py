@@ -1638,7 +1638,7 @@ ENTITY_SERVICES: dict[str, tuple[str, ...]] = {
     "select": ("select_option",),
     "siren": ("turn_on", "turn_off"),
     "vacuum": ("start", "pause", "stop", "return_to_base", "locate", "clean_spot", "set_fan_speed",
-               "send_command"),
+               "send_command", "clean_area"),
     "time": ("set_value",),
     "update": ("install", "skip", "clear_skipped"),
     "todo": ("add_item", "update_item", "remove_item", "remove_completed_items", "get_items"),
