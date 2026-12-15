@@ -26,7 +26,9 @@ def trail(mph: float, minutes: int, *, start: float = 1_700_000_000.0, spacing: 
 
 
 def recent_trail(mph: float, minutes: int) -> list[dict]:
-    return trail(mph, minutes, start=time.time() - 3600)
+    # A whole second: the detector rounds start times to 3 places, so a start
+    # ending in .9995 or later named the workout one second later than the test.
+    return trail(mph, minutes, start=float(int(time.time()) - 3600))
 
 
 @pytest.fixture
