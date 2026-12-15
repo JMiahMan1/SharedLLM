@@ -267,6 +267,9 @@ async function playAnswer(b64: string, mime: string): Promise<void> {
       audioStop = null;
       return;
     } catch {
+      // Stop can reject the native line. Falling back then would restart the
+      // very answer the person just silenced in the WebView instead.
+      if (speechAborted) return;
       // The WebView player below is exactly what the browser turn does.
     }
   }

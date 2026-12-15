@@ -232,4 +232,19 @@ describe('native assistant audio', () => {
 
     expect(mocks.native.stopAudio).toHaveBeenCalledTimes(1);
   });
+
+  it('does not restart stopped native audio in the WebView', async () => {
+    const nativePlayback = deferred<void>();
+    mocks.native.playAudio!.mockReturnValue(nativePlayback.promise);
+    const asking = askJarvis('say one');
+    await flush();
+    expect(mocks.native.playAudio).toHaveBeenCalled();
+
+    await JarvisAssist.stopSpeaking();
+    nativePlayback.reject(new Error('playback stopped'));
+    await asking;
+
+    expect(audioInstances).toHaveLength(0);
+    expect(playback).toEqual([]);
+  });
 });
