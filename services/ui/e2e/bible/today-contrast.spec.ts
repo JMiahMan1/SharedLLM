@@ -16,12 +16,18 @@ async function contrastRatio(
   selector: string,
 ): Promise<number> {
   return page.evaluate((sel) => {
+    // Any CSS color (rgb(), color(srgb ...), oklch(), color-mix results) to
+    // 0-255 RGBA: paint it on a 1px canvas and read the pixel back, so the
+    // browser does the conversion instead of a hand-written parser.
+    const probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    if (!probe) throw new Error('no 2d canvas');
     function parseColor(value: string): [number, number, number, number] {
-      const start = value.indexOf('(');
-      const end = value.lastIndexOf(')');
-      if (start === -1 || end === -1) return [0, 0, 0, 1];
-      const parts = value.slice(start + 1, end).split(',').map((s) => parseFloat(s.trim()));
-      return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 1];
+      probe!.clearRect(0, 0, 1, 1);
+      probe!.fillStyle = '#000';
+      probe!.fillStyle = value;
+      probe!.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = probe!.getImageData(0, 0, 1, 1).data;
+      return [r, g, b, a / 255];
     }
 
     function srgbToLinear(c: number): number {
