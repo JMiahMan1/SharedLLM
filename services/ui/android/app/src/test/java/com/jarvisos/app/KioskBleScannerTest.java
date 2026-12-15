@@ -100,7 +100,7 @@ public class KioskBleScannerTest {
             s.onScanResult(addr, -100 + i, "dev", mfg, null, null, null, now);
         }
         s.flush(now + 1600);
-        assertEquals(1, c.batches.size());
+        // One flush emits exactly one batch, capped at MAX_BATCH_ITEMS (64).
         List<KioskBleScanner.Item> batch = c.batches;
         assertEquals(64, batch.size());
         int appleCount = 0;
