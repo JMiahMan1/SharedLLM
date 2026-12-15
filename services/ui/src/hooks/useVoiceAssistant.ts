@@ -23,6 +23,7 @@ export function useVoiceAssistant() {
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioRequestRef = useRef(0);
   const animationFrameRef = useRef<number>(0);
   const onVolumeChangeRef = useRef<((frequencies: number[]) => void) | null>(null);
 
@@ -69,10 +70,15 @@ export function useVoiceAssistant() {
   }, []);
 
   const startAudioVisualization = useCallback(async (onVolumeChange: (frequencies: number[]) => void) => {
+    const request = ++audioRequestRef.current;
     onVolumeChangeRef.current = onVolumeChange;
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (request !== audioRequestRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       mediaStreamRef.current = stream;
       const audioContext = new AudioContext();
       const analyser = audioContext.createAnalyser();
@@ -111,11 +117,14 @@ export function useVoiceAssistant() {
       };
       analyze();
     } catch {
-      setState((s) => ({ ...s, error: 'Microphone access denied' }));
+      if (request === audioRequestRef.current) {
+        setState((s) => ({ ...s, error: 'Microphone access denied' }));
+      }
     }
   }, []);
 
   const stopAudioVisualization = useCallback(() => {
+    audioRequestRef.current += 1;
     cancelAnimationFrame(animationFrameRef.current);
     mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
     mediaStreamRef.current = null;

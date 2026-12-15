@@ -80,6 +80,29 @@ describe('useVoiceAssistant microphone cleanup', () => {
     expect(closeContext).toHaveBeenCalledTimes(1);
     unmount();
   });
+
+  it('stops a microphone that finishes opening after visualization was stopped', async () => {
+    let resolveStream!: (value: MediaStream) => void;
+    const pending = new Promise<MediaStream>((resolve) => {
+      resolveStream = resolve;
+    });
+    vi.mocked(window.navigator.mediaDevices.getUserMedia).mockReturnValueOnce(pending);
+    const { result, unmount } = renderHook(() => useVoiceAssistant());
+    let opening = Promise.resolve();
+    act(() => {
+      opening = result.current.startAudioVisualization(() => undefined);
+    });
+
+    act(() => result.current.stopAudioVisualization());
+    await act(async () => {
+      resolveStream(stream);
+      await opening;
+    });
+
+    expect(stopTrack).toHaveBeenCalledTimes(1);
+    expect(closeContext).not.toHaveBeenCalled();
+    unmount();
+  });
 });
 
 describe('continuous speech recognition', () => {
