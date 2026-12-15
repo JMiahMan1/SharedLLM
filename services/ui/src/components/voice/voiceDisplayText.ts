@@ -5,7 +5,7 @@
  */
 export function cleanVoiceDisplayText(text: string): string {
   return text
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/(^|[^\w])\*\*([^*\s](?:[^*]*[^*\s])?)\*\*(?!\w)/g, '$1$2')
+    .replace(/(^|[^\w])\*([^*\s](?:[^*]*[^*\s])?)\*(?!\w)/g, '$1$2')
     .replace(/`([^`]*)`/g, '$1');
 }
