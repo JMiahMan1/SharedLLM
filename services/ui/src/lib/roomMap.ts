@@ -247,3 +247,59 @@ export function listenerLabel(l: BluetoothListener): string {
   if (l.id.startsWith('esphome_')) return 'ESPHome Bluetooth proxy';
   return l.id;
 }
+
+/**
+ * Devices > Room detection > Vacuum room mapping: assigning each vacuum's
+ * raw segments (Room 1..Room N) to HomeHub areas, plus BLE auto-calibration
+ * that re-learns the mapping as the vacuum cleans with a Bluetooth tag (or
+ * a phone) on board. The hub's map API through the gateway (admins only):
+ * `/api/homehub/vacuum/rooms[/<entity_id>]`.
+ */
+
+export interface VacuumSegment {
+  id: number;
+  name: string;
+  mapped_area_id: string | null;
+  mapped_area_name: string | null;
+  source: 'manual' | 'ble' | 'auto_name' | 'unmapped';
+}
+
+export interface VacuumRoomEntry {
+  entity_id: string;
+  name: string;
+  state: string;
+  current_room_id: number | null;
+  current_room: string | null;
+  current_area_id: string | null;
+  current_area_name: string | null;
+  segments: VacuumSegment[];
+  area_map: Record<string, number>;
+  ble_tracker: string | null;
+  ble_auto_learn: boolean;
+  ble_votes: Record<string, Record<string, number>>;
+}
+
+export interface VacuumRoomsResponse {
+  vacuums: VacuumRoomEntry[];
+  areas: Array<{ area_id: string; name: string; aliases?: string[] }>;
+}
+
+const VACUUM_BASE = '/api/homehub/vacuum/rooms';
+
+export async function getVacuumRooms(): Promise<VacuumRoomsResponse> {
+  const resp = await apiClient.get(VACUUM_BASE);
+  return resp.data;
+}
+
+export async function updateVacuumRooms(
+  entityId: string,
+  body: { area_map?: Record<string, number | null>; ble_tracker?: string | null; ble_auto_learn?: boolean },
+): Promise<VacuumRoomEntry> {
+  const resp = await apiClient.put(`${VACUUM_BASE}/${encodeURIComponent(entityId)}`, body);
+  return resp.data;
+}
+
+export async function testVacuumSegment(entityId: string, segmentId: number): Promise<{ ok?: boolean }> {
+  const resp = await apiClient.post(`${VACUUM_BASE}/${encodeURIComponent(entityId)}/test_segment`, { segment_id: segmentId });
+  return resp.data;
+}
