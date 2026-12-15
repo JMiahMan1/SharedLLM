@@ -22,6 +22,7 @@ from services.geo.zip_state import state_for_zip
     ("05501", "MA"),   # Andover, IRS
     ("71401", "LA"),   # Alexandria
     ("20171", "VA"),   # Dulles
+    ("73942", "OK"),   # Guymon, Oklahoma panhandle
     ("20001", "DC"),   # Washington
     ("00000", None),   # unassigned prefix
 ])
@@ -49,3 +50,16 @@ async def test_nominatim_resolve_without_a_state(monkeypatch, location, display_
 
     assert answer["state_code"] == "AZ"
     assert answer["city"] == "Tempe"
+
+
+def test_no_prefix_belongs_to_two_states():
+    """The flattened table keeps the last state for a prefix, so an overlap
+    would silently pick whichever state is listed later."""
+    from services.geo.zip_state import _ZIP3_RANGES
+    owner: dict[str, str] = {}
+    for state, ranges in _ZIP3_RANGES.items():
+        for lo, hi in ranges:
+            for i in range(int(lo), int(hi) + 1):
+                prefix = f"{i:03d}"
+                assert prefix not in owner, f"{prefix} is both {owner[prefix]} and {state}"
+                owner[prefix] = state
