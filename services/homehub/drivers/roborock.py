@@ -706,6 +706,13 @@ class RoborockDriver(Driver):
             exclude_occupied=exclude_occupied,
         )
         ids = resolved["segment_ids"]
+        wrong = resolved.get("wrong_floor_rooms") or []
+        if wrong and not ids:
+            vac_floor = wrong[0].get("vacuum_floor")
+            named = ", ".join(f"{w.get('name')} ({w.get('room_floor')})" for w in wrong)
+            raise HubError(
+                f"{entity.entity_id} is on the {vac_floor} floor, so I did not start it for {named}."
+            )
         if not ids:
             detail = "clean_area resolved no segments"
             unmapped = resolved["unmapped_rooms"]

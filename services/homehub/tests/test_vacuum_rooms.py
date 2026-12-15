@@ -1,9 +1,9 @@
 """Vacuum room mapping: VacuumRoomManager tests (in-memory + KV fallback)."""
 from __future__ import annotations
 
-from services.homehub.core import Area
+from services.homehub.core import Area, EntityEntry
 from services.homehub.tests.conftest import make_hub
-from services.homehub.vacuum_rooms import KV_VACUUM_ROOMS, VacuumRoomManager
+from services.homehub.vacuum_rooms import KV_VACUUM_ROOMS, VacuumRoomManager, normalize_floor
 
 
 class FakeStore:
@@ -229,3 +229,188 @@ def test_memory_fallback_when_store_is_none():
     vr.update_vacuum("vacuum.living_room", area_map={"kitchen": 3})
     assert vr._vacuum("vacuum.living_room")["area_map"] == {"kitchen": 3}
     assert vr._memory["vacuum.living_room"]["area_map"] == {"kitchen": 3}
+
+
+# -- floor normalization ------------------------------------------------------
+
+
+def test_normalize_floor_canonical():
+    assert normalize_floor("downstairs") == "downstairs"
+    assert normalize_floor("Downstairs") == "downstairs"
+    assert normalize_floor("ground floor") == "downstairs"
+    assert normalize_floor("upstairs") == "upstairs"
+    assert normalize_floor("2nd floor") == "upstairs"
+    assert normalize_floor("basement") == "basement"
+    assert normalize_floor("cellar") == "basement"
+
+
+def test_normalize_floor_unknown_passthrough():
+    assert normalize_floor("attic") == "attic"
+    assert normalize_floor("") is None
+    assert normalize_floor(None) is None
+    assert normalize_floor("   ") is None
+
+
+# -- area_floor resolution ----------------------------------------------------
+
+
+def test_area_floor_from_persisted_override():
+    hub, vr = make_manager(store=FakeStore())
+    vr.update_vacuum("vacuum.living_room")  # ensure doc exists
+    vr.set_area_floors({"kitchen": "downstairs", "office": "upstairs"})
+    assert vr.area_floor("kitchen") == "downstairs"
+    assert vr.area_floor("office") == "upstairs"
+    stored = hub.store.get_kv(KV_VACUUM_ROOMS, {})
+    assert stored["_area_floors"] == {"kitchen": "downstairs", "office": "upstairs"}
+
+
+def test_area_floor_from_area_floor_id():
+    hub, vr = make_manager(extra_areas={"porch": "Porch"})
+    hub.areas["porch"].floor_id = "downstairs"
+    assert vr.area_floor("porch") == "downstairs"
+
+
+def test_area_floor_from_name_hint():
+    _hub, vr = make_manager(extra_areas={"cellar": "Basement"})
+    assert vr.area_floor("cellar") == "basement"
+    assert vr.area_floor("attic") is None
+
+
+def test_area_floor_persisted_wins_over_floor_id():
+    hub, vr = make_manager(extra_areas={"kitchen": "Kitchen"})
+    hub.areas["kitchen"].floor_id = "upstairs"
+    vr.set_area_floors({"kitchen": "downstairs"})
+    assert vr.area_floor("kitchen") == "downstairs"
+
+
+# -- vacuum_floor resolution --------------------------------------------------
+
+
+def test_vacuum_floor_from_persisted_floor():
+    hub, vr = make_manager()
+    hub.entities["vacuum.living_room"] = EntityEntry(
+        entity_id="vacuum.living_room", platform="test", device_id="dev1",
+        config_entry_id="entry1", area_id="office",
+    )
+    vr.update_vacuum("vacuum.living_room", floor="upstairs")
+    assert vr.vacuum_floor("vacuum.living_room") == "upstairs"
+    assert vr._floor_source("vacuum.living_room") == "manual"
+
+
+def test_vacuum_floor_from_device_area():
+    hub, vr = make_manager()
+    hub.entities["vacuum.living_room"] = EntityEntry(
+        entity_id="vacuum.living_room", platform="test", device_id="dev1",
+        config_entry_id="entry1", area_id="porch",
+    )
+    hub.areas["porch"] = Area("porch", "Porch", floor_id="downstairs")
+    assert vr.vacuum_floor("vacuum.living_room") == "downstairs"
+    assert vr._floor_source("vacuum.living_room") == "area"
+
+
+def test_vacuum_floor_from_name_hint():
+    hub, vr = make_manager()
+    hub.states.set("vacuum.living_room", "idle",
+                   {"friendly_name": "Downstairs Vac", "segments": []})
+    assert vr.vacuum_floor("vacuum.living_room") == "downstairs"
+    assert vr._floor_source("vacuum.living_room") == "name"
+
+
+def test_vacuum_floor_unknown_when_nothing_set():
+    _hub, vr = make_manager()
+    assert vr.vacuum_floor("vacuum.living_room") is None
+    assert vr._floor_source("vacuum.living_room") is None
+
+
+# -- cross-floor guards -------------------------------------------------------
+
+
+def test_record_ble_observation_ignores_cross_floor():
+    hub, vr = make_manager()
+    hub.entities["vacuum.living_room"] = EntityEntry(
+        entity_id="vacuum.living_room", platform="test", device_id="dev1",
+        config_entry_id="entry1", area_id="porch",
+    )
+    hub.areas["porch"] = Area("porch", "Porch", floor_id="downstairs")
+    hub.areas["up_hall"] = Area("up_hall", "Up Hall", floor_id="upstairs")
+    vr.update_vacuum("vacuum.living_room", floor="downstairs")
+    # Upstairs tracker heard by a known-downstairs vacuum -> ignored entirely.
+    vr.record_ble_observation("vacuum.living_room", 3, "up_hall")
+    vr.record_ble_observation("vacuum.living_room", 3, "up_hall")
+    assert vr._vacuum("vacuum.living_room")["ble_votes"] == {}
+    assert vr._vacuum("vacuum.living_room")["area_map"] == {}
+
+
+def test_record_ble_observation_allows_same_floor():
+    hub, vr = make_manager()
+    hub.entities["vacuum.living_room"] = EntityEntry(
+        entity_id="vacuum.living_room", platform="test", device_id="dev1",
+        config_entry_id="entry1", area_id="porch",
+    )
+    hub.areas["porch"] = Area("porch", "Porch", floor_id="downstairs")
+    hub.areas["kitchen"].floor_id = "downstairs"
+    vr.update_vacuum("vacuum.living_room", floor="downstairs")
+    vr.record_ble_observation("vacuum.living_room", 3, "kitchen")
+    vr.record_ble_observation("vacuum.living_room", 3, "kitchen")
+    assert vr._vacuum("vacuum.living_room")["area_map"] == {"kitchen": 3}
+
+
+def test_resolve_segments_excludes_wrong_floor_rooms():
+    hub, vr = make_manager()
+    hub.entities["vacuum.living_room"] = EntityEntry(
+        entity_id="vacuum.living_room", platform="test", device_id="dev1",
+        config_entry_id="entry1", area_id="porch",
+    )
+    hub.areas["porch"] = Area("porch", "Porch", floor_id="downstairs")
+    hub.areas["up_hall"] = Area("up_hall", "Up Hall", floor_id="upstairs")
+    vr.update_vacuum("vacuum.living_room", floor="downstairs",
+                     area_map={"up_hall": 9})
+    res = vr.resolve_segments("vacuum.living_room", area_ids=["up_hall"])
+    assert res["segment_ids"] == []
+    assert res["wrong_floor_rooms"] == [{
+        "area_id": "up_hall",
+        "name": "Up Hall",
+        "room_floor": "upstairs",
+        "vacuum_floor": "downstairs",
+    }]
+    assert res["unmapped_rooms"] == []
+
+
+def test_resolve_segments_mixes_same_and_wrong_floor():
+    hub, vr = make_manager()
+    hub.entities["vacuum.living_room"] = EntityEntry(
+        entity_id="vacuum.living_room", platform="test", device_id="dev1",
+        config_entry_id="entry1", area_id="porch",
+    )
+    hub.areas["porch"] = Area("porch", "Porch", floor_id="downstairs")
+    hub.areas["up_hall"] = Area("up_hall", "Up Hall", floor_id="upstairs")
+    vr.update_vacuum("vacuum.living_room", floor="downstairs",
+                     area_map={"kitchen": 3, "up_hall": 9})
+    res = vr.resolve_segments("vacuum.living_room", area_ids=["kitchen", "up_hall"])
+    assert res["segment_ids"] == [3]
+    assert [w["area_id"] for w in res["wrong_floor_rooms"]] == ["up_hall"]
+
+
+def test_update_vacuum_floor_and_area_floors():
+    hub, vr = make_manager(store=FakeStore())
+    view = vr.update_vacuum(
+        "vacuum.living_room",
+        floor="Upstairs",
+        area_floors={"kitchen": "downstairs", "office": "upstairs", "attic": None},
+    )
+    assert view is not None
+    assert view["floor"] == "upstairs"
+    assert view["floor_source"] == "manual"
+    assert hub.store.get_kv(KV_VACUUM_ROOMS, {})["_area_floors"] == {
+        "kitchen": "downstairs", "office": "upstairs",
+    }
+    assert vr.area_floor("kitchen") == "downstairs"
+    assert vr.area_floor("attic") is None
+
+
+def test_list_vacuums_areas_include_floor():
+    hub, vr = make_manager()
+    hub.areas["kitchen"].floor_id = "downstairs"
+    out = vr.list_vacuums()
+    floors = {a["area_id"]: a.get("floor") for a in out["areas"]}
+    assert floors["kitchen"] == "downstairs"

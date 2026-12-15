@@ -591,10 +591,29 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
             area_map=data.get("area_map"),
             ble_tracker=data.get("ble_tracker"),
             ble_auto_learn=data.get("ble_auto_learn"),
+            floor=data.get("floor"),
+            area_floors=data.get("area_floors"),
         )
         if view is None:
             raise HTTPException(404, detail="unknown vacuum")
         return view
+
+    @app.put("/hub/vacuum/floors")
+    async def vacuum_floors_update(request: Request) -> dict[str, Any]:
+        """Set per-area floor overrides: ``{"area_id": "downstairs"|"upstairs"|"basement"|None, ...}``."""
+        admin(request)
+        vr = app.state.vacuum_rooms
+        if vr is None:
+            raise HTTPException(404, detail="vacuum room mapping is not available on this hub")
+        raw = await request.body()
+        try:
+            data = json.loads(raw) if raw else {}
+        except ValueError:
+            raise HTTPException(400, detail="Data should be valid JSON.") from None
+        if not isinstance(data, dict):
+            raise HTTPException(400, detail="Data should be a JSON object.")
+        vr.set_area_floors(data)
+        return {"ok": True, "area_floors": data}
 
     @app.post("/hub/vacuum/rooms/{entity_id}/test_segment")
     async def vacuum_rooms_test_segment(entity_id: str, request: Request) -> dict[str, Any]:

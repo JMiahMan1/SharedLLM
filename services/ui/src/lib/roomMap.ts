@@ -277,11 +277,15 @@ export interface VacuumRoomEntry {
   ble_tracker: string | null;
   ble_auto_learn: boolean;
   ble_votes: Record<string, Record<string, number>>;
+  /** Normalized floor of this vacuum (downstairs / upstairs / basement / null). */
+  floor: string | null;
+  /** Where the vacuum's floor came from: manual / area / name / null. */
+  floor_source?: 'manual' | 'area' | 'name' | null;
 }
 
 export interface VacuumRoomsResponse {
   vacuums: VacuumRoomEntry[];
-  areas: Array<{ area_id: string; name: string; aliases?: string[] }>;
+  areas: Array<{ area_id: string; name: string; aliases?: string[]; floor?: string | null }>;
 }
 
 const VACUUM_BASE = '/api/homehub/vacuum/rooms';
@@ -293,7 +297,13 @@ export async function getVacuumRooms(): Promise<VacuumRoomsResponse> {
 
 export async function updateVacuumRooms(
   entityId: string,
-  body: { area_map?: Record<string, number | null>; ble_tracker?: string | null; ble_auto_learn?: boolean },
+  body: {
+    area_map?: Record<string, number | null>;
+    ble_tracker?: string | null;
+    ble_auto_learn?: boolean;
+    floor?: string | null;
+    area_floors?: Record<string, string | null>;
+  },
 ): Promise<VacuumRoomEntry> {
   const resp = await apiClient.put(`${VACUUM_BASE}/${encodeURIComponent(entityId)}`, body);
   return resp.data;
