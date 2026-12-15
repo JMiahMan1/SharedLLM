@@ -56,6 +56,7 @@ def index_capabilities():
         "ContextSearchRequest": "Semantic RAG search over indexed collections. collection_name is REQUIRED: calibre_files (books), nextcloud_files (cloud docs/notes/recipes), home_devices (the home's devices), system_learnings (past lessons), system_capabilities (tools/binaries), user_facts (remembered user facts), conversation_memory (intercom transcripts), mission_history (past Raven runs), network_topology (Docker/LAN topology), telemetry_alerts (device alerts). Optional tags filters topic folders or Calibre tags.",
         "TimerRequest": "Sets, lists, or deletes timers and alarms.",
         "TodoListRequest": "Adds to, reads, ticks off and removes items on the home's to-do lists (the hub's shopping list and reminder lists), found by the name the person used; every household member may use them.",
+        "VacuumRequest": "Room-targeted vacuum commands: clean one or more rooms, start/pause/stop/dock, locate, or ask where it is. ``action`` is clean_room, start, pause, stop, dock, locate or status; ``rooms`` lists room or area names; ``here: true`` means the speaker's room; ``exclude_occupied: true`` skips rooms a family member is in.",
         "TalkRequest": "Manages messaging, voice messages, and user presence via Nextcloud Talk.",
         "WebSearchRequest": "Performs a web search via the private search engine.",
         "WebReadRequest": "Fetches and converts a webpage to markdown.",

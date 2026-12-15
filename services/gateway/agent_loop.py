@@ -3044,7 +3044,7 @@ ALLOWED_TOOLS = {
     # rather than just the tool_builder and prose_tools sources. Scanning the
     # network was being rewritten into a workspace file search, and the
     # storage TTS row into a bare text-to-TextRequest call.
-    "networkdevicescanrequest", "storagetexttoaudiorequest",
+    "networkdevicescanrequest", "storagetexttoaudiorequest", "vacuumrequest",
     # Browser automation: an unknown name here is fuzzy-matched into a web
     # search, which would silently turn "click the login button" into a text
     # query instead of driving the page.
