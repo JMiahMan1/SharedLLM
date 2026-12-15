@@ -195,8 +195,8 @@ function VacuumRow({ vacuum, areas, selectedTracker, customTag, onAreaChange, on
             const cur = a.floor ?? null;
             return (
               <div key={a.area_id} className="flex flex-col gap-1">
-                <label className="text-xs text-slate-400">{a.name}</label>
-                <select className={field} value={cur ?? ''} onChange={(e) => onAreaFloorChange(a.area_id, e.target.value || null)} aria-label={`Floor for ${a.name}`} disabled={saving}>
+                <label className="text-xs text-slate-400" htmlFor={`floor-${a.area_id}`}>{a.name}</label>
+                <select id={`floor-${a.area_id}`} className={field} value={cur ?? ''} onChange={(e) => onAreaFloorChange(a.area_id, e.target.value || null)} aria-label={`Floor for ${a.name}`} disabled={saving}>
                   {FLOOR_OPTIONS.map((o) => (
                     <option key={String(o.value)} value={o.value ?? ''}>{o.label}</option>
                   ))}
