@@ -90,6 +90,19 @@ async def test_floor_name_request_routes_to_floor_vacuum(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_vacuum_upstairs_routes_to_upstairs_vacuum(monkeypatch):
+    cap = Captured()
+    mod = await _install(monkeypatch, cap, _STATES, _ROOMS)
+    result = await mod.handle_vacuum(_req(rooms=["upstairs"]))
+    assert result.status == "SUCCESS", result.message
+    assert cap.call_service_calls == [
+        ("vacuum", "clean_area",
+         {"entity_id": "vacuum.up", "area_ids": ["up_hall"],
+          "rooms": [], "exclude_occupied": False, "repeat": 1}),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_cross_floor_hard_refusal_never_starts_vacuum(monkeypatch):
     cap = Captured()
     states_down = [s for s in _STATES if s["entity_id"] == "vacuum.down"]

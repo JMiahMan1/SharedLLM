@@ -26,16 +26,25 @@ _ROOM_PLACEHOLDER = re.compile(r"^room\s*\d+$")
 
 #: Floor keywords -> normalized floor. Anything a person might say that clearly
 #: means one of the three canonical floors.
+#: Numeric HomeHub floor ids (live areas carry floor_id "1"/"2") resolve the same
+#: way as words, so "1"/"first floor" -> downstairs and "2"/"second floor" -> upstairs.
 _FLOOR_ALIASES: dict[str, set[str]] = {
     "downstairs": {
-        "downstairs", "down stairs", "down-stairs", "1st floor", "first floor",
-        "ground floor", "lower level", "ground",
+        "downstairs", "down stairs", "down-stairs",
+        "1", "floor 1", "floor_1", "level 1", "level_1",
+        "main", "main floor", "first", "first floor", "1st floor",
+        "ground", "ground floor",
     },
     "upstairs": {
-        "upstairs", "up stairs", "up-stairs", "2nd floor", "second floor",
-        "upper level", "upper",
+        "upstairs", "up stairs", "up-stairs",
+        "2", "floor 2", "floor_2", "level 2", "level_2",
+        "second", "second floor", "2nd floor",
+        "upper", "upper level",
     },
-    "basement": {"basement", "cellar"},
+    "basement": {
+        "basement", "cellar",
+        "0", "-1", "lower", "lower level",
+    },
 }
 
 
@@ -119,8 +128,9 @@ class VacuumRoomManager:
 
     def area_floor(self, area_id: str) -> str | None:
         """Floor of an area: (1) persisted ``_area_floors[area_id]``, (2) the
-        HomeHub area's ``floor_id``, (3) an unmistakable floor word in the
-        area's name/area_id, else None."""
+        HomeHub area's ``floor_id`` (resolved through ``hub.floors`` when it is
+        set, so ``1``/``"First Floor"`` -> ``downstairs``), (3) an unmistakable
+        floor word in the area's name/area_id, else None."""
         area_id = str(area_id)
         # (1) persisted per-area floor overrides
         all_data = self._all()
@@ -129,11 +139,17 @@ class VacuumRoomManager:
             f = normalize_floor(area_floors.get(area_id))
             if f:
                 return f
-        # (2) HomeHub area.floor_id
+        # (2) HomeHub area.floor_id; when hub.floors knows the floor, pass its
+        #     name (falling back to the floor id) through normalize_floor so
+        #     "1"/"First Floor"/"Downstairs" all resolve to "downstairs".
         areas = getattr(self.hub, "areas", None) or {}
         area = areas.get(area_id)
         if area is not None and getattr(area, "floor_id", None):
-            f = normalize_floor(area.floor_id)
+            floor_id = str(area.floor_id)
+            floors = getattr(self.hub, "floors", None) or {}
+            floor = floors.get(floor_id)
+            text = str(floor.get("name") or floor_id) if isinstance(floor, dict) else floor_id
+            f = normalize_floor(text)
             if f:
                 return f
         # (3) unmistakable name hint
