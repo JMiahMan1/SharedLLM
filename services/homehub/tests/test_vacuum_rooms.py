@@ -251,6 +251,36 @@ def test_normalize_floor_unknown_passthrough():
     assert normalize_floor("   ") is None
 
 
+def test_normalize_floor_numeric_homehub_floor_ids():
+    # Live HomeHub areas carry floor_id "1"/"2" (downstairs/upstairs).
+    assert normalize_floor("1") == "downstairs"
+    assert normalize_floor("2") == "upstairs"
+    assert normalize_floor("floor 1") == "downstairs"
+    assert normalize_floor("floor_1") == "downstairs"
+    assert normalize_floor("level 1") == "downstairs"
+    assert normalize_floor("level_1") == "downstairs"
+    assert normalize_floor("main") == "downstairs"
+    assert normalize_floor("main floor") == "downstairs"
+    assert normalize_floor("first") == "downstairs"
+    assert normalize_floor("ground") == "downstairs"
+    assert normalize_floor("ground floor") == "downstairs"
+    assert normalize_floor("downstairs") == "downstairs"
+    assert normalize_floor("2") == "upstairs"
+    assert normalize_floor("floor 2") == "upstairs"
+    assert normalize_floor("floor_2") == "upstairs"
+    assert normalize_floor("level 2") == "upstairs"
+    assert normalize_floor("level_2") == "upstairs"
+    assert normalize_floor("second") == "upstairs"
+    assert normalize_floor("second floor") == "upstairs"
+    assert normalize_floor("upper") == "upstairs"
+    assert normalize_floor("upstairs") == "upstairs"
+    assert normalize_floor("0") == "basement"
+    assert normalize_floor("-1") == "basement"
+    assert normalize_floor("basement") == "basement"
+    assert normalize_floor("lower") == "basement"
+    assert normalize_floor("lower level") == "basement"
+
+
 # -- area_floor resolution ----------------------------------------------------
 
 
@@ -281,6 +311,31 @@ def test_area_floor_persisted_wins_over_floor_id():
     hub.areas["kitchen"].floor_id = "upstairs"
     vr.set_area_floors({"kitchen": "downstairs"})
     assert vr.area_floor("kitchen") == "downstairs"
+
+
+def test_area_floor_from_numeric_floor_id():
+    hub, vr = make_manager(extra_areas={"down": "Down", "up": "Up"})
+    hub.areas["down"].floor_id = "1"
+    hub.areas["up"].floor_id = "2"
+    assert vr.area_floor("down") == "downstairs"
+    assert vr.area_floor("up") == "upstairs"
+
+
+def test_area_floor_numeric_through_hub_floors():
+    hub, vr = make_manager(extra_areas={"down": "Down", "up": "Up"})
+    hub.areas["down"].floor_id = "1"
+    hub.areas["up"].floor_id = "2"
+    hub.floors["1"] = {"name": "First Floor", "level": 1}
+    hub.floors["2"] = {"name": "Downstairs", "level": 1}  # any name still normalizes
+    assert vr.area_floor("down") == "downstairs"
+    assert vr.area_floor("up") == "downstairs"
+
+
+def test_area_floor_upstairs_through_hub_floors_name():
+    hub, vr = make_manager(extra_areas={"up": "Up"})
+    hub.areas["up"].floor_id = "2"
+    hub.floors["2"] = {"name": "Upstairs", "level": 2}
+    assert vr.area_floor("up") == "upstairs"
 
 
 # -- vacuum_floor resolution --------------------------------------------------
@@ -389,6 +444,29 @@ def test_resolve_segments_mixes_same_and_wrong_floor():
     res = vr.resolve_segments("vacuum.living_room", area_ids=["kitchen", "up_hall"])
     assert res["segment_ids"] == [3]
     assert [w["area_id"] for w in res["wrong_floor_rooms"]] == ["up_hall"]
+
+
+def test_resolve_segments_blocks_cross_floor_numeric_floor_ids():
+    hub, vr = make_manager()
+    hub.entities["vacuum.living_room"] = EntityEntry(
+        entity_id="vacuum.living_room", platform="test", device_id="dev1",
+        config_entry_id="entry1", area_id="porch",
+    )
+    hub.areas["porch"] = Area("porch", "Porch", floor_id="1")
+    hub.areas["up_hall"] = Area("up_hall", "Up Hall", floor_id="2")
+    hub.floors["1"] = {"name": "Downstairs", "level": 1}
+    hub.floors["2"] = {"name": "Upstairs", "level": 2}
+    vr.update_vacuum("vacuum.living_room", area_map={"up_hall": 9})
+    # Vacuum inherits downstairs from its area's floor_id "1".
+    assert vr.vacuum_floor("vacuum.living_room") == "downstairs"
+    res = vr.resolve_segments("vacuum.living_room", area_ids=["up_hall"])
+    assert res["segment_ids"] == []
+    assert res["wrong_floor_rooms"] == [{
+        "area_id": "up_hall",
+        "name": "Up Hall",
+        "room_floor": "upstairs",
+        "vacuum_floor": "downstairs",
+    }]
 
 
 def test_update_vacuum_floor_and_area_floors():
