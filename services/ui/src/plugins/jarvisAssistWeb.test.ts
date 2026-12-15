@@ -228,6 +228,31 @@ describe('recording cancellation', () => {
     expect(events.filter((event) => event.type === 'error')).toEqual([]);
   });
 
+  it('keeps a replacement take recording when the old transcription settles', async () => {
+    const firstStop = vi.fn();
+    const secondStop = vi.fn();
+    vi.mocked(window.navigator.mediaDevices.getUserMedia)
+      .mockResolvedValueOnce({ getTracks: () => [{ stop: firstStop }] } as unknown as MediaStream)
+      .mockResolvedValueOnce({ getTracks: () => [{ stop: secondStop }] } as unknown as MediaStream);
+    const pending = deferred<{ text: string }>();
+    mocks.voiceListen.mockReturnValue(pending.promise);
+
+    await JarvisAssist.start({ wake: false });
+    await JarvisAssist.finish?.();
+    await flush();
+    expect(mocks.voiceListen).toHaveBeenCalledTimes(1);
+
+    await JarvisAssist.start({ wake: false });
+    expect(recorders[1].state).toBe('recording');
+    pending.resolve({ text: 'old question' });
+    await flush();
+
+    expect(secondStop).not.toHaveBeenCalled();
+    expect(firstStop).toHaveBeenCalledTimes(1);
+    expect(recorders[1].state).toBe('recording');
+    expect((await JarvisAssist.status()).state).toBe('listening');
+  });
+
   it('aborts an in-flight partial when recording stops, then finishes one listen', async () => {
     const signals: Array<AbortSignal | undefined> = [];
     let active = 0;
