@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Bluetooth, House, MapPinned } from 'lucide-react';
 import RoomMapPanel from '../components/devices/RoomMapPanel';
+import VacuumRoomMapPanel from '../components/devices/VacuumRoomMapPanel';
 import PageHeader, { HEADER_ACTION } from '../components/ui/PageHeader';
 
 export default function RoomDetection() {
@@ -19,6 +20,7 @@ export default function RoomDetection() {
         )}
       />
       <RoomMapPanel />
+      <VacuumRoomMapPanel />
     </div>
   );
 }
