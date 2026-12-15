@@ -18,13 +18,16 @@ import {
   spiderOffsets,
 } from '../components/geo/liveLocations';
 
-function renderMap(zones: MapPlace[] = []) {
+function renderMap(
+  zones: MapPlace[] = [],
+  props: { onSelectMember?: (userId: string) => void } = {},
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <LiveFamilyMap zones={zones} />
+      <LiveFamilyMap zones={zones} {...props} />
     </QueryClientProvider>
   );
 }
@@ -414,6 +417,83 @@ describe('LiveFamilyMap', () => {
     await waitFor(() => {
       expect(document.querySelector('[data-testid="map-avatar-cluster"]')).not.toBeNull();
     });
+  });
+
+  it('selects a person when a pin is tapped and onSelectMember is provided', async () => {
+    const onSelectMember = vi.fn();
+    server.use(
+      http.get('/api/users/location/all', () =>
+        HttpResponse.json({
+          alex: { latitude: 39.7384, longitude: -104.994, accuracy: 15, updated_at: nowSec - 20 },
+        })
+      ),
+      http.get('/api/users/family-directory', () =>
+        HttpResponse.json([{ username: 'alex', display_name: 'Alex', nextcloud_user: 'alex', avatar: '' }])
+      ),
+    );
+    renderMap([], { onSelectMember });
+    const pin = await waitFor(() => {
+      const found = document.querySelector('[data-testid="map-avatar-marker"]');
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    fireEvent.click(pin.closest('.maplibregl-marker') as HTMLElement);
+    expect(onSelectMember).toHaveBeenCalledTimes(1);
+    expect(onSelectMember).toHaveBeenCalledWith('alex');
+    expect(document.querySelector('.maplibregl-popup-content')).toBeNull();
+  });
+
+  it('opens a popup for a single pin when onSelectMember is not provided', async () => {
+    server.use(
+      http.get('/api/users/location/all', () =>
+        HttpResponse.json({
+          alex: { latitude: 39.7384, longitude: -104.994, accuracy: 15, updated_at: nowSec - 20 },
+        })
+      ),
+      http.get('/api/users/family-directory', () =>
+        HttpResponse.json([{ username: 'alex', display_name: 'Alex', nextcloud_user: 'alex', avatar: '' }])
+      ),
+    );
+    renderMap();
+    const pin = await waitFor(() => {
+      const found = document.querySelector('[data-testid="map-avatar-marker"]');
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    fireEvent.click(pin.closest('.maplibregl-marker') as HTMLElement);
+    await waitFor(() => {
+      expect(document.querySelector('.maplibregl-popup-content')?.textContent).toContain('Alex');
+    });
+  });
+
+  it('selects a person from the at-place popup buttons when onSelectMember is provided', async () => {
+    const HOME: MapPlace = { id: 'zone.home', name: 'Home', lat: 39.7384, lon: -104.994, radius: 100 };
+    const onSelectMember = vi.fn();
+    server.use(
+      http.get('/api/users/location/all', () => HttpResponse.json({
+        alex: { latitude: 39.7386, longitude: -104.9942, accuracy: 15, updated_at: nowSec - 20 },
+        sam: { latitude: 39.7379, longitude: -104.9936, accuracy: 60, updated_at: nowSec - 30 },
+      })),
+      http.get('/api/users/family-directory', () => HttpResponse.json([
+        { username: 'alex', display_name: 'Alex', nextcloud_user: 'alex', avatar: '' },
+        { username: 'sam', display_name: 'Sam Parker', nextcloud_user: 'sam', avatar: '' },
+      ])),
+    );
+    renderMap([HOME], { onSelectMember });
+    const pill = await waitFor(() => {
+      const found = document.querySelector('[data-testid="map-place-group"]');
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    fireEvent.click(pill.closest('.maplibregl-marker') as HTMLElement);
+    const button = await waitFor(() => {
+      const found = screen.getByRole('button', { name: 'Show options for Sam Parker' });
+      expect(found).toBeInTheDocument();
+      return found;
+    });
+    fireEvent.click(button);
+    expect(onSelectMember).toHaveBeenCalledWith('sam');
+    expect(document.querySelector('.maplibregl-popup-content')).toBeNull();
   });
 
   describe('saved places', () => {

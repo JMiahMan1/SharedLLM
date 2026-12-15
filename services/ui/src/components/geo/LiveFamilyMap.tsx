@@ -145,6 +145,8 @@ interface LiveFamilyMapProps {
   onSelectMeetup?: (index: number) => void;
   /** Show the nearby places toggle buttons (default true). */
   placeButtons?: boolean;
+  /** Called when a person pin is tapped; receives the tapped member's userId. */
+  onSelectMember?: (userId: string) => void;
 }
 
 const NO_ROUTES: DirectionsRoute[] = [];
@@ -195,6 +197,7 @@ export default function LiveFamilyMap({
   selectedMeetup = null,
   onSelectMeetup,
   placeButtons = true,
+  onSelectMember,
 }: LiveFamilyMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   /** Read once at mount: the credit style is fixed for this map's lifetime. */
@@ -582,7 +585,7 @@ export default function LiveFamilyMap({
     const bindPopup = (
       element: HTMLElement,
       key: string,
-      html: string,
+      content: string | HTMLElement,
       lngLat: [number, number],
       offset: [number, number],
     ) => {
@@ -591,7 +594,9 @@ export default function LiveFamilyMap({
         closeButton: true,
         closeOnClick: true,
         maxWidth: '280px',
-      }).setHTML(html);
+      });
+      if (typeof content === 'string') popup.setHTML(content);
+      else popup.setDOMContent(content);
       popup.on('close', () => {
         if (!redrawingRef.current) openPopupRef.current = null;
       });
@@ -618,6 +623,24 @@ export default function LiveFamilyMap({
       element.tabIndex = 0;
       element.style.cursor = 'pointer';
       if (openPopupRef.current === key) open();
+      return popup;
+    };
+
+    const bindSelect = (element: HTMLElement, userId: string) => {
+      const select = (event: Event) => {
+        event.stopPropagation();
+        onSelectMember?.(userId);
+      };
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onSelectMember?.(userId);
+        }
+      };
+      element.addEventListener('click', select);
+      element.addEventListener('keydown', onKey);
+      element.tabIndex = 0;
+      element.style.cursor = 'pointer';
     };
 
     // One object URL per uploaded picture for this render of the markers; the
@@ -749,12 +772,6 @@ export default function LiveFamilyMap({
       const peopleAtPlace = unique.map(pinFor);
       const layout = placeGroupLayout(peopleAtPlace.length);
       const names = peopleAtPlace.map((person) => person.label).join(', ');
-      const list = unique
-        .map((m, index) => {
-          const age = ageLabel(m.ageMs);
-          return `<strong>${escapeHtml(peopleAtPlace[index].label)}</strong> | ${m.freshness === 'stale' ? `last seen ${age}` : age}`;
-        })
-        .join('<br/>');
       const groupElement = elementFromHtml(placeGroupHtml({ people: peopleAtPlace, place: place.name }));
       groupElement.title = `${names} at ${place.name}`;
       addMarker(groupElement, [place.lon, place.lat], {
@@ -762,13 +779,85 @@ export default function LiveFamilyMap({
         // Bottom of the pill sits above the top of the place's pin.
         offset: [0, -(PLACE_PIN_SIZE / 2 + PLACE_GROUP_LIFT_PX)],
       });
-      bindPopup(
-        groupElement,
-        `place:${key}`,
-        `<strong>${escapeHtml(place.name)}</strong><br/>${list}`,
-        [place.lon, place.lat],
-        [0, -(layout.height + PLACE_PIN_SIZE / 2 + PLACE_GROUP_LIFT_PX)],
-      );
+      const lngLat: [number, number] = [place.lon, place.lat];
+      const popupOffset: [number, number] = [0, -(layout.height + PLACE_PIN_SIZE / 2 + PLACE_GROUP_LIFT_PX)];
+      if (onSelectMember) {
+        const container = document.createElement('div');
+        container.className = 'space-y-1';
+        const heading = document.createElement('div');
+        heading.className = 'text-sm font-semibold text-slate-900';
+        heading.textContent = place.name;
+        container.appendChild(heading);
+        const list = document.createElement('div');
+        list.className = 'space-y-1';
+        container.appendChild(list);
+
+        const buttons: Array<{ button: HTMLButtonElement; userId: string }> = [];
+        unique.forEach((m, index) => {
+          const age = ageLabel(m.ageMs);
+          const label = peopleAtPlace[index].label;
+          const ageText = m.freshness === 'stale' ? `last seen ${age}` : age;
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'flex min-h-11 w-full items-center rounded px-2 text-left text-xs text-slate-700 hover:bg-slate-100';
+          button.setAttribute('aria-label', `Show options for ${label}`);
+          const nameEl = document.createElement('strong');
+          nameEl.textContent = label;
+          button.appendChild(nameEl);
+          button.appendChild(document.createTextNode(` | ${ageText}`));
+          list.appendChild(button);
+          buttons.push({ button, userId: m.userId });
+        });
+
+        const popup = new Popup({ offset: popupOffset, closeButton: true, closeOnClick: true, maxWidth: '280px' });
+        popup.setDOMContent(container);
+        popup.on('close', () => {
+          if (!redrawingRef.current) openPopupRef.current = null;
+        });
+        popups.push(popup);
+        const open = () => {
+          popups.forEach((candidate) => {
+            if (candidate !== popup) candidate.remove();
+          });
+          popup.setLngLat(lngLat).addTo(map);
+          openPopupRef.current = `place:${key}`;
+        };
+        groupElement.addEventListener('click', (event) => {
+          event.stopPropagation();
+          open();
+        });
+        groupElement.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            open();
+          }
+        });
+        groupElement.tabIndex = 0;
+        groupElement.style.cursor = 'pointer';
+
+        for (const { button, userId } of buttons) {
+          button.addEventListener('click', (event) => {
+            event.stopPropagation();
+            openPopupRef.current = null;
+            popup.remove();
+            onSelectMember(userId);
+          });
+        }
+      } else {
+        const list = unique
+          .map((m, index) => {
+            const age = ageLabel(m.ageMs);
+            return `<strong>${escapeHtml(peopleAtPlace[index].label)}</strong> | ${m.freshness === 'stale' ? `last seen ${age}` : age}`;
+          })
+          .join('<br/>');
+        bindPopup(
+          groupElement,
+          `place:${key}`,
+          `<strong>${escapeHtml(place.name)}</strong><br/>${list}`,
+          lngLat,
+          popupOffset,
+        );
+      }
     }
 
     // Everyone else: grouped by distance and by whether the pins would overlap
@@ -801,13 +890,17 @@ export default function LiveFamilyMap({
       if (peopleInCluster.length === 1) {
         const pin = elementFromHtml(avatarMarkerHtml(peopleInCluster[0]));
         addMarker(pin, lngLat, { anchor: 'center' });
-        bindPopup(
-          pin,
-          `user:${uniqueMembers[0].userId}`,
-          popupFor(uniqueMembers[0]),
-          lngLat,
-          [0, -(peopleInCluster[0].size ?? 34) / 2],
-        );
+        if (onSelectMember) {
+          bindSelect(pin, uniqueMembers[0].userId);
+        } else {
+          bindPopup(
+            pin,
+            `user:${uniqueMembers[0].userId}`,
+            popupFor(uniqueMembers[0]),
+            lngLat,
+            [0, -(peopleInCluster[0].size ?? 34) / 2],
+          );
+        }
         continue;
       }
 
@@ -837,13 +930,17 @@ export default function LiveFamilyMap({
           }
           const pin = elementFromHtml(avatarMarkerHtml(peopleInCluster[index]));
           addMarker(pin, [spot.lng, spot.lat], { anchor: 'center' });
-          bindPopup(
-            pin,
-            `user:${m.userId}`,
-            popupFor(m),
-            [spot.lng, spot.lat],
-            [0, -(peopleInCluster[index].size ?? 34) / 2],
-          );
+          if (onSelectMember) {
+            bindSelect(pin, m.userId);
+          } else {
+            bindPopup(
+              pin,
+              `user:${m.userId}`,
+              popupFor(m),
+              [spot.lng, spot.lat],
+              [0, -(peopleInCluster[index].size ?? 34) / 2],
+            );
+          }
         });
         continue;
       }
@@ -873,7 +970,7 @@ export default function LiveFamilyMap({
       redrawingRef.current = false;
       avatarUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [members, zones, personByUser, avatarTargets, avatarDataKey, placeKeys, zoom, expandedKey]);
+  }, [members, zones, personByUser, avatarTargets, avatarDataKey, placeKeys, zoom, expandedKey, onSelectMember]);
 
   // "Show on map" from a family card. Fly only when the person or their spot
   // changes: a poll that brings the same fix must not move the camera again.
