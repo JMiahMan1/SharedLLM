@@ -286,3 +286,26 @@ describe('voice conversation memory', () => {
     expect(next).not.toBe(first);
   });
 });
+
+describe('quick question turns', () => {
+  it('does not let an aborted older question mark the newer question idle', async () => {
+    const first = deferred<string>();
+    const second = deferred<string>();
+    mocks.voiceChatStream
+      .mockImplementationOnce(async () => first.promise)
+      .mockImplementationOnce(async (_question, options) => {
+        options.onReply?.('new answer');
+        return second.promise;
+      });
+
+    const oldAsk = askJarvis('old question');
+    const newAsk = askJarvis('new question');
+    first.reject(new DOMException('Aborted', 'AbortError'));
+    await oldAsk;
+
+    expect((await JarvisAssist.status()).state).toBe('thinking');
+
+    second.resolve('new answer');
+    await newAsk;
+  });
+});

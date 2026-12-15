@@ -403,10 +403,12 @@ export async function askJarvis(text: string, userId?: string): Promise<void> {
       emit({ type: 'error', text: error instanceof Error ? error.message : 'That did not work.' });
     }
   } finally {
-    if (turnAbort === controller) turnAbort = null;
-    releaseMic();
-    setState('idle');
-    rearm();
+    if (turnAbort === controller) {
+      turnAbort = null;
+      releaseMic();
+      setState('idle');
+      rearm();
+    }
   }
 }
 
