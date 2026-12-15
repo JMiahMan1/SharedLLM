@@ -45,6 +45,7 @@ TOOL_AREAS: dict[str, str] = {
     "AnnouncementRequest": "home", "DocumentBroadcastRequest": "home", "NightModeRequest": "home",
     "DropInRequest": "home",
     "TodoListRequest": "home",
+    "VacuumRequest": "home",
     # family
     "CalendarRequest": "family", "ChoreRequest": "family", "TimerRequest": "family",
     "MealPlanRequest": "family", "NoteRequest": "family", "TalkRequest": "family",
@@ -81,7 +82,7 @@ _PREFIX_AREAS = (
 )
 
 #: Longest one-line purpose, so the map stays an index and not a second guide.
-PURPOSE_MAX_CHARS = 72
+PURPOSE_MAX_CHARS = 64
 
 MAP_HEADER = (
     "## Knowledge map\n"
