@@ -143,6 +143,8 @@ interface LiveFamilyMapProps {
   selectedMeetup?: number | null;
   /** Tapping a meetup pin selects that place, like tapping its row. */
   onSelectMeetup?: (index: number) => void;
+  /** Show the nearby places toggle buttons (default true). */
+  placeButtons?: boolean;
 }
 
 const NO_ROUTES: DirectionsRoute[] = [];
@@ -152,6 +154,7 @@ const SEARCH_BIAS_MIN_ZOOM = 7;
 
 /** One shared empty list, so "no data yet" is the same array every render. */
 const NO_MEMBERS: LiveFamilyMember[] = [];
+const NO_KINDS: import('../../types/api').NearbyKind[] = [];
 
 function elementFromHtml(html: string): HTMLElement {
   const template = document.createElement('template');
@@ -190,6 +193,7 @@ export default function LiveFamilyMap({
   meetupPlaces = null,
   selectedMeetup = null,
   onSelectMeetup,
+  placeButtons = true,
 }: LiveFamilyMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   /** Read once at mount: the credit style is fixed for this map's lifetime. */
@@ -214,7 +218,8 @@ export default function LiveFamilyMap({
   const appliedSchemeRef = useRef<MapScheme>(scheme);
   /** Nearby places are off until asked for; the choice is remembered here. */
   const [placeKinds, setPlaceKinds] = useState<NearbyKind[]>(() => storedPlaceKinds());
-  const gasOn = placeKinds.includes('fuel');
+  const effectiveKinds = placeButtons ? placeKinds : NO_KINDS;
+  const gasOn = effectiveKinds.includes('fuel');
   /** The map centre's rounded key: where the area fuel price comes from. */
   const [gasCentre, setGasCentre] = useState('');
   const [placesCentre, setPlacesCentre] = useState('');
@@ -401,8 +406,8 @@ export default function LiveFamilyMap({
 
   // Remember the place choices for the next visit.
   useEffect(() => {
-    setStoredPlaceKinds(placeKinds);
-  }, [placeKinds]);
+    if (placeButtons) setStoredPlaceKinds(placeKinds);
+  }, [placeKinds, placeButtons]);
 
   // One area price for the map centre while Gas is on and the view is local
   // enough for an area average to mean something. An hour's staleness is fine:
@@ -416,19 +421,19 @@ export default function LiveFamilyMap({
   });
 
   const placesQuery = useQuery({
-    queryKey: ['geo', 'places-nearby', placesCentre, placeKinds.join(',')],
+    queryKey: ['geo', 'places-nearby', placesCentre, effectiveKinds.join(',')],
     queryFn: ({ signal }) => {
       const [lat, lon, radius] = placesCentre.split(',').map(Number);
-      return api.getNearbyPlaces({ lat, lon }, placeKinds, { radiusM: radius, limit: 60 }, signal);
+      return api.getNearbyPlaces({ lat, lon }, effectiveKinds, { radiusM: radius, limit: 60 }, signal);
     },
-    enabled: placeKinds.length > 0 && zoom >= PLACES_MIN_ZOOM && placesCentre.length > 0,
+    enabled: effectiveKinds.length > 0 && zoom >= PLACES_MIN_ZOOM && placesCentre.length > 0,
     staleTime: 10 * 60_000,
     placeholderData: (previous) => previous,
     retry: false,
   });
   const shownPlaces = useMemo(
-    () => (placeKinds.length > 0 ? (placesQuery.data?.places ?? []).filter((p) => placeKinds.includes(p.kind)) : []),
-    [placeKinds, placesQuery.data],
+    () => (effectiveKinds.length > 0 ? (placesQuery.data?.places ?? []).filter((p) => effectiveKinds.includes(p.kind)) : []),
+    [effectiveKinds, placesQuery.data],
   );
 
   // The plain area query never shows diesel: only the places answer knows
@@ -447,7 +452,7 @@ export default function LiveFamilyMap({
     if (!map) return;
     const redraw = () => {
       try {
-        if (placeKinds.length > 0) drawNearbyPlaces(map, scheme, shownPlaces);
+        if (effectiveKinds.length > 0) drawNearbyPlaces(map, scheme, shownPlaces);
         else removeNearbyPlaces(map);
       } catch {
         // The style is mid-change; the next styledata draws it.
@@ -460,7 +465,7 @@ export default function LiveFamilyMap({
       map.off('styledata', redraw);
       map.off('load', redraw);
     };
-  }, [placeKinds, shownPlaces, scheme]);
+  }, [effectiveKinds, shownPlaces, scheme]);
 
   // The search pin and the station popup both route through this ref, so a new
   // callback identity never forces their map listeners to be re-registered.
@@ -475,7 +480,7 @@ export default function LiveFamilyMap({
     shownPlacesRef.current = shownPlaces;
   }, [shownPlaces]);
 
-  const hasPlaceKinds = placeKinds.length > 0;
+  const hasPlaceKinds = effectiveKinds.length > 0;
   // A place tap opens a small popup with its details and, when the page can
   // route, a Directions button. No price is ever attached to the place.
   useEffect(() => {
@@ -1180,7 +1185,7 @@ export default function LiveFamilyMap({
           </div>
         )}
         {/* Navigation keeps the map bare: the turn banner and trip panel own it. */}
-        {!followActive && (
+        {!followActive && placeButtons && (
         <div
           role="group"
           aria-label="Show places"
