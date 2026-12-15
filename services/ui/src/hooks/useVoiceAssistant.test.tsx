@@ -8,7 +8,37 @@ const stream = {
   getTracks: () => [{ stop: stopTrack }],
 } as unknown as MediaStream;
 
+const recognitions: FakeSpeechRecognition[] = [];
+
+class FakeSpeechRecognition {
+  continuous = false;
+  interimResults = false;
+  lang = '';
+  onstart: (() => void) | null = null;
+  onresult: ((event: SpeechRecognitionEvent) => void) | null = null;
+  onerror: ((event: SpeechRecognitionErrorEvent) => void) | null = null;
+  onend: (() => void) | null = null;
+
+  constructor() {
+    recognitions.push(this);
+  }
+
+  start() {
+    this.onstart?.();
+  }
+
+  stop() {
+    this.onend?.();
+  }
+
+  emit(transcripts: string[], resultIndex: number) {
+    const results = transcripts.map((transcript) => [{ transcript }]);
+    this.onresult?.({ resultIndex, results } as unknown as SpeechRecognitionEvent);
+  }
+}
+
 beforeEach(() => {
+  recognitions.length = 0;
   stopTrack.mockReset();
   closeContext.mockClear();
   (window.navigator as unknown as { mediaDevices: unknown }).mediaDevices = {
@@ -49,5 +79,24 @@ describe('useVoiceAssistant microphone cleanup', () => {
     expect(stopTrack).toHaveBeenCalledTimes(1);
     expect(closeContext).toHaveBeenCalledTimes(1);
     unmount();
+  });
+});
+
+describe('continuous speech recognition', () => {
+  it('keeps earlier finalized phrases when a later phrase changes', async () => {
+    vi.stubGlobal('SpeechRecognition', FakeSpeechRecognition);
+    const { result } = renderHook(() => useVoiceAssistant());
+    await act(async () => {
+      result.current.activate();
+      await Promise.resolve();
+    });
+
+    act(() => recognitions[0]!.emit(['hello '], 0));
+    expect(result.current.state.transcript).toBe('hello ');
+
+    act(() => recognitions[0]!.emit(['hello ', 'world'], 1));
+    expect(result.current.state.transcript).toBe('hello world');
+
+    act(() => result.current.deactivate());
   });
 });
