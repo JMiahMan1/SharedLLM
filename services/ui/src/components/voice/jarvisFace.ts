@@ -126,6 +126,20 @@ export function blinkAt(tickMs: number, periodMs = 4200, durationMs = 140): numb
   return Math.sin(((phase - start) / durationMs) * Math.PI);
 }
 
+/**
+ * An occasional secondary blink for a more natural, alive feel.
+ * Deterministic: happens once per two cycles, well away from the primary blink.
+ */
+function doubleBlinkAt(tickMs: number, periodMs = 4200, durationMs = 120): number {
+  const t = Number.isFinite(tickMs) ? tickMs : 0;
+  const cycle = Math.floor(((t % (periodMs * 2)) + periodMs * 2) % (periodMs * 2) / periodMs);
+  if (cycle !== 1) return 0;
+  const phase = ((t % periodMs) + periodMs) % periodMs;
+  const start = 900;
+  if (phase < start || phase > start + durationMs) return 0;
+  return Math.sin(((phase - start) / durationMs) * Math.PI) * 0.9;
+}
+
 /** One speaking bar, 0..1, from a tick and the bar's index. */
 export function voiceBar(tickMs: number, index: number): number {
   const t = seconds(tickMs);
@@ -172,29 +186,38 @@ export function faceFor(state: FaceState, level = 0, tickMs = 0): JarvisExpressi
   };
 
   switch (state) {
-    case 'idle':
+    case 'idle': {
+      const blink2 = doubleBlinkAt(tickMs);
+      const blinkAmt = Math.max(blink, blink2);
       return {
         ...base,
-        eyeOpen: 1 - blink,
+        eyeOpen: 1 - blinkAmt,
         bob: (breathe(tickMs, 5) - 0.5) * 0.06,
         crest: 0.45 + breathe(tickMs, 3.4) * 0.25,
         ear: 0.22 + breathe(tickMs, 4.2) * 0.12,
         glow: 0.3 + breathe(tickMs, 6) * 0.1,
       };
+    }
 
-    case 'listening':
+    case 'listening': {
       // Wide and attentive, but still blinking: a face that stops blinking
       // reads as a frozen picture rather than as attention.
+      const blink2 = doubleBlinkAt(tickMs);
+      const blinkAmt = Math.max(blink, blink2);
       return {
         ...base,
-        eyeOpen: 1.12 * (1 - blink * 0.9),
-        lookY: 0.1,
+        eyeOpen: 1.12 * (1 - blinkAmt * 0.9),
+        lookY: 0.1 + Math.sin(t * 0.7) * 0.03,
+        lookX: Math.sin(t * 0.45) * 0.08,
         ear: 0.4 + loud * 0.6,
         crest: 0.5 + loud * 0.5,
         glow: 0.45 + loud * 0.45,
         mouthOpen: 0.12 + loud * 0.45,
         mouthCurve: 0.42,
+        tilt: Math.sin(t * 0.6) * 1.1,
+        bob: (breathe(tickMs, 4.5) - 0.5) * 0.03,
       };
+    }
 
     case 'thinking':
       return {
@@ -211,15 +234,17 @@ export function faceFor(state: FaceState, level = 0, tickMs = 0): JarvisExpressi
       };
 
     case 'speaking': {
-      const bars = Array.from({ length: VOICE_BARS }, (_, i) =>
-        Math.max(0.12, voiceBar(tickMs, i)),
-      );
+      // Bars stay lively and also respond to live voice level.
+      const bars = Array.from({ length: VOICE_BARS }, (_, i) => {
+        const wave = Math.max(0.12, voiceBar(tickMs, i));
+        return clamp01(0.08 + wave * (0.45 + loud * 0.55));
+      });
       const mean = bars.reduce((sum, bar) => sum + bar, 0) / bars.length;
       return {
         ...base,
         eyeOpen: 0.98 * (1 - blink),
         bars,
-        mouthOpen: mean,
+        mouthOpen: clamp01(0.12 + mean * 0.7 + loud * 0.2),
         mouthCurve: 0.6,
         ear: 0.4 + mean * 0.6,
         crest: 0.5 + mean * 0.5,

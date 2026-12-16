@@ -11,13 +11,13 @@ copied from `services/ui/android/app/src/main/res/drawable/ic_launcher_foregroun
 component only moves those shapes.
 
 ```
-        ⚡ crest            lightning bolt, above the head
+        *  crest            lightning bolt, above the head
      ╭───────────╮         shell    rounded head, accent gradient
-   ▐ │  ●     ●  │ ▌       ears     the icon's two side accents, one each side
+   [ |  o     o  | ]       ears     the icon's two side accents, one each side
    ▐ │           │ ▌       visor    deep indigo band over both eyes
-   ▐ │   ▁▃▅▃▁   │ ▌       eyes     #EDE9FE ovals, a sparkle on each
+   [ |   _-= -_   | ]       eyes     #EDE9FE ovals, a sparkle on each
      ╰───────────╯         mouth    a smile, or the voice bars in a dark well
-         ·  ·  ·           cheeks   two soft pink patches
+         .  .  .           cheeks   two soft pink patches
 ```
 
 ## Why he looks like this
@@ -42,12 +42,12 @@ sits on its own dark well rather than on the accent. Tests pin each one.
 
 | Part | Geometry | Notes |
 |---|---|---|
-| Shell | `M30,54 C30,37 40,27 54,27 C68,27 78,37 78,54 L78,65 C78,74 71,80 62,80 L46,80 C37,80 30,74 30,65 Z` | Gradient across it, light at the top left (`--site-accent-light` → `--site-accent`), default `#A78BFA → #7C3AED`. |
+| Shell | `M30,54 C30,37 40,27 54,27 C68,27 78,37 78,54 L78,65 C78,74 71,80 62,80 L46,80 C37,80 30,74 30,65 Z` | Gradient across it, light at the top left (`--site-accent-light` -> `--site-accent`), default `#A78BFA -> #7C3AED`. |
 | Top light | `M40,40 C45,33 63,33 68,40 C60,36 48,36 40,40 Z` | `#EDE9FE` at 0.55 - the sheen that stops the head reading as a flat blob. |
-| Ears | `x=25` and `x=74`, `y=48`, `9 × 15`, `rx=3` | Symmetrical about 54 (`54 − 25 = 83 − 54`) and clear of the shell (30..78). Opacity `0.35 + ear × 0.65`; a blurred copy when `ear > 0.35`. |
-| Visor | `M39,45 h30 a7,7 0 0,1 7,7 v6 a7,7 0 0,1 −7,7 h−30 a7,7 0 0,1 −7,−7 v−6 a7,7 0 0,1 7,−7 Z` | `#1E1B4B` at 0.92. It covers `x 32..76`, `y 45..65` - both eyes live inside it. |
-| Eyes | centres `(46,55)`, `(62,55)`, `rx=4.2`, `ry=5.4 × eyeOpen` (floor 0.4) | `#EDE9FE`. A glance moves the whole eye by `lookX × 0.9`; `lookY` moves the sparkle by `lookY × 1.2`. |
-| Sparkles | `(cx + 1.4, cy − 2.4 + lookY × 1.2)`, `r = 1.5 × max(0.55, eyeOpen)` | White at 0.92, **on both eyes**. Dropped in `compact`. |
+| Ears | `x=25` and `x=74`, `y=48`, `9 x 15`, `rx=3` | Symmetrical about 54 (`54 - 25 = 83 - 54`) and clear of the shell (30..78). Opacity `0.35 + ear x 0.65`; a blurred copy when `ear > 0.35`. |
+| Visor | `M39,45 h30 a7,7 0 0,1 7,7 v6 a7,7 0 0,1 -7,7 h-30 a7,7 0 0,1 -7,-7 v-6 a7,7 0 0,1 7,-7 Z` | `#1E1B4B` at 0.92. It covers `x 32..76`, `y 45..65` - both eyes live inside it. |
+| Eyes | centres `(46,55)`, `(62,55)`, `rx=4.2`, `ry=5.4 x eyeOpen` (floor 0.4) | `#EDE9FE`. A glance moves the whole eye by `lookX x 0.9`; `lookY` moves the sparkle by `lookY x 1.2`. |
+| Sparkles | `(cx + 1.4, cy - 2.4 + lookY x 1.2)`, `r = 1.5 x max(0.55, eyeOpen)` | White at 0.92, **on both eyes**. Dropped in `compact`. |
 | Happy eyes | `M(cx − 4.2), (cy + 1) Q cx, (cy − 3.4) (cx + 4.2), (cy + 1)` | Drawn when `squint > 0.5`, stroke 2.1, `#EDE9FE`. |
 | Cheeks | `(39,64)` and `(69,64)`, `rx=3 ry=2` | `rgba(240,171,252, 0.12 + cheek × 0.45)`. Outside the visor, where the icon puts them. |
 | Mouth | `M48,70 Q54,(70 + mouthCurve × 4.5) 60,70` | Stroke `2.4 + mouthOpen × 1.8`, round caps, `#DDD6FE` (or `#FEF3C7` when amber). |
@@ -131,10 +131,10 @@ for 2.4 s after a failure.
 - **30 fps.** Faster burns battery for motion nobody can see.
 - **Blink:** 140 ms of every 4200 ms cycle, and it never stops while listening or
   speaking - a face that stops blinking reads as a frozen picture.
-- **Voice bars:** `|sin(5.3t + 1.7i) + 0.6·sin(11.1t + 3.1i)| / 1.6`, clamped, with a
+- **Voice bars:** `|sin(5.3t + 1.7i) + 0.6*sin(11.1t + 3.1i)| / 1.6`, clamped, with a
   floor of 0.12 so a quiet moment still shows a mouth. The two incommensurate
   frequencies keep the pattern from looking like a loop.
-- **Thinking dots:** `0.3 + 0.7 × wave³` where `wave = (sin(3.4t − 0.9i) + 1) / 2`.
+- **Thinking dots:** `0.3 + 0.7 * wave^3` where `wave = (sin(3.4t - 0.9i) + 1) / 2`.
 - **Reduced motion:** one still frame at `tickMs = 0`. Everything the face can say
   is still visible in that frame.
 
@@ -158,8 +158,8 @@ Where it is used today:
 | Surface | Renderer | State source |
 |---|---|---|
 | In-app assistant sheet | `services/ui/src/components/voice/JarvisHead.tsx` | `VoiceAssistantOverlay.tsx`: turn state, mic `level`, 1.8 s/2.4 s reactions |
+| Display kiosk (`/display`, Echo Show / tablet) | `services/ui/src/components/voice/JarvisHead.tsx` | `DisplayKiosk.tsx`: local JarvisAssist turn state, raw RMS `level` events (0..100), 1.8 s/2.4 s happy/error reactions, and sleeping state in Night/Ambient Clock mode |
 | Android launcher icon and Quick Settings tile | `res/drawable/ic_launcher_foreground.xml`, `res/drawable/ic_jarvis_tile.xml` | static |
 
-Not wired yet: the tablet/`Echo Show` kiosk and any ESPHome display. The
-component takes a `size`, so a 240 px wall tablet and a 32 px header chip are the
-same drawing.
+Not wired yet: any ESPHome display. The component takes a `size`, so a 240 px
+wall tablet and a 32 px header chip are the same drawing.

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle, BellRing, Camera, CameraOff, ChevronDown, Clock, Cloud, Mic, MicOff,
-  Moon, Pause, Phone, PhoneOff, Play, Square, Video, VideoOff, Volume2, X,
+  AlertTriangle, BellRing, CalendarDays, Camera, CameraOff, ChevronDown, Clock, Cloud, Mic, MicOff,
+  Moon, Pause, Phone, PhoneOff, Play, SkipBack, SkipForward, Square, Video, VideoOff, Volume2, VolumeX, X,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useCall, type CallInfo } from '../context/CallContext';
@@ -28,7 +28,13 @@ import {
 } from '../plugins/jarvisAssist';
 import KioskHardware, { type KioskHardwareEvent } from '../plugins/kioskHardware';
 import RingBandOverlay from '../components/RingBandOverlay';
+import JarvisHead from '../components/voice/JarvisHead';
+import { faceStateFor } from '../components/voice/jarvisFace';
+import { cleanVoiceDisplayText } from '../components/voice/voiceDisplayText';
+import { weatherIcon } from '../lib/weather';
 import type { ActiveCall, TimerRecord } from '../types/api';
+import type { CalendarEvent } from '../types/widget';
+import type { WeatherIcon } from '../lib/weather';
 
 /** 44px on touch screens without inflating the 1280x800 kiosk layout. */
 const TOUCH = 'min-h-11 pointer-coarse:min-h-11';
@@ -36,8 +42,11 @@ const TOUCH = 'min-h-11 pointer-coarse:min-h-11';
 const CALL_BUTTON = `${TOUCH} min-h-12 pointer-coarse:min-h-12`;
 const STATES_KEY = ['display-kiosk', 'states'];
 const TIMERS_KEY = ['display-kiosk', 'timers'];
+const CALENDAR_KEY = ['display-kiosk', 'calendar'];
 const DEFAULT_AMBIENT_TIMEOUT_MINUTES = 5;
 const AMBIENT_BRIGHTNESS = 0.12;
+const KIOSK_MODE_KEY = 'echo.kioskMode';
+type KioskMode = 'echo-home' | 'jarvis-face';
 type KioskEntityState = Awaited<ReturnType<typeof api.getEntities>>[number];
 const EMPTY_STATES: KioskEntityState[] = [];
 
@@ -120,6 +129,80 @@ function formatDate(date: Date, options: Intl.DateTimeFormatOptions, zone?: stri
 
 function callRoom(target: CallInfo | ActiveCall): string {
   return 'room' in target ? target.room : target.token;
+}
+
+function readKioskMode(): KioskMode {
+  try {
+    const raw = window.localStorage.getItem(KIOSK_MODE_KEY);
+    return raw === 'jarvis-face' ? 'jarvis-face' : 'echo-home';
+  } catch {
+    return 'echo-home';
+  }
+}
+
+function writeKioskMode(mode: KioskMode): void {
+  try {
+    window.localStorage.setItem(KIOSK_MODE_KEY, mode);
+  } catch {
+    // Storage can be unavailable on locked-down WebViews; keep running.
+  }
+}
+
+function toCalendarEvents(payload: unknown): CalendarEvent[] {
+  if (!payload || typeof payload !== 'object') return [];
+  const record = payload as { status?: string; events?: unknown; message?: unknown };
+  if (record.status && record.status !== 'SUCCESS') return [];
+  if (Array.isArray(record.events)) {
+    return record.events
+      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+      .map((item) => ({
+        id: typeof item.id === 'string' ? item.id : undefined,
+        summary: typeof item.summary === 'string' ? item.summary : 'Untitled event',
+        start_time: typeof item.start_time === 'string' ? item.start_time : '',
+        end_time: typeof item.end_time === 'string' ? item.end_time : undefined,
+        location: typeof item.location === 'string' ? item.location : undefined,
+        integration: typeof item.integration === 'string' ? item.integration : undefined,
+        calendar: typeof item.calendar === 'string' ? item.calendar : undefined,
+        all_day: Boolean(item.all_day),
+        recurring: Boolean(item.recurring),
+      }))
+      .filter((event) => Boolean(event.start_time));
+  }
+  return [];
+}
+
+function formatEventTime(value: string, zone?: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      hour: 'numeric',
+      minute: '2-digit',
+      ...(zone ? { timeZone: zone } : {}),
+    }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(date);
+  }
+}
+
+function formatEventDay(value: string, zone?: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      ...(zone ? { timeZone: zone } : {}),
+    }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(date);
+  }
+}
+
+function weatherGlyph(icon: WeatherIcon | undefined, isDay = true) {
+  const Icon = weatherIcon(icon ?? 'cloudy', isDay);
+  return <Icon size={28} aria-hidden className="text-indigo-200" />;
 }
 
 function CameraPopup({ onClose }: { onClose: () => void }) {
@@ -210,6 +293,12 @@ export default function DisplayKiosk() {
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [assistState, setAssistState] = useState<AssistState>('idle');
   const [talkerDbfs, setTalkerDbfs] = useState(-50);
+  const [localLevel, setLocalLevel] = useState(0);
+  const [assistReaction, setAssistReaction] = useState<'happy' | 'error' | null>(null);
+  const [localPartial, setLocalPartial] = useState('');
+  const [localTranscript, setLocalTranscript] = useState('');
+  const [localReply, setLocalReply] = useState('');
+  const [kioskMode, setKioskMode] = useState<KioskMode>(() => readKioskMode());
   const [hardwareMuted, setHardwareMuted] = useState(false);
   const [hardwareVolume, setHardwareVolume] = useState(1);
   const [wakeWordModelReady, setWakeWordModelReady] = useState(false);
@@ -219,6 +308,8 @@ export default function DisplayKiosk() {
   const [satelliteTimers, setSatelliteTimers] = useState<Record<string, SatelliteTimer>>({});
   const [ringingAlarm, setRingingAlarm] = useState<RingingAlarm | null>(null);
   const ringingAlarmRef = useRef<RingingAlarm | null>(null);
+  const assistReactionTimerRef = useRef<number | null>(null);
+  const localReplyRef = useRef('');
   const [ambientMode, setAmbientMode] = useState(false);
   const [ambientEnabled, setAmbientEnabled] = useState(true);
   const [ambientTimeoutMinutes, setAmbientTimeoutMinutes] = useState(DEFAULT_AMBIENT_TIMEOUT_MINUTES);
@@ -233,6 +324,30 @@ export default function DisplayKiosk() {
   const echoDropInStateRef = useRef<EchoDropInClientState>('idle');
   const dropInWithRef = useRef<string | null>(null);
   const ambientModeRef = useRef(false);
+
+  useEffect(() => {
+    localReplyRef.current = localReply;
+  }, [localReply]);
+
+  useEffect(() => {
+    writeKioskMode(kioskMode);
+  }, [kioskMode]);
+
+  useEffect(
+    () => () => {
+      if (assistReactionTimerRef.current !== null) window.clearTimeout(assistReactionTimerRef.current);
+    },
+    [],
+  );
+
+  const flashAssistReaction = useCallback((kind: 'happy' | 'error', ms: number) => {
+    setAssistReaction(kind);
+    if (assistReactionTimerRef.current !== null) window.clearTimeout(assistReactionTimerRef.current);
+    assistReactionTimerRef.current = window.setTimeout(() => {
+      assistReactionTimerRef.current = null;
+      setAssistReaction(null);
+    }, ms);
+  }, []);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 1000);
@@ -352,6 +467,31 @@ export default function DisplayKiosk() {
     ]);
   }, [queryClient, ringingAlarm]);
 
+  const snoozeRingingAlarm = useCallback(async () => {
+    const alarm = ringingAlarm;
+    setRingingAlarm(null);
+    if (!alarm) return;
+    await Promise.allSettled([
+      KioskHardware.stopAlarmRing({ timerId: alarm.timerId, broadcastStop: true }),
+      Promise.resolve(kioskClientRef.current?.sendTimerStopAll()),
+      api.timerAction('stop', {
+        title: alarm.title,
+        type: alarm.kind,
+        id: alarm.timerId,
+      }),
+      api.createTimer({
+        title: `${alarm.title} (Snoozed)`,
+        duration_str: '5 minutes',
+        type: 'timer',
+      }),
+    ]);
+    void KioskHardware.setDucking({ active: false }).catch(() => undefined);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: STATES_KEY }),
+      queryClient.invalidateQueries({ queryKey: TIMERS_KEY }),
+    ]);
+  }, [queryClient, ringingAlarm]);
+
   const statesQuery = useQuery({
     queryKey: STATES_KEY,
     queryFn: () => api.getEntities(),
@@ -362,6 +502,15 @@ export default function DisplayKiosk() {
     queryFn: () => api.getTimers(),
     refetchInterval: 10_000,
     retry: 1,
+  });
+  const calendarQuery = useQuery({
+    queryKey: CALENDAR_KEY,
+    queryFn: async () => {
+      if (typeof api.getCalendarEvents !== 'function') return [];
+      return toCalendarEvents(await api.getCalendarEvents());
+    },
+    refetchInterval: 60_000,
+    retry: 0,
   });
 
   const states = statesQuery.data ?? EMPTY_STATES;
@@ -375,9 +524,18 @@ export default function DisplayKiosk() {
   const reportedVolume = typeof mediaVolume === 'number'
     ? Math.max(0, Math.min(100, Math.round(mediaVolume * 100)))
     : null;
+  const mediaTitle = typeof activeMedia?.attributes?.media_title === 'string' ? activeMedia.attributes.media_title : null;
+  const mediaArtist = typeof activeMedia?.attributes?.media_artist === 'string' ? activeMedia.attributes.media_artist : null;
+  const mediaArtwork = typeof activeMedia?.attributes?.entity_picture === 'string'
+    ? activeMedia.attributes.entity_picture
+    : (typeof activeMedia?.attributes?.entity_picture_local === 'string' ? activeMedia.attributes.entity_picture_local : null);
+  const mediaMuted = activeMedia?.attributes?.is_volume_muted === true;
   const quickToggles = states
-    .filter((state) => (state.domain === 'light' || state.domain === 'switch') && state.state !== 'unavailable')
-    .slice(0, 6);
+    .filter((state) => (state.domain === 'light' || state.domain === 'switch' || state.domain === 'scene') && state.state !== 'unavailable')
+    .slice(0, 8);
+  const lightToggles = quickToggles.filter((state) => state.domain === 'light');
+  const switchToggles = quickToggles.filter((state) => state.domain === 'switch');
+  const sceneToggles = quickToggles.filter((state) => state.domain === 'scene');
 
   const applySatelliteTimerEvent = useCallback((command: KioskTimerEventCommand) => {
     setSatelliteTimers((current) => {
@@ -499,7 +657,35 @@ export default function DisplayKiosk() {
 
     const onAssist = (event: AssistEvent) => {
       if (event.type === 'level' && typeof event.level === 'number') {
+        setLocalLevel(Math.max(0, Math.min(100, event.level)));
         setTalkerDbfs(amplitudeToDbfs(event.level));
+        return;
+      }
+      if (event.type === 'partial' && typeof event.text === 'string') {
+        setLocalPartial(event.text);
+        return;
+      }
+      if (event.type === 'transcript' && typeof event.text === 'string') {
+        setLocalTranscript(event.text);
+        setLocalPartial('');
+        setLocalReply('');
+        setAssistReaction(null);
+        return;
+      }
+      if (event.type === 'sentence' && typeof event.text === 'string') {
+        setLocalReply((prev) => (prev ? `${prev} ${event.text}` : String(event.text)));
+        return;
+      }
+      if (event.type === 'reply' && typeof event.text === 'string') {
+        setLocalReply(event.text);
+        return;
+      }
+      if (event.type === 'error') {
+        flashAssistReaction('error', 2400);
+        assistStateRef.current = 'idle';
+        setAssistState('idle');
+        setLocalPartial('');
+        sendSatelliteState();
         return;
       }
       if (event.type !== 'state' || typeof event.text !== 'string') return;
@@ -507,11 +693,19 @@ export default function DisplayKiosk() {
       if (next !== 'idle' && next !== 'listening' && next !== 'thinking' && next !== 'speaking') return;
       assistStateRef.current = next;
       setAssistState(next);
-      if (next === 'listening' || next === 'speaking') {
+      if (next === 'listening') {
+        setLocalTranscript('');
+        setLocalPartial('');
+        setLocalReply('');
+        setAssistReaction(null);
+        wakeDisplay();
+        void KioskHardware.setDucking({ active: true, gain: 0.25 }).catch(() => undefined);
+      } else if (next === 'speaking') {
         wakeDisplay();
         void KioskHardware.setDucking({ active: true, gain: 0.25 }).catch(() => undefined);
       } else if (next === 'idle' && !ringingAlarmRef.current) {
         void KioskHardware.setDucking({ active: false }).catch(() => undefined);
+        if (localReplyRef.current) flashAssistReaction('happy', 1800);
       }
       sendSatelliteState();
     };
@@ -525,7 +719,7 @@ export default function DisplayKiosk() {
       active = false;
       if (listener) void listener.remove();
     };
-  }, [sendSatelliteState, wakeDisplay]);
+  }, [flashAssistReaction, sendSatelliteState, wakeDisplay]);
 
   useEffect(() => {
     // The native bridge reports whether an offline wake-word model is ready.
@@ -691,7 +885,10 @@ export default function DisplayKiosk() {
     }
   };
 
-  const controlMedia = async (service: 'media_play' | 'media_pause' | 'volume_set', data?: Record<string, unknown>) => {
+  const controlMedia = async (
+    service: 'media_play' | 'media_pause' | 'media_next_track' | 'media_previous_track' | 'volume_set' | 'volume_mute',
+    data?: Record<string, unknown>,
+  ) => {
     if (!activeMedia) return;
     setActionError(null);
     try {
@@ -778,6 +975,18 @@ export default function DisplayKiosk() {
   const temperature = currentTemp === null || currentTemp === undefined
     ? 'temperature not reported'
     : `${Math.round(currentTemp)}${weather.data?.units.temp ?? ''}`;
+  const todayForecast = weather.data?.daily?.[0];
+  const nextHours = (weather.data?.hourly ?? []).slice(0, 4);
+  const weatherIsDay = weather.data?.current?.is_day ?? true;
+  const calendarEvents = (calendarQuery.data ?? [])
+    .filter((event) => {
+      const ts = Date.parse(event.start_time);
+      if (Number.isNaN(ts)) return false;
+      const endTs = event.end_time ? Date.parse(event.end_time) : NaN;
+      return (Number.isNaN(endTs) ? ts >= now.getTime() - 60 * 60 * 1000 : endTs >= now.getTime());
+    })
+    .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time))
+    .slice(0, 4);
 
   const ambientTimerPills = useMemo(() => {
     const pills: Array<{ id: string; name: string; seconds: number }> = [];
@@ -803,16 +1012,76 @@ export default function DisplayKiosk() {
     || call?.status === 'connecting'
     || Boolean(call?.outgoing && call.status === 'connected');
 
+  const localAssistActive = assistState === 'listening' || assistState === 'thinking' || assistState === 'speaking';
+  const showLocalVoiceStage = localAssistActive || assistReaction !== null;
+  const jarvisFaceState = ambientMode ? 'sleeping' : faceStateFor(assistState, assistReaction);
+  const localCaption = cleanVoiceDisplayText(localReply) || (localPartial ? cleanVoiceDisplayText(localPartial) : '');
+
+  const handleJarvisTap = useCallback(() => {
+    if (assistState === 'listening') {
+      void JarvisAssist.finish?.();
+      return;
+    }
+    if (assistState === 'thinking') {
+      void JarvisAssist.stop();
+      return;
+    }
+    if (assistState === 'speaking') {
+      void JarvisAssist.stopSpeaking();
+      return;
+    }
+    wakeDisplay();
+    setActionError(null);
+    void JarvisAssist.start({ wake: false, handsFree: true }).catch(() => {
+      flashAssistReaction('error', 2400);
+    });
+  }, [assistState, flashAssistReaction, wakeDisplay]);
+
   return (
     <div className="min-h-dvh w-full bg-slate-950 px-3 pb-[calc(var(--safe-bottom)+1.5rem)] pt-[calc(var(--safe-top)+1rem)] text-slate-100 sm:px-5 lg:px-8">
       <div className="mx-auto flex max-w-[1600px] flex-col gap-4 sm:gap-5">
         <header className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-300">Jarvis | smart display</p>
-            <p data-testid="kiosk-clock" className="text-4xl font-light tabular-nums text-white sm:text-5xl lg:text-6xl">{time}</p>
-            <p data-testid="kiosk-date" className="text-sm text-slate-300 sm:text-base">{date}</p>
+          <div className="flex items-start gap-3">
+            <button
+              type="button"
+              data-testid="kiosk-jarvis-badge"
+              onClick={handleJarvisTap}
+              aria-label="Tap to talk to Jarvis"
+              className={`${TOUCH} flex items-center gap-2 rounded-2xl border border-indigo-400/25 bg-slate-900/70 px-2 py-1 pr-3 text-left hover:bg-slate-800/80`}
+            >
+              <JarvisHead state={jarvisFaceState} level={localLevel} size={44} compact />
+              <span className="hidden sm:block">
+                <span className="block text-[10px] font-semibold uppercase tracking-[0.2em] text-indigo-300">Jarvis</span>
+                <span className="block text-xs text-slate-300">{localAssistActive ? 'Listening...' : 'Tap to talk'}</span>
+              </span>
+            </button>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-300">Jarvis | smart display</p>
+              <p data-testid="kiosk-clock" className="text-4xl font-light tabular-nums text-white sm:text-5xl lg:text-6xl">{time}</p>
+              <p data-testid="kiosk-date" className="text-sm text-slate-300 sm:text-base">{date}</p>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center rounded-xl border border-slate-700 bg-slate-900 p-1" aria-label="Kiosk mode">
+              <button
+                type="button"
+                data-testid="kiosk-mode-echo-home"
+                aria-pressed={kioskMode === 'echo-home'}
+                onClick={() => setKioskMode('echo-home')}
+                className={`${TOUCH} rounded-lg px-3 text-sm font-semibold ${kioskMode === 'echo-home' ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800'}`}
+              >
+                Echo Home
+              </button>
+              <button
+                type="button"
+                data-testid="kiosk-mode-jarvis-face"
+                aria-pressed={kioskMode === 'jarvis-face'}
+                onClick={() => setKioskMode('jarvis-face')}
+                className={`${TOUCH} rounded-lg px-3 text-sm font-semibold ${kioskMode === 'jarvis-face' ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800'}`}
+              >
+                Jarvis Face
+              </button>
+            </div>
             {dnd && (
               <span data-testid="kiosk-dnd-badge" className="rounded-full border border-violet-400/40 bg-violet-950/60 px-3 py-2 text-xs font-bold uppercase tracking-wider text-violet-200">
                 DND
@@ -890,7 +1159,50 @@ export default function DisplayKiosk() {
           </p>
         )}
 
-        <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {kioskMode === 'jarvis-face' && (
+          <section
+            data-testid="kiosk-jarvis-face-mode"
+            className="flex min-h-[60vh] flex-col items-center justify-center gap-6 rounded-3xl border border-indigo-500/20 bg-gradient-to-b from-slate-900 to-slate-950 px-6 py-10 text-center"
+          >
+            <button
+              type="button"
+              data-testid="jarvis-face-ask"
+              onClick={handleJarvisTap}
+              aria-label="Tap to ask Jarvis"
+              className={`${TOUCH} rounded-full p-2 transition-transform hover:scale-[1.02] active:scale-[0.99]`}
+            >
+              <JarvisHead state={jarvisFaceState} level={localLevel} size={260} />
+            </button>
+            <div>
+              <p className="text-sm font-semibold uppercase tracking-[0.24em] text-indigo-300">
+                {localAssistActive ? 'Jarvis is listening' : 'Tap to ask Jarvis'}
+              </p>
+              <p data-testid="jarvis-face-clock" className="mt-2 text-6xl font-light tabular-nums text-white sm:text-8xl">{time}</p>
+              <p data-testid="jarvis-face-date" className="mt-2 text-lg text-slate-300">{date}</p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <span data-testid="jarvis-face-weather" className="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900/80 px-4 py-2 text-sm font-semibold text-slate-100">
+                {weatherGlyph(weather.data?.current?.icon, weatherIsDay)}
+                <span>{temperature}</span>
+              </span>
+              {ambientTimerPills.slice(0, 3).map((timer) => (
+                <span key={timer.id} className="rounded-full border border-indigo-400/30 bg-indigo-950/50 px-4 py-2 text-sm font-semibold tabular-nums text-indigo-100">
+                  {timer.name} {formatCountdown(timer.seconds)}
+                </span>
+              ))}
+            </div>
+            <button
+              type="button"
+              data-testid="kiosk-return-echo-home"
+              onClick={() => setKioskMode('echo-home')}
+              className={`${TOUCH} rounded-xl border border-slate-700 bg-slate-800 px-5 text-sm font-semibold text-slate-100 hover:bg-slate-700`}
+            >
+              Return to Echo Home
+            </button>
+          </section>
+        )}
+
+        <div className={kioskMode === 'echo-home' ? 'grid grid-cols-1 items-start gap-4 sm:grid-cols-2 xl:grid-cols-3' : 'hidden'}>
           <section data-testid="kiosk-weather" className="min-w-[280px] rounded-2xl border border-slate-700/70 bg-slate-900/80 p-4">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-300"><Cloud size={17} aria-hidden /> Weather</h2>
             {weather.isPending && <p role="status" className="mt-2 text-sm text-slate-300">Loading forecast...</p>}
@@ -901,10 +1213,59 @@ export default function DisplayKiosk() {
             )}
             {weather.data && (
               <div className="mt-2">
-                <p className="text-3xl font-light text-white">{temperature}</p>
-                <p className="text-sm text-slate-200">{weather.data.current.label || 'condition not reported'}</p>
-                <p className="mt-1 text-xs text-slate-400">{weather.data.location.name}</p>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-3xl font-light text-white">{temperature}</p>
+                    <p className="text-sm text-slate-200">{weather.data.current.label || 'condition not reported'}</p>
+                    <p className="mt-1 text-xs text-slate-400">{weather.data.location.name}</p>
+                  </div>
+                  <div className="flex flex-col items-end gap-1">
+                    {weatherGlyph(weather.data.current.icon, weatherIsDay)}
+                    {todayForecast && (todayForecast.high !== null || todayForecast.low !== null) && (
+                      <p className="text-xs text-slate-300">
+                        H {todayForecast.high === null ? '--' : `${Math.round(todayForecast.high)}${weather.data.units.temp}`}
+                        {' / '}
+                        L {todayForecast.low === null ? '--' : `${Math.round(todayForecast.low)}${weather.data.units.temp}`}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                {nextHours.length > 0 && (
+                  <div className="mt-3 grid grid-cols-4 gap-2" data-testid="kiosk-weather-hours">
+                    {nextHours.map((hour) => (
+                      <div key={hour.time} className="rounded-lg bg-slate-800/80 px-2 py-2 text-center">
+                        <p className="text-[11px] text-slate-400">{formatEventTime(hour.time, weather.data.timezone ?? undefined)}</p>
+                        <p className="mt-1 text-sm font-semibold text-white">
+                          {hour.temp === null ? '--' : `${Math.round(hour.temp)}${weather.data.units.temp}`}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
+            )}
+          </section>
+
+          <section data-testid="kiosk-calendar" className="min-w-[280px] rounded-2xl border border-slate-700/70 bg-slate-900/80 p-4">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-300"><CalendarDays size={17} aria-hidden /> Agenda</h2>
+            {calendarQuery.isPending && <p role="status" className="mt-2 text-sm text-slate-300">Loading calendar...</p>}
+            {calendarQuery.isError && (
+              <p role="status" className="mt-2 text-sm text-slate-400">Calendar unavailable. Connect a calendar in settings.</p>
+            )}
+            {!calendarQuery.isPending && !calendarQuery.isError && calendarEvents.length === 0 && (
+              <p role="status" className="mt-2 text-sm text-slate-400">No upcoming events.</p>
+            )}
+            {calendarEvents.length > 0 && (
+              <ul className="mt-3 space-y-2">
+                {calendarEvents.map((event, index) => (
+                  <li key={event.id || `${event.summary}-${event.start_time}-${index}`} className="rounded-xl bg-slate-800/80 px-3 py-2">
+                    <p className="truncate text-sm font-semibold text-white">{event.summary}</p>
+                    <p className="text-xs text-slate-400">
+                      {formatEventDay(event.start_time, weather.data?.timezone ?? undefined)} {formatEventTime(event.start_time, weather.data?.timezone ?? undefined)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
             )}
           </section>
 
@@ -940,9 +1301,27 @@ export default function DisplayKiosk() {
             <h2 className="text-sm font-semibold text-slate-300">Now Playing</h2>
             {activeMedia ? (
               <>
-                <p className="mt-2 truncate text-lg font-semibold text-white">{activeMedia.friendly_name}</p>
-                <p className="text-xs text-slate-400">state: {activeMedia.state}</p>
+                <div className="mt-2 flex items-start gap-3">
+                  {mediaArtwork ? (
+                    <img src={mediaArtwork} alt="" className="h-16 w-16 rounded-xl border border-slate-700 object-cover" loading="lazy" />
+                  ) : (
+                    <div className="flex h-16 w-16 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-slate-400">
+                      <Play size={22} aria-hidden />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-lg font-semibold text-white">{mediaTitle || activeMedia.friendly_name}</p>
+                    <p className="truncate text-sm text-slate-300">{mediaArtist || activeMedia.friendly_name}</p>
+                    <p className="text-xs text-slate-400">state: {activeMedia.state}</p>
+                  </div>
+                </div>
                 <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    aria-label="Previous track"
+                    onClick={() => void controlMedia('media_previous_track')}
+                    className={`${TOUCH} flex items-center gap-2 rounded-xl bg-slate-700 px-3 text-sm font-semibold text-white hover:bg-slate-600`}
+                  ><SkipBack size={16} aria-hidden /></button>
                   <button
                     type="button"
                     aria-label="Play music"
@@ -955,9 +1334,26 @@ export default function DisplayKiosk() {
                     onClick={() => void controlMedia('media_pause')}
                     className={`${TOUCH} flex items-center gap-2 rounded-xl bg-slate-700 px-4 text-sm font-semibold text-white hover:bg-slate-600`}
                   ><Pause size={16} aria-hidden /> Pause</button>
+                  <button
+                    type="button"
+                    aria-label="Next track"
+                    onClick={() => void controlMedia('media_next_track')}
+                    className={`${TOUCH} flex items-center gap-2 rounded-xl bg-slate-700 px-3 text-sm font-semibold text-white hover:bg-slate-600`}
+                  ><SkipForward size={16} aria-hidden /></button>
                 </div>
                 <div className="mt-3 block text-xs text-slate-300">
-                  <span className="flex items-center gap-2"><Volume2 size={15} aria-hidden /> Volume</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2"><Volume2 size={15} aria-hidden /> Volume</span>
+                    <button
+                      type="button"
+                      aria-label={mediaMuted ? 'Unmute media' : 'Mute media'}
+                      aria-pressed={mediaMuted}
+                      onClick={() => void controlMedia('volume_mute', { is_volume_muted: !mediaMuted })}
+                      className={`${TOUCH} rounded-lg px-3 text-xs font-semibold ${mediaMuted ? 'bg-amber-500 text-slate-950' : 'bg-slate-700 text-white hover:bg-slate-600'}`}
+                    >
+                      {mediaMuted ? <span className="inline-flex items-center gap-1"><VolumeX size={14} aria-hidden /> Muted</span> : <span className="inline-flex items-center gap-1"><Volume2 size={14} aria-hidden /> Mute</span>}
+                    </button>
+                  </div>
                   {reportedVolume === null ? (
                     <>
                       <input
@@ -993,25 +1389,47 @@ export default function DisplayKiosk() {
           </section>
 
           <section data-testid="quick-rooms" className="min-w-[280px] rounded-2xl border border-slate-700/70 bg-slate-900/80 p-4">
-            <h2 className="text-sm font-semibold text-slate-300">Quick room controls</h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-slate-300">Quick room controls</h2>
+              <div className="flex flex-wrap gap-1 text-[11px]">
+                {lightToggles.length > 0 && <span className="rounded-full bg-amber-500/15 px-2 py-1 text-amber-200">Lights {lightToggles.filter((e) => e.state === 'on').length}/{lightToggles.length}</span>}
+                {switchToggles.length > 0 && <span className="rounded-full bg-sky-500/15 px-2 py-1 text-sky-200">Switches {switchToggles.filter((e) => e.state === 'on').length}/{switchToggles.length}</span>}
+                {sceneToggles.length > 0 && <span className="rounded-full bg-violet-500/15 px-2 py-1 text-violet-200">Scenes {sceneToggles.length}</span>}
+              </div>
+            </div>
             {quickToggles.length === 0 ? (
               <p role="status" className="mt-2 text-sm text-slate-400">No switchable room entities are published by Home Hub.</p>
             ) : (
-              <ul className="mt-3 grid grid-cols-1 gap-2">
-                {quickToggles.map((entity) => (
-                  <li key={entity.entity_id} className={`${TOUCH} flex items-center justify-between gap-3 rounded-xl bg-slate-800 px-3`}>
-                    <span className="truncate text-sm">{entity.friendly_name}</span>
-                    <button
-                      type="button"
-                      aria-label={`Toggle ${entity.friendly_name}`}
-                      onClick={() => void toggleRoom(entity.entity_id, entity.state === 'on')}
-                      className={`${TOUCH} rounded-lg bg-slate-600 px-3 text-xs font-semibold text-white hover:bg-slate-500`}
-                    >
-                      {entity.state === 'on' ? 'On' : 'Off'}
-                    </button>
-                  </li>
+              <div className="mt-3 space-y-3">
+                {([
+                  { label: 'Lights', items: lightToggles },
+                  { label: 'Switches', items: switchToggles },
+                  { label: 'Scenes', items: sceneToggles },
+                ] as const).filter((group) => group.items.length > 0).map((group) => (
+                  <div key={group.label}>
+                    <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">{group.label}</p>
+                    <ul className="grid grid-cols-1 gap-2">
+                      {group.items.map((entity) => {
+                        const isOn = entity.state === 'on';
+                        const isScene = entity.domain === 'scene';
+                        return (
+                          <li key={entity.entity_id} className={`${TOUCH} flex items-center justify-between gap-3 rounded-xl px-3 ${isOn ? 'bg-emerald-900/35 ring-1 ring-emerald-400/30' : 'bg-slate-800'}`}>
+                            <span className="truncate text-sm">{entity.friendly_name}</span>
+                            <button
+                              type="button"
+                              aria-label={`Toggle ${entity.friendly_name}`}
+                              onClick={() => void toggleRoom(entity.entity_id, isOn)}
+                              className={`${TOUCH} rounded-lg px-3 text-xs font-semibold ${isOn ? 'bg-emerald-500 text-emerald-950 hover:bg-emerald-400' : 'bg-slate-600 text-white hover:bg-slate-500'}`}
+                            >
+                              {isScene ? 'Run' : (isOn ? 'On' : 'Off')}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
                 ))}
-              </ul>
+              </div>
             )}
           </section>
 
@@ -1120,9 +1538,16 @@ export default function DisplayKiosk() {
             className="fixed inset-0 z-[170] flex cursor-pointer flex-col items-center justify-center bg-slate-950/95 px-6 text-center text-slate-100"
           >
             <p className="text-xs font-semibold uppercase tracking-[0.35em] text-indigo-300">Jarvis Night Clock</p>
+            <div className="mt-4 opacity-70">
+              <JarvisHead state="sleeping" level={0} size={120} />
+            </div>
             <p data-testid="ambient-clock-time" className="mt-4 text-7xl font-light tabular-nums text-white/90 sm:text-9xl">{time}</p>
             <p data-testid="ambient-clock-date" className="mt-2 text-lg text-slate-400">{date}</p>
             <div className="mt-6 flex flex-wrap justify-center gap-2">
+              <span data-testid="ambient-weather-pill" className="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900/80 px-4 py-2 text-sm font-bold text-slate-200">
+                {weatherGlyph(weather.data?.current?.icon, weatherIsDay)}
+                <span>{temperature}</span>
+              </span>
               <span className={`rounded-full border px-4 py-2 text-sm font-bold ${dnd ? 'border-violet-400/50 bg-violet-950/70 text-violet-200' : 'border-slate-800 bg-slate-900 text-slate-600'}`}>
                 DND {dnd ? 'on' : 'off'}
               </span>
@@ -1160,19 +1585,89 @@ export default function DisplayKiosk() {
             aria-label={`${ringingAlarm.title} finished`}
             className="fixed inset-0 z-[180] flex flex-col items-center justify-center bg-gradient-to-b from-orange-950 via-slate-950 to-slate-950 px-6 text-center text-white"
           >
-            <span className="flex h-24 w-24 items-center justify-center rounded-full bg-orange-500/20 text-orange-300">
-              <BellRing size={48} aria-hidden />
-            </span>
+            <div className="flex items-center gap-6">
+              <JarvisHead state="error" level={0} size={140} />
+              <span className="flex h-24 w-24 items-center justify-center rounded-full bg-orange-500/20 text-orange-300">
+                <BellRing size={48} aria-hidden />
+              </span>
+            </div>
             <p className="mt-6 text-sm font-bold uppercase tracking-[0.3em] text-orange-300">Timer finished</p>
             <h2 className="mt-3 max-w-3xl text-4xl font-bold sm:text-6xl">{ringingAlarm.title}</h2>
-            <button
-              type="button"
-              onClick={() => void dismissRingingAlarm()}
-              className={`${TOUCH} mt-10 min-w-56 rounded-2xl bg-orange-500 px-10 py-5 text-xl font-black text-white shadow-2xl shadow-orange-950 hover:bg-orange-400`}
-            >
-              Dismiss
-            </button>
+            <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
+              <button
+                type="button"
+                data-testid="kiosk-alarm-snooze"
+                onClick={() => void snoozeRingingAlarm()}
+                className={`${TOUCH} min-w-48 rounded-2xl border border-orange-300/40 bg-orange-950/40 px-8 py-5 text-xl font-bold text-orange-100 hover:bg-orange-900/50`}
+              >
+                Snooze (+5 min)
+              </button>
+              <button
+                type="button"
+                onClick={() => void dismissRingingAlarm()}
+                className={`${TOUCH} min-w-56 rounded-2xl bg-orange-500 px-10 py-5 text-xl font-black text-white shadow-2xl shadow-orange-950 hover:bg-orange-400`}
+              >
+                Dismiss
+              </button>
+            </div>
           </section>
+        )}
+
+        {showLocalVoiceStage && (
+          <div
+            data-testid="kiosk-voice-stage"
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-[calc(var(--safe-bottom)+1rem)] left-1/2 z-[145] w-[min(94vw,56rem)] -translate-x-1/2 rounded-3xl border border-indigo-400/30 bg-slate-950/95 p-4 shadow-2xl sm:p-5"
+          >
+            <div className="flex items-center gap-4 sm:gap-6">
+              <div className="relative grid shrink-0 place-items-center">
+                {(assistState === 'speaking' || assistState === 'listening') && (
+                  <>
+                    <span aria-hidden className="absolute h-44 w-44 rounded-full border border-indigo-300/25 motion-safe:animate-ping" />
+                    <span aria-hidden className="absolute h-48 w-48 rounded-full border border-indigo-200/15" />
+                  </>
+                )}
+                <JarvisHead state={jarvisFaceState === 'sleeping' ? 'idle' : jarvisFaceState} level={localLevel} size={240} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold uppercase tracking-[0.24em] text-indigo-300">
+                  {assistState === 'listening' ? 'Listening' : assistState === 'thinking' ? 'Thinking' : assistState === 'speaking' ? 'Speaking' : 'Jarvis'}
+                </p>
+                {(localTranscript || localPartial) && (
+                  <p data-testid="kiosk-voice-heard" className="mt-2 text-lg font-semibold text-white sm:text-2xl">
+                    {localTranscript || localPartial}
+                  </p>
+                )}
+                {localCaption && (
+                  <p data-testid="kiosk-voice-reply-local" className="mt-2 text-base text-indigo-100/90 sm:text-lg">
+                    {localCaption}
+                  </p>
+                )}
+                {!localTranscript && !localPartial && !localCaption && (
+                  <p className="mt-2 text-base text-slate-300">
+                    {assistState === 'listening' ? 'Go ahead, I am listening.' : assistState === 'thinking' ? 'One moment...' : assistState === 'speaking' ? 'Speaking...' : 'Done.'}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                aria-label="Dismiss voice stage"
+                onClick={() => {
+                  void JarvisAssist.stop();
+                  void JarvisAssist.stopSpeaking();
+                  if (assistReactionTimerRef.current !== null) window.clearTimeout(assistReactionTimerRef.current);
+                  assistReactionTimerRef.current = null;
+                  setAssistReaction(null);
+                  assistStateRef.current = 'idle';
+                  setAssistState('idle');
+                }}
+                className={`${TOUCH} flex shrink-0 items-center gap-2 rounded-xl bg-white/10 px-3 text-sm font-semibold text-white hover:bg-white/15`}
+              >
+                <X size={16} aria-hidden /> Dismiss
+              </button>
+            </div>
+          </div>
         )}
 
         {showVoice && voiceDevice && voiceKey && (
@@ -1180,7 +1675,7 @@ export default function DisplayKiosk() {
             data-testid="voice-overlay"
             role="status"
             onClick={() => setDismissedVoice(voiceKey)}
-            className="fixed bottom-[calc(var(--safe-bottom)+1rem)] left-1/2 z-[140] w-[min(94vw,64rem)] -translate-x-1/2 cursor-pointer rounded-2xl border-2 border-white bg-slate-950 p-4 text-white shadow-2xl"
+            className={`fixed left-1/2 z-[140] w-[min(94vw,64rem)] -translate-x-1/2 cursor-pointer rounded-2xl border-2 border-white bg-slate-950 p-4 text-white shadow-2xl ${showLocalVoiceStage ? 'bottom-[calc(var(--safe-bottom)+18rem)]' : 'bottom-[calc(var(--safe-bottom)+1rem)]'}`}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
