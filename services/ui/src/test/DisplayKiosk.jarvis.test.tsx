@@ -316,4 +316,110 @@ describe('DisplayKiosk Jarvis upgrades', () => {
     expect(within(ambient).getByRole('img', { name: 'Jarvis, resting' })).toBeInTheDocument();
     expect(within(ambient).getByTestId('ambient-weather-pill')).toHaveTextContent('21°C');
   });
+
+  it('surfaces snooze createTimer failure and keeps alarm visible', async () => {
+    const user = userEvent.setup();
+    api.createTimer.mockResolvedValueOnce({ status: 'FAILURE', message: 'nope' });
+    renderKiosk();
+    await waitFor(() => expect(satellite.options).not.toBeNull());
+
+    satellite.options?.onTimerEvent({
+      timer_id: 'timer-42',
+      name: 'Tea',
+      event: 'finished',
+      is_active: false,
+      seconds_left: 0,
+      total_seconds: 300,
+    });
+
+    const overlay = await screen.findByTestId('kiosk-alarm-overlay');
+    await user.click(within(overlay).getByTestId('kiosk-alarm-snooze'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not snooze Tea');
+    expect(screen.getByTestId('kiosk-alarm-overlay')).toBeInTheDocument();
+  });
+
+  it('clears ducking and captions on assist error and voice-stage dismiss', async () => {
+    const user = userEvent.setup();
+    renderKiosk();
+    await screen.findByTestId('kiosk-jarvis-badge');
+    await waitFor(() => expect(assist.handler).toBeTruthy());
+    const emit = (event: AssistEventLike) => assist.handler?.(event);
+
+    emit({ type: 'state', text: 'listening' });
+    emit({ type: 'partial', text: 'hello there' });
+    emit({ type: 'error', text: 'mic failed' });
+
+    const stage = await screen.findByTestId('kiosk-voice-stage');
+    expect(within(stage).getByRole('img', { name: 'Jarvis, sorry' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(hardware.setDucking).toHaveBeenCalledWith({ active: false });
+    });
+
+    emit({ type: 'state', text: 'listening' });
+    emit({ type: 'partial', text: 'turn on lamp' });
+    const stage2 = await screen.findByTestId('kiosk-voice-stage');
+    expect(within(stage2).getByTestId('kiosk-voice-heard')).toHaveTextContent('turn on lamp');
+
+    await user.click(within(stage2).getByRole('button', { name: 'Dismiss voice stage' }));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('kiosk-voice-stage')).not.toBeInTheDocument();
+    });
+    expect(hardware.setDucking).toHaveBeenCalledWith({ active: false });
+    expect(satellite.sendState).toHaveBeenCalled();
+  });
+
+  it('renders Now Playing controls and sends prev/next/mute actions', async () => {
+    const user = userEvent.setup();
+    api.getEntities.mockResolvedValue([
+      { entity_id: 'media_player.kitchen', state: 'playing', friendly_name: 'Kitchen Speaker', domain: 'media_player', attributes: { media_title: 'Song A', media_artist: 'Artist B', volume_level: 0.4, is_volume_muted: false } },
+    ]);
+    renderKiosk();
+
+    const nowPlaying = await screen.findByTestId('now-playing');
+    expect(await within(nowPlaying).findByText('Song A')).toBeInTheDocument();
+
+    await user.click(within(nowPlaying).getByRole('button', { name: 'Previous track' }));
+    await user.click(within(nowPlaying).getByRole('button', { name: 'Next track' }));
+    await user.click(within(nowPlaying).getByRole('button', { name: 'Mute media' }));
+
+    await waitFor(() => {
+      expect(api.callHaService).toHaveBeenCalledWith('media_player', 'media_previous_track', 'media_player.kitchen', null);
+      expect(api.callHaService).toHaveBeenCalledWith('media_player', 'media_next_track', 'media_player.kitchen', null);
+      expect(api.callHaService).toHaveBeenCalledWith('media_player', 'volume_mute', 'media_player.kitchen', { is_volume_muted: true });
+    });
+  });
+
+  it('renders grouped quick-control badges and runs scene actions', async () => {
+    const user = userEvent.setup();
+    api.getEntities.mockResolvedValue([
+      { entity_id: 'light.kitchen', state: 'on', friendly_name: 'Kitchen Light', domain: 'light', attributes: {} },
+      { entity_id: 'switch.fan', state: 'off', friendly_name: 'Fan', domain: 'switch', attributes: {} },
+      { entity_id: 'scene.movie', state: 'scening', friendly_name: 'Movie Night', domain: 'scene', attributes: {} },
+    ]);
+    renderKiosk();
+
+    const quick = await screen.findByTestId('quick-rooms');
+    expect(await within(quick).findByText('Lights 1/1')).toBeInTheDocument();
+    expect(within(quick).getByText('Switches 0/1')).toBeInTheDocument();
+    expect(within(quick).getByText('Scenes 1')).toBeInTheDocument();
+
+    await user.click(within(quick).getByRole('button', { name: 'Toggle Movie Night' }));
+    await waitFor(() => {
+      expect(api.callHaService).toHaveBeenCalledWith('scene', 'turn_on', 'scene.movie');
+    });
+  });
+
+  it('uses motion-safe animation class for voice-stage pulse ring', async () => {
+    renderKiosk();
+    await screen.findByTestId('kiosk-jarvis-badge');
+    await waitFor(() => expect(assist.handler).toBeTruthy());
+    const emit = (event: AssistEventLike) => assist.handler?.(event);
+
+    emit({ type: 'state', text: 'listening' });
+    const stage = await screen.findByTestId('kiosk-voice-stage');
+    const ping = stage.querySelector('.motion-safe\\:animate-ping');
+    expect(ping).toBeTruthy();
+  });
 });

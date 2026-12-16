@@ -449,48 +449,74 @@ export default function DisplayKiosk() {
 
   const dismissRingingAlarm = useCallback(async () => {
     const alarm = ringingAlarm;
-    setRingingAlarm(null);
     if (!alarm) return;
+    setActionError(null);
     await Promise.allSettled([
       KioskHardware.stopAlarmRing({ timerId: alarm.timerId, broadcastStop: true }),
       Promise.resolve(kioskClientRef.current?.sendTimerStopAll()),
-      api.timerAction('stop', {
+    ]);
+    try {
+      const stopResult = await api.timerAction('stop', {
         title: alarm.title,
         type: alarm.kind,
         id: alarm.timerId,
-      }),
-    ]);
+      });
+      if (stopResult && typeof stopResult === 'object' && 'status' in stopResult && (stopResult as { status?: string }).status !== 'SUCCESS') {
+        throw new Error((stopResult as { message?: string }).message || 'Timer stop failed');
+      }
+    } catch (error) {
+      reportFailure(`Could not dismiss ${alarm.title}`, error);
+      return;
+    }
+    setRingingAlarm(null);
     void KioskHardware.setDucking({ active: false }).catch(() => undefined);
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: STATES_KEY }),
       queryClient.invalidateQueries({ queryKey: TIMERS_KEY }),
     ]);
-  }, [queryClient, ringingAlarm]);
+  }, [queryClient, reportFailure, ringingAlarm]);
 
   const snoozeRingingAlarm = useCallback(async () => {
     const alarm = ringingAlarm;
-    setRingingAlarm(null);
     if (!alarm) return;
+    setActionError(null);
     await Promise.allSettled([
       KioskHardware.stopAlarmRing({ timerId: alarm.timerId, broadcastStop: true }),
       Promise.resolve(kioskClientRef.current?.sendTimerStopAll()),
-      api.timerAction('stop', {
+    ]);
+    try {
+      const stopResult = await api.timerAction('stop', {
         title: alarm.title,
         type: alarm.kind,
         id: alarm.timerId,
-      }),
-      api.createTimer({
+      });
+      if (stopResult && typeof stopResult === 'object' && 'status' in stopResult && (stopResult as { status?: string }).status !== 'SUCCESS') {
+        throw new Error((stopResult as { message?: string }).message || 'Timer stop failed');
+      }
+    } catch (error) {
+      reportFailure(`Could not stop ${alarm.title} before snoozing`, error);
+      return;
+    }
+    try {
+      const createResult = await api.createTimer({
         title: `${alarm.title} (Snoozed)`,
         duration_str: '5 minutes',
         type: 'timer',
-      }),
-    ]);
+      });
+      if (createResult && typeof createResult === 'object' && 'status' in createResult && (createResult as { status?: string }).status !== 'SUCCESS') {
+        throw new Error((createResult as { message?: string }).message || 'Snooze timer was not created');
+      }
+    } catch (error) {
+      reportFailure(`Could not snooze ${alarm.title}`, error);
+      return;
+    }
+    setRingingAlarm(null);
     void KioskHardware.setDucking({ active: false }).catch(() => undefined);
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: STATES_KEY }),
       queryClient.invalidateQueries({ queryKey: TIMERS_KEY }),
     ]);
-  }, [queryClient, ringingAlarm]);
+  }, [queryClient, reportFailure, ringingAlarm]);
 
   const statesQuery = useQuery({
     queryKey: STATES_KEY,
@@ -685,6 +711,7 @@ export default function DisplayKiosk() {
         assistStateRef.current = 'idle';
         setAssistState('idle');
         setLocalPartial('');
+        void KioskHardware.setDucking({ active: false }).catch(() => undefined);
         sendSatelliteState();
         return;
       }
@@ -978,15 +1005,19 @@ export default function DisplayKiosk() {
   const todayForecast = weather.data?.daily?.[0];
   const nextHours = (weather.data?.hourly ?? []).slice(0, 4);
   const weatherIsDay = weather.data?.current?.is_day ?? true;
-  const calendarEvents = (calendarQuery.data ?? [])
-    .filter((event) => {
-      const ts = Date.parse(event.start_time);
-      if (Number.isNaN(ts)) return false;
-      const endTs = event.end_time ? Date.parse(event.end_time) : NaN;
-      return (Number.isNaN(endTs) ? ts >= now.getTime() - 60 * 60 * 1000 : endTs >= now.getTime());
-    })
-    .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time))
-    .slice(0, 4);
+  const nowMinuteBucket = Math.floor(now.getTime() / 60000);
+  const calendarEvents = useMemo(() => {
+    const minuteNow = nowMinuteBucket * 60000;
+    return (calendarQuery.data ?? [])
+      .filter((event) => {
+        const ts = Date.parse(event.start_time);
+        if (Number.isNaN(ts)) return false;
+        const endTs = event.end_time ? Date.parse(event.end_time) : NaN;
+        return (Number.isNaN(endTs) ? ts >= minuteNow - 60 * 60 * 1000 : endTs >= minuteNow);
+      })
+      .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time))
+      .slice(0, 4);
+  }, [calendarQuery.data, nowMinuteBucket]);
 
   const ambientTimerPills = useMemo(() => {
     const pills: Array<{ id: string; name: string; seconds: number }> = [];
@@ -1041,26 +1072,32 @@ export default function DisplayKiosk() {
     <div className="min-h-dvh w-full bg-slate-950 px-3 pb-[calc(var(--safe-bottom)+1.5rem)] pt-[calc(var(--safe-top)+1rem)] text-slate-100 sm:px-5 lg:px-8">
       <div className="mx-auto flex max-w-[1600px] flex-col gap-4 sm:gap-5">
         <header className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <button
-              type="button"
-              data-testid="kiosk-jarvis-badge"
-              onClick={handleJarvisTap}
-              aria-label="Tap to talk to Jarvis"
-              className={`${TOUCH} flex items-center gap-2 rounded-2xl border border-indigo-400/25 bg-slate-900/70 px-2 py-1 pr-3 text-left hover:bg-slate-800/80`}
-            >
-              <JarvisHead state={jarvisFaceState} level={localLevel} size={44} compact />
-              <span className="hidden sm:block">
-                <span className="block text-[10px] font-semibold uppercase tracking-[0.2em] text-indigo-300">Jarvis</span>
-                <span className="block text-xs text-slate-300">{localAssistActive ? 'Listening...' : 'Tap to talk'}</span>
-              </span>
-            </button>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-300">Jarvis | smart display</p>
-              <p data-testid="kiosk-clock" className="text-4xl font-light tabular-nums text-white sm:text-5xl lg:text-6xl">{time}</p>
-              <p data-testid="kiosk-date" className="text-sm text-slate-300 sm:text-base">{date}</p>
+          {kioskMode !== 'jarvis-face' ? (
+            <div className="flex items-start gap-3">
+              <button
+                type="button"
+                data-testid="kiosk-jarvis-badge"
+                onClick={handleJarvisTap}
+                aria-label="Tap to talk to Jarvis"
+                className={`${TOUCH} flex items-center gap-2 rounded-2xl border border-indigo-400/25 bg-slate-900/70 px-2 py-1 pr-3 text-left hover:bg-slate-800/80`}
+              >
+                <JarvisHead state={jarvisFaceState} level={localLevel} size={44} compact />
+                <span className="hidden sm:block">
+                  <span className="block text-[10px] font-semibold uppercase tracking-[0.2em] text-indigo-300">Jarvis</span>
+                  <span className="block text-xs text-slate-300">{localAssistActive ? 'Listening...' : 'Tap to talk'}</span>
+                </span>
+              </button>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-300">Jarvis | smart display</p>
+                <p data-testid="kiosk-clock" className="text-4xl font-light tabular-nums text-white sm:text-5xl lg:text-6xl">{time}</p>
+                <p data-testid="kiosk-date" className="text-sm text-slate-300 sm:text-base">{date}</p>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-300">Jarvis | smart display</p>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center rounded-xl border border-slate-700 bg-slate-900 p-1" aria-label="Kiosk mode">
               <button
@@ -1162,47 +1199,56 @@ export default function DisplayKiosk() {
         {kioskMode === 'jarvis-face' && (
           <section
             data-testid="kiosk-jarvis-face-mode"
-            className="flex min-h-[60vh] flex-col items-center justify-center gap-6 rounded-3xl border border-indigo-500/20 bg-gradient-to-b from-slate-900 to-slate-950 px-6 py-10 text-center"
+            className="rounded-3xl border border-indigo-500/20 bg-gradient-to-b from-slate-900 to-slate-950 px-6 py-6 pb-24 md:py-8"
           >
-            <button
-              type="button"
-              data-testid="jarvis-face-ask"
-              onClick={handleJarvisTap}
-              aria-label="Tap to ask Jarvis"
-              className={`${TOUCH} rounded-full p-2 transition-transform hover:scale-[1.02] active:scale-[0.99]`}
-            >
-              <JarvisHead state={jarvisFaceState} level={localLevel} size={260} />
-            </button>
-            <div>
-              <p className="text-sm font-semibold uppercase tracking-[0.24em] text-indigo-300">
-                {localAssistActive ? 'Jarvis is listening' : 'Tap to ask Jarvis'}
-              </p>
-              <p data-testid="jarvis-face-clock" className="mt-2 text-6xl font-light tabular-nums text-white sm:text-8xl">{time}</p>
-              <p data-testid="jarvis-face-date" className="mt-2 text-lg text-slate-300">{date}</p>
+            <div className="mx-auto flex w-full max-w-6xl flex-col items-center justify-center gap-6 md:min-h-[calc(100dvh-14rem)] md:flex-row md:items-center md:justify-between md:gap-10">
+              <div className="flex flex-col items-center justify-center text-center md:w-[42%]">
+                {!showLocalVoiceStage ? (
+                  <button
+                    type="button"
+                    data-testid="jarvis-face-ask"
+                    onClick={handleJarvisTap}
+                    aria-label="Tap to ask Jarvis"
+                    className={`${TOUCH} rounded-full p-2 transition-transform hover:scale-[1.02] active:scale-[0.99]`}
+                  >
+                    <JarvisHead state={jarvisFaceState} level={localLevel} size={240} />
+                  </button>
+                ) : (
+                  <div aria-hidden="true" className="h-[256px] w-[256px]" />
+                )}
+                <p className="mt-3 text-sm font-semibold uppercase tracking-[0.24em] text-indigo-300">
+                  {localAssistActive ? 'Jarvis is listening' : 'Tap to ask Jarvis'}
+                </p>
+              </div>
+
+              <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center md:items-start md:text-left">
+                <p data-testid="jarvis-face-clock" className="text-6xl font-light tabular-nums text-white sm:text-7xl lg:text-8xl">{time}</p>
+                <p data-testid="jarvis-face-date" className="text-lg text-slate-300 sm:text-xl">{date}</p>
+                <div className="flex flex-wrap items-center justify-center gap-3 md:justify-start">
+                  <span data-testid="jarvis-face-weather" className="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900/80 px-4 py-2 text-sm font-semibold text-slate-100">
+                    {weatherGlyph(weather.data?.current?.icon, weatherIsDay)}
+                    <span>{temperature}</span>
+                  </span>
+                  {ambientTimerPills.slice(0, 3).map((timer) => (
+                    <span key={timer.id} className="rounded-full border border-indigo-400/30 bg-indigo-950/50 px-4 py-2 text-sm font-semibold tabular-nums text-indigo-100">
+                      {timer.name} {formatCountdown(timer.seconds)}
+                    </span>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  data-testid="kiosk-return-echo-home"
+                  onClick={() => setKioskMode('echo-home')}
+                  className={`${TOUCH} mt-2 rounded-xl border border-slate-700 bg-slate-800 px-5 text-sm font-semibold text-slate-100 hover:bg-slate-700`}
+                >
+                  Return to Echo Home
+                </button>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-3">
-              <span data-testid="jarvis-face-weather" className="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900/80 px-4 py-2 text-sm font-semibold text-slate-100">
-                {weatherGlyph(weather.data?.current?.icon, weatherIsDay)}
-                <span>{temperature}</span>
-              </span>
-              {ambientTimerPills.slice(0, 3).map((timer) => (
-                <span key={timer.id} className="rounded-full border border-indigo-400/30 bg-indigo-950/50 px-4 py-2 text-sm font-semibold tabular-nums text-indigo-100">
-                  {timer.name} {formatCountdown(timer.seconds)}
-                </span>
-              ))}
-            </div>
-            <button
-              type="button"
-              data-testid="kiosk-return-echo-home"
-              onClick={() => setKioskMode('echo-home')}
-              className={`${TOUCH} rounded-xl border border-slate-700 bg-slate-800 px-5 text-sm font-semibold text-slate-100 hover:bg-slate-700`}
-            >
-              Return to Echo Home
-            </button>
           </section>
         )}
 
-        <div className={kioskMode === 'echo-home' ? 'grid grid-cols-1 items-start gap-4 sm:grid-cols-2 xl:grid-cols-3' : 'hidden'}>
+        <div className={kioskMode === 'echo-home' ? 'grid grid-cols-1 items-start gap-4 pb-24 sm:grid-cols-2 lg:grid-cols-3' : 'hidden'}>
           <section data-testid="kiosk-weather" className="min-w-[280px] rounded-2xl border border-slate-700/70 bg-slate-900/80 p-4">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-300"><Cloud size={17} aria-hidden /> Weather</h2>
             {weather.isPending && <p role="status" className="mt-2 text-sm text-slate-300">Loading forecast...</p>}
@@ -1263,34 +1309,6 @@ export default function DisplayKiosk() {
                     <p className="text-xs text-slate-400">
                       {formatEventDay(event.start_time, weather.data?.timezone ?? undefined)} {formatEventTime(event.start_time, weather.data?.timezone ?? undefined)}
                     </p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <section data-testid="active-timers" className="min-w-[280px] rounded-2xl border border-slate-700/70 bg-slate-900/80 p-4 sm:col-span-2">
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-300"><Clock size={17} aria-hidden /> Active timers</h2>
-            {timersQuery.isPending && <p role="status" className="mt-2 text-sm text-slate-300">Loading timers...</p>}
-            {timersQuery.isError && (
-              <p role="alert" className="mt-2 text-sm text-red-200">Timers unavailable: {messageError(timersQuery.error)}</p>
-            )}
-            {!timersQuery.isPending && !timersQuery.isError && timers.length === 0 && (
-              <p role="status" className="mt-2 text-sm text-slate-400">No active timers.</p>
-            )}
-            {timers.length > 0 && (
-              <ul className="mt-3 flex flex-wrap gap-3">
-                {timers.map((timer) => (
-                  <li key={timer.id} className={`${TOUCH} flex items-center gap-3 rounded-xl bg-slate-800 px-3`}>
-                    <span className="text-sm font-semibold text-white">{timer.title}</span>
-                    <button
-                      type="button"
-                      aria-label={`Stop ${timer.title}`}
-                      onClick={() => void stopTimer(timer)}
-                      className={`${TOUCH} flex items-center gap-2 rounded-lg bg-red-500 px-3 text-sm font-bold text-white hover:bg-red-400`}
-                    >
-                      <Square size={15} aria-hidden /> Stop
-                    </button>
                   </li>
                 ))}
               </ul>
@@ -1388,6 +1406,34 @@ export default function DisplayKiosk() {
             )}
           </section>
 
+          <section data-testid="active-timers" className="min-w-[280px] rounded-2xl border border-slate-700/70 bg-slate-900/80 p-4 sm:col-span-2 lg:col-span-2">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-300"><Clock size={17} aria-hidden /> Active timers</h2>
+            {timersQuery.isPending && <p role="status" className="mt-2 text-sm text-slate-300">Loading timers...</p>}
+            {timersQuery.isError && (
+              <p role="alert" className="mt-2 text-sm text-red-200">Timers unavailable: {messageError(timersQuery.error)}</p>
+            )}
+            {!timersQuery.isPending && !timersQuery.isError && timers.length === 0 && (
+              <p role="status" className="mt-2 text-sm text-slate-400">No active timers.</p>
+            )}
+            {timers.length > 0 && (
+              <ul className="mt-3 flex flex-wrap gap-3">
+                {timers.map((timer) => (
+                  <li key={timer.id} className={`${TOUCH} flex items-center gap-3 rounded-xl bg-slate-800 px-3`}>
+                    <span className="text-sm font-semibold text-white">{timer.title}</span>
+                    <button
+                      type="button"
+                      aria-label={`Stop ${timer.title}`}
+                      onClick={() => void stopTimer(timer)}
+                      className={`${TOUCH} flex items-center gap-2 rounded-lg bg-red-500 px-3 text-sm font-bold text-white hover:bg-red-400`}
+                    >
+                      <Square size={15} aria-hidden /> Stop
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
           <section data-testid="quick-rooms" className="min-w-[280px] rounded-2xl border border-slate-700/70 bg-slate-900/80 p-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-slate-300">Quick room controls</h2>
@@ -1436,7 +1482,7 @@ export default function DisplayKiosk() {
           <section
             data-testid="dropin-bar"
             aria-label="Audio and video Drop-In"
-            className="min-w-[280px] rounded-2xl border border-indigo-500/30 bg-indigo-950/40 p-4 sm:col-span-2"
+            className="min-w-[280px] rounded-2xl border border-indigo-500/30 bg-indigo-950/40 p-4 sm:col-span-2 lg:col-span-3"
           >
             <h2 className="flex items-center gap-2 text-sm font-semibold text-indigo-200"><Phone size={17} aria-hidden /> Audio &amp; video Drop-In</h2>
             <p data-testid="echo-dropin-status" className="mt-1 text-xs text-indigo-200">
@@ -1535,7 +1581,7 @@ export default function DisplayKiosk() {
             aria-modal="true"
             aria-label="Night Clock"
             onClick={wakeDisplay}
-            className="fixed inset-0 z-[170] flex cursor-pointer flex-col items-center justify-center bg-slate-950/95 px-6 text-center text-slate-100"
+            className="fixed inset-0 z-[170] flex cursor-pointer flex-col items-center justify-center bg-slate-950 px-6 text-center text-slate-100"
           >
             <p className="text-xs font-semibold uppercase tracking-[0.35em] text-indigo-300">Jarvis Night Clock</p>
             <div className="mt-4 opacity-70">
@@ -1618,7 +1664,7 @@ export default function DisplayKiosk() {
             data-testid="kiosk-voice-stage"
             role="status"
             aria-live="polite"
-            className="fixed bottom-[calc(var(--safe-bottom)+1rem)] left-1/2 z-[145] w-[min(94vw,56rem)] -translate-x-1/2 rounded-3xl border border-indigo-400/30 bg-slate-950/95 p-4 shadow-2xl sm:p-5"
+            className="fixed bottom-[calc(var(--safe-bottom)+1rem)] left-1/2 z-[145] w-[min(94vw,56rem)] -translate-x-1/2 rounded-3xl border border-indigo-400/40 bg-slate-950 p-4 shadow-2xl shadow-black/60 ring-1 ring-white/5 sm:p-5"
           >
             <div className="flex items-center gap-4 sm:gap-6">
               <div className="relative grid shrink-0 place-items-center">
@@ -1661,6 +1707,13 @@ export default function DisplayKiosk() {
                   setAssistReaction(null);
                   assistStateRef.current = 'idle';
                   setAssistState('idle');
+                  setLocalPartial('');
+                  setLocalTranscript('');
+                  setLocalReply('');
+                  if (!ringingAlarmRef.current && echoDropInStateRef.current !== 'connected' && call?.status !== 'connected') {
+                    void KioskHardware.setDucking({ active: false }).catch(() => undefined);
+                  }
+                  sendSatelliteState();
                 }}
                 className={`${TOUCH} flex shrink-0 items-center gap-2 rounded-xl bg-white/10 px-3 text-sm font-semibold text-white hover:bg-white/15`}
               >
