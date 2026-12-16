@@ -47,7 +47,7 @@ function MetricChart({ history }: { history: GuardianInsights }) {
     <figure className="space-y-2" data-testid="time-metrics-chart">
       <div style={{ height: 170 }} role="img" aria-label={title}>
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={rows} margin={{ top: 8, right: 4, bottom: 0, left: -22 }} barCategoryGap="24%">
+          <ComposedChart data={rows} margin={{ top: 8, right: 4, bottom: 0, left: 0 }} barCategoryGap="24%">
             <CartesianGrid vertical={false} stroke="rgba(148,163,184,0.10)" />
             <XAxis dataKey="label" tick={{ fill: MUTED, fontSize: 10 }} axisLine={false} tickLine={false} interval={0} />
             <YAxis tick={{ fill: MUTED, fontSize: 10 }} axisLine={false} tickLine={false} width={34} tickFormatter={(v) => `${v}m`} />
