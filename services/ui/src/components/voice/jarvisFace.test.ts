@@ -181,4 +181,32 @@ describe('jarvisFace', () => {
       }
     }
   });
+
+  it('makes speaking bars, mouth, and glow respond to live audio level', () => {
+    const quiet = faceFor('speaking', 0, 900);
+    const loud = faceFor('speaking', 90, 900);
+    const quietMean = quiet.bars.reduce((sum, bar) => sum + bar, 0) / quiet.bars.length;
+    const loudMean = loud.bars.reduce((sum, bar) => sum + bar, 0) / loud.bars.length;
+    expect(loudMean).toBeGreaterThan(quietMean + 0.15);
+    expect(loud.mouthOpen).toBeGreaterThan(quiet.mouthOpen + 0.1);
+    expect(loud.glow).toBeGreaterThan(quiet.glow + 0.1);
+  });
+
+  it('does a true close-spaced double blink and keeps tick 0 open', () => {
+    // tick 0 is deterministic/open.
+    expect(faceFor('idle', 0, 0).eyeOpen).toBeCloseTo(1, 2);
+    expect(faceFor('listening', 0, 0).eyeOpen).toBeGreaterThan(1);
+
+    // Primary blink remains at the end of each cycle.
+    expect(faceFor('idle', 0, 4130).eyeOpen).toBeLessThan(0.2);
+
+    // Every 3rd cycle gets a second blink shortly after the primary blink wrapped.
+    // Cycle 2 starts at 8400ms; second blink starts ~160ms into that cycle.
+    expect(faceFor('idle', 0, 8400).eyeOpen).toBeCloseTo(1, 2);
+    expect(faceFor('idle', 0, 8620).eyeOpen).toBeLessThan(0.2);
+    expect(faceFor('idle', 0, 8760).eyeOpen).toBeCloseTo(1, 2);
+
+    // Non-double-blink cycle should stay open at that phase.
+    expect(faceFor('idle', 0, 4360).eyeOpen).toBeCloseTo(1, 2);
+  });
 });

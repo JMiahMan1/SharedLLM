@@ -128,16 +128,19 @@ export function blinkAt(tickMs: number, periodMs = 4200, durationMs = 140): numb
 
 /**
  * An occasional secondary blink for a more natural, alive feel.
- * Deterministic: happens once per two cycles, well away from the primary blink.
+ * Deterministic: a close-spaced second blink on every 3rd cycle, shortly after
+ * the primary blink (which lands at the end of the previous cycle).
  */
 function doubleBlinkAt(tickMs: number, periodMs = 4200, durationMs = 120): number {
   const t = Number.isFinite(tickMs) ? tickMs : 0;
-  const cycle = Math.floor(((t % (periodMs * 2)) + periodMs * 2) % (periodMs * 2) / periodMs);
-  if (cycle !== 1) return 0;
+  const cycle = Math.floor(t / periodMs);
+  if (((cycle % 3) + 3) % 3 !== 2) return 0;
   const phase = ((t % periodMs) + periodMs) % periodMs;
-  const start = 900;
+  // Primary blink ends at the cycle boundary (phase 0). Start the second blink
+  // a short natural gap after that.
+  const start = 160;
   if (phase < start || phase > start + durationMs) return 0;
-  return Math.sin(((phase - start) / durationMs) * Math.PI) * 0.9;
+  return Math.sin(((phase - start) / durationMs) * Math.PI);
 }
 
 /** One speaking bar, 0..1, from a tick and the bar's index. */
@@ -237,19 +240,19 @@ export function faceFor(state: FaceState, level = 0, tickMs = 0): JarvisExpressi
       // Bars stay lively and also respond to live voice level.
       const bars = Array.from({ length: VOICE_BARS }, (_, i) => {
         const wave = Math.max(0.12, voiceBar(tickMs, i));
-        return clamp01(0.08 + wave * (0.45 + loud * 0.55));
+        return clamp01(0.08 + wave * (0.35 + loud * 0.65));
       });
       const mean = bars.reduce((sum, bar) => sum + bar, 0) / bars.length;
       return {
         ...base,
         eyeOpen: 0.98 * (1 - blink),
         bars,
-        mouthOpen: clamp01(0.12 + mean * 0.7 + loud * 0.2),
+        mouthOpen: clamp01(0.1 + mean * 0.55 + loud * 0.35),
         mouthCurve: 0.6,
-        ear: 0.4 + mean * 0.6,
-        crest: 0.5 + mean * 0.5,
-        cheek: 0.45 + mean * 0.25,
-        glow: 0.5 + mean * 0.35,
+        ear: 0.35 + mean * 0.45 + loud * 0.2,
+        crest: 0.45 + mean * 0.35 + loud * 0.2,
+        cheek: 0.45 + mean * 0.2 + loud * 0.1,
+        glow: 0.42 + mean * 0.25 + loud * 0.33,
         bob: Math.sin(t * 2) * 0.04,
         tilt: Math.sin(t * 1) * 1.2,
       };
@@ -290,9 +293,9 @@ export function faceFor(state: FaceState, level = 0, tickMs = 0): JarvisExpressi
         eyeOpen: 0,
         mouthCurve: 0.3,
         cheek: 0.12,
-        crest: 0.12,
-        ear: 0.06,
-        glow: 0.12,
+        crest: 0.1 + breathe(tickMs, 8) * 0.08,
+        ear: 0.05 + breathe(tickMs, 7) * 0.04,
+        glow: 0.1 + breathe(tickMs, 8) * 0.08,
         bob: (breathe(tickMs, 7) - 0.5) * 0.05,
       };
 
