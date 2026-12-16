@@ -803,7 +803,7 @@ export default function LiveFamilyMap({
           const label = peopleAtPlace[index].label;
           const button = document.createElement('button');
           button.type = 'button';
-          button.className = 'flex min-h-11 w-full items-center gap-1 rounded px-2 text-left text-xs hover:bg-black/10';
+          button.className = 'flex min-h-11 w-full items-center gap-1 rounded px-2 text-left text-xs map-popup-pick';
           button.setAttribute('aria-label', `Show options for ${label}`);
           const name = document.createElement('strong');
           name.textContent = label;

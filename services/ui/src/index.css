@@ -68,6 +68,11 @@ body {
 .maplibregl-popup .maplibregl-popup-content {
   color: #1e293b;
 }
+/* Names in a place popup. The popup is always white, so the hover tint must not follow the theme. */
+.map-popup-pick:hover,
+.map-popup-pick:focus-visible {
+  background-color: rgba(15, 23, 42, 0.08);
+}
 
 /* On the phone Wander map the credit collapses to an info button. It is still
    a control, so give it the same thumb-sized target as the zoom buttons. The
