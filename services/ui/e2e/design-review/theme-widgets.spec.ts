@@ -3,6 +3,7 @@ import { seedAuth } from '../fixtures/mediaMocks';
 import { mockHome } from '../fixtures/homeMocks';
 import { mockHealth } from '../fixtures/healthMocks';
 import { mockDashboard } from '../fixtures/dashboardMocks';
+import { trackNetwork } from '../fixtures/quietNetwork';
 
 // Visual QA of the new themes across EVERY app route.
 // Captures desktop + mobile for each theme so a vision model can review them.
@@ -43,8 +44,9 @@ for (const theme of THEMES) {
       await mockHealth(page);
       await mockDashboard(page);
       await seedAuth(page);
+      const quiet = trackNetwork(page);
       await page.goto(route);
-      await page.waitForLoadState('networkidle');
+      await quiet();
       await page.waitForTimeout(700);
       await page.evaluate((t) => {
         const el = document.documentElement;
