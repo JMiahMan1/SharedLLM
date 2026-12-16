@@ -132,7 +132,8 @@ describe('NavigationView', () => {
 
   it('renders the turn, Then lanes, remaining steps, and End', async () => {
     const { onEnd } = renderView({ position: positionAt(200) });
-    expect(await screen.findByTestId('nav-instruction')).toHaveTextContent('Turn left onto Mill Avenue');
+    // Progress is worked out a tick after the first draw, which shows the destination until then.
+    await waitFor(() => expect(screen.getByTestId('nav-instruction')).toHaveTextContent('Turn left onto Mill Avenue'));
     expect(screen.getByTestId('nav-turn-distance')).toHaveTextContent('350 ft');
     expect(screen.getByTestId('nav-turn-arrow')).toHaveAttribute('data-direction', 'left');
     const then = screen.getByTestId('nav-then');
