@@ -7,7 +7,7 @@
 export function guardianInsights(username: string, days = 14) {
   const daily = Array.from({ length: days }, (_, i) => {
     const d = new Date();
-    d.setDate(d.getDate() - i);
+    d.setDate(d.getDate() - (days - 1 - i)); // oldest first, as identity sends them
     const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     return {
       day, limit_min: 120, used_min: 95, over_min: 0, under_min: 25,
