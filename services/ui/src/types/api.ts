@@ -5215,6 +5215,61 @@ export type WorkspaceChatPart =
   | { type: 'mission'; mission_id: number; status?: string }
   | { type: 'error'; text: string };
 
+export interface AlpacaModelOption {
+  id: string;
+  loaded?: boolean;
+  context?: number | null;
+  size_gb?: number | null;
+}
+
+export interface WorkspaceCuratorJob {
+  id: string;
+  state: string;
+  kind?: string | null;
+  model?: string | null;
+  worktree?: string | null;
+  updated_at?: string | null;
+  summary?: string | null;
+}
+
+export interface WorkspaceServiceCard {
+  id: string;
+  name: string;
+  category: string;
+  status: string;
+  description: string;
+  default_mode: WorkspaceAskMode;
+  prompt?: string;
+  action?: 'open_tools' | 'pull_notes' | 'open_studio';
+  route?: string;
+}
+
+export interface WorkspaceIntegrationsSnapshot {
+  workspace_id: string;
+  alpaca: {
+    status: string;
+    proxy_url: string;
+    loaded_models: string[];
+    models: AlpacaModelOption[];
+    gpu?: {
+      name?: string;
+      vram_used_mb?: number;
+      vram_total_mb?: number;
+    } | null;
+  };
+  curator: {
+    status: string;
+    configured: boolean;
+    privacy: 'private' | 'dev' | string;
+    enabled_for_workspace: boolean;
+    auth_broker_ready: boolean;
+    worktree?: string | null;
+    jobs: WorkspaceCuratorJob[];
+    workspace_jobs: WorkspaceCuratorJob[];
+  };
+  services: WorkspaceServiceCard[];
+}
+
 export interface WorkspaceChatMessage {
   id?: number;
   role: 'user' | 'assistant';

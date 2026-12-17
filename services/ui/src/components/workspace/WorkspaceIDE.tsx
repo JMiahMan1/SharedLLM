@@ -59,6 +59,7 @@ import type {
   WorkspaceAskMode,
   WorkspaceChatSummary,
   WorkspaceFileEntry,
+  WorkspaceIntegrationsSnapshot,
 } from '../../types/api';
 import { detectLanguage } from '../../lib/editorLanguages';
 import {
@@ -78,6 +79,7 @@ import { OdfViewer } from './viewers/OdfViewer';
 import { ExcelViewer } from './viewers/ExcelViewer';
 import { TerminalPane } from './viewers/TerminalPane';
 import WorkspaceArtifactsPanel from './WorkspaceArtifactsPanel';
+import WorkspaceIntegrationsPanel from './WorkspaceIntegrationsPanel';
 import { WorkspaceSecrets } from './WorkspaceSecrets';
 import {
   readWorkspaceSession,
@@ -120,7 +122,7 @@ interface WorkspaceIDEProps {
   initialSession?: WorkspaceSession | null;
 }
 
-type View = 'explorer' | 'artifacts' | 'git' | 'tools' | 'chat' | 'terminal';
+type View = 'explorer' | 'artifacts' | 'git' | 'tools' | 'integrations' | 'chat' | 'terminal';
 
 // A single open editor tab. Text tabs cache their buffer so switching tabs
 // preserves edits; image tabs cache an object URL for preview.
@@ -204,6 +206,7 @@ const ACTIVITY: { id: View; icon: typeof FolderOpen; label: string }[] = [
   { id: 'artifacts', icon: Package, label: 'Artifacts' },
   { id: 'git', icon: GitBranch, label: 'Source Control' },
   { id: 'tools', icon: Wrench, label: 'Tools' },
+  { id: 'integrations', icon: Cpu, label: 'Alpaca & Hub' },
   { id: 'terminal', icon: Terminal, label: 'Terminal' },
   { id: 'chat', icon: MessageSquare, label: 'Chat' },
 ];
@@ -315,9 +318,34 @@ export default function WorkspaceIDE({
   );
   const [layoutMode, setLayoutMode] = useState<'chat' | 'ide'>('ide');
   const [tabletDrawerOpen, setTabletDrawerOpen] = useState(false);
+  const [integrations, setIntegrations] = useState<WorkspaceIntegrationsSnapshot | null>(null);
+  const [integrationsLoading, setIntegrationsLoading] = useState(false);
+  const [selectedModel, setSelectedModel] = useState('');
   useEffect(() => {
     setWorkspacePrivacy(workspace.privacy === 'dev' ? 'dev' : 'private');
   }, [workspace.id, workspace.privacy]);
+
+  const loadIntegrations = useCallback(async () => {
+    setIntegrationsLoading(true);
+    try {
+      const snap = await api.getWorkspaceIntegrations(workspace.id);
+      setIntegrations(snap);
+    } catch {
+      // Non-fatal: workspace IDE still works offline from Alpaca/Hub probe.
+    } finally {
+      setIntegrationsLoading(false);
+    }
+  }, [workspace.id]);
+
+  useEffect(() => {
+    void loadIntegrations();
+  }, [loadIntegrations, workspacePrivacy]);
+
+  useEffect(() => {
+    if (activeView === 'integrations') {
+      void loadIntegrations();
+    }
+  }, [activeView, loadIntegrations]);
   const [phoneSheet, setPhoneSheet] = useState<'folder' | 'row' | 'editor' | null>(null);
   const [sheetEntry, setSheetEntry] = useState<WorkspaceFileEntry | null>(null);
   const [pullNotesOpen, setPullNotesOpen] = useState(false);
@@ -2370,6 +2398,23 @@ export default function WorkspaceIDE({
           >
             {workspacePrivacy === 'dev' ? 'Dev · Curator' : 'Private · Local'}
           </button>
+          {selectedModel && (
+            <button
+              type="button"
+              onClick={() => {
+                setLayoutMode('ide');
+                setActiveView('integrations');
+                if (isTablet) setTabletDrawerOpen(true);
+                if (isPhone) setMobilePane('panel');
+              }}
+              title={`Active Alpaca model override: ${selectedModel}`}
+              data-testid="ws-active-model-pill"
+              className="hidden md:inline-flex shrink-0 items-center gap-1 rounded-full border border-indigo-400/35 bg-indigo-500/15 px-2 py-0.5 text-[10px] font-medium text-indigo-200 hover:bg-indigo-500/25 max-w-[160px]"
+            >
+              <Cpu size={10} className="shrink-0" />
+              <span className="truncate">{selectedModel}</span>
+            </button>
+          )}
           <span className="text-xs text-slate-500 truncate hidden xl:inline">
             {workspace.resolved_path ?? workspace.local_path}
           </span>
@@ -2419,6 +2464,18 @@ export default function WorkspaceIDE({
           <button
             onClick={() => {
               setLayoutMode('ide');
+              setActiveView('integrations');
+              setMobilePane('panel');
+            }}
+            className="md:hidden flex items-center gap-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 justify-center rounded-lg px-2 text-indigo-300 hover:text-white hover:bg-white/10"
+            aria-label="Alpaca & Hub"
+            title="Alpaca & SharedLLM Hub"
+          >
+            <Cpu size={16} />
+          </button>
+          <button
+            onClick={() => {
+              setLayoutMode('ide');
               setActiveView('tools');
               setMobilePane('panel');
             }}
@@ -2455,6 +2512,7 @@ export default function WorkspaceIDE({
             onClose={() => setShowSecrets(false)}
             onUpdated={(u) => {
               if (u.privacy) setWorkspacePrivacy(u.privacy);
+              void loadIntegrations();
             }}
           />
         )}
@@ -3019,6 +3077,33 @@ export default function WorkspaceIDE({
                 </pre>
               )}
             </div>
+          )}
+
+          {activeView === 'integrations' && (
+            <WorkspaceIntegrationsPanel
+              workspaceId={workspace.id}
+              snapshot={integrations}
+              loading={integrationsLoading}
+              selectedModel={selectedModel}
+              onSelectModel={setSelectedModel}
+              onRefresh={() => void loadIntegrations()}
+              onStartChat={(prompt, mode) => {
+                setTabletDrawerOpen(false);
+                setLayoutMode('chat');
+                void startChat(prompt, mode);
+              }}
+              onOpenSecrets={() => setShowSecrets(true)}
+              onServiceAction={(action) => {
+                if (action === 'pull_notes') {
+                  setPullNotesOpen(true);
+                  return;
+                }
+                setLayoutMode('ide');
+                setActiveView('tools');
+                if (isTablet) setTabletDrawerOpen(true);
+                if (isPhone) setMobilePane('panel');
+              }}
+            />
           )}
 
           {activeView === 'chat' && (
@@ -3776,6 +3861,9 @@ export default function WorkspaceIDE({
                     onTitle={(title) => setChatTitle(chatId, title)}
                     onRunningChange={(running) => setChatRunning(chatId, running)}
                     onOpenSecrets={() => setShowSecrets(true)}
+                    availableModels={integrations?.alpaca.models ?? []}
+                    selectedModel={selectedModel}
+                    onSelectModel={setSelectedModel}
                   />
                 </div>
               );

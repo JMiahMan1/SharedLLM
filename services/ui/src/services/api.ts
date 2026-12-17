@@ -165,6 +165,7 @@ import type {
   WorkspaceChat,
   WorkspaceChatEvent,
   WorkspaceChatSummary,
+  WorkspaceIntegrationsSnapshot,
   RavenConfig,
   MediaGroup,
   LightPattern,
@@ -5862,11 +5863,27 @@ export const api = {
   async streamWorkspaceChatTurn(
     workspaceId: string,
     chatId: string,
-    body: { message: string; mode: WorkspaceAskMode },
+    body: { message: string; mode: WorkspaceAskMode; model?: string | null },
     onEvent: (event: WorkspaceChatEvent) => void,
     signal?: AbortSignal,
   ): Promise<void> {
     await postNdjson(`/api/workspaces/${workspaceId}/chats/${chatId}/turn`, body, onEvent, signal, 'Chat turn failed');
+  },
+
+  async getWorkspaceIntegrations(workspaceId: string): Promise<WorkspaceIntegrationsSnapshot> {
+    const resp = await apiClient.get(`/api/workspaces/${workspaceId}/integrations`);
+    return resp.data;
+  },
+
+  async getWorkspaceCuratorJob(
+    workspaceId: string,
+    jobId: string,
+  ): Promise<{
+    job: Record<string, unknown>;
+    recent_events: Array<{ sequence?: number; type?: string; summary?: string }>;
+  }> {
+    const resp = await apiClient.get(`/api/workspaces/${workspaceId}/curator/jobs/${jobId}`);
+    return resp.data;
   },
 
   /** A study answer as it is written: start, text pieces, then done or error. */

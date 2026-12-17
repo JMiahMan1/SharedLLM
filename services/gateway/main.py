@@ -13614,6 +13614,7 @@ async def _run_workspace_turn(
     *,
     history: list[dict[str, str]] | None = None,
     system_override: str | None = None,
+    model_override: str | None = None,
     event_callback=None,
 ) -> dict:
     """One workspace turn in whichever mode fits, shared by /ask and chat tabs.
@@ -13686,6 +13687,7 @@ async def _run_workspace_turn(
             query=query,
             system=system,
             creds=creds,
+            coding_model=model_override or None,
             workspace_id=workspace_id,
             rag_context=context,
         )
@@ -13702,7 +13704,7 @@ async def _run_workspace_turn(
         }
 
     if mode == "librarian":
-        model = await get_librarian_model()
+        model = model_override or await get_librarian_model()
         # No curriculum: this turn cannot create a workspace, run a shell command
         # or dispatch a mission, so the protocol lessons and toolchain inventory
         # are pure overhead -- and they are appended outside the search-hit
@@ -13719,7 +13721,7 @@ async def _run_workspace_turn(
             include_library=True,
         )
     else:
-        model = await get_assistant_model()
+        model = model_override or await get_assistant_model()
         context = ""
     if event_callback:
         await event_callback({"type": "model", "model": model, "context_chars": len(context or "")})
@@ -13790,8 +13792,16 @@ async def ask_in_workspace(workspace_id: str, request: Request):
     if not query:
         raise HTTPException(status_code=400, detail="A query is required.")
     requested_mode = _requested_workspace_mode(body)
+    model_override = str(body.get("model") or "").strip() or None
     try:
-        return await _run_workspace_turn(workspace_id, creds, query, requested_mode, system_override=body.get("system"))
+        return await _run_workspace_turn(
+            workspace_id,
+            creds,
+            query,
+            requested_mode,
+            system_override=body.get("system"),
+            model_override=model_override,
+        )
     except InferenceUnavailable as exc:
         raise HTTPException(status_code=503, detail=_inference_failure_text(exc)) from exc
 
@@ -13855,6 +13865,7 @@ async def workspace_chat_turn(workspace_id: str, chat_id: str, request: Request)
     if not message:
         raise HTTPException(status_code=400, detail="A message is required.")
     requested_mode = _requested_workspace_mode(body)
+    model_override = str(body.get("model") or "").strip() or None
 
     chat = await _chat_call(request, "GET", f"/{chat_id}")
     history = history_from(chat.get("messages", []))
@@ -13883,7 +13894,15 @@ async def workspace_chat_turn(workspace_id: str, chat_id: str, request: Request)
 
     async def run() -> None:
         try:
-            result = await _run_workspace_turn(workspace_id, creds, message, requested_mode, history=history, event_callback=emit)
+            result = await _run_workspace_turn(
+                workspace_id,
+                creds,
+                message,
+                requested_mode,
+                history=history,
+                model_override=model_override,
+                event_callback=emit,
+            )
             if result.get("mission_id"):
                 meta["mission_id"] = result["mission_id"]
                 answer = f"Raven mission #{result['mission_id']} is running in the background. Its progress shows here and in the Missions list."
@@ -13955,6 +13974,59 @@ async def proxy_curator_broker(workspace_id: str, subpath: str, request: Request
         if resp.status >= 400:
             raise HTTPException(status_code=resp.status, detail=data.get("detail", data))
         return data
+
+
+@app.get("/api/workspaces/{workspace_id}/integrations")
+async def get_workspace_integrations(workspace_id: str, request: Request):
+    """Live Alpaca engine, Curator jobs/broker status, and SharedLLM service hub for a workspace."""
+    from services.gateway import workspace_api, workspace_integrations
+    from services.gateway.orchestrator import get_llm_settings
+
+    creds = await _resolve_identity_from_request(request)
+    if not creds:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    user = str(creds.get("user") or "").strip()
+    is_admin = bool(creds.get("is_admin"))
+    status, body = await workspace_api.request(
+        f"/workspaces?rag_user={quote(user, safe='')}", {}, method="GET"
+    )
+    if status >= 400 or not isinstance(body, dict):
+        raise HTTPException(status_code=502, detail="Could not load workspaces")
+    items = body.get("workspaces") or []
+    ws = next(
+        (
+            item
+            for item in items
+            if isinstance(item, dict)
+            and (item.get("id") == workspace_id or item.get("display_name") == workspace_id)
+        ),
+        None,
+    )
+    if ws is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    settings = await get_llm_settings()
+    return await workspace_integrations.build_workspace_integrations(ws, settings, is_admin=is_admin)
+
+
+@app.get("/api/workspaces/{workspace_id}/curator/jobs/{job_id}")
+async def get_workspace_curator_job(workspace_id: str, job_id: str, request: Request):
+    """Fetch one Curator job and its recent events for display inside Workspaces (admin only)."""
+    from services.gateway import harness_bridge
+
+    creds = await _resolve_identity_from_request(request)
+    if not creds or not creds.get("is_admin"):
+        raise HTTPException(status_code=403, detail="Admin access required.")
+    raw = await harness_bridge.delegate_to_curator(
+        "status",
+        ResolvedCredentials(**creds),
+        source_harness="workspace",
+        job_id=job_id,
+        workspace_id=workspace_id,
+    )
+    try:
+        return json.loads(raw)
+    except Exception:
+        return {"status": "ERROR", "summary": str(raw)}
 
 
 @app.post("/api/storage/mirror")
