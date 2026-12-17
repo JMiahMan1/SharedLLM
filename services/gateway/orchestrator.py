@@ -16,6 +16,7 @@ from services import config as runtime_config
 from services.common.backend_health import BackendUnavailable
 from services.common.circuit_breaker import CircuitOpenError, get_breaker
 from services.common.rag_collections import HOME_DEVICES, canonical_collection
+from services.common.text_style import clean_jarvis_prose
 from services.gateway import context_router, library_names, prompt_budget, tool_cache, voice_outcomes
 from services.gateway import reasoning_effort as reff
 from services.gateway.config import (
@@ -3612,7 +3613,7 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
             if chunk_callback and turn == 0 and gate is None and not (prose_gate and prose_gate.streamed):
                 clean_ans = strip_json_from_response(ans)
                 from services.gateway.llm_providers import strip_thinking_blocks
-                clean_ans = honest_reply(query, strip_thinking_blocks(clean_ans), device_runs)
+                clean_ans = clean_jarvis_prose(honest_reply(query, strip_thinking_blocks(clean_ans), device_runs))
                 if clean_ans:
                     await chunk_callback({"type": "content", "text": clean_ans})
             break
@@ -3758,7 +3759,7 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
                                           else (gate.feed if gate is not None else chunk_callback), tool_result)
             if gate is not None:
                 await gate.end_call()
-            final_answer = honest_reply(query, closing, device_runs)
+            final_answer = clean_jarvis_prose(honest_reply(query, closing, device_runs))
             await _record_sim_result(
                 final_answer,
                 success=pending_tool_error is None and not _reply_is_failure(final_answer),
@@ -3769,7 +3770,7 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
     log.info(f"[_single_turn_inference] Final answer length: {len(ans)} chars, preview: {ans[:200]}")
     final_clean = strip_json_from_response(ans)
     from services.gateway.llm_providers import strip_thinking_blocks
-    cleaned = honest_reply(query, strip_thinking_blocks(final_clean), device_runs)
+    cleaned = clean_jarvis_prose(honest_reply(query, strip_thinking_blocks(final_clean), device_runs))
     if not cleaned.strip() and 'tool_result' in locals() and tool_result:
         try:
             res_obj = json.loads(tool_result)

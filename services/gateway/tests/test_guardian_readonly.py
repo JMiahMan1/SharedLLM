@@ -54,7 +54,7 @@ async def test_guardian_status_explains_telemetry_outage_and_alerts_admins(monke
 
 async def test_guardian_status_refuses_child_checking_sibling(monkeypatch):
     async def fake_rules(_client, *, requester, subject, day):
-        return 403, {"detail": "Only a parent can see another member's Guardian settings"}
+        return 403, {"detail": "Only an admin can view another member's Guardian settings"}
 
     async def fake_health(_client):
         return {"identity": "OK", "telemetry": "OK"}, []
@@ -64,7 +64,7 @@ async def test_guardian_status_refuses_child_checking_sibling(monkeypatch):
 
     out = await gr.guardian_status({"member": "madelyn"}, requester="zachary")
     assert "can't check madelyn's Guardian settings" in out
-    assert "unless a parent asks" in out
+    assert "unless an admin asks" in out
 
 
 async def test_jarvis_health_reports_down_services_and_impacts(monkeypatch):

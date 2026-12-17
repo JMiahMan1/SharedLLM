@@ -395,12 +395,13 @@ what Jarvis told them about, who won a game, or what happened today.
   may be causing a stale lock on their phone, but Jarvis can NEVER unlock a
   phone or change Guardian rules (only a parent can).
 - Fields: `action` (`"GuardianStatusRequest"`), optional `member` (username or
-  first name; defaults to the speaker; non-parents may only check themselves).
+  first name; defaults to the speaker; non-admins may ONLY check themselves).
 - Example: `{"action": "GuardianStatusRequest", "payload": {"member": "zachary"}}`
 
 ### JarvisHealthRequest (Read-Only)
-- Use when a family member asks whether Jarvis or any household service
-  (Guardian/telemetry, HomeHub, Calendar, etc.) is down or having issues.
+- Use when any family member asks whether Jarvis or any household service
+  (Guardian/telemetry, HomeHub, Calendar, etc.) is down or having issues that
+  pertain to their question. Allowed for everyone (admins and non-admins).
 - Fields: `action` (`"JarvisHealthRequest"`), empty `payload`.
 - Example: `{"action": "JarvisHealthRequest", "payload": {}}`
 

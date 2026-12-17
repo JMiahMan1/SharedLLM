@@ -212,7 +212,7 @@ async def guardian_status(
     if not who_asks:
         return (
             "I couldn't tell who is asking, so I can't look up Guardian settings right now. "
-            "(Guardian lookups are strictly read-only and scoped to your own account unless you are a parent.)"
+            "(Guardian lookups are strictly read-only and limited to your own account unless you are an admin.)"
         )
 
     now = _household_now()
@@ -225,8 +225,8 @@ async def guardian_status(
 
         if rules_code == 403:
             return (
-                f"I can't check {target}'s Guardian settings for {who_asks} — "
-                "read-only Guardian checks are limited to your own device unless a parent asks."
+                f"I can't check {target}'s Guardian settings for {who_asks}: "
+                "read-only Guardian checks are limited to your own account unless an admin asks."
             )
         if rules_code == 404:
             return f"I couldn't find a family member named '{target}' in Jarvis Identity."
@@ -336,7 +336,7 @@ async def guardian_status(
 
     lines.append(
         "- Note: Jarvis has strictly READ-ONLY access to Guardian and cannot unlock phones, grant extra minutes, "
-        "or change rules — only a parent can."
+        "or change rules. Only a parent can do that."
     )
     return "\n".join(lines)
 
