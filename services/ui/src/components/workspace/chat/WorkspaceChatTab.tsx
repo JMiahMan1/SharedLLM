@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDown, Loader2, MessageSquare } from 'lucide-react';
+import {
+  ArrowDown,
+  BookOpen,
+  Cpu,
+  FlaskConical,
+  GitBranch,
+  Home,
+  Loader2,
+  Lock,
+  Palette,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
 import type { WorkspaceAskMode, WorkspaceChat, WorkspaceChatMessage } from '../../../types/api';
@@ -7,30 +19,111 @@ import ChatComposer from './ChatComposer';
 import ChatTranscript from './ChatTranscript';
 import { emptyTurn, foldEvent, type LiveTurn } from './chatParts';
 import { PHONE_QUERY, useMediaQuery } from '../../../hooks/useMediaQuery';
+import { cn } from '../../../lib/utils';
 
 interface WorkspaceChatTabProps {
   workspaceId: string;
+  workspaceName?: string;
+  workspacePrivacy?: 'private' | 'dev';
   chatId: string;
   /** A first message to send as soon as the tab opens (a chat started from the sidebar). */
   initial?: { message: string; mode: WorkspaceAskMode } | null;
   onInitialSent?: () => void;
   onTitle?: (title: string) => void;
   onRunningChange?: (running: boolean) => void;
+  onOpenSecrets?: () => void;
 }
+
+interface QuickActionCard {
+  id: string;
+  title: string;
+  subtitle: string;
+  prompt: string;
+  mode: WorkspaceAskMode;
+  icon: typeof FlaskConical;
+  accent: string;
+  devOnly?: boolean;
+}
+
+const QUICK_ACTIONS: QuickActionCard[] = [
+  {
+    id: 'tests',
+    title: 'Run Tests & Fix',
+    subtitle: 'Execute test suite, diagnose failures & verify',
+    prompt: 'Run the test suite in this workspace, diagnose any failures, fix them, and verify everything passes.',
+    mode: 'raven',
+    icon: FlaskConical,
+    accent: 'text-indigo-300 border-indigo-500/25 bg-indigo-500/10 hover:bg-indigo-500/15',
+  },
+  {
+    id: 'git',
+    title: 'Git Diff & Review',
+    subtitle: 'Inspect branch status, diff, and code risks',
+    prompt: 'Check git status and git diff in this workspace, then summarize changes and flag any bugs or edge cases.',
+    mode: 'single_task',
+    icon: GitBranch,
+    accent: 'text-sky-300 border-sky-500/25 bg-sky-500/10 hover:bg-sky-500/15',
+  },
+  {
+    id: 'studio',
+    title: 'Studio Creator',
+    subtitle: 'Build a slide deck, canvas game, image, or audio',
+    prompt: 'Use Studio tools to create a polished ',
+    mode: 'single_task',
+    icon: Palette,
+    accent: 'text-fuchsia-300 border-fuchsia-500/25 bg-fuchsia-500/10 hover:bg-fuchsia-500/15',
+  },
+  {
+    id: 'library',
+    title: 'Library & Bible',
+    subtitle: 'Search books, scripture, notes & stored lessons',
+    prompt: 'Search my library, scripture references, and workspace notes for ',
+    mode: 'librarian',
+    icon: BookOpen,
+    accent: 'text-teal-300 border-teal-500/25 bg-teal-500/10 hover:bg-teal-500/15',
+  },
+  {
+    id: 'home',
+    title: 'HomeHub & ESPHome',
+    subtitle: 'Check devices, sensors, or validate ESPHome YAML',
+    prompt: 'Check HomeHub device status or validate ESPHome configs for ',
+    mode: 'single_task',
+    icon: Home,
+    accent: 'text-amber-300 border-amber-500/25 bg-amber-500/10 hover:bg-amber-500/15',
+  },
+  {
+    id: 'curator',
+    title: 'Offload to Curator',
+    subtitle: 'Free hosted frontier models · zero-secret broker',
+    prompt: 'Implement and verify (with tests) the following non-private change: ',
+    mode: 'curator',
+    icon: Cpu,
+    accent: 'text-emerald-300 border-emerald-500/25 bg-emerald-500/10 hover:bg-emerald-500/15',
+    devOnly: true,
+  },
+];
 
 /**
  * One workspace chat, open as a tab: the conversation so far, the turn
- * streaming now (thinking, tool steps, text), and a composer to answer.
- *
- * Modelled on the coding-agent harnesses: messages are typed parts (OpenCode),
- * a message typed while a turn runs is queued and sent after it (Pi's
- * follow-up), and Stop ends the turn on the server too.
+ * streaming now (thinking, tool steps, text), an OpenWebUI / Antigravity-style
+ * welcome launcher when empty, and a slash-command composer to answer.
  */
-export default function WorkspaceChatTab({ workspaceId, chatId, initial, onInitialSent, onTitle, onRunningChange }: WorkspaceChatTabProps) {
+export default function WorkspaceChatTab({
+  workspaceId,
+  workspaceName,
+  workspacePrivacy = 'private',
+  chatId,
+  initial,
+  onInitialSent,
+  onTitle,
+  onRunningChange,
+  onOpenSecrets,
+}: WorkspaceChatTabProps) {
   const [chat, setChat] = useState<WorkspaceChat | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [live, setLive] = useState<LiveTurn | null>(null);
   const [queue, setQueue] = useState<{ message: string; mode: WorkspaceAskMode }[]>([]);
+  const [draftSeed, setDraftSeed] = useState<{ text: string; mode?: WorkspaceAskMode; seq: number } | null>(null);
   const queueRef = useRef<{ message: string; mode: WorkspaceAskMode }[]>([]);
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -40,9 +133,8 @@ export default function WorkspaceChatTab({ workspaceId, chatId, initial, onIniti
   const isPhone = useMediaQuery(PHONE_QUERY);
 
   const running = live !== null;
+  const isDev = workspacePrivacy === 'dev';
 
-  // The parent passes fresh callbacks each render; read the latest without
-  // making them effect dependencies (that reloaded the chat on every render).
   const callbacks = useRef({ onTitle, onRunningChange, onInitialSent });
   useEffect(() => {
     callbacks.current = { onTitle, onRunningChange, onInitialSent };
@@ -67,12 +159,8 @@ export default function WorkspaceChatTab({ workspaceId, chatId, initial, onIniti
     };
   }, [workspaceId, chatId]);
 
-  // Leaving the tab for good stops its turn, like closing a terminal stops its job.
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  // Follow the conversation while the reader is at the bottom; leave them be if they scrolled up.
-  // Read the latest length inside the effect so the "new messages" pill is not
-  // cleared by a re-render that did not change the transcript.
   const messageCount = chat?.messages.length ?? 0;
   useEffect(() => {
     const el = scrollRef.current;
@@ -122,8 +210,6 @@ export default function WorkspaceChatTab({ workspaceId, chatId, initial, onIniti
       } catch (e: unknown) {
         if (!controller.signal.aborted) toast.error(e instanceof Error ? e.message : 'The turn failed');
       }
-      // The stored reply is authoritative; if it never arrived (stopped, or the
-      // stream broke), keep what streamed so the work is not lost from view.
       const fallback: WorkspaceChatMessage = {
         role: 'assistant',
         parts: turn.liveText ? [...turn.parts, { type: 'text', text: turn.liveText }] : turn.parts,
@@ -132,17 +218,12 @@ export default function WorkspaceChatTab({ workspaceId, chatId, initial, onIniti
       setChat((c) => (c ? { ...c, messages: [...c.messages, finished ?? fallback] } : c));
       setLive(null);
       abortRef.current = null;
-      // The first message names the chat on the server; pick that up for the tab.
       api.getWorkspaceChat(workspaceId, chatId).then((c) => callbacks.current.onTitle?.(c.title)).catch(() => {});
       return controller.signal.aborted ? 'stopped' : 'finished';
     },
     [workspaceId, chatId],
   );
 
-  /**
-   * Run a turn, then each queued follow-up in order (Pi's follow-up queue).
-   * Stop pauses the queue: whatever is queued waits for the next turn you send.
-   */
   const send = useCallback(
     async (message: string, mode: WorkspaceAskMode) => {
       let next: { message: string; mode: WorkspaceAskMode } | undefined = { message, mode };
@@ -175,8 +256,6 @@ export default function WorkspaceChatTab({ workspaceId, chatId, initial, onIniti
     const answer = message.parts.filter((p) => p.type === 'text').map((p) => (p as { text: string }).text).join('\n');
     const question = [...(chat?.messages ?? [])].reverse().find((m) => m.role === 'user');
     const asked = question?.parts.map((p) => (p.type === 'text' ? p.text : '')).join('\n') ?? '';
-    // Brief Raven with the question and the answer, so the mission does not
-    // start the research over from nothing.
     submit(
       [
         'Carry this out as a mission. A quick pass already answered it; reuse what it found.',
@@ -190,7 +269,7 @@ export default function WorkspaceChatTab({ workspaceId, chatId, initial, onIniti
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col" data-testid="workspace-chat-tab">
+    <div className="flex h-full min-h-0 flex-col bg-[#0a0e1a]" data-testid="workspace-chat-tab">
       <div
         ref={scrollRef}
         onScroll={(e) => {
@@ -199,7 +278,7 @@ export default function WorkspaceChatTab({ workspaceId, chatId, initial, onIniti
           stickRef.current = nearBottom;
           if (nearBottom) setHasNew(false);
         }}
-        className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-6 sm:py-4"
+        className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6"
       >
         <div className="mx-auto max-w-3xl">
           {loadError ? (
@@ -209,17 +288,80 @@ export default function WorkspaceChatTab({ workspaceId, chatId, initial, onIniti
               <Loader2 size={14} className="animate-spin" /> Loading chat...
             </p>
           ) : chat.messages.length === 0 && !live ? (
-            <div className="py-16 text-center text-slate-500">
-              <MessageSquare className="mx-auto mb-3 text-slate-600" size={28} />
-              <p className="text-sm">Ask a question or describe a task for this workspace.</p>
-              <p className="mt-1 text-xs">Jarvis shows its thinking and each tool it uses as it works.</p>
+            <div className="py-4 sm:py-10 space-y-6" data-testid="workspace-chat-welcome">
+              <div className="text-center space-y-2">
+                <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] font-medium text-slate-300">
+                  <Sparkles size={12} className="text-indigo-400" />
+                  <span>{workspaceName || workspaceId}</span>
+                  <span className="text-slate-600">·</span>
+                  <button
+                    type="button"
+                    onClick={onOpenSecrets}
+                    className={cn(
+                      'inline-flex items-center gap-1 font-semibold transition-colors',
+                      isDev ? 'text-emerald-300 hover:text-emerald-200' : 'text-amber-300 hover:text-amber-200',
+                    )}
+                  >
+                    {isDev ? <ShieldCheck size={12} /> : <Lock size={12} />}
+                    {isDev ? 'Dev · Curator Broker' : 'Private · Local Only'}
+                  </button>
+                </div>
+                <h2 className="text-lg sm:text-xl font-semibold text-white">
+                  What would you like to build or explore?
+                </h2>
+                <p className="mx-auto max-w-lg text-xs sm:text-sm text-slate-400">
+                  Chat directly with Jarvis, run local Raven missions, or type <span className="font-mono text-indigo-300">/</span> for tools &amp; integrations.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {QUICK_ACTIONS.map((card) => {
+                  const Icon = card.icon;
+                  const locked = Boolean(card.devOnly && !isDev);
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      onClick={() => {
+                        if (locked) {
+                          onOpenSecrets?.();
+                          return;
+                        }
+                        if (card.prompt.endsWith(' ')) {
+                          setDraftSeed({ text: card.prompt, mode: card.mode, seq: Date.now() });
+                        } else {
+                          submit(card.prompt, card.mode);
+                        }
+                      }}
+                      data-testid={`ws-quick-${card.id}`}
+                      className={cn(
+                        'group flex min-h-20 flex-col items-start justify-between rounded-2xl border p-3.5 text-left transition-all',
+                        locked
+                          ? 'border-white/10 bg-white/[0.02] text-slate-400 hover:bg-white/[0.05]'
+                          : card.accent,
+                      )}
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                          <Icon size={14} />
+                          {card.title}
+                        </span>
+                        {locked && <Lock size={12} className="text-slate-500" />}
+                      </div>
+                      <p className="mt-1.5 text-[11px] leading-snug text-slate-400">
+                        {locked ? 'Private workspace — tap to opt into Dev in Privacy settings' : card.subtitle}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           ) : (
             <ChatTranscript messages={chat.messages} live={live} onHandToRaven={handToRaven} />
           )}
         </div>
       </div>
-      <div className="relative shrink-0 border-t border-white/10 bg-[#0c1120] px-3 py-2 sm:px-6 sm:py-3">
+      <div className="relative shrink-0 border-t border-white/10 bg-[#0c1120] px-3 py-2.5 sm:px-6 sm:py-3">
         {isPhone && hasNew && (
           <button
             type="button"
@@ -239,6 +381,8 @@ export default function WorkspaceChatTab({ workspaceId, chatId, initial, onIniti
               queueRef.current = queueRef.current.filter((_, idx) => idx !== i);
               setQueue(queueRef.current);
             }}
+            workspacePrivacy={workspacePrivacy}
+            draftSeed={draftSeed}
             autoFocus
           />
         </div>

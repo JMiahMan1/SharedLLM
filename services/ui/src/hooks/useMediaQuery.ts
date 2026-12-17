@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
  * mirrors it cannot drift apart by one pixel.
  */
 export const PHONE_QUERY = '(max-width: 767px)';
+export const TABLET_QUERY = '(min-width: 768px) and (max-width: 1179px)';
 
 function matches(query: string): boolean {
   // jsdom has no matchMedia, and a browser can refuse a malformed query, so

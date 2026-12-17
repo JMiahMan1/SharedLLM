@@ -3214,6 +3214,7 @@ def _delegation_call(action_name: str, payload: dict, fallback_workspace_id: str
             "priority": prio,
             "job_id": text("job_id"),
             "is_non_private_confirmed": _delegation_bool(payload.get("is_non_private_confirmed"), False),
+            "workspace_id": workspace(),
         }
     return "delegate_notify", {
         "message": text("message"),
