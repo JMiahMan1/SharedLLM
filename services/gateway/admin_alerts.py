@@ -39,11 +39,18 @@ from typing import Any
 import aiohttp
 
 from services.common import notice_links, notify
-from services.config import ALERT_DESKTOP_DOWN_MINUTES, ALERT_TLS_DAYS, ALERT_TLS_HOSTS
+from services.config import (
+    ALERT_DESKTOP_DOWN_MINUTES,
+    ALERT_TLS_DAYS,
+    ALERT_TLS_HOSTS,
+    NTFY_TOKEN,
+    NTFY_URL,
+)
 from services.gateway.config import (
     ALPACA_ARCADE_URL,
     ALPACA_AUDIO_URL,
     ALPACA_WEB_URL,
+    IDENTITY_SVC,
     INTERNAL_SECRET,
     TELEMETRY_SVC,
 )
@@ -59,14 +66,81 @@ TLS_CHECK_SECONDS = 6 * 3600
 _TLS_TIMEOUT_SECONDS = 15
 
 
+async def _fallback_ntfy_admins(client: aiohttp.ClientSession, notice: dict[str, Any]) -> bool:
+    """Emergency direct-to-ntfy push to @admins when telemetry itself is unreachable.
+
+    Without this, an outage of ``sharedllm_telemetry`` silently traps its own
+    admin alert in the outbox until telemetry comes back up.
+    """
+    if not NTFY_URL or not NTFY_TOKEN or not IDENTITY_SVC:
+        return False
+    hdrs = {"X-Internal-Secret": INTERNAL_SECRET} if INTERNAL_SECRET else {}
+    try:
+        async with client.get(f"{IDENTITY_SVC}/api/internal/push/admins", headers=hdrs, timeout=_PROBE_TIMEOUT) as resp:
+            if resp.status != 200:
+                return False
+            admins = (await resp.json()).get("admins") or []
+    except Exception as exc:
+        log.warning("Emergency ntfy fallback could not list admins: %s", exc)
+        return False
+
+    sent_any = False
+    for admin_user in admins:
+        try:
+            async with client.get(
+                f"{IDENTITY_SVC}/api/internal/push/topic",
+                params={"username": admin_user},
+                headers=hdrs,
+                timeout=_PROBE_TIMEOUT,
+            ) as tresp:
+                if tresp.status != 200:
+                    continue
+                topic = (await tresp.json()).get("topic")
+            if not topic:
+                continue
+            body = {
+                "topic": topic,
+                "message": json.dumps(
+                    {
+                        "id": f"emergency-{int(time.time())}",
+                        "user": admin_user,
+                        "category": "admin",
+                        "title": str(notice.get("title") or "Jarvis alert"),
+                        "body": str(notice.get("body") or ""),
+                        "tag": notice.get("tag") or "admin:emergency",
+                        "priority": int(notice.get("priority") or 4),
+                        "created_at": datetime.now(UTC).isoformat(),
+                    },
+                    separators=(",", ":"),
+                ),
+                "title": str(notice.get("title") or "Jarvis alert")[:120],
+                "priority": int(notice.get("priority") or 4),
+                "tags": ["admin", "warning"],
+            }
+            async with client.post(
+                f"{NTFY_URL}/",
+                json=body,
+                headers={"Authorization": f"Bearer {NTFY_TOKEN}"},
+                timeout=_PROBE_TIMEOUT,
+            ) as presp:
+                if presp.status == 200:
+                    sent_any = True
+        except Exception as exc:
+            log.warning("Emergency ntfy fallback failed for %s: %s", admin_user, exc)
+    return sent_any
+
+
 async def notify_admins(client: aiohttp.ClientSession, notice: dict[str, Any]) -> bool:
-    """Send one admin notice through telemetry; True once telemetry accepted it.
+    """Send one admin notice through telemetry; falls back directly to ntfy if telemetry is down.
 
     ``notice`` carries title, body, tag, priority and optional data/actions;
     the recipient and category are always ``@admins`` / ``admin``.
     """
     payload = {"kind": "admin", **notice, "user": "@admins", "category": "admin"}
-    return await notify.send(payload, client=client, telemetry=TELEMETRY_SVC, secret=INTERNAL_SECRET)
+    delivered = await notify.send(payload, client=client, telemetry=TELEMETRY_SVC, secret=INTERNAL_SECRET)
+    if delivered:
+        return True
+    return await _fallback_ntfy_admins(client, notice)
 
 
 def _open_dashboard(section: str = "services") -> dict[str, Any]:

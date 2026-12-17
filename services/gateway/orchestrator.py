@@ -999,6 +999,9 @@ CURRENT_HARNESS: ContextVar[str] = ContextVar("single_turn_harness", default="sa
 #: True for the Explorer subagent's isolated turn: tools that could mutate are
 #: refused centrally (``harness_bridge.is_read_only_action``), not per tool.
 READ_ONLY_TURN: ContextVar[bool] = ContextVar("single_turn_read_only", default=False)
+#: Actual speaker inside a shared Family Talk room (e.g. "zachary" when TalkMonitor
+#: runs with system creds), so read-only Guardian lookups enforce per-member privacy.
+CURRENT_SPEAKER: ContextVar[str] = ContextVar("single_turn_speaker", default="")
 
 #: Inter-harness tools. They run in-process through harness_bridge, never over
 #: HTTP, and are deliberately absent from SINGLE_TURN_TOOL_ENDPOINTS.
@@ -1312,7 +1315,7 @@ async def process_full_orchestration(job_payload: dict[str, Any], chunk_callback
 
         job_priority = infer_priority_from_payload(job_payload)
         chapter_kw: dict[str, Any] = {"book_chapter": book_chapter} if book_chapter else {}
-        ans = await _single_turn_inference(query, model, full_system, rag_context, short_term, creds, chunk_callback, show_thinking=show_thinking, grounded=grounded, turn_note=turn_note, speech_stream=bool(job_payload.get("speech_stream")), context_sections=sections, budget_path="voice" if is_voice else "chat", priority=job_priority, persona=bool(job_payload.get("persona")), queue_timeout=job_payload.get("queue_timeout"), **chapter_kw)
+        ans = await _single_turn_inference(query, model, full_system, rag_context, short_term, creds, chunk_callback, show_thinking=show_thinking, grounded=grounded, turn_note=turn_note, speech_stream=bool(job_payload.get("speech_stream")), context_sections=sections, budget_path="voice" if is_voice else "chat", priority=job_priority, persona=bool(job_payload.get("persona")), queue_timeout=job_payload.get("queue_timeout"), speaker=str(job_payload.get("speaker") or ""), **chapter_kw)
 
     return ans
 
@@ -2353,6 +2356,30 @@ def _format_context_search(result: dict, payload: dict) -> str:
 #: Garden tools run in-process as the turn's user (garden_assist), normalized name -> tool.
 _GARDEN_ACTIONS = {re.sub(r"[\s_]+", "", name).lower(): name for name in SINGLE_TURN_GARDEN_TOOLS}
 
+#: Strictly read-only Guardian & Jarvis service-health tools (in-process).
+_GUARDIAN_READONLY_ACTIONS = {
+    "guardianstatusrequest": "guardian_status",
+    "jarvishealthrequest": "jarvis_health",
+}
+
+
+async def _run_guardian_readonly_tool(tool: str, tool_data: dict, creds: ResolvedCredentials) -> str:
+    """Strictly read-only Guardian downtime/bedtime & Jarvis service health lookup."""
+    from services.gateway import guardian_readonly
+
+    payload = tool_data.get("payload", tool_data)
+    payload = payload if isinstance(payload, dict) else {}
+    speaker = CURRENT_SPEAKER.get() or creds.user
+    if tool == "guardian_status":
+        return await guardian_readonly.guardian_status(
+            payload,
+            requester=speaker,
+            fallback_user=creds.user,
+        )
+    if tool == "jarvis_health":
+        return await guardian_readonly.jarvis_health(payload, requester=speaker)
+    return f"Unknown read-only Guardian tool: {tool}"
+
 
 async def _run_garden_tool(tool: str, tool_data: dict, creds: ResolvedCredentials) -> str:
     """garden_summary / garden_log_care / garden_log_harvest, through the same helpers
@@ -2515,7 +2542,7 @@ def normalize_single_turn_call(tool_data: dict) -> dict:
     # A garden tool's own "action" field (water, mist, ...) is a care verb, not a tool
     # name: route by the tool and keep every other field as its payload.
     _named = re.sub(r'[\s_]+', '', str(tool_data.get("tool") or tool_data.get("name") or "")).lower()
-    if _named in _GARDEN_ACTIONS:
+    if _named in _GARDEN_ACTIONS or _named in _GUARDIAN_READONLY_ACTIONS:
         _gp = tool_data.get("payload")
         if not isinstance(_gp, dict):
             _gp = {k: v for k, v in tool_data.items() if k not in ("tool", "name", "payload")}
@@ -2530,6 +2557,7 @@ def normalize_single_turn_call(tool_data: dict) -> dict:
             or n == "controlplanerequest"
             or bool(studio_tools.tool_for(n))
             or n in _GARDEN_ACTIONS
+            or n in _GUARDIAN_READONLY_ACTIONS
             or n.endswith("request")
         ),
     )
@@ -2567,6 +2595,7 @@ def normalize_single_turn_call(tool_data: dict) -> dict:
             or _cand_norm == "controlplanerequest"
             or bool(studio_tools.tool_for(_cand_norm))
             or _cand_norm in _GARDEN_ACTIONS
+            or _cand_norm in _GUARDIAN_READONLY_ACTIONS
             or _cand_norm.endswith("request")
         )
         if _is_tool_route:
@@ -2710,6 +2739,9 @@ async def _run_single_tool(action: str, tool_data: dict, query: str, creds: Reso
 
     elif action in _GARDEN_ACTIONS:
         return await _run_garden_tool(_GARDEN_ACTIONS[action], tool_data, creds)
+
+    elif action in _GUARDIAN_READONLY_ACTIONS:
+        return await _run_guardian_readonly_tool(_GUARDIAN_READONLY_ACTIONS[action], tool_data, creds)
 
     elif action in SINGLE_TURN_TOOL_ENDPOINTS:
         endpoint = SINGLE_TURN_TOOL_ENDPOINTS[action]
@@ -3157,7 +3189,7 @@ def _assistant_persona() -> str:
         return ""
 
 
-async def _single_turn_inference(query: str, model: str, system_prompt: str, rag_context: str, history: list[dict[str, str]], creds: ResolvedCredentials, chunk_callback: Callable[[str], Awaitable[None]] | None = None, show_thinking: bool = False, grounded: bool = False, workspace_id: str | None = None, workspace_context: str = "", event_callback: Callable[[dict], Awaitable[None]] | None = None, turn_note: str = "", speech_stream: bool = False, context_sections: dict[str, int] | None = None, budget_path: str = "chat", priority: int | None = None, persona: bool = False, book_chapter: str = "", harness: str = "satellite", read_only: bool = False, max_turns: int | None = None, reasoning_effort: float | str | None = None, queue_timeout: float | None = None) -> str:
+async def _single_turn_inference(query: str, model: str, system_prompt: str, rag_context: str, history: list[dict[str, str]], creds: ResolvedCredentials, chunk_callback: Callable[[str], Awaitable[None]] | None = None, show_thinking: bool = False, grounded: bool = False, workspace_id: str | None = None, workspace_context: str = "", event_callback: Callable[[dict], Awaitable[None]] | None = None, turn_note: str = "", speech_stream: bool = False, context_sections: dict[str, int] | None = None, budget_path: str = "chat", priority: int | None = None, persona: bool = False, book_chapter: str = "", harness: str = "satellite", read_only: bool = False, max_turns: int | None = None, reasoning_effort: float | str | None = None, queue_timeout: float | None = None, speaker: str = "") -> str:
     """Answer ``query`` in at most MAX_TURNS tool calls plus one closing turn.
 
     ``book_chapter`` is a chapter the gateway read for this question
@@ -3619,9 +3651,11 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
             # ContextVars are reset even when the tool raises.
             _harness_token = CURRENT_HARNESS.set(harness)
             _read_only_token = READ_ONLY_TURN.set(bool(read_only))
+            _speaker_token = CURRENT_SPEAKER.set((speaker or "").strip())
             try:
                 tool_result = await _execute_single_tool(action, tool_data, query, creds, workspace_id=workspace_id)
             finally:
+                CURRENT_SPEAKER.reset(_speaker_token)
                 READ_ONLY_TURN.reset(_read_only_token)
                 CURRENT_HARNESS.reset(_harness_token)
         log.info(f"[_single_turn_inference] Tool result: {tool_result[:300] if tool_result else 'empty'}")
