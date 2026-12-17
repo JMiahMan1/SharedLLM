@@ -85,3 +85,71 @@ def test_infer_surface_detects_talk_voice_workspace_and_devices():
     assert infer_surface({"device_hint": "touch-phone"}) == "mobile"
     assert infer_surface({"device_hint": "no-touch"}) == "desktop"
     assert infer_surface({"surface": "kiosk"}) == "kiosk"
+
+
+def test_infer_surface_reads_client_and_source_fields():
+    # The gateway forwards "client"/"source" from the chat body; a kiosk
+    # display and a voice satellite identify themselves that way.
+    assert infer_surface({"client": "kiosk"}) == "kiosk"
+    assert infer_surface({"source": "kiosk"}) == "kiosk"
+    assert infer_surface({"client": "kiosk", "device_hint": "touch-phone"}) == "kiosk"
+    assert infer_surface({"client": "voice"}) == "voice_satellite"
+    assert infer_surface({"source": "voice"}) == "voice_satellite"
+    # An explicit surface still wins over the client/source fields.
+    assert infer_surface({"surface": "mobile", "client": "kiosk"}) == "mobile"
+
+
+def test_infer_surface_covers_every_supported_surface():
+    assert infer_surface({"_talk_token": "abc"}) == "family_group_chat"
+    assert infer_surface({"client": "kiosk"}) == "kiosk"
+    assert infer_surface({"client": "voice"}) == "voice_satellite"
+    assert infer_surface({"device_hint": "touch-phone"}) == "mobile"
+    assert infer_surface({"device_hint": "tablet"}) == "tablet"
+    assert infer_surface({"device_hint": "desktop"}) == "desktop"
+    assert infer_surface({}, workspace_id="ws-1") == "workspace"
+    # No identifying field at all falls back to plain chat.
+    assert infer_surface({}) == "chat"
+
+
+def test_wrap_streaming_sanitizer_flushes_str_and_dict_chunks():
+    import asyncio
+
+    from services.gateway.orchestrator import _wrap_streaming_sanitizer
+
+    em = "\u2014"
+    en = "\u2013"
+
+    async def _run():
+        # String-chunk stream with a held trailing en dash
+        str_out: list[str] = []
+
+        async def str_cb(chunk):
+            str_out.append(chunk)
+
+        wrapped, flush = _wrap_streaming_sanitizer(str_cb)
+        await wrapped("Schedule is 22:30")
+        await wrapped(en)
+        await wrapped("06:30")
+        await wrapped('{"type": "thinking", "text": "raw"}')
+        await wrapped(" done" + em)
+        await flush()
+        joined = "".join(x for x in str_out if not x.startswith('{"type":'))
+        assert em not in joined and en not in joined
+        assert "22:30-06:30" in joined
+        assert joined.endswith(" done,") or joined.endswith(" done-") or "done" in joined
+        assert '{"type": "thinking", "text": "raw"}' in str_out
+
+        # Dict-chunk stream with a held numeric tail
+        dict_out: list[dict] = []
+
+        async def dict_cb(chunk):
+            dict_out.append(chunk)
+
+        wrapped2, flush2 = _wrap_streaming_sanitizer(dict_cb)
+        await wrapped2({"type": "content", "text": "Range 5" + en})
+        await wrapped2({"type": "content", "text": "10"})
+        await flush2()
+        assert all(isinstance(c, dict) and c.get("type") == "content" for c in dict_out)
+        assert "".join(c["text"] for c in dict_out) == "Range 5-10"
+
+    asyncio.run(_run())

@@ -93,6 +93,17 @@ def infer_surface(
     identified_by = str(getattr(creds, "identified_by", "") or "").strip().lower()
     if is_voice or identified_by == "voice":
         return "voice_satellite"
+    # Callers that identify themselves only through the body fields the chat
+    # endpoint already forwards ("client" / "source"): a kiosk display asks as
+    # client="kiosk" (or source="kiosk"), and a voice satellite sends
+    # client="voice". The gateway also forwards a resolved "surface" and a
+    # "device_hint" when it can infer one.
+    client = str(payload.get("client") or "").strip().lower()
+    source = str(payload.get("source") or "").strip().lower()
+    if client == "kiosk" or source == "kiosk":
+        return "kiosk"
+    if client == "voice" or source == "voice":
+        return "voice_satellite"
     hint = str(payload.get("device_hint") or "").strip().lower()
     if "kiosk" in hint:
         return "kiosk"
