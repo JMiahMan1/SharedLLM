@@ -72,3 +72,31 @@ async def test_curator_snapshot_hides_jobs_for_non_admin_and_disables_private_wo
     assert snap["enabled_for_workspace"] is False
     assert snap["auth_broker_ready"] is False
     assert snap["jobs"] == []
+
+
+async def test_alpaca_snapshot_normalizes_dict_loaded_models(monkeypatch):
+    async def fake_probe(_settings):
+        return {
+            "reachable": True,
+            "loaded_models": [
+                {"model": "Qwen4-35B-A3B-UD-Q4_K_XL--latest", "expires_at": "9999-12-31T23:59:59Z"},
+            ],
+            "total_vram_mb": 24576,
+            "free_vram_mb": 4096,
+            "system": {"hostname": "alpaca-host", "gpus": []},
+        }
+
+    async def fake_http(url, *, headers=None):
+        if url.endswith("/admin/models"):
+            return True, {"models": [{"name": "Qwen4-35B-A3B-UD-Q4_K_XL", "loaded": False}]}
+        return False, None
+
+    monkeypatch.setattr(wi.trainer_alpaca, "probe", fake_probe)
+    monkeypatch.setattr(wi.trainer_alpaca, "proxy_base", lambda _s: "http://192.168.2.43:11434")
+    monkeypatch.setattr(wi, "_probe_http", fake_http)
+
+    snap = await wi._alpaca_snapshot({"llm_local_url": "http://192.168.2.43:11434"})
+    assert snap["loaded_models"] == ["Qwen4-35B-A3B-UD-Q4_K_XL--latest"]
+    assert snap["models"][0]["loaded"] is True
+    assert snap["gpu"]["vram_total_mb"] == 24576
+    assert snap["gpu"]["vram_used_mb"] == 20480

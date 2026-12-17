@@ -57,7 +57,35 @@ async def _alpaca_snapshot(settings: dict[str, Any]) -> dict[str, Any]:
 
     hw_dict = hw if isinstance(hw, dict) else {}
     gpu = hw_dict.get("gpu") if isinstance(hw_dict.get("gpu"), dict) else None
-    loaded = hw_dict.get("loaded_models") if isinstance(hw_dict.get("loaded_models"), list) else []
+    if gpu is None:
+        sys_info = hw_dict.get("system") if isinstance(hw_dict.get("system"), dict) else {}
+        gpus = sys_info.get("gpus") if isinstance(sys_info.get("gpus"), list) else []
+        if gpus and isinstance(gpus[0], dict):
+            g0 = gpus[0]
+            gpu = {
+                "name": g0.get("name"),
+                "vram_used_mb": g0.get("vram_used_mb") or g0.get("used_mb"),
+                "vram_total_mb": g0.get("vram_total_mb") or g0.get("total_mb"),
+            }
+        elif hw_dict.get("total_vram_mb"):
+            total = hw_dict.get("total_vram_mb")
+            free = hw_dict.get("free_vram_mb")
+            gpu = {
+                "name": sys_info.get("hostname") or "GPU",
+                "vram_total_mb": total,
+                "vram_used_mb": (total - free) if isinstance(total, (int, float)) and isinstance(free, (int, float)) else None,
+            }
+
+    raw_loaded = hw_dict.get("loaded_models") if isinstance(hw_dict.get("loaded_models"), list) else []
+    loaded: list[str] = []
+    for item in raw_loaded:
+        if isinstance(item, str) and item.strip():
+            loaded.append(item.strip())
+        elif isinstance(item, dict):
+            name = str(item.get("model") or item.get("name") or item.get("backend_model") or "").strip()
+            if name:
+                loaded.append(name)
+    loaded_norm = {m.lower().split("--")[0] for m in loaded} | {m.lower() for m in loaded}
 
     raw_models: list[Any] = []
     if not isinstance(models_ok, Exception) and models_ok and isinstance(models_body, dict):
@@ -85,7 +113,7 @@ async def _alpaca_snapshot(settings: dict[str, Any]) -> dict[str, Any]:
         seen.add(mid)
         chat_models.append({
             "id": mid,
-            "loaded": bool(meta.get("loaded") or mid in loaded),
+            "loaded": bool(meta.get("loaded") or mid.lower() in loaded_norm or mid.lower().split("--")[0] in loaded_norm),
             "context": meta.get("ctx_size") or meta.get("context_length") or meta.get("context"),
             "size_gb": meta.get("size_gb"),
         })
@@ -94,7 +122,7 @@ async def _alpaca_snapshot(settings: dict[str, Any]) -> dict[str, Any]:
     return {
         "status": "online" if online else "offline",
         "proxy_url": base,
-        "loaded_models": [str(m) for m in loaded[:6]],
+        "loaded_models": loaded[:6],
         "models": chat_models[:24],
         "gpu": gpu,
     }
