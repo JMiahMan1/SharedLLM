@@ -2396,7 +2396,7 @@ export default function WorkspaceIDE({
                 : 'border-amber-500/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20',
             )}
           >
-            {workspacePrivacy === 'dev' ? 'Dev · Curator' : 'Private · Local'}
+            {workspacePrivacy === 'dev' ? 'Dev / Curator' : 'Private / Local'}
           </button>
           {selectedModel && (
             <button
@@ -3836,7 +3836,7 @@ export default function WorkspaceIDE({
                   onClick={() => setShowSecrets(true)}
                   className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-white/10 transition-colors"
                 >
-                  <KeyRound size={14} /> {workspacePrivacy === 'dev' ? 'Dev · Curator' : 'Private · Local'}
+                  <KeyRound size={14} /> {workspacePrivacy === 'dev' ? 'Dev / Curator' : 'Private / Local'}
                 </button>
               </div>
             </div>
