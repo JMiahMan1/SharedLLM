@@ -97,7 +97,7 @@ const QUICK_ACTIONS: QuickActionCard[] = [
   {
     id: 'curator',
     title: 'Offload to Curator',
-    subtitle: 'Free hosted frontier models · zero-secret broker',
+    subtitle: 'Free hosted frontier models, zero-secret broker',
     prompt: 'Implement and verify (with tests) the following non-private change: ',
     mode: 'curator',
     icon: Cpu,
@@ -299,7 +299,7 @@ export default function WorkspaceChatTab({
                 <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] font-medium text-slate-300">
                   <Sparkles size={12} className="text-indigo-400" />
                   <span>{workspaceName || workspaceId}</span>
-                  <span className="text-slate-600">·</span>
+                  <span className="text-slate-600">/</span>
                   <button
                     type="button"
                     onClick={onOpenSecrets}
@@ -309,7 +309,7 @@ export default function WorkspaceChatTab({
                     )}
                   >
                     {isDev ? <ShieldCheck size={12} /> : <Lock size={12} />}
-                    {isDev ? 'Dev · Curator Broker' : 'Private · Local Only'}
+                    {isDev ? 'Dev / Curator Broker' : 'Private / Local Only'}
                   </button>
                 </div>
                 <h2 className="text-lg sm:text-xl font-semibold text-white">
@@ -355,7 +355,7 @@ export default function WorkspaceChatTab({
                         {locked && <Lock size={12} className="text-slate-500" />}
                       </div>
                       <p className="mt-1.5 text-[11px] leading-snug text-slate-400">
-                        {locked ? 'Private workspace — tap to opt into Dev in Privacy settings' : card.subtitle}
+                        {locked ? 'Private workspace: tap to opt into Dev in Privacy settings' : card.subtitle}
                       </p>
                     </button>
                   );

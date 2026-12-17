@@ -134,7 +134,7 @@ export function WorkspaceSecrets({ workspace, onClose, onUpdated }: WorkspaceSec
                     : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
                 }`}
               >
-                {privacy === 'dev' ? 'Dev · Curator Enabled' : 'Private · Local Only'}
+                {privacy === 'dev' ? 'Dev / Curator Enabled' : 'Private / Local Only'}
               </span>
             </div>
             <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Workspace privacy">
@@ -191,7 +191,7 @@ export function WorkspaceSecrets({ workspace, onClose, onUpdated }: WorkspaceSec
             )}
             <p className="text-[11px] text-slate-400 leading-snug">
               Zero-Secret Auth-Broker: even in <strong className="text-slate-200">Dev</strong> mode,
-              Curator never sees your <code className="text-slate-300">.env</code> or secrets below — tests
+              Curator never sees your <code className="text-slate-300">.env</code> or secrets below; tests
               and feature-branch pushes run server-side with automatic secret scrubbing.
             </p>
           </div>

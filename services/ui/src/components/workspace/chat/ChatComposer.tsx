@@ -230,7 +230,7 @@ export default function ChatComposer({
                 <option value="" className="bg-[#0d1222]">Auto</option>
                 {availableModels.map((m) => (
                   <option key={m.id} value={m.id} className="bg-[#0d1222]">
-                    {m.loaded ? `● ${m.id}` : m.id}
+                    {m.loaded ? `* ${m.id}` : m.id}
                   </option>
                 ))}
               </select>
@@ -292,7 +292,7 @@ export default function ChatComposer({
               <option value="" className="bg-[#0d1222]">Alpaca Auto</option>
               {availableModels.map((m) => (
                 <option key={m.id} value={m.id} className="bg-[#0d1222]">
-                  {m.loaded ? `● ${m.id}` : m.id}
+                  {m.loaded ? `* ${m.id}` : m.id}
                 </option>
               ))}
             </select>

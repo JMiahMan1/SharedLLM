@@ -279,7 +279,7 @@ async def _sharedllm_services_snapshot(workspace: dict[str, Any]) -> list[dict[s
         },
         {
             "id": "household",
-            "name": "Household Hub (Calendar · Health · Media)",
+            "name": "Household Hub (Calendar, Health, Media)",
             "category": "home",
             "status": "online",
             "description": "Read-only household lookups across calendar, recipes, garden, and media (100% local)",
