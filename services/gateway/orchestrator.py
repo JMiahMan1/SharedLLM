@@ -16,7 +16,7 @@ from services import config as runtime_config
 from services.common.backend_health import BackendUnavailable
 from services.common.circuit_breaker import CircuitOpenError, get_breaker
 from services.common.rag_collections import HOME_DEVICES, canonical_collection
-from services.common.text_style import clean_jarvis_prose
+from services.common.text_style import StreamingProseSanitizer, clean_jarvis_prose
 from services.gateway import context_router, library_names, prompt_budget, tool_cache, voice_outcomes
 from services.gateway import reasoning_effort as reff
 from services.gateway.config import (
@@ -3223,6 +3223,48 @@ def _assistant_persona() -> str:
         return ""
 
 
+def _wrap_streaming_sanitizer(chunk_callback: Any):
+    """Wrap an async chunk callback with StreamingProseSanitizer.
+
+    Returns ``(wrapped_callback, flush_callback)``. ``flush_callback`` is an
+    async callable that flushes any held tail from the sanitizer and emits it
+    to the upstream callback in the same shape (dict vs str) seen during the
+    stream.
+    """
+    sanitizer = StreamingProseSanitizer()
+    saw_dict = False
+
+    async def _wrapped(chunk: Any) -> None:
+        nonlocal saw_dict
+        if isinstance(chunk, dict):
+            if chunk.get("type") in (None, "content") and isinstance(chunk.get("text"), str):
+                saw_dict = True
+                cleaned = sanitizer.feed(chunk["text"])
+                if cleaned:
+                    await chunk_callback({**chunk, "text": cleaned})
+                return
+            await chunk_callback(chunk)
+            return
+        text = str(chunk or "")
+        if text.startswith('{"type":'):
+            await chunk_callback(text)
+            return
+        cleaned = sanitizer.feed(text)
+        if cleaned:
+            await chunk_callback(cleaned)
+
+    async def _flush() -> None:
+        tail = sanitizer.flush()
+        if not tail:
+            return
+        if saw_dict:
+            await chunk_callback({"type": "content", "text": tail})
+        else:
+            await chunk_callback(tail)
+
+    return _wrapped, _flush
+
+
 async def _single_turn_inference(query: str, model: str, system_prompt: str, rag_context: str, history: list[dict[str, str]], creds: ResolvedCredentials, chunk_callback: Callable[[str], Awaitable[None]] | None = None, show_thinking: bool = False, grounded: bool = False, workspace_id: str | None = None, workspace_context: str = "", event_callback: Callable[[dict], Awaitable[None]] | None = None, turn_note: str = "", speech_stream: bool = False, context_sections: dict[str, int] | None = None, budget_path: str = "chat", priority: int | None = None, persona: bool = False, book_chapter: str = "", harness: str = "satellite", read_only: bool = False, max_turns: int | None = None, reasoning_effort: float | str | None = None, queue_timeout: float | None = None, speaker: str = "", surface: str = "") -> str:
     """Answer ``query`` in at most MAX_TURNS tool calls plus one closing turn.
 
@@ -3539,6 +3581,20 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
         gate = SpeechGate(chunk_callback, query)
     prose_gate: _ProseStreamGate | None = None
 
+    # Live chat streaming (web/mobile/tablet/OpenWebUI) must never flash an
+    # em/en dash mid-reply: every outgoing text chunk passes through a stateful
+    # sanitizer that tracks code fences and inline code across token boundaries
+    # and rewrites dashes in prose only. Speech keeps SpeechGate's whole-sentence
+    # path untouched. The sanitizer holds a small ambiguous tail, so every return
+    # path below flushes it before the answer finishes.
+    _flush_cb = None
+    if chunk_callback is not None and not speech_stream:
+        chunk_callback, _flush_cb = _wrap_streaming_sanitizer(chunk_callback)
+
+    async def _flush_sanitizer() -> None:
+        if _flush_cb is not None:
+            await _flush_cb()
+
     for turn in range(MAX_TURNS):
         log.info(f"[_single_turn_inference] Turn {turn + 1}/{MAX_TURNS}")
         ans = ""
@@ -3762,6 +3818,7 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
             elif raw_result and not raw_result.startswith(("{", "[")) and len(raw_result) < 2_000:
                 message = raw_result
             if message and not _reply_is_failure(message):
+                await _flush_sanitizer()
                 await _record_sim_result(message, success=True)
                 return message
 
@@ -3784,6 +3841,7 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
                             "id": f"step{turn + 1}",
                             "output": raw_result[:4000],
                         })
+                    await _flush_sanitizer()
                     await _record_sim_result(
                         message, success=res_obj.get("status") not in ("ERROR", "REFUSED")
                     )
@@ -3809,6 +3867,7 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
                                           else (gate.feed if gate is not None else chunk_callback), tool_result)
             if gate is not None:
                 await gate.end_call()
+            await _flush_sanitizer()
             final_answer = clean_jarvis_prose(honest_reply(query, closing, device_runs))
             await _record_sim_result(
                 final_answer,
@@ -3817,6 +3876,7 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
             return final_answer
 
     # Final answer processing: strip JSON/thinking artifacts for clean natural language
+    await _flush_sanitizer()
     log.info(f"[_single_turn_inference] Final answer length: {len(ans)} chars, preview: {ans[:200]}")
     final_clean = strip_json_from_response(ans)
     from services.gateway.llm_providers import strip_thinking_blocks

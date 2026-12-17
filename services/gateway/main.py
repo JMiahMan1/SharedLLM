@@ -5211,6 +5211,34 @@ def _serves_speech_stream(
     return bool(should_stream and speech_stream and (client == "voice" or is_standard_client))
 
 
+def _device_surface_from(hint: str, user_agent: str) -> str:
+    """Map a device hint and/or User-Agent onto a coarse surface name.
+
+    The raw User-Agent is inspected here and only here: the value that travels
+    with the job (and into logs, prompts and history) is the single coarse
+    word this returns, never the header itself. Returns "" when nothing can
+    be told apart, so the capability policy falls back to its "chat" default.
+    """
+    combined = f"{hint or ''} {user_agent or ''}".lower().strip()
+    if not combined:
+        return ""
+    if "kiosk" in combined:
+        return "kiosk"
+    if "tablet" in combined or "ipad" in combined:
+        return "tablet"
+    # Android phones say "mobile" in their UA; Android tablets do not.
+    if "android" in combined and "mobile" not in combined:
+        return "tablet"
+    if "mobile" in combined or "phone" in combined or "iphone" in combined or "ipod" in combined:
+        return "mobile"
+    if "desktop" in combined or "no-touch" in combined:
+        return "desktop"
+    # A real desktop browser UA without any device marker.
+    if "mozilla" in combined or "gecko" in combined or "chrome" in combined or "safari" in combined or "firefox" in combined:
+        return "desktop"
+    return ""
+
+
 async def _chat_handler_impl(request: Request, background_tasks=None):
     log.info("Chat handler entered")
     client = get_http_client()
@@ -6264,6 +6292,24 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
             "You MUST immediately execute the appropriate tool: `StorageListRequest` to find resources, "
             "or `StorageIndexRequest` to index them. Output the correct JSON block now.]"
         )
+    # Which device/surface the question comes from (capability policy). A body
+    # or header hint wins; a kiosk display is recognized from its body fields
+    # or its Referer, and mobile/tablet/desktop are inferred from the hint plus
+    # the User-Agent. The raw User-Agent stays here: only the coarse surface
+    # word and the hint travel with the job.
+    device_hint = (body.get("device_hint") or request.headers.get("X-Device-Hint") or "").strip()
+    surface = (body.get("surface") or "").strip()
+    if not surface:
+        if (
+            body.get("source") == "kiosk"
+            or body.get("client") == "kiosk"
+            or "/display" in str(request.headers.get("referer") or "").lower()
+        ):
+            surface = "kiosk"
+        elif body.get("source") == "voice" or body.get("client") == "voice":
+            surface = "voice_satellite"
+        else:
+            surface = _device_surface_from(device_hint, request.headers.get("user-agent") or "")
     job_payload = {
         "model": selected_model,
         "query": final_query,
@@ -6284,6 +6330,10 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
         "creds": creds.model_dump(),
         "client": body.get("client"),
         "source": body.get("source"),
+        # Device/surface context for the per-turn capability policy. The raw
+        # User-Agent is never stored, logged or prompted: only these two fields.
+        "device_hint": device_hint,
+        "surface": surface,
         "device_id": body.get("device_id"),
         "rag_user": body.get("rag_user"),
         "grounded": grounded,
