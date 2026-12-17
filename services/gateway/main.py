@@ -13593,7 +13593,7 @@ async def _workspace_context(workspace_id: str, creds: dict, mode: str) -> str:
     )
     return f"{overview}\n\n{catalog}" if overview else catalog
 
-_WORKSPACE_ASK_MODES = ("auto", "librarian", "single_task", "raven")
+_WORKSPACE_ASK_MODES = ("auto", "librarian", "single_task", "raven", "curator")
 
 
 def _requested_workspace_mode(body: dict) -> str:
@@ -13643,6 +13643,41 @@ async def _run_workspace_turn(
     mode, reason = _resolve_workspace_ask_mode(query, requested_mode)
     if event_callback:
         await event_callback({"type": "start", "requested_mode": requested_mode, "resolved_mode": mode, "reason": reason})
+
+    if mode == "curator":
+        from services.gateway import harness_bridge
+
+        tool_id = f"curator-{int(time.time() * 1000)}"
+        if event_callback:
+            await event_callback({
+                "type": "tool_call",
+                "id": tool_id,
+                "name": "DelegateCuratorRequest",
+                "input": {"operation": "submit", "workspace_id": workspace_id, "brief": query[:300]},
+            })
+        raw_out = await harness_bridge.delegate_to_curator(
+            "submit",
+            ResolvedCredentials(**creds),
+            source_harness="workspace",
+            brief=query,
+            workspace_id=workspace_id,
+            is_non_private_confirmed=True,
+        )
+        try:
+            parsed = json.loads(raw_out)
+        except Exception:
+            parsed = {"status": "ERROR", "summary": str(raw_out)}
+        if event_callback:
+            await event_callback({"type": "tool_result", "id": tool_id, "output": parsed.get("summary") or raw_out})
+        return {
+            "status": parsed.get("status", "ERROR"),
+            "requested_mode": requested_mode,
+            "resolved_mode": mode,
+            "reason": reason,
+            "answer": parsed.get("summary") or raw_out,
+            "curator_job_id": parsed.get("job_id"),
+            "broker_lease_id": parsed.get("broker_lease_id"),
+        }
 
     if mode == "raven":
         system = system_override or await _build_raven_system_prompt(query)
@@ -13884,6 +13919,42 @@ async def workspace_chat_turn(workspace_id: str, chat_id: str, request: Request)
                 task.cancel()
 
     return StreamingResponse(stream(), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.api_route("/api/curator-broker/{workspace_id}/{subpath:path}", methods=["GET", "POST"])
+async def proxy_curator_broker(workspace_id: str, subpath: str, request: Request):
+    """Forward zero-secret Auth-Broker calls from Alpaca Curator to workspace_runtime.
+
+    Authenticated strictly by the short-lived workspace-scoped Bearer lease token
+    minted by workspace_runtime (never accepts user cookies or exposes env_enc).
+    """
+    allowed_paths = {"status", "tests", "git/push"}
+    clean_sub = subpath.strip("/")
+    if clean_sub not in allowed_paths:
+        raise HTTPException(status_code=404, detail="Unknown Curator broker endpoint")
+    auth = request.headers.get("Authorization")
+    if not auth or not auth.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Missing Curator broker Bearer token")
+    body = await request.body()
+    headers = {"Authorization": auth}
+    if body:
+        headers["Content-Type"] = request.headers.get("Content-Type", "application/json")
+    async with shared_http_client() as client:
+        resp = await client.request(
+            request.method,
+            f"{WORKSPACE_RUNTIME_SVC}/curator-broker/{workspace_id}/{clean_sub}",
+            content=body if body else None,
+            headers=headers,
+            timeout=aiohttp.ClientTimeout(total=610.0),
+        )
+        raw = await resp.text()
+        try:
+            data = json.loads(raw) if raw.strip() else {}
+        except ValueError:
+            data = {"detail": raw[:500]}
+        if resp.status >= 400:
+            raise HTTPException(status_code=resp.status, detail=data.get("detail", data))
+        return data
 
 
 @app.post("/api/storage/mirror")

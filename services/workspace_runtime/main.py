@@ -2232,6 +2232,11 @@ def create_workspace(ws: Workspace, x_internal_secret: str | None = Header(defau
         raise HTTPException(status_code=400, detail=f"Workspace ID '{ws.id}' is reserved. Cannot use: {', '.join(sorted(RESERVED_WORKSPACE_NAMES))}")
 
     validate_sync_settings(ws.sync_mode, ws.nextcloud_path)
+    from services.workspace_runtime.curator_broker import validate_workspace_privacy
+
+    ws.privacy, ws.curator_worktree = validate_workspace_privacy(
+        ws.privacy, ws.sync_mode, ws.curator_worktree
+    )
     if ws.quota_mb is not None and int(ws.quota_mb) < 1:
         raise HTTPException(status_code=400, detail="quota_mb must be an integer >= 1 or null")
 
@@ -2339,6 +2344,21 @@ def update_workspace(workspace_id: str, updates: dict, x_internal_secret: str | 
                 if quota_val < 1:
                     raise HTTPException(status_code=400, detail="quota_mb must be an integer >= 1 or null")
                 updates["quota_mb"] = quota_val
+        if "privacy" in updates or "curator_worktree" in updates:
+            if not is_admin:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Only admins can change workspace privacy or Curator worktree mapping",
+                )
+            from services.workspace_runtime.curator_broker import validate_workspace_privacy
+
+            next_sync = updates.get("sync_mode", ws.sync_mode)
+            next_privacy = updates.get("privacy", ws.privacy)
+            next_wt = updates.get("curator_worktree", ws.curator_worktree)
+            valid_privacy, valid_wt = validate_workspace_privacy(next_privacy, next_sync, next_wt)
+            updates["privacy"] = valid_privacy
+            if "curator_worktree" in updates:
+                updates["curator_worktree"] = valid_wt
         for key, value in updates.items():
             if key in {"id", "created_at", "sync_owner", "last_sync_at", "last_sync_status", "last_sync_error", "user_context"}:
                 continue
@@ -4119,3 +4139,128 @@ def internal_orphans(
                     internal_purge_user(name, x_internal_secret)
                     cleaned += 1
     return {"service": "workspace_runtime", "orphans": orphans, "cleaned": cleaned}
+
+
+# ---------------------------------------------------------------------------
+# Zero-secret Auth-Broker for Alpaca Curator (opted-in privacy == "dev" only)
+# ---------------------------------------------------------------------------
+
+
+class _BrokerLeaseRequest(BaseModel):
+    workspace_id: str
+    branch: str = ""
+    issued_by: str = "gateway"
+    ttl_seconds: int = 3600
+
+
+class _BrokerTestsRequest(BaseModel):
+    runner: str = "pytest"
+    targets: list[str] = Field(default_factory=list)
+    timeout_seconds: int = Field(default=180, ge=5, le=600)
+
+
+class _BrokerGitPushRequest(BaseModel):
+    branch: str
+    remote: str = "origin"
+
+
+def _load_dev_workspace(workspace_id: str) -> tuple[Workspace, Path]:
+    with Session(engine) as session:
+        ws = session.get(Workspace, workspace_id)
+        if not ws:
+            ws = session.get(Workspace, _normalize_workspace_slug(workspace_id))
+        if not ws:
+            raise HTTPException(status_code=404, detail="Workspace not found")
+        if getattr(ws, "privacy", "private") != "dev":
+            raise HTTPException(
+                status_code=403,
+                detail=f"Workspace '{ws.id}' is private (local-only) and cannot use the Curator broker.",
+            )
+        if str(getattr(ws, "sync_mode", "") or "").lower() == "nextcloud":
+            raise HTTPException(
+                status_code=403,
+                detail="Nextcloud-synced workspaces cannot use the Curator broker.",
+            )
+        ws_dir = resolve_safe_path(get_workspace_root(), ws.local_path or "", must_exist=True)
+        return ws, ws_dir
+
+
+@app.post("/internal/curator-broker/leases")
+def create_curator_broker_lease(
+    body: _BrokerLeaseRequest,
+    x_internal_secret: str | None = Header(default=None),
+):
+    """Mint a short-lived, workspace-scoped Auth-Broker lease (internal gateway only)."""
+    _require_internal_secret(x_internal_secret)
+    from services.workspace_runtime import curator_broker
+
+    ws, _ = _load_dev_workspace(body.workspace_id)
+    lease = curator_broker.mint_lease(
+        ws.id,
+        branch=body.branch,
+        issued_by=body.issued_by,
+        ttl_seconds=body.ttl_seconds,
+    )
+    return {"status": "SUCCESS", **lease}
+
+
+@app.delete("/internal/curator-broker/leases/{lease_id}")
+def revoke_curator_broker_lease(
+    lease_id: str,
+    x_internal_secret: str | None = Header(default=None),
+):
+    _require_internal_secret(x_internal_secret)
+    from services.workspace_runtime import curator_broker
+
+    curator_broker.revoke_lease(lease_id)
+    return {"status": "SUCCESS", "revoked": lease_id}
+
+
+@app.get("/curator-broker/{workspace_id}/status")
+def curator_broker_status(
+    workspace_id: str,
+    authorization: str | None = Header(default=None),
+):
+    from services.workspace_runtime import curator_broker
+
+    ws, ws_dir = _load_dev_workspace(workspace_id)
+    curator_broker.verify_lease(authorization, ws.id)
+    return curator_broker.broker_status(ws_dir, ws)
+
+
+@app.post("/curator-broker/{workspace_id}/tests")
+def curator_broker_tests(
+    workspace_id: str,
+    body: _BrokerTestsRequest,
+    authorization: str | None = Header(default=None),
+):
+    from services.workspace_runtime import curator_broker
+
+    ws, ws_dir = _load_dev_workspace(workspace_id)
+    curator_broker.verify_lease(authorization, ws.id)
+    return curator_broker.broker_run_tests(
+        ws_dir,
+        ws,
+        runner_kind=body.runner,
+        targets=body.targets,
+        timeout_seconds=body.timeout_seconds,
+    )
+
+
+@app.post("/curator-broker/{workspace_id}/git/push")
+def curator_broker_git_push(
+    workspace_id: str,
+    body: _BrokerGitPushRequest,
+    authorization: str | None = Header(default=None),
+):
+    from services.workspace_runtime import curator_broker
+
+    ws, ws_dir = _load_dev_workspace(workspace_id)
+    lease = curator_broker.verify_lease(authorization, ws.id)
+    return curator_broker.broker_git_push(
+        ws_dir,
+        ws,
+        branch=body.branch,
+        leased_branch=str(lease.get("branch") or ""),
+        remote=body.remote,
+    )

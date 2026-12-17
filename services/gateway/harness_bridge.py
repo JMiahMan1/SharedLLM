@@ -965,6 +965,63 @@ async def _curator_http(
         return resp.status, body
 
 
+async def _workspace_curator_check(
+    workspace_id: str,
+    creds: Any,
+) -> tuple[bool, str, dict[str, Any]]:
+    """Verify a workspace is explicitly opted into privacy='dev' and mint an Auth-Broker lease."""
+    caller = _user(creds)
+    try:
+        from services.gateway import workspace_api
+
+        status, body = await workspace_api.request(
+            f"/workspaces?rag_user={quote(caller, safe='')}", {}, method="GET"
+        )
+    except Exception as exc:
+        return False, f"Could not verify workspace privacy: {exc}", {}
+    if status >= 400 or not isinstance(body, dict):
+        return False, "Could not verify workspace privacy from workspace_runtime.", {}
+    items = body.get("workspaces") or []
+    target = next(
+        (
+            item
+            for item in items
+            if isinstance(item, dict)
+            and (item.get("id") == workspace_id or item.get("display_name") == workspace_id)
+        ),
+        None,
+    )
+    if target is None:
+        return False, f"Workspace '{workspace_id}' was not found or is not accessible.", {}
+    if str(target.get("privacy") or "private").lower() != "dev":
+        return (
+            False,
+            f"Workspace '{target.get('id', workspace_id)}' is private (local-only). "
+            "An admin must set workspace privacy to 'dev' in Workspace settings before "
+            "offloading work to Alpaca Curator.",
+            {},
+        )
+    if str(target.get("sync_mode") or "").lower() == "nextcloud":
+        return False, "Nextcloud-synced workspaces must stay private and cannot use Alpaca Curator.", {}
+
+    # Best-effort zero-secret Auth-Broker lease so Curator can run tests/git-push
+    # through workspace_runtime without ever receiving env_enc or .env secrets.
+    lease_info: dict[str, Any] = {}
+    try:
+        from services.gateway import workspace_api
+
+        l_status, l_body = await workspace_api.request(
+            "/internal/curator-broker/leases",
+            {"workspace_id": target.get("id", workspace_id), "issued_by": f"jarvis:{caller}"},
+            method="POST",
+        )
+        if l_status < 400 and isinstance(l_body, dict) and l_body.get("token"):
+            lease_info = l_body
+    except Exception as exc:
+        log.debug("[harness_bridge] Curator broker lease skipped: %s", exc)
+    return True, "", {"workspace": target, "lease": lease_info}
+
+
 async def delegate_to_curator(
     operation: str,
     creds: Any,
@@ -976,6 +1033,7 @@ async def delegate_to_curator(
     priority: int = 2,
     job_id: str = "",
     is_non_private_confirmed: bool = False,
+    workspace_id: str | None = None,
 ) -> str:
     """Submit or inspect a strictly non-private job on Alpaca Curator (privacy='dev')."""
     source = normalize_source_harness(source_harness, creds)
@@ -1070,7 +1128,19 @@ async def delegate_to_curator(
     brief_text = str(brief or "").strip()
     if not brief_text:
         return _failed("DelegateCuratorRequest submit needs a 'brief'.", delegated_from=source)
-    norm_wt = _normalize_curator_worktree(worktree)
+
+    broker_lease: dict[str, Any] = {}
+    resolved_worktree_raw = worktree
+    if workspace_id:
+        allowed, ws_reason, ws_meta = await _workspace_curator_check(str(workspace_id), creds)
+        if not allowed:
+            return _refused(ws_reason, workspace_id=workspace_id, delegated_from=source)
+        ws_obj = ws_meta.get("workspace") or {}
+        broker_lease = ws_meta.get("lease") or {}
+        if not str(resolved_worktree_raw or "").strip():
+            resolved_worktree_raw = str(ws_obj.get("curator_worktree") or ws_obj.get("id") or "")
+
+    norm_wt = _normalize_curator_worktree(resolved_worktree_raw)
     if norm_wt is None:
         return _refused(
             f"Curator refused: worktree must be a single name under {CURATOR_WORKTREE_PREFIX}.",
@@ -1079,6 +1149,26 @@ async def delegate_to_curator(
     privacy_block = curator_privacy_refusal(brief_text, norm_wt)
     if privacy_block:
         return _refused(privacy_block, delegated_from=source)
+
+    final_brief = brief_text
+    if broker_lease.get("token") and workspace_id:
+        import os
+
+        broker_base = (
+            os.environ.get("CURATOR_BROKER_PUBLIC_URL")
+            or os.environ.get("GATEWAY_EXTERNAL_URL")
+            or "http://192.168.2.205:11435"
+        ).rstrip("/")
+        ws_slug = quote(str(broker_lease.get("workspace_id") or workspace_id), safe="")
+        final_brief = (
+            f"{brief_text}\n\n"
+            "## Workspace Zero-Secret Auth-Broker\n"
+            f"- Base URL: `{broker_base}/api/curator-broker/{ws_slug}`\n"
+            f"- Lease ID: `{broker_lease.get('lease_id')}` (expires `{broker_lease.get('expires_at')}`)\n"
+            f"- Header: `Authorization: Bearer {broker_lease.get('token')}`\n"
+            "- Endpoints: `GET /status`, `POST /tests` (`{\"runner\":\"pytest|ruff|vitest\",\"targets\":[]}`), "
+            "`POST /git/push` (`{\"branch\":\"feature/...\"}`). Workspace secrets stay server-side and are never exposed.\n"
+        )
 
     job_kind = str(kind or "backend_agentic").strip()
     if job_kind not in _CURATOR_KINDS:
@@ -1090,7 +1180,7 @@ async def delegate_to_curator(
 
     req_body = {
         "worktree": norm_wt,
-        "brief": brief_text,
+        "brief": final_brief,
         "kind": job_kind,
         "lane": 2,
         "priority": prio,
@@ -1113,6 +1203,8 @@ async def delegate_to_curator(
         state=body.get("state") if isinstance(body, dict) else "requested",
         jobs_ahead=body.get("jobs_ahead") if isinstance(body, dict) else None,
         worktree=norm_wt,
+        workspace_id=workspace_id,
+        broker_lease_id=broker_lease.get("lease_id"),
         privacy="dev",
         delegated_from=source,
     )

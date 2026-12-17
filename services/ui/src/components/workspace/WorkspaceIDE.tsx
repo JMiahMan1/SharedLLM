@@ -105,7 +105,7 @@ import {
   PullNotesModal,
   SendToNextcloudModal,
 } from './WorkspaceTransferModals';
-import { PHONE_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
+import { PHONE_QUERY, TABLET_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 
 interface WorkspaceIDEProps {
   workspace: Workspace;
@@ -309,6 +309,15 @@ export default function WorkspaceIDE({
   // actions live in bottom sheets: the folder's own actions, one row's actions,
   // and the open file's overflow actions.
   const isPhone = useMediaQuery(PHONE_QUERY);
+  const isTablet = useMediaQuery(TABLET_QUERY);
+  const [workspacePrivacy, setWorkspacePrivacy] = useState<'private' | 'dev'>(
+    workspace.privacy === 'dev' ? 'dev' : 'private',
+  );
+  const [layoutMode, setLayoutMode] = useState<'chat' | 'ide'>('ide');
+  const [tabletDrawerOpen, setTabletDrawerOpen] = useState(false);
+  useEffect(() => {
+    setWorkspacePrivacy(workspace.privacy === 'dev' ? 'dev' : 'private');
+  }, [workspace.id, workspace.privacy]);
   const [phoneSheet, setPhoneSheet] = useState<'folder' | 'row' | 'editor' | null>(null);
   const [sheetEntry, setSheetEntry] = useState<WorkspaceFileEntry | null>(null);
   const [pullNotesOpen, setPullNotesOpen] = useState(false);
@@ -1645,6 +1654,27 @@ export default function WorkspaceIDE({
     }
   }, [activeView, loadChats]);
 
+  /** Open or focus a Workspace Chat tab in clean OpenWebUI / Antigravity Chat Focus mode. */
+  const focusChatView = useCallback(async () => {
+    setLayoutMode('chat');
+    setTabletDrawerOpen(false);
+    setShowDiff(false);
+    const existing = tabs.find((t) => t.kind === 'chat');
+    if (existing) {
+      setActiveTab(existing.path);
+      setMobilePane('editor');
+      return;
+    }
+    try {
+      const created = await api.createWorkspaceChat(workspace.id);
+      openChatTab(created.id, created.title || 'New Chat');
+      setMobilePane('editor');
+      void loadChats();
+    } catch (e: unknown) {
+      toast.error(`Could not open chat: ${apiErr(e)}`);
+    }
+  }, [tabs, workspace.id, openChatTab, loadChats]);
+
   /** Start a chat from the sidebar: it opens as a tab and sends its first message there. */
   const startChat = useCallback(
     async (message: string, mode: WorkspaceAskMode) => {
@@ -2318,17 +2348,77 @@ export default function WorkspaceIDE({
       data-active-view={activeView}
     >
       {/* Title bar */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-white/10 bg-[#0d1222]">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-[#0d1222]">
         <div className="flex items-center gap-2 min-w-0">
           <Code2 size={16} className="text-indigo-400 shrink-0" />
           <span className="font-semibold text-white truncate">{workspace.display_name}</span>
-          <span className="text-xs text-slate-500 truncate hidden sm:inline">
+          <button
+            type="button"
+            onClick={() => setShowSecrets(true)}
+            data-testid="ws-privacy-pill"
+            title={
+              workspacePrivacy === 'dev'
+                ? 'Dev workspace: Alpaca Curator enabled via Zero-Secret Auth-Broker'
+                : 'Private workspace: 100% local models only'
+            }
+            className={cn(
+              'hidden sm:inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider transition-colors',
+              workspacePrivacy === 'dev'
+                ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                : 'border-amber-500/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20',
+            )}
+          >
+            {workspacePrivacy === 'dev' ? 'Dev · Curator' : 'Private · Local'}
+          </button>
+          <span className="text-xs text-slate-500 truncate hidden xl:inline">
             {workspace.resolved_path ?? workspace.local_path}
           </span>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* OpenWebUI / Antigravity layout toggle: Chat Focus vs IDE Split */}
+          <div
+            role="group"
+            aria-label="Workspace layout"
+            data-testid="ws-layout-toggle"
+            className="inline-flex items-center rounded-lg border border-white/10 bg-black/40 p-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => void focusChatView()}
+              aria-pressed={layoutMode === 'chat'}
+              data-testid="ws-layout-chat"
+              className={cn(
+                'inline-flex min-h-8 pointer-coarse:min-h-10 items-center gap-1 rounded-md px-2.5 text-xs font-medium transition-colors',
+                layoutMode === 'chat'
+                  ? 'bg-indigo-600 text-white'
+                  : 'text-slate-400 hover:text-white',
+              )}
+            >
+              <MessageSquare size={13} />
+              <span>Chat</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLayoutMode('ide');
+                if (isPhone) setMobilePane('panel');
+              }}
+              aria-pressed={layoutMode === 'ide'}
+              data-testid="ws-layout-ide"
+              className={cn(
+                'inline-flex min-h-8 pointer-coarse:min-h-10 items-center gap-1 rounded-md px-2.5 text-xs font-medium transition-colors',
+                layoutMode === 'ide'
+                  ? 'bg-indigo-600 text-white'
+                  : 'text-slate-400 hover:text-white',
+              )}
+            >
+              <Code2 size={13} />
+              <span>IDE</span>
+            </button>
+          </div>
           <button
             onClick={() => {
+              setLayoutMode('ide');
               setActiveView('tools');
               setMobilePane('panel');
             }}
@@ -2337,13 +2427,13 @@ export default function WorkspaceIDE({
             title="Tools"
           >
             <Wrench size={16} />
-            <span className="text-xs font-semibold">Tools</span>
+            <span className="text-xs font-semibold hidden xs:inline">Tools</span>
           </button>
           <button
             onClick={() => setShowSecrets(true)}
             className="flex items-center justify-center p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-slate-400 hover:text-white hover:bg-white/10 rounded-lg transition-all"
             aria-label="Secrets & Environment"
-            title="Secrets & Environment"
+            title="Secrets, Privacy & Curator Broker"
           >
             <KeyRound size={16} />
           </button>
@@ -2357,15 +2447,24 @@ export default function WorkspaceIDE({
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 flex">
+      <div className="relative flex-1 min-h-0 flex">
         {/* Activity Bar */}
         {showSecrets && (
-          <WorkspaceSecrets workspace={workspace} onClose={() => setShowSecrets(false)} />
+          <WorkspaceSecrets
+            workspace={{ ...workspace, privacy: workspacePrivacy }}
+            onClose={() => setShowSecrets(false)}
+            onUpdated={(u) => {
+              if (u.privacy) setWorkspacePrivacy(u.privacy);
+            }}
+          />
         )}
-        <div className="hidden md:flex w-12 shrink-0 bg-[#0b0f1a] border-r border-white/10 flex-col items-center py-2 gap-1">
+        <div className="hidden md:flex w-12 shrink-0 bg-[#0b0f1a] border-r border-white/10 flex-col items-center py-2 gap-1 z-30">
           {ACTIVITY.map((a) => {
             const Icon = a.icon;
-            const isActive = a.id === 'terminal' && terminalPosition === 'bottom' ? terminalOpen : activeView === a.id;
+            const isActive =
+              a.id === 'terminal' && terminalPosition === 'bottom'
+                ? terminalOpen
+                : activeView === a.id && (isTablet ? tabletDrawerOpen : layoutMode === 'ide');
             return (
               <button
                 key={a.id}
@@ -2376,8 +2475,17 @@ export default function WorkspaceIDE({
                       setTerminalOpen((prev) => !prev);
                     } else {
                       setActiveView('terminal');
+                      if (isTablet) setTabletDrawerOpen(true);
+                    }
+                  } else if (isTablet) {
+                    if (activeView === a.id && tabletDrawerOpen) {
+                      setTabletDrawerOpen(false);
+                    } else {
+                      setActiveView(a.id);
+                      setTabletDrawerOpen(true);
                     }
                   } else {
+                    if (layoutMode === 'chat') setLayoutMode('ide');
                     setActiveView(a.id);
                     setMobilePane('panel');
                   }
@@ -2394,14 +2502,32 @@ export default function WorkspaceIDE({
           })}
         </div>
 
-        {/* Primary Side Bar (switches by view). On a phone it is a full-width
-            pane of its own rather than an overlay under the title bar. */}
+        {/* Tablet slide-over backdrop so sidebars never crush the Chat/Editor canvas */}
+        {isTablet && tabletDrawerOpen && (
+          <div
+            className="fixed inset-0 left-12 top-11 z-20 bg-black/50 backdrop-blur-[1px]"
+            onClick={() => setTabletDrawerOpen(false)}
+            aria-hidden="true"
+          />
+        )}
+
+        {/* Primary Side Bar (switches by view). On Phone: full-width pane.
+            On Tablet (768-1179px): slide-over drawer. On Desktop: docked in IDE mode, hidden in Chat Focus mode. */}
         <div
           className={cn(
             'border-r border-white/10 bg-[#0c1120] flex-col min-h-0 w-full shrink-0',
-            activeView === 'artifacts' ? 'md:flex-1 md:w-auto md:max-w-none md:border-r-0' : 'md:w-80 md:max-w-[78vw]',
-            mobilePane === 'panel' ? 'flex flex-1 md:flex-none' : 'hidden md:flex',
-            activeView === 'artifacts' && mobilePane === 'panel' ? 'md:flex' : '',
+            isTablet
+              ? tabletDrawerOpen
+                ? 'flex fixed top-12 bottom-0 left-12 z-30 w-80 max-w-[82vw] shadow-2xl'
+                : 'hidden'
+              : layoutMode === 'chat' && !isPhone
+                ? 'hidden'
+                : activeView === 'artifacts'
+                  ? 'md:flex-1 md:w-auto md:max-w-none md:border-r-0'
+                  : 'md:w-80 md:max-w-[78vw]',
+            !isTablet && (mobilePane === 'panel' ? 'flex flex-1 md:flex-none' : 'hidden md:flex'),
+            !isTablet && layoutMode === 'chat' && !isPhone ? 'md:hidden' : '',
+            activeView === 'artifacts' && mobilePane === 'panel' && !isTablet && layoutMode !== 'chat' ? 'md:flex' : '',
           )}
         >
           <div className="md:hidden flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2 min-h-11">
@@ -2903,7 +3029,11 @@ export default function WorkspaceIDE({
                 <span className="text-[10px] text-slate-500">each opens as a tab</span>
               </div>
               <div className="border-b border-white/10 p-2">
-                <ChatComposer onSend={(message, mode) => void startChat(message, mode)} compact />
+                <ChatComposer
+                  onSend={(message, mode) => void startChat(message, mode)}
+                  workspacePrivacy={workspacePrivacy}
+                  compact
+                />
               </div>
               <div className="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-1" aria-label="Chats in this workspace">
                 {chatsLoading && chats.length === 0 ? (
@@ -3585,9 +3715,45 @@ export default function WorkspaceIDE({
               )}
             </>
           ) : (
-            <div className="flex flex-col items-center justify-center h-full text-slate-600 gap-2">
-              <FolderOpen size={42} />
-              <p className="text-sm">Select a file from the Explorer to edit</p>
+            <div className="flex flex-col items-center justify-center h-full px-6 text-center gap-4" data-testid="ws-empty-launchpad">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-indigo-500/25 bg-indigo-500/10 text-indigo-300">
+                <MessageSquare size={26} />
+              </div>
+              <div className="space-y-1 max-w-md">
+                <h3 className="text-base font-semibold text-white">{workspace.display_name}</h3>
+                <p className="text-xs sm:text-sm text-slate-400">
+                  Start a focused Jarvis chat, browse files, or open a terminal in this workspace.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void focusChatView()}
+                  data-testid="ws-empty-start-chat"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors"
+                >
+                  <MessageSquare size={15} /> Open Chat Interface
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLayoutMode('ide');
+                    setActiveView('explorer');
+                    if (isTablet) setTabletDrawerOpen(true);
+                    if (isPhone) setMobilePane('panel');
+                  }}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-medium text-slate-200 hover:bg-white/10 transition-colors"
+                >
+                  <FolderOpen size={15} /> Browse Files
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSecrets(true)}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-white/10 transition-colors"
+                >
+                  <KeyRound size={14} /> {workspacePrivacy === 'dev' ? 'Dev · Curator' : 'Private · Local'}
+                </button>
+              </div>
             </div>
           )}
           {/* Chat tabs stay mounted while hidden, so a running turn keeps going
@@ -3600,6 +3766,8 @@ export default function WorkspaceIDE({
                 <div key={t.path} className={cn('flex-1 min-h-0 flex-col', !showDiff && activeTab === t.path ? 'flex' : 'hidden')}>
                   <WorkspaceChatTab
                     workspaceId={workspace.id}
+                    workspaceName={workspace.display_name}
+                    workspacePrivacy={workspacePrivacy}
                     chatId={chatId}
                     initial={pendingChatMessages[chatId] ?? null}
                     onInitialSent={() =>
@@ -3607,6 +3775,7 @@ export default function WorkspaceIDE({
                     }
                     onTitle={(title) => setChatTitle(chatId, title)}
                     onRunningChange={(running) => setChatRunning(chatId, running)}
+                    onOpenSecrets={() => setShowSecrets(true)}
                   />
                 </div>
               );

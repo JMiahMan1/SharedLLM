@@ -39,4 +39,35 @@ describe('ChatComposer harness modes', () => {
     expect(screen.queryByTestId('ask-mode-hint')).not.toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Harness mode' })).toBeInTheDocument();
   });
+
+  it('locks Alpaca Curator mode on private workspaces and unlocks it on dev workspaces', async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn();
+    const { rerender } = render(<ChatComposer onSend={onSend} workspacePrivacy="private" />);
+
+    const curatorBtn = screen.getByTestId('ask-mode-curator');
+    expect(curatorBtn).toBeDisabled();
+
+    rerender(<ChatComposer onSend={onSend} workspacePrivacy="dev" />);
+    expect(curatorBtn).not.toBeDisabled();
+    await user.click(curatorBtn);
+    expect(curatorBtn).toHaveAttribute('aria-pressed', 'true');
+
+    const input = screen.getByLabelText('Workspace prompt');
+    await user.type(input, 'Run unit tests via broker{Enter}');
+    expect(onSend).toHaveBeenCalledWith('Run unit tests via broker', 'curator');
+  });
+
+  it('shows the slash command palette and applies a selected command', async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn();
+    render(<ChatComposer onSend={onSend} workspacePrivacy="dev" />);
+
+    const input = screen.getByLabelText('Workspace prompt');
+    await user.type(input, '/cur');
+    const menu = screen.getByTestId('chat-slash-menu');
+    expect(menu).toHaveTextContent('/curator');
+    await user.click(within(menu).getByText('/curator'));
+    expect(screen.getByTestId('ask-mode-curator')).toHaveAttribute('aria-pressed', 'true');
+  });
 });

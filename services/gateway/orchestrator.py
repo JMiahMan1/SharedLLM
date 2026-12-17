@@ -1113,6 +1113,7 @@ async def _run_delegation_tool(
             priority=prio,
             job_id=str(payload.get("job_id") or ""),
             is_non_private_confirmed=_truthy(payload.get("is_non_private_confirmed"), False),
+            workspace_id=str(payload.get("workspace_id")) if payload.get("workspace_id") else workspace_id,
         )
     return await harness_bridge.delegate_notify(
         str(payload.get("message") or text),

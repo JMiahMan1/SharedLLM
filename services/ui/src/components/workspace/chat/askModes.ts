@@ -61,18 +61,112 @@ export const ASK_MODES: AskModeMeta[] = [
     capabilities: ['Autonomous', 'Lint & tests', 'Background mission'],
     placeholder: 'Describe a task for Raven to run in this workspace...',
   },
+  {
+    id: 'curator',
+    label: 'Alpaca Curator',
+    shortLabel: 'Curator',
+    blurb: 'Offload non-private dev/ops work via zero-secret Auth-Broker',
+    hint: 'Runs on free hosted frontier models (dev workspaces only). Secrets never leave this server.',
+    capabilities: ['Non-private only', 'Free hosted', 'Zero-secret broker'],
+    placeholder: 'Describe a non-private coding, test, or ops job for Alpaca Curator...',
+  },
+];
+
+export interface ChatSlashCommand {
+  command: string;
+  label: string;
+  description: string;
+  mode?: WorkspaceAskMode;
+  template: string;
+  devOnly?: boolean;
+}
+
+export const CHAT_SLASH_COMMANDS: ChatSlashCommand[] = [
+  {
+    command: '/curator',
+    label: 'Curator Offload',
+    description: 'Send non-private dev/ops work to Alpaca Curator (dev workspaces)',
+    mode: 'curator',
+    template: '',
+    devOnly: true,
+  },
+  {
+    command: '/raven',
+    label: 'Raven Mission',
+    description: 'Start a local autonomous multi-step engineering mission',
+    mode: 'raven',
+    template: '',
+  },
+  {
+    command: '/library',
+    label: 'Library & RAG',
+    description: 'Search books, Bible, Nextcloud notes, and stored lessons',
+    mode: 'librarian',
+    template: '',
+  },
+  {
+    command: '/task',
+    label: 'Quick Task',
+    description: 'Run one focused local workspace tool step',
+    mode: 'single_task',
+    template: '',
+  },
+  {
+    command: '/tests',
+    label: 'Run Tests & Fix',
+    description: 'Run the test suite, diagnose failures, and verify green',
+    mode: 'raven',
+    template: 'Run the test suite in this workspace, diagnose any failures, fix them, and verify all tests pass.',
+  },
+  {
+    command: '/git',
+    label: 'Git Status & Review',
+    description: 'Inspect git status, branch diff, and review changes',
+    mode: 'single_task',
+    template: 'Inspect git status and git diff in this workspace and summarize what changed plus any issues to fix.',
+  },
+  {
+    command: '/studio',
+    label: 'Studio Creator',
+    description: 'Generate a slide deck, canvas game, image, or audio narration',
+    mode: 'single_task',
+    template: 'Use Studio tools to create ',
+  },
+  {
+    command: '/esphome',
+    label: 'ESPHome Device',
+    description: 'Validate YAML config, diagnose logs, or prepare OTA flash',
+    mode: 'single_task',
+    template: 'Validate the ESPHome YAML configuration in this workspace and report any issues.',
+  },
+  {
+    command: '/bible',
+    label: 'Bible & Study',
+    description: 'Read scripture, cross-references, or draft study notes locally',
+    mode: 'librarian',
+    template: 'Look up in scripture and my study notes: ',
+  },
+  {
+    command: '/home',
+    label: 'HomeHub Lookup',
+    description: 'Check HomeHub sensors, devices, calendars, or automations',
+    mode: 'librarian',
+    template: 'Check HomeHub state for ',
+  },
 ];
 
 export const ASK_MODE_CHIPS: Record<ResolvedWorkspaceAskMode, string> = {
   librarian: 'bg-teal-500/15 text-teal-300 border-teal-500/40',
   single_task: 'bg-sky-500/15 text-sky-300 border-sky-500/40',
   raven: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/40',
+  curator: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
 };
 
 export const RESOLVED_MODE_LABEL: Record<ResolvedWorkspaceAskMode, string> = {
   librarian: 'Librarian',
   single_task: 'Single Task',
   raven: 'Raven Mission',
+  curator: 'Alpaca Curator',
 };
 
 export function askModeMeta(mode: WorkspaceAskMode): AskModeMeta {

@@ -47,6 +47,8 @@ export interface Workspace {
   capabilities: string[];
   owner_user?: string | null;
   is_default?: boolean;
+  privacy?: 'private' | 'dev';
+  curator_worktree?: string | null;
   auto_pull_enabled: boolean;
   auto_backup_enabled?: boolean;
   webhook_token?: string | null;
@@ -2136,7 +2138,7 @@ export interface SystemStorageUsage {
  * `auto` lets the gateway decide from the shape of the query and reports back
  * which it chose, so the caller can show the user what actually ran.
  */
-export type WorkspaceAskMode = 'auto' | 'librarian' | 'single_task' | 'raven';
+export type WorkspaceAskMode = 'auto' | 'librarian' | 'single_task' | 'raven' | 'curator';
 
 /** The three settled jobs, as opposed to `auto` which has not been resolved yet. */
 export type ResolvedWorkspaceAskMode = Exclude<WorkspaceAskMode, 'auto'>;

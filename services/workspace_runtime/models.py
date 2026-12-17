@@ -41,6 +41,11 @@ class Workspace(SQLModel, table=True):
     last_sync_error: str | None = Field(default=None)
     # Per-workspace storage cap in MB. None = unlimited (inherit user quota).
     quota_mb: int | None = Field(default=None)
+    # Explicit owner-controlled privacy class: "private" (default, 100% local)
+    # or "dev" (admin opt-in, allows Alpaca Curator with zero-secret Auth-Broker).
+    privacy: str = Field(default="private")
+    # Optional folder name under Alpaca Curator's /app/data/curator/worktrees/.
+    curator_worktree: str | None = Field(default=None)
     # Must be timezone-aware: SQLModel rejects naive datetimes on write
     # ("Datetime values must have timezone information"), and datetime.utcnow()
     # is deprecated from Python 3.12.
