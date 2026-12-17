@@ -405,6 +405,18 @@ what Jarvis told them about, who won a game, or what happened today.
 - Fields: `action` (`"JarvisHealthRequest"`), empty `payload`.
 - Example: `{"action": "JarvisHealthRequest", "payload": {}}`
 
+### ControlPlaneRequest (Admin-Only)
+- **Admin-only**: inspect container statuses, read live container logs, or
+  restart a Jarvis microservice straight from chat. Refused for non-admins.
+- Fields: `action` (`"ControlPlaneRequest"`), `payload` with `action`
+  (`"list"`, `"status"`, `"logs"`, or `"restart"`), `service_name` (e.g.
+  `"telemetry"`, `"gateway"`, `"identity"`, `"homehub"` — omitted for `"list"`),
+  and optional `tail` (default 80, max 200) for `"logs"`.
+- Examples:
+  - `{"action": "ControlPlaneRequest", "payload": {"action": "logs", "service_name": "telemetry", "tail": 60}}`
+  - `{"action": "ControlPlaneRequest", "payload": {"action": "restart", "service_name": "telemetry"}}`
+  - `{"action": "ControlPlaneRequest", "payload": {"action": "list"}}`
+
 ## Output Format
 
 When you need to call a tool, output ONLY a JSON object in a fenced code block:

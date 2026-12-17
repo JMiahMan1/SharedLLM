@@ -273,6 +273,39 @@ async def _mission_deadline() -> float | None:
         return None
     return None if limit == float("inf") else limit + MISSION_DEADLINE_GRACE_S
 
+async def _resolve_talk_speaker_creds(
+    actor_id: str,
+    display_name: str,
+    system_creds: dict[str, Any],
+) -> dict[str, Any]:
+    """Resolve the actual Talk speaker's Identity credentials so non-admins never inherit default/admin."""
+    candidates: list[str] = []
+    for raw in (actor_id, display_name, (display_name.split()[0] if display_name else "")):
+        cand = (raw or "").strip().lower()
+        if cand and cand not in candidates:
+            candidates.append(cand)
+    if candidates:
+        try:
+            async with _shared_http_client() as client:
+                for cand in candidates:
+                    resp = await client.post(
+                        f"{IDENTITY_SVC}/api/resolve",
+                        json={"rag_user": cand},
+                        headers={"X-Internal-Secret": INTERNAL_SECRET},
+                    )
+                    if resp.status == 200:
+                        resolved = json.loads(await resp.text())
+                        if isinstance(resolved, dict) and resolved.get("user"):
+                            return resolved
+        except Exception as e:
+            log.warning(f"[TalkMonitor] Could not resolve speaker {candidates[0]!r}: {e}")
+    # Fail safe: an unmatched speaker in a shared room NEVER inherits admin privileges.
+    safe = dict(system_creds)
+    safe["user"] = (actor_id or display_name or str(system_creds.get("user") or "family")).strip().lower()
+    safe["is_admin"] = False
+    return safe
+
+
 class RavenWorker:
     def __init__(self):
         self.is_running = False
@@ -1229,20 +1262,27 @@ class RavenWorker:
                                 speaker = older.get("actor_display_name") or older.get("actor_id") or "family"
                                 context.append({"role": "user", "content": f"{speaker}: {older_text}"})
                         query = re.sub(r"@jarvis\b[,:]?", "", content, flags=re.I).strip()
-                        speaker_name = str(msg.get("actor_id") or msg.get("actor_display_name") or "").strip()
-                        log.info(f"[TalkMonitor] Detected @jarvis mention in room {token} from {speaker_name or 'unknown'}: {query}")
+                        actor_raw = str(msg.get("actor_id") or "").strip()
+                        display_raw = str(msg.get("actor_display_name") or "").strip()
+                        speaker_name = actor_raw or display_raw
+                        speaker_creds = await _resolve_talk_speaker_creds(actor_raw, display_raw, creds)
+                        log.info(
+                            f"[TalkMonitor] Detected @jarvis mention in room {token} from "
+                            f"{speaker_creds.get('user')} (admin={speaker_creds.get('is_admin')}): {query}"
+                        )
 
                         model = await self._get_model_from_settings()
                         await self.job_queue.enqueue_job(
-                            user_id=creds["user"],
+                            user_id=speaker_creds["user"],
                             payload={
                                 "query": query,
                                 "history": context[-20:],
                                 "model": model,
-                                "creds": creds,
-                                "speaker": speaker_name,
+                                "creds": speaker_creds,
+                                "speaker": speaker_creds.get("user") or speaker_name,
+                                "surface": "family_group_chat",
                                 "_talk_token": token,
-                                "_talk_source": "nextcloud"
+                                "_talk_source": "nextcloud",
                             }
                         )
 
