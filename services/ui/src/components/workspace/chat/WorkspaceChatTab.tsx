@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
-import type { WorkspaceAskMode, WorkspaceChat, WorkspaceChatMessage } from '../../../types/api';
+import type { AlpacaModelOption, WorkspaceAskMode, WorkspaceChat, WorkspaceChatMessage } from '../../../types/api';
 import ChatComposer from './ChatComposer';
 import ChatTranscript from './ChatTranscript';
 import { emptyTurn, foldEvent, type LiveTurn } from './chatParts';
@@ -32,6 +32,9 @@ interface WorkspaceChatTabProps {
   onTitle?: (title: string) => void;
   onRunningChange?: (running: boolean) => void;
   onOpenSecrets?: () => void;
+  availableModels?: AlpacaModelOption[];
+  selectedModel?: string;
+  onSelectModel?: (model: string) => void;
 }
 
 interface QuickActionCard {
@@ -118,6 +121,9 @@ export default function WorkspaceChatTab({
   onTitle,
   onRunningChange,
   onOpenSecrets,
+  availableModels = [],
+  selectedModel = '',
+  onSelectModel,
 }: WorkspaceChatTabProps) {
   const [chat, setChat] = useState<WorkspaceChat | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -195,7 +201,7 @@ export default function WorkspaceChatTab({
         await api.streamWorkspaceChatTurn(
           workspaceId,
           chatId,
-          { message, mode },
+          { message, mode, ...(selectedModel ? { model: selectedModel } : {}) },
           (event) => {
             if (event.type === 'done' || event.type === 'error') {
               finished = event.message ?? null;
@@ -221,7 +227,7 @@ export default function WorkspaceChatTab({
       api.getWorkspaceChat(workspaceId, chatId).then((c) => callbacks.current.onTitle?.(c.title)).catch(() => {});
       return controller.signal.aborted ? 'stopped' : 'finished';
     },
-    [workspaceId, chatId],
+    [workspaceId, chatId, selectedModel],
   );
 
   const send = useCallback(
@@ -383,6 +389,9 @@ export default function WorkspaceChatTab({
             }}
             workspacePrivacy={workspacePrivacy}
             draftSeed={draftSeed}
+            availableModels={availableModels}
+            selectedModel={selectedModel}
+            onSelectModel={onSelectModel}
             autoFocus
           />
         </div>

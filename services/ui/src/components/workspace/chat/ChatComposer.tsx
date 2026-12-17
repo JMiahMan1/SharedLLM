@@ -3,6 +3,7 @@ import {
   Check,
   ChevronDown,
   CornerDownLeft,
+  Cpu,
   ListPlus,
   Lock,
   Send,
@@ -11,7 +12,7 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import type { WorkspaceAskMode } from '../../../types/api';
+import type { AlpacaModelOption, WorkspaceAskMode } from '../../../types/api';
 import { ASK_MODES, CHAT_SLASH_COMMANDS, askModeMeta, type ChatSlashCommand } from './askModes';
 import { isImeKey } from '../../../lib/keyboard';
 import { cn } from '../../../lib/utils';
@@ -32,6 +33,10 @@ interface ChatComposerProps {
   workspacePrivacy?: 'private' | 'dev';
   /** External prompt seed (e.g. from quick-launch welcome cards). */
   draftSeed?: { text: string; mode?: WorkspaceAskMode; seq: number } | null;
+  /** Optional live Alpaca models for per-turn model override. */
+  availableModels?: AlpacaModelOption[];
+  selectedModel?: string;
+  onSelectModel?: (model: string) => void;
 }
 
 const MAX_HEIGHT_PX = 180;
@@ -53,6 +58,9 @@ export default function ChatComposer({
   compact = false,
   workspacePrivacy = 'private',
   draftSeed = null,
+  availableModels = [],
+  selectedModel = '',
+  onSelectModel,
 }: ChatComposerProps) {
   const [text, setText] = useState('');
   const [mode, setMode] = useState<WorkspaceAskMode>(initialMode);
@@ -209,9 +217,29 @@ export default function ChatComposer({
             <ChevronDown size={14} className="text-slate-500" />
           </button>
           <span className="min-w-0 truncate text-[10px] text-slate-500">{askModeMeta(mode).blurb}</span>
+          {availableModels.length > 0 && onSelectModel && (
+            <label className="ml-auto inline-flex min-h-9 max-w-[140px] shrink-0 items-center gap-1 rounded-full border border-white/10 bg-black/40 px-2 text-[11px] text-slate-300">
+              <Cpu size={11} className="shrink-0 text-indigo-300" />
+              <select
+                aria-label="Alpaca model"
+                data-testid="composer-model-select"
+                value={selectedModel}
+                onChange={(e) => onSelectModel(e.target.value)}
+                className="min-w-0 max-w-[110px] truncate bg-transparent text-[11px] text-slate-200 outline-none"
+              >
+                <option value="" className="bg-[#0d1222]">Auto</option>
+                {availableModels.map((m) => (
+                  <option key={m.id} value={m.id} className="bg-[#0d1222]">
+                    {m.loaded ? `● ${m.label}` : m.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
       ) : (
-        <div role="group" aria-label="Harness mode" className="flex gap-1 rounded-xl border border-white/5 bg-black/40 p-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+        <div role="group" aria-label="Harness mode" className="flex flex-1 min-w-[220px] gap-1 rounded-xl border border-white/5 bg-black/40 p-1">
           {ASK_MODES.map((m) => {
             const locked = m.id === 'curator' && !curatorAllowed;
             const active = mode === m.id;
@@ -247,6 +275,29 @@ export default function ChatComposer({
               </button>
             );
           })}
+        </div>
+        {availableModels.length > 0 && onSelectModel && !compact && (
+          <label
+            title="Select an Alpaca model for this workspace chat"
+            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-black/40 px-2.5 text-[11px] text-slate-300 hover:border-indigo-400/40"
+          >
+            <Cpu size={12} className="shrink-0 text-indigo-300" />
+            <select
+              aria-label="Alpaca model"
+              data-testid="composer-model-select"
+              value={selectedModel}
+              onChange={(e) => onSelectModel(e.target.value)}
+              className="max-w-[165px] truncate bg-transparent text-[11px] text-slate-200 outline-none"
+            >
+              <option value="" className="bg-[#0d1222]">Alpaca Auto</option>
+              {availableModels.map((m) => (
+                <option key={m.id} value={m.id} className="bg-[#0d1222]">
+                  {m.loaded ? `● ${m.label}` : m.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         </div>
       )}
 
