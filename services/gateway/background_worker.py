@@ -1229,7 +1229,8 @@ class RavenWorker:
                                 speaker = older.get("actor_display_name") or older.get("actor_id") or "family"
                                 context.append({"role": "user", "content": f"{speaker}: {older_text}"})
                         query = re.sub(r"@jarvis\b[,:]?", "", content, flags=re.I).strip()
-                        log.info(f"[TalkMonitor] Detected @jarvis mention in room {token}: {query}")
+                        speaker_name = str(msg.get("actor_id") or msg.get("actor_display_name") or "").strip()
+                        log.info(f"[TalkMonitor] Detected @jarvis mention in room {token} from {speaker_name or 'unknown'}: {query}")
 
                         model = await self._get_model_from_settings()
                         await self.job_queue.enqueue_job(
@@ -1239,6 +1240,7 @@ class RavenWorker:
                                 "history": context[-20:],
                                 "model": model,
                                 "creds": creds,
+                                "speaker": speaker_name,
                                 "_talk_token": token,
                                 "_talk_source": "nextcloud"
                             }

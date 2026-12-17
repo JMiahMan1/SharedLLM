@@ -97,6 +97,8 @@ READ_ONLY_ACTIONS: frozenset[str] = frozenset({
     "garden_summary",
     "calibrerequest",
     "aicapabilitiesrequest",
+    "guardianstatusrequest",
+    "jarvishealthrequest",
     # Bare git read verbs are accepted by the dispatcher too.
     "gitstatus",
     "gitdiff",

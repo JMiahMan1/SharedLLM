@@ -7410,6 +7410,54 @@ def get_screen_rules(
     }
 
 
+def _find_member_by_name_or_username(session: Session, raw: str) -> User | None:
+    needle = (raw or "").strip().lower()
+    if not needle:
+        return None
+    exact = session.exec(select(User).where(User.username == needle)).first()
+    if exact is not None:
+        return exact
+    for user in session.exec(select(User)).all():
+        disp = (user.display_name or "").strip().lower()
+        if disp == needle or (disp and disp.split()[0] == needle):
+            return user
+    return None
+
+
+@app.get("/api/internal/screen-time/readonly")
+def internal_screen_time_readonly(
+    requester: str = Query(...),
+    subject: str = Query(""),
+    day: str = Query(""),
+    session: Session = Depends(get_session),
+    _: None = Depends(require_internal),
+):
+    """Strictly read-only Guardian schedule/rules lookup for Jarvis chat/Family bot.
+
+    Enforces the exact same privacy boundary as ``/api/screen-time/{username}/rules``:
+    a member may read their own rules; only a parent/admin (``may_view_raw_data``)
+    may read another member's. Never returns offline unlock codes, comms, or
+    sensitive device credentials.
+    """
+    caller = _find_member_by_name_or_username(session, requester)
+    if caller is None:
+        raise HTTPException(status_code=404, detail="Unknown requester")
+    target = _find_member_by_name_or_username(session, subject or caller.username)
+    if target is None:
+        raise HTTPException(status_code=404, detail="No such member")
+    if caller.username != target.username and not may_view_raw_data(caller, target):
+        raise HTTPException(status_code=403, detail="Only a parent can see another member's Guardian settings")
+    return {
+        "username": target.username,
+        "display_name": target.display_name or target.username,
+        "rules": _screen_rules(session, target.username),
+        "bonus_min": _granted_minutes(session, target.username, day) if day else 0,
+        "granted_until": _granted_until(session, target.username, day) if day else None,
+        "protected": (target.family_role or "other") in roles.MINOR_FAMILY_ROLES,
+        "device_kinds": _device_kinds(session, target.username),
+    }
+
+
 def _own_device_asking(
     session: Session, caller: User, subject: User, authorization: str | None, device_key: str
 ) -> Device | None:
