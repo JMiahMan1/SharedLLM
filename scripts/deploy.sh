@@ -137,6 +137,18 @@ if [ -n "$CADDY_CHANGE" ]; then
     $COMPOSE restart caddy 2>&1 | tee -a "$LOG_FILE"
 fi
 
+# Safeguard: if a concurrent compose run or dependency race left any sharedllm_*
+# container stuck in "created" state (like sharedllm_telemetry on 2026-12-17),
+# start it immediately because restart: unless-stopped never starts a container
+# that has never been started once.
+STUCK_CREATED=$(docker ps -a --filter 'name=^sharedllm_' --filter 'status=created' --format '{{.Names}}' || true)
+if [ -n "$STUCK_CREATED" ]; then
+    log "WARNING: Starting sharedllm containers left in Created state: $STUCK_CREATED"
+    for CTR in $STUCK_CREATED; do
+        docker start "$CTR" 2>&1 | tee -a "$LOG_FILE" || true
+    done
+fi
+
 log "Waiting 15s for SOA stack to initialize..."
 sleep 15
 
@@ -158,6 +170,10 @@ while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
     if [ "$HTTP_CODE" = "200" ]; then
         HEALTHY=true
         log "API healthy (HTTP $HTTP_CODE) after attempt $ATTEMPT."
+        DEGRADED_SVCS=$($COMPOSE exec -T gateway curl -s "$HEALTH_URL" 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); bad=[k+':'+str(v) for k,v in (d.get('services') or {}).items() if v!='OK']; print(', '.join(bad))" 2>/dev/null || true)
+        if [ -n "$DEGRADED_SVCS" ]; then
+            log "WARNING: /health/ready reported DEGRADED services: $DEGRADED_SVCS"
+        fi
         break
     fi
     log "Attempt $ATTEMPT/$MAX_ATTEMPTS: API not ready yet (HTTP $HTTP_CODE). Retrying in 5s..."

@@ -28,6 +28,7 @@ def _setup_client(monkeypatch):
 
     with Session(engine) as session:
         session.add(User(username="jeremiah", display_name="Jeremiah", is_admin=True, family_role="father"))
+        session.add(User(username="michele", display_name="Michele", is_admin=False, family_role="mother"))
         session.add(User(username="zachary", display_name="Zachary Summers", is_admin=False, family_role="teen"))
         session.add(User(username="madelyn", display_name="Madelyn Summers", is_admin=False, family_role="child"))
         session.add(
@@ -73,7 +74,15 @@ def test_readonly_guardian_endpoint_enforces_permissions_and_redacts_secrets(mon
         )
         assert sib.status_code == 403
 
-        # Parent may read a child's rules by first name.
+        # Non-admin adult may NOT read another member's rules either.
+        non_admin = client.get(
+            "/api/internal/screen-time/readonly",
+            params={"requester": "michele", "subject": "zachary"},
+            headers=hdrs,
+        )
+        assert non_admin.status_code == 403
+
+        # Admin may read another member's rules by first name.
         parent = client.get(
             "/api/internal/screen-time/readonly",
             params={"requester": "jeremiah", "subject": "Zachary"},

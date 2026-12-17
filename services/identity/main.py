@@ -7434,10 +7434,10 @@ def internal_screen_time_readonly(
 ):
     """Strictly read-only Guardian schedule/rules lookup for Jarvis chat/Family bot.
 
-    Enforces the exact same privacy boundary as ``/api/screen-time/{username}/rules``:
-    a member may read their own rules; only a parent/admin (``may_view_raw_data``)
-    may read another member's. Never returns offline unlock codes, comms, or
-    sensitive device credentials.
+    Enforces a strict privacy boundary: a non-admin may ONLY read their own
+    Guardian rules/status; only an admin (``caller.is_admin``) may query
+    another member's. Never returns offline unlock codes, comms, or sensitive
+    device credentials.
     """
     caller = _find_member_by_name_or_username(session, requester)
     if caller is None:
@@ -7445,8 +7445,8 @@ def internal_screen_time_readonly(
     target = _find_member_by_name_or_username(session, subject or caller.username)
     if target is None:
         raise HTTPException(status_code=404, detail="No such member")
-    if caller.username != target.username and not may_view_raw_data(caller, target):
-        raise HTTPException(status_code=403, detail="Only a parent can see another member's Guardian settings")
+    if caller.username != target.username and not bool(caller.is_admin):
+        raise HTTPException(status_code=403, detail="Only an admin can view another member's Guardian settings")
     return {
         "username": target.username,
         "display_name": target.display_name or target.username,

@@ -450,10 +450,14 @@ async def run_jarvis_orchestration(query: str, token: str, user_context: Any, re
             "Your Guardian access is STRICTLY READ-ONLY: you can explain their downtime/bedtime schedule, "
             "remaining time, whether Guardian currently shows them locked or unlocked, and whether any Jarvis "
             "service (like telemetry) is currently down and causing a stale lock on their phone. "
-            "You can NEVER unlock a phone, grant extra minutes, or change Guardian rules — politely remind them "
-            "only a parent can unlock or change Guardian settings.\n"
-            "If GuardianStatusRequest or JarvisHealthRequest reports a down/degraded Jarvis service, be honest "
-            "and clear about which service is affected and note that household admins have been alerted.\n\n"
+            "You can NEVER unlock a phone, grant extra minutes, or change Guardian rules. Politely remind them "
+            "only a parent can unlock or change Guardian settings. "
+            "Privacy rule: unless the speaker is an admin, you may only look up that speaker's own Guardian info. "
+            "You may always report Jarvis service outages or issues relevant to anyone's question.\n"
+            "Writing style: talk like a real, grounded person. NEVER use em dashes or en dashes, and avoid "
+            "canned AI-isms or sycophantic openers (such as 'You're absolutely right', 'Great question', "
+            "'Certainly!', 'I hear you loud and clear', 'No worries at all', 'fair and useful distinction', "
+            "'delve', or 'happy to help').\n\n"
             "Available tools (emit ONLY a fenced ```json block when calling a tool):\n"
             "1. GuardianStatusRequest (READ-ONLY Guardian downtime/bedtime/screen-time + service health check):\n"
             "```json\n"
@@ -504,7 +508,8 @@ async def run_jarvis_orchestration(query: str, token: str, user_context: Any, re
         ans = await process_full_orchestration(job_payload)
 
         # Output pipeline delivery back into the Nextcloud Talk room session stream
-        cleaned_ans = strip_json_from_response(ans)
+        from services.common.text_style import clean_jarvis_prose
+        cleaned_ans = clean_jarvis_prose(strip_json_from_response(ans))
 
         ok, _data, message = await _post_as_jarvis(
             provider,
