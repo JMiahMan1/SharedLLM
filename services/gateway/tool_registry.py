@@ -1311,6 +1311,50 @@ DELEGATION_TOOL_SCHEMAS: tuple[dict, ...] = (
         },
         "required": ["message"],
     },
+    {
+        "name": "DelegateCuratorRequest",
+        "description": (
+            "Offload strictly NON-PRIVATE dev, coding, test, research, or homelab ops work to "
+            "Alpaca Curator (free hosted models, privacy='dev'), or inspect Curator job status. "
+            "NEVER use for private, personal, family, health, financial, sermon/pastoral, "
+            "credential, or .env tasks (keep those 100% local)."
+        ),
+        "properties": {
+            "operation": {
+                "type": "string",
+                "enum": ["submit", "status", "list"],
+                "description": "Operation: 'submit' a non-private job, 'status' of one job_id, or 'list' recent jobs.",
+            },
+            "worktree": {
+                "type": "string",
+                "description": "Curator worktree name or /app/data/curator/worktrees/<name> path (required for submit).",
+            },
+            "brief": {
+                "type": "string",
+                "description": "Self-contained non-private task brief with verification steps (required for submit).",
+            },
+            "kind": {
+                "type": "string",
+                "enum": ["backend_agentic", "frontend_ui", "review", "research"],
+                "description": "Curator job kind (default 'backend_agentic').",
+            },
+            "priority": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9,
+                "description": "Curator priority 1 (highest) to 9 (default 2).",
+            },
+            "job_id": {
+                "type": "string",
+                "description": "Curator job id (required for operation='status').",
+            },
+            "is_non_private_confirmed": {
+                "type": "boolean",
+                "description": "Must be true for operation='submit' to confirm zero private/personal/secret data.",
+            },
+        },
+        "required": ["operation"],
+    },
 )
 
 

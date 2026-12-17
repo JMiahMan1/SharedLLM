@@ -48,13 +48,14 @@ DEPTH_LIMIT_MESSAGE = "Delegation depth limit (2) reached; answer directly inste
 
 HARNESSES = ("raven", "workspace", "voice", "chat")
 
-#: The UI's handoff cards are keyed by these five names.
+#: The UI's handoff cards are keyed by these names.
 DELEGATION_TOOL_NAMES = (
     "DelegateRavenRequest",
     "DelegateWorkspaceRequest",
     "DelegateLookupRequest",
     "DelegateSubagentRequest",
     "DelegateNotifyRequest",
+    "DelegateCuratorRequest",
 )
 
 #: Normalized tool name -> bridge operation.
@@ -64,6 +65,7 @@ DELEGATION_TOOLS: dict[str, str] = {
     "delegatelookuprequest": "delegate_lookup",
     "delegatesubagentrequest": "delegate_explorer_subagent",
     "delegatenotifyrequest": "delegate_notify",
+    "delegatecuratorrequest": "delegate_to_curator",
 }
 
 # ---------------------------------------------------------------------------
@@ -128,6 +130,7 @@ READ_ONLY_VERB_GATED_ACTIONS: dict[str, frozenset[str]] = {
     }),
     "chorerequest": frozenset({"list", "read", "get", "status", "today"}),
     "timerrequest": frozenset({"list", "read", "get", "status"}),
+    "delegatecuratorrequest": frozenset({"list", "status"}),
     "todolistrequest": frozenset({"list", "lists", "read", "get"}),
     "noterequest": frozenset({"list", "read", "get", "search"}),
     "mealplanrequest": frozenset({"list", "read", "get", "today", "week"}),
@@ -850,6 +853,267 @@ async def delegate_notify(
         link=href,
         mission_id=mission_id,
         delivered=bool(delivered),
+        delegated_from=source,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 6. Alpaca Curator (strictly non-private dev/ops offload)
+# ---------------------------------------------------------------------------
+
+CURATOR_WORKTREE_PREFIX = "/app/data/curator/worktrees"
+_CURATOR_KINDS = frozenset({"backend_agentic", "frontend_ui", "review", "research"})
+_CURATOR_OPERATIONS = frozenset({"submit", "status", "list"})
+
+#: Deterministic privacy/secret patterns that MUST stay 100% local and may NEVER
+#: be sent to hosted models via Curator (privacy="dev").
+_CURATOR_PRIVATE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "secrets or credentials",
+        re.compile(
+            r"(?i)(?:\.env\b|api[_-]?key|secret[_-]?key|private[_-]?key|ssh[_-]?key|"
+            r"fernet|password\s*[:=]|passphrase|bearer\s+[A-Za-z0-9._-]{12,}|"
+            r"ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{16,}|BEGIN [A-Z ]+ PRIVATE KEY|"
+            r"wifi\.conf|update\.key|authorized_keys|id_ed25519|id_rsa|keychain)",
+        ),
+    ),
+    (
+        "medical or health records",
+        re.compile(
+            r"(?i)\b(?:medical records?|health records?|prescriptions?|diagnos(?:is|es)|"
+            r"lab results?|doctor(?:'s)? notes?|blood pressure|medication lists?|"
+            r"patients?|hipaa|clinic visits?)\b",
+        ),
+    ),
+    (
+        "financial or identity records",
+        re.compile(
+            r"(?i)\b(?:bank accounts?|routing numbers?|credit cards?|tax returns?|"
+            r"social security|ssn\b|payroll|w-2|1099|mortgage statements?|"
+            r"checking accounts?|savings accounts?)\b",
+        ),
+    ),
+    (
+        "private personal or household content",
+        re.compile(
+            r"(?i)\b(?:private chats?|personal emails?|family messages?|private journals?|"
+            r"pastoral notes?|counseling notes?|sermon drafts?|bible study notes?|"
+            r"family calendars?|kids?'? locations?|child(?:'s)? schools?|home address|"
+            r"confidential|do not share externally|keep (?:this )?private)\b",
+        ),
+    ),
+)
+
+
+def curator_privacy_refusal(brief: str, worktree: str = "") -> str | None:
+    """Return a deterministic refusal when a Curator submission looks private/secret."""
+    combined = f"{worktree}\n{brief}"
+    for label, pattern in _CURATOR_PRIVATE_PATTERNS:
+        if pattern.search(combined):
+            return (
+                f"Curator refused: brief references {label}. "
+                "Keep private, personal, household, or credential work 100% local "
+                "(use Raven/Workspace locally instead of DelegateCuratorRequest)."
+            )
+    return None
+
+
+def _normalize_curator_worktree(raw: str) -> str | None:
+    """Normalize a worktree name or absolute Curator path under CURATOR_WORKTREE_PREFIX."""
+    val = str(raw or "").strip()
+    if not val or ".." in val.split("/") or "\x00" in val:
+        return None
+    if val.startswith(CURATOR_WORKTREE_PREFIX + "/"):
+        rel = val[len(CURATOR_WORKTREE_PREFIX) + 1:].strip("/")
+    elif val.startswith("/"):
+        return None
+    else:
+        rel = val.strip("/")
+    if not rel or "/" in rel or rel in (".", ".."):
+        return None
+    return f"{CURATOR_WORKTREE_PREFIX}/{rel}"
+
+
+async def _curator_http(
+    method: str,
+    path: str,
+    *,
+    payload: dict[str, Any] | None = None,
+    timeout: float = 15.0,
+) -> tuple[int, Any]:
+    """Send an authenticated request to Alpaca Curator."""
+    import os
+
+    import aiohttp
+
+    base = os.environ.get("CURATOR_URL", "").strip().rstrip("/")
+    if not base:
+        raise RuntimeError("CURATOR_URL is not configured in gateway.")
+    token = os.environ.get("CURATOR_TOKEN", "").strip()
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    url = f"{base}{path}"
+    async with (
+        aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as session,
+        session.request(method, url, json=payload, headers=headers) as resp,
+    ):
+        try:
+            body = await resp.json()
+        except Exception:
+            body = {"detail": await resp.text()}
+        return resp.status, body
+
+
+async def delegate_to_curator(
+    operation: str,
+    creds: Any,
+    *,
+    source_harness: str,
+    worktree: str = "",
+    brief: str = "",
+    kind: str = "backend_agentic",
+    priority: int = 2,
+    job_id: str = "",
+    is_non_private_confirmed: bool = False,
+) -> str:
+    """Submit or inspect a strictly non-private job on Alpaca Curator (privacy='dev')."""
+    source = normalize_source_harness(source_harness, creds)
+    refusal = delegation_refusal(source, "curator")
+    if refusal:
+        return _refused(refusal, delegated_from=source)
+    caller = _user(creds)
+    if not caller:
+        return _failed("DelegateCuratorRequest needs a signed-in caller.", delegated_from=source)
+
+    op = str(operation or "").strip().lower()
+    if op not in _CURATOR_OPERATIONS:
+        return _failed(
+            f"DelegateCuratorRequest operation must be one of {sorted(_CURATOR_OPERATIONS)}.",
+            delegated_from=source,
+        )
+
+    if op == "list":
+        try:
+            status, body = await _curator_http("GET", "/api/jobs")
+        except Exception as exc:
+            return _failed(f"Curator request failed: {exc}", delegated_from=source)
+        if status >= 400:
+            return _failed(f"Curator returned HTTP {status}: {body}", delegated_from=source)
+        jobs = body.get("jobs", []) if isinstance(body, dict) else []
+        compact = [
+            {
+                "id": j.get("id"),
+                "state": j.get("state"),
+                "kind": j.get("kind"),
+                "model": j.get("model"),
+                "worktree": j.get("worktree"),
+            }
+            for j in jobs[:10]
+            if isinstance(j, dict)
+        ]
+        return _ok(
+            summary=f"Curator lists {len(jobs)} jobs (showing {len(compact)} most recent).",
+            jobs=compact,
+            count=len(jobs),
+            delegated_from=source,
+        )
+
+    if op == "status":
+        jid = str(job_id or "").strip()
+        if not jid or not re.fullmatch(r"[A-Za-z0-9_-]{3,80}", jid):
+            return _failed("DelegateCuratorRequest status needs a valid 'job_id'.", delegated_from=source)
+        try:
+            status, job = await _curator_http("GET", f"/api/jobs/{quote(jid, safe='')}")
+            if status >= 400:
+                return _failed(f"Curator returned HTTP {status}: {job}", delegated_from=source)
+            ev_status, ev_body = await _curator_http("GET", f"/api/jobs/{quote(jid, safe='')}/events?after=0")
+        except Exception as exc:
+            return _failed(f"Curator request failed: {exc}", delegated_from=source)
+        events = []
+        if ev_status < 400 and isinstance(ev_body, dict):
+            raw_events = ev_body.get("events", [])
+            if isinstance(raw_events, list):
+                events = [
+                    {
+                        "sequence": e.get("sequence"),
+                        "type": e.get("event_type") or e.get("type"),
+                        "summary": _cap(str(e.get("payload") or e.get("data") or ""), 240),
+                    }
+                    for e in raw_events[-6:]
+                    if isinstance(e, dict)
+                ]
+        state = job.get("state") if isinstance(job, dict) else "unknown"
+        model = job.get("model") if isinstance(job, dict) else None
+        return _ok(
+            summary=f"Curator job {jid} is {state} (model={model}).",
+            job_id=jid,
+            state=state,
+            model=model,
+            worktree=job.get("worktree") if isinstance(job, dict) else None,
+            recent_events=events,
+            delegated_from=source,
+        )
+
+    # op == "submit": strict admin + privacy + worktree gates.
+    if not _is_admin(creds):
+        return _refused(
+            "Only an admin may submit jobs to Alpaca Curator.",
+            delegated_from=source,
+        )
+    if not is_non_private_confirmed:
+        return _refused(
+            "Curator refused: set is_non_private_confirmed=true only after confirming "
+            "the brief contains zero private, personal, household, or secret data.",
+            delegated_from=source,
+        )
+    brief_text = str(brief or "").strip()
+    if not brief_text:
+        return _failed("DelegateCuratorRequest submit needs a 'brief'.", delegated_from=source)
+    norm_wt = _normalize_curator_worktree(worktree)
+    if norm_wt is None:
+        return _refused(
+            f"Curator refused: worktree must be a single name under {CURATOR_WORKTREE_PREFIX}.",
+            delegated_from=source,
+        )
+    privacy_block = curator_privacy_refusal(brief_text, norm_wt)
+    if privacy_block:
+        return _refused(privacy_block, delegated_from=source)
+
+    job_kind = str(kind or "backend_agentic").strip()
+    if job_kind not in _CURATOR_KINDS:
+        job_kind = "backend_agentic"
+    try:
+        prio = max(1, min(int(priority), 9))
+    except (TypeError, ValueError):
+        prio = 2
+
+    req_body = {
+        "worktree": norm_wt,
+        "brief": brief_text,
+        "kind": job_kind,
+        "lane": 2,
+        "priority": prio,
+        "privacy": "dev",
+        "requested_by": f"jarvis:{caller}"[:64],
+    }
+    try:
+        with delegation_context(source):
+            status, body = await _curator_http("POST", "/api/jobs", payload=req_body)
+    except Exception as exc:
+        log.warning("[harness_bridge] Curator delegation failed: %s", exc)
+        return _failed(f"Could not submit job to Curator: {exc}", delegated_from=source)
+    if status >= 400:
+        return _failed(f"Curator rejected job (HTTP {status}): {body}", delegated_from=source)
+
+    submitted_id = body.get("job_id") or body.get("id") if isinstance(body, dict) else None
+    return _ok(
+        summary=f"Submitted non-private Curator job {submitted_id} ({job_kind}) in {norm_wt}.",
+        job_id=submitted_id,
+        state=body.get("state") if isinstance(body, dict) else "requested",
+        jobs_ahead=body.get("jobs_ahead") if isinstance(body, dict) else None,
+        worktree=norm_wt,
+        privacy="dev",
         delegated_from=source,
     )
 

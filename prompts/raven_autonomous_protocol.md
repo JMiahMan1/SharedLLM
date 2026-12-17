@@ -96,6 +96,7 @@ Example — web research:
 - `DelegateRavenRequest(goal, workspace_id?)` — Start a background mission.
 - `DelegateSubagentRequest(question, workspace_id?)` — Read-only Explorer/Verifier subagent.
 - `DelegateWorkspaceRequest(workspace_id, prompt, mode?, async_mode?)` — Ask another workspace one bounded task.
+- `DelegateCuratorRequest(operation, worktree?, brief?, kind?, priority?, job_id?, is_non_private_confirmed?)` — Offload strictly NON-PRIVATE dev/coding/test/ops work to Alpaca Curator (`privacy="dev"`, free hosted models) or check Curator job `status`/`list`. NEVER send private, personal, family, health, financial, sermon/pastoral, credential, or `.env` data to Curator; keep all private work 100% local.
 
 ### Web and knowledge
 

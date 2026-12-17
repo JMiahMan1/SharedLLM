@@ -79,6 +79,7 @@ tools from the single-turn harnesses and from Raven:
 | `DelegateLookupRequest` | `delegate_lookup` | Runs a bounded, strictly read-only household/RAG lookup |
 | `DelegateSubagentRequest` | `delegate_explorer_subagent` | Runs an isolated read-only Explorer/Verifier subagent |
 | `DelegateNotifyRequest` | `delegate_notify` | Sends a notice to the caller (admins may target another user) |
+| `DelegateCuratorRequest` | `delegate_to_curator` | Offloads strictly non-private dev/ops work to Alpaca Curator (`privacy="dev"`), or inspects job status/lists |
 
 Every operation returns a JSON string with at least `status`, `summary`, and the
 identifiers the UI needs (`mission_id`, `workspace_id`). The UI turns those into
@@ -130,6 +131,9 @@ dead air.
   not an editor.
 - Do not use `DelegateNotifyRequest` to reach another user unless you are an
   admin; the bridge will refuse it.
+- Do not use `DelegateCuratorRequest` for private, personal, household, health,
+  financial, sermon/pastoral, credential, or `.env` tasks; the privacy firewall
+  refuses them in code, and private work must stay 100% local.
 
 ## Where the pieces live
 

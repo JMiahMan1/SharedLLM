@@ -3132,6 +3132,7 @@ DELEGATION_ACTIONS = frozenset({
     "delegatelookuprequest",
     "delegatesubagentrequest",
     "delegatenotifyrequest",
+    "delegatecuratorrequest",
 })
 
 
@@ -3199,6 +3200,20 @@ def _delegation_call(action_name: str, payload: dict, fallback_workspace_id: str
             "workspace_id": workspace(),
             "paths": _delegation_paths(payload.get("paths")),
             "max_turns": max(1, min(turns, 6)),
+        }
+    if norm == "delegatecuratorrequest":
+        try:
+            prio = int(payload.get("priority") or 2)
+        except (TypeError, ValueError):
+            prio = 2
+        return "delegate_to_curator", {
+            "operation": text("operation") or text("sub_action"),
+            "worktree": text("worktree"),
+            "brief": text("brief") or text("goal"),
+            "kind": text("kind") or "backend_agentic",
+            "priority": prio,
+            "job_id": text("job_id"),
+            "is_non_private_confirmed": _delegation_bool(payload.get("is_non_private_confirmed"), False),
         }
     return "delegate_notify", {
         "message": text("message"),

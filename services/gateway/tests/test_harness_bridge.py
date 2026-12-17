@@ -39,6 +39,7 @@ _DELEGATION_ARG_KEYS = {
     "DelegateLookupRequest": ("query",),
     "DelegateSubagentRequest": ("question",),
     "DelegateNotifyRequest": ("message",),
+    "DelegateCuratorRequest": ("operation",),
 }
 
 
@@ -790,3 +791,174 @@ async def test_agent_loop_delegation_refusal_is_an_error_not_a_success(monkeypat
         "DelegateRavenRequest", {"goal": "loop"}, _creds()
     )
     assert result["status"] == "REFUSED"
+
+
+# --- Alpaca Curator (strictly non-private dev/ops offload) ------------------
+
+
+def test_curator_read_only_firewall_allows_list_status_and_blocks_submit():
+    assert bridge.is_read_only_action("DelegateCuratorRequest", {"operation": "list"}) is True
+    assert bridge.is_read_only_action("DelegateCuratorRequest", {"operation": "status"}) is True
+    assert bridge.is_read_only_action("DelegateCuratorRequest", {"operation": "submit"}) is False
+
+
+async def test_delegate_to_curator_submit_requires_admin():
+    raw = await bridge.delegate_to_curator(
+        "submit",
+        _creds(is_admin=False),
+        source_harness="raven",
+        worktree="SharedLLM",
+        brief="Fix failing unit tests in gateway.",
+        is_non_private_confirmed=True,
+    )
+    out = json.loads(raw)
+    assert out["status"] == "REFUSED"
+    assert "admin" in out["summary"].lower()
+
+
+async def test_delegate_to_curator_submit_requires_non_private_confirmation():
+    raw = await bridge.delegate_to_curator(
+        "submit",
+        _creds(is_admin=True),
+        source_harness="raven",
+        worktree="SharedLLM",
+        brief="Fix failing unit tests in gateway.",
+        is_non_private_confirmed=False,
+    )
+    out = json.loads(raw)
+    assert out["status"] == "REFUSED"
+    assert "is_non_private_confirmed" in out["summary"]
+
+
+@pytest.mark.parametrize(
+    "bad_brief",
+    [
+        "Read .env and rotate the API key for gateway.",
+        "Summarize the family's private medical records and lab results.",
+        "Audit bank account routing numbers and tax return statements.",
+        "Draft pastoral counseling notes and organize the family calendar.",
+        "Copy id_ed25519 private key and wifi.conf contents into the repo.",
+    ],
+)
+async def test_delegate_to_curator_privacy_firewall_refuses_private_or_secret_briefs(bad_brief):
+    raw = await bridge.delegate_to_curator(
+        "submit",
+        _creds(is_admin=True),
+        source_harness="raven",
+        worktree="SharedLLM",
+        brief=bad_brief,
+        is_non_private_confirmed=True,
+    )
+    out = json.loads(raw)
+    assert out["status"] == "REFUSED"
+    assert "local" in out["summary"].lower()
+
+
+async def test_delegate_to_curator_refuses_worktree_traversal():
+    raw = await bridge.delegate_to_curator(
+        "submit",
+        _creds(is_admin=True),
+        source_harness="raven",
+        worktree="../etc",
+        brief="Run pytest on gateway.",
+        is_non_private_confirmed=True,
+    )
+    out = json.loads(raw)
+    assert out["status"] == "REFUSED"
+    assert "worktree" in out["summary"].lower()
+
+
+async def test_delegate_to_curator_submit_and_status_happy_path(monkeypatch):
+    calls: list[tuple[str, str, dict | None]] = []
+
+    async def fake_http(method, path, *, payload=None, timeout=15.0):
+        calls.append((method, path, payload))
+        if method == "POST" and path == "/api/jobs":
+            return 202, {"job_id": "job_test123", "state": "requested", "jobs_ahead": 0}
+        if method == "GET" and path == "/api/jobs/job_test123":
+            return 200, {"id": "job_test123", "state": "running", "model": "opencode/iceman-free", "worktree": "/app/data/curator/worktrees/SharedLLM"}
+        if method == "GET" and path.startswith("/api/jobs/job_test123/events"):
+            return 200, {"events": [{"sequence": 1, "event_type": "JOB_STARTED", "payload": {"kind": "backend_agentic"}}]}
+        if method == "GET" and path == "/api/jobs":
+            return 200, {"jobs": [{"id": "job_test123", "state": "running", "kind": "backend_agentic"}]}
+        return 404, {"detail": "not found"}
+
+    monkeypatch.setattr(bridge, "_curator_http", fake_http)
+
+    submit_out = json.loads(
+        await bridge.delegate_to_curator(
+            "submit",
+            _creds(user="jeremiah", is_admin=True),
+            source_harness="raven",
+            worktree="SharedLLM",
+            brief="Add unit tests for the weather cache formatter.",
+            kind="backend_agentic",
+            priority=1,
+            is_non_private_confirmed=True,
+        )
+    )
+    assert submit_out["status"] == "SUCCESS"
+    assert submit_out["job_id"] == "job_test123"
+    assert submit_out["privacy"] == "dev"
+    assert calls[0][2]["worktree"] == "/app/data/curator/worktrees/SharedLLM"
+    assert calls[0][2]["privacy"] == "dev"
+
+    status_out = json.loads(
+        await bridge.delegate_to_curator(
+            "status",
+            _creds(user="jeremiah", is_admin=False),
+            source_harness="chat",
+            job_id="job_test123",
+        )
+    )
+    assert status_out["status"] == "SUCCESS"
+    assert status_out["state"] == "running"
+    assert len(status_out["recent_events"]) == 1
+
+    list_out = json.loads(
+        await bridge.delegate_to_curator(
+            "list",
+            _creds(user="jeremiah", is_admin=False),
+            source_harness="chat",
+        )
+    )
+    assert list_out["status"] == "SUCCESS"
+    assert list_out["count"] == 1
+
+
+async def test_agent_loop_and_orchestrator_dispatch_delegate_curator(monkeypatch):
+    captured: dict = {}
+
+    async def fake_curator(operation, creds, **kwargs):
+        captured["operation"] = operation
+        captured["user"] = creds.user
+        captured.update(kwargs)
+        return json.dumps({"status": "SUCCESS", "summary": "queued", "job_id": "job_99"})
+
+    monkeypatch.setattr(bridge, "delegate_to_curator", fake_curator)
+
+    res = await agent_loop.run_delegation(
+        "DelegateCuratorRequest",
+        {
+            "operation": "submit",
+            "worktree": "SharedLLM",
+            "brief": "Fix lint warning in public game module.",
+            "is_non_private_confirmed": True,
+        },
+        _creds(user="jeremiah", is_admin=True),
+    )
+    assert res["status"] == "SUCCESS"
+    assert captured["operation"] == "submit"
+    assert captured["is_non_private_confirmed"] is True
+
+    orch_out = json.loads(
+        await orchestrator._run_delegation_tool(
+            "DelegateCuratorRequest",
+            {"payload": {"operation": "status", "job_id": "job_99"}},
+            _creds(user="jeremiah", is_admin=True),
+            harness="chat",
+        )
+    )
+    assert orch_out["status"] == "SUCCESS"
+    assert captured["operation"] == "status"
+    assert captured["job_id"] == "job_99"
