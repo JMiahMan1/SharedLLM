@@ -342,6 +342,27 @@ Send a completion or progress notice to the current user.
 - Non-admins can only notify themselves. Do NOT use it to escalate privileges or
   to send a notice to someone else unless you are an admin.
 
+### DelegateCuratorRequest
+Offload strictly **non-private** software development, test fixes, UI features,
+open-source/homelab engineering, hardware-flashing scripts, or public research
+to **Alpaca Curator** (`privacy="dev"`, free hosted models with automated
+review), or check Curator job status/lists.
+- Fields: `tool`, `operation` (`"submit"`, `"status"`, or `"list"`).
+- For `operation="submit"` (admin only):
+  - Required: `worktree` (e.g. `"SharedLLM"` or `"/app/data/curator/worktrees/SharedLLM"`),
+    `brief` (self-contained non-private task + verification steps), and
+    `is_non_private_confirmed: true`.
+  - Optional: `kind` (`"backend_agentic"`, `"frontend_ui"`, `"review"`, `"research"`),
+    `priority` (1-9, default 2).
+- For `operation="status"`: `job_id`.
+- **Hard privacy firewall (enforced in code AND required by policy):**
+  - Use `DelegateCuratorRequest` ONLY when the work has ZERO private, personal,
+    household, or secret data.
+  - NEVER send family/personal messages or emails, medical/health records,
+    financial/tax/bank data, private calendar/locations/kids info, sermons or
+    pastoral notes, personal journals, `.env` files, passwords, tokens, or SSH
+    keys to Curator. Keep all private work 100% local (Raven/Workspace/Lookup).
+
 ### JarvisEventsQuery
 Jarvis's own recent events: notices the app just sent, family game scores and
 high scores, Raven missions started, finished or failed, app updates, weather

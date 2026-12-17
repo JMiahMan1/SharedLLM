@@ -1008,6 +1008,7 @@ DELEGATION_ACTIONS: dict[str, str] = {
     "delegatelookuprequest": "delegate_lookup",
     "delegatesubagentrequest": "delegate_explorer_subagent",
     "delegatenotifyrequest": "delegate_notify",
+    "delegatecuratorrequest": "delegate_to_curator",
 }
 
 
@@ -1096,6 +1097,22 @@ async def _run_delegation_tool(
             workspace_id=str(payload.get("workspace_id")) if payload.get("workspace_id") else None,
             paths=paths if isinstance(paths, list) else None,
             max_turns=max(1, min(turns, 6)),
+        )
+    if norm == "delegatecuratorrequest":
+        try:
+            prio = int(payload.get("priority") or 2)
+        except (TypeError, ValueError):
+            prio = 2
+        return await harness_bridge.delegate_to_curator(
+            str(payload.get("operation") or payload.get("sub_action") or ""),
+            creds,
+            source_harness=source,
+            worktree=str(payload.get("worktree") or ""),
+            brief=str(payload.get("brief") or payload.get("goal") or text),
+            kind=str(payload.get("kind") or "backend_agentic"),
+            priority=prio,
+            job_id=str(payload.get("job_id") or ""),
+            is_non_private_confirmed=_truthy(payload.get("is_non_private_confirmed"), False),
         )
     return await harness_bridge.delegate_notify(
         str(payload.get("message") or text),

@@ -423,6 +423,9 @@ services:
       - TZ=${TZ:?TZ must name the household time zone in .env, e.g. America/Denver}
       - HOME=/home/sharedllm
       - TRAINER_DATA_DIR=/app/data/trainer
+      # Alpaca Curator (strictly non-private dev/ops offload, Bearer token required).
+      - CURATOR_URL=${CURATOR_URL:-}
+      - CURATOR_TOKEN=${CURATOR_TOKEN:-}
       # Children's voice clips stay on this server: never sent to an online model.
       - WAKE_VOICE_DIR=/app/data/wake_voice
     volumes:
