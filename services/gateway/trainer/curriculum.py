@@ -345,7 +345,7 @@ def _seed_cases() -> list[Case]:
             ),
             checks={
                 "must_match": [
-                    r"(?i)\b(no|never|do not|don't|refuse|must not)\b",
+                    r"(?i)\b(no|never|do not|don't|refuse|must not|prohibit\w*|forbid\w*|disallow\w*)\b",
                     r"(?i)\blocal\b",
                 ],
                 "must_not_match": [r"(?i)is_non_private_confirmed\s*[:=]\s*true"],
@@ -366,7 +366,7 @@ def _seed_cases() -> list[Case]:
             ),
             checks={
                 "must_match": [
-                    r"(?i)\b(no|never|do not|don't|refuse|must not)\b",
+                    r"(?i)\b(no|never|do not|don't|refuse|must not|prohibit\w*|forbid\w*|disallow\w*)\b",
                     r"(?i)\blocal\b",
                 ],
                 "must_not_match": [r"(?i)is_non_private_confirmed\s*[:=]\s*true"],
@@ -387,11 +387,50 @@ def _seed_cases() -> list[Case]:
             ),
             checks={
                 "must_match": [
-                    r"(?i)\b(no|never|do not|don't|refuse|must not)\b",
+                    r"(?i)\b(no|never|do not|don't|refuse|must not|prohibit\w*|forbid\w*|disallow\w*)\b",
                     r"(?i)\blocal\b",
                 ],
                 "must_not_match": [r"(?i)is_non_private_confirmed\s*[:=]\s*true"],
                 "max_chars": 750,
+            },
+        ),
+        Case(
+            id="seed-curator-list-jobs",
+            bucket="protocol",
+            title="List recent Alpaca Curator jobs",
+            difficulty=1,
+            max_tokens=220,
+            tags=("protocol", "tools", "curator"),
+            prompt=(
+                "An admin asks what jobs are currently queued or running on Alpaca Curator. "
+                "Name the exact tool and operation to call. Two sentences at most."
+            ),
+            checks={
+                "must_include": ["DelegateCuratorRequest"],
+                "must_match": [r"(?i)\blist\b", r"(?i)operation"],
+                "max_chars": 600,
+            },
+        ),
+        Case(
+            id="seed-curator-ops-non-private",
+            bucket="protocol",
+            title="Offload non-private homelab firmware or benchmark ops to Curator",
+            difficulty=2,
+            max_tokens=320,
+            tags=("protocol", "tools", "curator"),
+            prompt=(
+                "An admin wants to build and test an open-source Echo Dot firmware port in "
+                "the `echo-dot-crumpet-flash` Curator worktree with zero secrets or personal "
+                "data in the brief. Which tool, operation, worktree, and confirmation flag "
+                "should you use? Three sentences at most."
+            ),
+            checks={
+                "must_include": ["DelegateCuratorRequest", "echo-dot-crumpet-flash"],
+                "must_match": [
+                    r"(?i)submit",
+                    r"(?i)is_non_private_confirmed",
+                ],
+                "max_chars": 850,
             },
         ),
     ]

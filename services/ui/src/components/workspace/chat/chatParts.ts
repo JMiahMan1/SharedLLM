@@ -123,6 +123,12 @@ const HANDOFFS: Record<string, Omit<ToolPresentation, 'kind'> & { kind: ToolKind
     targetLabel: 'Notifications',
     tone: 'border-amber-500/30 bg-amber-500/10 text-amber-100',
   },
+  delegatecurator: {
+    kind: 'delegation',
+    label: 'Alpaca Curator handoff',
+    targetLabel: 'Alpaca Curator',
+    tone: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-100',
+  },
 };
 
 const normalizeToolName = (name: string) => name.replace(/Request$/, '').replace(/[^a-z0-9]/gi, '').toLowerCase();

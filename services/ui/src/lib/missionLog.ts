@@ -111,6 +111,7 @@ const HANDOFFS: Record<string, { kind: 'delegation' | 'subagent'; label: string 
   delegateworkspace: { kind: 'delegation', label: 'Workspace handoff' },
   delegatelookup: { kind: 'delegation', label: 'Lookup handoff' },
   delegatenotify: { kind: 'delegation', label: 'Notify handoff' },
+  delegatecurator: { kind: 'delegation', label: 'Alpaca Curator handoff' },
 };
 
 const TOOL_LABELS: Record<string, string> = {

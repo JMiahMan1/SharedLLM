@@ -78,6 +78,11 @@ describe('chat turn folding', () => {
       label: 'Notify handoff',
       targetLabel: 'Notifications',
     });
+    expect(toolPresentation('DelegateCuratorRequest')).toMatchObject({
+      kind: 'delegation',
+      label: 'Alpaca Curator handoff',
+      targetLabel: 'Alpaca Curator',
+    });
     expect(toolLabel('DelegateRavenRequest')).toBe('Raven mission handoff');
     expect(isDelegationTool('DelegateRavenRequest')).toBe(true);
     expect(isDelegationTool('WorkspaceSearchRequest')).toBe(false);
