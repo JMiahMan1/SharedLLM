@@ -1003,6 +1003,8 @@ READ_ONLY_TURN: ContextVar[bool] = ContextVar("single_turn_read_only", default=F
 #: Actual speaker inside a shared Family Talk room (e.g. "zachary" when TalkMonitor
 #: runs with system creds), so read-only Guardian lookups enforce per-member privacy.
 CURRENT_SPEAKER: ContextVar[str] = ContextVar("single_turn_speaker", default="")
+#: Device/surface of the active turn ("family_group_chat", "voice_satellite", "mobile", "desktop", "workspace", ...).
+CURRENT_SURFACE: ContextVar[str] = ContextVar("single_turn_surface", default="chat")
 
 #: Inter-harness tools. They run in-process through harness_bridge, never over
 #: HTTP, and are deliberately absent from SINGLE_TURN_TOOL_ENDPOINTS.
@@ -1316,7 +1318,9 @@ async def process_full_orchestration(job_payload: dict[str, Any], chunk_callback
 
         job_priority = infer_priority_from_payload(job_payload)
         chapter_kw: dict[str, Any] = {"book_chapter": book_chapter} if book_chapter else {}
-        ans = await _single_turn_inference(query, model, full_system, rag_context, short_term, creds, chunk_callback, show_thinking=show_thinking, grounded=grounded, turn_note=turn_note, speech_stream=bool(job_payload.get("speech_stream")), context_sections=sections, budget_path="voice" if is_voice else "chat", priority=job_priority, persona=bool(job_payload.get("persona")), queue_timeout=job_payload.get("queue_timeout"), speaker=str(job_payload.get("speaker") or ""), **chapter_kw)
+        from services.gateway.capability_policy import infer_surface as _infer_surface
+        _turn_surface = _infer_surface(job_payload, creds, is_voice=is_voice)
+        ans = await _single_turn_inference(query, model, full_system, rag_context, short_term, creds, chunk_callback, show_thinking=show_thinking, grounded=grounded, turn_note=turn_note, speech_stream=bool(job_payload.get("speech_stream")), context_sections=sections, budget_path="voice" if is_voice else "chat", priority=job_priority, persona=bool(job_payload.get("persona")), queue_timeout=job_payload.get("queue_timeout"), speaker=str(job_payload.get("speaker") or ""), surface=_turn_surface, **chapter_kw)
 
     return ans
 
@@ -2694,6 +2698,19 @@ async def _run_single_tool(action: str, tool_data: dict, query: str, creds: Reso
             log.info("[_run_single_tool] read-only turn refused %s", action)
             return READ_ONLY_REFUSAL
 
+    # Role-based capability boundary: strictly enforced in code for every user/surface.
+    from services.gateway import capability_policy as _cap_policy
+    _perm_refusal = _cap_policy.check_tool_permission(
+        action,
+        is_admin=bool(getattr(creds, "is_admin", False)),
+        surface=CURRENT_SURFACE.get(),
+        speaker=CURRENT_SPEAKER.get() or str(getattr(creds, "user", "") or ""),
+        workspace_id=workspace_id,
+    )
+    if _perm_refusal:
+        log.info("[_run_single_tool] capability policy refused %s for non-admin user=%s", action, getattr(creds, "user", ""))
+        return _perm_refusal
+
     settings = await get_all_settings()
     control_plane = _get(settings, "control_plane_url")
 
@@ -2704,23 +2721,39 @@ async def _run_single_tool(action: str, tool_data: dict, query: str, creds: Reso
 
     if action == "controlplanerequest":
         payload = tool_data.get("payload", tool_data)
-        service_name = payload.get("service_name")
-        sub_action = payload.get("action", "restart")
-        if not service_name:
-            return "Error: service_name is required"
+        payload = payload if isinstance(payload, dict) else {}
+        service_name = str(payload.get("service_name") or payload.get("service") or payload.get("container") or "").strip()
+        sub_action = str(payload.get("sub_action") or payload.get("action") or "status").strip().lower()
+        if sub_action == "controlplanerequest":
+            sub_action = "status"
+        if sub_action != "list" and not service_name:
+            return "Error: service_name is required for ControlPlaneRequest (or use action='list' to list all containers)."
         try:
+            from urllib.parse import quote as _quote
+
             from services.gateway.main import shared_http_client
             async with shared_http_client() as client:
+                hdrs = {"X-Internal-Secret": INTERNAL_SECRET}
+                timeout = aiohttp.ClientTimeout(total=30.0)
                 if sub_action == "restart":
-                    resp = await client.post(f"{control_plane}/api/restart/{service_name}", headers={"X-Internal-Secret": INTERNAL_SECRET}, timeout=aiohttp.ClientTimeout(total=30.0))
+                    resp = await client.post(f"{control_plane}/api/restart/{_quote(service_name, safe='')}", headers=hdrs, timeout=timeout)
+                elif sub_action == "logs":
+                    tail = max(10, min(int(payload.get("tail") or 80), 200))
+                    resp = await client.get(
+                        f"{control_plane}/api/containers/{_quote(service_name, safe='')}/logs",
+                        params={"tail": str(tail)},
+                        headers=hdrs,
+                        timeout=timeout,
+                    )
+                elif sub_action == "list":
+                    resp = await client.get(f"{control_plane}/api/containers", headers=hdrs, timeout=timeout)
                 else:
-                    resp = await client.get(f"{control_plane}/api/status/{service_name}", headers={"X-Internal-Secret": INTERNAL_SECRET}, timeout=aiohttp.ClientTimeout(total=30.0))
+                    resp = await client.get(f"{control_plane}/api/status/{_quote(service_name, safe='')}", headers=hdrs, timeout=timeout)
 
-                if resp.status == 200:
-                    body = await resp.text()
-                    return f"Control Plane '{sub_action}' succeeded on {service_name}: {body}"
                 body = await resp.text()
-                return f"Control Plane error {resp.status}: {body}"
+                if resp.status == 200:
+                    return f"Control Plane '{sub_action}'" + (f" on {service_name}" if service_name else "") + f":\n{_cap_tool_output(body, 6000)}"
+                return f"Control Plane error {resp.status}: {body[:500]}"
         except Exception as e:
             log.error(f"Control Plane execution error: {e}")
             return f"Control Plane execution failed: {e}"
@@ -3190,7 +3223,7 @@ def _assistant_persona() -> str:
         return ""
 
 
-async def _single_turn_inference(query: str, model: str, system_prompt: str, rag_context: str, history: list[dict[str, str]], creds: ResolvedCredentials, chunk_callback: Callable[[str], Awaitable[None]] | None = None, show_thinking: bool = False, grounded: bool = False, workspace_id: str | None = None, workspace_context: str = "", event_callback: Callable[[dict], Awaitable[None]] | None = None, turn_note: str = "", speech_stream: bool = False, context_sections: dict[str, int] | None = None, budget_path: str = "chat", priority: int | None = None, persona: bool = False, book_chapter: str = "", harness: str = "satellite", read_only: bool = False, max_turns: int | None = None, reasoning_effort: float | str | None = None, queue_timeout: float | None = None, speaker: str = "") -> str:
+async def _single_turn_inference(query: str, model: str, system_prompt: str, rag_context: str, history: list[dict[str, str]], creds: ResolvedCredentials, chunk_callback: Callable[[str], Awaitable[None]] | None = None, show_thinking: bool = False, grounded: bool = False, workspace_id: str | None = None, workspace_context: str = "", event_callback: Callable[[dict], Awaitable[None]] | None = None, turn_note: str = "", speech_stream: bool = False, context_sections: dict[str, int] | None = None, budget_path: str = "chat", priority: int | None = None, persona: bool = False, book_chapter: str = "", harness: str = "satellite", read_only: bool = False, max_turns: int | None = None, reasoning_effort: float | str | None = None, queue_timeout: float | None = None, speaker: str = "", surface: str = "") -> str:
     """Answer ``query`` in at most MAX_TURNS tool calls plus one closing turn.
 
     ``book_chapter`` is a chapter the gateway read for this question
@@ -3307,7 +3340,22 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
         persona_text = _assistant_persona()
         if persona_text:
             system += f"\n\n{persona_text}"
-    context_parts = [f"Current Date/Time: {now}", _speaker_line(creds)]
+    from services.gateway.capability_policy import build_capability_context, infer_surface
+    resolved_surface = surface or infer_surface(
+        None,
+        creds,
+        is_voice=(budget_path == "voice"),
+        workspace_id=workspace_id,
+        harness=harness,
+    )
+    cap_context = build_capability_context(
+        speaker=(speaker or str(getattr(creds, "user", "") or "")).strip(),
+        is_admin=bool(getattr(creds, "is_admin", False)),
+        family_role=str(getattr(creds, "family_role", "") or ""),
+        surface=resolved_surface,
+        workspace_id=workspace_id,
+    )
+    context_parts = [f"Current Date/Time: {now}", _speaker_line(creds), cap_context]
     if str(model or "").strip():
         context_parts.append(f"Active LLM Model: {str(model).strip()}")
     if turn_note.strip():
@@ -3653,9 +3701,11 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
             _harness_token = CURRENT_HARNESS.set(harness)
             _read_only_token = READ_ONLY_TURN.set(bool(read_only))
             _speaker_token = CURRENT_SPEAKER.set((speaker or "").strip())
+            _surface_token = CURRENT_SURFACE.set(resolved_surface)
             try:
                 tool_result = await _execute_single_tool(action, tool_data, query, creds, workspace_id=workspace_id)
             finally:
+                CURRENT_SURFACE.reset(_surface_token)
                 CURRENT_SPEAKER.reset(_speaker_token)
                 READ_ONLY_TURN.reset(_read_only_token)
                 CURRENT_HARNESS.reset(_harness_token)
