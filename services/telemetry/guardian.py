@@ -50,6 +50,13 @@ MODEL_TIMEOUT_SECONDS = 25
 # A burst of phone photos shares one model card, so the timeout is long enough
 # for a queued photo to wait its turn and still be answered.
 MEDIA_MODEL_TIMEOUT_SECONDS = 150
+# How long a queued media scan may wait for a slot before the proxy answers
+# 503 (transient: callers retry). The vision model loads in about 25 s, so a
+# longer queue wait only parks the photo behind the chat model's backlog —
+# the proxy used to enforce about 30 s and answer 503; sending this in the
+# payload makes that budget explicit again instead of the client hanging for
+# the full MEDIA_MODEL_TIMEOUT_SECONDS while the queue never drains.
+MEDIA_QUEUE_TIMEOUT_SECONDS = 30
 
 #: One vision scan at a time: the local model card holds one batch, so a burst
 #: of concurrent phone photos is scanned sequentially instead of every photo
@@ -239,6 +246,13 @@ async def _vision_choice(
     url = str(settings.get("vision_ocr_proxy_url") or settings.get("llm_local_url") or "").strip()
     if not url:
         return model, "", "no vision endpoint configured (llm_local_url is not set)"
+    # Safe-settings stores vision model names with double dashes
+    # (``qwen2.5-vl--7b``) while the proxy advertises the colon form
+    # (``qwen2.5-vl:7b``). The OCR tool makes the same translation before it
+    # calls the proxy (tools/vision_ocr.py); without it here the name check
+    # rejects the model and every media scan is skipped without a request.
+    if "--" in model and ":" not in model:
+        model = model.replace("--", ":")
     installed = await _model_cfg.fetch_installed_models(session, url)
     error = _model_cfg.check_setting_model(setting, model, installed)
     if error:
@@ -290,7 +304,8 @@ async def scan_media_item(
     try:
         async with _media_scan_lock:
             content = await llm.local_chat_content(
-                session, f"{url.rstrip('/')}/v1/chat/completions", payload, MEDIA_MODEL_TIMEOUT_SECONDS, background=True
+                session, f"{url.rstrip('/')}/v1/chat/completions", payload, MEDIA_MODEL_TIMEOUT_SECONDS,
+                background=True, queue_timeout=MEDIA_QUEUE_TIMEOUT_SECONDS,
             )
     except BackendUnavailable as exc:
         # The GPU box is off (logged once by the breaker). Not checked is not clean:
@@ -527,6 +542,7 @@ async def verify_media_frame(session, category: str, image_b64: str) -> dict[str
                 payload,
                 MEDIA_MODEL_TIMEOUT_SECONDS,
                 background=True,
+                queue_timeout=MEDIA_QUEUE_TIMEOUT_SECONDS,
             )
         check = concern_review.parse_media_check(content)
     except Exception as exc:
