@@ -47,10 +47,27 @@ jobs:
         path: services/ui/node_modules
         key: ui-node-modules-${{ runner.os }}-latest-node22-${{ hashFiles('services/ui/package-lock.json') }}
 
+    # A cache hit does not guarantee a complete install: a restored node_modules
+    # can be missing binaries (CI saw "sh: 1: tsc: not found" with cache-hit=true
+    # and npm ci skipped). Verify the binaries the jobs need and run npm ci
+    # whenever anything is missing or the cache missed.
     - name: Install dependencies
-      if: steps.node-modules.outputs.cache-hit != 'true'
       working-directory: services/ui
-      run: npm ci
+      env:
+        CACHE_HIT: ${{ steps.node-modules.outputs.cache-hit }}
+      run: |
+        need_ci=false
+        for bin in eslint tsc vitest vite; do
+          if [ ! -x "node_modules/.bin/$bin" ]; then
+            echo "node_modules is incomplete: node_modules/.bin/$bin is missing"
+            need_ci=true
+          fi
+        done
+        if [ "$CACHE_HIT" != "true" ] || [ "$need_ci" = "true" ]; then
+          npm ci
+        else
+          echo "Cached node_modules has all required binaries; skipping npm ci"
+        fi
 
     - name: Run Lint
       working-directory: services/ui
@@ -92,10 +109,27 @@ jobs:
         path: services/ui/node_modules
         key: ui-node-modules-${{ runner.os }}-latest-node22-${{ hashFiles('services/ui/package-lock.json') }}
 
+    # A cache hit does not guarantee a complete install: a restored node_modules
+    # can be missing binaries (CI saw "sh: 1: tsc: not found" with cache-hit=true
+    # and npm ci skipped). Verify the binaries the jobs need and run npm ci
+    # whenever anything is missing or the cache missed.
     - name: Install dependencies
-      if: steps.node-modules.outputs.cache-hit != 'true'
       working-directory: services/ui
-      run: npm ci
+      env:
+        CACHE_HIT: ${{ steps.node-modules.outputs.cache-hit }}
+      run: |
+        need_ci=false
+        for bin in eslint tsc vitest vite; do
+          if [ ! -x "node_modules/.bin/$bin" ]; then
+            echo "node_modules is incomplete: node_modules/.bin/$bin is missing"
+            need_ci=true
+          fi
+        done
+        if [ "$CACHE_HIT" != "true" ] || [ "$need_ci" = "true" ]; then
+          npm ci
+        else
+          echo "Cached node_modules has all required binaries; skipping npm ci"
+        fi
 
     - name: Run Unit Tests (shard ${{ matrix.shard }} of 4)
       working-directory: services/ui
@@ -121,10 +155,27 @@ jobs:
         path: services/ui/node_modules
         key: ui-node-modules-${{ runner.os }}-latest-node22-${{ hashFiles('services/ui/package-lock.json') }}
 
+    # A cache hit does not guarantee a complete install: a restored node_modules
+    # can be missing binaries (CI saw "sh: 1: tsc: not found" with cache-hit=true
+    # and npm ci skipped). Verify the binaries the jobs need and run npm ci
+    # whenever anything is missing or the cache missed.
     - name: Install dependencies
-      if: steps.node-modules.outputs.cache-hit != 'true'
       working-directory: services/ui
-      run: npm ci
+      env:
+        CACHE_HIT: ${{ steps.node-modules.outputs.cache-hit }}
+      run: |
+        need_ci=false
+        for bin in eslint tsc vitest vite; do
+          if [ ! -x "node_modules/.bin/$bin" ]; then
+            echo "node_modules is incomplete: node_modules/.bin/$bin is missing"
+            need_ci=true
+          fi
+        done
+        if [ "$CACHE_HIT" != "true" ] || [ "$need_ci" = "true" ]; then
+          npm ci
+        else
+          echo "Cached node_modules has all required binaries; skipping npm ci"
+        fi
 
     - name: Build
       working-directory: services/ui
