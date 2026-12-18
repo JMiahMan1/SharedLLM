@@ -130,6 +130,19 @@ class MediaPlaybackService:
             ha_url = ctx.ha_url or ""
             ha_token = ctx.ha_token or ""
             entity_id = await media_handler.resolve_entity(req, ha_url, ha_token, media_type)
+            # Persist the playable target, not the announcement endpoint: the
+            # same resolver handle_media_play uses keeps the registry and the
+            # actual playback in step. A target that cannot play fails clearly
+            # in the handler, and nothing is persisted for a failed play.
+            try:
+                from services.execution import playback_target
+
+                resolution = await playback_target.map_to_playable(
+                    entity_id, ctx, purpose="video" if media_type == "video" else None)
+                resolution.log()
+                entity_id = resolution.entity_id
+            except Exception as e:
+                log.warning(f"[MediaPlaybackService] playback target mapping skipped for '{entity_id}': {e}")
             result = await media_handler.handle_media_play(req)
             if result.status == "SUCCESS":
                 await registry.save_playback_state(username, {
