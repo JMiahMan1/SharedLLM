@@ -168,7 +168,9 @@ def _ask(monkeypatch, query, intent, *, voice=None, user="sam", players=PLAYERS,
          reply="Done.", playback="this_device", confidence=0.99, identity=None, detail=None):
     """Send ``query`` as a satellite would; returns (spoken answer, [(execution path, payload)]).
 
-    ``detail``: what the fake execution answer carries as its ``detail`` (a pending question's choice).
+    ``detail``: what the fake execution answer carries as its ``detail`` (a pending question's
+    choice). A callable gets the request payload, so it can echo a value back the way
+    execution's list handler echoes ``req.entity_id`` into ``detail.choice``.
     """
     executed: list = []
 
@@ -185,7 +187,7 @@ def _ask(monkeypatch, query, intent, *, voice=None, user="sam", players=PLAYERS,
             executed.append((url.split("/execute", 1)[1], json))
             body = {"status": "SUCCESS", "message": reply}
             if detail is not None:
-                body["detail"] = detail
+                body["detail"] = detail(json) if callable(detail) else detail
             return _Either(_resp(200, body))
 
         get = post
@@ -481,10 +483,10 @@ BOOK_TITLES = [
 ]
 
 
-def _list_choice():
+def _list_choice(count=len(BOOK_TITLES)):
     """What execution answers a list request with: one option per book, as the handler builds it."""
     options = []
-    for i, title in enumerate(BOOK_TITLES, 1):
+    for i, title in enumerate(BOOK_TITLES[:count], 1):
         words = title.lower().replace("-", " ").split()
         options.append({
             "label": title,
@@ -553,6 +555,28 @@ def test_a_list_request_at_a_satellite_lists_on_its_own_speaker(monkeypatch, _re
     assert fast_media.pending_choice("sam")["entity_id"] == SAT_SPEAKER
 
 
+def test_a_list_on_a_named_device_plays_the_answer_there(monkeypatch, _redis):
+    # "List all the Dork Diaries books on the den TV": the den TV, not the satellite's own
+    # speaker (no play verb, so the device is found only by the list parse), and the answer
+    # plays there too. Execution echoes the asked-for player into detail.choice.
+    _, executed = _ask(
+        monkeypatch, "List all the Dork Diaries books on the den TV", "play_media", voice=VOICE,
+        cache=TV, reply="I found 8 audiobooks.",
+        detail=lambda payload: {"route": "ask",
+                                "choice": {**_list_choice(), "entity_id": payload["entity_id"]}})
+    [(path, payload)] = executed
+    assert path == "/audiobookshelf"
+    assert payload["action"] == "list_by" and payload["name"] == "Dork Diaries"
+    assert payload["entity_id"] == TV
+    assert payload["device_name"] == "den TV"
+    assert fast_media.pending_choice("sam")["entity_id"] == TV
+    _, executed = _ask(monkeypatch, "Number two", "unknown", voice=VOICE, cache=TV, reply="Playing it.")
+    [(path, payload)] = executed
+    assert path == "/media/play"
+    assert payload["pick"]["ident"] == "book-2"
+    assert payload["entity_id"] == TV  # the device the list was asked for, never another one
+
+
 @pytest.mark.parametrize("answer, ident", [
     ("Number two.", "book-2"),
     ("number 2", "book-2"),
@@ -578,17 +602,55 @@ def test_a_list_answer_by_number_or_title_plays_that_book(monkeypatch, _redis, a
     assert fast_media.pending_choice("sam") is None
 
 
-def test_a_number_beyond_the_ordinal_table_returns_none_instead_of_keyerror():
-    # _ORDINAL_RE matches \d{1,2} (up to 99) but _ORDINALS only covers 1-20.
-    # A bare number not in _ORDINALS (e.g. 11, 15, 99) must return None, not raise KeyError.
+def test_a_number_beyond_the_list_names_nothing():
+    # A number names an option only when the list has it: past the list ("25") and "0"
+    # return None, whatever the list's length, and no KeyError is raised for digits.
     choice = {
         "options": [
             {"label": "Alpha One", "words": ["alpha", "one"], "pick": {"ident": "a"}},
             {"label": "Beta Two", "words": ["beta", "two"], "pick": {"ident": "b"}},
         ],
     }
-    for answer in ("11", "15", "99", "number 11", "book 20"):
+    for answer in ("0", "3", "11", "15", "99", "number 11", "book 20"):
         assert fast_media.match_choice(answer, choice) is None
+
+
+def test_numbers_up_to_the_list_limit_are_taken_even_past_the_ordinal_words():
+    # LIST_LIMIT is 20: "book 20" and "number 11" pick those options; the number words
+    # ("eleven", "twenty") and the ordinals agree with them.
+    titles = [f"Tales from a Not-So-Fake Story #{i}" for i in range(1, 21)]
+    options = [{"label": t, "words": list(dict.fromkeys(t.lower().replace("-", " ").split())),
+                "pick": {"source": "audiobookshelf", "kind": "audiobook", "title": t,
+                         "ident": f"book-{i}", "by": "Rachel Russell", "score": 1.0, "extra": {}}}
+               for i, t in enumerate(titles, 1)]
+    twenty = {"list": True, "query": "Dork Diaries", "entity_id": SAT_SPEAKER, "options": options}
+    for answer, ident in (("11", "book-11"), ("number 11", "book-11"), ("book 20", "book-20"),
+                          ("number eleven", "book-11"), ("book eleven", "book-11"),
+                          ("eleven", "book-11"), ("twenty", "book-20"),
+                          ("twentieth", "book-20"), ("the eleventh one", "book-11"),
+                          ("option 12", "book-12")):
+        assert fast_media.match_choice(answer, twenty)["pick"]["ident"] == ident, answer
+    assert fast_media.match_choice("25", twenty) is None
+
+
+@pytest.mark.parametrize("answer, ident", [
+    ("2", "book-2"),
+    ("number two", "book-2"),
+    ("the second one", "book-2"),
+    ("book 4", "book-4"),
+    ("Tales from a Not-So-Happy Heartbreaker", "book-3"),
+])
+def test_a_four_book_list_answer_by_number_or_title_plays_that_book(monkeypatch, _redis, answer, ident):
+    # A short series list: the number or the title picks that book, on the player the
+    # list was asked for (the satellite's own speaker here).
+    fast_media.remember_choice("sam", _list_choice(4))
+    said, executed = _ask(monkeypatch, answer, "unknown", voice=VOICE, cache=TV, reply="Playing it.")
+    assert said == "Playing it."
+    [(path, payload)] = executed
+    assert path == "/media/play"
+    assert payload["pick"]["ident"] == ident
+    assert payload["entity_id"] == SAT_SPEAKER
+    assert fast_media.pending_choice("sam") is None
 
 
 def test_play_the_third_book_is_still_an_answer(monkeypatch, _redis):

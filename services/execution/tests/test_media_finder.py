@@ -886,3 +886,33 @@ async def test_list_by_caps_spoken_list_at_the_requested_limit():
     # All are available, but only the capped number is spoken as options.
     assert len(result.detail["choice"]["options"]) == 3
     assert result.detail["count"] == 5
+
+
+@pytest.mark.asyncio
+async def test_list_by_speaks_up_to_the_gateway_list_limit_of_twenty():
+    import services.execution.media_vocabulary as media_vocabulary
+    from services.execution.handlers import audiobookshelf as abs_handler
+
+    books = [_abs_item(f"b{i}", f"Tales from a Not-So-Fake Story #{i}", series="Dork Diaries", seq=i)
+             for i in range(1, 26)]
+    media_vocabulary.reset()
+    try:
+        with patch.object(abs_handler.abs_client, "get_book_library_items",
+                          new=AsyncMock(return_value=books)):
+            result = await abs_handler._handle_list_by(
+                "http://abs.test", "key",
+                _abs_request(name="Dork Diaries", limit=20))  # the gateway's fast_media.LIST_LIMIT
+    finally:
+        media_vocabulary.reset()
+
+    assert result.status == "SUCCESS", result.message
+    options = result.detail["choice"]["options"]
+    # All 25 are in the catalogue, but the spoken list stops at the gateway's LIST_LIMIT (20),
+    # numbered with clean titles, and every spoken book is stored as an option.
+    assert len(options) == 20
+    assert result.detail["count"] == 25
+    assert [o["pick"]["ident"] for o in options] == [f"b{i}" for i in range(1, 21)]
+    assert options[9]["label"] == "Tales from a Not-So-Fake Story #10"
+    assert "10. Tales from a Not-So-Fake Story #10, book 10" in result.message
+    assert "... and 5 more" in result.message
+    assert all(o["words"] and o["pick"]["source"] == "audiobookshelf" for o in options)

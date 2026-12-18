@@ -5985,6 +5985,14 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
                         # The " on " was part of the name, not a device.
                         named_device = None
                         resolved_entity = sat_player or None
+                    elif book_device is not None:
+                        # "List all the Dork Diaries books on the den TV": no play verb, so
+                        # extract_media_place never named a device and the satellite's own
+                        # speaker was resolved instead. The named device is where the list's
+                        # answer plays, resolved exactly as parse time confirmed it.
+                        named_device = book_device
+                        resolved_entity = resolve_media_target(query, media_entities or [],
+                                                               requested_device=book_device)
 
                 media_type = "video" if is_likely_video_request(query) else None
                 if not media_type:

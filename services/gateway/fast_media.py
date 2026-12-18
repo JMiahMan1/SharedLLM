@@ -510,19 +510,23 @@ _ORDINALS = {
     "eighth": 7, "8th": 7, "eight": 7, "8": 7,
     "ninth": 8, "9th": 8, "nine": 8, "9": 8,
     "tenth": 9, "10th": 9, "ten": 9, "10": 9,
-    "eleventh": 10, "11th": 10, "twelfth": 11, "12th": 11, "thirteenth": 12, "13th": 12,
-    "fourteenth": 13, "14th": 13, "fifteenth": 14, "15th": 14,
-    "sixteenth": 15, "16th": 15, "seventeenth": 16, "17th": 16, "eighteenth": 17, "18th": 17,
-    "nineteenth": 18, "19th": 18, "twentieth": 19, "20th": 19,
+    "eleventh": 10, "11th": 10, "eleven": 10, "twelfth": 11, "12th": 11, "twelve": 11,
+    "thirteenth": 12, "13th": 12, "thirteen": 12, "fourteenth": 13, "14th": 13, "fourteen": 13,
+    "fifteenth": 14, "15th": 14, "fifteen": 14,
+    "sixteenth": 15, "16th": 15, "sixteen": 15, "seventeenth": 16, "17th": 16, "seventeen": 16,
+    "eighteenth": 17, "18th": 17, "eighteen": 17, "nineteenth": 18, "19th": 18, "nineteen": 18,
+    "twentieth": 19, "20th": 19, "twenty": 19,
     "last": -1,
 }
-#: "number two", "the third one", "2nd", "book 3": the ordinal or number an answer names.
+#: "number two", "the third one", "2nd", "book 3", "book 20": the ordinal or number an answer names.
 _ORDINAL_RE = re.compile(
     r"\b(?:(?:number|no|book|option)\s*)?"
     r"(first|1st|one|second|2nd|two|third|3rd|three|fourth|4th|four|fifth|5th|five|"
     r"sixth|6th|six|seventh|7th|seven|eighth|8th|eight|ninth|9th|nine|tenth|10th|ten|"
-    r"eleventh|11th|twelfth|12th|thirteenth|13th|fourteenth|14th|fifteenth|15th|"
-    r"sixteenth|16th|seventeenth|17th|eighteenth|18th|nineteenth|19th|twentieth|20th|"
+    r"eleventh|11th|eleven|twelfth|12th|twelve|thirteenth|13th|thirteen|"
+    r"fourteenth|14th|fourteen|fifteenth|15th|fifteen|"
+    r"sixteenth|16th|sixteen|seventeenth|17th|seventeen|eighteenth|18th|eighteen|"
+    r"nineteenth|19th|nineteen|twentieth|20th|twenty|"
     r"\d{1,2}|last)\b(?:\s+one)?", re.IGNORECASE)
 #: Words an answer may use for each kind of option, beyond the option's own ("the audio", "the song one").
 KIND_WORDS = {
@@ -611,11 +615,15 @@ def match_choice(answer: str, choice: dict) -> dict | None:
     m = _ORDINAL_RE.search(text)
     if m and len(text.split()) <= 4:
         # An ordinal or number beats shared kind words ("book two": every book names "book").
-        # _ORDINAL_RE matches \d{1,2} (up to 99) but _ORDINALS only covers 1-20, so a bare
-        # number not present (e.g. "11", "15") must not raise KeyError: it is not a choice.
-        try:
-            idx = _ORDINALS[str(m.group(1)).lower()]
-        except KeyError:
+        # A bare digit names the option itself ("book 20" with LIST_LIMIT of 20), so it is not
+        # looked up in _ORDINALS; a number past the list ("25") and "0" name nothing.
+        word = str(m.group(1)).lower()
+        if word.isdigit():
+            number = int(word)
+            idx = number - 1 if number >= 1 else None
+        else:
+            idx = _ORDINALS.get(word)
+        if idx is None:
             return None
         return options[idx] if -len(options) <= idx < len(options) else None
     return None
