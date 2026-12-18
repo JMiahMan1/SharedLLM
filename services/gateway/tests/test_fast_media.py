@@ -165,8 +165,11 @@ def _resp(status, body):
 
 
 def _ask(monkeypatch, query, intent, *, voice=None, user="sam", players=PLAYERS, cache=None,
-         reply="Done.", playback="this_device", confidence=0.99, identity=None):
-    """Send ``query`` as a satellite would; returns (spoken answer, [(execution path, payload)])."""
+         reply="Done.", playback="this_device", confidence=0.99, identity=None, detail=None):
+    """Send ``query`` as a satellite would; returns (spoken answer, [(execution path, payload)]).
+
+    ``detail``: what the fake execution answer carries as its ``detail`` (a pending question's choice).
+    """
     executed: list = []
 
     class _Client:
@@ -180,7 +183,10 @@ def _ask(monkeypatch, query, intent, *, voice=None, user="sam", players=PLAYERS,
             if "/execute/" not in url:
                 return _Either(_resp(200, {}))
             executed.append((url.split("/execute", 1)[1], json))
-            return _Either(_resp(200, {"status": "SUCCESS", "message": reply}))
+            body = {"status": "SUCCESS", "message": reply}
+            if detail is not None:
+                body["detail"] = detail
+            return _Either(_resp(200, body))
 
         get = post
 
@@ -449,3 +455,148 @@ def test_by_the_artist_fillers_are_dropped_from_a_named_request():
     assert parse_music_request("Play the song called Up by the artist Forrest Fenn and Connor Pike.").query == \
         "song called Up by Forrest Fenn and Connor Pike"
     assert parse_music_request("Play Harbor by the band Example Band").query == "Harbor by Example Band"
+
+
+# --------------------------------------------------------------------------- listing the books
+
+
+@pytest.fixture
+def _redis(monkeypatch):
+    """Pending media questions live in redis; a fake keeps them inside this test."""
+    import fakeredis
+    from services.gateway import cache
+
+    monkeypatch.setattr(cache, "_redis", fakeredis.FakeRedis(decode_responses=True))
+
+
+BOOK_TITLES = [
+    "Tales from a Not-So-Popular Girl",
+    "Tales from a Not-So-Fabulous Life",
+    "Tales from a Not-So-Happy Heartbreaker",
+    "Tales from a Not-So-Glam Summer Star",
+    "Tales from a Not-So-Perfect Boyfriend",
+    "Tales from a Not-So-Best Friend Forever",
+    "Tales from a Not-So-Posh Paris Plan",
+    "Tales from a Not-So-Grad School Goals",
+]
+
+
+def _list_choice():
+    """What execution answers a list request with: one option per book, as the handler builds it."""
+    options = []
+    for i, title in enumerate(BOOK_TITLES, 1):
+        words = title.lower().replace("-", " ").split()
+        options.append({
+            "label": title,
+            "words": list(dict.fromkeys(words + [" ".join(words)])),
+            "pick": {"source": "audiobookshelf", "kind": "audiobook", "title": title,
+                     "ident": f"book-{i}", "by": "Rachel Russell", "score": 1.0, "extra": {}},
+        })
+    return {"list": True, "query": "Dork Diaries", "entity_id": SAT_SPEAKER, "options": options}
+
+
+@pytest.mark.parametrize("query, name", [
+    ("list all the Dork Diaries books", "Dork Diaries"),
+    ("list the Dork Diaries books", "Dork Diaries"),
+    ("list Dork Diaries books", "Dork Diaries"),
+    ("list all the books by Jeff Kinney", "Jeff Kinney"),
+    ("list the audiobooks in the Dork Diaries series", "Dork Diaries"),
+    ("what Dork Diaries books do we have", "Dork Diaries"),
+    ("which audiobooks by Jeff Kinney do we have", "Jeff Kinney"),
+    ("what books do we have by Jeff Kinney", "Jeff Kinney"),
+    ("Jarvis, can you list all the Dork Diaries books please?", "Dork Diaries"),
+])
+def test_audiobook_list_requests_are_read(query, name):
+    ask, device = fast_media.parse_audiobook_list_request(query)
+    assert (ask.kind, ask.value, device) == ("list", name, None)
+
+
+@pytest.mark.parametrize("query", [
+    "play Dork Diaries audiobook",          # one book, not a list
+    "play the audiobook by Jeff Kinney",
+    "what books do we have",                # no name to list
+    "list books",
+    "list my books",
+    "read my book",
+])
+def test_a_play_or_a_nameless_request_is_not_a_list(query):
+    assert fast_media.parse_audiobook_list_request(query) is None
+
+
+def test_a_list_request_splits_off_a_device_only_when_it_is_one():
+    known = {"den speaker"}
+    ask, device = fast_media.parse_audiobook_list_request(
+        "list the Dork Diaries books on the den speaker", is_device=lambda d: d.lower() in known)
+    assert (ask.kind, ask.value, device) == ("list", "Dork Diaries", "den speaker")
+    # An "on" phrase that is no device keeps the request unparsed rather than misrouting it.
+    assert fast_media.parse_audiobook_list_request(
+        "list the Dork Diaries books on the shelf", is_device=lambda d: d.lower() in known) is None
+
+
+def test_a_list_request_goes_to_the_list_by_action():
+    base = {"entity_id": SAT_SPEAKER}
+    payload = fast_media.audiobook_payload(fast_media.AudiobookAsk("list", "Dork Diaries"), base)
+    assert payload == {**base, "action": "list_by", "name": "Dork Diaries", "limit": fast_media.LIST_LIMIT}
+
+
+def test_a_list_request_at_a_satellite_lists_on_its_own_speaker(monkeypatch, _redis):
+    choice = _list_choice()
+    said, executed = _ask(monkeypatch, "List all the Dork Diaries books", "play_media", voice=VOICE,
+                          cache=TV, reply="I found 8 audiobooks.", detail={"route": "ask", "choice": choice})
+    assert said == "I found 8 audiobooks."
+    [(path, payload)] = executed
+    assert path == "/audiobookshelf"
+    assert payload["action"] == "list_by" and payload["name"] == "Dork Diaries"
+    assert payload["limit"] == fast_media.LIST_LIMIT
+    assert payload["entity_id"] == SAT_SPEAKER
+    # The list is remembered as a pending question: its answer plays here.
+    assert fast_media.pending_choice("sam")["entity_id"] == SAT_SPEAKER
+
+
+@pytest.mark.parametrize("answer, ident", [
+    ("Number two.", "book-2"),
+    ("number 2", "book-2"),
+    ("book 2", "book-2"),
+    ("2", "book-2"),
+    ("the second one", "book-2"),
+    ("third", "book-3"),
+    ("the third one", "book-3"),
+    ("fourth", "book-4"),
+    ("last", "book-8"),
+    ("Tales from a Not-So-Grad School Goals", "book-8"),
+])
+def test_a_list_answer_by_number_or_title_plays_that_book(monkeypatch, _redis, answer, ident):
+    fast_media.remember_choice("sam", _list_choice())
+    said, executed = _ask(monkeypatch, answer, "unknown", voice=VOICE, cache=TV, reply="Playing it.")
+    assert said == "Playing it."
+    [(path, payload)] = executed
+    assert path == "/media/play"
+    assert payload["pick"]["ident"] == ident
+    # The book plays on the device that asked for the list, never another one.
+    assert payload["entity_id"] == SAT_SPEAKER
+    assert payload["query"] == "Dork Diaries" and payload["search_everywhere"] is True
+    assert fast_media.pending_choice("sam") is None
+
+
+def test_play_the_third_book_is_still_an_answer(monkeypatch, _redis):
+    # "play" opens the answer; "third" names the option; the book is played, not searched again.
+    fast_media.remember_choice("sam", _list_choice())
+    _, executed = _ask(monkeypatch, "Play the third book", "unknown", voice=VOICE, cache=TV, reply="Playing it.")
+    [(path, payload)] = executed
+    assert path == "/media/play" and payload["pick"]["ident"] == "book-3"
+
+
+def test_a_new_request_is_not_taken_as_a_list_answer(monkeypatch, _redis):
+    fast_media.remember_choice("sam", _list_choice())
+    said, executed = _ask(monkeypatch, "What time is it?", "unknown", voice=VOICE, cache=TV)
+    assert executed == []
+    assert fast_media.pending_choice("sam") is None  # dropped, not kept for the model
+
+
+def test_a_list_choice_is_asked_about_briefly(monkeypatch, _redis):
+    # An answer that names no option is asked about once, without reading every title back.
+    fast_media.remember_choice("sam", _list_choice())
+    said, executed = _ask(monkeypatch, "Hmm.", "unknown", voice=VOICE, cache=TV)
+    assert executed == []
+    assert said == "Sorry, which one did you mean? Say its number or the title."
+    assert fast_media.pending_choice("sam")["reasked"] is True
