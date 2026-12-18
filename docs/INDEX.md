@@ -51,6 +51,7 @@
 ## Media
 
 - `docs/MEDIA_PLAYER.md`: media pipeline, device targeting, transport (canonical)
+- `docs/MEDIA_PLAYBACK_TARGETS.md`: where playback lands -- the capability-based target resolver (announcement-only satellites, siblings, RBAC)
 - `docs/MEDIA_UPSTREAM_API_NOTES.md`: Music Assistant / Audiobookshelf / HA contracts
 - `docs/MEDIA_OVERHAUL.md`: remaining media redesign backlog
 

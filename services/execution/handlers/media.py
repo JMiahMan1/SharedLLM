@@ -1284,6 +1284,25 @@ async def handle_media_play(req: MediaPlayRequest) -> ExecutionResult:
         log.error(f"[media/play] Failed to resolve entity: {e}")
         return ExecutionResult(status="FAILURE", message=str(e), service="media_play")
 
+    # Where playback lands: the one resolver every media path asks
+    # (playback_target.py). An announcement-only endpoint (a satellite's TTS
+    # player) or a remote-only entity is mapped to the playable entity that
+    # shares its device; a target with no playable sibling fails clearly rather
+    # than borrowing another room's player. With no capability index (a plain
+    # Home Assistant) the target is kept as named.
+    from services.execution import playback_target
+
+    try:
+        resolution = await playback_target.map_to_playable(
+            entity_id, ctx, purpose="video" if media_type == "video" else None)
+        resolution.log()
+        entity_id = resolution.entity_id
+    except playback_target.TargetUnusable as e:
+        log.warning(f"[media/play] playback target unusable: {e}")
+        return ExecutionResult(status="FAILURE", message=str(e), service="media_play")
+    except Exception as e:
+        log.warning(f"[media/play] playback target mapping skipped for '{entity_id}': {e}")
+
     try:
         # Set volume if requested
         if req.volume is not None:
@@ -1548,6 +1567,22 @@ async def handle_media_transport(req) -> ExecutionResult:
         req.entity_id = ""
     if not ctx.ha_url or ha_health.is_down(ctx.ha_url):
         return await _transport_direct(req, "down" if ctx.ha_url else "not configured")
+    # A queue command on an announcement-only endpoint belongs on the playable
+    # speaker that shares its device, so pause/next/seek act on the player that
+    # is actually playing (playback_target.py). Volume, mute and remote commands
+    # deliberately stay on the entity the caller named: a satellite's own
+    # endpoint sets the speaker output its replies and streams come from.
+    if req.entity_id and (req.command or "").lower() in _QUEUE_COMMANDS:
+        try:
+            from services.execution import playback_target
+
+            resolution = await playback_target.map_to_playable(req.entity_id, ctx)
+            resolution.log(tag="media/transport")
+            req.entity_id = resolution.entity_id
+        except playback_target.TargetUnusable as e:
+            return ExecutionResult(status="FAILURE", message=str(e), service="media_transport")
+        except Exception as e:
+            log.warning(f"[media/transport] playback target mapping skipped for '{req.entity_id}': {e}")
     result = await _transport_via_ha(req)
     if result.status != "SUCCESS" and (
         ha_health.is_down(ctx.ha_url) or ha_health.UNREACHABLE.lower() in (result.message or "").lower()

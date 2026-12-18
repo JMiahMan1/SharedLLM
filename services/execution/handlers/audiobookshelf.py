@@ -17,6 +17,11 @@ from services.shared.ma_player import is_music_assistant_player
 
 log = logging.getLogger("execution.audiobookshelf")
 
+#: Actions that place or follow playback on the entity. The target is resolved
+#: once here so the ABS session, the player call and a later resume all agree
+#: on the entity that can actually play (playback_target.py).
+_PLAYBACK_ACTIONS = frozenset({"play", "play_by", "play_podcast_episode", "resume"})
+
 
 async def handle_audiobookshelf(req: AudiobookshelfRequest) -> ExecutionResult:
     ctx = req.user_context
@@ -70,6 +75,24 @@ async def handle_audiobookshelf(req: AudiobookshelfRequest) -> ExecutionResult:
             message=f"I couldn't find a speaker in {req.device_name}.",
             service="audiobookshelf",
         )
+
+    # Where playback lands: an announcement-only target (a satellite's TTS
+    # player) is mapped to the playable entity that shares its device, so the
+    # session is stored for -- and playback and resume act on -- the player
+    # that can actually play. A target with no playable sibling fails clearly;
+    # it never falls back to another room's speaker.
+    if req.entity_id and req.action in _PLAYBACK_ACTIONS:
+        try:
+            from services.execution import playback_target
+
+            resolution = await playback_target.resolve_request_target(req)
+            if resolution is not None:
+                resolution.log(tag="abs/target")
+                req.entity_id = resolution.entity_id
+        except playback_target.TargetUnusable as e:
+            return ExecutionResult(status="FAILURE", message=str(e), service="audiobookshelf")
+        except Exception as e:
+            log.warning(f"[abs] playback target mapping skipped for '{req.entity_id}': {e}")
 
     action = req.action
     log.info(f"[abs] action={action} query={req.query} book_id={req.book_id}")

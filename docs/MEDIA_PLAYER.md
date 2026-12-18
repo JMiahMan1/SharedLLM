@@ -178,6 +178,16 @@ A `query` containing `://` is played directly; plain text goes through MA
 search first. Local targets (`local`, `web_player`) update the in-process
 playback registry instead of calling HA.
 
+#### Playback target resolution
+
+Before anything plays, the entity is run through the one resolver every media
+path asks (`services/execution/playback_target.py`): an announcement-only
+endpoint (a voice satellite's TTS player) is mapped to the playable entity
+that shares its device, a named target is never replaced by the initiating
+satellite, and an RBAC denial fails clearly instead of falling back. The full
+contract -- precedence, sibling rules, what deliberately stays on the named
+endpoint -- lives in `docs/MEDIA_PLAYBACK_TARGETS.md`.
+
 #### Search everywhere (`"search_everywhere": true`)
 
 What a spoken `Play <name>` sends (`services/execution/media_finder.py`). The
