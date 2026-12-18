@@ -52,7 +52,7 @@ MODEL_TIMEOUT_SECONDS = 25
 MEDIA_MODEL_TIMEOUT_SECONDS = 150
 # How long a queued media scan may wait for a slot before the proxy answers
 # 503 (transient: callers retry). The vision model loads in about 25 s, so a
-# longer queue wait only parks the photo behind the chat model's backlog —
+# longer queue wait only parks the photo behind the chat model's backlog:
 # the proxy used to enforce about 30 s and answer 503; sending this in the
 # payload makes that budget explicit again instead of the client hanging for
 # the full MEDIA_MODEL_TIMEOUT_SECONDS while the queue never drains.
