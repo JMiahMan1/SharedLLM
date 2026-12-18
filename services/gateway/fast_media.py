@@ -599,6 +599,11 @@ def match_choice(answer: str, choice: dict) -> dict | None:
         return None
     if len(options) == 1 and (text in _YES or text.startswith(("yes ", "yeah ", "sure "))):
         return options[0]
+    # A spoken full title names exactly one book ("Tales from a Not-So-Grad School Goals").
+    # Shared words ("tales", "from") must not make every book in the series a hit.
+    exact = [o for o in options if _answer_text(str(o.get("label") or "")) == text]
+    if len(exact) == 1:
+        return exact[0]
     tokens = [t for t in text.split() if t not in ("the", "a", "an", "one", "please", "that", "this", "it")]
     hits = [o for o in options if any(_names_option(text, tokens, w) for w in _option_words(o))]
     if len(hits) == 1:
