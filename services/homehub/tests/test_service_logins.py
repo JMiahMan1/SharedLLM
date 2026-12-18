@@ -9,7 +9,12 @@ from services.homehub.auth import Auth
 from services.homehub.core import ConfigEntry, Hub
 from services.homehub.ha_auth import HAAuth
 from services.homehub.runtime import Runtime
-from services.homehub.service_logins_api import MA_CLIENT, MA_USER, link_music_assistant
+from services.homehub.service_logins_api import (
+    MA_CLIENT,
+    MA_USER,
+    default_hub_url,
+    link_music_assistant,
+)
 from services.homehub.store import Store
 
 
@@ -100,6 +105,36 @@ async def test_link_needs_music_assistant_connected(parts):
     with pytest.raises(HTTPException) as err:
         await link_music_assistant(Runtime(Hub(), store), ha, "http://127.0.0.1:8123")
     assert err.value.status_code == 503
+
+
+def test_the_hub_address_prefers_one_other_machines_can_reach(monkeypatch):
+    """HOMEHUB_EXTERNAL_URL first, then the execution host; loopback only as a last resort."""
+    monkeypatch.setenv("HOMEHUB_EXTERNAL_URL", "http://hub.example.lan:8123/")
+    for name in ("EXECUTION_EXTERNAL_HOST", "HOMEHUB_LOCAL_URL"):
+        monkeypatch.delenv(name, raising=False)
+    assert default_hub_url() == "http://hub.example.lan:8123"
+    monkeypatch.delenv("HOMEHUB_EXTERNAL_URL", raising=False)
+    monkeypatch.setenv("EXECUTION_EXTERNAL_HOST", "192.0.2.10")
+    assert default_hub_url() == "http://192.0.2.10:8123"
+    monkeypatch.delenv("EXECUTION_EXTERNAL_HOST", raising=False)
+    monkeypatch.setenv("HOMEHUB_LOCAL_URL", "http://127.0.0.1:8123")
+    assert default_hub_url() == "http://127.0.0.1:8123"
+
+
+async def test_a_loopback_address_warns_and_points_at_local_passwords(parts, caplog):
+    """A loopback hub URL works server-to-server but not as a browser sign-in origin."""
+    import logging
+
+    store, _auth, ha = parts
+    hub = Hub()
+    hub.drivers["ma"] = FakeMA()
+    with caplog.at_level(logging.WARNING, logger="homehub.service_logins"):
+        out = await link_music_assistant(Runtime(hub, store), ha, "http://127.0.0.1:8123")
+    assert "browser_signin" in out and "passwords" in out["browser_signin"]
+    assert any("loopback" in record.getMessage() for record in caplog.records)
+    assert "token" not in out  # the login itself is never in the answer
+    out = await link_music_assistant(Runtime(hub, store), ha, "http://192.0.2.10:8123")
+    assert "browser_signin" not in out
 
 
 def test_ha_ws_commands_music_assistant_asks_for(tmp_path):

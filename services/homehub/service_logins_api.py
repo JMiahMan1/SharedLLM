@@ -33,8 +33,32 @@ MA_CLIENT = "music_assistant_ha_plugin"
 MA_HASS_DOMAIN = "hass"
 
 
+def _runtime_str(name: str) -> str:
+    """A setting from Identity-loaded runtime config, falling back to the environment."""
+    import sys
+
+    cfg = sys.modules.get("services.config")
+    runtime_fn = getattr(cfg, "runtime_value", None) if cfg is not None else None
+    if callable(runtime_fn):
+        return runtime_fn(name, name, "")
+    return (os.getenv(name) or "").strip()
+
+
 def default_hub_url() -> str:
-    """Where a service on this host reaches the hub (Music Assistant runs on the host network)."""
+    """Where Music Assistant (on the host network) reaches the hub.
+
+    Prefers an address other machines can reach, so the address handed to Music
+    Assistant also works as the origin of its browser sign-in: the configured
+    external hub URL first, then the execution host's LAN address. Only when
+    neither is set does it fall back to ``HOMEHUB_LOCAL_URL``, and last of all to
+    the loopback address, which only a service on this very host can use.
+    """
+    explicit = _runtime_str("HOMEHUB_EXTERNAL_URL")
+    if explicit:
+        return explicit.rstrip("/")
+    host = _runtime_str("EXECUTION_EXTERNAL_HOST")
+    if host:
+        return f"http://{host}:{os.getenv('HOMEHUB_PORT', '8123')}"
     return os.getenv("HOMEHUB_LOCAL_URL") or f"http://127.0.0.1:{os.getenv('HOMEHUB_PORT', '8123')}"
 
 
@@ -68,8 +92,24 @@ async def link_music_assistant(runtime: Any, ha: HAAuth, hub_url: str) -> dict[s
         await driver.command("config/flows/abort", flow_id=step["flow_id"])
         raise HTTPException(502, detail=f"Music Assistant refused the hub: {errors}")
     log.info("linked Music Assistant's Home Assistant plugin (%s) to %s", instance_id, hub_url)
-    return {"instance_id": instance_id, "hub_url": hub_url, "user_id": user_id,
-            "step": (result or {}).get("type") if isinstance(result, dict) else None}
+    out: dict[str, Any] = {"instance_id": instance_id, "hub_url": hub_url, "user_id": user_id,
+                           "step": (result or {}).get("type") if isinstance(result, dict) else None}
+    from services.homehub.music_assistant_server import _is_loopback
+
+    if _is_loopback(hub_url):
+        # Music Assistant advertises a "sign in with Home Assistant" button whose
+        # origin is this address, and it cannot be turned off from here: a
+        # loopback address only works on this machine, so point the admin at
+        # local Music Assistant passwords instead. The token is never in here.
+        out["browser_signin"] = (
+            "The hub address is a loopback URL only this machine can reach, so Music Assistant's "
+            "Home Assistant sign-in button will not work from a browser. Set people local Music "
+            "Assistant passwords in the admin UI (Accounts & Integrations > Music Assistant "
+            "accounts) and sign in with those."
+        )
+        log.warning("linked Music Assistant to the loopback address %s: its browser sign-in "
+                    "points people at an address only this machine can reach", hub_url)
+    return out
 
 
 def build_router(runtime: Any, auth: Auth) -> APIRouter:
