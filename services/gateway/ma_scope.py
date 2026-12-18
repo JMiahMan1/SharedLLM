@@ -106,10 +106,16 @@ def _parse_entity_map(body: Any) -> dict[str, str] | None:
     """``{unique_id: entity_id}`` from a capability index answer, or None when it is not one.
 
     Only media_player entries join an MA player id to its entity; anything else
-    is skipped even if the hub ignored the query's filters.
+    is skipped even if the hub ignored the query's filters. An empty entities
+    list (no media_player entities registered) is treated as "cannot be had"
+    so that player scope fails open rather than denying all household players.
     """
     entities = body.get("entities") if isinstance(body, dict) else None
     if not isinstance(entities, list):
+        return None
+    # An empty list means no media_player entities are registered; fail open
+    # rather than denying all player references (the house's music would stop).
+    if len(entities) == 0:
         return None
     out: dict[str, str] = {}
     for cap in entities:
@@ -119,6 +125,9 @@ def _parse_entity_map(body: Any) -> dict[str, str] | None:
         eid = str(cap.get("entity_id") or "").strip()
         if uid and eid:
             out[uid] = eid
+    # If no valid mappings were found, return None to trigger fail-open
+    if len(out) == 0:
+        return None
     return out
 
 
