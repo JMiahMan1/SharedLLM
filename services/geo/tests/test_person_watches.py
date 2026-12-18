@@ -1,5 +1,7 @@
 """Person watches: "tell me when Ava gets home"."""
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,6 +13,19 @@ HOME = {"entity_id": "zone.home", "name": "Home", "latitude": 39.7392, "longitud
 WORK = {"entity_id": "zone.work", "name": "Work", "latitude": 39.8725, "longitude": -105.2257, "radius": 150.0}
 AWAY = (39.8225, -105.1257)
 TZ = "America/Denver"
+
+#: Fixed "now" for the wall-clock dependent tests: 20:00 in the household
+#: timezone. Ten hours earlier the household clock read 10:00, so a
+#: "16:30" not_there_by watch is due by the fixed now, and a watch added
+#: at the fixed now still has its by-time in the future.
+_FIXED_CLOCK_NOW = datetime(2026, 12, 18, 20, 0, tzinfo=ZoneInfo(TZ)).timestamp()
+
+
+@pytest.fixture
+def frozen_clock(monkeypatch):
+    """Freeze time.time() at a fixed household time so the tests that mix
+    wall-clock and by-time values are deterministic regardless of run time."""
+    monkeypatch.setattr(time, "time", lambda: _FIXED_CLOCK_NOW)
 
 
 class R:
@@ -171,7 +186,7 @@ async def test_departure_does_not_cancel_a_pending_not_there_by():
 
 
 @pytest.mark.asyncio
-async def test_overdue_fires_when_person_is_away():
+async def test_overdue_fires_when_person_is_away(frozen_clock):
     r = R()
     entry = await person_watches.add(
         r, "sam",
@@ -187,7 +202,7 @@ async def test_overdue_fires_when_person_is_away():
 
 
 @pytest.mark.asyncio
-async def test_overdue_is_quiet_when_person_arrived_late():
+async def test_overdue_is_quiet_when_person_arrived_late(frozen_clock):
     r = R()
     await person_watches.add(
         r, "sam",
@@ -202,7 +217,7 @@ async def test_overdue_is_quiet_when_person_arrived_late():
 
 
 @pytest.mark.asyncio
-async def test_overdue_notifies_when_no_zone_state_is_known():
+async def test_overdue_notifies_when_no_zone_state_is_known(frozen_clock):
     r = R()
     await person_watches.add(
         r, "sam",
@@ -214,7 +229,7 @@ async def test_overdue_notifies_when_no_zone_state_is_known():
 
 
 @pytest.mark.asyncio
-async def test_overdue_leaves_a_watch_whose_time_has_not_passed():
+async def test_overdue_leaves_a_watch_whose_time_has_not_passed(frozen_clock):
     r = R()
     future = time.time() + 2 * 3600
     await person_watches.add(
