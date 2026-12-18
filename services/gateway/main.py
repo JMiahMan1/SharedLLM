@@ -5622,6 +5622,11 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
         # A plainly stated play request is media, never a question for the model.
         log.info(f"[FastPath] clear play request: {fast_media.strip_request_filler(query)}")
         intent, confidence = "play_media", 1.0
+    if not grounded and fast_media.parse_audiobook_list_request(query) is not None:
+        # "List all the Dork Diaries books": the classifier scores a browse request low and
+        # the model waffles; execution answers it with a numbered list and a pick prompt.
+        log.info(f"[FastPath] audiobook list request: {fast_media.strip_request_filler(query)}")
+        intent, confidence = "play_media", 1.0
     if not grounded and is_plain_media_command(query):
         # "Can you skip this track?" scored 0.79 and went to the model, which said it
         # skipped and called nothing. A plain skip/stop/pause is never the model's job.
@@ -5970,6 +5975,16 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
                         # The " on " was part of the title, not a device ("Murder on the Orient Express").
                         named_device = None
                         resolved_entity = sat_player or None
+                # "List all the Dork Diaries books": never a play of one book, so parsed only
+                # when the request is not one (fast_media.parse_audiobook_list_request).
+                list_ask = None if book_ask is not None else fast_media.parse_audiobook_list_request(
+                    query, is_device=lambda d: resolve_media_target(query, media_entities or [], requested_device=d) is not None)
+                if list_ask is not None:
+                    ask, book_device = list_ask
+                    if book_device is None and named_device:
+                        # The " on " was part of the name, not a device.
+                        named_device = None
+                        resolved_entity = sat_player or None
 
                 media_type = "video" if is_likely_video_request(query) else None
                 if not media_type:
@@ -5993,6 +6008,17 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
                         direct_answer = fast_media.unknown_speaker_reply()
                     log.info(f"[FastPath] audiobook request: {ask}")
                     exec_payload = fast_media.audiobook_payload(ask, {
+                        "user_context": creds.model_dump(),
+                        "entity_id": resolved_entity,
+                        "device_name": device_name,
+                    })
+                    endpoint = "/execute/audiobookshelf"
+                    svc_base = EXECUTION_SVC
+                elif list_ask is not None:
+                    # "List all the Dork Diaries books": every available book in the series is
+                    # spoken as a numbered list; the answer ("number two", a title) plays here.
+                    log.info(f"[FastPath] listing audiobooks: {list_ask[0]}")
+                    exec_payload = fast_media.audiobook_payload(list_ask[0], {
                         "user_context": creds.model_dump(),
                         "entity_id": resolved_entity,
                         "device_name": device_name,

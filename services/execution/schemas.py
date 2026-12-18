@@ -1352,8 +1352,9 @@ class AudiobookshelfRequest(BaseRequest):
     Interacts with Audiobookshelf (ABS) for searching, playing, and tracking audiobooks.
     """
     user_context: UserContext
-    action: Literal["search", "play", "play_by", "play_podcast_episode", "resume", "progress", "libraries", "list", "get_book", "last_played", "update_progress", "podcasts", "podcast_auto_download", "users", "user_create"]
+    action: Literal["search", "play", "play_by", "list_by", "play_podcast_episode", "resume", "progress", "libraries", "list", "get_book", "last_played", "update_progress", "podcasts", "podcast_auto_download", "users", "user_create"]
     query: str | None = Field(None, description="Search query or book title")
+    name: str | None = Field(None, description="list_by: the series or author whose audiobooks to list (misheard names are matched to the library)")
     author: str | None = Field(None, description="play_by: the author whose book to play (misheard names are matched to the library)")
     series: str | None = Field(None, description="play_by: the series whose book to play")
     latest: bool = Field(False, description="play_by: the newest book (by publication) rather than the one in progress")
