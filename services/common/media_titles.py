@@ -14,6 +14,11 @@ from difflib import SequenceMatcher
 #: A title matches a spoken name at or above this score.
 MATCH_THRESHOLD = 0.7
 
+#: A match on a subtitle, or on a series position ("Moon Garden Book 4"), counts just under
+#: an exact title, like the title before its subtitle does: the item actually titled with
+#: the words still wins.
+NEAR_EXACT = 0.98
+
 _NUMBER_WORDS = {
     "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8",
     "nine": "9", "ten": "10", "eleven": "11", "twelve": "12", "thirteen": "13", "fourteen": "14",
@@ -84,6 +89,51 @@ def title_score(query: str, title: str, *, cap: float = 1.0) -> float:
             score *= 0.5
         best = max(best, score)
     return round(best, 4)
+
+
+#: Words that say a position in a series ("book 4", "number 4") rather than part of the name.
+_POSITION_WORDS = frozenset({"book", "books", "number", "numbers", "no", "nos", "part", "parts",
+                             "volume", "volumes", "novel", "novels"})
+_POSITION_WORD = "(?:books?|numbers?|nos?|parts?|volumes?|novels?)"
+_TRAILING_POSITION = re.compile(rf"^(?P<name>.+?)(?:\s+{_POSITION_WORD})?\s+(?P<num>\d+)$")
+_LEADING_POSITION = re.compile(rf"^(?P<num>\d+)(?:\s+{_POSITION_WORD})?\s+(?P<name>.+?)(?:\s+books?)?$")
+
+
+def series_query(query: str) -> tuple[str, int | None]:
+    """"("moon garden", 4) from "Moon Garden Book 4", "Moon Garden 4", "Moon Garden number four"
+    and "the fourth Moon Garden book"; ("", None) when no position in a series is said.
+
+    ``normalize`` has already turned spoken numbers and ordinals into digits, so the position
+    is read before or after the name, with the "book" or "number" word dropped either way.
+    """
+    words = normalize(query).split()
+    if len(words) < 2:
+        return "", None
+    for pattern in (_TRAILING_POSITION, _LEADING_POSITION):
+        m = pattern.match(" ".join(words))
+        if m:
+            name = m.group("name").strip()
+            if name and name not in _POSITION_WORDS:
+                return name, int(m.group("num"))
+    return "", None
+
+
+def series_position_score(query: str, series: str, index: int | float | None, *,
+                          cap: float = 1.0) -> float:
+    """0..``cap``: how well "Series Book N" names the item at position ``index`` of ``series``.
+
+    A position must be said ("Moon Garden" alone is the whole series, not book 1) and must be
+    the position the item holds ("Moon Garden 2" is not book 4); the rest of the query must
+    name the series by the title rules. It counts just under an exact title (``NEAR_EXACT``),
+    so an item actually titled with the words still wins.
+    """
+    name, number = series_query(query)
+    if not name or number is None or index is None or number != index:
+        return 0.0
+    name_score = title_score(name, series)
+    if name_score < MATCH_THRESHOLD:
+        return 0.0
+    return round(cap * (NEAR_EXACT if name_score >= 1.0 else name_score), 4)
 
 
 #: A phonetic match counts only at or above this similarity of the two keys, and only when
