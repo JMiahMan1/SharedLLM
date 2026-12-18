@@ -12,7 +12,7 @@ import pytest
 from services.common.media_titles import clean_title, normalize, title_matches, title_score
 from services.execution import media_finder as mf
 from services.execution.media_finder import Candidate as C
-from services.execution.schemas import ExecutionResult, MediaPlayRequest, UserContext
+from services.execution.schemas import AudiobookshelfRequest, ExecutionResult, MediaPlayRequest, UserContext
 
 
 @pytest.fixture
@@ -731,3 +731,158 @@ async def test_abs_login_skips_post_login_when_api_key_configured(monkeypatch):
     assert url == "http://abs.test:13378"
     assert key == "sk-abc123"
     assert calls == []
+
+
+# --------------------------------------------------------------------------- #
+# Audiobookshelf list-by: every book in a series/author, one pending choice   #
+# --------------------------------------------------------------------------- #
+
+def _abs_item(item_id, title, *, series=None, author=None, seq=0, published="2009"):
+    """One fake Audiobookshelf library item."""
+    media = {"metadata": {"title": title, "publishedDate": published}}
+    if series is not None:
+        media["metadata"]["series"] = [{"name": series, "sequence": seq}]
+    if author is not None:
+        media["metadata"]["authors"] = [{"name": author}]
+    return {"id": item_id, "media": media}
+
+
+def _abs_request(name=None, query=None, entity_id="media_player.den", limit=None, action="list_by"):
+    kw = dict(user_context=ctx(), action=action, name=name, query=query, entity_id=entity_id)
+    if limit is not None:
+        kw["limit"] = limit
+    return AudiobookshelfRequest(**kw)
+
+
+@pytest.mark.asyncio
+async def test_list_by_lists_every_series_book_and_keeps_the_asking_device():
+    from services.execution.handlers import audiobookshelf as abs_handler
+    import services.execution.media_vocabulary as media_vocabulary
+
+    books = [
+        _abs_item("b1", "Dork Diaries #1: Tales from a Not-So-Fabulous Life", series="Dork Diaries", seq=1),
+        _abs_item("b2", "Dork Diaries #2: Tales from a Not-So-Popular Party Girl", series="Dork Diaries", seq=2),
+        _abs_item("b3", "Dork Diaries #3: Tales from a Not-So-Talented Pop Star", series="Dork Diaries", seq=3),
+    ]
+    media_vocabulary.reset()
+    try:
+        with patch.object(abs_handler.abs_client, "get_book_library_items",
+                          new=AsyncMock(return_value=books)):
+            result = await abs_handler._handle_list_by(
+                "http://abs.test", "key",
+                _abs_request(name="Dork Diaries", entity_id="media_player.den"))
+    finally:
+        media_vocabulary.reset()
+
+    assert result.status == "SUCCESS", result.message
+    assert result.detail["reason"] == "book_list"
+    assert result.detail["kind"] == "series"
+    assert result.detail["choice"]["list"] is True
+    # The choice rides back on the device that handled the original request.
+    assert result.detail["choice"]["entity_id"] == "media_player.den"
+    assert result.detail["choice"]["query"] == "Dork Diaries"
+    options = result.detail["choice"]["options"]
+    assert [o["pick"]["ident"] for o in options] == ["b1", "b2", "b3"]
+    assert [o["pick"]["title"] for o in options] == [
+        "Dork Diaries #1: Tales from a Not-So-Fabulous Life",
+        "Dork Diaries #2: Tales from a Not-So-Popular Party Girl",
+        "Dork Diaries #3: Tales from a Not-So-Talented Pop Star",
+    ]
+    # One spoken label + matchable words per book, numbered in the spoken message.
+    assert [o["label"] for o in options] == [
+        "Dork Diaries #1: Tales from a Not-So-Fabulous Life",
+        "Dork Diaries #2: Tales from a Not-So-Popular Party Girl",
+        "Dork Diaries #3: Tales from a Not-So-Talented Pop Star",
+    ]
+    assert all(o["words"] for o in options)
+    assert all(o["pick"]["source"] == "audiobookshelf" and o["pick"]["kind"] == "audiobook" for o in options)
+    assert result.detail["count"] == 3
+    assert result.message.startswith("I found 3 audiobooks in the series Dork Diaries.")
+    assert ("1. Dork Diaries #1: Tales from a Not-So-Fabulous Life, book 1" in result.message)
+    assert ("2. Dork Diaries #2: Tales from a Not-So-Popular Party Girl, book 2" in result.message)
+    assert ("3. Dork Diaries #3: Tales from a Not-So-Talented Pop Star, book 3" in result.message)
+    assert result.message.endswith(" Which one should I play?")
+
+
+@pytest.mark.asyncio
+async def test_list_by_lists_books_by_author():
+    from services.execution.handlers import audiobookshelf as abs_handler
+    import services.execution.media_vocabulary as media_vocabulary
+
+    books = [
+        _abs_item("a1", "Book One", author="Ann Writer"),
+        _abs_item("a2", "Book Two", author="Ann Writer"),
+    ]
+    media_vocabulary.reset()
+    try:
+        with patch.object(abs_handler.abs_client, "get_book_library_items",
+                          new=AsyncMock(return_value=books)):
+            result = await abs_handler._handle_list_by(
+                "http://abs.test", "key", _abs_request(name="Ann Writer"))
+    finally:
+        media_vocabulary.reset()
+
+    assert result.status == "SUCCESS", result.message
+    assert result.detail["kind"] == "author"
+    assert [o["pick"]["ident"] for o in result.detail["choice"]["options"]] == ["a1", "a2"]
+    assert result.message.startswith("I found 2 audiobooks by Ann Writer.")
+    assert result.message.endswith(" Which one should I play?")
+
+
+@pytest.mark.asyncio
+async def test_list_by_single_book_asks_to_play_it():
+    from services.execution.handlers import audiobookshelf as abs_handler
+    import services.execution.media_vocabulary as media_vocabulary
+
+    books = [_abs_item("solo", "Lone Book", series="Lone Series", seq=1)]
+    media_vocabulary.reset()
+    try:
+        with patch.object(abs_handler.abs_client, "get_book_library_items",
+                          new=AsyncMock(return_value=books)):
+            result = await abs_handler._handle_list_by(
+                "http://abs.test", "key", _abs_request(name="Lone Series"))
+    finally:
+        media_vocabulary.reset()
+
+    assert result.status == "SUCCESS", result.message
+    assert len(result.detail["choice"]["options"]) == 1
+    assert result.message.endswith(" Should I play it?")
+
+
+@pytest.mark.asyncio
+async def test_list_by_unknown_series_or_author_fails():
+    from services.execution.handlers import audiobookshelf as abs_handler
+    import services.execution.media_vocabulary as media_vocabulary
+
+    media_vocabulary.reset()
+    try:
+        with patch.object(abs_handler.abs_client, "get_book_library_items",
+                          new=AsyncMock(return_value=[])):
+            result = await abs_handler._handle_list_by(
+                "http://abs.test", "key", _abs_request(name="No Such Series"))
+    finally:
+        media_vocabulary.reset()
+
+    assert result.status == "FAILURE"
+    assert "No Such Series" in result.message
+
+
+@pytest.mark.asyncio
+async def test_list_by_caps_spoken_list_at_the_requested_limit():
+    from services.execution.handlers import audiobookshelf as abs_handler
+    import services.execution.media_vocabulary as media_vocabulary
+
+    books = [_abs_item(f"b{i}", f"Book {i}", series="Series", seq=i) for i in range(1, 6)]
+    media_vocabulary.reset()
+    try:
+        with patch.object(abs_handler.abs_client, "get_book_library_items",
+                          new=AsyncMock(return_value=books)):
+            result = await abs_handler._handle_list_by(
+                "http://abs.test", "key", _abs_request(name="Series", limit=3))
+    finally:
+        media_vocabulary.reset()
+
+    assert result.status == "SUCCESS", result.message
+    # All are available, but only the capped number is spoken as options.
+    assert len(result.detail["choice"]["options"]) == 3
+    assert result.detail["count"] == 5
