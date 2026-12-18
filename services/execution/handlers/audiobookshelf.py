@@ -5,9 +5,11 @@ Integrates with Home Assistant media_player for playback on any supported device
 """
 import asyncio
 import logging
+import re
 from datetime import datetime
 
 from services.common import ma_identity
+from services.common.media_titles import clean_title
 from services.execution import abs_client, abs_podcasts, abs_session_state, ha_client, media_vocabulary
 from services.execution.schemas import AudiobookshelfRequest, ExecutionResult
 from services.shared import ma_library
@@ -81,6 +83,9 @@ async def handle_audiobookshelf(req: AudiobookshelfRequest) -> ExecutionResult:
 
         elif action == "play_by":
             return await _handle_play_by(abs_url, abs_key, req)
+
+        elif action == "list_by":
+            return await _handle_list_by(abs_url, abs_key, req)
 
         elif action == "play_podcast_episode":
             return await _handle_play_podcast_episode(abs_url, abs_key, req)
@@ -908,6 +913,131 @@ async def _handle_play_by(abs_url: str, abs_key: str, req) -> ExecutionResult:
     title = ((pick.get("media") or {}).get("metadata") or {}).get("title") or "the book"
     log.info(f"[abs] {kind} '{name}': playing '{title}' ({pick.get('id')})")
     return await _play_book_session(abs_url, abs_key, req, pick["id"])
+
+
+def _series_sequence(item: dict, series_name: str) -> int:
+    """A book's position in ``series_name`` ("Dork Diaries #3" -> 3), 0 when it is unknown."""
+    meta = (item.get("media") or {}).get("metadata") or {}
+    for s in meta.get("series") or []:
+        if isinstance(s, dict) and media_vocabulary.squash(s.get("name") or "") == media_vocabulary.squash(series_name):
+            try:
+                return int(float(s.get("sequence"))) if s.get("sequence") else 0
+            except (TypeError, ValueError):
+                return 0
+    for part in str(meta.get("seriesName") or "").split(","):
+        name, _, seq = part.partition(" #")
+        if seq and media_vocabulary.squash(name) == media_vocabulary.squash(series_name):
+            try:
+                return int(float(seq))
+            except ValueError:
+                return 0
+    return 0
+
+
+def _list_line(item: dict, kind: str, matched: str) -> tuple[str, str]:
+    """(spoken list line, title) for one book: its place in the series, else its author, when that helps."""
+    meta = (item.get("media") or {}).get("metadata") or {}
+    title = clean_title(meta.get("title") or item.get("title") or "an unknown book")
+    seq = _series_sequence(item, matched) if kind == "series" else 0
+    if seq:
+        return f"{title}, book {seq}", title
+    authors = _authors_of(item)
+    if kind == "series" and authors:
+        return f"{title} by {authors[0]}", title
+    return title, title
+
+
+def _title_words(title: str) -> list[str]:
+    """The words (and the whole phrase) an answer may name ``title`` by, as the gateway matches them."""
+    words = [w for w in re.sub(r"[^a-z0-9' ]+", " ", title.lower()).split() if w]
+    if not words:
+        return []
+    return list(dict.fromkeys(words + [" ".join(words)]))
+
+
+async def _handle_list_by(abs_url: str, abs_key: str, req) -> ExecutionResult:
+    """Every available book in a series or by an author, spoken as a numbered list.
+
+    The spoken name is matched to the library's own names as ``_handle_play_by`` does.
+    The list rides back as a pending choice (one option per book, "list" marked), so
+    "number two", "the third one" or a title plays that book on the same player the
+    request named (the gateway's choice flow keeps ``entity_id``).
+    """
+    wanted = (getattr(req, "name", None) or req.query or "").strip()
+    if not wanted:
+        return ExecutionResult(status="FAILURE", message="A series or author name is required to list.",
+                               service="audiobookshelf")
+    items = await abs_client.get_book_library_items(abs_url, abs_key)
+    if isinstance(items, dict):
+        return ExecutionResult(status="FAILURE", message=items.get("error") or "Audiobookshelf error.",
+                               service="audiobookshelf")
+    items = [i for i in items if isinstance(i, dict) and not _is_unplayable_abs_book(i)]
+    _learn_names(items)
+    squash_wanted = media_vocabulary.squash(wanted)
+    matched = None
+    kind = None
+    for k, names_of in (("series", _series_of), ("author", _authors_of)):
+        pool = {n for i in items for n in names_of(i)}
+        hit = next((n for n in pool if media_vocabulary.squash(n) == squash_wanted), None)
+        hit = hit or media_vocabulary.best_match(wanted, pool)
+        if hit:
+            matched, kind = hit, k
+            break
+    if not matched:
+        return ExecutionResult(status="FAILURE", service="audiobookshelf",
+                               message=f"I couldn't find audiobooks by or in '{wanted}'.")
+    if media_vocabulary.squash(matched) != squash_wanted:
+        log.info(f"[abs] heard {kind} '{wanted}', listing from '{matched}'")
+    names_of = _series_of if kind == "series" else _authors_of
+    books = [i for i in items
+             if any(media_vocabulary.squash(n) == media_vocabulary.squash(matched) for n in names_of(i))]
+    if not books:
+        return ExecutionResult(status="FAILURE", service="audiobookshelf",
+                               message=f"I couldn't find an audiobook {'in the series' if kind == 'series' else 'by'} '{wanted}'.")
+
+    def order(item: dict) -> tuple:
+        seq = _series_sequence(item, matched) if kind == "series" else 0
+        return (0, seq, _published(item)) if seq else (1, 0, _published(item))
+
+    books.sort(key=order)
+    cap = max(1, int(req.limit or 10))
+    chosen = books[:cap]
+    options = []
+    labels = []
+    for book in chosen:
+        line, title = _list_line(book, kind, matched)
+        labels.append(line)
+        authors = _authors_of(book)
+        options.append({
+            "label": title,
+            "words": _title_words(title),
+            "pick": {
+                "source": "audiobookshelf", "kind": "audiobook", "title": title,
+                "ident": book.get("id") or "", "by": authors[0] if authors else "",
+                "score": 1.0, "extra": {},
+            },
+        })
+    more = len(books) - len(chosen)
+    lines = [f"{i}. {line}" for i, line in enumerate(labels, 1)]
+    if more > 0:
+        lines.append(f"... and {more} more")
+    intro = (f"I found {len(books)} audiobook{'s' if len(books) != 1 else ''} "
+             + (f"in the series {matched}" if kind == "series" else f"by {matched}") + ".")
+    prompt = " Should I play it?" if len(options) == 1 else " Which one should I play?"
+    log.info(f"[abs] {kind} '{matched}': listing {len(books)} books ({len(options)} spoken)")
+    return ExecutionResult(
+        status="SUCCESS",
+        message=f"{intro} {' '.join(lines)}{prompt}",
+        service="audiobookshelf",
+        detail={
+            "route": "ask",
+            "reason": "book_list",
+            "kind": kind,
+            "name": matched,
+            "count": len(books),
+            "choice": {"list": True, "query": wanted, "entity_id": req.entity_id, "options": options},
+        },
+    )
 
 
 async def _handle_resume(abs_url: str, abs_key: str, req) -> ExecutionResult:

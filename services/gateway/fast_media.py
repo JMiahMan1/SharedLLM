@@ -54,7 +54,7 @@ _LATEST = r"(?:latest|newest|new|last|most\s+recent|recent|current)"
 class AudiobookAsk:
     """What a spoken audiobook request asks for."""
 
-    kind: str          # "resume" | "author" | "series" | "title"
+    kind: str          # "resume" | "author" | "series" | "title" | "list"
     value: str = ""    # the author, series or title as heard
     mine: bool = False  # "my": needs to know who is speaking
     latest: bool = False
@@ -266,6 +266,70 @@ def _parse_audiobook(text: str) -> AudiobookAsk | None:
     return None
 
 
+#: How many books a "list the <series> books" request speaks at most (execution may cap lower).
+LIST_LIMIT = 20
+
+_LIST_Q_SUFFIX = (
+    r"(?:do\s+we\s+have|do\s+you\s+have|do\s+i\s+have|have\s+we\s+got|have\s+i\s+got|are\s+there|we\s+have)"
+)
+_LIST_NO_NAME = frozenset({"my", "our", "your", "his", "her", "their", "some", "any", "all", "the"})
+_LIST_PATTERNS = (
+    # "list (all) (the) books by/from/in <name>"
+    re.compile(rf"^list\s+(?:all\s+the\s+|all\s+|the\s+|me\s+all\s+the\s+|me\s+the\s+|me\s+)?{_BOOK}\s+"
+               r"(?:by|from|in)\s+(?:the\s+)?(?P<name>.+?)(?:\s+series)?\s*$", re.IGNORECASE),
+    # "list (all) (the) <name> books"
+    re.compile(rf"^list\s+(?:all\s+the\s+|all\s+|the\s+|me\s+all\s+the\s+|me\s+the\s+|me\s+)?(?P<name>.+?)\s+"
+               rf"{_BOOK}\s*$", re.IGNORECASE),
+    # "what/which books do we have by/from/in <name>"
+    re.compile(rf"^(?:what|which)\s+{_BOOK}\s+{_LIST_Q_SUFFIX}\s+(?:by|from|in)\s+(?:the\s+)?"
+               r"(?P<name>.+?)(?:\s+series)?\s*$", re.IGNORECASE),
+    # "what/which books by/from/in <name> do we have"
+    re.compile(rf"^(?:what|which)\s+{_BOOK}\s+(?:by|from|in)\s+(?:the\s+)?(?P<name>.+?)\s+"
+               rf"{_LIST_Q_SUFFIX}\s*$", re.IGNORECASE),
+    # "what/which <name> books do we have"
+    re.compile(rf"^(?:what|which)\s+(?P<name>.+?)\s+{_BOOK}\s+{_LIST_Q_SUFFIX}\s*$", re.IGNORECASE),
+)
+
+
+def parse_audiobook_list_request(query: str, is_device=None) -> tuple[AudiobookAsk, str | None] | None:
+    """(what to list, named device) for a "list all the <series> books" request, or None when it is not one.
+
+    The same "... on <device>" rule as ``parse_audiobook_request``: a device is taken only
+    when ``is_device`` (when given) knows it, so names with "on" in them keep it. "Play ..."
+    and "read ..." never match: playing one book is not listing several.
+    """
+    full = strip_request_filler(query)
+    head, device = _split_device(full)
+    if device and is_here_device(device):
+        ask = _parse_audiobook_list(head)
+        if ask is not None:
+            return ask, None
+    elif device and (is_device is None or is_device(device)):
+        ask = _parse_audiobook_list(head)
+        if ask is not None:
+            return ask, device
+    ask = _parse_audiobook_list(full)
+    return (ask, None) if ask is not None else None
+
+
+def _parse_audiobook_list(text: str) -> AudiobookAsk | None:
+    t = text.strip()
+    if not t:
+        return None
+    for pattern in _LIST_PATTERNS:
+        m = pattern.match(t)
+        if not m:
+            continue
+        name = _name(m.group("name"))
+        name = re.sub(r"^the\s+", "", name, flags=re.IGNORECASE) or name
+        series = re.sub(r"\s+series$", "", name, flags=re.IGNORECASE).strip()
+        name = series or name
+        if name.lower() in _LIST_NO_NAME or not name:
+            return None
+        return AudiobookAsk("list", name)
+    return None
+
+
 def unknown_speaker_reply() -> str:
     """Why "my audiobook" did nothing: the satellite does not know whose it is."""
     return ("I didn't recognise your voice, so I don't know whose audiobook to continue. Say the title "
@@ -280,6 +344,8 @@ def audiobook_payload(ask: AudiobookAsk, base: dict) -> dict:
         return {**base, "action": "play_by", "author": ask.value, "latest": ask.latest}
     if ask.kind == "series":
         return {**base, "action": "play_by", "series": ask.value, "latest": ask.latest}
+    if ask.kind == "list":
+        return {**base, "action": "list_by", "name": ask.value, "limit": LIST_LIMIT}
     return {**base, "action": "play", "query": ask.value}
 
 
@@ -433,7 +499,31 @@ def declines_choice(answer: str) -> bool:
     return text in _NO or (text.startswith(("no ", "nope ", "nah ")) and len(text.split()) <= 4)
 
 
-_ORDINALS = {"first": 0, "1st": 0, "one": 0, "second": 1, "2nd": 1, "two": 1, "last": -1}
+_ORDINALS = {
+    "first": 0, "1st": 0, "one": 0, "1": 0,
+    "second": 1, "2nd": 1, "two": 1, "2": 1,
+    "third": 2, "3rd": 2, "three": 2, "3": 2,
+    "fourth": 3, "4th": 3, "four": 3, "4": 3,
+    "fifth": 4, "5th": 4, "five": 4, "5": 4,
+    "sixth": 5, "6th": 5, "six": 5, "6": 5,
+    "seventh": 6, "7th": 6, "seven": 6, "7": 6,
+    "eighth": 7, "8th": 7, "eight": 7, "8": 7,
+    "ninth": 8, "9th": 8, "nine": 8, "9": 8,
+    "tenth": 9, "10th": 9, "ten": 9, "10": 9,
+    "eleventh": 10, "11th": 10, "twelfth": 11, "12th": 11, "thirteenth": 12, "13th": 12,
+    "fourteenth": 13, "14th": 13, "fifteenth": 14, "15th": 14,
+    "sixteenth": 15, "16th": 15, "seventeenth": 16, "17th": 16, "eighteenth": 17, "18th": 17,
+    "nineteenth": 18, "19th": 18, "twentieth": 19, "20th": 19,
+    "last": -1,
+}
+#: "number two", "the third one", "2nd", "book 3": the ordinal or number an answer names.
+_ORDINAL_RE = re.compile(
+    r"\b(?:(?:number|no|book|option)\s*)?"
+    r"(first|1st|one|second|2nd|two|third|3rd|three|fourth|4th|four|fifth|5th|five|"
+    r"sixth|6th|six|seventh|7th|seven|eighth|8th|eight|ninth|9th|nine|tenth|10th|ten|"
+    r"eleventh|11th|twelfth|12th|thirteenth|13th|fourteenth|14th|fifteenth|15th|"
+    r"sixteenth|16th|seventeenth|17th|eighteenth|18th|nineteenth|19th|twentieth|20th|"
+    r"\d{1,2}|last)\b(?:\s+one)?", re.IGNORECASE)
 #: Words an answer may use for each kind of option, beyond the option's own ("the audio", "the song one").
 KIND_WORDS = {
     "music": ("song", "songs", "music", "track", "tune", "album", "artist", "band", "playlist", "radio", "station",
@@ -513,9 +603,10 @@ def match_choice(answer: str, choice: dict) -> dict | None:
     hits = [o for o in options if any(_names_option(text, tokens, w) for w in _option_words(o))]
     if len(hits) == 1:
         return hits[0]
-    m = re.search(r"\b(first|1st|second|2nd|last|one|two)\b(?:\s+one)?", text)
-    if not hits and m and len(text.split()) <= 4:
-        idx = _ORDINALS[m.group(1)]
+    m = _ORDINAL_RE.search(text)
+    if m and len(text.split()) <= 4:
+        # An ordinal or number beats shared kind words ("book two": every book names "book").
+        idx = _ORDINALS[str(m.group(1)).lower()]
         return options[idx] if -len(options) <= idx < len(options) else None
     return None
 
@@ -569,6 +660,9 @@ def choice_reask(choice: dict) -> str:
         label = str((o or {}).get("label") or "").strip() if isinstance(o, dict) else ""
         if label and label not in labels:
             labels.append(label)
+    if choice.get("list") or len(labels) > 3:
+        # A list of books: reading every title back is not an answer.
+        return "Sorry, which one did you mean? Say its number or the title."
     if len(labels) == 1:
         return f"Sorry, should I {labels[0]}? Say yes or no."
     if not labels:
