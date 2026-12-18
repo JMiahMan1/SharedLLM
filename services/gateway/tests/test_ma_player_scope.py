@@ -491,16 +491,104 @@ def test_ws_proxy_enforces_player_scope(client, monkeypatch):
 
         fake_ws = holder.get("ws")
         assert fake_ws is not None
+        # Only the allowed frame reached MA; the denied one never left the gateway.
+        assert [f.get("message_id") for f in fake_ws.sent] == ["ok1"]
+        # Let the fake MA's recv() loop end, so no proxy task is left behind.
+        fake_ws.close_event.set()
+
+
+def test_parse_entity_map_empty_entities_list_is_a_valid_empty_mapping():
+    """A valid HomeHub answer with an empty ``entities`` list is the hub's real
+    answer "I know no MA players": it maps to ``{}`` (unknown ids denied), it is
+    not an unreachable hub."""
+    assert ma_scope._parse_entity_map({"entities": []}) == {}
+
+
+def test_parse_entity_map_rows_without_an_id_pair_map_to_nothing():
+    """Entries that join no unique_id to an entity_id (empty unique_id, missing
+    fields, non-media_player rows, non-object rows) leave the mapping empty --
+    still a valid answer, so still ``{}`` and not a fail-open."""
+    body = {
+        "entities": [
+            {"entity_id": "media_player.no_uid", "unique_id": "", "domain": "media_player"},
+            {"unique_id": "orphan-uid", "domain": "media_player"},
+            {"entity_id": "light.porch", "unique_id": "wiz-1", "domain": "light", "platform": "wiz"},
+            "not-an-object",
+        ]
+    }
+    assert ma_scope._parse_entity_map(body) == {}
+
+
+def test_parse_entity_map_none_only_when_the_body_is_not_an_index():
+    """A body that is not a capability index at all (not an object, or
+    ``entities`` not a list) is a structure failure: ``None``, and the caller
+    fails open. Anything that IS an index parses, empty or not."""
+    assert ma_scope._parse_entity_map(None) is None
+    assert ma_scope._parse_entity_map("garbage") is None
+    assert ma_scope._parse_entity_map({"unexpected": []}) is None
+    assert ma_scope._parse_entity_map({"entities": "not-a-list"}) is None
+    # A valid index parses even when it holds no mappable rows.
+    assert ma_scope._parse_entity_map({"entities": []}) == {}
+
+
+# Fixture values from the household's hub (the entity registry's unique_id is
+# the MA player id); no live calls are made.
+LIVE_PLAYER_MAPPING = {
+    "upbfea9df0": "media_player.office_jarvis_echo",
+    "upba5a6165": "media_player.echo_dot_3_5eaf5b",
+}
+
+
+def test_live_player_ids_resolve_to_real_ha_entities():
+    """Known live player ids map onto their real HA media_player entities via
+    HomeHub's registry unique_id (fixture values, no live calls)."""
+    assert ma_scope.resolve_player_entity("upbfea9df0", LIVE_PLAYER_MAPPING) == "media_player.office_jarvis_echo"
+    assert ma_scope.resolve_player_entity("upba5a6165", LIVE_PLAYER_MAPPING) == "media_player.echo_dot_3_5eaf5b"
+    # A media_player.* reference is treated as itself, needing no mapping.
+    assert ma_scope.resolve_player_entity("media_player.office_jarvis_echo", LIVE_PLAYER_MAPPING) == "media_player.office_jarvis_echo"
+    # An id the registry has never heard of stays unknown: nothing is invented.
+    assert ma_scope.resolve_player_entity("upbdeadbeef", LIVE_PLAYER_MAPPING) is None
+
+
+def test_live_player_scope_allow_and_deny(monkeypatch):
+    """With the household's real mapping: an assigned live player passes, a
+    live player the caller was not assigned is denied, and an unknown player id
+    on a valid mapping is denied."""
+    monkeypatch.setattr(
+        ma_scope,
+        "load_entity_permissions",
+        AsyncMock(return_value=_perms(assigned={"media_player.office_jarvis_echo"})),
+    )
+    _map_resolver(monkeypatch, dict(LIVE_PLAYER_MAPPING))
+    allowed = asyncio.run(
+        ma_scope.check_ma_frame_scope(
+            _frame(command="player_queues/play_media", queue_id="upbfea9df0"),
+            user="sam",
+            is_admin=False,
+        )
+    )
+    assert allowed is None
+    denied_sibling = asyncio.run(
+        ma_scope.check_ma_frame_scope(
+            _frame(message_id="m20", player_id="upba5a6165"), user="sam", is_admin=False
+        )
+    )
+    assert denied_sibling is not None
+    assert json.loads(denied_sibling) == {"error_code": "forbidden", "message_id": "m20"}
+    denied_unknown = asyncio.run(
+        ma_scope.check_ma_frame_scope(
+            _frame(message_id="m21", player_id="upbneverheardof"), user="sam", is_admin=False
+        )
+    )
+    assert denied_unknown is not None
+    assert json.loads(denied_unknown) == {"error_code": "forbidden", "message_id": "m21"}
 
 
 @pytest.mark.asyncio
-async def test_empty_entity_list_fails_open(monkeypatch):
-    """An empty entities list (no media_player entities) fails open, not deny all.
-
-    If HomeHub has no registered media_player entities, we cannot enforce player
-    scope - denying all references would take down the house's music. This is
-    the same fail-open behavior as when HomeHub is unreachable.
-    """
+async def test_valid_empty_response_denies_known_players(monkeypatch):
+    """HomeHub answered a valid index with no media_player entities: the mapping
+    is ``{}`` (not a fetch failure), so a known player id from the household's
+    past is in no registry and is denied. Enforcement, not an outage."""
     from aiohttp import web
 
     from services import config
@@ -510,7 +598,7 @@ async def test_empty_entity_list_fails_open(monkeypatch):
     async def index(request):
         seen["auth"] = request.headers.get("Authorization")
         seen["params"] = dict(request.query)
-        # Empty entities list - no media_player entities registered
+        # A well-formed answer: the hub knows no MA players at all.
         return web.json_response({"entities": []})
 
     app = web.Application()
@@ -523,9 +611,19 @@ async def test_empty_entity_list_fails_open(monkeypatch):
     monkeypatch.setattr(config, "HOMEHUB_URL", f"http://127.0.0.1:{port}")
     monkeypatch.setattr(config, "INTERNAL_SECRET", "s3cret")
     try:
-        mapping = await ma_scope._fetch_entity_map()
-        # Empty entities list should return None, not {}
-        assert mapping is None
+        # The fetch itself is a success: a valid, empty mapping -- not None.
+        assert await ma_scope._fetch_entity_map() == {}
+        # And the cached mapping enforces: a known player id is denied.
+        monkeypatch.setattr(
+            ma_scope,
+            "load_entity_permissions",
+            AsyncMock(return_value=_perms(assigned={"media_player.kitchen_amp"})),
+        )
+        result = await ma_scope.check_ma_frame_scope(
+            _frame(message_id="m22", player_id="upbfea9df0"), user="sam", is_admin=False
+        )
+        assert result is not None
+        assert json.loads(result) == {"error_code": "forbidden", "message_id": "m22"}
         assert seen["auth"] == "Bearer s3cret"
         assert seen["params"] == {"domain": "media_player", "platform": "music_assistant"}
     finally:
@@ -534,43 +632,19 @@ async def test_empty_entity_list_fails_open(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_empty_mapping_denies_known_players(monkeypatch):
-    """When _fetch_entity_map returns None due to empty mapping, known players are still denied.
-
-    This test verifies that the fail-open behavior is correct: when HomeHub has
-    no registered media_player entities, player scope enforcement cannot work,
-    so the frame passes (fails open) rather than being denied.
-    """
-    from aiohttp import web
-
-    from services import config
-
-    async def index(request):
-        return web.json_response({"entities": []})
-
-    app = web.Application()
-    app.router.add_get("/api/homehub/capabilities", index)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
-    await site.start()
-    port = runner.addresses[0][1]
-    monkeypatch.setattr(config, "HOMEHUB_URL", f"http://127.0.0.1:{port}")
-    monkeypatch.setattr(config, "INTERNAL_SECRET", "s3cret")
-    try:
-        mapping = await ma_scope._fetch_entity_map()
-    finally:
-        await runner.cleanup()
-
-    # Mock load_entity_permissions to return valid permissions
-    from services.execution.entity_access import EntityPermissions
-    monkeypatch.setattr(ma_scope, "load_entity_permissions", AsyncMock(return_value=EntityPermissions(
-        assigned={"media_player.kitchen_amp"},
-        protected=set(),
-        permitted=set()
-    )))
-
-    # A frame referencing a known player should fail open (return None) when
-    # HomeHub has no registered entities
-    frame = json.dumps({"method": "player/stop", "params": {"player_id": "up000000000001"}})
+    """A valid-but-empty mapping denies a known player id: the scope check uses
+    the real frame shape (``command``/``args``, as the WS proxy carries), the
+    reference is found, resolves to nothing, and the frame is rejected."""
+    monkeypatch.setattr(
+        ma_scope,
+        "load_entity_permissions",
+        AsyncMock(return_value=_perms(assigned={"media_player.kitchen_amp"})),
+    )
+    _map_resolver(monkeypatch, {})
+    frame = _frame(command="players/cmd/play", message_id="m23", player_id="upbfea9df0")
+    # The frame really does reference a player (the old wrong-shape frame --
+    # {"method": ..., "params": ...} -- found no refs and passed vacuously).
+    assert ma_scope.player_refs_in_frame(json.loads(frame)) == {"upbfea9df0"}
     result = await ma_scope.check_ma_frame_scope(frame, user="sam", is_admin=False)
-    assert result is None  # Fails open, not denied
+    assert result is not None
+    assert json.loads(result) == {"error_code": "forbidden", "message_id": "m23"}
