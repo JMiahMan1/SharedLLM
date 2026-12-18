@@ -20,6 +20,7 @@ import re
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
+from services.common import chapter_numbers
 from services.common.media_titles import tidy_by
 
 log = logging.getLogger("gateway.fast_media")
@@ -54,10 +55,11 @@ _LATEST = r"(?:latest|newest|new|last|most\s+recent|recent|current)"
 class AudiobookAsk:
     """What a spoken audiobook request asks for."""
 
-    kind: str          # "resume" | "author" | "series" | "title" | "list"
+    kind: str          # "resume" | "author" | "series" | "title" | "list" | "chapter"
     value: str = ""    # the author, series or title as heard
     mine: bool = False  # "my": needs to know who is speaking
     latest: bool = False
+    chapter: int | None = None  # "chapter": the chapter of the book to play
 
 
 def strip_request_filler(query: str) -> str:
@@ -231,10 +233,80 @@ def parse_audiobook_request(query: str, is_device=None) -> tuple[AudiobookAsk, s
     return (ask, None) if ask is not None else None
 
 
+#: The verbs a chapter-of-a-book request opens with. "read" is not one: "read chapter 5 of
+#: <title>" is the read-aloud flow (fast_read.py), and "next/previous/go to chapter" are
+#: transport commands that carry no play verb at all.
+_CHAPTER_VERB = (
+    r"(?:play(?:in[g'\u2019]?|s)?|replay|restart|resume|put\s+on|start(?:\s+playing)?|throw\s+on|listen\s+to)"
+)
+#: "play chapter 5 of <title>", "resume chapter five of <title>".
+_CHAPTER_OF_TITLE = re.compile(
+    rf"^{_CHAPTER_VERB}\s+(?:the\s+)?chapter\s+(?P<num>{chapter_numbers.CHAPTER_NUM_TOKEN})"
+    rf"\s+(?:of|from|in)\s+(?P<title>.+)$", re.IGNORECASE)
+#: "play the fifth chapter of <title>", "play the 5th chapter of <title>".
+_CHAPTER_ORDINAL_OF_TITLE = re.compile(
+    rf"^{_CHAPTER_VERB}\s+(?:the\s+)?(?P<num>{chapter_numbers.CHAPTER_NUM_TOKEN})"
+    rf"\s+chapter\s+(?:of|from|in)\s+(?P<title>.+)$", re.IGNORECASE)
+#: "play <title> chapter 5", "play <title>, chapter five".
+_CHAPTER_TITLE_FIRST = re.compile(
+    rf"^{_CHAPTER_VERB}\s+(?P<title>.+?)[\s,]+chapter\s+(?P<num>{chapter_numbers.CHAPTER_NUM_TOKEN})$",
+    re.IGNORECASE)
+#: Words that are never the book a chapter request names.
+_CHAPTER_TITLE_STOP = frozenset({
+    "a", "an", "and", "at", "in", "of", "on", "the", "to", "for", "with", "from", "or", "is",
+    "me", "us", "it", "this", "that", "my", "our", "book", "books", "audio",
+})
+
+
+def _chapter_title_is_named(title: str) -> bool:
+    """Whether what follows a chapter request names a book: a word that is no connector."""
+    words = [w.strip(".,;:!?\"'") for w in re.split(r"\s+", title.lower())]
+    return any(w and w not in _CHAPTER_TITLE_STOP and len(w) > 1 for w in words)
+
+
+def _parse_chapter(text: str) -> AudiobookAsk | None:
+    """(what is asked) for "play chapter 5 of <book>"-style requests, or None.
+
+    The number may be digits, words, an ordinal or roman numerals (chapter_numbers). A
+    chapter with no book named ("play chapter 5") is None: there is nothing to play it
+    from, and the request keeps whatever path it had before.
+    """
+    for pattern in (_CHAPTER_OF_TITLE, _CHAPTER_ORDINAL_OF_TITLE, _CHAPTER_TITLE_FIRST):
+        m = pattern.match(text)
+        if not m:
+            continue
+        raw = m.group("num")
+        # A lower-case one-letter roman numeral is an English word ("play chapter i liked").
+        if len(raw) == 1 and raw.isalpha() and raw.islower():
+            continue
+        number = chapter_numbers.chapter_number(raw)
+        if number is None:
+            continue
+        title = _name(m.group("title"))
+        if not _chapter_title_is_named(title):
+            continue
+        return AudiobookAsk("chapter", title, chapter=number)
+    return None
+
+
+def is_audiobook_chapter_request(query: str | None) -> bool:
+    """True for "Play chapter 5 of <book>": a chapter of a named book, never a music search.
+
+    The gateway's fast path routes these to Audiobookshelf before the classifier has
+    scored them: start/resume/replay/restart are not the clear play requests
+    ``is_clear_play_request`` recognises, and a chapter phrase never names a song.
+    """
+    parsed = parse_audiobook_request(query or "")
+    return parsed is not None and parsed[0].kind == "chapter"
+
+
 def _parse_audiobook(text: str) -> AudiobookAsk | None:
     t = text.strip()
     if not t:
         return None
+    chapter = _parse_chapter(t)
+    if chapter is not None:
+        return chapter
     resume = (
         re.fullmatch(rf"(?:play|continue|resume|start|put\s+on)\s+(?P<who>my|our|the)?\s*(?P<l>{_LATEST})?\s*"
                      rf"(?:{_BOOK}|story)", t, re.IGNORECASE)
@@ -346,6 +418,8 @@ def audiobook_payload(ask: AudiobookAsk, base: dict) -> dict:
         return {**base, "action": "play_by", "series": ask.value, "latest": ask.latest}
     if ask.kind == "list":
         return {**base, "action": "list_by", "name": ask.value, "limit": LIST_LIMIT}
+    if ask.kind == "chapter":
+        return {**base, "action": "play", "query": ask.value, "chapter": ask.chapter}
     return {**base, "action": "play", "query": ask.value}
 
 

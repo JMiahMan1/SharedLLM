@@ -18,6 +18,13 @@ import math
 import re
 from difflib import SequenceMatcher
 
+# The chapter-number parsing ("4", "four", "fourth", "IV") is shared with the execution
+# service's ABS chapter playback (services/common/chapter_numbers.py); it is read from
+# here too because callers and tests have always taken it from this module.
+from services.common.chapter_numbers import CHAPTER_AFTER as _CHAPTER_AFTER
+from services.common.chapter_numbers import CHAPTER_BEFORE as _CHAPTER_BEFORE
+from services.common.chapter_numbers import chapter_number
+
 #: Words that join the words of a title or a name but do not identify it.
 _CONNECTORS = frozenset({
     "a", "an", "and", "at", "in", "of", "on", "the", "to", "for", "with", "from", "or", "is",
@@ -183,37 +190,6 @@ def catalogue_only_note(books: list[str]) -> str:
 
 # --- A chapter the question names -------------------------------------------------------
 
-_UNITS = {
-    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
-    "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
-    "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
-}
-_TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70,
-         "eighty": 80, "ninety": 90}
-_ORDINALS = {
-    "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7,
-    "eighth": 8, "ninth": 9, "tenth": 10, "eleventh": 11, "twelfth": 12, "thirteenth": 13,
-    "fourteenth": 14, "fifteenth": 15, "sixteenth": 16, "seventeenth": 17, "eighteenth": 18,
-    "nineteenth": 19, "twentieth": 20, "thirtieth": 30, "fortieth": 40, "fiftieth": 50,
-}
-#: Chapter numbers above this are not chapters ("chapter MIX" is a word, not 1009).
-MAX_CHAPTER = 200
-_ROMAN = re.compile(r"M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})", re.I)
-_TENS_ALT = "|".join(_TENS)
-_NUMBER_WORD = (
-    rf"(?:(?:{_TENS_ALT})(?:[\s-]+(?:{'|'.join(_UNITS)}|{'|'.join(_ORDINALS)}))?"
-    rf"|{'|'.join(sorted({**_UNITS, **_ORDINALS}, key=len, reverse=True))})"
-)
-#: "chapter 4", "chapter four", "chapter IV", "ch. 4", "chapter twenty-one".
-_CHAPTER_AFTER = re.compile(
-    rf"\b(?:chapter|chap\.|ch\.)\s*(?P<num>\d{{1,3}}(?:st|nd|rd|th)?|{_NUMBER_WORD}|[ivxlcdm]{{1,8}})\b",
-    re.I,
-)
-#: "the fourth chapter", "the 4th chapter", "the twenty-first chapter".
-_CHAPTER_BEFORE = re.compile(
-    rf"\b(?P<num>\d{{1,3}}(?:st|nd|rd|th)|{_NUMBER_WORD})\s+chapter\b",
-    re.I,
-)
 #: Where a title read after "chapter N of" ends.
 _TITLE_END = re.compile(
     r"\s+by\s+|\s+(?:from|in|on)\s+(?:our|my|the|your)\s+(?:library|shelf|shelves|calibre|books?)\b"
@@ -226,39 +202,6 @@ _AFTER_CHAPTER_TITLE = re.compile(
     r"^\s+(?:of|in|from)\s+(?:the\s+(?:book|novel)\s+(?:called\s+|titled\s+)?)?", re.I
 )
 _BY_NAME = re.compile(r"\bby\s+([\w'.\u2019-]+(?:\s+[\w'.\u2019-]+){0,3})", re.I)
-
-
-def chapter_number(token: str) -> int | None:
-    """A chapter number in digits, words, an ordinal or roman numerals (4, four, fourth, IV)."""
-    token = str(token or "").strip().strip(".:").lower()
-    if not token:
-        return None
-    number: int | None = None
-    if token.isdigit():
-        number = int(token)
-    elif m := re.fullmatch(r"(\d+)(?:st|nd|rd|th)", token):
-        number = int(m.group(1))
-    else:
-        parts = [p for p in re.split(r"[\s-]+", token) if p]
-        if len(parts) == 1 and parts[0] in _UNITS:
-            number = _UNITS[parts[0]]
-        elif len(parts) == 1 and parts[0] in _ORDINALS:
-            number = _ORDINALS[parts[0]]
-        elif len(parts) == 1 and parts[0] in _TENS:
-            number = _TENS[parts[0]]
-        elif len(parts) == 2 and parts[0] in _TENS:
-            tail = _UNITS.get(parts[1]) or _ORDINALS.get(parts[1])
-            number = _TENS[parts[0]] + tail if tail and tail < 10 else None
-        elif len(parts) == 1 and _ROMAN.fullmatch(parts[0]):
-            values = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
-            total = 0
-            for i, ch in enumerate(parts[0]):
-                value = values[ch]
-                total += -value if i + 1 < len(parts[0]) and values[parts[0][i + 1]] > value else value
-            number = total or None
-    if number is None or not 1 <= number <= MAX_CHAPTER:
-        return None
-    return number
 
 
 class ChapterRef:

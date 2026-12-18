@@ -5627,6 +5627,14 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
         # the model waffles; execution answers it with a numbered list and a pick prompt.
         log.info(f"[FastPath] audiobook list request: {fast_media.strip_request_filler(query)}")
         intent, confidence = "play_media", 1.0
+    if not grounded and fast_media.is_audiobook_chapter_request(query):
+        # "Play chapter 5 of Wild at Heart": a chapter of a named book is an audiobook
+        # request even without the word "book", and start/resume/replay/restart are not
+        # the clear play requests above. Transport phrases ("next chapter", "go to
+        # chapter 5") and read-aloud ("read chapter 5 of <title>") never parse as chapter
+        # asks, so they keep their paths.
+        log.info(f"[FastPath] audiobook chapter request: {fast_media.strip_request_filler(query)}")
+        intent, confidence = "play_media", 1.0
     if not grounded and is_plain_media_command(query):
         # "Can you skip this track?" scored 0.79 and went to the model, which said it
         # skipped and called nothing. A plain skip/stop/pause is never the model's job.

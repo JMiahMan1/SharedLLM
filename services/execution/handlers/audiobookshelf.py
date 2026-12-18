@@ -8,7 +8,7 @@ import logging
 import re
 from datetime import datetime
 
-from services.common import ma_identity
+from services.common import chapter_numbers, ma_identity
 from services.common.media_titles import clean_title
 from services.execution import abs_client, abs_podcasts, abs_session_state, ha_client, media_vocabulary
 from services.execution.schemas import AudiobookshelfRequest, ExecutionResult
@@ -401,6 +401,47 @@ def _session_chapters(media: dict) -> list[dict]:
     return out
 
 
+def _resolve_chapter(chapters: list[dict], wanted: int, book_title: str) -> tuple[dict | None, str]:
+    """The chapter a requested number names in this book, or ``(None, why)`` when there is none.
+
+    A chapter is found by the number its own title carries ("Chapter Five: The Key",
+    "Ch. 5", "Chapter IV"), never by list position: real books carry front matter
+    (introductions, interviews) that shifts every position after it. Only when no
+    chapter title carries a number at all is list position the reading, and even then
+    front matter is never played as the requested chapter.
+    """
+    if not chapters:
+        return None, (
+            f"Chapter {wanted} of '{book_title}' cannot be played: the book has no chapter information."
+        )
+    titled: dict[int, dict] = {}
+    for chapter in chapters:
+        number = chapter_numbers.chapter_number_in_title(chapter.get("title") or "")
+        if number is not None:
+            titled.setdefault(number, chapter)
+    if wanted in titled:
+        return titled[wanted], ""
+    if titled:
+        # The book numbers its chapters and the requested one is not among them: list
+        # position would land on front matter or on a differently numbered chapter.
+        if wanted > max(titled):
+            return None, (
+                f"Chapter {wanted} is out of range for '{book_title}' "
+                f"(its chapters run to {max(titled)})."
+            )
+        return None, f"Chapter {wanted} was not found in '{book_title}'."
+    if 1 <= wanted <= len(chapters):
+        entry = chapters[wanted - 1]
+        entry_title = entry.get("title") or ""
+        if chapter_numbers.is_front_matter_title(entry_title):
+            return None, (
+                f"Chapter {wanted} of '{book_title}' is not available; "
+                f"'{entry_title}' is front matter."
+            )
+        return entry, ""
+    return None, f"Chapter {wanted} is out of range for '{book_title}' ({len(chapters)} chapters)."
+
+
 def _resume_track(
     current_time: float, audio_tracks: list, fallback_tracks: list, default_index: int
 ) -> tuple[int, float, float]:
@@ -479,6 +520,20 @@ async def _play_book_session(abs_url: str, abs_key: str, req, book_id: str) -> E
             service="audiobookshelf",
         )
 
+    # An explicit chapter is resolved before a session starts: a chapter that is not
+    # there must fail without playing the book from wherever it was paused.
+    wanted = getattr(req, "chapter", None)
+    chapter = None
+    if wanted:
+        chapter, why = _resolve_chapter(_session_chapters(media), int(wanted), title)
+        if chapter is None:
+            return ExecutionResult(
+                status="FAILURE",
+                message=why,
+                service="audiobookshelf",
+                detail={"chapter": int(wanted), "playback": "chapter_not_found"},
+            )
+
     session = await abs_client.start_playback_session(abs_url, abs_key, book_id, None)
     if "error" in session or not session.get("id"):
         return ExecutionResult(
@@ -492,6 +547,10 @@ async def _play_book_session(abs_url: str, abs_key: str, req, book_id: str) -> E
         current_time = float(raw_current or 0)
     except (TypeError, ValueError):
         current_time = 0.0
+    if chapter is not None:
+        # The requested chapter's start replaces the saved position: an explicit
+        # chapter request plays that chapter, never wherever the book was paused.
+        current_time = float(chapter.get("start") or 0)
     track_index, track_start, seek_position = _resume_track(
         current_time, session.get("audioTracks") or [], tracks, track_index
     )
@@ -515,6 +574,8 @@ async def _play_book_session(abs_url: str, abs_key: str, req, book_id: str) -> E
     return await _dispatch_stream(
         stream_url, "application/x-mpegurl", req, title,
         abs_item_id=book_id, abs_session=session_info,
+        chapter_title=(chapter or {}).get("title") or None,
+        chapter_start=current_time if chapter is not None else None,
     )
 
 
@@ -587,6 +648,8 @@ async def _dispatch_stream(
     search_title: str | None = None,
     ma_media_kind: str = "audiobook",
     abs_session: dict | None = None,
+    chapter_title: str | None = None,
+    chapter_start: float | None = None,
 ) -> ExecutionResult:
     """Send media to a player (power-on, Roku, MA, or direct) and confirm it plays."""
     full_entity_id = ha_client.sanitize_entity_id("media_player", req.entity_id)
@@ -687,9 +750,25 @@ async def _dispatch_stream(
             )
             if not seek_result.get("ok"):
                 log.warning(f"[abs] Resume seek failed on '{full_entity_id}': {seek_result.get('error')}")
+    elif is_ma and chapter_start is not None:
+        # MA queues the whole book as one item and resumes from its own saved
+        # progress, so an explicit chapter request must move the player to the
+        # chapter's start. The queue item begins at the book's 0:00 (MA does not
+        # use the ABS session's tracks), so the position is book time as it is.
+        seek_result = await ha_client.call_service(
+            ha_url, ha_token, "media_player", "media_seek", full_entity_id,
+            {"seek_position": chapter_start},
+        )
+        if not seek_result.get("ok"):
+            log.warning(f"[abs] Chapter seek failed on '{full_entity_id}': {seek_result.get('error')}")
 
-    return ExecutionResult(status="SUCCESS", message=f"Now playing: {title}", service="audiobookshelf",
-                           detail={"playback": "confirmed"})
+    detail = {"playback": "confirmed"}
+    chapter_wanted = getattr(req, "chapter", None)
+    if chapter_wanted:
+        detail["chapter"] = chapter_wanted
+    spoken = f"{title}, {chapter_title}" if chapter_title else title
+    return ExecutionResult(status="SUCCESS", message=f"Now playing: {spoken}", service="audiobookshelf",
+                           detail=detail)
 
 
 async def _ma_media_id(
