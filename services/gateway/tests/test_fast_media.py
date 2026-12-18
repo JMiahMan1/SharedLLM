@@ -675,3 +675,95 @@ def test_a_list_choice_is_asked_about_briefly(monkeypatch, _redis):
     assert executed == []
     assert said == "Sorry, which one did you mean? Say its number or the title."
     assert fast_media.pending_choice("sam")["reasked"] is True
+
+
+# --------------------------------------------------------------------------- chapters of a book
+
+
+@pytest.mark.parametrize("query, title, number", [
+    ("Play Chapter 5 of Wild at Heart", "Wild at Heart", 5),
+    ("play Wild at Heart chapter 5", "Wild at Heart", 5),
+    ("Can you play Chapter Five of Wild at Heart please?", "Wild at Heart", 5),
+    ("Play the fifth chapter of Wild at Heart", "Wild at Heart", 5),
+    ("Jarvis, can you resume chapter 12 of The Long Road please", "The Long Road", 12),
+    ("Start chapter twenty-one of The Long Road", "The Long Road", 21),
+    ("play chapter IV of The Long Road", "The Long Road", 4),
+    ("Listen to chapter 3rd of The Long Road", "The Long Road", 3),
+    ("play the 7th chapter of The Long Road", "The Long Road", 7),
+    ("Replay chapter 2 from The Long Road", "The Long Road", 2),
+    ("play Wild at Heart, chapter 5", "Wild at Heart", 5),
+])
+def test_a_book_chapter_request_is_read(query, title, number):
+    ask, device = fast_media.parse_audiobook_request(query)
+    assert (ask.kind, ask.value, ask.chapter, device) == ("chapter", title, number, None)
+    assert fast_media.is_audiobook_chapter_request(query) is True
+
+
+def test_a_chapter_request_splits_off_a_device_only_when_it_is_one():
+    known = {"den speaker"}
+    ask, device = fast_media.parse_audiobook_request(
+        "play chapter 5 of Wild at Heart on the den speaker", is_device=lambda d: d.lower() in known)
+    assert (ask.kind, ask.value, ask.chapter, device) == ("chapter", "Wild at Heart", 5, "den speaker")
+    # An "on" phrase that is no device keeps the request's own words rather than misrouting it.
+    ask, device = fast_media.parse_audiobook_request(
+        "play chapter 5 of Murder on the Fake Express", is_device=lambda d: d.lower() in known)
+    assert (ask.kind, ask.value, ask.chapter, device) == ("chapter", "Murder on the Fake Express", 5, None)
+
+
+@pytest.mark.parametrize("query", [
+    "next chapter",
+    "previous chapter",
+    "go to chapter 5",
+    "jump to chapter 5",
+    "read chapter 5 of Wild at Heart",
+    "play chapter 5",                       # no book named: not a book chapter request
+    "play next chapter",
+    "play my latest audiobook",
+    "play the audiobook by Ann Fake",
+    "play Example Band",
+    "play the jungle book",
+    "play chapter i liked it",
+])
+def test_transport_and_read_aloud_phrases_are_not_book_chapter_requests(query):
+    assert fast_media.is_audiobook_chapter_request(query) is False
+    # The chapter transport and the read-aloud flow keep their own parses.
+    if query in ("next chapter", "previous chapter", "go to chapter 5", "jump to chapter 5",
+                 "read chapter 5 of Wild at Heart", "play chapter 5", "play chapter i liked it"):
+        assert fast_media.parse_audiobook_request(query) is None
+
+
+def test_a_chapter_request_goes_to_a_play_action_with_the_chapter():
+    base = {"entity_id": SAT_SPEAKER}
+    payload = fast_media.audiobook_payload(fast_media.AudiobookAsk("chapter", "Wild at Heart", chapter=5), base)
+    assert payload == {**base, "action": "play", "query": "Wild at Heart", "chapter": 5}
+
+
+def test_a_book_chapter_request_reaches_audiobookshelf_with_the_chapter(monkeypatch):
+    # Not a music search: the sentence never reaches /media/play with "Chapter 5 of ..."
+    # as its query (the bug this fixes answered "media could not be found").
+    _, executed = _ask(monkeypatch, "Play Chapter 5 of Wild at Heart", "play_media", voice=VOICE, cache=TV)
+    [(path, payload)] = executed
+    assert path == "/audiobookshelf"
+    assert payload["action"] == "play" and payload["query"] == "Wild at Heart" and payload["chapter"] == 5
+    assert payload["entity_id"] == SAT_SPEAKER
+
+
+def test_starting_a_chapter_below_the_classifier_threshold_still_uses_the_fast_path(monkeypatch):
+    # "Start"/"resume"/"replay"/"restart" are not the clear play requests is_clear_play_request
+    # recognises: the chapter parse alone routes them, before the classifier has scored them.
+    for query in ("Start chapter 5 of Wild at Heart", "Resume chapter 5 of Wild at Heart",
+                  "Replay chapter 5 of Wild at Heart"):
+        _, executed = _ask(monkeypatch, query, "unknown", voice=VOICE, cache=TV, confidence=0.1)
+        [(path, payload)] = executed
+        assert path == "/audiobookshelf", query
+        assert payload["query"] == "Wild at Heart" and payload["chapter"] == 5
+
+
+def test_a_chapter_request_at_a_satellite_plays_on_its_own_speaker(monkeypatch):
+    _, executed = _ask(monkeypatch, "Play chapter 5 of Wild at Heart on this device", "play_media",
+                       voice=VOICE, cache=TV)
+    [(path, payload)] = executed
+    assert path == "/audiobookshelf"
+    assert payload["query"] == "Wild at Heart" and payload["chapter"] == 5
+    assert payload["entity_id"] == SAT_SPEAKER
+    assert payload["device_name"] != "this device"

@@ -1358,6 +1358,7 @@ class AudiobookshelfRequest(BaseRequest):
     author: str | None = Field(None, description="play_by: the author whose book to play (misheard names are matched to the library)")
     series: str | None = Field(None, description="play_by: the series whose book to play")
     latest: bool = Field(False, description="play_by: the newest book (by publication) rather than the one in progress")
+    chapter: int | None = Field(None, ge=1, description="play: start at this chapter of the book (overrides saved progress)")
     book_id: str | None = Field(None, description="ABS item ID for play/resume/progress")
     item_id: str | None = Field(None, description="ABS item ID for update_progress")
     episode_id: str | None = Field(None, description="ABS episode ID for play_podcast_episode and update_progress")
