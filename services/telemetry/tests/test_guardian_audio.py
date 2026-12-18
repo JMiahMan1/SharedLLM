@@ -219,7 +219,7 @@ async def test_a_picture_message_keeps_the_words_that_came_with_it(monkeypatch):
     async def _settings(_session):
         return {"vision_ocr_proxy_url": "http://vision.test", "vision_ocr_model": "vlm"}
 
-    async def _chat(_session, url, payload, timeout_s, background=False):
+    async def _chat(_session, url, payload, timeout_s, background=False, queue_timeout=None):
         payloads.append(payload)
         return (
             '{"concern": true, "category": "drugs", "level": "high", '
@@ -250,7 +250,7 @@ async def test_a_picture_sent_by_the_child_is_not_called_incoming(monkeypatch):
             "vision_ocr_model": "vision-from-settings",
         }
 
-    async def _chat(_session, url, payload, timeout_s, background=False):
+    async def _chat(_session, url, payload, timeout_s, background=False, queue_timeout=None):
         return '{"concern": true, "category": "violence", "level": "severe", "description": "a knife", "reason": "weapon"}'
 
     monkeypatch.setattr(guardian, "_model_settings", _settings)
