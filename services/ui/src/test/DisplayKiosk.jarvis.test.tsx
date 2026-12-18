@@ -109,14 +109,20 @@ vi.mock('../lib/echoDropInClient', () => ({
 }));
 
 const api = vi.hoisted(() => ({
-  getEntities: vi.fn(async () => []),
+  getEntities: vi.fn(async (): Promise<Array<{
+    entity_id: string;
+    state: string;
+    friendly_name: string;
+    domain: string;
+    attributes: Record<string, unknown>;
+  }>> => []),
   getTimers: vi.fn(async () => []),
   getCameras: vi.fn(async () => []),
   getCalendarEvents: vi.fn(async () => ({ status: 'SUCCESS', events: [
     { id: 'e1', summary: 'Team standup', start_time: '2026-05-06T14:00:00Z', end_time: '2026-05-06T14:30:00Z' },
     { id: 'e2', summary: 'School pickup', start_time: '2026-05-06T16:00:00Z' },
   ] })),
-  createTimer: vi.fn(async () => ({ status: 'SUCCESS' })),
+  createTimer: vi.fn(async (): Promise<{ status: string; message?: string }> => ({ status: 'SUCCESS' })),
   timerAction: vi.fn(async () => undefined),
   callHaService: vi.fn(async () => undefined),
 }));

@@ -26,6 +26,12 @@ test('the workspace terminal connects, echoes and resizes', async ({ page }, inf
   await page.route('**/api/settings', (route) => route.fulfill({ json: {} }));
   await page.route('**/api/ai/capabilities', (route) => route.fulfill({ json: {} }));
   await page.route('**/api/workspaces/files/list', (route) => route.fulfill({ json: { status: 'SUCCESS', entries: [] } }));
+  await page.route('**/api/workspaces/demo-ws/integrations', (route) => route.fulfill({ json: {
+    workspace_id: 'demo-ws',
+    alpaca: { status: 'online', proxy_url: '', loaded_models: [], models: [] },
+    curator: { status: 'online', configured: false, privacy: 'private', enabled_for_workspace: false, auth_broker_ready: false, jobs: [], workspace_jobs: [] },
+    services: [],
+  } }));
 
   const typed: string[] = [];
   const resizes: Array<{ width: number; height: number }> = [];

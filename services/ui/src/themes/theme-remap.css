@@ -201,6 +201,7 @@
 [data-site-theme-active] .border-emerald-500\/20 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-emerald-500\/25 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-emerald-500\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
+[data-site-theme-active] .border-emerald-500\/35 { border-color: color-mix(in srgb, var(--site-accent) 35%, transparent) !important; }
 [data-site-theme-active] .border-emerald-500\/40 { border-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .border-emerald-500\/50 { border-color: color-mix(in srgb, var(--site-accent) 50%, transparent) !important; }
 [data-site-theme-active] .border-emerald-900\/40 { border-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
@@ -208,6 +209,7 @@
 [data-site-theme-active] .border-fuchsia-400\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-fuchsia-400\/40 { border-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .border-fuchsia-400\/50 { border-color: color-mix(in srgb, var(--site-accent) 50%, transparent) !important; }
+[data-site-theme-active] .border-fuchsia-500\/25 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-fuchsia-500\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-green-400\/15 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-green-500\/20 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
@@ -218,6 +220,7 @@
 [data-site-theme-active] .border-indigo-400 { border-color: var(--site-accent) !important; }
 [data-site-theme-active] .border-indigo-400\/25 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-indigo-400\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
+[data-site-theme-active] .border-indigo-400\/35 { border-color: color-mix(in srgb, var(--site-accent) 35%, transparent) !important; }
 [data-site-theme-active] .border-indigo-400\/40 { border-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .border-indigo-400\/60 { border-color: color-mix(in srgb, var(--site-accent) 60%, transparent) !important; }
 [data-site-theme-active] .border-indigo-500 { border-color: var(--site-accent) !important; }
@@ -285,6 +288,7 @@
 [data-site-theme-active] .border-sky-500\/60 { border-color: color-mix(in srgb, var(--site-accent) 60%, transparent) !important; }
 [data-site-theme-active] .border-t-cyan-300 { border-top-color: var(--site-accent) !important; }
 [data-site-theme-active] .border-t-indigo-500 { border-top-color: var(--site-accent) !important; }
+[data-site-theme-active] .border-teal-500\/25 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-teal-500\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-teal-500\/40 { border-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .border-violet-400\/20 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
@@ -295,6 +299,7 @@
 [data-site-theme-active] .border-violet-500\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-violet-500\/40 { border-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .focus\:border-emerald-400\/50:focus { border-color: color-mix(in srgb, var(--site-accent) 50%, transparent) !important; }
+[data-site-theme-active] .focus\:border-emerald-500:focus { border-color: var(--site-accent) !important; }
 [data-site-theme-active] .focus\:border-fuchsia-400:focus { border-color: var(--site-accent) !important; }
 [data-site-theme-active] .focus\:border-fuchsia-400\/80:focus { border-color: color-mix(in srgb, var(--site-accent) 80%, transparent) !important; }
 [data-site-theme-active] .focus\:border-indigo-400:focus { border-color: var(--site-accent) !important; }
@@ -352,6 +357,7 @@
 [data-site-theme-active] .hover\:bg-emerald-400:hover { background-color: var(--site-accent) !important; }
 [data-site-theme-active] .hover\:bg-emerald-500:hover { background-color: var(--site-accent) !important; }
 [data-site-theme-active] .hover\:bg-emerald-500\/10:hover { background-color: color-mix(in srgb, var(--site-accent) 10%, transparent) !important; }
+[data-site-theme-active] .hover\:bg-emerald-500\/15:hover { background-color: color-mix(in srgb, var(--site-accent) 15%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-emerald-500\/20:hover { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-emerald-500\/25:hover { background-color: color-mix(in srgb, var(--site-accent) 25%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-emerald-500\/30:hover { background-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
@@ -360,13 +366,16 @@
 [data-site-theme-active] .hover\:bg-emerald-600\/30:hover { background-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-emerald-600\/50:hover { background-color: color-mix(in srgb, var(--site-accent) 50%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-fuchsia-400:hover { background-color: var(--site-accent) !important; }
+[data-site-theme-active] .hover\:bg-fuchsia-500\/15:hover { background-color: color-mix(in srgb, var(--site-accent) 15%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-fuchsia-600\/30:hover { background-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-fuchsia-600\/50:hover { background-color: color-mix(in srgb, var(--site-accent) 50%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-green-500\/20:hover { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-indigo-400:hover { background-color: var(--site-accent) !important; }
 [data-site-theme-active] .hover\:bg-indigo-500:hover { background-color: var(--site-accent) !important; }
 [data-site-theme-active] .hover\:bg-indigo-500\/10:hover { background-color: color-mix(in srgb, var(--site-accent) 10%, transparent) !important; }
+[data-site-theme-active] .hover\:bg-indigo-500\/15:hover { background-color: color-mix(in srgb, var(--site-accent) 15%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-indigo-500\/20:hover { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
+[data-site-theme-active] .hover\:bg-indigo-500\/25:hover { background-color: color-mix(in srgb, var(--site-accent) 25%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-indigo-500\/30:hover { background-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-indigo-500\/50:hover { background-color: color-mix(in srgb, var(--site-accent) 50%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-indigo-600:hover { background-color: var(--site-accent) !important; }
@@ -397,13 +406,16 @@
 [data-site-theme-active] .hover\:bg-sky-400\/20:hover { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-sky-500:hover { background-color: var(--site-accent) !important; }
 [data-site-theme-active] .hover\:bg-sky-500\/10:hover { background-color: color-mix(in srgb, var(--site-accent) 10%, transparent) !important; }
+[data-site-theme-active] .hover\:bg-sky-500\/15:hover { background-color: color-mix(in srgb, var(--site-accent) 15%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-sky-500\/20:hover { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-sky-500\/25:hover { background-color: color-mix(in srgb, var(--site-accent) 25%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-sky-500\/30:hover { background-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
+[data-site-theme-active] .hover\:bg-teal-500\/15:hover { background-color: color-mix(in srgb, var(--site-accent) 15%, transparent) !important; }
 [data-site-theme-active] .hover\:border-cyan-500\/30:hover { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .hover\:border-emerald-200\/60:hover { border-color: color-mix(in srgb, var(--site-accent) 60%, transparent) !important; }
 [data-site-theme-active] .hover\:border-emerald-500\/15:hover { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .hover\:border-emerald-500\/50:hover { border-color: color-mix(in srgb, var(--site-accent) 50%, transparent) !important; }
+[data-site-theme-active] .hover\:border-indigo-400\/40:hover { border-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .hover\:border-indigo-400\/70:hover { border-color: color-mix(in srgb, var(--site-accent) 70%, transparent) !important; }
 [data-site-theme-active] .hover\:border-indigo-500\/30:hover { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .hover\:border-indigo-500\/50:hover { border-color: color-mix(in srgb, var(--site-accent) 50%, transparent) !important; }
@@ -426,6 +438,7 @@
 [data-site-theme-active] .hover\:text-blue-400:hover { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .hover\:text-cyan-300:hover { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .hover\:text-cyan-400:hover { color: var(--site-accent-text) !important; }
+[data-site-theme-active] .hover\:text-emerald-200:hover { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .hover\:text-emerald-300:hover { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .hover\:text-emerald-400:hover { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .hover\:text-indigo-200:hover { color: var(--site-accent-text) !important; }
