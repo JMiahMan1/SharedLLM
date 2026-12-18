@@ -8,6 +8,7 @@ import {
   classifyDevicePeople,
   coveredEntityCount,
   deviceSummaryText,
+  entityMatchesSearch,
   getFriendlyName,
 } from '../lib/entityDevices';
 
@@ -114,5 +115,24 @@ describe('getFriendlyName', () => {
     const entities = [{ entity_id: 'light.lr', name: 'Living Room Light' }];
     expect(getFriendlyName('light.lr', entities)).toBe('Living Room Light');
     expect(getFriendlyName('light.unknown', entities)).toBe('light.unknown');
+  });
+});
+
+describe('entityMatchesSearch', () => {
+  const entities = [
+    { entity_id: 'light.x', name: 'Hall Sconce', area_id: 'hall' },
+    { entity_id: 'switch.y', area_id: null },
+  ];
+  const areaNames = { hall: 'Hall' };
+
+  it('matches an empty needle against everything', () => {
+    expect(entityMatchesSearch('light.x', entities, areaNames, '  ')).toBe(true);
+  });
+
+  it('matches entity_id, friendly name, and area name', () => {
+    expect(entityMatchesSearch('light.x', entities, areaNames, 'light')).toBe(true);
+    expect(entityMatchesSearch('light.x', entities, areaNames, 'sconce')).toBe(true);
+    expect(entityMatchesSearch('light.x', entities, areaNames, 'hall')).toBe(true);
+    expect(entityMatchesSearch('switch.y', entities, areaNames, 'hall')).toBe(false);
   });
 });

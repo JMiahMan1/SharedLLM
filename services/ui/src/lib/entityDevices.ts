@@ -10,6 +10,8 @@ export interface DeviceSourceEntity {
   domain?: string;
   name?: string;
   device_id?: string | null;
+  /** Hub area the entity belongs to; resolved to a name via the rooms map. */
+  area_id?: string | null;
 }
 
 export interface DeviceGroup {
@@ -126,4 +128,23 @@ export function getFriendlyName(
 ): string {
   const entity = entities.find((e) => e.entity_id === entityId);
   return entity?.name || entityId;
+}
+
+/**
+ * Whether an entity matches a search needle by entity_id, friendly name, or
+ * area name (area_id resolved through the rooms map).
+ */
+export function entityMatchesSearch(
+  entityId: string,
+  entities: DeviceSourceEntity[],
+  areaNames: Record<string, string>,
+  needle: string,
+): boolean {
+  const term = needle.trim().toLowerCase();
+  if (!term) return true;
+  if (entityId.toLowerCase().includes(term)) return true;
+  const entity = entities.find((e) => e.entity_id === entityId);
+  if ((entity?.name || '').toLowerCase().includes(term)) return true;
+  const areaName = entity?.area_id ? areaNames[entity.area_id] : undefined;
+  return !!areaName && areaName.toLowerCase().includes(term);
 }

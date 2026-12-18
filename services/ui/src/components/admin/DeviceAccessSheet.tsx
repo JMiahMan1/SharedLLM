@@ -8,6 +8,7 @@ import Modal from '../ui/Modal';
 import { confirmDialog } from '../ui/confirmDialog';
 import {
   classifyDevicePeople,
+  entityMatchesSearch,
   getFriendlyName,
   type DeviceSourceEntity,
 } from '../../lib/entityDevices';
@@ -38,6 +39,8 @@ interface DeviceAccessSheetProps {
   /** People who can be granted access (already filtered of system/test accounts). */
   users: UserProfile[];
   hubDevices: HubDevice[];
+  /** Area id -> area name, so the entity picker can filter by area. */
+  areaNames?: Record<string, string>;
   onClose: () => void;
 }
 
@@ -60,6 +63,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
   assignments,
   users,
   hubDevices,
+  areaNames = {},
   onClose,
 }) => {
   const queryClient = useQueryClient();
@@ -221,12 +225,11 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
   const pickerEntityIds = useMemo(() => {
     const needle = pickerSearch.trim().toLowerCase();
     if (!needle) return deviceEntities;
-    return deviceEntities.filter(
-      (entityId) =>
-        entityId.toLowerCase().includes(needle) ||
-        getFriendlyName(entityId, entities).toLowerCase().includes(needle),
+    // Searchable by friendly name, entity_id, and area name.
+    return deviceEntities.filter((entityId) =>
+      entityMatchesSearch(entityId, entities, areaNames, needle),
     );
-  }, [pickerSearch, deviceEntities, entities]);
+  }, [pickerSearch, deviceEntities, entities, areaNames]);
 
   const shownEntities =
     coveredExpanded || deviceEntities.length <= COLLAPSED_ENTITY_LIMIT
