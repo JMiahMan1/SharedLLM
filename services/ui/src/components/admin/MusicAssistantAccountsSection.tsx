@@ -18,7 +18,7 @@ export const MusicAssistantAccountsSection: FC<{ isAdmin: boolean }> = ({ isAdmi
     <div className="mt-6 max-w-3xl space-y-2" data-testid="ma-accounts-admin">
       <p className="text-[10px] text-slate-500 leading-relaxed">
         Jarvis gives each member a Music Assistant account with a random password nobody knows,
-        because the app signs in with a token. Set each person&apos;s password here — before they
+        because the app signs in with a token. Set each person&apos;s password here, before they
         sign in to Music Assistant&apos;s own web interface.
       </p>
       <MusicAssistantUsersCard />
