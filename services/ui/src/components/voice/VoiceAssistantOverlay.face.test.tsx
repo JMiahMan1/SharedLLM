@@ -65,7 +65,7 @@ const setMatchMedia = (minWidth640: boolean, reduced: boolean) => {
       return { matches: reduced, addEventListener: vi.fn(), removeEventListener: vi.fn() };
     }
     return { matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
-  });
+  }) as unknown as typeof window.matchMedia;
 };
 
 const renderOverlay = (isOpen = true, onClose = vi.fn()) => {
@@ -88,7 +88,7 @@ afterEach(() => {
     matches: false,
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
-  }));
+  })) as unknown as typeof window.matchMedia;
 });
 
 describe('persisted view-mode switcher', () => {

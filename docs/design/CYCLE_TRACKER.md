@@ -417,6 +417,7 @@ Only people whose Health profile sex is Female AND who are over 10 years old see
 - Existing opt-in sharing rules are kept exactly (listed below). A shared person sees only the current phase and next-period estimate, never symptoms, flow or notes. A minor can share only with their one designated mother/trusted adult. An adult may share with any family member (including a husband in Beloved, section 6).
 
 ### Existing sharing rules (kept exactly; nothing changed)
+
 | Rule | Detail |
 | --- | --- |
 | Opt-in | Sharing is off by default; the owner turns it on. |
