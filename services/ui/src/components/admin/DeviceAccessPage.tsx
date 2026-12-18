@@ -1,324 +1,208 @@
-import { useMemo, useState } from 'react';
+import { FC, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Shield, Lock, RefreshCw, Users, UserRound } from 'lucide-react';
+import { ChevronRight, Info, RefreshCw, ShieldCheck, Users } from 'lucide-react';
 import { api } from '../../services/api';
+import { getEntities } from '../../lib/dashboards';
+import {
+  buildDeviceGroups,
+  classifyDevicePeople,
+  coveredEntityCount,
+  type DeviceAccessSummary,
+  type DeviceGroup,
+  type DeviceSourceEntity,
+} from '../../lib/entityDevices';
+import type { UserProfile } from '../../types/api';
 import { DeviceAccessSheet } from './DeviceAccessSheet';
-import type { DeviceAssignment, UserProfile } from '../../types/api';
 
-interface DeviceAssignmentWithEntities extends DeviceAssignment {
-  entities: string[];
-  entityCount: number;
-  customEntities?: string[];
-  fullAccessUsers?: string[];
-  customAccessList?: Array<{ username: string; entityCount: number; totalEntities: number }>;
+/**
+ * Device-first access overview.
+ *
+ * "Full access" on a card is a convenience summary over existing per-entity
+ * DeviceAssignment grants: a person has a grant for every entity that belongs
+ * to the device. Entity-level exceptions are people with only a subset. The
+ * sheet manages the underlying per-entity grants; nothing here adds new
+ * roles, defaults, or future-entity inheritance.
+ *
+ * Entities come from /api/dashboard/entities (lib/dashboards.getEntities),
+ * whose runtime payload is HubEntity-shaped and carries `device_id`, which is
+ * what groups entities into devices. The PickerEntity return type is a looser
+ * historical alias, hence the cast.
+ */
+
+/** Household members who can be granted device access (not system/test accounts). */
+function grantablePeople(users: UserProfile[]): UserProfile[] {
+  return users.filter((u) => !u.is_system_default && !u.is_test_account);
 }
 
-export interface DeviceToEntityMap extends Map<string, { entities: string[]; name?: string; friendlyName?: string; entityIds?: string[] }> {}
+function countWord(n: number): string {
+  return n === 1 ? '1 person' : `${n} people`;
+}
 
-export function DeviceAccessPage({ users }: { users: UserProfile[] }) {
+/** Card summary per spec: "Full access: N people; Custom: N people / M of K entities" or "None". */
+export function deviceSummaryText(summary: DeviceAccessSummary, entityCount: number): string {
+  const parts: string[] = [];
+  if (summary.fullUsers.length > 0) parts.push(`Full access: ${countWord(summary.fullUsers.length)}`);
+  if (summary.customUsers.length > 0) {
+    parts.push(
+      `Custom: ${countWord(summary.customUsers.length)} / ${coveredEntityCount(summary.customUsers)} of ${entityCount} entities`,
+    );
+  }
+  return parts.length > 0 ? parts.join('; ') : 'None';
+}
+
+export const DeviceAccessPage: FC<{ users: UserProfile[] }> = ({ users }) => {
   const [sheetDeviceId, setSheetDeviceId] = useState<string | null>(null);
 
-  // Fetch all device assignments
-  const { data: assignments = [], isPending, refetch } = useQuery<DeviceAssignment[]>({
-    queryKey: ['device-access'],
-    queryFn: () => api.getDevices(),
-  });
+  const assignmentsQuery = useQuery({ queryKey: ['device-access'], queryFn: () => api.getDevices() });
+  const entitiesQuery = useQuery({ queryKey: ['device-access-entities'], queryFn: () => getEntities() });
+  // Same key HubDevicesPanel uses: shared cache, no duplicate request.
+  const hubDevicesQuery = useQuery({ queryKey: ['hub-devices'], queryFn: () => api.getHubDevices() });
 
-  // Fetch all entities to understand device->entity mapping
-  const { data: entities = [] } = useQuery({
-    queryKey: ['entities-for-device-access'],
-    queryFn: () => api.getEntities(),
-    staleTime: 60_000,
-  });
+  const assignments = assignmentsQuery.data ?? [];
+  const entities = (entitiesQuery.data ?? []) as unknown as DeviceSourceEntity[];
+  const hubDevices = hubDevicesQuery.data ?? [];
 
-  // Fetch entity protections to know which entities are locked
-  const { data: protections = [] } = useQuery({
-    queryKey: ['entity-protection-for-device-access'],
-    queryFn: () => api.getEntityProtections(),
-    enabled: !!entities.length,
-  });
-
-  // Build the device to entities mapping
-  const deviceToEntities = useMemo(() => {
-    const map = new Map<string, { entities: string[]; name?: string; friendlyName?: string }>();
-    
-    for (const entity of entities) {
-      const deviceId = entity.device_id || entity.entity_id.split('.')[0];
-      if (!map.has(deviceId)) {
-        map.set(deviceId, {
-          entities: [],
-          name: entityIdToDeviceKind(deviceId),
-          friendlyName: entity.friendly_name,
-        });
-      }
-      const entry = map.get(deviceId)!;
-      if (!entry.entities.includes(entity.entity_id)) {
-        entry.entities.push(entity.entity_id);
-      }
-    }
-    
-    return map;
-  }, [entities]);
-
-  // Build a map of assignments by device_id for efficient lookup
-  const assignmentsByDevice = useMemo(() => {
-    const map = new Map<string, DeviceAssignment[]>();
-    for (const a of assignments) {
-      if (!map.has(a.device_id)) {
-        map.set(a.device_id, []);
-      }
-      map.get(a.device_id)!.push(a);
-    }
-    return map;
-  }, [assignments]);
-
-  // Get protected entity usernames
-  const protectedByUser = useMemo(() => {
-    const map = new Map<string, Set<string>>();
-    for (const p of protections) {
-      for (const username of p.permitted_usernames) {
-        if (!map.has(username)) {
-          map.set(username, new Set());
-        }
-        map.get(username)!.add(p.entity_id);
-      }
-    }
-    return map;
-  }, [protections]);
-
-  // Build enriched device data
-  const devices = useMemo(() => {
-    const result: DeviceAssignmentWithEntities[] = [];
-    const seenDevices = new Set<string>();
-
-    // Get all devices from entity mapping
-    const allDeviceIds = new Set<string>();
-    for (const [, info] of deviceToEntities) {
-      if (info.entities.length > 0) {
-        const primaryEntityId = info.entities[0];
-        if (primaryEntityId) {
-          const match = primaryEntityId.match(/^media_player\.(.+)$/);
-          if (match) {
-            allDeviceIds.add(match[1]);
-          } else {
-            allDeviceIds.add(primaryEntityId.split('.')[0]);
-          }
-        }
-      }
-    }
-    
-    // Also add devices that have assignments but no entities
+  const devices = useMemo<DeviceGroup[]>(() => {
+    const groups = [...buildDeviceGroups(entities).values()];
+    const knownEntityIds = new Set(groups.flatMap((group) => group.entityIds));
+    const knownDeviceKeys = new Set(groups.map((group) => group.deviceId));
+    // Grants whose target entity the hub no longer reports still need a card
+    // so existing access stays visible and removable.
     for (const assignment of assignments) {
-      if (!seenDevices.has(assignment.device_id)) {
-        allDeviceIds.add(assignment.device_id);
-      }
+      if (assignment.revoked) continue;
+      if (knownEntityIds.has(assignment.device_id) || knownDeviceKeys.has(assignment.device_id)) continue;
+      knownEntityIds.add(assignment.device_id);
+      groups.push({ deviceId: assignment.device_id, entityIds: [assignment.device_id], name: null });
     }
+    return groups;
+  }, [entities, assignments]);
 
-    for (const deviceId of allDeviceIds) {
-      if (seenDevices.has(deviceId)) continue;
-      seenDevices.add(deviceId);
-
-      const deviceAssignments = assignmentsByDevice.get(deviceId) || [];
-      const deviceEntities = deviceToEntities.get(deviceId)?.entities ?? [deviceId];
-
-      // Calculate which users need custom access (partial entities)
-      const customAccessUsers = new Map<string, Set<string>>();
-      for (const a of deviceAssignments) {
-        const userProtections = protectedByUser.get(a.username);
-        if (!userProtections) continue;
-
-        // Check if this user has partial access to this device's entities
-        const userDeviceEntities = new Set<string>();
-        for (const entityId of deviceEntities) {
-          if (userProtections.has(entityId)) {
-            userDeviceEntities.add(entityId);
-          }
-        }
-
-        // If they have some but not all entities, they have custom access
-        if (userDeviceEntities.size > 0 && userDeviceEntities.size < deviceEntities.length) {
-          customAccessUsers.set(a.username, userDeviceEntities);
-        }
-      }
-
-      // Separate full access from custom access
-      const fullAccessUsers: string[] = [];
-      const customAccessList: Array<{ username: string; entityCount: number; totalEntities: number }> = [];
-
-      for (const a of deviceAssignments) {
-        if (customAccessUsers.has(a.username)) {
-          const entities = customAccessUsers.get(a.username)!;
-          customAccessList.push({
-            username: a.username,
-            entityCount: entities.size,
-            totalEntities: deviceEntities.length,
-          });
-        } else {
-          fullAccessUsers.push(a.username);
-        }
-      }
-
-      const deviceInfo = deviceToEntities.get(deviceId);
-      result.push({
-        id: 0,
-        device_id: deviceId,
-        user_id: 0,
-        username: '',
-        revoked: false,
-        entities: deviceEntities,
-        entityCount: deviceEntities.length,
-        fullAccessUsers,
-        customAccessList,
-      } as DeviceAssignmentWithEntities);
+  const summaries = useMemo(() => {
+    const map = new Map<string, DeviceAccessSummary>();
+    for (const group of devices) {
+      map.set(group.deviceId, classifyDevicePeople(assignments, group.entityIds));
     }
+    return map;
+  }, [devices, assignments]);
 
-    return result;
-  }, [assignments, deviceToEntities, assignmentsByDevice, protectedByUser, users]);
+  const sheetDevice = sheetDeviceId ? devices.find((group) => group.deviceId === sheetDeviceId) ?? null : null;
 
-  const handleOpenSheet = (deviceId: string) => {
-    setSheetDeviceId(deviceId);
-  };
-
-  const handleCloseSheet = () => {
-    setSheetDeviceId(null);
-  };
-
-  const handleRefresh = () => {
-    refetch();
-  };
+  if (assignmentsQuery.isPending || entitiesQuery.isPending) {
+    return (
+      <div className="rounded-xl border border-slate-700/60 bg-slate-900/60 p-6 text-sm text-slate-300" data-testid="device-access-page">
+        Loading device access...
+      </div>
+    );
+  }
 
   return (
-    <section className="glass-panel min-w-0 overflow-hidden p-4 sm:p-6" data-testid="device-access-page">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+    <div className="space-y-4" data-testid="device-access-page">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="flex items-center gap-3 text-xl font-bold text-white">
-            <Shield size={20} className="text-emerald-300" />
-            Device Access
+          <h3 className="flex items-center gap-2 text-base font-semibold text-slate-100">
+            <Users className="h-5 w-5 text-sky-300" aria-hidden="true" />
+            Device access
           </h3>
           <p className="mt-1 text-sm text-slate-400">
-            Control who can use each device. Full device access grants all entities; entity-level control is for special cases.
+            Who can use each device. Full access grants every entity of the device; entity-level exceptions limit
+            someone to specific entities.
           </p>
         </div>
         <button
           type="button"
-          onClick={handleRefresh}
-          disabled={isPending}
-          className="glass-button flex min-h-11 shrink-0 items-center gap-2 px-3 text-[10px] font-black uppercase tracking-widest disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+          onClick={() => {
+            void assignmentsQuery.refetch();
+            void entitiesQuery.refetch();
+          }}
+          aria-label="Refresh device access"
         >
-          <RefreshCw size={14} className={isPending ? 'animate-spin' : ''} />
+          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
           Refresh
         </button>
       </div>
 
-      <p className="mb-4 rounded-lg border border-white/5 bg-black/20 p-3 text-[11px] leading-relaxed text-slate-400">
-        <div className="flex items-start gap-2">
-          <UserRound size={14} className="mt-0.5 shrink-0 text-slate-300" />
-          <div>
-            <strong className="text-slate-200">Device access vs. Hub owner</strong>
-            <p className="mt-0.5">
-              Hub devices (voice satellites, speakers, TVs) have a separate "Owner" field that controls voice identity and room assignment.
-              The Device Access section below controls which users can operate the device's entities (e.g., media_player).
-            </p>
-          </div>
-        </div>
-      </p>
-
-      <p className="mb-4 rounded-lg border border-white/5 bg-black/20 p-3 text-[11px] leading-relaxed text-slate-400">
-        <div className="flex items-start gap-2">
-          <Lock size={14} className="mt-0.5 shrink-0 text-slate-300" />
-          <div>
-            <strong className="text-slate-200">Entity Protection takes precedence</strong>
-            <p className="mt-0.5">
-              Protected entities are hidden from users who don't have a permit, regardless of device assignment.
-              See Entity Protection tab for details.
-            </p>
-          </div>
-        </div>
-      </p>
-
-      {isPending && <p className="text-xs text-slate-400">Loading device access...</p>}
-
-      {!isPending && devices.length === 0 && (
-        <p className="rounded-2xl border border-white/5 bg-white/5 px-4 py-6 text-center text-sm text-slate-500">
-          No devices with entity assignments found.
+      <div className="rounded-xl border border-slate-700/60 bg-slate-900/60 p-4 text-xs text-slate-400">
+        <p className="flex items-start gap-2">
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
+          <span>
+            <strong className="font-semibold text-slate-200">Device access vs. Hub owner</strong> — hub device owners
+            (voice satellites, speakers, TVs) are configured on the Hub devices panel and only control voice identity,
+            fallback answers, and the device's room. Entity access below controls who can use the device's entities.
+          </span>
         </p>
-      )}
-
-      <div className="mt-4 grid gap-4" data-testid="device-access-list">
-        {devices.map((device) => {
-          const deviceInfo = deviceToEntities.get(device.device_id);
-          const deviceName = deviceInfo?.name || device.device_id;
-          const displayName = deviceInfo?.friendlyName;
-          const entityCount = device.entities.length;
-          const fullAccessCount = device.fullAccessUsers?.length || 0;
-          const customAccessCount = device.customAccessList?.length || 0;
-          
-          // Determine summary text
-          let summaryText: string;
-          if (fullAccessCount > 0 && customAccessCount === 0) {
-            summaryText = `Full access: ${fullAccessCount} user${fullAccessCount > 1 ? 's' : ''}`;
-          } else if (customAccessCount > 0) {
-            const total = fullAccessCount + customAccessCount;
-            summaryText = `Custom: ${customAccessCount} of ${total} users`;
-          } else {
-            summaryText = 'None';
-          }
-
-          return (
-            <div
-              key={device.device_id}
-              className="glass-card flex flex-col sm:flex-row sm:items-center sm:justify-between p-4 gap-3"
-              data-testid={`device-access-card-${device.device_id}`}
-            >
-              <div className="min-w-0 flex-1">
-                <p className="font-semibold text-white text-sm" data-testid={`device-name-${device.device_id}`}>
-                  {displayName || deviceName}
-                </p>
-                {displayName && displayName !== deviceName && (
-                  <p className="text-xs text-slate-400">{displayName}</p>
-                )}
-                <p className="mt-1 text-xs text-slate-400">
-                  Entities: {entityCount} • {summaryText}
-                </p>
-                <p className="mt-1 text-xs text-slate-400 font-mono" data-testid={`device-id-${device.device_id}`}>
-                  {device.device_id}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleOpenSheet(device.device_id)}
-                  className="glass-button px-3 py-2 text-[10px] font-black uppercase tracking-widest"
-                  data-testid={`open-access-sheet-${device.device_id}`}
-                >
-                  <Users size={14} className="mr-1" />
-                  Manage Access
-                </button>
-              </div>
-            </div>
-          );
-        })}
+        <p className="mt-2 flex items-start gap-2">
+          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-300" aria-hidden="true" />
+          <span>
+            <strong className="font-semibold text-slate-200">Entity Protection takes precedence</strong> — an entity
+            lock (shield) blocks use even for people granted access here; unlocking requires the Entity protection
+            panel below.
+          </span>
+        </p>
       </div>
 
-      {/* Device Access Sheet */}
-      {sheetDeviceId && (
+      {devices.length === 0 ? (
+        <div className="rounded-xl border border-slate-700/60 bg-slate-900/60 p-6 text-sm text-slate-400">
+          No devices with entity assignments found.
+        </div>
+      ) : (
+        <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3" data-testid="device-access-list">
+          {devices.map((group) => {
+            const summary = summaries.get(group.deviceId);
+            const display = group.name || group.deviceId;
+            const summaryText = deviceSummaryText(summary ?? { fullUsers: [], customUsers: [] }, group.entityIds.length);
+            return (
+              <li
+                key={group.deviceId}
+                className="rounded-xl border border-slate-700/60 bg-slate-900/60 p-4"
+                data-testid={`device-access-card-${group.deviceId}`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-slate-100" data-testid={`device-name-${group.deviceId}`}>
+                      {display}
+                    </p>
+                    <p className="mt-0.5 truncate font-mono text-xs text-slate-500" data-testid={`device-id-${group.deviceId}`}>
+                      {group.deviceId}
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-300">
+                    Entities: {group.entityIds.length}
+                  </span>
+                </div>
+                <p className="mt-3 text-sm text-slate-300" data-testid={`device-access-summary-${group.deviceId}`}>
+                  {summaryText}
+                </p>
+                <button
+                  type="button"
+                  className="mt-3 inline-flex items-center gap-1 rounded-lg border border-sky-600/60 bg-sky-600/10 px-3 py-1.5 text-xs font-medium text-sky-200 hover:bg-sky-600/20"
+                  onClick={() => setSheetDeviceId(group.deviceId)}
+                  data-testid={`open-access-sheet-${group.deviceId}`}
+                  aria-label={`Manage access for ${display}`}
+                >
+                  Access
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {sheetDevice && (
         <DeviceAccessSheet
-          deviceId={sheetDeviceId}
-          onClose={handleCloseSheet}
-          assignments={assignmentsByDevice.get(sheetDeviceId) || []}
-          users={users}
-          allEntities={entities}
-          entityToDeviceMap={deviceToEntities}
+          deviceId={sheetDevice.deviceId}
+          deviceName={sheetDevice.name || sheetDevice.deviceId}
+          deviceEntities={sheetDevice.entityIds}
+          entities={entities}
+          assignments={assignments.filter((a) => sheetDevice.entityIds.includes(a.device_id))}
+          users={grantablePeople(users)}
+          hubDevices={hubDevices}
+          onClose={() => setSheetDeviceId(null)}
         />
       )}
-    </section>
+    </div>
   );
-}
+};
 
-function entityIdToDeviceKind(deviceId: string): string {
-  const parts = deviceId.split('.');
-  if (parts.length >= 1) {
-    return parts[0];
-  }
-  return 'unknown';
-}
+export default DeviceAccessPage;

@@ -1,93 +1,113 @@
-import type { HubEntity, PickerEntity } from './dashboards';
+import type { DeviceAssignment } from '../types/api';
 
-export interface DeviceEntityInfo {
-  entities: string[];
+/**
+ * Minimal entity shape needed to group entities by physical device.
+ * Runtime payloads from /api/dashboard/entities are HubEntity-shaped
+ * (lib/dashboards.ts), which satisfies this.
+ */
+export interface DeviceSourceEntity {
+  entity_id: string;
+  domain?: string;
+  name?: string;
+  device_id?: string | null;
+}
+
+export interface DeviceGroup {
+  /** Device registry key, or the entity_id itself for standalone entities. */
   deviceId: string;
-  name?: string;
-  friendlyName?: string;
-  ownerUsername?: string;
-  owner?: string;
+  entityIds: string[];
+  /** Display name of the group (first entity's name) or null to fall back to deviceId. */
+  name: string | null;
 }
 
 /**
- * Build a map from entity_id to device info.
- * This aggregates all entities belonging to the same device.
+ * Group entities by their physical device. Entities with a device_id join that
+ * device's group; entities without one stand alone (their own group keyed by
+ * entity_id) so they are still manageable on the page.
  */
-export function getEntitiesWithDeviceGroups(entities: PickerEntity[]): Map<string, DeviceEntityInfo> {
-  const result = new Map<string, DeviceEntityInfo>();
-  const deviceToEntities = new Map<string, string[]>();
-
+export function buildDeviceGroups(entities: DeviceSourceEntity[]): Map<string, DeviceGroup> {
+  const groups = new Map<string, DeviceGroup>();
   for (const entity of entities) {
-    const deviceId = entity.device_id || entity.entity_id.split('.')[0];
-    if (!deviceToEntities.has(deviceId)) {
-      deviceToEntities.set(deviceId, []);
+    // Entities without a device_id stand alone, keyed by their own entity_id.
+    const deviceId = entity.device_id || entity.entity_id;
+    const group = groups.get(deviceId);
+    if (group) {
+      group.entityIds.push(entity.entity_id);
+    } else {
+      groups.set(deviceId, {
+        deviceId,
+        entityIds: [entity.entity_id],
+        name: entity.name || null,
+      });
     }
-    deviceToEntities.get(deviceId)!.push(entity.entity_id);
   }
+  return groups;
+}
 
-  for (const [deviceId, entityIds] of deviceToEntities) {
-    result.set(deviceId, {
-      entities: entityIds,
-      deviceId,
-      name: entityIdToDeviceKind(deviceId),
-    });
-  }
+/** One person's grants on a single device: which of its entities they hold. */
+export interface DevicePersonAccess {
+  username: string;
+  granted: string[];
+}
 
-  return result;
+export interface DeviceAccessSummary {
+  /** People with a grant for EVERY entity of the device. */
+  fullUsers: string[];
+  /** People with a partial (subset) set of grants on the device. */
+  customUsers: DevicePersonAccess[];
 }
 
 /**
- * Get the DeviceEntry for a given entity (from Home Assistant's device registry).
- * This returns device info including owner information for hub devices.
+ * Classify per-entity DeviceAssignment grants for one device's entities into
+ * full vs custom (partial) access. Revoked grants are ignored, and grants for
+ * entities outside the device are not counted.
  */
-export interface DeviceEntry {
-  id: string;
-  entity_id?: string | null;
-  device_id?: string;
-  name?: string;
-  model?: string;
-  manufacturer?: string;
-  labels?: string[];
-  hub_device_id?: string | null;
-  kind?: 'voice_satellite' | 'speaker' | 'tv' | string;
-  owner_username?: string | null;
-  owner_name?: string | null;
-  room?: string | null;
-  hub_area?: string | null;
-  last_seen_at?: string | null;
-  archived_at?: string | null;
-}
-
-export interface HubDevice {
-  device_key: string;
-  kind: 'voice_satellite' | 'speaker' | 'tv';
-  label: string;
-  entity_ids: string[];
-  owner_username: string | null;
-  owner_name: string | null;
-  room: string | null;
-  hub_area: string | null;
-  manufacturer: string | null;
-  model: string | null;
-  last_seen_at: string | null;
-  archived_at: string | null;
-}
-
-export function getEntityDevice(entityId: string): DeviceEntry | null {
-  // This function is a placeholder - the actual device lookup happens
-  // through the device registry API which has a different structure
-  return null;
-}
-
-export function entityIdToDeviceKind(deviceId: string): string {
-  const parts = deviceId.split('.');
-  if (parts.length >= 1) {
-    return parts[0];
+export function classifyDevicePeople(
+  assignments: Pick<DeviceAssignment, 'device_id' | 'username' | 'revoked'>[],
+  deviceEntityIds: string[],
+): DeviceAccessSummary {
+  const deviceSet = new Set(deviceEntityIds);
+  const byUser = new Map<string, Set<string>>();
+  for (const assignment of assignments) {
+    if (assignment.revoked) continue;
+    if (!deviceSet.has(assignment.device_id)) continue;
+    let grants = byUser.get(assignment.username);
+    if (!grants) {
+      grants = new Set();
+      byUser.set(assignment.username, grants);
+    }
+    grants.add(assignment.device_id);
   }
-  return 'unknown';
+
+  const fullUsers: string[] = [];
+  const customUsers: DevicePersonAccess[] = [];
+  for (const [username, grants] of byUser) {
+    const isFull = deviceEntityIds.length > 0 && deviceEntityIds.every((id) => grants.has(id));
+    if (isFull) {
+      fullUsers.push(username);
+    } else {
+      customUsers.push({ username, granted: [...grants] });
+    }
+  }
+  fullUsers.sort();
+  customUsers.sort((a, b) => a.username.localeCompare(b.username));
+  return { fullUsers, customUsers };
 }
 
-export function getFriendlyName(entityId: string, entities: PickerEntity[]): string | null {
-  const entity = entities.find(e => e.entity_id === entityId);
-  return entity?.friendly_name || entityId;
+/** How many of the device's entities are covered by at least one custom grant. */
+export function coveredEntityCount(customUsers: DevicePersonAccess[]): number {
+  const covered = new Set<string>();
+  for (const person of customUsers) {
+    for (const entityId of person.granted) covered.add(entityId);
+  }
+  return covered.size;
+}
+
+/** Friendly display name for an entity, falling back to its id. */
+export function getFriendlyName(
+  entityId: string,
+  entities: { entity_id: string; name?: string }[],
+): string {
+  const entity = entities.find((e) => e.entity_id === entityId);
+  return entity?.name || entityId;
 }
