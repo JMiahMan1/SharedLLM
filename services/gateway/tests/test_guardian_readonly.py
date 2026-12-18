@@ -52,6 +52,56 @@ async def test_guardian_status_explains_telemetry_outage_and_alerts_admins(monke
     assert "telemetry" in alerted[0]["title"].lower()
 
 
+async def test_first_admin_alert_fires_on_a_freshly_booted_host(monkeypatch):
+    """A short uptime must not silence the first outage alert.
+
+    ``time.monotonic()`` counts from boot, so on a machine that started seconds
+    ago it returns a small number. Comparing it against a 0.0 sentinel made the
+    first alert look "already sent" until the host had been up for the whole
+    cooldown -- which is how this failed in CI (a fresh runner suppressed the
+    alert and ``alerted`` stayed empty).
+    """
+    gr._last_alert_ts.clear()
+    monkeypatch.setattr(gr.time, "monotonic", lambda: 5.0)
+
+    alerted: list[dict] = []
+
+    async def fake_notify(_client, notice):
+        alerted.append(notice)
+        return True
+
+    monkeypatch.setattr(admin_alerts, "notify_admins", fake_notify)
+
+    sent = await gr._maybe_notify_admins_degraded(None, ["telemetry"], "fresh boot")
+    assert sent is True
+    assert len(alerted) == 1
+    assert "telemetry" in alerted[0]["title"].lower()
+
+
+async def test_admin_alert_cooldown_still_throttles_repeats(monkeypatch):
+    """The fresh-boot fix must not weaken the rate limit: repeats inside the
+    cooldown are still suppressed, and the alert fires again once it expires."""
+    gr._last_alert_ts.clear()
+    now = [5.0]
+    monkeypatch.setattr(gr.time, "monotonic", lambda: now[0])
+
+    alerted: list[dict] = []
+
+    async def fake_notify(_client, notice):
+        alerted.append(notice)
+        return True
+
+    monkeypatch.setattr(admin_alerts, "notify_admins", fake_notify)
+
+    assert await gr._maybe_notify_admins_degraded(None, ["telemetry"], "first") is True
+    assert await gr._maybe_notify_admins_degraded(None, ["telemetry"], "repeat") is False
+    assert len(alerted) == 1
+
+    now[0] = 5.0 + gr._ALERT_COOLDOWN_S + 1.0
+    assert await gr._maybe_notify_admins_degraded(None, ["telemetry"], "after cooldown") is True
+    assert len(alerted) == 2
+
+
 async def test_guardian_status_refuses_child_checking_sibling(monkeypatch):
     async def fake_rules(_client, *, requester, subject, day):
         return 403, {"detail": "Only an admin can view another member's Guardian settings"}

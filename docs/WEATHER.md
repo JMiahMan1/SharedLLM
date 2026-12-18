@@ -245,8 +245,8 @@ A rule may also do something when its weather starts, with or without a notice
   resumes by itself when the window ends. It calls Garden's
   `POST /internal/weather/pause` and writes a `weather_pause` care log.
 - `call` posts the `alert.started` event to a known service (see Events).
-- **Origin.** Every device action carries `X-Jarvis-Origin: weather rule
-  <title>`. Home Assistant forwards it, and the Home Hub records it in its
+- **Origin.** Every device action carries `X-Jarvis-Origin: weather rule <title>`.
+  Home Assistant forwards it, and the Home Hub records it in its
   journal (`GET /api/hub/journal`, admins) and on the `call_service` bus event,
   so the device history says which rule asked. The garden log's
   `performed_by` says the same.

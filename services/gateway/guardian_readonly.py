@@ -101,8 +101,13 @@ async def _maybe_notify_admins_degraded(
         return False
     key = ",".join(sorted(down_services))
     now_mono = time.monotonic()
-    last = _last_alert_ts.get(key, 0.0)
-    if now_mono - last < _ALERT_COOLDOWN_S:
+    # `None` means "never alerted", not "alerted at monotonic 0" (same trap as
+    # logging_utils.warn_periodically): with a 0.0 sentinel a freshly booted
+    # host -- a CI runner, a just-restarted box -- looked like it had already
+    # alerted, so the first real outage alert was suppressed until the machine
+    # had been up for the whole cooldown.
+    last = _last_alert_ts.get(key)
+    if last is not None and now_mono - last < _ALERT_COOLDOWN_S:
         return False
     _last_alert_ts[key] = now_mono
     label = ", ".join(s.replace("_", " ") for s in down_services)
