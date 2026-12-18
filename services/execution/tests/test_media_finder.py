@@ -447,6 +447,100 @@ async def test_audiobookshelf_is_matched_by_the_shared_title_rules_not_its_liter
     assert [(c.kind, c.ident) for c in author] == [("author", "Ann Writer")]
 
 
+# --------------------------------------------------------------------------- #
+# A book of a series, said by its number or its subtitle                        #
+# --------------------------------------------------------------------------- #
+
+def _moon_hollow() -> list[dict]:
+    """A library of a series, shaped as the Audiobookshelf catalogue lists it: the fourth
+    book's title says nothing of its number, and one book stands outside the series."""
+    return [
+        {"id": "dd-1", "kind": "audiobook", "title": "Moon Garden (Unabridged)", "subtitle": "The Hidden Door",
+         "author": "Rowan Iris", "series": ["Moon Garden"], "series_positions": [1], "series_index": 1, "added": 1},
+        {"id": "dd-2", "kind": "audiobook", "title": "Moon Garden 2 (Unabridged)", "subtitle": "The Lost Key",
+         "author": "Rowan Iris", "series": ["Moon Garden"], "series_positions": [2], "series_index": 2, "added": 2},
+        {"id": "dd-3", "kind": "audiobook", "title": "Moon Garden 3 (Unabridged)", "subtitle": "The Quiet Storm",
+         "author": "Rowan Iris", "series": ["Moon Garden"], "series_positions": [3], "series_index": 3, "added": 3},
+        {"id": "dd-4", "kind": "audiobook", "title": "The Whispering Walls (Unabridged)",
+         "subtitle": "The Whispering Walls", "author": "Rowan Iris", "series": ["Moon Garden"],
+         "series_positions": [4], "series_index": 4, "added": 4},
+        {"id": "dd-5", "kind": "audiobook", "title": "Harbor Lights (Unabridged)", "subtitle": "Notes From a Journey",
+         "author": "Rowan Iris", "series": [], "series_positions": [], "series_index": None, "added": 5},
+    ]
+
+
+async def _abs_play(said: str) -> tuple[str, object]:
+    """"played dd-4" when find_and_play, searching the real catalogue routes, plays the book."""
+    played = AsyncMock(side_effect=lambda cand, *_a, **_k: ExecutionResult.ok(f"played {cand.ident}", service="t"))
+    with patch.object(mf, "abs_catalogue", new=AsyncMock(return_value=_moon_hollow())), \
+            patch.object(mf, "target_facts", new=AsyncMock(return_value=(False, "Den Speaker"))), \
+            patch.object(mf, "discover_sources", new=AsyncMock(return_value=_ready("audiobookshelf"))), \
+            patch.object(mf, "corrected_query", new=AsyncMock(return_value=None)), \
+            patch.object(mf, "play_candidate", new=played):
+        result = await mf.find_and_play(_req(said), "media_player.den", _req(said).user_context)
+    return result.message, played
+
+
+@pytest.mark.parametrize("said", ["Moon Garden Book 4", "Moon Garden 4", "Moon Garden number four",
+                                  "the fourth Moon Garden book"])
+@pytest.mark.asyncio
+async def test_a_book_of_a_series_is_found_by_the_number_said_however_it_is_spoken(said):
+    with patch.object(mf, "abs_catalogue", new=AsyncMock(return_value=_moon_hollow())):
+        found = await mf.search_audiobookshelf(ctx(), said)
+    assert [(c.kind, c.ident) for c in found] == [("audiobook", "dd-4")]
+    best = mf.decide(mf.score_candidates(found, said)).best
+    assert (best.kind, best.ident) == ("audiobook", "dd-4")
+    assert best.extra["series_index"] == 4 and best.extra["series"] == "Moon Garden"
+
+
+@pytest.mark.parametrize(("said", "ident"), [
+    ("Moon Garden Book 4", "dd-4"), ("Moon Garden 4", "dd-4"),
+    ("Moon Garden 1", "dd-1"),      # the title of book 1 says no number
+    ("Moon Garden 2", "dd-2"), ("Moon Garden Three", "dd-3"),
+])
+@pytest.mark.asyncio
+async def test_each_number_plays_its_own_book_even_when_re_ranked_end_to_end(said, ident):
+    message, _played = await _abs_play(said)
+    assert message == f"played {ident}"
+
+
+@pytest.mark.parametrize(("said", "ident"), [
+    ("The Hidden Door", "dd-1"), ("The Lost Key", "dd-2"), ("The Whispering Walls", "dd-4"),
+    ("Notes From a Journey", "dd-5"),  # a subtitle outside any series
+])
+@pytest.mark.asyncio
+async def test_an_audiobook_is_found_by_its_subtitle(said, ident):
+    message, _played = await _abs_play(said)
+    assert message == f"played {ident}"
+
+
+@pytest.mark.asyncio
+async def test_saying_the_series_alone_still_lists_it_and_plays_the_first_book():
+    with patch.object(mf, "abs_catalogue", new=AsyncMock(return_value=_moon_hollow())):
+        found = await mf.search_audiobookshelf(ctx(), "Moon Garden")
+    assert sorted((c.kind, c.ident) for c in found) == [("audiobook", "dd-1"), ("audiobook", "dd-2"),
+                                                        ("audiobook", "dd-3"), ("series", "Moon Garden")]
+    best = mf.decide(mf.score_candidates(found, "Moon Garden")).best
+    assert (best.kind, best.ident) == ("audiobook", "dd-1")
+
+
+@pytest.mark.asyncio
+async def test_an_unrelated_title_matches_nothing_in_the_series_library():
+    with patch.object(mf, "abs_catalogue", new=AsyncMock(return_value=_moon_hollow())):
+        found = await mf.search_audiobookshelf(ctx(), "Wander the Long Road")
+    assert found == []
+
+
+@pytest.mark.asyncio
+async def test_a_series_number_and_a_subtitle_survive_the_second_scoring_of_the_rank():
+    cand = C("audiobookshelf", "audiobook", "The Whispering Walls (Unabridged)", "dd-4",
+             extra={"subtitle": "The Whispering Walls", "series": "Moon Garden", "series_index": 4})
+    (scored,) = mf.score_candidates([cand], "Moon Garden Book 4")
+    assert scored.score >= 0.7
+    (again,) = mf.score_candidates([C(**scored.as_pick())], "Moon Garden Book 4")
+    assert again.score == scored.score and again.as_pick()["extra"]["series_index"] == 4
+
+
 def test_the_same_audiobook_with_a_subtitle_in_music_assistant_is_one_item():
     found = [C("audiobookshelf", "audiobook", "Moon Garden (Unabridged)", "abs-1"),
              C("music_assistant", "audiobook", "Moon Garden (Unabridged) | A Subtitle", "library://audiobook/1")]

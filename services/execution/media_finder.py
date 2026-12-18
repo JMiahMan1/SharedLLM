@@ -38,10 +38,12 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from services.common.media_titles import (
+    NEAR_EXACT,
     artists_match,
     clean_title,
     main_title,
     normalize,
+    series_position_score,
     sounds_like,
     tidy_by,
     title_score,
@@ -246,12 +248,22 @@ def score_candidates(cands: list[Candidate], query: str, by: str = "") -> list[C
 
     The artist or author counts when it is the same name or sounds like it ("Return by the
     Great Evens" is the song by The Gray Havens), and one of several credited is enough
-    ("Up by Example Singer" is the song by "Example Singer & Other Voice").
+    ("Up by Example Singer" is the song by "Example Singer & Other Voice"). An Audiobookshelf
+    candidate carries its subtitle and its series position (``extra``): a number said with a
+    series name picks that book of the series ("Moon Garden Book 4"), and a subtitle may be
+    said instead of the title.
     """
     short = is_short_title(query)
     for c in cands:
         cap = {"series": 0.97, "author": 0.96}.get(c.kind, 1.0)
         c.score = title_score(query, c.title, cap=cap)
+        extra = c.extra or {}
+        sub = str(extra.get("subtitle") or "")
+        if sub:
+            c.score = max(c.score, title_score(query, sub, cap=cap * NEAR_EXACT))
+        if extra.get("series") and extra.get("series_index") is not None:
+            c.score = max(c.score, series_position_score(query, str(extra["series"]),
+                                                          extra["series_index"], cap=cap))
         if short and c.kind not in ("artist", "author") and normalize(query) != normalize(main_title(c.title)):
             c.score = min(c.score, PLAY_THRESHOLD - 0.1)
         if by:
@@ -573,20 +585,42 @@ _abs_catalogues: dict[str, tuple[float, list[dict]]] = {}
 _CATALOGUE_FLOOR = 0.5
 
 
-def _series_names(meta: dict) -> list[str]:
-    """"Moon Garden" from "Moon Garden #1"; several when an item is in several series."""
-    names = []
+def _series_position(text: Any) -> int | float | None:
+    """4 from "#4"; a half position stays ("#4.5"), and none when there is no number."""
+    m = re.search(r"\d+(?:\.\d+)?", str(text or ""))
+    if not m:
+        return None
+    value = float(m.group(0))
+    return int(value) if value.is_integer() else value
+
+
+def _series_entries(meta: dict) -> list[tuple[str, int | float | None]]:
+    """"("Moon Garden", 4) from seriesName "Moon Garden #4"; several when an item is in several series.
+
+    Audiobookshelf also lists series as entries (a "series" with a "name", its position under
+    "position" or "sequence"), so the position is read from either shape when it is there:
+    a book whose title says nothing of its number can still be found as "Moon Garden Book 4".
+    """
+    entries: list[tuple[str, int | float | None]] = []
     raw = meta.get("seriesName") or ""
     parts = re.split(r",\s*(?=[^,]*#)", raw) if "#" in raw else ([raw] if raw else [])
     for part in parts:
         name = _SERIES_NUMBER.sub("", part).strip()
-        if name and name not in names:
-            names.append(name)
+        found = _SERIES_NUMBER.search(part)
+        position = _series_position(found.group(0) if found else None)
+        if name and (name, position) not in entries:
+            entries.append((name, position))
     for entry in meta.get("series") or []:
-        name = str(entry.get("name") or "").strip() if isinstance(entry, dict) else ""
-        if name and name not in names:
-            names.append(name)
-    return names
+        if not isinstance(entry, dict):
+            continue
+        inner = entry.get("series") if isinstance(entry.get("series"), dict) else {}
+        name = str(inner.get("name") or entry.get("name") or "").strip()
+        position = _series_position(entry.get("position") if entry.get("position") is not None
+                                    else entry.get("sequence") if entry.get("sequence") is not None
+                                    else inner.get("position"))
+        if name and (name, position) not in entries:
+            entries.append((name, position))
+    return entries
 
 
 async def _abs_login(ctx) -> tuple[str, str]:
@@ -631,10 +665,15 @@ async def abs_catalogue(ctx) -> list[dict]:
             if not podcast and _is_unplayable_abs_book(item):
                 continue
             meta = (item.get("media") or {}).get("metadata") or {}
+            entries = [] if podcast else _series_entries(meta)
             items.append({"id": item["id"], "kind": "podcast" if podcast else "audiobook",
                           "title": str(meta.get("title") or ""),
+                          "subtitle": str(meta.get("subtitle") or ""),
                           "author": str(meta.get("authorName") or meta.get("author") or ""),
-                          "series": [] if podcast else _series_names(meta),
+                          "series": [name for name, _position in entries],
+                          "series_positions": [position for _name, position in entries],
+                          "series_index": next((position for _n, position in entries
+                                                if position is not None), None),
                           "added": item.get("addedAt") or 0})
     _abs_catalogues[url] = (time.monotonic(), items)
     return items
@@ -645,13 +684,40 @@ async def search_audiobookshelf(ctx, query: str) -> list[Candidate]:
 
     Matched against the library's own catalogue rather than Audiobookshelf's search, which
     is literal: "Sunny B Days" does not find "Sunny B. Days", nor "first chronicle" "1 Chronicle".
+    An audiobook is also named by its subtitle, and by where it sits in a series ("Moon Garden
+    Book 4", "Moon Garden number four"), which the catalogue keeps from the library metadata:
+    a book whose title says nothing of its number can still be found by it.
     """
     out: list[Candidate] = []
     series: dict[str, str] = {}
     authors: dict[str, str] = {}
     for item in await abs_catalogue(ctx):
-        if title_score(query, item["title"]) >= _CATALOGUE_FLOOR:
-            out.append(Candidate("audiobookshelf", item["kind"], item["title"], item["id"], by=item["author"]))
+        if item["kind"] == "audiobook":
+            extra: dict[str, Any] = {}
+            sub = str(item.get("subtitle") or "")
+            if sub:
+                extra["subtitle"] = sub
+            pairs = [(name, pos) for name, pos in zip(item.get("series") or [],
+                                                      item.get("series_positions") or [], strict=False)
+                     if pos is not None]
+            score = title_score(query, item["title"])
+            if sub:
+                score = max(score, title_score(query, sub, cap=NEAR_EXACT))
+            score = max(score, max((series_position_score(query, name, pos) for name, pos in pairs),
+                                   default=0.0))
+            if score >= _CATALOGUE_FLOOR:
+                said = next(((name, pos) for name, pos in pairs
+                             if series_position_score(query, name, pos) > 0.0), None)
+                if said is None and pairs:
+                    said = pairs[0]
+                if said:
+                    extra["series"], extra["series_index"] = said
+                out.append(Candidate("audiobookshelf", item["kind"], item["title"], item["id"],
+                                     by=item["author"], extra=extra))
+        else:
+            if title_score(query, item["title"]) >= _CATALOGUE_FLOOR:
+                out.append(Candidate("audiobookshelf", item["kind"], item["title"], item["id"],
+                                     by=item["author"]))
         for name in item["series"]:
             if title_score(query, name) >= _CATALOGUE_FLOOR:
                 series.setdefault(normalize(name), name)
