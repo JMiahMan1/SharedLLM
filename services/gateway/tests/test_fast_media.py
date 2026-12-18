@@ -312,11 +312,57 @@ def test_a_named_device_still_wins_over_the_satellite(monkeypatch):
     assert payload["entity_id"] == KITCHEN and payload["query"] == "Example Band"
 
 
-def test_without_a_satellite_speaker_the_last_player_is_used_as_before(monkeypatch):
+def test_without_a_satellite_speaker_the_room_is_asked_not_the_last_player(monkeypatch):
+    """No device named at a voice satellite without its own speaker: the satellite's room decides.
+
+    The household's last-used player — some other room's, e.g. an office one — is never the default.
+    """
     voice = {k: v for k, v in VOICE.items() if k != "media_player"}
     _, executed = _ask(monkeypatch, "play Example Band", "play_media", voice=voice, cache=TV)
     [(_, payload)] = executed
-    assert payload["entity_id"] == TV
+    assert payload["entity_id"] is None
+    assert payload["device_name"] == "Den"
+
+
+def test_no_device_named_never_reaches_a_previously_active_other_room(monkeypatch):
+    """A satellite without its own speaker and an office player that was playing before: the den still plays."""
+    office = _player("media_player.office_denon", "Office Denon AV")
+    voice = {k: v for k, v in VOICE.items() if k != "media_player"}
+    _, executed = _ask(monkeypatch, "play Example Band", "play_media", voice=voice, players=[*PLAYERS, office],
+                       cache=office["entity_id"])
+    [(_, payload)] = executed
+    assert payload["entity_id"] is None and payload["device_name"] == "Den"
+
+
+def test_the_local_room_named_is_the_initiating_device_not_another_room(monkeypatch):
+    """'Play music in the den' at the den: the den's own device plays, not an office one named Denon."""
+    office = _player("media_player.office_denon", "Office Denon AV")
+    _, executed = _ask(monkeypatch, "play some music in the den", "play_media", voice=VOICE,
+                       players=[*PLAYERS, office], cache=office["entity_id"])
+    [(path, payload)] = executed
+    assert path == "/media/play"
+    assert payload["entity_id"] == SAT_SPEAKER
+    assert payload["query"] is None and payload["media_type"] == "music"
+
+
+def test_the_local_room_named_without_a_satellite_speaker_stays_in_the_room(monkeypatch):
+    """'Play music in the den' at the den without a usable own speaker: the den's device, never the office."""
+    office = _player("media_player.office_denon", "Office Denon AV")
+    voice = {k: v for k, v in VOICE.items() if k != "media_player"}
+    _, executed = _ask(monkeypatch, "play some music in the den", "play_media", voice=voice,
+                       players=[*PLAYERS, office], cache=office["entity_id"])
+    [(_, payload)] = executed
+    assert payload["entity_id"] is None
+    assert payload["device_name"] == "den"
+
+
+def test_another_room_named_still_wins(monkeypatch):
+    """'Play music in the office' from the den: the office device was asked for explicitly."""
+    office = _player("media_player.office_denon", "Office Denon AV")
+    _, executed = _ask(monkeypatch, "play some music in the office", "play_media", voice=VOICE,
+                       players=[*PLAYERS, office], cache=SAT_SPEAKER)
+    [(_, payload)] = executed
+    assert payload["entity_id"] == office["entity_id"]
 
 
 def test_a_media_player_claimed_by_an_outside_caller_is_ignored(monkeypatch):

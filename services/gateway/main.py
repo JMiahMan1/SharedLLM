@@ -1781,6 +1781,34 @@ def is_likely_video_request(query: str) -> bool:
     return any(signal in q for signal in video_signals)
 
 
+def _norm_room(value: str | None) -> str:
+    """A room phrase comparable word for word: lower case, "the/my/our" dropped, spaces collapsed."""
+    return " ".join(re.sub(r"^(?:the|my|our)\s+", "", (value or "").strip(), flags=re.IGNORECASE).lower().split())
+
+
+def _said_local_room(named_place: str | None, voice_context: dict | None) -> bool:
+    """Whether a place named in a request is the room the request was spoken in.
+
+    "Play some music in the den" at the den's satellite is not a device request: the room named is
+    the one the request came from, so the initiating local device plays — never another room's
+    similarly named player (a room word that is part of some other device's name).
+    """
+    if not isinstance(voice_context, dict):
+        return False
+    room = _norm_room(named_place)
+    here = {_norm_room(voice_context.get("area")), _norm_room(voice_context.get("area_id"))} - {""}
+    if not room or not here:
+        return False
+    if room in here:
+        return True
+    # Another name of the same room ("the cookhouse" for the kitchen) counts too.
+    for meta in getattr(engine, "device_meta", {}).values():
+        names = {_norm_room(str(n)) for n in (meta.get("area"), *meta.get("area_aliases", ()))} - {""}
+        if names & here and room in names:
+            return True
+    return False
+
+
 def extract_volume_level(query: str) -> float | None:
     """Parse a spoken volume level into 0..1, or None when the query sets no number."""
     q = (query or "").strip().lower()
@@ -5696,12 +5724,16 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
         # Admin > Voice satellites: where media asked for at a satellite plays when no device is named.
         # "this_device" (the default) is the satellite's own speaker; "last_used" keeps the household's
         # last player. Anything else is a misconfiguration: said in the log, the default used.
-        if sat_player:
+        # The setting is read whenever a voice device is on the line: a satellite without a usable
+        # own speaker still follows it.
+        playback = None
+        if voice_context:
             playback = (await fetch_global_setting("voice_satellite_playback", "this_device")).strip() or "this_device"
             if playback not in fast_media.SATELLITE_PLAYBACK:
                 log.error(f"[FastPath] voice_satellite_playback is {playback!r}, not one of "
                           f"{sorted(fast_media.SATELLITE_PLAYBACK)}: using this_device")
-            elif playback == "last_used":
+                playback = "this_device"
+            elif playback == "last_used" and sat_player:
                 sat_player, sat_state = None, None
 
         # Attempt entity extraction/resolution for control intents
@@ -5712,9 +5744,23 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
             # "Play X on YouTube" at a satellite with no device named: the satellite's own speaker, where
             # execution plays the video's sound, or asks which TV when a video was asked for.
             youtube_here = media_type == "video" and "youtube" in query.lower() and not named_place
-            if sat_player and (media_type != "video" or youtube_here) and not named_place:
+            # A room phrase that is the room the request was spoken in ("in the den" at the den) is not
+            # a device request: the initiating local device plays, never another room's.
+            local_room = _said_local_room(named_place, voice_context)
+            if sat_player and (media_type != "video" or youtube_here) and (not named_place or local_room):
                 resolved_entity = sat_player
                 log.info(f"[FastPath] no device named; playing on the satellite's own speaker {sat_player}")
+            elif voice_context and playback != "last_used" and media_type != "video" \
+                    and (not named_place or local_room) \
+                    and (voice_context.get("satellite") or voice_context.get("media_player")
+                         or voice_context.get("area")):
+                # A voice request naming no device (or only its own room) at a device without a usable
+                # own speaker: the initiating device's room decides, resolved by execution's area
+                # index. The household's last-used player — some other room's, e.g. the office — must
+                # not be the default (Admin > Voice satellites: "this_device", the default).
+                resolved_entity = None
+                log.info(f"[FastPath] voice request with no device named: target left to "
+                         f"device_name {(named_place or voice_context.get('area'))!r}")
             else:
                 resolved_entity = resolve_media_target(query, media_entities or [], media_type, cached_device_id,
                                                        requested_device=named_place)
