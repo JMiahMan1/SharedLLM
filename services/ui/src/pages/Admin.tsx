@@ -89,13 +89,15 @@ import AdminPeople from '../components/admin/AdminPeople';
 import NetworkPanel from '../components/admin/NetworkPanel';
 import { FirmwarePanel } from '../components/admin/FirmwarePanel';
 import SystemStoragePanel from '../components/admin/SystemStoragePanel';
+import { DeviceAccessPage } from '../components/admin/DeviceAccessPage';
 import { confirmDialog } from '../components/ui/confirmDialog';
 import SignInResetPanel, { TestAccountBadge, UserSignInResetButton } from '../components/admin/SignInResetPanel';
 
-type AdminTab = 'people' | 'users' | 'groups' | 'hardware' | 'firmware' | 'telemetry' | 'storage' | 'network' | 'intercom' | 'raven' | 'settings' | 'database' | 'services' | 'bible';
+type AdminTab = 'people' | 'users' | 'device-access' | 'groups' | 'hardware' | 'firmware' | 'telemetry' | 'storage' | 'network' | 'intercom' | 'raven' | 'settings' | 'database' | 'services' | 'bible';
 
 const tabs: { id: AdminTab; label: string; icon: React.ElementType; path: string }[] = [
   { id: 'users', label: 'Users & Devices', icon: Shield, path: '/admin/users' },
+  { id: 'device-access', label: 'Device Access', icon: Users, path: '/admin/device-access' },
   { id: 'people', label: 'People', icon: UsersRound, path: '/admin/people' },
   { id: 'groups', label: 'Device Groups', icon: Layers, path: '/admin/groups' },
   { id: 'hardware', label: 'Hardware', icon: Cpu, path: '/admin/hardware' },
@@ -112,7 +114,7 @@ const tabs: { id: AdminTab; label: string; icon: React.ElementType; path: string
 ];
 
 /** Tabs that work on the home hub's devices: left out of the tab bar while no hub is connected. */
-const HUB_TABS: ReadonlySet<AdminTab> = new Set<AdminTab>(['groups', 'telemetry']);
+const HUB_TABS: ReadonlySet<AdminTab> = new Set<AdminTab>(['groups', 'telemetry', 'device-access']);
 /** Intercom parts that send to the hub's speakers and TVs. */
 const HUB_INTERCOM_TABS = new Set(['broadcast', 'announce']);
 
@@ -129,6 +131,7 @@ const adminTabFromPathname = (pathname: string): AdminTab => {
   if (pathname.startsWith('/admin/database')) return 'database';
   if (pathname.startsWith('/admin/intercom')) return 'intercom';
   if (pathname.startsWith('/admin/users')) return 'users';
+  if (pathname.startsWith('/admin/device-access')) return 'device-access';
   if (pathname.startsWith('/admin/services')) return 'services';
   if (pathname.startsWith('/admin/bible')) return 'bible';
   if (pathname.startsWith('/admin/people')) return 'people';
@@ -1690,6 +1693,13 @@ const Admin = () => {
       )}
 
       {activeTab === 'people' && <AdminPeople />}
+
+      {activeTab === 'device-access' && (
+        <div className="space-y-6">
+          <DeviceAccessPage users={users} />
+          {anyHub && <EntityProtectionPanel users={users} />}
+        </div>
+      )}
 
       {activeTab === 'bible' && (
         <section className="space-y-6">
