@@ -611,7 +611,12 @@ def match_choice(answer: str, choice: dict) -> dict | None:
     m = _ORDINAL_RE.search(text)
     if m and len(text.split()) <= 4:
         # An ordinal or number beats shared kind words ("book two": every book names "book").
-        idx = _ORDINALS[str(m.group(1)).lower()]
+        # _ORDINAL_RE matches \d{1,2} (up to 99) but _ORDINALS only covers 1-20, so a bare
+        # number not present (e.g. "11", "15") must not raise KeyError: it is not a choice.
+        try:
+            idx = _ORDINALS[str(m.group(1)).lower()]
+        except KeyError:
+            return None
         return options[idx] if -len(options) <= idx < len(options) else None
     return None
 
