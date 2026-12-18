@@ -312,6 +312,29 @@ async def test_a_room_in_a_device_name_picks_the_player_there(monkeypatch):
         await media.resolve_entity(_media_req(device_name="guest room"), HUB, "t")
 
 
+async def test_a_room_named_plays_in_that_room_even_when_another_room_is_playing(monkeypatch):
+    """The room phrase is resolved by the area index: a player left playing in another room never wins.
+
+    This is the path a voice request with no device named takes (the gateway sends the satellite's
+    room as ``device_name``): the previously active player elsewhere must not become the target.
+    """
+    from services.execution.handlers import media
+
+    _serve(monkeypatch, _idx())
+    monkeypatch.setattr(ha_client, "get_states", AsyncMock(return_value=[
+        {"entity_id": "media_player.den_roku", "state": "playing"},
+        {"entity_id": "media_player.den_music", "state": "playing"},
+    ]))
+    by_name = AsyncMock(side_effect=AssertionError("a room is resolved by area, not by name"))
+    monkeypatch.setattr(ha_client, "resolve_entity_by_name", by_name)
+    # "den speaker" at the Den: the Den's speaker, though the Loft's players are both playing.
+    assert await media.resolve_entity(_media_req(device_name="den speaker"), HUB, "t") \
+        == "media_player.porch_speaker"
+    # The Loft asked for music: the Loft's own Music Assistant player, not the Den's active one.
+    assert await media.resolve_entity(_media_req(device_name="the loft"), HUB, "t", "music") \
+        == "media_player.den_music"
+
+
 async def test_with_no_device_named_the_choice_is_among_what_can_play(monkeypatch):
     from services.execution.handlers import media
 
