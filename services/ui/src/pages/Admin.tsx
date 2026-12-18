@@ -1192,7 +1192,13 @@ const Admin = () => {
       )}
 
       {!anyHub && HUB_TABS.has(activeTab) && (
-        <HubNotConnected title={activeTab === 'groups' ? 'Device Groups' : 'Telemetry'} />
+        <HubNotConnected
+          title={
+            activeTab === 'groups' ? 'Device Groups'
+            : activeTab === 'device-access' ? 'Device Access'
+            : 'Telemetry'
+          }
+        />
       )}
 
       {activeTab === 'groups' && anyHub && (
@@ -1694,10 +1700,14 @@ const Admin = () => {
 
       {activeTab === 'people' && <AdminPeople />}
 
-      {activeTab === 'device-access' && (
+      {activeTab === 'device-access' && anyHub && (
         <div className="space-y-6">
+          {/* Device-first access overview; the hub devices panel below keeps voice
+              satellite ownership separate, and shares the ['hub-devices'] query
+              cache so the two panels never double-fetch. */}
           <DeviceAccessPage users={users} />
-          {anyHub && <EntityProtectionPanel users={users} />}
+          <HubDevicesPanel users={users} />
+          <EntityProtectionPanel users={users} />
         </div>
       )}
 
