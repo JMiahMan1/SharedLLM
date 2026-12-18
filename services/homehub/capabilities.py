@@ -422,6 +422,11 @@ def entity_capabilities(hub: Any, entity_id: str) -> dict[str, Any]:
         f in ent.confirmed for f in ("supported_features", "capabilities", "original_device_class")))
     return {
         "entity_id": entity_id, "domain": domain, "platform": platform,
+        #: The registry's unique_id: the integration's own id for this entity. Music Assistant
+        #: names its players by it (the MA player id), so a caller holding a player id can find
+        #: the real entity id here. None for hub-made states with no registry record (persons,
+        #: zones): those have no integration behind them.
+        "unique_id": ent.unique_id if ent is not None else None,
         "integration": entry.domain if entry is not None else platform,
         "device_id": ent.device_id if ent is not None else None,
         #: The parent device's user-facing name (``name_by_user`` then its first alias then its name),

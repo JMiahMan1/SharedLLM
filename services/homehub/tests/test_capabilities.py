@@ -94,6 +94,26 @@ def test_protocol_detail_from_the_unique_id(hub):
                                                                               "key": "light"}
 
 
+def test_the_answer_names_the_registry_unique_id(hub):
+    """The registry's unique_id rides along, so a caller holding an integration's own id
+    (Music Assistant's player id) can find the real entity id."""
+    assert caps.entity_capabilities(hub, "media_player.den_speaker")["unique_id"] == "uid-media_player.den_speaker"
+    # A hub-made state with no registry record (a person, a zone) has none to give.
+    hub.states.set("person.sam", "home", {})
+    assert caps.entity_capabilities(hub, "person.sam")["unique_id"] is None
+
+
+def test_a_music_assistant_players_unique_id_is_its_player_id(hub):
+    """Music Assistant maps players onto media_players by unique_id: the answer carries it
+    so a player id resolves to the entity id the household actually knows."""
+    hub.config_entries["m1"] = ConfigEntry("m1", "music_assistant", "MA")
+    hub.entities["media_player.kitchen_amp"] = EntityEntry("media_player.kitchen_amp", "music_assistant",
+                                                           "up000000000001", "m1")
+    hub.publish("media_player.kitchen_amp", "idle", {"supported_features": 512})
+    cap = caps.entity_capabilities(hub, "media_player.kitchen_amp")
+    assert cap["unique_id"] == "up000000000001" and cap["platform"] == "music_assistant"
+
+
 def test_a_driver_can_add_its_own_abilities(hub):
     hub.drivers["e1"] = SimpleNamespace(entity_abilities=lambda ent: ["announce"] if ent.domain == "cover" else [])
     assert "announce" in caps.abilities_of(hub, "cover.garage")
@@ -138,6 +158,8 @@ def test_the_api(hub):
     assert client.get("/api/homehub/capabilities", headers=H, params={"ability": "fly"}).status_code == 400
     assert client.get("/api/homehub/capabilities", headers=H, params={"area": "Attic"}).status_code == 404
     assert client.get("/api/homehub/capabilities/light.porch_lamp", headers=H).json()["platform"] == "wiz"
+    assert client.get("/api/homehub/capabilities/media_player.den_speaker", headers=H).json()["unique_id"] == \
+        "uid-media_player.den_speaker"
     assert client.get("/api/homehub/capabilities/light.none", headers=H).status_code == 404
     dev = client.get("/api/homehub/capabilities/devices/d-speaker", headers=H).json()
     assert "announce" in dev["abilities"]
