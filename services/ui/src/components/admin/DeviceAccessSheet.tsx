@@ -100,7 +100,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
     invalidate();
     if (result.failed > 0) {
       toast.error(
-        `Finished with ${result.failed} of ${result.total} request(s) failed — some grants may be missing; review the list and retry.`,
+        `Finished with ${result.failed} of ${result.total} request(s) failed - some grants may be missing; review the list and retry.`,
       );
     } else {
       toast.success(successMessage);
@@ -252,7 +252,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
           </p>
         </div>
 
-        {/* Hub device owner — a separate concept from entity access */}
+        {/* Hub device owner - a separate concept from entity access */}
         {hubDevice && (
           <div className="rounded-lg border border-slate-500/20 bg-slate-500/10 p-3" data-testid="hub-owner-section">
             <p className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-300">
@@ -270,7 +270,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
               )}
             </p>
             <p className="mt-1 text-[11px] text-slate-400">
-              The hub owner only controls voice identity, fallback answers, and the device's room — not entity
+              The hub owner only controls voice identity, fallback answers, and the device's room - not entity
               access. Change it in Admin &gt; Users &gt; Hub devices.
             </p>
           </div>
@@ -298,7 +298,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
               >
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-white">@{username}</p>
-                  <p className="text-xs text-emerald-400">Full access — all {deviceEntities.length} entities</p>
+                  <p className="text-xs text-emerald-400">Full access - all {deviceEntities.length} entities</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <Crown size={13} className="text-emerald-400" aria-hidden="true" />
@@ -334,7 +334,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-white">@{person.username}</p>
                   <p className="text-xs text-amber-400">
-                    Custom — {person.granted.length} of {deviceEntities.length} entities
+                    Custom - {person.granted.length} of {deviceEntities.length} entities
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
