@@ -578,6 +578,19 @@ def test_a_list_answer_by_number_or_title_plays_that_book(monkeypatch, _redis, a
     assert fast_media.pending_choice("sam") is None
 
 
+def test_a_number_beyond_the_ordinal_table_returns_none_instead_of_keyerror():
+    # _ORDINAL_RE matches \d{1,2} (up to 99) but _ORDINALS only covers 1-20.
+    # A bare number not in _ORDINALS (e.g. 11, 15, 99) must return None, not raise KeyError.
+    choice = {
+        "options": [
+            {"label": "Alpha One", "words": ["alpha", "one"], "pick": {"ident": "a"}},
+            {"label": "Beta Two", "words": ["beta", "two"], "pick": {"ident": "b"}},
+        ],
+    }
+    for answer in ("11", "15", "99", "number 11", "book 20"):
+        assert fast_media.match_choice(answer, choice) is None
+
+
 def test_play_the_third_book_is_still_an_answer(monkeypatch, _redis):
     # "play" opens the answer; "third" names the option; the book is played, not searched again.
     fast_media.remember_choice("sam", _list_choice())
