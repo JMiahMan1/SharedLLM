@@ -69,22 +69,29 @@ export default function ChatComposer({
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const isPhone = useMediaQuery(PHONE_QUERY);
   const curatorAllowed = workspacePrivacy === 'dev';
-
-  // If workspace switched back to private while Curator was selected, fall back safely.
-  useEffect(() => {
+  const [prevCuratorAllowed, setPrevCuratorAllowed] = useState(curatorAllowed);
+  if (prevCuratorAllowed !== curatorAllowed) {
+    setPrevCuratorAllowed(curatorAllowed);
+    // If workspace switched back to private while Curator was selected, fall back safely.
     if (!curatorAllowed && mode === 'curator') {
       setMode('auto');
     }
-  }, [curatorAllowed, mode]);
+  }
 
-  useEffect(() => {
-    if (!draftSeed) return;
+  const draftSeq = draftSeed?.seq ?? null;
+  const [appliedDraftSeq, setAppliedDraftSeq] = useState<number | null>(null);
+  if (draftSeed && draftSeq !== appliedDraftSeq) {
+    setAppliedDraftSeq(draftSeq);
     setText(draftSeed.text);
     if (draftSeed.mode && (draftSeed.mode !== 'curator' || curatorAllowed)) {
       setMode(draftSeed.mode);
     }
+  }
+
+  useEffect(() => {
+    if (!draftSeed) return;
     inputRef.current?.focus();
-  }, [draftSeed, curatorAllowed]);
+  }, [draftSeed]);
 
   useEffect(() => {
     const el = inputRef.current;
@@ -110,9 +117,11 @@ export default function ChatComposer({
     });
   }, [slashQuery, curatorAllowed]);
 
-  useEffect(() => {
+  const [prevSlashQuery, setPrevSlashQuery] = useState(slashQuery);
+  if (prevSlashQuery !== slashQuery) {
+    setPrevSlashQuery(slashQuery);
     setSlashIndex(0);
-  }, [slashQuery]);
+  }
 
   const applySlashCommand = (cmd: ChatSlashCommand) => {
     if (cmd.mode && (cmd.mode !== 'curator' || curatorAllowed)) {

@@ -1193,16 +1193,17 @@ async def play_audiobook(req: MediaPlayRequest, entity_id: str, ctx) -> Executio
         cast(AudiobookshelfRequest, _ABSRequest("search", query=req.query, limit=5, entity_id=entity_id))
     )
 
-    if search_result.status == "SUCCESS" and search_result.detail:
-        books = search_result.detail.get("books", [])
-        if books:
-            book = books[0]
-            book_id = book.get("id")
-            # Play the book
-            play_result = await abs_handler.handle_audiobookshelf(
-                cast(AudiobookshelfRequest, _ABSRequest("play", book_id=book_id, entity_id=entity_id))
-            )
-            return play_result
+    if search_result.status != "SUCCESS":
+        # A missing login or ABS outage is not "no such book": say what failed.
+        return search_result
+
+    books = (search_result.detail or {}).get("books", [])
+    if books:
+        book_id = books[0].get("id")
+        # Play the book
+        return await abs_handler.handle_audiobookshelf(
+            cast(AudiobookshelfRequest, _ABSRequest("play", book_id=book_id, entity_id=entity_id))
+        )
 
     return ExecutionResult(status="FAILURE", message=f"Could not find audiobook '{req.query}'.", service="media_play")
 

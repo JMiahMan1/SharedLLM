@@ -25,9 +25,10 @@ interface SecretInputProps {
 export default function SecretInput({ value, onChange, saved, onReveal, label, placeholder, disabled, className = '' }: SecretInputProps) {
   const [visible, setVisible] = useState(false);
   const [revealed, setRevealed] = useState<string | null>(null);
+  const [edited, setEdited] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const shown = value !== '' ? value : visible && revealed !== null ? revealed : '';
+  const shown = value !== '' ? value : visible && revealed !== null && !edited ? revealed : '';
 
   const toggle = async () => {
     if (visible) {
@@ -57,8 +58,13 @@ export default function SecretInput({ value, onChange, saved, onReveal, label, p
         disabled={disabled}
         autoComplete="new-password"
         spellCheck={false}
-        // Editing a revealed value starts from it; typing it back unchanged is no edit.
-        onChange={(event) => onChange(revealed !== null && event.target.value === revealed ? '' : event.target.value)}
+        // Editing a revealed value starts from it; once edited (including cleared) it
+        // stays as typed, and typing the original back unchanged is not an edit.
+        onChange={(event) => {
+          setEdited(true);
+          const next = event.target.value;
+          onChange(revealed !== null && next === revealed ? '' : next);
+        }}
         placeholder={saved ? 'Saved (leave blank to keep)' : placeholder ?? `Enter ${label}`}
         className={`glass-input w-full pr-11 ${className}`}
       />

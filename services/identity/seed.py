@@ -70,14 +70,6 @@ if "PYTEST_CURRENT_TEST" not in os.environ and "pytest" not in sys.modules:
 log = logging.getLogger("identity.seed")
 
 
-def _default_global_setting_value(key: str) -> str | None:
-    """The shipped default for a GlobalSetting key, if it has one."""
-    for setting in DEFAULT_GLOBAL_SETTINGS:
-        if setting["key"] == key:
-            return setting["value"]
-    return None
-
-
 def _parse_env_users() -> dict:
     """
     Replicate the legacy get_all_users() logic from app/users.py.
@@ -563,9 +555,9 @@ def seed_from_env(session: Session, force: bool = False) -> int:
             if not existing:
                 session.add(GlobalSetting(key=global_key, value=env_val, description=f"Runtime setting. Seeded from .env {env_key} on first startup."))
                 log.info(f"[seed] Seeded {env_key} -> {global_key}: {env_val}")
-            elif not existing.value or existing.value == _default_global_setting_value(global_key):
-                # An env value replaces the shipped default on first seed, but
-                # never overwrites a value an operator has already changed.
+            elif _is_empty_setting(existing.value):
+                # Only an empty stored value is filled from .env. Any existing
+                # non-empty value, including a shipped default, is the DB's.
                 existing.value = env_val
                 session.add(existing)
                 log.info(f"[seed] Backfilled {global_key} from {env_key}: {env_val}")

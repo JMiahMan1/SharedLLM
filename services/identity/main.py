@@ -416,9 +416,14 @@ def _ensure_schema_upgrades() -> None:
 # Credential sharing policy
 # Every user resolves a service with their OWN credentials. The system default
 # user ("User 1": is_system_default, or id 1, or username "default"; it may
-# have been renamed) additionally owns the shared credentials. Any other user
-# may borrow them for a service only when an admin granted that service to them
-# (UserCredentialShare). Ungranted + unconfigured resolves to None so the
+# have been renamed) additionally owns the shared credentials.
+#
+# Audiobookshelf and Music Assistant always fall back to the system default
+# login when the person has no usable login of their own (see
+# ``_resolve_audiobookshelf_creds`` and ``_resolve_music_assistant_locked``).
+# The remaining services ("home_assistant", "nextcloud") may borrow the shared
+# credentials only when an admin granted that service to them
+# (UserCredentialShare); ungranted + unconfigured resolves to None so the
 # consumer fails loudly rather than acting as the shared account.
 SHARED_CREDENTIAL_SERVICES = (
     "home_assistant",
@@ -533,6 +538,41 @@ def _own_service_creds(user: User, service: str) -> dict[str, str | None]:
     if service == book_metadata.KEY_SERVICE:
         return {book_metadata.KEY_FIELD: _decrypt_field(user.google_books_key_enc)}
     raise ValueError(f"Unknown credential service: {service}")
+
+
+def _abs_login_usable(values: dict[str, str | None]) -> bool:
+    return bool(
+        (values.get("audiobookshelf_api_key") or "").strip()
+        or (
+            (values.get("audiobookshelf_user") or "").strip()
+            and (values.get("audiobookshelf_pass") or "").strip()
+        )
+    )
+
+
+def _resolve_audiobookshelf_creds(
+    session: Session, user: User
+) -> tuple[dict[str, str | None], str, str | None]:
+    """Audiobookshelf login: the person's own when usable, else the system default's.
+
+    A person who saved their own API key or username/password keeps it; if
+    they omitted the server URL, the household default's URL is filled in.
+    With no usable login of their own, the system default login is used as a
+    fallback with no admin grant. The default user itself has only its own.
+    """
+    own = _own_service_creds(user, "audiobookshelf")
+    default_user = None if _is_system_default_user(user) else _system_default_user(session)
+    shared = _own_service_creds(default_user, "audiobookshelf") if default_user and user.id != default_user.id else None
+    if _abs_login_usable(own):
+        merged = dict(own)
+        if not (merged.get("audiobookshelf_url") or "").strip() and shared:
+            default_url = (shared.get("audiobookshelf_url") or "").strip()
+            if default_url:
+                merged["audiobookshelf_url"] = default_url
+        return merged, "own", None
+    if shared and _abs_login_usable(shared):
+        return shared, "household", None
+    return own, "absent", None
 
 
 def _resolve_household_default_creds(
@@ -654,12 +694,14 @@ def _resolve_music_assistant(session: Session, user: User, granted: set[str], *,
 
 def _resolve_music_assistant_locked(session: Session, user: User, granted: set[str], *,
                                     may_provision: bool) -> music_assistant.Resolution:
-    grant = None
-    if "music_assistant" in granted and not _is_system_default_user(user):
+    shared_login = None
+    if not _is_system_default_user(user):
         owner = _system_default_user(session)
         if owner is not None:
             shared = _own_service_creds(owner, "music_assistant")
-            grant = (shared["mass_url"], shared["mass_token"])
+            if shared["mass_url"] or shared["mass_token"]:
+                shared_login = (shared["mass_url"], shared["mass_token"])
+    grant = shared_login if ("music_assistant" in granted and shared_login) else None
     failed_at = _MA_PROVISION_FAILED.get(user.username)
     recently_failed = failed_at is not None and time.monotonic() - failed_at < MA_PROVISION_RETRY_S
     res = music_assistant.resolve(
@@ -669,6 +711,7 @@ def _resolve_music_assistant_locked(session: Session, user: User, granted: set[s
         own_user_id=user.mass_user_id,
         display_name=user.display_name,
         grant=grant,
+        fallback=shared_login,
         may_provision=may_provision and not recently_failed,
     )
     if res.login == "provisioned" and res.token:
@@ -1375,7 +1418,10 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
     credential_sources: dict[str, str] = {}
     shared_owner: str | None = None
     for service in SHARED_CREDENTIAL_SERVICES:
-        values, source, owner = _resolve_service_creds(session, user, service, granted)
+        if service == "audiobookshelf":
+            values, source, owner = _resolve_audiobookshelf_creds(session, user)
+        else:
+            values, source, owner = _resolve_service_creds(session, user, service, granted)
         service_creds[service] = values
         credential_sources[service] = source
         if owner and shared_owner is None:
@@ -1420,8 +1466,14 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
             credential_sources[service] = "household" if any(values.values()) else "absent"
 
     if mass_res.token:
-        credential_sources["music_assistant"] = (
-            "shared" if household else ("granted" if mass_res.login == "granted" else "own"))
+        if household:
+            credential_sources["music_assistant"] = "shared"
+        elif mass_res.login == "granted":
+            credential_sources["music_assistant"] = "granted"
+        elif mass_res.login == "household":
+            credential_sources["music_assistant"] = "household"
+        else:
+            credential_sources["music_assistant"] = "own"
     else:
         credential_sources["music_assistant"] = "absent"
 

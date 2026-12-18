@@ -16,13 +16,16 @@ points are described at the bottom.
    "User 1". Identity identifies it by `is_system_default`, falling back to
    `id == 1` and then `username == "default"` for older rows, so renaming the
    account keeps working.
-3. **A grant lets another user borrow the shared credentials, per service.**
-   Only an admin can create or revoke a grant, and only for services in
-   `SHARED_CREDENTIAL_SERVICES` (`home_assistant`, `music_assistant`,
-   `audiobookshelf`, `nextcloud`).
-4. **No grant, no credentials.** An unconfigured service is reported as
-   unconfigured: the caller gets an error naming the user and the service, not
-   the default user's account and not an empty success.
+3. **Music Assistant and Audiobookshelf fall back to the household default.**
+   A person's own usable login always wins (for Audiobookshelf, their saved
+   key or username/password, with a missing URL filled from the household
+   default). Without a usable login of their own, Identity falls back to the
+   system default user's Music Assistant or Audiobookshelf login automatically;
+   no admin grant is required for that fallback.
+4. **Other services need a grant to borrow shared credentials.** For Home
+   Assistant and Nextcloud (and any other service not listed in rule 3), no
+   grant means unconfigured: the caller gets an error naming the user and the
+   service rather than the default user's account.
 5. **Grants are revocable and recorded.** Each grant stores who granted it,
    when, and an optional note. Emptying the list deletes the grant. Deleting a
    user deletes their grant, so a re-created account starts clean.
@@ -61,7 +64,11 @@ valid keys, and a non-admin write gives a 403. The gateway proxies both routes
 - **Identity** no longer substitutes the system default user's Music Assistant
   credentials for everyone (`use_admin_mass_url` / `use_admin_mass_token` are
   gone); the loop in `/api/resolve` resolves each service through
-  `_resolve_service_creds` and records the source.
+  `_resolve_service_creds`, `_resolve_audiobookshelf_creds`, and
+  `_resolve_music_assistant_locked` and records the source. Music Assistant
+  credentials may still be provisioned per person; household fallback is used
+  when provisioning or their own login is unavailable, and Audiobookshelf uses
+  the household default only when the person has no usable login of their own.
 - **Execution** never borrows. `ServiceNotConfiguredError` is raised by
   `_resolve_mass_ha_creds` and turned into a `status: FAILURE` response that
   names the user, instead of an empty `SUCCESS` with no playlists. The

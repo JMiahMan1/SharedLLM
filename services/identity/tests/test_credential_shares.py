@@ -1,4 +1,4 @@
-"""Per-user service credentials: own creds by default, shared creds only by grant.
+"""Per-user service credentials: own creds first, household fallback where documented.
 
 Policy under test (services/identity/main.py):
 
@@ -6,9 +6,10 @@ Policy under test (services/identity/main.py):
   always used when they are configured.
 * The system default user (``is_system_default``, or id 1, or username
   "default", i.e. "User 1" even after a rename) owns the shared credentials.
-* Any other user only borrows those shared credentials for a service an admin
-  explicitly granted to them. Without a grant the service is simply absent, and
-  the consumer must fail loudly rather than fall back to the admin's account.
+* Audiobookshelf and Music Assistant always fall back to the household default
+  login when a person has no usable login of their own, with no admin grant.
+* Home Assistant and Nextcloud may be borrowed only when an admin explicitly
+  granted that service to the user; without a grant the service is absent.
 """
 import pytest
 from fastapi import Depends
@@ -119,35 +120,35 @@ def test_own_credentials_are_used(client: TestClient, session: Session):
     assert data.get("shared_credential_owner") is None
 
 
-def test_unconfigured_service_is_absent_not_borrowed(client: TestClient):
-    """Bob has no Music Assistant credentials and no grant: the shared token
-    must not leak in (the pre-fix behavior silently fell back to user 1)."""
+def test_unconfigured_music_assistant_uses_household_default_without_a_grant(client: TestClient):
+    """Bob has no Music Assistant credentials; the household default login is
+    always the documented fallback for Music Assistant, with no grant needed."""
     data = _resolve(client, "bob")
-    assert data["mass_url"] is None
-    assert data["mass_token"] is None
-    assert data["credential_sources"]["music_assistant"] == "absent"
+    assert data["mass_url"] == "http://ma.shared:8095"
+    assert data["mass_token"] == "shared-ma-token"
+    assert data["credential_sources"]["music_assistant"] == "household"
     assert data.get("shared_credential_owner") is None
+    # Other shared-able services still need a grant.
+    assert data["nextcloud_url"] is None
 
 
-def test_user_with_nothing_configured_gets_nothing(client: TestClient):
+def test_user_with_nothing_configured_gets_household_abs_and_ma_fallbacks(client: TestClient):
     data = _resolve(client, "casey")
-    for key in (
-        "ha_url",
-        "ha_token",
-        "mass_url",
-        "mass_token",
-        "audiobookshelf_url",
-        "audiobookshelf_api_key",
-        "nextcloud_url",
-        "nextcloud_pass",
-    ):
+    # Audiobookshelf and Music Assistant always fall back to the household login.
+    assert data["audiobookshelf_url"] == "http://abs.shared"
+    assert data["audiobookshelf_user"] == "shared-abs-user"
+    assert data["audiobookshelf_api_key"] == "shared-abs-key"
+    assert data["mass_url"] == "http://ma.shared:8095"
+    assert data["mass_token"] == "shared-ma-token"
+    # Home Assistant and Nextcloud still require an admin grant.
+    for key in ("ha_url", "ha_token", "nextcloud_url", "nextcloud_pass"):
         assert data[key] is None, f"{key} must not be borrowed: {data}"
     assert (
         {k: v for k, v in data["credential_sources"].items() if k != "skylight"}
     ) == {
         "home_assistant": "absent",
-        "music_assistant": "absent",
-        "audiobookshelf": "absent",
+        "music_assistant": "household",
+        "audiobookshelf": "household",
         "nextcloud": "absent",
         # The household abuse.ch key needs no grant, but this household has none.
         "abuse_ch": "absent",
@@ -156,6 +157,23 @@ def test_user_with_nothing_configured_gets_nothing(client: TestClient):
     }, data["credential_sources"]
     # Skylight is one shared system account, so it is the documented exception.
     assert data["credential_sources"]["skylight"] == "shared"
+    assert data.get("shared_credential_owner") is None
+
+
+def test_partial_abs_login_keeps_own_key_and_fills_household_url(client: TestClient, session: Session):
+    """Madelyn's live case: an API key without a saved URL uses the household URL."""
+    session.add(User(
+        username="partial",
+        is_admin=False,
+        audiobookshelf_user="partial-user",
+        audiobookshelf_api_key_enc=encrypt("partial-abs-key"),
+    ))
+    session.commit()
+    data = _resolve(client, "partial")
+    assert data["audiobookshelf_url"] == "http://abs.shared"
+    assert data["audiobookshelf_user"] == "partial-user"
+    assert data["audiobookshelf_api_key"] == "partial-abs-key"
+    assert data["credential_sources"]["audiobookshelf"] == "own"
 
 
 def test_granted_user_borrows_only_the_granted_service(client: TestClient, session: Session):
@@ -279,7 +297,7 @@ def test_non_admin_cannot_grant_anything(client: TestClient, session: Session):
     for target in ("bob", "casey"):
         resp = client.put(f"/api/users/{target}/credential-shares", json={"services": ["music_assistant"]})
         assert resp.status_code == 403, f"{target}: {resp.text}"
-    assert _resolve(client, "casey")["mass_url"] is None
+    assert _resolve(client, "casey")["nextcloud_url"] is None
 
 
 def test_grant_list_is_validated(client: TestClient, session: Session):
@@ -294,15 +312,18 @@ def test_grant_list_is_validated(client: TestClient, session: Session):
 
 def test_empty_list_revokes_the_grant(client: TestClient, session: Session):
     _act_as(session, SHARED)
-    client.put("/api/users/casey/credential-shares", json={"services": ["music_assistant"]})
-    assert _resolve(client, "casey")["mass_url"] == "http://ma.shared:8095"
+    client.put("/api/users/casey/credential-shares", json={"services": ["nextcloud"]})
+    assert _resolve(client, "casey")["nextcloud_url"] == "http://nc.shared"
 
     resp = client.put("/api/users/casey/credential-shares", json={"services": []})
     assert resp.status_code == 200
     assert resp.json()["services"] == []
     data = _resolve(client, "casey")
-    assert data["mass_url"] is None
-    assert data["credential_sources"]["music_assistant"] == "absent"
+    assert data["nextcloud_url"] is None
+    assert data["credential_sources"]["nextcloud"] == "absent"
+    # Music Assistant keeps the always-available household default.
+    assert data["mass_token"] == "shared-ma-token"
+    assert data["credential_sources"]["music_assistant"] == "household"
 
 
 def test_unknown_user_is_404(client: TestClient, session: Session):
@@ -326,13 +347,15 @@ def test_user_can_read_own_shares_but_not_another_users(client: TestClient, sess
 
 def test_deleting_a_user_drops_their_grant(client: TestClient, session: Session):
     _act_as(session, SHARED)
-    client.put("/api/users/casey/credential-shares", json={"services": ["music_assistant"]})
+    client.put("/api/users/casey/credential-shares", json={"services": ["nextcloud"]})
     assert client.delete("/api/users/casey").status_code == 200
 
     # Re-create the user: the stale grant must not come back with them.
     session.add(User(username="casey", is_admin=False))
     session.commit()
-    assert _resolve(client, "casey")["mass_url"] is None
+    data = _resolve(client, "casey")
+    assert data["nextcloud_url"] is None
+    assert data["credential_sources"]["nextcloud"] == "absent"
 
 
 def test_deleting_a_user_drops_their_weather_place(client: TestClient, session: Session):

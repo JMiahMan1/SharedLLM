@@ -16,9 +16,11 @@
    variables in `services/config.py`. Settings are edited in Admin > LLM & Settings.
 
 `.env` is **seed-only**: on a fresh install `services/identity/seed.py` turns
-its values into GlobalSetting rows once; after that the database wins. The
-deploy merge (`scripts/merge_env.py`) only appends keys the server's `.env`
-lacks, so a value set on the server is never reverted by a deploy.
+its values into GlobalSetting rows once; after that the database wins. Any
+existing non-empty value in the database is never overwritten by `.env`,
+including a setting still holding its shipped default. The deploy merge
+(`scripts/merge_env.py`) only appends keys the server's `.env` lacks, so a
+value set on the server is never reverted by a deploy.
 
 ## Network-scoped service URLs
 

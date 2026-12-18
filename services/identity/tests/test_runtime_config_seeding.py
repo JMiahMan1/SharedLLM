@@ -56,13 +56,26 @@ def test_runtime_env_values_are_seeded(monkeypatch, identity_db_session):
 
     expected = {
         "workspace_root": _RUNTIME_ENV["WORKSPACE_ROOT"],
-        "workspace_runtime_root": _RUNTIME_ENV["WORKSPACE_RUNTIME_ROOT"],
+        # /workspaces is a real shipped default in the database; .env fills
+        # only blank settings, so it never overrides that existing value.
+        "workspace_runtime_root": _default_settings()["workspace_runtime_root"]["value"],
         "models_dir": _RUNTIME_ENV["MODELS_DIR"],
         "phrasebook_path": _RUNTIME_ENV["PHRASEBOOK_PATH"],
         "announcement_blacklist": _RUNTIME_ENV["ANNOUNCEMENT_BLACKLIST"],
         "gateway_internal_url": _RUNTIME_ENV["GATEWAY_INTERNAL_URL"],
     }
     assert {key: stored[key] for key in expected} == expected
+
+
+def test_runtime_env_never_overwrites_a_stored_default(monkeypatch, identity_db_session):
+    # First startup seeds the shipped default into the database.
+    seed_from_env(identity_db_session)
+    assert _stored_settings(identity_db_session)["workspace_runtime_root"] == "/workspaces"
+
+    # A later restart with an env value must leave the existing DB value alone.
+    monkeypatch.setenv("WORKSPACE_RUNTIME_ROOT", "/srv/runtime-workspaces")
+    seed_from_env(identity_db_session)
+    assert _stored_settings(identity_db_session)["workspace_runtime_root"] == "/workspaces"
 
 
 def test_runtime_env_seed_does_not_overwrite_operator_values(monkeypatch, identity_db_session):

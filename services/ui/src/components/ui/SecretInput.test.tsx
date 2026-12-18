@@ -52,4 +52,21 @@ describe('SecretInput', () => {
     await user.type(screen.getByLabelText('Nextcloud Password'), 'd');
     expect(changes.at(-1)).toBe('abcd');
   });
+
+  it('lets a revealed saved value be cleared and replaced', async () => {
+    const user = userEvent.setup();
+    const changes: string[] = [];
+    render(<Harness saved onReveal={async () => 'old-secret'} onValue={(v) => changes.push(v)} />);
+    await user.click(screen.getByRole('button', { name: /show nextcloud password/i }));
+    const input = screen.getByLabelText('Nextcloud Password');
+    expect(input).toHaveValue('old-secret');
+
+    await user.clear(input);
+    expect(input).toHaveValue('');
+    expect(changes.at(-1)).toBe('');
+
+    await user.type(input, 'new-secret');
+    expect(input).toHaveValue('new-secret');
+    expect(changes.at(-1)).toBe('new-secret');
+  });
 });

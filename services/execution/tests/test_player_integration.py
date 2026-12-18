@@ -712,6 +712,45 @@ class TestFullMediaPlayFlow:
         assert result.status == "SUCCESS"
         assert "Playing" in result.message
 
+    @pytest.mark.asyncio
+    async def test_abs_search_failure_is_not_reported_as_a_missing_book(self, ctx):
+        from services.execution.handlers.media import play_audiobook
+
+        req = MediaPlayRequest(user_context=ctx, entity_id="media_player.bedroom_radio",
+                               query="The Hobbit", media_type="audiobook")
+        search_failure = ExecutionResult(
+            status="FAILURE",
+            message="Audiobookshelf API key or username/password not configured.",
+            service="audiobookshelf",
+        )
+        with patch(
+            "services.execution.handlers.audiobookshelf.handle_audiobookshelf",
+            new=AsyncMock(return_value=search_failure),
+        ):
+            result = await play_audiobook(req, "media_player.bedroom_radio", ctx)
+
+        assert result.status == "FAILURE"
+        assert "API key" in result.message
+        assert "Could not find audiobook" not in result.message
+
+    @pytest.mark.asyncio
+    async def test_abs_search_with_no_books_says_not_found(self, ctx):
+        from services.execution.handlers.media import play_audiobook
+
+        req = MediaPlayRequest(user_context=ctx, entity_id="media_player.bedroom_radio",
+                               query="The Hobbit", media_type="audiobook")
+        empty_search = ExecutionResult(
+            status="SUCCESS", message="Found 0 audiobooks", service="audiobookshelf", detail={"books": []},
+        )
+        with patch(
+            "services.execution.handlers.audiobookshelf.handle_audiobookshelf",
+            new=AsyncMock(return_value=empty_search),
+        ):
+            result = await play_audiobook(req, "media_player.bedroom_radio", ctx)
+
+        assert result.status == "FAILURE"
+        assert result.message == "Could not find audiobook 'The Hobbit'."
+
 
 # ---------------------------------------------------------------------------
 # Gateway Endpoint Tests
