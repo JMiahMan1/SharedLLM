@@ -310,6 +310,23 @@ describe('DeviceAccessSheet', () => {
     expect(grantCalls).toEqual([{ username: 'bob', device_id: 'light.living_room' }]);
   });
 
+  it('filters entities by area name in the picker', async () => {
+    renderSheet({
+      entities: [
+        { ...createEntity(DEVICE, DEVICE), area_id: 'guest_room' },
+        { ...createEntity('light.living_room', DEVICE, 'Living Room Light'), area_id: 'hall' },
+      ],
+      areaNames: { guest_room: 'Guest Room', hall: 'Hall' },
+    });
+
+    fireEvent.click(screen.getByTestId('limit-specific-entities'));
+    fireEvent.change(screen.getByTestId('exception-person-select'), { target: { value: 'bob' } });
+
+    fireEvent.change(screen.getByTestId('entity-picker-search'), { target: { value: 'guest' } });
+    expect(screen.getByTestId(`entity-checkbox-${DEVICE}`)).toBeInTheDocument();
+    expect(screen.queryByTestId('entity-checkbox-light.living_room')).not.toBeInTheDocument();
+  });
+
   it('surfaces partial bulk failures instead of a clean success', async () => {
     seedServer();
     // seedServer resets the failure set, so arm it afterwards.

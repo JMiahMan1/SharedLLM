@@ -2,7 +2,7 @@ import { FC, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Info, RefreshCw, ShieldCheck, Users } from 'lucide-react';
 import { api } from '../../services/api';
-import { getEntities } from '../../lib/dashboards';
+import { getEntities, getRooms } from '../../lib/dashboards';
 import {
   buildDeviceGroups,
   classifyDevicePeople,
@@ -48,6 +48,13 @@ export const DeviceAccessPage: FC<{ users: UserProfile[] }> = ({ users }) => {
     [entitiesQuery.data],
   );
   const hubDevices = useMemo(() => hubDevicesQuery.data ?? [], [hubDevicesQuery.data]);
+  // Same key History.tsx uses for rooms: shared cache, no duplicate request.
+  const roomsQuery = useQuery({ queryKey: ['dashboard', 'rooms'], queryFn: getRooms });
+  const areaNames = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const area of roomsQuery.data?.areas ?? []) map[area.area_id] = area.name;
+    return map;
+  }, [roomsQuery.data]);
 
   const devices = useMemo<DeviceGroup[]>(() => {
     const groups = [...buildDeviceGroups(entities).values()];
@@ -185,6 +192,7 @@ export const DeviceAccessPage: FC<{ users: UserProfile[] }> = ({ users }) => {
           assignments={assignments.filter((a) => sheetDevice.entityIds.includes(a.device_id))}
           users={grantablePeople(users)}
           hubDevices={hubDevices}
+          areaNames={areaNames}
           onClose={() => setSheetDeviceId(null)}
         />
       )}
