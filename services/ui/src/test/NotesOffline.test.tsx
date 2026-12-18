@@ -65,7 +65,11 @@ describe('Notes offline edits', () => {
     await user.type(content, ' Offline line.');
     await waitFor(() => expect(screen.getByTestId('note-save-status')).toHaveTextContent(/offline/i), { timeout: 4000 });
     expect(writes()).toEqual([]);
-    expect(readNoteDrafts('me')['Notes/Trip ideas.md']).toMatchObject({ queued: true, etag: '"v1"' });
+    // The status flips a render before the effect that writes the queued draft
+    // to localStorage, so wait for the draft instead of reading it synchronously.
+    await waitFor(() =>
+      expect(readNoteDrafts('me')['Notes/Trip ideas.md']).toMatchObject({ queued: true, etag: '"v1"' }),
+    );
 
     goOnline();
     await waitFor(() => expect(writes()).toHaveLength(1));
