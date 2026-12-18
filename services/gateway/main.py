@@ -1790,7 +1790,7 @@ def _said_local_room(named_place: str | None, voice_context: dict | None) -> boo
     """Whether a place named in a request is the room the request was spoken in.
 
     "Play some music in the den" at the den's satellite is not a device request: the room named is
-    the one the request came from, so the initiating local device plays — never another room's
+    the one the request came from, so the initiating local device plays, never another room's
     similarly named player (a room word that is part of some other device's name).
     """
     if not isinstance(voice_context, dict):
@@ -5756,7 +5756,7 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
                          or voice_context.get("area")):
                 # A voice request naming no device (or only its own room) at a device without a usable
                 # own speaker: the initiating device's room decides, resolved by execution's area
-                # index. The household's last-used player — some other room's, e.g. the office — must
+                # index. The household's last-used player, some other room's, e.g. the office, must
                 # not be the default (Admin > Voice satellites: "this_device", the default).
                 resolved_entity = None
                 log.info(f"[FastPath] voice request with no device named: target left to "

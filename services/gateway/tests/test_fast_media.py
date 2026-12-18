@@ -315,7 +315,7 @@ def test_a_named_device_still_wins_over_the_satellite(monkeypatch):
 def test_without_a_satellite_speaker_the_room_is_asked_not_the_last_player(monkeypatch):
     """No device named at a voice satellite without its own speaker: the satellite's room decides.
 
-    The household's last-used player — some other room's, e.g. an office one — is never the default.
+    The household's last-used player, some other room's, e.g. an office one, is never the default.
     """
     voice = {k: v for k, v in VOICE.items() if k != "media_player"}
     _, executed = _ask(monkeypatch, "play Example Band", "play_media", voice=voice, cache=TV)
