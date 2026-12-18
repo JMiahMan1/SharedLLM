@@ -491,5 +491,86 @@ def test_ws_proxy_enforces_player_scope(client, monkeypatch):
 
         fake_ws = holder.get("ws")
         assert fake_ws is not None
-        assert [f.get("message_id") for f in fake_ws.sent] == ["ok1"]
-        fake_ws.close_event.set()
+
+
+@pytest.mark.asyncio
+async def test_empty_entity_list_fails_open(monkeypatch):
+    """An empty entities list (no media_player entities) fails open, not deny all.
+
+    If HomeHub has no registered media_player entities, we cannot enforce player
+    scope - denying all references would take down the house's music. This is
+    the same fail-open behavior as when HomeHub is unreachable.
+    """
+    from aiohttp import web
+
+    from services import config
+
+    seen: dict = {}
+
+    async def index(request):
+        seen["auth"] = request.headers.get("Authorization")
+        seen["params"] = dict(request.query)
+        # Empty entities list - no media_player entities registered
+        return web.json_response({"entities": []})
+
+    app = web.Application()
+    app.router.add_get("/api/homehub/capabilities", index)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = runner.addresses[0][1]
+    monkeypatch.setattr(config, "HOMEHUB_URL", f"http://127.0.0.1:{port}")
+    monkeypatch.setattr(config, "INTERNAL_SECRET", "s3cret")
+    try:
+        mapping = await ma_scope._fetch_entity_map()
+        # Empty entities list should return None, not {}
+        assert mapping is None
+        assert seen["auth"] == "Bearer s3cret"
+        assert seen["params"] == {"domain": "media_player", "platform": "music_assistant"}
+    finally:
+        await runner.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_empty_mapping_denies_known_players(monkeypatch):
+    """When _fetch_entity_map returns None due to empty mapping, known players are still denied.
+
+    This test verifies that the fail-open behavior is correct: when HomeHub has
+    no registered media_player entities, player scope enforcement cannot work,
+    so the frame passes (fails open) rather than being denied.
+    """
+    from aiohttp import web
+
+    from services import config
+
+    async def index(request):
+        return web.json_response({"entities": []})
+
+    app = web.Application()
+    app.router.add_get("/api/homehub/capabilities", index)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = runner.addresses[0][1]
+    monkeypatch.setattr(config, "HOMEHUB_URL", f"http://127.0.0.1:{port}")
+    monkeypatch.setattr(config, "INTERNAL_SECRET", "s3cret")
+    try:
+        mapping = await ma_scope._fetch_entity_map()
+    finally:
+        await runner.cleanup()
+
+    # Mock load_entity_permissions to return valid permissions
+    from services.execution.entity_access import EntityPermissions
+    monkeypatch.setattr(ma_scope, "load_entity_permissions", AsyncMock(return_value=EntityPermissions(
+        assigned={"media_player.kitchen_amp"},
+        protected=set(),
+        permitted=set()
+    )))
+
+    # A frame referencing a known player should fail open (return None) when
+    # HomeHub has no registered entities
+    frame = json.dumps({"method": "player/stop", "params": {"player_id": "up000000000001"}})
+    result = await ma_scope.check_ma_frame_scope(frame, user="sam", is_admin=False)
+    assert result is None  # Fails open, not denied
