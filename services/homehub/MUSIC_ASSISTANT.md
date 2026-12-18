@@ -136,7 +136,14 @@ server (no ingress, its own webserver on 8095, already enabled: `core.webserver.
   with an admin token, for example the SharedLLM token (user `arivera`, role admin), over the API:
   `{"command": "auth/user/update", "args": {"user_id": "<arivera's user_id>", "password": "<8+ chars>"}}`
   (send it on `/ws` after `auth`, or `POST /api` with `Authorization: Bearer <token>`; `auth/users` lists
-  user ids). Then sign in at `http://192.0.2.205:8095` as `arivera`.
+  user ids). Then sign in at `http://192.0.2.205:8095` as `arivera`. In the stack, admins set these
+  passwords under Accounts & Integrations > Music Assistant accounts.
+- **Linking the hub into MA picks a reachable address.** `POST /hub/music_assistant/link_ha` hands MA the
+  hub's address and a fresh service login, preferring, in order: `HOMEHUB_EXTERNAL_URL`, then
+  `EXECUTION_EXTERNAL_HOST` (with `HOMEHUB_PORT`), then `HOMEHUB_LOCAL_URL`, and only as a last resort the
+  loopback address. MA advertises a "sign in with Home Assistant" button whose origin is that same address
+  (it cannot be switched off remotely), so a loopback answer carries `browser_signin`: sign in with local
+  Music Assistant passwords instead of that button.
 
 ## 5. Pointing homehub and Jarvis at it
 

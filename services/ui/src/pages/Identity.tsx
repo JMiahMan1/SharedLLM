@@ -36,7 +36,7 @@ import SystemValueHint from '../components/ui/SystemValueHint';
 import { credentialPayload, inUse, integrationFor, isSecretKey, missingFields, prefill, type Defaults } from '../lib/credentialForm';
 import HelpTooltip from '../components/ui/HelpTooltip';
 import { SharedCredentialsCard } from '../components/admin/SharedCredentialsCard';
-import { MusicAssistantUsersCard } from '../components/admin/MusicAssistantUsersCard';
+import { MusicAssistantAccountsSection } from '../components/admin/MusicAssistantAccountsSection';
 import CompanionDevicesPanel from '../components/settings/CompanionDevicesPanel';
 import VoiceSignaturePanel from '../components/settings/VoiceSignaturePanel';
 import SpotifyLinkPanel from '../components/settings/SpotifyLinkPanel';
@@ -412,10 +412,9 @@ const IntegrationTile: FC<IntegrationTileProps> = ({ name, icon: Icon, color, co
             />
           )}
 
-          {/* The logins people open Music Assistant itself with. Jarvis makes an
-              account for each member but signs in with a token, so their password
-              is a random one until an administrator sets it here. */}
-          {isAdmin && <MusicAssistantUsersCard />}
+          {/* The logins people open Music Assistant itself with live on the
+              Integrations page for admins (MusicAssistantAccountsSection),
+              not inside whichever integration modal happens to be open. */}
 
           {testResult && (
             <div className={`p-4 rounded-xl flex items-center gap-3 border ${
@@ -805,6 +804,12 @@ const Identity = () => {
               <BookCatalogueTile id="google_books" userData={fullUser} />
               <BookCatalogueTile id="open_library" userData={fullUser} />
             </div>
+
+            {/* Music Assistant's own logins, discoverable from this page for
+                admins: Jarvis gives each member an account with a random
+                password nobody knows, so an administrator sets a real password
+                here before that person signs in. */}
+            <MusicAssistantAccountsSection isAdmin={!!fullUser?.is_admin} />
           </section>
 
           <section>
