@@ -103,6 +103,22 @@ export function coveredEntityCount(customUsers: DevicePersonAccess[]): number {
   return covered.size;
 }
 
+function countWord(n: number): string {
+  return n === 1 ? '1 person' : `${n} people`;
+}
+
+/** Card summary per spec: "Full access: N people; Custom: N people / M of K entities" or "None". */
+export function deviceSummaryText(summary: DeviceAccessSummary, entityCount: number): string {
+  const parts: string[] = [];
+  if (summary.fullUsers.length > 0) parts.push(`Full access: ${countWord(summary.fullUsers.length)}`);
+  if (summary.customUsers.length > 0) {
+    parts.push(
+      `Custom: ${countWord(summary.customUsers.length)} / ${coveredEntityCount(summary.customUsers)} of ${entityCount} entities`,
+    );
+  }
+  return parts.length > 0 ? parts.join('; ') : 'None';
+}
+
 /** Friendly display name for an entity, falling back to its id. */
 export function getFriendlyName(
   entityId: string,

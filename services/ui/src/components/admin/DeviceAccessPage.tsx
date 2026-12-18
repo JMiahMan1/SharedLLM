@@ -6,7 +6,7 @@ import { getEntities } from '../../lib/dashboards';
 import {
   buildDeviceGroups,
   classifyDevicePeople,
-  coveredEntityCount,
+  deviceSummaryText,
   type DeviceAccessSummary,
   type DeviceGroup,
   type DeviceSourceEntity,
@@ -34,22 +34,6 @@ function grantablePeople(users: UserProfile[]): UserProfile[] {
   return users.filter((u) => !u.is_system_default && !u.is_test_account);
 }
 
-function countWord(n: number): string {
-  return n === 1 ? '1 person' : `${n} people`;
-}
-
-/** Card summary per spec: "Full access: N people; Custom: N people / M of K entities" or "None". */
-export function deviceSummaryText(summary: DeviceAccessSummary, entityCount: number): string {
-  const parts: string[] = [];
-  if (summary.fullUsers.length > 0) parts.push(`Full access: ${countWord(summary.fullUsers.length)}`);
-  if (summary.customUsers.length > 0) {
-    parts.push(
-      `Custom: ${countWord(summary.customUsers.length)} / ${coveredEntityCount(summary.customUsers)} of ${entityCount} entities`,
-    );
-  }
-  return parts.length > 0 ? parts.join('; ') : 'None';
-}
-
 export const DeviceAccessPage: FC<{ users: UserProfile[] }> = ({ users }) => {
   const [sheetDeviceId, setSheetDeviceId] = useState<string | null>(null);
 
@@ -58,9 +42,12 @@ export const DeviceAccessPage: FC<{ users: UserProfile[] }> = ({ users }) => {
   // Same key HubDevicesPanel uses: shared cache, no duplicate request.
   const hubDevicesQuery = useQuery({ queryKey: ['hub-devices'], queryFn: () => api.getHubDevices() });
 
-  const assignments = assignmentsQuery.data ?? [];
-  const entities = (entitiesQuery.data ?? []) as unknown as DeviceSourceEntity[];
-  const hubDevices = hubDevicesQuery.data ?? [];
+  const assignments = useMemo(() => assignmentsQuery.data ?? [], [assignmentsQuery.data]);
+  const entities = useMemo(
+    () => (entitiesQuery.data ?? []) as unknown as DeviceSourceEntity[],
+    [entitiesQuery.data],
+  );
+  const hubDevices = useMemo(() => hubDevicesQuery.data ?? [], [hubDevicesQuery.data]);
 
   const devices = useMemo<DeviceGroup[]>(() => {
     const groups = [...buildDeviceGroups(entities).values()];
@@ -126,7 +113,7 @@ export const DeviceAccessPage: FC<{ users: UserProfile[] }> = ({ users }) => {
         <p className="flex items-start gap-2">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
           <span>
-            <strong className="font-semibold text-slate-200">Device access vs. Hub owner</strong> — hub device owners
+            <strong className="font-semibold text-slate-200">Device access vs. Hub owner</strong> - hub device owners
             (voice satellites, speakers, TVs) are configured on the Hub devices panel and only control voice identity,
             fallback answers, and the device's room. Entity access below controls who can use the device's entities.
           </span>
@@ -134,7 +121,7 @@ export const DeviceAccessPage: FC<{ users: UserProfile[] }> = ({ users }) => {
         <p className="mt-2 flex items-start gap-2">
           <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-300" aria-hidden="true" />
           <span>
-            <strong className="font-semibold text-slate-200">Entity Protection takes precedence</strong> — an entity
+            <strong className="font-semibold text-slate-200">Entity Protection takes precedence</strong> - an entity
             lock (shield) blocks use even for people granted access here; unlocking requires the Entity protection
             panel below.
           </span>
