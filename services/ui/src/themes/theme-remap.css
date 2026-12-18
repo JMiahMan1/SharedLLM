@@ -155,6 +155,7 @@
 [data-site-theme-active] .bg-sky-500\/70 { background-color: color-mix(in srgb, var(--site-accent) 70%, transparent) !important; }
 [data-site-theme-active] .bg-sky-500\/90 { background-color: color-mix(in srgb, var(--site-accent) 90%, transparent) !important; }
 [data-site-theme-active] .bg-sky-600 { background-color: var(--site-accent) !important; }
+[data-site-theme-active] .bg-sky-600\/10 { background-color: color-mix(in srgb, var(--site-accent) 10%, transparent) !important; }
 [data-site-theme-active] .bg-sky-600\/20 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
 [data-site-theme-active] .bg-sky-600\/30 { background-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .bg-sky-700 { background-color: var(--site-accent) !important; }
@@ -286,6 +287,7 @@
 [data-site-theme-active] .border-sky-500\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-sky-500\/40 { border-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .border-sky-500\/60 { border-color: color-mix(in srgb, var(--site-accent) 60%, transparent) !important; }
+[data-site-theme-active] .border-sky-600\/60 { border-color: color-mix(in srgb, var(--site-accent) 60%, transparent) !important; }
 [data-site-theme-active] .border-t-cyan-300 { border-top-color: var(--site-accent) !important; }
 [data-site-theme-active] .border-t-indigo-500 { border-top-color: var(--site-accent) !important; }
 [data-site-theme-active] .border-teal-500\/25 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
@@ -410,6 +412,7 @@
 [data-site-theme-active] .hover\:bg-sky-500\/20:hover { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-sky-500\/25:hover { background-color: color-mix(in srgb, var(--site-accent) 25%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-sky-500\/30:hover { background-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
+[data-site-theme-active] .hover\:bg-sky-600\/20:hover { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-teal-500\/15:hover { background-color: color-mix(in srgb, var(--site-accent) 15%, transparent) !important; }
 [data-site-theme-active] .hover\:border-cyan-500\/30:hover { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .hover\:border-emerald-200\/60:hover { border-color: color-mix(in srgb, var(--site-accent) 60%, transparent) !important; }
