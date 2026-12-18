@@ -63,6 +63,8 @@ def test_a_request_that_names_no_music(words, generic):
 def test_the_search_words_never_include_the_question():
     assert gateway_main.extract_media_request("Can you play music?") == ("music", None)
     assert gateway_main.extract_media_request("Play brand in Lake on Office, Jarvis.") == ("brand in Lake", "Office, Jarvis")
+    assert gateway_main.extract_media_request("Play Dork Diaries on this device.") == ("Dork Diaries", None)
+    assert gateway_main.extract_media_request("Play Dork Diaries on this speaker") == ("Dork Diaries", None)
 
 
 @pytest.mark.parametrize("query, kind, value, mine, latest", [
@@ -78,6 +80,7 @@ def test_the_search_words_never_include_the_question():
     ("play the next book in the Fake Saga series", "series", "Fake Saga", False, False),
     ("play The Silent Fakes audiobook", "title", "The Silent Fakes", False, False),
     ("play the audiobook The Silent Fakes", "title", "The Silent Fakes", False, False),
+    ("play The Silent Fakes audiobook on this device", "title", "The Silent Fakes", False, False),
     ("Play Murder on the Fake Express audiobook", "title", "Murder on the Fake Express", False, False),
 ])
 def test_audiobook_requests_are_read(query, kind, value, mine, latest):
@@ -162,7 +165,7 @@ def _resp(status, body):
 
 
 def _ask(monkeypatch, query, intent, *, voice=None, user="sam", players=PLAYERS, cache=None,
-         reply="Done.", playback="this_device"):
+         reply="Done.", playback="this_device", confidence=0.99, identity=None):
     """Send ``query`` as a satellite would; returns (spoken answer, [(execution path, payload)])."""
     executed: list = []
 
@@ -192,7 +195,7 @@ def _ask(monkeypatch, query, intent, *, voice=None, user="sam", players=PLAYERS,
 
     eng = IntentEngine()
     eng.update_entity_cache(players)
-    monkeypatch.setattr(eng, "classify", lambda q: (intent, 0.99))
+    monkeypatch.setattr(eng, "classify", lambda q: (intent, confidence))
     monkeypatch.setattr(gateway_main, "engine", eng)
     monkeypatch.setattr(gateway_main, "INTERNAL_SECRET", SECRET)
     monkeypatch.setattr(gateway_main, "get_http_client", lambda: sess)
@@ -215,7 +218,8 @@ def _ask(monkeypatch, query, intent, *, voice=None, user="sam", players=PLAYERS,
     from services.gateway import sentence_triggers
 
     monkeypatch.setattr(sentence_triggers, "ask_hub", AsyncMock(return_value=None))
-    monkeypatch.setattr(gateway_main, "resolve_identity", AsyncMock(return_value={"user": user}))
+    monkeypatch.setattr(gateway_main, "resolve_identity",
+                        AsyncMock(return_value={"user": user, **(identity or {})}))
     body = {"query": query, "model": "any-model", "stream": False}
     if voice is not None:
         body["voice_context"] = dict(voice)
@@ -232,6 +236,74 @@ def test_play_music_at_a_satellite_plays_on_its_own_speaker_not_the_last_tv(monk
     assert path == "/media/play"
     assert payload["entity_id"] == SAT_SPEAKER
     assert payload["query"] is None and payload["media_type"] == "music"  # never a search for the question
+
+
+def test_play_request_on_this_device_uses_the_satellite_speaker(monkeypatch):
+    for query in ("Play Example Band on this device", "Play Example Band on this speaker"):
+        _, executed = _ask(monkeypatch, query, "play_media", voice=VOICE, cache=TV)
+        [(path, payload)] = executed
+        assert path == "/media/play"
+        assert payload["entity_id"] == SAT_SPEAKER
+        assert payload["query"] == "Example Band"
+        assert payload["device_name"] != "this device"
+
+
+def test_audiobook_request_on_this_device_uses_the_satellite_speaker(monkeypatch):
+    _, executed = _ask(monkeypatch, "Play The Silent Fakes audiobook on this device", "play_media",
+                       voice=VOICE, cache=TV)
+    [(path, payload)] = executed
+    assert path == "/audiobookshelf"
+    assert payload["action"] == "play" and payload["query"] == "The Silent Fakes"
+    assert payload["entity_id"] == SAT_SPEAKER
+    assert payload["device_name"] != "this device"
+
+
+def test_resolved_credentials_keep_the_audiobookshelf_api_key():
+    from services.gateway.schemas import ResolvedCredentials
+
+    creds = ResolvedCredentials.model_validate({
+        "user": "madelyn",
+        "audiobookshelf_url": "http://abs.example.test",
+        "audiobookshelf_user": "madelyn",
+        "audiobookshelf_api_key": "madelyn-abs-key",
+        "mass_url": "http://ma.example.test:8095",
+        "mass_token": "madelyn-ma-token",
+    })
+    dumped = creds.model_dump()
+    assert dumped["audiobookshelf_api_key"] == "madelyn-abs-key"
+    assert dumped["audiobookshelf_user"] == "madelyn"
+    assert dumped["mass_token"] == "madelyn-ma-token"
+
+
+def test_voice_request_passes_saved_audiobookshelf_key_and_url_to_execution(monkeypatch):
+    _, executed = _ask(
+        monkeypatch, "Play the Dork Diaries audiobook", "play_media",
+        voice=VOICE, cache=TV,
+        identity={
+            "audiobookshelf_url": "http://abs.example.test",
+            "audiobookshelf_user": "madelyn",
+            "audiobookshelf_api_key": "madelyn-abs-key",
+            "mass_url": "http://ma.example.test:8095",
+            "mass_token": "madelyn-ma-token",
+        },
+    )
+    [(path, payload)] = executed
+    assert path == "/audiobookshelf"
+    assert payload["entity_id"] == SAT_SPEAKER
+    ctx = payload["user_context"]
+    assert ctx["audiobookshelf_url"] == "http://abs.example.test"
+    assert ctx["audiobookshelf_api_key"] == "madelyn-abs-key"
+    assert ctx["mass_token"] == "madelyn-ma-token"
+
+
+def test_clear_play_request_below_classifier_threshold_still_uses_the_fast_path(monkeypatch):
+    _, executed = _ask(monkeypatch, "Can you play Junie B. Jones?", "play_media", voice=VOICE,
+                       cache=TV, confidence=0.504)
+    [(path, payload)] = executed
+    assert path == "/media/play"
+    assert payload["entity_id"] == SAT_SPEAKER
+    assert payload["query"] == "Junie B. Jones"
+    assert payload["search_everywhere"] is True
 
 
 def test_a_named_device_still_wins_over_the_satellite(monkeypatch):

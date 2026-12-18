@@ -1635,6 +1635,8 @@ def extract_media_request(query: str) -> tuple[str | None, str | None]:
     device_name = match.group(2).strip(" \"'") if match.group(2) else None
     if device_name:
       device_name = re.sub(r"^(?:the)\s+", "", device_name, flags=re.IGNORECASE)
+      if fast_media.is_here_device(device_name):
+        device_name = None
     # "on YouTube" says where to look, not where to play (fast_media.split_youtube_source).
     media_query, device_name = fast_media.split_youtube_source(media_query or None, device_name or None)
     return (media_query or None, device_name or None)
@@ -2618,6 +2620,8 @@ def resolve_media_target(query: str, entities: list[dict], media_type: str | Non
         _, requested_device = extract_media_request(query)
     else:
         requested_device = re.sub(r"^(?:the|my|our)\s+", "", requested_device.strip(), flags=re.IGNORECASE)
+    if fast_media.is_here_device(requested_device):
+        requested_device = None
     requested_lower = requested_device.lower() if requested_device else ""
 
     def _normalize_name(value: str) -> str:
@@ -5585,6 +5589,11 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
     # event loop so media SSE streams, heartbeats and MA WebSockets stay live.
     intent, confidence = await asyncio.to_thread(engine.classify, query)
     log.info(f"[FastPath] classify result: intent='{intent}' confidence={confidence:.3f} is_active={engine.is_active} threshold={engine.FAST_PATH_CONFIDENCE}")
+    if not grounded and fast_media.is_clear_play_request(query):
+        # "Can you play Junie B. Jones?" scored 0.504 and spent minutes in the model.
+        # A plainly stated play request is media, never a question for the model.
+        log.info(f"[FastPath] clear play request: {fast_media.strip_request_filler(query)}")
+        intent, confidence = "play_media", 1.0
     if not grounded and is_plain_media_command(query):
         # "Can you skip this track?" scored 0.79 and went to the model, which said it
         # skipped and called nothing. A plain skip/stop/pause is never the model's job.

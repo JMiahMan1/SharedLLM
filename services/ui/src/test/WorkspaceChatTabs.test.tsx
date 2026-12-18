@@ -64,7 +64,7 @@ describe('workspace chat tabs', () => {
   it('opens a chat as a tab, shows the steps, and continues when answered', async () => {
     const user = userEvent.setup();
     renderWithProviders(<WorkspaceIDE workspace={workspace} onClose={() => {}} />);
-    await user.click(await screen.findByRole('button', { name: /^chat$/i }));
+    await user.click(await screen.findByTitle('Chat'));
 
     const sidebarComposer = (await screen.findAllByTestId('chat-composer'))[0];
     await user.type(within(sidebarComposer).getByLabelText('Workspace prompt'), 'Find the mkv{Enter}');

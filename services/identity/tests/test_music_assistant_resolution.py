@@ -52,7 +52,7 @@ def test_an_own_server_is_used_with_the_own_token_and_never_asks_the_hub():
 
 def test_an_own_server_without_a_token_is_an_error_not_a_switch():
     res = music_assistant.resolve(username="kim", own_url=MINE, own_token=None, server_fn=household(),
-                                  provision_fn=never_provision)
+                                  provision_fn=never_provision, fallback=(HOUSEHOLD, "t-household"))
     assert res.token is None and res.server == "own"
     assert "has no access token" in res.error and "household Music Assistant" in res.error
 
@@ -94,6 +94,23 @@ def test_a_grant_lends_the_household_login_only_when_no_account_can_be_made():
     res = music_assistant.resolve(username="kim", own_url=None, own_token=None, grant=None,
                                   server_fn=household(), provision_fn=refuse)
     assert res.token is None and "HomeHub is not connected to Music Assistant" in res.error
+
+
+def test_household_default_login_is_always_a_fallback_without_a_grant():
+    def refuse(*_a):
+        raise music_assistant.HubUnavailable("HomeHub is not connected to Music Assistant")
+
+    res = music_assistant.resolve(username="kim", own_url=None, own_token=None, grant=None,
+                                  fallback=(HOUSEHOLD, "t-household"), server_fn=household(),
+                                  provision_fn=refuse)
+    assert (res.url, res.token, res.server, res.login) == (
+        HOUSEHOLD, "t-household", "household", "household")
+    # Even without a household server, the default household login is usable.
+    res = music_assistant.resolve(username="kim", own_url=None, own_token=None, grant=None,
+                                  fallback=(HOUSEHOLD, "t-household"),
+                                  server_fn=household(None, music_assistant.NO_MA_MESSAGE),
+                                  provision_fn=never_provision)
+    assert (res.url, res.token, res.login) == (HOUSEHOLD, "t-household", "household")
 
 
 def test_the_unreachable_message_says_whose_server_and_what_to_do():
@@ -295,9 +312,9 @@ def test_test_accounts_and_the_household_account_are_never_given_one_on_first_us
         res = identity_main._resolve_music_assistant(session, _user(session, username), set())
         assert res.login != "provisioned"
     qa = _resolve(client, "qa-bot")
-    assert qa["mass_token"] is None
-    _as("qa-bot")
-    assert client.get("/api/auth/music-assistant/status").json()["state"] == "not_set_up"
+    # Test accounts are not provisioned their own account; they use the household default.
+    assert (qa["mass_url"], qa["mass_token"], qa["credential_sources"]["music_assistant"]) == (
+        HOUSEHOLD, "t-household", "household")
     assert client.made == []
     assert _user(session, "qa-bot").mass_token_enc is None
 

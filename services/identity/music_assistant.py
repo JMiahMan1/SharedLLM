@@ -18,8 +18,9 @@ and widgets) gets its Music Assistant address and token from: they all read
    account. A token they saved is used as is. A person with none gets an
    account made for them (``provision``): Music Assistant keeps recently played,
    resume points and playback speed per account, so one shared login would mix
-   everybody's progress. Only when that cannot be done (no hub) does an admin's
-   explicit credential grant lend the household account's login.
+   everybody's progress. When that cannot be done (no hub) or the household
+   account is explicitly granted, the household account's login is used; the
+   household default login is always the final fallback.
 
 Music Assistant stores favourites, the library and playlists for the whole
 server, not per account; only play history, resume positions, playback speed and
@@ -68,7 +69,7 @@ class Resolution:
     token: str | None = None
     #: "own" (their own server), "household" (HomeHub's), or "absent".
     server: str = "absent"
-    #: Where the login came from: "own", "provisioned", "granted", or "absent".
+    #: Where the login came from: "own", "provisioned", "granted", "household", or "absent".
     login: str = "absent"
     error: str | None = None
     #: The Music Assistant account id the login belongs to, when known (household server only).
@@ -190,13 +191,16 @@ def resolve(
     own_user_id: str | None = None,
     display_name: str | None = None,
     grant: tuple[str | None, str | None] | None = None,
+    fallback: tuple[str | None, str | None] | None = None,
     may_provision: bool = True,
     server_fn: Any = None,
     provision_fn: Any = None,
 ) -> Resolution:
     """Apply the rules above to one person. ``grant`` is the household account's (url, token) when an
-    admin granted it to them. Provisioning results are in ``Resolution.provisioned`` plus the new token,
-    for the caller to save. ``server_fn``/``provision_fn`` default to this module's hub calls."""
+    admin granted it to them; ``fallback`` is the household default login always available when the
+    person has no usable login of their own. Provisioning results are in ``Resolution.provisioned``
+    plus the new token, for the caller to save. ``server_fn``/``provision_fn`` default to this
+    module's hub calls."""
     server_fn = server_fn or household_server
     provision_fn = provision_fn or provision_account
     own_url = (own_url or "").strip().rstrip("/") or None
@@ -214,6 +218,8 @@ def resolve(
         if grant and grant[0] and grant[1]:
             # No household server to make an account on; an admin lent the household account's own server.
             return Resolution(url=grant[0], token=grant[1], server="own", login="granted")
+        if fallback and fallback[0] and fallback[1]:
+            return Resolution(url=fallback[0], token=fallback[1], server="household", login="household")
         return Resolution(error=server.get("error") or NO_MA_MESSAGE)
     if own_token:
         return Resolution(url=household_url, token=own_token, server="household", login="own", user_id=own_user_id)
@@ -232,10 +238,14 @@ def resolve(
             return res
         if grant and grant[1]:
             return Resolution(url=household_url, token=grant[1], server="household", login="granted")
+        if fallback and fallback[1]:
+            return Resolution(url=household_url, token=fallback[1], server="household", login="household")
         return Resolution(url=household_url, server="household", error=error or (
             "You have no Music Assistant login. Add your token in Accounts & Integrations."))
     if grant and grant[1]:
         return Resolution(url=household_url, token=grant[1], server="household", login="granted")
+    if fallback and fallback[1]:
+        return Resolution(url=household_url, token=fallback[1], server="household", login="household")
     return Resolution(url=household_url, server="household",
                       error="You have no Music Assistant login. Add your token in Accounts & Integrations.")
 

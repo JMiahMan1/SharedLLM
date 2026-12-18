@@ -58,6 +58,7 @@ class ResolvedCredentials(BaseModel):
     audiobookshelf_url: str | None = None
     audiobookshelf_user: str | None = None
     audiobookshelf_pass: str | None = None
+    audiobookshelf_api_key: str | None = None
     openai_key: str | None = None
     api_key: str | None = None
     mass_url: str | None = None
@@ -81,7 +82,7 @@ class ResolvedCredentials(BaseModel):
     @field_validator(
         "github_token", "nextcloud_url", "nextcloud_user", "nextcloud_pass",
         "ha_url", "ha_token", "audiobookshelf_url", "audiobookshelf_user", "audiobookshelf_pass",
-        "openai_key", "mass_url", "mass_token", "git_url", "git_user", mode="before"
+        "audiobookshelf_api_key", "openai_key", "mass_url", "mass_token", "git_url", "git_user", mode="before"
     )
     @classmethod
     def coerce_empty_to_none(cls, v: Any) -> str | None:

@@ -59,7 +59,6 @@ import type {
   WorkspaceAskMode,
   WorkspaceChatSummary,
   WorkspaceFileEntry,
-  WorkspaceIntegrationsSnapshot,
 } from '../../types/api';
 import { detectLanguage } from '../../lib/editorLanguages';
 import {
@@ -313,33 +312,38 @@ export default function WorkspaceIDE({
   // and the open file's overflow actions.
   const isPhone = useMediaQuery(PHONE_QUERY);
   const isTablet = useMediaQuery(TABLET_QUERY);
-  const [workspacePrivacy, setWorkspacePrivacy] = useState<'private' | 'dev'>(
-    workspace.privacy === 'dev' ? 'dev' : 'private',
-  );
+  const workspacePropPrivacy: 'private' | 'dev' = workspace.privacy === 'dev' ? 'dev' : 'private';
+  const [privacyOverride, setPrivacyOverride] = useState<{
+    workspaceId: string;
+    sourcePrivacy: 'private' | 'dev';
+    privacy: 'private' | 'dev';
+  } | null>(null);
+  const workspacePrivacy: 'private' | 'dev' =
+    privacyOverride &&
+    privacyOverride.workspaceId === workspace.id &&
+    privacyOverride.sourcePrivacy === workspacePropPrivacy
+      ? privacyOverride.privacy
+      : workspacePropPrivacy;
   const [layoutMode, setLayoutMode] = useState<'chat' | 'ide'>('ide');
   const [tabletDrawerOpen, setTabletDrawerOpen] = useState(false);
-  const [integrations, setIntegrations] = useState<WorkspaceIntegrationsSnapshot | null>(null);
-  const [integrationsLoading, setIntegrationsLoading] = useState(false);
+  const {
+    data: integrationsData,
+    isFetching: integrationsLoading,
+    refetch: refetchIntegrations,
+  } = useQuery({
+    queryKey: ['workspace-integrations', workspace.id, workspacePrivacy],
+    queryFn: () => api.getWorkspaceIntegrations(workspace.id),
+    placeholderData: (previousData) => previousData,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  const integrations = integrationsData ?? null;
   const [selectedModel, setSelectedModel] = useState('');
-  useEffect(() => {
-    setWorkspacePrivacy(workspace.privacy === 'dev' ? 'dev' : 'private');
-  }, [workspace.id, workspace.privacy]);
 
   const loadIntegrations = useCallback(async () => {
-    setIntegrationsLoading(true);
-    try {
-      const snap = await api.getWorkspaceIntegrations(workspace.id);
-      setIntegrations(snap);
-    } catch {
-      // Non-fatal: workspace IDE still works offline from Alpaca/Hub probe.
-    } finally {
-      setIntegrationsLoading(false);
-    }
-  }, [workspace.id]);
-
-  useEffect(() => {
-    void loadIntegrations();
-  }, [loadIntegrations, workspacePrivacy]);
+    await refetchIntegrations();
+  }, [refetchIntegrations]);
 
   useEffect(() => {
     if (activeView === 'integrations') {
@@ -2511,7 +2515,13 @@ export default function WorkspaceIDE({
             workspace={{ ...workspace, privacy: workspacePrivacy }}
             onClose={() => setShowSecrets(false)}
             onUpdated={(u) => {
-              if (u.privacy) setWorkspacePrivacy(u.privacy);
+              if (u.privacy) {
+                setPrivacyOverride({
+                  workspaceId: workspace.id,
+                  sourcePrivacy: workspacePropPrivacy,
+                  privacy: u.privacy,
+                });
+              }
               void loadIntegrations();
             }}
           />

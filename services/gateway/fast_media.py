@@ -79,6 +79,23 @@ def strip_request_filler(query: str) -> str:
     return text.strip(" ,.!?")
 
 
+_HERE_DEVICE = re.compile(
+    r"^(?:(?:this|the\s+current)\s+(?:device|speaker|echo|player|room|one)|(?:right\s+)?here)$",
+    re.IGNORECASE,
+)
+
+
+def is_here_device(name: str | None) -> bool:
+    """True for phrases that mean the speaker that heard the request ("this device")."""
+    return bool(_HERE_DEVICE.match((name or "").strip(" ,.!?")))
+
+
+def is_clear_play_request(query: str | None) -> bool:
+    """True when the request clearly asks to play media ("Can you play ...?")."""
+    cleaned = strip_request_filler(query or "")
+    return bool(re.match(r"^(?:play|playing|put\s+on|throw\s+on|listen\s+to)\b", cleaned, re.IGNORECASE))
+
+
 def is_generic_music(media_query: str | None) -> bool:
     """True when what was asked for names nothing: "music", "a song", "something"."""
     text = (media_query or "").strip(" ,.!?\"'")
@@ -202,7 +219,11 @@ def parse_audiobook_request(query: str, is_device=None) -> tuple[AudiobookAsk, s
     """
     full = strip_request_filler(query)
     head, device = _split_device(full)
-    if device and (is_device is None or is_device(device)):
+    if device and is_here_device(device):
+        ask = _parse_audiobook(head)
+        if ask is not None:
+            return ask, None
+    elif device and (is_device is None or is_device(device)):
         ask = _parse_audiobook(head)
         if ask is not None:
             return ask, device
