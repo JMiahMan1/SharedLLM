@@ -1427,6 +1427,11 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                 fired = await _take_fired_satellite(r, req.id, user_id)
                 if fired is not None:
                     await _tell_satellite(fired, "cancelled", req)
+                # The scheduler deletes a fired one-off from Redis, so there is no
+                # record left to match - but a phone that rang it locally must still
+                # be told to stop, or it rings on. Use the fired record when there
+                # is one (it knows the real scope); otherwise tell only the caller.
+                await _sync_timer(r, fired or {"id": req.id, "user_id": user_id, "scope": "user"}, status="cancelled")
             return ExecutionResult(status="FAILURE", message="No matching timer found.", service="timer_delete")
 
         elif action == "stop":
