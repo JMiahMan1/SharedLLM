@@ -7,7 +7,7 @@ import { apiClient } from '../services/api';
  * there once and is never served back.
  */
 
-export type HoldMusicSource = 'gameshow' | 'builtin' | 'upload';
+export type HoldMusicSource = 'gameshow' | 'builtin' | 'lofi' | 'jazz' | 'bright' | 'upload';
 
 export interface HoldMusicUpload {
   name: string;

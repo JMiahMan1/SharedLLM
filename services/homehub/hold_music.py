@@ -40,8 +40,16 @@ from services.homehub.core import HubError
 log = logging.getLogger("homehub.voice.hold_music")
 
 KV_KEY = "voice_hold_music"
-SOURCES = ("gameshow", "builtin", "upload")
-SOURCE_LABELS = {"gameshow": "Game-show thinking", "builtin": "Built-in tune", "upload": "Upload your own"}
+BUILTIN_SOURCES = ("builtin", "lofi", "jazz", "bright")
+SOURCES = ("gameshow", *BUILTIN_SOURCES, "upload")
+SOURCE_LABELS = {
+    "gameshow": "Game-show thinking",
+    "builtin": "Built-in tune",
+    "lofi": "Lo-fi lounge",
+    "jazz": "After-hours jazz",
+    "bright": "Bright pluck",
+    "upload": "Upload your own",
+}
 DEFAULT_SOURCE = "gameshow"
 #: The shipped game-show clip and its recipe (prompt, seed), made by scripts/compose_hold_music.py.
 GAMESHOW_CLIP = Path(__file__).resolve().parent / "data" / "hold_music_gameshow.wav"
@@ -480,31 +488,43 @@ def _clip_file(hub: Any, source: str) -> Path | None:
     return GAMESHOW_CLIP if source == "gameshow" else _upload_path(hub) if source == "upload" else None
 
 
-def loop_for(hub: Any, rate: int, builtin: Callable[[int], bytes]) -> tuple[bytes, str]:
-    """The hold music for a stream at ``rate``: ``(pcm, source)``, the built-in tune when the clip cannot play."""
+def _builtin_loop(builtin, rate: int, theme: str) -> bytes:
+    try:
+        return builtin(rate, theme)
+    except TypeError:
+        return builtin(rate)
+
+
+def loop_for(
+    hub: Any, rate: int, builtin: Callable[..., bytes]
+) -> tuple[bytes, str]:
+    """Return (PCM loop, source id) for the selected hold-music theme."""
     source = settings(hub)["source"] if hub is not None else DEFAULT_SOURCE
+    if source in BUILTIN_SOURCES:
+        return _builtin_loop(builtin, rate, source), source
+
     path = _clip_file(hub, source)
     if path is None:
-        return builtin(rate), "builtin"
+        return _builtin_loop(builtin, rate, "builtin"), "builtin"
+
     try:
         version = str(path.stat().st_mtime_ns)
     except OSError:
-        _warn_once(f"missing:{source}:{path}", "hold music: the %s clip is missing (%s), so the built-in tune plays",
-                   SOURCE_LABELS[source], path)
-        return builtin(rate), "builtin"
-    key = (str(path), version, rate)
-    pcm = _CACHE.get(key)
-    if pcm is None:
-        try:
-            x, src_rate = read_wav(path.read_bytes())
-            pcm = prepare(x, src_rate, rate)
-        except (ClipError, OSError, ValueError) as exc:
-            _warn_once(f"bad:{key}", "hold music: the %s clip could not be decoded (%s), so the built-in tune plays",
-                       SOURCE_LABELS[source], exc)
-            return builtin(rate), "builtin"
-        _CACHE[key] = pcm
-    return pcm, source
+        _warn_once(f"missing:{path}", "[hold-music] clip file is missing; using built-in tune")
+        return _builtin_loop(builtin, rate, "builtin"), "builtin"
 
+    key = (str(path), version, rate)
+    cached = _CACHE.get(key)
+    if cached is None:
+        try:
+            samples, clip_rate = read_wav(path.read_bytes())
+            pcm = prepare(samples, clip_rate, rate)
+        except (ClipError, OSError, ValueError) as ex:
+            _warn_once(f"bad:{path}", f"[hold-music] cannot use clip {path.name}: {ex}; using built-in tune")
+            return _builtin_loop(builtin, rate, "builtin"), "builtin"
+        cached = pcm
+        _CACHE[key] = cached
+    return cached, source
 
 def rms_dbfs(pcm: bytes) -> float:
     x = np.frombuffer(pcm, "<i2").astype(np.float64)
