@@ -31,6 +31,7 @@ public class LocalTimerReceiver extends BroadcastReceiver {
             onFire(app, intent.getStringExtra(LocalTimerAlarms.EXTRA_TIMER_ID));
         } else if (Intent.ACTION_TIME_CHANGED.equals(action)
                 || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
+            GuardApi.invalidateClockOffset(app);
             LocalTimerAlarms.reschedule(app);
         }
     }
@@ -45,7 +46,12 @@ public class LocalTimerReceiver extends BroadcastReceiver {
                 LocalTimerAlarms.reschedule(app);
                 return;
             }
-            if (timerId.equals(LocalTimerStore.ringing(app))) return; // already ringing
+            if (timerId.equals(LocalTimerStore.ringing(app))) {
+                if (LocalAlarmRingService.isRunning()) return; // already ringing
+                // The persisted id outlived the service (process death, forced
+                // stop): clear the stale marker and ring this timer again.
+                LocalTimerStore.setRinging(app, "");
+            }
             boolean online = LocalTimerStore.serverReachable(app);
             if (LocalTimerRules.ringLocally(r, online)) {
                 LocalTimerStore.setRinging(app, timerId);

@@ -125,6 +125,19 @@ final class LocalTimerRules {
      * {@code cancelled} record may carry an empty {@code expires_at}.
      */
     static Record parse(String json) {
+        return parse(json, false);
+    }
+
+    /**
+     * A stored record, including this device's own local-only statuses
+     * ({@code fired}, {@code missed}), so the store can compare the server's
+     * version against what it actually kept.
+     */
+    static Record parseStored(String json) {
+        return parse(json, true);
+    }
+
+    private static Record parse(String json, boolean allowLocalStatuses) {
         if (json == null || json.trim().isEmpty()) return null;
         JSONObject o;
         try {
@@ -142,13 +155,14 @@ final class LocalTimerRules {
             return null;
         }
         String status = o.optString("status", "");
-        if (!STATUS_ACTIVE.equals(status) && !STATUS_PAUSED.equals(status)
-                && !STATUS_CANCELLED.equals(status)) {
-            return null;
-        }
+        boolean known = STATUS_ACTIVE.equals(status) || STATUS_PAUSED.equals(status)
+                || STATUS_CANCELLED.equals(status);
+        boolean localTerminal = allowLocalStatuses
+                && (STATUS_MISSED.equals(status) || STATUS_FIRED.equals(status));
+        if (!known && !localTerminal) return null;
         String expiresAt = o.optString("expires_at", "");
         long due = dueMsFromIso(expiresAt);
-        if (due <= 0 && !STATUS_CANCELLED.equals(status)) return null;
+        if (due <= 0 && !STATUS_CANCELLED.equals(status) && !localTerminal) return null;
         List<String> targets = new ArrayList<>();
         JSONArray arr = o.optJSONArray("target_devices");
         if (arr != null) {
@@ -176,12 +190,13 @@ final class LocalTimerRules {
 
     /**
      * Whether a sync record with {@code nextVersion} may overwrite the stored
-     * {@code storedVersion}: newer always wins; an older one is a replay and
-     * is dropped, except a counter-scale version after an epoch-ms fallback
-     * (the server's Redis came back and its counter started over).
+     * {@code storedVersion}: strictly newer wins; an equal or older one is a
+     * replay (and must not undo a local stop, snooze, fired or missed state),
+     * except a counter-scale version after an epoch-ms fallback (the server's
+     * Redis came back and its counter started over).
      */
     static boolean accepts(long storedVersion, long nextVersion) {
-        if (nextVersion >= storedVersion) return true;
+        if (nextVersion > storedVersion) return true;
         return storedVersion >= EPOCH_VERSION_FLOOR && nextVersion < EPOCH_VERSION_FLOOR;
     }
 
@@ -232,7 +247,7 @@ final class LocalTimerRules {
         List<String[]> armed = new ArrayList<>(); // {timerId, triggerMs as string}
         for (int i = 0; i < keys.length(); i++) {
             String id = keys.optString(i);
-            Record r = parse(o.optString(id));
+            Record r = parseStored(o.optString(id));
             if (r == null || !STATUS_ACTIVE.equals(r.status)) continue;
             long due = r.dueMs();
             if (due <= 0) continue;

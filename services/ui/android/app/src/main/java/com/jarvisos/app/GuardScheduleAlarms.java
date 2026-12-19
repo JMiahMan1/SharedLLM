@@ -45,10 +45,15 @@ final class GuardScheduleAlarms {
         am.cancel(pi);
         GuardSchedule.Snapshot snap = GuardApi.scheduleSnapshot(app);
         if (snap == null) return;
-        long now = System.currentTimeMillis();
-        GuardSchedule.State st = GuardSchedule.evaluate(snap, now);
-        long at = st.nextChangeMs;
-        if (at <= now || at > now + MAX_LOOKAHEAD_MS) return;
+        long rawNow = System.currentTimeMillis();
+        long offset = GuardApi.clockOffsetMs(app);
+        GuardSchedule.State st = GuardSchedule.evaluate(
+                snap, rawNow, offset, java.time.ZoneId.systemDefault());
+        if (st.nextChangeMs <= 0L) return;
+        // nextChangeMs is in corrected server time; AlarmManager's RTC clock
+        // is the raw device clock, so subtract the same correction.
+        long at = st.nextChangeMs - offset;
+        if (at <= rawNow || at > rawNow + MAX_LOOKAHEAD_MS) return;
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && am.canScheduleExactAlarms()) {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);

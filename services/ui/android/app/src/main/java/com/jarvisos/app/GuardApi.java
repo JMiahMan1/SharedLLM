@@ -29,6 +29,8 @@ final class GuardApi {
 
     static final String KEY_STATUS = "guard_status";
     static final String KEY_UNLOCKED_UNTIL = "guard_unlocked_until";
+    /** The server's {@code granted_until} (epoch ms): a parent-given time that lifts bedtime/school/chores. */
+    static final String KEY_GRANTED_UNTIL = "guard_granted_until";
     /** When the server's status was last read: a parent's offline command newer than it wins (OfflineMode). */
     static final String KEY_STATUS_AT = "guard_status_at";
     static final String KEY_LAST_PAUSED_AT = "guard_last_paused_at";
@@ -112,8 +114,14 @@ final class GuardApi {
             String pausedAt = rules != null ? rules.optString("paused_at", "") : "";
             String lastPausedAt = p.getString(KEY_LAST_PAUSED_AT, "");
             boolean freshPause = nowPaused && (!wasPaused || (!pausedAt.isEmpty() && !pausedAt.equals(lastPausedAt)));
+            long rawNow = System.currentTimeMillis();
             SharedPreferences.Editor ed = p.edit().putString(KEY_STATUS, body)
-                    .putLong(KEY_STATUS_AT, System.currentTimeMillis());
+                    .putLong(KEY_STATUS_AT, rawNow);
+            if (next.has("granted_until")) {
+                long grantedMs = epochMs(next.optString("granted_until", ""));
+                if (grantedMs > 0L) ed.putLong(KEY_GRANTED_UNTIL, grantedMs);
+                else ed.remove(KEY_GRANTED_UNTIL);
+            }
             String codes = offlineCodesToKeep(next);
             if (codes != null) ed.putString(KEY_OFFLINE_CODES, codes);
             // The member's own schedule windows, so the phone can lock at
@@ -122,14 +130,14 @@ final class GuardApi {
             JSONObject schedule = next.optJSONObject("offline_schedule");
             if (schedule != null) {
                 ed.putString(KEY_SCHEDULE, schedule.toString());
-                ed.putLong(KEY_SCHEDULE_AT, System.currentTimeMillis());
+                ed.putLong(KEY_SCHEDULE_AT, rawNow);
                 // The server's UTC time in the snapshot is the trusted clock
                 // reference over the network too: the correction refreshes and
                 // replaces whatever a Bluetooth snapshot last gave.
                 long serverMs = OfflineRules.serverTimeMs(schedule.optString("server_time", ""));
                 if (serverMs > 0) {
-                    ed.putLong(KEY_CLOCK_OFFSET_MS, OfflineRules.boundedOffsetMs(serverMs, System.currentTimeMillis()));
-                    ed.putLong(KEY_CLOCK_OFFSET_AT, System.currentTimeMillis());
+                    ed.putLong(KEY_CLOCK_OFFSET_MS, OfflineRules.boundedOffsetMs(serverMs, rawNow));
+                    ed.putLong(KEY_CLOCK_OFFSET_AT, rawNow);
                 }
             }
             if (!pausedAt.isEmpty()) {
@@ -145,6 +153,9 @@ final class GuardApi {
                 GuardService.onFreshLock(context);
             }
             ed.apply();
+            // The snapshot or clock correction may have changed the next
+            // window boundary: re-arm it now (no status refresh recursion).
+            GuardScheduleAlarms.reschedule(context);
             showQueuedNotices(context);
             // A child's Nearby & offline parts, as their parents set them (and the
             // parent link, always on now that the phone knows it is protected).
@@ -299,47 +310,87 @@ final class GuardApi {
      * (docs/MDM.md). A parent's Bluetooth command, newer than the server's
      * last word, still wins over everything.
      */
-    static boolean isLocked(Context context) {
-        JSONObject s = lastStatus(context);
-        long now = System.currentTimeMillis();
-        // A parent's command that reached this phone over Bluetooth, newer than the server's last word.
-        Boolean offline = OfflineMode.overlayLock(context, prefs(context).getLong(KEY_STATUS_AT, 0L), s.optString("reason", ""));
-        if (Boolean.TRUE.equals(offline)) return true;
-        if (Boolean.FALSE.equals(offline)) {
-            return LockWarning.lockedByClock(now, nextLockAt(context), nextLockReason(context));
+    private static final class LockState {
+        final boolean locked;
+        final String reason;
+
+        LockState(boolean locked, String reason) {
+            this.locked = locked;
+            this.reason = reason == null ? "" : reason;
         }
-        // Fresh status, or stale with no cached schedule: the server's own
-        // word and the clock-lock path, exactly as before the snapshot existed.
-        GuardSchedule.State st = statusFresh(context) ? null : scheduleState(context);
-        if (st == null) {
-            if (!s.optBoolean("locked", false)) {
-                return LockWarning.lockedByClock(now, nextLockAt(context), nextLockReason(context));
-            }
-            return serverLockHolds(s, now);
-        }
-        // Stale with a cached schedule: the windows are the authority; the
-        // server's last word still holds while it runs (never lifted here).
-        return st.locked || serverLockHolds(s, now) || usageLockHolds(context, now);
     }
 
+    private static LockState unlocked() {
+        return new LockState(false, "");
+    }
+
+    private static LockState locked(String reason) {
+        return new LockState(true, reason);
+    }
+
+    static boolean isLocked(Context context) {
+        return lockState(context).locked;
+    }
+
+    /**
+     * The lock decision and its reason from one shared evaluation, so
+     * lockReason mirrors isLocked's precedence exactly (offline parent
+     * overlay, a stale paused server lock, a parent's granted_until, the
+     * server's last word, the cached schedule and clock warnings).
+     */
     static String lockReason(Context context) {
+        LockState state = lockState(context);
+        return state.locked ? state.reason : "";
+    }
+
+    private static LockState lockState(Context context) {
         JSONObject s = lastStatus(context);
-        long now = System.currentTimeMillis();
-        // Fresh status, or stale with no cached schedule: the server's word
-        // plus the clock-lock path, exactly as before the snapshot existed.
-        GuardSchedule.State st = statusFresh(context) ? null : scheduleState(context);
-        if (st == null) {
-            if (!s.optBoolean("locked", false)
-                    && LockWarning.lockedByClock(now, nextLockAt(context), nextLockReason(context))) {
-                return nextLockReason(context);
-            }
-            return s.optString("reason", "");
+        long now = serverNow(context);
+        String serverReason = s.optString("reason", "");
+        // A parent's command that reached this phone over Bluetooth, newer than the server's last word.
+        Boolean offline = OfflineMode.overlayLock(context,
+                prefs(context).getLong(KEY_STATUS_AT, 0L), serverReason, now);
+        if (Boolean.TRUE.equals(offline)) {
+            // An offline parent lock behaves like a parent's pause: it holds
+            // until lifted or superseded by a newer server status.
+            return locked("paused");
         }
-        if (st.locked) return st.reason;
-        if (serverLockHolds(s, now)) return s.optString("reason", "");
-        String reason = nextLockReason(context);
-        if (usageLockHolds(context, now)) return reason;
-        return "";
+        boolean offlineUnlock = Boolean.FALSE.equals(offline);
+        boolean serverPaused = "paused".equals(serverReason);
+        boolean pausedOverridden = offlineUnlock && serverPaused;
+        boolean fresh = statusFresh(context);
+        if (!pausedOverridden && serverPaused && serverLockHolds(s, now)) {
+            // A stale server pause keeps precedence over the cached schedule.
+            return locked("paused");
+        }
+        // A parent-given time stored in the cached status lifts bedtime, school
+        // and chores while the status is stale (a pause still won above).
+        if (!fresh && grantedUntilMs(context) > now) {
+            return unlocked();
+        }
+        boolean serverLocked = s.optBoolean("locked", false) && !pausedOverridden;
+        boolean clockLocked = LockWarning.lockedByClock(now, nextLockAt(context), nextLockReason(context));
+        GuardSchedule.State st = fresh ? null : scheduleState(context);
+        if (st == null) {
+            if (!serverLocked) {
+                return clockLocked ? locked(nextLockReason(context)) : unlocked();
+            }
+            return serverLockHolds(s, now) ? locked(serverReason) : unlocked();
+        }
+        if (st.locked) return locked(st.reason);
+        if (serverLocked && serverLockHolds(s, now)) return locked(serverReason);
+        if (usageLockHolds(context, now)) return locked(nextLockReason(context));
+        return unlocked();
+    }
+
+    /** The server's clock (device clock corrected by the last bounded offset). */
+    static long serverNow(Context context) {
+        return System.currentTimeMillis() + clockOffsetMs(context);
+    }
+
+    /** The persisted granted_until (epoch ms), 0 when none. */
+    static long grantedUntilMs(Context context) {
+        return prefs(context).getLong(KEY_GRANTED_UNTIL, 0L);
     }
 
     /** The cached offline schedule evaluated at this instant, or null when there is none. */
@@ -354,7 +405,25 @@ final class GuardApi {
      * clock, at most a day), set from the last snapshot's server time.
      */
     static long clockOffsetMs(Context context) {
-        return OfflineRules.boundedOffsetMs(prefs(context).getLong(KEY_CLOCK_OFFSET_MS, 0L), 0L);
+        SharedPreferences p = prefs(context);
+        long offset = p.getLong(KEY_CLOCK_OFFSET_MS, 0L);
+        if (offset == 0L) return 0L;
+        long at = p.getLong(KEY_CLOCK_OFFSET_AT, 0L);
+        // An offset stamped in the future means the device clock moved back
+        // since it was written (a time change): do not trust it.
+        if (at > 0L && System.currentTimeMillis() < at) return 0L;
+        return OfflineRules.boundedOffsetMs(offset, 0L);
+    }
+
+    /**
+     * Forget the clock correction after a wall-clock or time-zone change: the
+     * next status refresh or Bluetooth schedule recomputes it.
+     */
+    static void invalidateClockOffset(Context context) {
+        prefs(context).edit()
+                .remove(KEY_CLOCK_OFFSET_MS)
+                .remove(KEY_CLOCK_OFFSET_AT)
+                .apply();
     }
 
     /**
@@ -363,7 +432,9 @@ final class GuardApi {
      * touch the server status word; the server stays the authority when fresh.
      */
     static void applyBleSchedule(Context context, String schedJson, long offsetMs) throws Exception {
-        new JSONObject(schedJson); // throws when a peer sent something that is not a schedule
+        if (GuardSchedule.parse(schedJson) == null) {
+            throw new IllegalArgumentException("invalid schedule snapshot");
+        }
         long now = System.currentTimeMillis();
         prefs(context).edit().putString(KEY_SCHEDULE, schedJson)
                 .putLong(KEY_SCHEDULE_AT, now)
@@ -385,7 +456,9 @@ final class GuardApi {
     /** Whether the server's status was read recently enough to stay the authority. */
     static boolean statusFresh(Context context) {
         long at = prefs(context).getLong(KEY_STATUS_AT, 0L);
-        return at > 0 && System.currentTimeMillis() - at <= STATUS_FRESH_MS;
+        long now = System.currentTimeMillis();
+        // A status stamped in the future (clock moved back) is not fresh.
+        return at > 0 && now >= at && now - at <= STATUS_FRESH_MS;
     }
 
     /** Whether the server's own last word still holds a lock: indefinite, or its until is still ahead. */

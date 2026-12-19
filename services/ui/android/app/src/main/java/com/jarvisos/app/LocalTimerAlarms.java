@@ -37,6 +37,8 @@ final class LocalTimerAlarms {
     /** The ids armed last time, so the next reschedule cancels exactly them. */
     private static final String KEY_ARMED = "timer_armed_ids";
     private static final String PREFS = "local_timers";
+    /** Serializes cancel-plan-arm so concurrent reschedules cannot leave stale wakes or lose armed ids. */
+    private static final Object LOCK = new Object();
 
     private LocalTimerAlarms() {}
 
@@ -48,44 +50,74 @@ final class LocalTimerAlarms {
      */
     static void reschedule(Context context) {
         Context app = context.getApplicationContext();
+        // Queued stop/snooze callbacks go out here, off the caller's
+        // thread: reschedule runs from receivers and the main thread.
         try {
-            cancelArmed(app);
-            // Queued stop/snooze callbacks go out here, off the caller's
-            // thread: reschedule runs from receivers and the main thread.
             new Thread(() -> LocalTimerStore.retryPendingSync(app), "timer-sync").start();
-            LocalTimerRules.Plan plan = LocalTimerRules.plan(
-                    LocalTimerStore.recordsJson(app), System.currentTimeMillis());
-            LocalTimerStore.markMissed(app, plan.missIds);
-            AlarmManager am = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
-            if (am == null) {
-                Log.w(TAG, "no AlarmManager; timer alarms stay disarmed");
-                return;
-            }
-            JSONArray armed = new JSONArray();
-            for (int i = 0; i < plan.size(); i++) {
-                String id = plan.armIds.get(i);
-                long at = plan.armAtMs.get(i);
-                try {
-                    arm(am, app, id, at);
-                    armed.put(id);
-                } catch (Exception e) {
-                    // One bad timer must not leave the rest disarmed.
-                    Log.w(TAG, "could not arm timer " + id + ": " + e.getMessage());
-                }
-            }
-            prefs(app).edit().putString(KEY_ARMED, armed.toString()).apply();
         } catch (Exception e) {
-            Log.w(TAG, "could not reschedule timer alarms: " + e.getMessage());
+            Log.w(TAG, "could not start timer callback retry: " + e.getMessage());
+        }
+        rearm(app);
+    }
+
+    /** Cancel and re-arm from the stored records without triggering a callback retry. */
+    static void rearm(Context context) {
+        Context app = context.getApplicationContext();
+        synchronized (LOCK) {
+            try {
+                cancelArmedLocked(app);
+                LocalTimerRules.Plan plan = LocalTimerRules.plan(
+                        LocalTimerStore.recordsJson(app), System.currentTimeMillis());
+                LocalTimerStore.markMissed(app, plan.missIds);
+                AlarmManager am = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
+                if (am == null) {
+                    Log.w(TAG, "no AlarmManager; timer alarms stay disarmed");
+                    return;
+                }
+                JSONArray armed = new JSONArray();
+                for (int i = 0; i < plan.size(); i++) {
+                    String id = plan.armIds.get(i);
+                    long at = plan.armAtMs.get(i);
+                    try {
+                        arm(am, app, id, at);
+                        armed.put(id);
+                    } catch (Exception e) {
+                        // One bad timer must not leave the rest disarmed.
+                        Log.w(TAG, "could not arm timer " + id + ": " + e.getMessage());
+                    }
+                }
+                prefs(app).edit().putString(KEY_ARMED, armed.toString()).apply();
+            } catch (Exception e) {
+                Log.w(TAG, "could not reschedule timer alarms: " + e.getMessage());
+            }
+        }
+    }
+
+    /** Cancel every armed wake (used on sign-out / account switch after clearing the store). */
+    static void cancelAll(Context context) {
+        Context app = context.getApplicationContext();
+        synchronized (LOCK) {
+            cancelArmedLocked(app);
+            prefs(app).edit().remove(KEY_ARMED).apply();
         }
     }
 
     private static void arm(AlarmManager am, Context app, String timerId, long at) {
         PendingIntent pi = fireIntent(app, timerId);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && am.canScheduleExactAlarms()) {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
-        } else {
-            // Inexact but idle-safe: minutes late at worst, still audible.
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && am.canScheduleExactAlarms()) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            } else {
+                // Inexact but idle-safe: minutes late at worst, still audible.
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            }
+        } catch (SecurityException e) {
+            // Exact alarms refused: the inexact idle-safe wake still rings.
+            try {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            } catch (RuntimeException ignored) {
+                Log.w(TAG, "could not arm timer " + timerId, ignored);
+            }
         }
     }
 
@@ -99,7 +131,7 @@ final class LocalTimerAlarms {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    private static void cancelArmed(Context app) {
+    private static void cancelArmedLocked(Context app) {
         AlarmManager am = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
         JSONArray armed;

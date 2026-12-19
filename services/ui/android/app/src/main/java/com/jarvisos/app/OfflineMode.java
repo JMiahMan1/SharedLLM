@@ -326,6 +326,7 @@ final class OfflineMode {
         MeshRules.Item item = new MeshRules.Item(env.optString("id"), nowMs / 1000L + MeshRules.CACHE_TTL_S, 0,
                 MeshRules.seal(cfg.chatKey, new JSONObject().put("schedule", env), RANDOM));
         item.type = MeshRules.T_SCHEDULE;
+        item.version = version;
         item.meta = new JSONObject().put("to", child).put("from", me);
         item.mine = true;
         item.receivedAtMs = nowMs;
@@ -436,6 +437,11 @@ final class OfflineMode {
                 long version = env.optLong("sched_version");
                 OfflineRules.ScheduleVerdict v = OfflineRules.checkSchedule(env, me, g.parentKeys, kept);
                 if (v == OfflineRules.ScheduleVerdict.DUP) continue;
+                // Malformed or someone else's snapshot is not a schedule this
+                // child's phone should receipt or acknowledge.
+                if (v == OfflineRules.ScheduleVerdict.MALFORMED
+                        || v == OfflineRules.ScheduleVerdict.NOT_FOR_ME) continue;
+                if (!validScheduleFields(env, version)) continue;
                 String result;
                 if (v == OfflineRules.ScheduleVerdict.OK) {
                     String sched = env.optString("sched");
@@ -443,6 +449,7 @@ final class OfflineMode {
                         JSONObject snapshot = new JSONObject(sched);
                         long serverMs = OfflineRules.serverTimeMs(snapshot.optString("server_time", ""));
                         long offset = serverMs > 0 ? OfflineRules.boundedOffsetMs(serverMs, nowMs) : 0L;
+                        // Validates the snapshot version/shape before storing it.
                         GuardApi.applyBleSchedule(c, sched, offset);
                         kept = version;
                         prefs(c).edit().putLong(KEY_SCHED_VERSION, version)
@@ -470,7 +477,26 @@ final class OfflineMode {
         if (rearmSchedule) {
             // The windows just changed: re-arm the transition checks and let the lock state settle.
             GuardScheduleAlarms.reschedule(c);
+            GuardSchedule.State st = GuardApi.scheduleState(c);
+            if (st != null && st.locked) {
+                // A newly applied schedule puts the phone inside a window now:
+                // enforce it immediately rather than at the next tick.
+                GuardService.refreshNow();
+            }
         }
+    }
+
+    /** Whether a schedule envelope has the fields a receipt/ack may name. */
+    private static boolean validScheduleFields(JSONObject env, long version) {
+        if (env == null || version < 1L) return false;
+        if (!env.optString("id", "").matches("[0-9a-f]{32}")) return false;
+        if (env.optString("parent", "").isEmpty() || env.optString("device", "").isEmpty()) return false;
+        if (env.optString("child", "").isEmpty() || env.optString("sched", "").isEmpty()) return false;
+        return true;
+    }
+
+    private static boolean validReceiptResult(String result) {
+        return result != null && result.matches("[a-z0-9_]{1,40}");
     }
 
     static String ackId(String commandId) {
@@ -479,10 +505,14 @@ final class OfflineMode {
 
     /** Whether the phone is locked by a parent's command applied offline, newer than the server's last word. */
     static Boolean overlayLock(Context c, long statusAtMs, String serverReason) {
+        return overlayLock(c, statusAtMs, serverReason, System.currentTimeMillis());
+    }
+
+    /** The same, with the caller's (corrected) server clock for the lock's own expiry. */
+    static Boolean overlayLock(Context c, long statusAtMs, String serverReason, long nowMs) {
         OfflineRules.Overlay o = overlay(c);
         if (o.lockSetAtS == 0 || o.lockSetAtS * 1000L <= statusAtMs) return null;
-        long now = System.currentTimeMillis();
-        if (o.locked(now)) return Boolean.TRUE;
+        if (o.locked(nowMs)) return Boolean.TRUE;
         // A newer offline unlock lifts the server's pause (never bedtime or a limit).
         return "paused".equals(serverReason) ? Boolean.FALSE : null;
     }
@@ -534,6 +564,8 @@ final class OfflineMode {
 
     /** Remember a schedule receipt (deduped by version and result); true when it is new, so it is answered and reported. */
     private static boolean recordScheduleReceipt(Context c, long version, String scheduleId, String result, long nowMs) {
+        if (version < 1L || scheduleId == null || !scheduleId.matches("[0-9a-f]{32}")
+                || !validReceiptResult(result)) return false;
         JSONArray log;
         try {
             log = new JSONArray(prefs(c).getString(KEY_SCHED_LOG, "[]"));
@@ -574,13 +606,16 @@ final class OfflineMode {
     /** The child's signed answer to a schedule snapshot, travelling back over the same mesh. */
     private static MeshRules.Item scheduleAck(Context c, ProximityRules.Config cfg, JSONObject env, String me, String result, long nowMs) {
         try {
+            long version = env.optLong("sched_version");
+            if (!validScheduleFields(env, version) || !validReceiptResult(result)
+                    || me == null || me.isEmpty()) return null;
             JSONObject ack = OfflineRules.ack(deviceKey(), env.optString("id"), me, PushGateway.deviceId(c),
                     nowMs / 1000L, result);
             MeshRules.Item a = new MeshRules.Item(scheduleAckId(env, result), nowMs / 1000L + MeshRules.TTL_S, 0,
                     MeshRules.seal(cfg.chatKey, new JSONObject().put("ack", ack), RANDOM));
             a.type = MeshRules.T_ACK;
             a.meta = new JSONObject().put("to", env.optString("parent")).put("cmd", env.optString("id"))
-                    .put("child", me).put("ver", env.optLong("sched_version"));
+                    .put("child", me).put("ver", version);
             a.receivedAtMs = nowMs;
             return a;
         } catch (Exception e) {
@@ -601,10 +636,14 @@ final class OfflineMode {
         for (int i = 0; i < log.length(); i++) {
             JSONObject r = log.optJSONObject(i);
             if (r == null || r.optBoolean("reported")) continue;
+            long rv = r.optLong("sched_version");
+            String rid = r.optString("schedule_id");
+            String rresult = r.optString("result");
+            if (rv < 1L || !rid.matches("[0-9a-f]{32}") || !validReceiptResult(rresult)) continue;
             try {
                 JSONObject entry = new JSONObject()
-                        .put("sched_version", r.optLong("sched_version"))
-                        .put("schedule_id", r.optString("schedule_id")).put("result", r.optString("result"))
+                        .put("sched_version", rv)
+                        .put("schedule_id", rid).put("result", rresult)
                         .put("applied_at", r.optLong("applied_at")).put("device", PushGateway.deviceId(c));
                 batch.put(entry);
             } catch (Exception ignored) {
@@ -620,7 +659,13 @@ final class OfflineMode {
         try {
             for (int i = 0; i < log.length(); i++) {
                 JSONObject r = log.optJSONObject(i);
-                if (r != null && !r.optBoolean("reported")) r.put("reported", true);
+                if (r == null || r.optBoolean("reported")) continue;
+                long rv = r.optLong("sched_version");
+                String rid = r.optString("schedule_id");
+                String rresult = r.optString("result");
+                if (rv >= 1L && rid.matches("[0-9a-f]{32}") && validReceiptResult(rresult)) {
+                    r.put("reported", true);
+                }
             }
             prefs(c).edit().putString(KEY_SCHED_LOG, log.toString()).apply();
         } catch (Exception ignored) {
@@ -649,7 +694,7 @@ final class OfflineMode {
             JSONObject row = new JSONObject().put("id", env.optString("id")).put("child", env.optString("child"))
                     .put("sched_version", env.optLong("sched_version")).put("issued_at", env.optLong("issued_at"))
                     .put("result", JSONObject.NULL);
-            MeshRules.Item a = newestScheduleAck(s, env.optString("id"));
+            MeshRules.Item a = newestScheduleAck(s, env.optString("id"), cfg.chatKey);
             JSONObject ack = a == null ? null : MeshRules.open(cfg.chatKey, a.env);
             ack = ack == null ? null : ack.optJSONObject("ack");
             if (ack != null && verifiedAck(childKeys, ack)) {
@@ -661,15 +706,35 @@ final class OfflineMode {
     }
 
     /** The child's newest acknowledgement of one schedule envelope (kept with its version, so ordering is honest). */
-    private static MeshRules.Item newestScheduleAck(MeshRules.Store s, String scheduleId) {
+    private static MeshRules.Item newestScheduleAck(MeshRules.Store s, String scheduleId, byte[] chatKey) {
         MeshRules.Item best = null;
         long bestVersion = Long.MIN_VALUE;
+        long bestAppliedAt = Long.MIN_VALUE;
+        boolean bestApplied = false;
+        long bestReceived = Long.MIN_VALUE;
         for (MeshRules.Item i : s.items.values()) {
             if (!MeshRules.T_ACK.equals(i.type) || i.meta == null || !scheduleId.equals(i.meta.optString("cmd"))) continue;
             long v = i.meta.optLong("ver", -1L);
-            if (best == null || v > bestVersion) {
+            JSONObject inner = chatKey == null ? null : MeshRules.open(chatKey, i.env);
+            JSONObject ack = inner == null ? null : inner.optJSONObject("ack");
+            long appliedAt = ack == null ? Long.MIN_VALUE : ack.optLong("applied_at", Long.MIN_VALUE);
+            boolean applied = ack != null && "applied".equals(ack.optString("result"));
+            boolean better;
+            if (best == null || v != bestVersion) {
+                better = best == null || v > bestVersion;
+            } else if (appliedAt != bestAppliedAt) {
+                better = appliedAt > bestAppliedAt;
+            } else if (applied != bestApplied) {
+                better = applied;
+            } else {
+                better = i.receivedAtMs > bestReceived;
+            }
+            if (better) {
                 best = i;
                 bestVersion = v;
+                bestAppliedAt = appliedAt;
+                bestApplied = applied;
+                bestReceived = i.receivedAtMs;
             }
         }
         return best;

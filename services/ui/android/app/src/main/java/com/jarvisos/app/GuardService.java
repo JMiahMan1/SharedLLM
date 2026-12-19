@@ -1321,7 +1321,7 @@ public class GuardService extends AccessibilityService {
             if (timePanel != null) timePanel.hide();
             return;
         }
-        LockWarning.Warning w = warnings.next(System.currentTimeMillis(),
+        LockWarning.Warning w = warnings.next(GuardApi.serverNow(this),
                 GuardApi.nextLockAt(this), GuardApi.nextLockReason(this), DeviceNoun.of(this));
         if (w == null && !lastApp.isEmpty()) {
             w = LockWarning.appDue(lastApp, UnifiedPushDistributor.label(this, lastApp),

@@ -153,6 +153,10 @@ final class FamilyMesh {
             MeshRules.Store s = MeshRules.Store.decode(prefs(c).getString(KEY_STORE, "[]"));
             // The person's own items are kept only as sealed (a copy whose clear version was raised is refused).
             s.acceptor = OwnSync.acceptor(c);
+            // Schedules are versioned by their signed inner envelope, not the
+            // peer-supplied clear wire version.
+            ProximityRules.Config cfg = Proximity.config(c);
+            s.setScheduleKey(cfg == null ? null : cfg.chatKey);
             return s;
         }
     }

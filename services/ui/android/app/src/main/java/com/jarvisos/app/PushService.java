@@ -92,6 +92,7 @@ public class PushService extends Service {
     }
 
     public static void stop(Context context) {
+        LocalTimerStore.clearServerReachable(context);
         FindPhoneService.stop(context);
         PushNotifier.clearConversations();
         command(context, ACTION_STOP);
@@ -115,6 +116,8 @@ public class PushService extends Service {
 
     /** Checks for a new APK while the service runs, so a deploy reaches the phone unattended. */
     private java.util.concurrent.ScheduledExecutorService updates;
+    /** Retries queued local-timer callbacks while the stream is healthy. */
+    private java.util.concurrent.ScheduledExecutorService timerSync;
 
     @Override
     public void onCreate() {
@@ -126,6 +129,20 @@ public class PushService extends Service {
         updates.scheduleWithFixedDelay(
             () -> NativeUpdater.maybeCheck(this, NativeUpdater.CHECK_EVERY_MS - 60_000L),
             1, NativeUpdater.CHECK_EVERY_MS / 60_000L, java.util.concurrent.TimeUnit.MINUTES);
+        timerSync = java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+        timerSync.scheduleWithFixedDelay(() -> {
+            try {
+                if (LocalTimerStore.pendingCount(this) > 0 && LocalTimerStore.serverReachable(this)) {
+                    retryTimerCallbacks();
+                }
+            } catch (Exception ignored) {
+                // The next tick tries again.
+            }
+        }, 30, 60, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    private void retryTimerCallbacks() {
+        new Thread(() -> LocalTimerStore.retryPendingSync(this), "timer-sync").start();
     }
 
     @Override
@@ -162,6 +179,7 @@ public class PushService extends Service {
             if (token == null || server == null || token.isEmpty() || server.isEmpty()) {
                 Log.i(TAG, "signed out; stopping");
                 running = false;
+                LocalTimerStore.clearServerReachable(this);
                 stopSelf();
                 return;
             }
@@ -190,6 +208,7 @@ public class PushService extends Service {
                         // WebView clears its own copy on its next refused request.
                         Log.w(TAG, "the server refused the key; stopping");
                         PushNotifier.clearAll(this);
+                        LocalTimerStore.clearServerReachable(this);
                         // After clearAll, so the sign-in notice it posts stays on screen.
                         SignInReset.keyRejected(this, token);
                         running = false;
@@ -214,7 +233,7 @@ public class PushService extends Service {
                     PushEvent event = PushEvent.parse(line);
                     if (event == null) continue;
                     streamHealthyAt = System.currentTimeMillis();
-                    markServerReachable(p);
+                    markServerReachable();
                     if (event.isLiveness()) backoffMs = MIN_BACKOFF_MS;
                     if (!event.isMessage()) continue;
                     handle(event);
@@ -222,9 +241,11 @@ public class PushService extends Service {
                 }
                 // The server ended the stream (a deploy, a proxy timeout): come straight back.
                 in.close();
+                LocalTimerStore.clearServerReachable(this);
                 backoffMs = MIN_BACKOFF_MS;
                 if (!reconnectNow) sleep(MIN_BACKOFF_MS);
             } catch (Exception e) {
+                LocalTimerStore.clearServerReachable(this);
                 if (!running) return;
                 if (reconnectNow) {
                     Log.i(TAG, "reconnecting for new registrations");
@@ -248,7 +269,7 @@ public class PushService extends Service {
      */
     private void streamOpened(SharedPreferences p) {
         streamHealthyAt = System.currentTimeMillis();
-        markServerReachable(p);
+        markServerReachable();
         if (p.contains(TokenBridgePlugin.KEY_POLL_CURSOR)) {
             p.edit().remove(TokenBridgePlugin.KEY_POLL_CURSOR).apply();
         }
@@ -256,6 +277,8 @@ public class PushService extends Service {
             polling = false;
             Log.i(TAG, "push stream is back; long poll ended");
         }
+        // A dropped stream may have left timer callbacks queued; deliver them now.
+        retryTimerCallbacks();
         UnifiedPushDistributor.reconcile(getApplicationContext());
     }
 
@@ -310,7 +333,7 @@ public class PushService extends Service {
             // The outbox answers: a firing announced while the stream was down
             // still reaches the phone, so the local timers stay quiet and let
             // the server's notice ring ({@link LocalTimerStore}).
-            markServerReachable(p);
+            markServerReachable();
             PushFallback.Answer answer = PushFallback.parse(read(conn), cursor);
             for (PushNotice notice : answer.notices) {
                 if (polled.add(notice.id)) show(notice);
@@ -320,6 +343,7 @@ public class PushService extends Service {
             }
             return MIN_BACKOFF_MS;
         } catch (Exception e) {
+            LocalTimerStore.clearServerReachable(this);
             if (!running || reconnectNow) return backoffMs;
             Log.w(TAG, "long poll failed (" + e.getMessage() + "); retry in " + (backoffMs / 1000) + "s");
             sleep(backoffMs);
@@ -406,8 +430,8 @@ public class PushService extends Service {
      * arrives rings through the server's own firing notice instead of the
      * device's local ring ({@link LocalTimerStore#serverReachable}).
      */
-    private static void markServerReachable(SharedPreferences p) {
-        p.edit().putLong(LocalTimerStore.KEY_STREAM_HEALTHY_AT, System.currentTimeMillis()).apply();
+    private void markServerReachable() {
+        LocalTimerStore.markServerReachable(this);
     }
 
     /** Waits, unless a reconnect request or a returning network ends the wait early. */
@@ -445,6 +469,13 @@ public class PushService extends Service {
             @Override
             public void onAvailable(Network network) {
                 wake();
+                retryTimerCallbacks();
+            }
+
+            @Override
+            public void onLost(Network network) {
+                LocalTimerStore.clearServerReachable(PushService.this);
+                wake();
             }
         };
         try {
@@ -457,6 +488,7 @@ public class PushService extends Service {
 
     private void shutDown() {
         running = false;
+        LocalTimerStore.clearServerReachable(this);
         dropConnection();
         wake();
         if (worker != null) worker.interrupt();
@@ -481,7 +513,9 @@ public class PushService extends Service {
     @Override
     public void onDestroy() {
         shutDown();
+        LocalTimerStore.clearServerReachable(this);
         if (updates != null) updates.shutdownNow();
+        if (timerSync != null) timerSync.shutdownNow();
         if (networkCallback != null) {
             ConnectivityManager cm = getSystemService(ConnectivityManager.class);
             try {

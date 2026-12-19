@@ -108,6 +108,9 @@ registerPlugin(CommsPlugin.class);
         maybeOpenPath(getIntent());
         // Signed in already: keep notifications flowing.
         PushService.start(this);
+        // Put the local timer alarms back and flush any callbacks queued while
+        // the app was gone.
+        LocalTimerAlarms.reschedule(this);
         // Screen time, calls and texts, and new photos keep collecting while
         // the app is closed (only when someone is signed in; BackgroundWork).
         if (BackgroundWork.ensureScheduled(this)) {
