@@ -20,8 +20,8 @@ import java.util.EnumSet;
  * <p>Pure Java on purpose (like {@link GuardRules} and {@link LockWarning}):
  * the decision is tested on the JVM, and the guard service only wires the
  * answer into enforcement. The windows follow the server's semantics exactly
- * ({@code services/common/screen_time.py}): a window is {@code [start, end)}
- * in the snapshot's time zone, a start after the end runs overnight
+ * ({@code services/common/screen_time.py}): a window counts its start and
+ * not its end, in the snapshot's time zone; a start after the end runs overnight
  * (21:00-06:30), and a start equal to the end is not a window. Bedtime is
  * checked before school, the order the server evaluates them in.
  *
