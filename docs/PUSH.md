@@ -146,10 +146,15 @@ Every service keeps calling telemetry; nobody else talks to ntfy.
   `screen-time:chores-approved:<child>`, a pause).
 - `signal: true` makes it data-only: telemetry publishes it to the person's
   ntfy topic and nothing else (no notification list, no web push, no replay).
-  The phone acts on its `kind` and shows nothing; today the one kind is
+  The phone acts on its `kind` and shows nothing; the kinds are
   `screen_time_refresh` (a parent changed a child's rules: re-read the status
-  now). An app too old to know the kind shows it as an ordinary quiet notice,
-  so a signal still carries a readable title and body.
+  now) and `timer_sync` (a timer or alarm was added, changed, paused or
+  cancelled: the device keeps its own compact copy under `data.timer` and can
+  ring it even when the server cannot be reached - see "Android" below; sent
+  by `services/execution/handlers/timer.py` on every timer change, tagged
+  `timer-sync:<id>`, priority 2). An app too old to know the kind shows it as
+  an ordinary quiet notice, so a signal still carries a readable title and
+  body.
 - `actions` (up to 3):
   - `view`: opens `url`: an in-app path (`/wander?person=leo`) opens in the
     app, an `https://` URL with a host (SOS Directions) opens in the
@@ -506,6 +511,25 @@ All in `services/ui/android/app/src/main/java/com/jarvisos/app/`.
   chat shows the reply as the person's own line, another notice says "You
   replied"). A callback that worked clears the notification; a failure says
   so on it.
+- `timer_sync` signals are stored, not shown: `LocalTimerStore` keeps the
+  newest record per timer id (a monotonic `version` decides; a replay or an
+  older answer is dropped), and `LocalTimerAlarms` arms AlarmManager for every
+  active timer that has not fired yet (exact when the permission allows,
+  inexact otherwise; re-armed at boot, app update and time/timezone changes,
+  and whenever a sync lands). When a timer comes due and the server cannot be
+  reached - the push stream or outbox has not answered for five minutes -
+  `LocalAlarmRingService` wakes the screen and rings on the alarm stream, with
+  vibration, until the person answers: Stop, Snooze 5 min or +1 min. Those
+  update the local copy and queue the server callback (`timer_stop`,
+  `timer_snooze`, `timer_add_minute`, the same names the firing notice's
+  buttons use), sent on the next re-arm once the device is online again; a
+  queued callback survives a reboot and is never dropped silently. While the
+  server is reachable the server's own firing notice still does the ringing,
+  so a timer never rings twice. Limits, by design: recurring alarms are
+  re-armed by the server (the device rings its local copy once and marks it
+  fired); a timer missed by more than five minutes is logged as missed rather
+  than ringing late; the sync record carries no `url`/`esphome_script`, so a
+  snooze from the device does not repeat those fields.
 - UnifiedPush: `UnifiedPushReceiver` (REGISTER, UNREGISTER, MESSAGE_ACK) and
   `UnifiedPushLinkActivity` (`unifiedpush://link`, returns an immutable `pi`)
   are disabled in the manifest and enabled only while someone is signed in.

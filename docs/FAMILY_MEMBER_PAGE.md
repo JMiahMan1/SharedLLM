@@ -188,6 +188,13 @@ the mother).
   `POST /api/internal/guard/tamper/{u}` before telling the parents.
 - Rules take `day_limits` (`{mon..sun: minutes}`), which wins over the daily
   and weekend limits in `common/screen_time.evaluate`.
+- The child's own screen-time status poll can carry an `offline_schedule`
+  snapshot (that child's bedtime/school windows, day limits, household
+  timezone and the server's time) so the phone enforces scheduled locks while
+  the server is unreachable - device-only, never sent to a parent's poll, no
+  usage counters (`docs/MDM.md` "Offline schedule enforcement"). The page
+  itself does not show it yet; the snapshot's `synced_at` is the "last sync"
+  a future Devices card would read.
 
 ### Not built (no source yet)
 
