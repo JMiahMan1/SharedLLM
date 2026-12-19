@@ -35,6 +35,7 @@ from services.identity.models import (
     GuardOfflineCode,
     GuardRequest,
     GuardUnlockRequest,
+    HubDeviceAssignment,
     LinkedAccount,
     RavenMission,
     RecommendationLanes,
@@ -111,6 +112,7 @@ def _id(model: type, *names: str) -> OwnedTable:
 #: table, listing every per-person column it has.
 USER_TABLES: tuple[OwnedTable, ...] = (
     _id(DeviceAssignment, "user_id"),
+    _username(HubDeviceAssignment, "username"),
     _id(UserRole, "user_id"),
     _id(APIKey, "user_id"),
     _id(RavenMission, "user_id"),
