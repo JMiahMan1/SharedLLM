@@ -499,7 +499,7 @@ def test_synthesize_and_combine_alarm_wav_bytes():
 
 # --- Next-occurrence wall-clock parsing (the timezone/date-boundary fix) -------
 #
-# The bug: at 22:06 local — 05:06 UTC already the NEXT day — "Set an alarm for
+# The bug: at 22:06 local - 05:06 UTC already the NEXT day - "Set an alarm for
 # 10:10 PM" stored the following night, because dateparser anchored the date
 # from the container's UTC clock. The rules are documented in
 # handlers/timer.py ("Wall-clock times" section); these tests pin them.
@@ -544,7 +544,7 @@ class TestNextOccurrenceParsing:
 
     def test_bare_time_2330_gives_next_day_1010_am(self):
         # 23:30 local: both of today's are past; the nearest is tomorrow's
-        # 10:10 AM (11h40m away) — not +24h and not tomorrow's PM.
+        # 10:10 AM (11h40m away) - not +24h and not tomorrow's PM.
         now = _utc(2026, 12, 19, 6, 30)
         got = _parse_wall_time("10:10", now, PHOENIX)
         assert got.astimezone(PHOENIX) == datetime(2026, 12, 19, 10, 10, tzinfo=PHOENIX)
@@ -579,7 +579,7 @@ class TestNextOccurrenceParsing:
 
     def test_bare_time_with_tomorrow_takes_earliest_on_that_date(self):
         # Documented rule: "tomorrow" without a period word takes the earliest
-        # occurrence on tomorrow's date — the AM one.
+        # occurrence on tomorrow's date - the AM one.
         now = _utc(2026, 12, 19, 5, 6)
         got = _parse_wall_time("10:10 tomorrow", now, PHOENIX)
         assert got.astimezone(PHOENIX) == datetime(2026, 12, 19, 10, 10, tzinfo=PHOENIX)

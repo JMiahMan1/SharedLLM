@@ -16,11 +16,11 @@ function isActive(state: WakeVoiceRetrainState | string | undefined): boolean {
 function sessionLine(session: WakeVoiceRetrainSession | null): string {
   if (!session) return 'No retraining session yet.';
   if (session.state === 'capturing') {
-    const style = session.style ? ` · ${session.style}` : '';
-    return `Listening on ${session.satellite_name || 'the satellite'}${style} — ${session.takes_done} of ${session.takes_total} takes saved.`;
+    const style = session.style ? ` - ${session.style}` : '';
+    return `Listening on ${session.satellite_name || 'the satellite'}${style} - ${session.takes_done} of ${session.takes_total} takes saved.`;
   }
   if (session.state === 'complete') {
-    return `Done — ${session.takes_done} of ${session.takes_total} takes saved for ${session.person}. Ready for the next training run.`;
+    return `Done - ${session.takes_done} of ${session.takes_total} takes saved for ${session.person}. Ready for the next training run.`;
   }
   if (session.state === 'cancelled') {
     return `Stopped. ${session.takes_done} take${session.takes_done === 1 ? '' : 's'} saved${session.detail ? ` (${session.detail})` : ''}.`;
@@ -144,7 +144,7 @@ export default function WakeVoiceRetrainPanel() {
             {!satellites.length && <option value="">No voice satellites found</option>}
             {satellites.map((sat) => (
               <option key={sat.entry_id} value={sat.entry_id} disabled={!sat.eligible && sat.entry_id !== selectedSatellite}>
-                {sat.title || sat.name}{sat.area ? ` (${sat.area})` : ''}{sat.eligible ? '' : ' — not ready'}
+                {sat.title || sat.name}{sat.area ? ` (${sat.area})` : ''}{sat.eligible ? '' : ' - not ready'}
               </option>
             ))}
           </select>
@@ -172,7 +172,7 @@ export default function WakeVoiceRetrainPanel() {
           data-testid="wake-voice-retrain-start"
         >
           <Mic2 size={14} className="mr-2 inline" />
-          {active ? 'Session running…' : 'Start retraining session'}
+          {active ? 'Session running...' : 'Start retraining session'}
         </button>
         {active && (
           <button

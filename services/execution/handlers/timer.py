@@ -512,8 +512,8 @@ def _parse_duration(text: str | None) -> timedelta | None:
 #
 # "Set an alarm for 10:10" means the NEXT 10:10 on the speaker's wall clock,
 # not the next one on the server's date. The old dateparser path anchored the
-# date from the container's (UTC) clock, so at 22:06 local — 05:06 UTC already
-# the next day — "10:10 PM" landed on the following night. The rules below
+# date from the container's (UTC) clock, so at 22:06 local - 05:06 UTC already
+# the next day - "10:10 PM" landed on the following night. The rules below
 # (pinned by tests/test_timer.py) fix that:
 #
 # * A bare time ("10:10") is ambiguous between AM and PM: both of today's
@@ -527,7 +527,7 @@ def _parse_duration(text: str | None) -> timedelta | None:
 #   morning" -> the AM occurrence, same rule.
 # * "10:10 tomorrow night"/"tomorrow evening" -> tomorrow's PM occurrence, not
 #   today's. A bare time with "tomorrow" and no period word ("10:10 tomorrow")
-#   takes the earliest occurrence on tomorrow's date — the AM one.
+#   takes the earliest occurrence on tomorrow's date - the AM one.
 # * A 24-hour time ("17:30") is unambiguous: that occurrence, today if still
 #   in the future, else tomorrow.
 # * Ambiguous local times (the repeated hour when DST ends) take the first
@@ -569,8 +569,8 @@ def _resolve_timer_zone(req: TimerRequest) -> tuple[object, str]:
 
     Order (documented; tests/test_timer.py pins it):
 
-    1. The request's ``user_context.timezone`` — an IANA zone the Gateway
-       propagated for this person (agent_loop.py) — when it is valid.
+    1. The request's ``user_context.timezone`` - an IANA zone the Gateway
+       propagated for this person (agent_loop.py) - when it is valid.
     2. The household zone (services/common/household_tz.py: Identity global
        setting > ``TZ`` in .env > home location).
     3. Only then the server's own local zone, logged, so a box with no zone

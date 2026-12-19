@@ -13,8 +13,8 @@ alarm names no playlist/artist/query of its own.
 
 Routes (``build_router``):
 
-*   ``GET/PUT /api/alarm/settings`` — the caller's own settings.
-*   ``GET /api/internal/alarm/settings?username=`` — service-to-service read for
+*   ``GET/PUT /api/alarm/settings`` - the caller's own settings.
+*   ``GET /api/internal/alarm/settings?username=`` - service-to-service read for
     Execution when it rings an alarm (header ``X-Internal-Secret``).
 
 A minor's parents may read and set theirs too (the same "may manage this minor"

@@ -43,7 +43,7 @@ export const MusicAssistantUsersCard: FC = () => {
   });
 
   // The unified login (docs/UNIFIED_LOGIN.md): "Sign in with Home Assistant"
-  // in Music Assistant routes through Jarvis — Music Assistant asks HomeHub,
+  // in Music Assistant routes through Jarvis - Music Assistant asks HomeHub,
   // HomeHub asks Jarvis, the person signs in once. HomeHub holds the plugin's
   // login, so the link is read and (re)made here. The status never carries a
   // token.
@@ -58,7 +58,7 @@ export const MusicAssistantUsersCard: FC = () => {
     onSuccess: (result) => {
       toast.success(
         result.browser_signin
-          ? 'Music Assistant linked — read the note about browser sign-in below'
+          ? 'Music Assistant linked - read the note about browser sign-in below'
           : 'Music Assistant can now sign in with Home Assistant',
       );
       void queryClient.invalidateQueries({ queryKey: ['music-assistant-hub-link'] });
@@ -129,7 +129,7 @@ export const MusicAssistantUsersCard: FC = () => {
         <p className="text-[10px] font-bold text-white uppercase tracking-widest">Home Assistant sign-in</p>
         <p className="text-[10px] text-slate-500 leading-relaxed">
           &ldquo;Sign in with Home Assistant&rdquo; routes through your Jarvis account: Music Assistant asks
-          HomeHub, HomeHub asks Jarvis, and the person signs in once — no second password. Local Music
+          HomeHub, HomeHub asks Jarvis, and the person signs in once - no second password. Local Music
           Assistant passwords keep working as they are.
         </p>
         {hubLink.isLoading ? (

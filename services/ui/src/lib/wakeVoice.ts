@@ -49,7 +49,7 @@ export interface WakeVoiceSummary {
   max_clips_per_person: number;
 }
 
-/** A guided retraining take (metadata only — no audio, no transcript). */
+/** A guided retraining take (metadata only - no audio, no transcript). */
 export interface WakeVoiceRetrainTake {
   style: string;
   index: number;

@@ -6580,7 +6580,7 @@ export const api = {
 
   /**
    * Whether Music Assistant's Home Assistant plugin is linked to HomeHub.
-   * Admin only, and the answer never carries a token — only whether the link
+   * Admin only, and the answer never carries a token - only whether the link
    * exists (the plugin's configured address compared with the hub's), the
    * browser-reachable hub address, whether Jarvis sign-in is available to it
    * (and why not, when it is not), and the loopback browser sign-in warning

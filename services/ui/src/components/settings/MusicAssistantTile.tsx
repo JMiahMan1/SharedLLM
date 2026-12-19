@@ -24,7 +24,7 @@ const STATUS_KEY = ['music-assistant-status'];
  *
  * "Sign in with Home Assistant" on Music Assistant's own page routes through
  * this stack (docs/UNIFIED_LOGIN.md): Jarvis signs the person in to HomeHub,
- * and HomeHub hands Music Assistant a scoped login — never the Jarvis key.
+ * and HomeHub hands Music Assistant a scoped login - never the Jarvis key.
  */
 export default function MusicAssistantTile({ userData }: { userData?: UserProfile | null }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -109,7 +109,7 @@ export default function MusicAssistantTile({ userData }: { userData?: UserProfil
 
           <p className="text-[11px] text-slate-400 leading-relaxed" data-testid="music-assistant-sso-copy">
             &ldquo;Sign in with Home Assistant&rdquo; in Music Assistant routes through your Jarvis account:
-            Jarvis signs you in to HomeHub, and HomeHub hands Music Assistant a scoped login — never your
+            Jarvis signs you in to HomeHub, and HomeHub hands Music Assistant a scoped login - never your
             Jarvis key. Your local Music Assistant password keeps working too.
           </p>
 

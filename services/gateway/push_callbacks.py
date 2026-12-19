@@ -132,7 +132,7 @@ async def timer_snooze(request: Request, params: dict, reply: str | None) -> dic
     The notice names the length it will use (``snooze_minutes``: the alarm's own
     override or the person's default from Identity, resolved when the alarm rang),
     so the button and the countdown agree. Without it (an older notice) fall back
-    to the product default (9 minutes) — the same default used by Execution.
+    to the product default (9 minutes) - the same default used by Execution.
     """
     minutes = params.get("snooze_minutes")
     if isinstance(minutes, (int, float)) and not isinstance(minutes, bool) and 1 <= minutes <= 120:

@@ -77,7 +77,7 @@ def _runtime_ui_url() -> str:
     """Where a browser reaches the Jarvis UI: ``JARVIS_UI_URL``, else ``JARVIS_HOST``.
 
     Both are operator-configured addresses. ``JARVIS_HOST`` is Jarvis's own
-    public address — the same origin Caddy serves the UI from — so it is a
+    public address - the same origin Caddy serves the UI from - so it is a
     safe deterministic fallback when ``JARVIS_UI_URL`` is unset. Nothing here
     derives the address from the request (that would be an open redirect
     waiting to happen), and when neither is set the sign-in leg stays off and
@@ -244,7 +244,7 @@ def build_router(runtime: Any, auth: Any) -> APIRouter:
         Exchanges the code at Identity (the verifier never leaves this process),
         maps the Identity username to a hub user, and completes the Home
         Assistant flow the app started. The redirect target is the one stored
-        when the flow started — never anything from this query — so this route
+        when the flow started - never anything from this query - so this route
         cannot be turned into an open redirect. No cookie is set and nothing
         secret is logged.
         """

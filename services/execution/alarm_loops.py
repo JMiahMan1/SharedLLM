@@ -5,7 +5,7 @@ When an alarm fires with ``alarm_content`` configured, the trigger starts ONE lo
 for that occurrence (``timer_id`` + the record's ``expires_at``). The loop rebuilds
 the content cycle every pass and delivers it to the alarm's hardware targets until:
 
-*   the alarm is **stopped** (``mark_stopped`` — phone notice Stop, kiosk dismiss,
+*   the alarm is **stopped** (``mark_stopped`` - phone notice Stop, kiosk dismiss,
     voice stop, timer delete): the loop silences and releases its state;
 *   the alarm is **snoozed** (the snooze path calls ``mark_stopped`` for the fired
     occurrence, then the new occurrence fires its own loop later);
@@ -14,17 +14,17 @@ the content cycle every pass and delivers it to the alarm's hardware targets unt
 
 Safety properties the brief requires:
 
-*   **Idempotent** — the Automation scheduler retries ``/execute/trigger`` on
+*   **Idempotent** - the Automation scheduler retries ``/execute/trigger`` on
     failure and a service restart can re-enter it. ``claim_loop`` is a Redis
     ``SET NX`` per occurrence, so one occurrence can only ever have one loop; a
     retry sees the fresh claim and does nothing, and a retry *after* a stop sees
     the occurrence's stop flag and does not ring again. After a restart the
     claim's heartbeat goes stale and the next trigger takes the loop over.
-*   **No leaked tasks** — the in-process registry (``_LOOP_TASKS``) lets a stop in
+*   **No leaked tasks** - the in-process registry (``_LOOP_TASKS``) lets a stop in
     this process cancel the task immediately; the Redis stop flag covers every
     other process and late cycles. ``finally`` always releases claim/state and
     stops any Music Assistant playback the loop started.
-*   **No overlapping loops** — one claim per occurrence, plus per-timer and
+*   **No overlapping loops** - one claim per occurrence, plus per-timer and
     per-user indexes so "stop" and "snooze" find and silence every loop this
     alarm/person has running, on every device, exactly once.
 """
@@ -160,7 +160,7 @@ async def active_occurrences(r: Any, timer_id: str) -> list[str]:
 async def mark_stopped(r: Any, timer_id: str, occurrence: str | None = None) -> None:
     """Silence every loop for this timer (any device), or just one occurrence.
 
-    A stop is recorded per occurrence — the firing it silences — so:
+    A stop is recorded per occurrence - the firing it silences - so:
 
     *   a scheduler retry of the *same* firing cannot start ringing again;
     *   the timer's *next* firing (a recurring alarm tomorrow, or the snoozed
@@ -204,7 +204,7 @@ def cancel_local_tasks(timer_id: str, occurrence: str | None = None) -> int:
     """Cancel this process's loops for a timer (or one occurrence); returns how many.
 
     A loop that stops itself (a test deliverer, or a segment that sees the stop
-    flag) must not cancel the task it is running in — that raises
+    flag) must not cancel the task it is running in - that raises
     ``CancelledError`` inside the loop's own ``await`` instead of letting it
     unwind through its ``finally``.
     """

@@ -110,7 +110,7 @@ def test_the_whole_sign_in_exchange(test_client: TestClient, session: Session):
     authorized = _authorize(test_client, challenge=challenge, state="st-abc")
     assert authorized.status_code == 200, authorized.text
     body = authorized.json()
-    # The answer is a code and an echo — never a key, never a secret.
+    # The answer is a code and an echo - never a key, never a secret.
     assert set(body) == {"code", "state", "redirect_uri", "expires_in", "token_type"}
     assert body["state"] == "st-abc"
     assert body["redirect_uri"] == REDIRECT_URI
@@ -173,7 +173,7 @@ def test_a_code_cannot_be_traded_by_an_unknown_client(test_client: TestClient):
 
 
 def test_a_registered_but_wrong_client_cannot_trade_the_code(test_client: TestClient):
-    # "alpaca" is a real client of this server — just not the one the code
+    # "alpaca" is a real client of this server - just not the one the code
     # was issued to. Being registered does not make a client eligible.
     verifier, challenge = _pkce_pair()
     code = _authorize(test_client, challenge=challenge).json()["code"]
@@ -374,7 +374,7 @@ def test_redirect_matching_is_exact_except_for_documented_exceptions():
 
 def test_a_wildcard_never_escapes_its_origin():
     # "https://host*" used to be a raw prefix match, so a different host
-    # sharing the prefix — https://host.evil — matched too. Never again.
+    # sharing the prefix - https://host.evil - matched too. Never again.
     assert not oauth.match_redirect_uri(["https://host*"], "https://host.evil/x")
     assert not oauth.match_redirect_uri(["https://host*"], "https://host.evil:8443/x")
     assert not oauth.match_redirect_uri(["https://host*"], "http://host/x")
@@ -391,8 +391,8 @@ def test_a_wildcard_never_escapes_its_origin():
 
 
 def test_an_unsafe_wildcard_is_refused_when_the_registry_loads(session, monkeypatch):
-    # A trailing * whose prefix is not a complete http(s) origin — here a
-    # wildcard port and a schemeless host — is a configuration error, named
+    # A trailing * whose prefix is not a complete http(s) origin - here a
+    # wildcard port and a schemeless host - is a configuration error, named
     # at load, not a rule that silently matches too much later.
     monkeypatch.setenv("OAUTH_CLIENTS_JSON", json.dumps({
         "bad": {"name": "Bad", "redirect_uris": ["https://host:8x*", "host.example.test*"]},
@@ -570,7 +570,7 @@ def test_the_signing_secret_comes_from_configuration_or_is_generated_once(sessio
     monkeypatch.delenv("OAUTH_TOKEN_SECRET")
     generated = oauth.token_secret(session)
     assert len(generated) >= 32
-    # Persisted, so tokens survive a restart — the same value comes back.
+    # Persisted, so tokens survive a restart - the same value comes back.
     assert oauth.token_secret(session) == generated
 
 
@@ -627,7 +627,7 @@ def test_the_registered_hub_callback_is_the_one_the_hub_will_send(monkeypatch):
 def test_the_ui_client_redirect_follows_configuration(monkeypatch):
     # JARVIS_UI_URL when set; otherwise JARVIS_HOST (the household's own
     # public address for Jarvis, which serves the UI on the same origin).
-    # With neither set the client stays registered with nowhere to send —
+    # With neither set the client stays registered with nowhere to send -
     # a clear "not registered", never a silent guess (docs/UNIFIED_LOGIN.md).
     monkeypatch.delenv("JARVIS_UI_URL", raising=False)
     monkeypatch.delenv("JARVIS_HOST", raising=False)

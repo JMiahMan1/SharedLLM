@@ -6,7 +6,7 @@ Identity registers HomeHub's OAuth callback redirects
 (services/identity/oauth.py), and HomeHub tells the browser where to come back
 to (services/homehub/service_logins_api.py, services/homehub/ha_auth_sso.py).
 Deriving the address twice is how a redirect URI that was never registered
-gets handed out, and sign-in silently breaks — so both sides import this
+gets handed out, and sign-in silently breaks - so both sides import this
 module instead.
 """
 from __future__ import annotations

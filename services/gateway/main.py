@@ -6790,7 +6790,7 @@ async def proxy_login(request: Request):
 async def proxy_oauth_authorize(request: Request):
     """Unified login: buy a short-lived authorization code for an OAuth2 client.
 
-    The caller's own ``Authorization`` header (their API key) is forwarded —
+    The caller's own ``Authorization`` header (their API key) is forwarded -
     Identity is what decides whether that person may authorize the client, and
     the answer carries only the code, never the key (docs/UNIFIED_LOGIN.md).
     The caller's resolved origin travels with the same trusted mechanism the

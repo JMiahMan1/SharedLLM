@@ -69,8 +69,8 @@ describe('notice links (docs/PUSH.md, Deep links)', () => {
 
   it('keeps an in-app url on this app and nothing else', () => {
     expect(inAppPath('/family?chat=t')).toBe('/family?chat=t');
-    // Percent-encoding stays inside the path — the browser never reads it as
-    // a new origin — so it is safe to keep.
+    // Percent-encoding stays inside the path - the browser never reads it as
+    // a new origin - so it is safe to keep.
     expect(inAppPath('/%2Fevil.example')).toBe('/%2Fevil.example');
     expect(inAppPath('//evil.example')).toBeNull();
     expect(inAppPath('/\\evil.example')).toBeNull();

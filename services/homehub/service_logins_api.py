@@ -47,7 +47,7 @@ def _provider_url(provider: Any) -> str:
     ``config/providers`` entries are only guaranteed to carry ``domain`` and
     ``instance_id`` here, so the address is looked for under the keys this
     stack has seen (``url``, ``server_url``) and nested config dicts. An
-    entry with no discoverable URL cannot be verified — callers treat that as
+    entry with no discoverable URL cannot be verified - callers treat that as
     "not provably linked", never as "linked".
     """
     if not isinstance(provider, dict):
@@ -95,7 +95,7 @@ async def ma_points_at_hub(runtime: Any, hub_url: str) -> bool:
     A ``hass`` provider merely existing is not enough: it may point at another
     Home Assistant, or at this one under a different address, so the plugin's
     configured URL is compared with ``hub_url`` by origin. An entry with no
-    discoverable URL reports False — honestly "cannot verify" — and the admin's
+    discoverable URL reports False - honestly "cannot verify" - and the admin's
     Connect button re-points it (docs/UNIFIED_LOGIN.md).
     """
     hub = runtime.hub
@@ -216,12 +216,12 @@ def build_router(runtime: Any, auth: Auth) -> APIRouter:
     async def link_ha_status(request: Request) -> dict[str, Any]:
         """Read-only: is Music Assistant's Home Assistant plugin pointed at this hub (admin).
 
-        Says whether the link exists — the plugin's configured URL is compared
+        Says whether the link exists - the plugin's configured URL is compared
         with this hub's address by origin, so a plugin pointed at a different
-        Home Assistant reports not linked — the browser-reachable hub address
+        Home Assistant reports not linked - the browser-reachable hub address
         the plugin uses, whether the Jarvis sign-in leg is available (and why
         it is not, when it is not), and the browser sign-in warning when that
-        address is loopback. It never carries a token — not the plugin's, not
+        address is loopback. It never carries a token - not the plugin's, not
         anyone's (docs/UNIFIED_LOGIN.md).
         """
         admin(request)
