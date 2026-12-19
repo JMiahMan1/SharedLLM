@@ -11,6 +11,10 @@
 | ``GET /hub/voice/settings`` | ``whisper``: whisper mode as set (``enabled``, the reply ``volume`` 0 to 1, ``level_drop_db``) and its ``defaults`` |
 | ``PUT /hub/voice/settings`` | ``{"whisper": {...}}`` with any of those fields; kept in the hub's store and used from the next command, no restart. An invalid value is a 400 naming it |
 | ``GET /hub/voice/devices`` | ``devices``: every voice satellite and speaker/TV media player, one per physical device, keyed by a stable ``hardware_id`` (its MAC, else its first identifier, else the hub's device id), with its ``kind``, name, area and ``entity_ids``. Identity copies these so an admin can assign each to a person (services/identity/hub_devices.py) |
+| ``GET /hub/wake_retrain/satellites`` | The voice satellites with a per-satellite ``eligible`` / ``reason`` decision and any recent session status (for the admin retraining panel) |
+| ``POST /hub/wake_retrain/start`` | ``{"satellite": entry_id, "person": id, "requested_by"?: name}``: start a guided wake-word retraining session; 400/404/409/503 on bad input or ineligible satellite |
+| ``GET /hub/wake_retrain/session?satellite=`` | The session status for one satellite (counts/labels only; no audio, no transcript) |
+| ``POST /hub/wake_retrain/cancel`` | ``{"satellite": entry_id}``: cancel a capturing session (idempotent) |
 
 No transcript or reply is ever returned. Admins only, like the rest of ``/hub/*``. See ``voice_pipeline.py``.
 """
@@ -22,7 +26,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from services.homehub import hold_music, voice_pipeline, voice_whisper
+from services.homehub import hold_music, voice_pipeline, voice_whisper, wake_retrain
 from services.homehub.auth import Auth, bearer
 from services.homehub.core import HubError
 
@@ -217,5 +221,55 @@ def build_router(runtime: Any, auth: Auth) -> APIRouter:
             return hold_music.delete_upload(hub)
         except hold_music.ClipError as exc:
             raise HTTPException(exc.status, detail=str(exc)) from exc
+
+    # -- wake-word retraining (guided satellite session) -------------------------
+
+    @router.get("/hub/wake_retrain/satellites")
+    async def wake_retrain_satellites(request: Request) -> dict[str, Any]:
+        admin(request)
+        return {"satellites": wake_retrain.eligible(hub), "sessions": wake_retrain.sessions()}
+
+    @router.post("/hub/wake_retrain/start")
+    async def wake_retrain_start(request: Request) -> dict[str, Any]:
+        admin(request)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            raise HTTPException(400, detail="The body must be a JSON object")
+        satellite = str(body.get("satellite") or "").strip()
+        person = str(body.get("person") or "").strip()
+        if not satellite or not person:
+            raise HTTPException(400, detail="A satellite and a person are required")
+        requested_by = str(body.get("requested_by") or "")
+        try:
+            return {"session": wake_retrain.start(hub, satellite, person, requested_by)}
+        except wake_retrain.RetrainError as exc:
+            raise HTTPException(exc.status, detail=str(exc)) from exc
+        except HubError as exc:
+            raise HTTPException(503, detail=str(exc)) from exc
+
+    @router.get("/hub/wake_retrain/session")
+    async def wake_retrain_session(request: Request, satellite: str = "") -> dict[str, Any]:
+        admin(request)
+        satellite = (satellite or "").strip()
+        if not satellite:
+            raise HTTPException(422, detail="A satellite is required")
+        return {"session": wake_retrain.status_for(satellite)}
+
+    @router.post("/hub/wake_retrain/cancel")
+    async def wake_retrain_cancel(request: Request) -> dict[str, Any]:
+        admin(request)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            raise HTTPException(400, detail="The body must be a JSON object")
+        satellite = str(body.get("satellite") or "").strip()
+        if not satellite:
+            raise HTTPException(400, detail="A satellite is required")
+        return {"session": wake_retrain.cancel(hub, satellite)}
 
     return router
