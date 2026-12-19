@@ -67,7 +67,11 @@ device).
   HA-only; they fail with a clear message rather than take a less-tested path.
 - **Voice satellites.** They stream audio to HA's Assist pipeline, which calls
   Jarvis's Wyoming server; with HA down no audio arrives. The Jarvis app's own
-  voice path does not use HA.
+  voice path does not use HA. An alarm or timer set by voice can still sound
+  on the household's Android devices - the firing notice rings them while the
+  Jarvis server is up, and each device keeps a local copy that rings on its
+  own when the server cannot be reached either (`timer_sync`, see
+  `docs/PUSH.md`) - but the voice reply itself never arrives.
 - **Devices Jarvis has never seen directly.** An LG TV that was never paired
   (casting a game to it once pairs it), a TV with no address or MAC in the
   device registry, or a non-ESPHome sensor cannot be reached without HA.

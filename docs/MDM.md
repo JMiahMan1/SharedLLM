@@ -207,6 +207,36 @@ is not the push-stream id: `KEY_DEVICE_ID` is this install's push id, while the
 registration key is the one identity knows the device by. An older shell without
 the plugin method simply names no device, and its check-in gets no notices.
 
+## Offline schedule enforcement
+
+The screen-time status a protected phone polls can also carry an
+`offline_schedule` snapshot: the member's own bedtime and school windows, the
+per-day limits, the household timezone and the server's current time, with a
+version and a sync timestamp (`services/common/guard_schedule.py`, added to
+the gateway's status answer only when the poll names the device's own key - a
+parent's poll never sees a child's schedule, and no usage counters are
+included).
+
+On the phone (`GuardSchedule.java`, cached by `GuardApi.java` on every
+successful refresh): while the status is fresh (five minutes old or less) the
+server's answer is authoritative, exactly as before. When the status is stale
+or the server cannot be reached, the phone evaluates the cached windows on
+its own clock - the household timezone, DST-aware - and locks or unlocks
+through the same device-owner and overlay path, with every decision logged
+(`GuardLockLog`) so it reconciles when the phone is online again.
+`GuardScheduleAlarms` arms AlarmManager for the next window transition (exact
+when permitted, inexact otherwise) and re-arms at boot, app update and
+time/timezone changes. A parent's offline unlock code and the remote-unlock
+window keep working and keep taking precedence; an offline evaluation never
+unlocks a lock the server holds, and a stale server "locked" keeps the phone
+locked rather than guessing.
+
+Limits, stated plainly: the snapshot has no usage counters, so a phone that
+has been offline a while enforces scheduled windows (bedtime, school) only -
+daily budgets, per-app limits and chore gates still need the server (or a
+future local usage tracker). The rules model has no date exceptions, so there
+is nothing else to cache.
+
 ## What is still open
 
 - **A queued notice waits for the next check-in.** It is handed over when the
