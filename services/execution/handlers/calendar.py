@@ -7,6 +7,7 @@ import urllib.request
 from contextlib import suppress
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from urllib.parse import urlparse
 
 import caldav
 import dateparser
@@ -337,14 +338,37 @@ def _nextcloud_search_one(client, cal_url, cal_name, lo, hi):
             if not occurrences:
                 continue
             raw = ve.dtstart.value
+            attendees: list[str] = []
+            try:
+                for attendee in getattr(ve, "attendee_list", []) or []:
+                    value = getattr(attendee, "value", attendee)
+                    if value:
+                        attendees.append(str(value))
+            except Exception:
+                attendees = []
+            rrule = None
+            if hasattr(ve, "rrule"):
+                rule = ve.rrule
+                rrule = str(getattr(rule, "value", rule))
             base = {
                 "integration": "nextcloud",
                 # The UID is what edit and delete act on: matching on the title
                 # changed or removed every event that shared a word with it.
                 "id": str(ve.uid.value) if hasattr(ve, "uid") else None,
                 "summary": (ve.summary.value if hasattr(ve, "summary") else "No Summary"),
+                "description": (
+                    str(ve.description.value) if hasattr(ve, "description") else None
+                ),
                 "location": ve.location.value if hasattr(ve, "location") else None,
                 "calendar": cal_name,
+                "attendees": attendees,
+                "organizer": (
+                    str(ve.organizer.value) if hasattr(ve, "organizer") else None
+                ),
+                "status": str(ve.status.value) if hasattr(ve, "status") else None,
+                "url": str(ve.url.value) if hasattr(ve, "url") else None,
+                "uid": str(ve.uid.value) if hasattr(ve, "uid") else None,
+                "rrule": rrule,
                 "all_day": isinstance(raw, date) and not isinstance(raw, datetime),
                 "recurring": hasattr(ve, "rrule"),
             }
@@ -391,50 +415,190 @@ async def _read_nextcloud(req: CalendarRequest, lo, hi) -> list[dict]:
     return events
 
 
-async def _read_skylight(req: CalendarRequest, lo, hi) -> list[dict]:
+def _ical_url_label(url: str, idx: int) -> str:
+    """A safe display label for an iCal URL (never expose credentials/query)."""
     try:
-        from services.execution.main import _get_skylight_session, _skylight_request
+        host = (urlparse(str(url)).hostname or "iCal").strip()
     except Exception:
+        host = "iCal"
+    return f"{host} iCal {idx + 1}"
+
+
+def _ical_calendar_catalog(settings: dict) -> list[dict]:
+    urls = settings.get("ical_urls") or []
+    out: list[dict] = []
+    for idx, url in enumerate(urls):
+        if not url:
+            continue
+        label = _ical_url_label(str(url), idx)
+        out.append({
+            "id": f"ical:{idx}",
+            "display_name": label,
+            "name": label,
+            "integration": "ical",
+            "type": "ical",
+            "capabilities": {"read": True, "write": False, "delete": False},
+        })
+    return out
+
+
+def _skylight_calendar_names(result: dict) -> tuple[dict[str, str], dict[str, list[str]]]:
+    calendars: dict[str, str] = {}
+    by_account: dict[str, list[str]] = {}
+    if not isinstance(result, dict):
+        return calendars, by_account
+    for inc in result.get("included") or []:
+        if inc.get("type") != "calendar_account":
+            continue
+        account_id = str(inc.get("id") or "")
+        attrs = inc.get("attributes") or {}
+        for cal in attrs.get("active_calendars") or []:
+            if not isinstance(cal, dict):
+                continue
+            cid = cal.get("id")
+            name = cal.get("name") or cal.get("display_name") or cal.get("summary")
+            if cid is not None and name:
+                calendars[str(cid)] = str(name)
+                if account_id:
+                    by_account.setdefault(account_id, []).append(str(name))
+    return calendars, by_account
+
+
+async def _skylight_calendar_catalog(req) -> list[dict]:
+    from services.execution.main import _get_skylight_session, _skylight_request
+    session = await _get_skylight_session(req.user_context.user)
+    if not session:
         return []
+    today = datetime.now(_get_local_tz()).date()
+    params = {
+        "date_min": (today - timedelta(days=1)).isoformat(),
+        "date_max": (today + timedelta(days=1)).isoformat(),
+        "timezone": _local_tz_name(),
+    }
+    result = await _skylight_request(session, "GET", "/calendar_events", params=params)
+    if not isinstance(result, dict):
+        return []
+    calendars, _ = _skylight_calendar_names(result)
+    out: list[dict] = []
+    for cid, name in sorted(calendars.items(), key=lambda kv: kv[1].lower()):
+        out.append({
+            "id": cid,
+            "display_name": name,
+            "name": name,
+            "integration": "skylight",
+            "type": "skylight",
+            "capabilities": {"read": True, "write": True, "delete": True},
+        })
+    return out
+
+
+async def _read_skylight(req, lo, hi):
+    from services.execution.main import _get_skylight_session, _skylight_request
+    """Events from Skylight's calendar, filtered to the requested window."""
     session = await _get_skylight_session(req.user_context.user)
     if not session:
         return []
     params = {
-        "date_min": lo.date().isoformat(),
-        "date_max": hi.date().isoformat(),
+        "date_min": (lo.date() - timedelta(days=1)).isoformat(),
+        "date_max": (hi.date() + timedelta(days=1)).isoformat(),
         "timezone": _local_tz_name(),
     }
     result = await _skylight_request(session, "GET", "/calendar_events", params=params)
-    if not result:
+    if not isinstance(result, dict) or "data" not in result:
+        session = await _get_skylight_session(req.user_context.user)
+        if session:
+            result = await _skylight_request(session, "GET", "/calendar_events", params=params)
+    if not isinstance(result, dict):
         return []
-    data = result.get("data", []) if isinstance(result, dict) else []
-    # Skylight files each event under a category: a family member's name
-    # ("Sam"), the household, or an account. Its label says whose it is.
+    data = result.get("data", [])
     categories = {
-        inc.get("id"): (inc.get("attributes") or {}).get("label")
-        for inc in (result.get("included") or [] if isinstance(result, dict) else [])
-        if inc.get("type") == "category"
+        str(inc.get("id")): (inc.get("attributes") or {}).get("label")
+        for inc in (result.get("included") or [])
+        if inc.get("type") == "category" and inc.get("id") is not None
     }
+    calendar_names, by_account = _skylight_calendar_names(result)
+    local_tz = _get_local_tz()
+
+    def _parse_ts(value: Any) -> datetime | None:
+        if value is None:
+            return None
+        text = str(value).strip()
+        if not text:
+            return None
+        try:
+            if len(text) == 10 and text[4] == "-" and text[7] == "-":
+                return _localize(datetime.combine(date.fromisoformat(text), datetime.min.time()))
+            dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if dt.tzinfo is None:
+            return _localize(dt)
+        return dt.astimezone(local_tz)
+
     out: list[dict] = []
     for ev in data:
         attrs = ev.get("attributes", {}) or {}
         start = attrs.get("starts_at")
         if not start:
             continue
-        category = (((ev.get("relationships") or {}).get("category") or {}).get("data") or {}).get("id")
+        all_day = bool(attrs.get("all_day"))
+        start_dt = _parse_ts(start)
+        end_dt = _parse_ts(attrs.get("ends_at"))
+        if start_dt is not None:
+            if end_dt is None or (all_day and end_dt <= start_dt):
+                end_dt = start_dt + timedelta(days=1) if all_day else start_dt
+            if end_dt < lo or start_dt > hi:
+                continue
+        rels = ev.get("relationships") or {}
+        cat_data = (rels.get("categories") or {}).get("data")
+        if isinstance(cat_data, dict):
+            cat_data = [cat_data]
+        if not isinstance(cat_data, list):
+            cat_data = []
+        if not cat_data:
+            single = ((rels.get("category") or {}).get("data") or {})
+            if isinstance(single, dict) and single.get("id") is not None:
+                cat_data = [single]
+        person_labels = [
+            categories.get(str(c.get("id")))
+            for c in cat_data
+            if isinstance(c, dict) and categories.get(str(c.get("id")))
+        ]
+        person = ", ".join(person_labels) if person_labels else None
+        account_data = (rels.get("calendar_account") or {}).get("data") or {}
+        account_id = str(account_data.get("id")) if isinstance(account_data, dict) and account_data.get("id") is not None else ""
+        calendar_id = attrs.get("calendar_id")
+        cal_name = calendar_names.get(str(calendar_id)) if calendar_id is not None else None
+        if not cal_name and account_id and len(by_account.get(account_id, [])) == 1:
+            cal_name = by_account[account_id][0]
+        if not cal_name and len(calendar_names) == 1:
+            cal_name = next(iter(calendar_names.values()))
+        calendar_label = cal_name or (str(calendar_id) if calendar_id is not None else "Skylight")
         item = {
             "id": ev.get("id"),
             "integration": "skylight",
             "summary": attrs.get("summary") or "Event",
+            "description": attrs.get("description") or None,
             "start_time": start,
             "end_time": attrs.get("ends_at"),
-            "location": attrs.get("location"),
-            "calendar": attrs.get("calendar_id"),
-            "person": categories.get(category),
-            "all_day": bool(attrs.get("all_day")),
+            "location": attrs.get("location") or None,
+            "calendar": calendar_label,
+            "calendar_id": str(calendar_id) if calendar_id is not None else None,
+            "person": person,
+            "attendees": attrs.get("invited_emails") or None,
+            "organizer": attrs.get("owner_email") or None,
+            "status": attrs.get("status") or None,
+            "url": attrs.get("url") or None,
+            "uid": attrs.get("uid") or None,
+            "recurring": bool(attrs.get("recurring")),
+            "rrule": attrs.get("rrule") or None,
+            "recurrence": attrs.get("recurring_config") or attrs.get("rrule") or None,
+            "timezone": attrs.get("timezone") or None,
+            "all_day": all_day,
         }
         if attrs.get("lat") is not None and attrs.get("lng") is not None:
-            item["lat"], item["lon"] = attrs["lat"], attrs["lng"]
+            item["lat"] = attrs.get("lat")
+            item["lon"] = attrs.get("lng")
         out.append(item)
     return out
 
@@ -445,18 +609,20 @@ def _fetch_ics(url: str) -> str:
         return r.read().decode("utf-8", "replace")
 
 
-def _parse_ics(text: str, lo, hi) -> list[dict]:
+def _parse_ics(text: str, lo: datetime, hi: datetime, calendar_name: str = "ical") -> list[dict]:
+    """Events from one iCal payload inside ``[lo, hi]``, with safe, useful fields."""
     try:
         cal = Calendar.from_ical(text)
     except Exception:
         return []
-    out: list[dict] = []
     local_tz = _get_local_tz()
+    out: list[dict] = []
     for comp in cal.walk("VEVENT"):
         dt = comp.get("dtstart")
-        if not dt:
+        if dt is None:
             continue
         val = dt.dt
+        all_day = isinstance(val, date) and not isinstance(val, datetime)
         if isinstance(val, datetime):
             start = val if val.tzinfo else val.replace(tzinfo=UTC).astimezone(local_tz)
         elif isinstance(val, date):
@@ -467,38 +633,70 @@ def _parse_ics(text: str, lo, hi) -> list[dict]:
             continue
         end = comp.get("dtend")
         end_dt = None
-        if end:
-            ev = end.dt
-            if isinstance(ev, datetime):
-                end_dt = ev if ev.tzinfo else ev.replace(tzinfo=UTC).astimezone(local_tz)
+        if end and isinstance(end.dt, datetime):
+            end_dt = end.dt if end.dt.tzinfo else end.dt.replace(tzinfo=UTC).astimezone(local_tz)
+        elif end and isinstance(end.dt, date):
+            end_dt = _localize(datetime.combine(end.dt, datetime.min.time()))
+        def _text(key: str, _comp: Any = comp) -> str | None:
+            value = _comp.get(key)
+            if value is None:
+                return None
+            text = str(value).strip()
+            return text or None
+        raw_attendees = comp.get("ATTENDEE")
+        if raw_attendees is None:
+            attendees: list[str] | None = None
+        elif isinstance(raw_attendees, (list, tuple)):
+            attendees = [str(a).strip() for a in raw_attendees if str(a).strip()] or None
+        else:
+            attendees = [str(raw_attendees).strip()] if str(raw_attendees).strip() else None
+        rrule_prop = comp.get("RRULE")
+        rrule = None
+        if rrule_prop is not None:
+            try:
+                rrule = rrule_prop.to_ical().decode("utf-8", "replace")
+            except Exception:
+                rrule = str(rrule_prop)
         out.append({
             "integration": "ical",
-            "summary": str(comp.get("summary", "Event")),
+            "id": _text("UID"),
+            "summary": _text("SUMMARY") or "Event",
+            "description": _text("DESCRIPTION"),
+            "attendees": attendees,
+            "organizer": _text("ORGANIZER"),
+            "status": _text("STATUS"),
+            "url": _text("URL"),
             "start_time": start.isoformat(),
             "end_time": end_dt.isoformat() if end_dt else None,
-            "location": str(comp.get("location", "")) or None,
-            "calendar": "ical",
+            "location": _text("LOCATION"),
+            "calendar": calendar_name,
+            "calendar_id": calendar_name,
+            "all_day": all_day,
+            "recurring": rrule is not None,
+            "rrule": rrule,
         })
     return out
 
 
-async def _read_ical(req: CalendarRequest, lo, hi) -> list[dict]:
+async def _read_ical(req, lo, hi) -> list[dict]:
     settings = (req.user_context.calendar_settings or {}) if getattr(req.user_context, "calendar_settings", None) else {}
     urls = settings.get("ical_urls") or []
     if not urls:
         return []
     loop = asyncio.get_running_loop()
     out: list[dict] = []
-    for url in urls:
+    for idx, url in enumerate(urls):
+        if not url:
+            continue
+        label = _ical_url_label(str(url), idx)
         try:
             text = await loop.run_in_executor(None, _fetch_ics, url)
-            out.extend(_parse_ics(text, lo, hi))
+            out.extend(_parse_ics(text, lo, hi, label))
         except Exception:
             continue
     return out
 
 
-# Action handlers
 async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
     action = req.action
     log.info(f"[calendar] Action: {action} for user: {req.user_context.user}")
@@ -509,15 +707,28 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
 
     try:
         if action == "list":
+            calendars: list[dict] = []
             provider = resolve_personal_data_provider(req.user_context)
-            calendars = []
             if provider:
                 try:
                     client = provider.calendar_client()
                     for c in _nextcloud_list_calendars(client):
-                        calendars.append({"id": str(c[0]), "display_name": c[1]})
+                        name = str(c[1])
+                        calendars.append({
+                            "id": str(c[0]),
+                            "display_name": name,
+                            "name": name,
+                            "integration": "nextcloud",
+                            "type": "nextcloud",
+                            "capabilities": {"read": True, "write": True, "delete": True},
+                        })
                 except Exception:
                     pass
+            enabled = {i["type"] for i in integrations if i.get("enabled")}
+            if "skylight" in enabled:
+                with suppress(Exception):
+                    calendars.extend(await asyncio.wait_for(_skylight_calendar_catalog(req), timeout=8))
+            calendars.extend(_ical_calendar_catalog(settings))
             return ExecutionResult(
                 status="SUCCESS",
                 message=f"Loaded {len(calendars)} calendar(s).",
@@ -530,7 +741,6 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                     "available_defaults": [i["type"] for i in integrations if i["enabled"] and i["provides_calendar"]],
                 },
             )
-
         elif action == "read":
             disabled = set(settings.get("disabled") or [])
             want = (req.integration or "").strip().lower()
@@ -541,60 +751,59 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                     i for i in integrations
                     if i["enabled"] and i["provides_calendar"] and i["type"] not in disabled
                 ]
-
             now_lo, now_hi = _read_window(req)
 
-            async def _gather_one(i: dict) -> list[dict]:
-                if i["type"] == "nextcloud":
+            async def _gather_one(integration: dict):
+                kind = integration.get("type")
+                if kind == "nextcloud":
                     return await _read_nextcloud(req, now_lo, now_hi)
-                if i["type"] == "skylight":
+                if kind == "skylight":
                     return await _read_skylight(req, now_lo, now_hi)
-                if i["type"] == "ical":
+                if kind == "ical":
                     return await _read_ical(req, now_lo, now_hi)
                 return []
 
+            coros = [_gather_one(i) for i in targets]
             try:
-                results = await asyncio.wait_for(
-                    asyncio.gather(*(_gather_one(i) for i in targets), return_exceptions=True),
-                    timeout=12,
-                )
+                results = await asyncio.wait_for(asyncio.gather(*coros, return_exceptions=True), timeout=12)
             except TimeoutError:
                 results = None
 
-            # Per-integration liveness. A source is "hard" down when its read
-            # raised or timed out. It is "soft" down when the read succeeded but
-            # returned nothing AND this source normally carries events (it had
-            # some within the last day): a blip that yields an empty payload
-            # instead of an error. A genuinely empty calendar (no recent data)
-            # is left alone so we never cry wolf on a quiet period.
-            availability: dict = {}
-            if results is None:
-                for i in targets:
-                    availability[i["type"]] = {"available": False, "error": "timed out", "soft": False}
-            else:
-                for i, r in zip(targets, results, strict=False):
-                    t = i["type"]
-                    if isinstance(r, Exception):
-                        availability[t] = {"available": False, "error": str(r)[:120], "soft": False}
-                        continue
-                    count = len(r) if isinstance(r, list) else 0
-                    if count > 0:
-                        _SOURCE_HEALTH[t] = {"last_non_empty": time.time(), "last_count": count}
-                        availability[t] = {"available": True, "error": None, "soft": False}
-                    else:
-                        h = _SOURCE_HEALTH.get(t)
-                        had_recent = bool(h) and (time.time() - h["last_non_empty"]) < 86400
-                        availability[t] = {"available": not had_recent, "error": None, "soft": had_recent}
+            availability: dict[str, dict] = {}
+            for idx, target in enumerate(targets):
+                kind = target["type"]
+                res = results[idx] if results is not None else None
+                if isinstance(res, BaseException) or res is None:
+                    availability[kind] = {"available": False, "error": "timeout" if res is None else str(res), "soft": False}
+                    continue
+                count = len(res)
+                if count > 0:
+                    _SOURCE_HEALTH[kind] = {"last_non_empty": time.time(), "last_count": count}
+                    availability[kind] = {"available": True, "error": None, "soft": False}
+                else:
+                    health = _SOURCE_HEALTH.get(kind)
+                    soft = bool(health and time.time() - health.get("last_non_empty", 0) < 86400)
+                    availability[kind] = {"available": not soft, "error": "empty", "soft": soft}
 
             integrations = await _resolve_calendar_integrations(req, availability)
-
             events: list[dict] = []
-            sets = results if results is not None else []
-            for s in sets:
-                if isinstance(s, list):
-                    events.extend(s)
+            if results is not None:
+                for res in results:
+                    if isinstance(res, list):
+                        events.extend(res)
+            requested_calendar = (req.calendar_name or "").strip().lower()
+            if requested_calendar:
+                def _matches(ev: dict) -> bool:
+                    for key in ("calendar", "calendar_name", "calendar_id", "integration", "person"):
+                        value = ev.get(key)
+                        if value and requested_calendar in str(value).lower():
+                            return True
+                    return False
+                events = [ev for ev in events if _matches(ev)]
             events.sort(key=lambda e: e.get("start_time") or "")
-
+            seen_calendars = sorted({
+                str(ev.get("calendar")) for ev in events if ev.get("calendar")
+            })
             return ExecutionResult(
                 status="SUCCESS",
                 message=f"Loaded {len(events)} event(s).",
@@ -604,10 +813,11 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                     "default": default,
                     "needs_default_choice": needs_choice,
                     "available_defaults": [i["type"] for i in integrations if i["enabled"] and i["provides_calendar"]],
+                    "calendar_filter": req.calendar_name or None,
+                    "calendars": [{"display_name": name, "name": name} for name in seen_calendars],
                 },
                 events=events,
             )
-
         elif action == "add":
             if not req.summary or not req.start_time:
                 return ExecutionResult(status="FAILURE", message="Summary and start_time are required.", service="calendar_add")

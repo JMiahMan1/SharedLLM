@@ -5365,8 +5365,29 @@ async def _skylight_request(
             try:
                 data = await resp.json()
             except Exception:
+                body = ""
+                with suppress(Exception):
+                    body = await resp.text()
+                if not body.strip():
+                    return {}
+                email = session.get("email")
+                if email:
+                    _SKYLIGHT_SESSIONS.pop(email, None)
+                log.warning(
+                    f"[skylight] non-JSON response on {method} {path}; session cleared"
+                )
+                return None
+            if data is None:
                 return {}
-            return {} if data is None else data
+            if not isinstance(data, dict):
+                email = session.get("email")
+                if email:
+                    _SKYLIGHT_SESSIONS.pop(email, None)
+                log.warning(
+                    f"[skylight] unexpected JSON response on {method} {path}; session cleared"
+                )
+                return None
+            return data
         if resp.status in (202, 204):
             return {}
         body = await resp.text()
@@ -5904,10 +5925,19 @@ async def get_skylight_chores(
     result = await _skylight_request(
         session, "GET", "/chores", params={"after": after, "before": before}
     )
-    if result is None:
+    if result is None or not isinstance(result, dict) or "data" not in result:
+        # A stale token can answer with an HTML login page or an empty body.
+        # The request helper clears the cached session on that signal; retry
+        # once with a freshly established session before reporting failure.
+        session = await _get_skylight_session(user)
+        if session:
+            result = await _skylight_request(
+                session, "GET", "/chores", params={"after": after, "before": before}
+            )
+    if result is None or not isinstance(result, dict) or "data" not in result:
         return {"status": "FAILURE", "message": "Failed to fetch chores"}
 
-    raw_chores = result.get("data", []) if isinstance(result, dict) else []
+    raw_chores = result.get("data", [])
 
     # The private API returns the whole family frame and exposes no per-user
     # assignee data, so we surface every chore and let the widget render them.
