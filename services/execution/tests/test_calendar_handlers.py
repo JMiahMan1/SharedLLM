@@ -123,3 +123,66 @@ async def test_calendar_read_skips_noise_calendars():
     summaries = [e["summary"] for e in (result.events or [])]
     assert "Keep" in summaries
     assert "Should Skip" not in summaries
+
+async def test_calendar_list_aggregates_all_sources(monkeypatch):
+    from services.execution.handlers import calendar as cal
+
+    monkeypatch.setattr(cal, "resolve_personal_data_provider", lambda _ctx: _make_fake_provider([("p", "Personal", [])]))
+    monkeypatch.setattr(cal, "caldav", _make_fake_caldav([("p", "Personal", [])]))
+
+    async def integ(_req, _availability=None):
+        return [
+            {"type": "nextcloud", "enabled": True, "provides_calendar": True},
+            {"type": "skylight", "enabled": True, "provides_calendar": True},
+            {"type": "ical", "enabled": True, "provides_calendar": True},
+        ]
+
+    async def sky_catalog(_req):
+        return [{"id": "s1", "display_name": "Family", "name": "Family", "integration": "skylight", "type": "skylight", "capabilities": {"read": True, "write": True, "delete": True}}]
+
+    monkeypatch.setattr(cal, "_resolve_calendar_integrations", integ)
+    monkeypatch.setattr(cal, "_skylight_calendar_catalog", sky_catalog)
+    req = CalendarRequest(
+        user_context=UserContext(user="u1", calendar_settings={"ical_urls": ["https://user:secret@example.com/cal/team.ics?token=abc"]}),
+        action="list",
+    )
+    result = await handle_calendar(req)
+    cals = result.detail["calendars"]
+    types = {c["type"] for c in cals}
+    assert {"nextcloud", "skylight", "ical"} <= types
+    assert all("capabilities" in c for c in cals)
+    ical = next(c for c in cals if c["type"] == "ical")
+    assert "secret" not in str(ical) and "token" not in str(ical)
+
+
+async def test_calendar_read_filters_calendar_name_and_returns_detail(monkeypatch):
+    from services.execution.handlers import calendar as cal
+
+    async def integ(_req, _availability=None):
+        return [
+            {"type": "nextcloud", "enabled": True, "provides_calendar": True},
+            {"type": "skylight", "enabled": True, "provides_calendar": True},
+            {"type": "ical", "enabled": False, "provides_calendar": True},
+        ]
+
+    now = datetime.now(UTC)
+    async def nc(_req, _lo, _hi):
+        return [
+            {"id": "1", "integration": "nextcloud", "summary": "Work thing", "start_time": now.isoformat(), "end_time": None, "location": None, "calendar": "Work", "all_day": False, "recurring": False, "description": "Details", "attendees": ["a@example.com"], "organizer": "o@example.com", "status": "CONFIRMED", "url": "https://example.com/1", "uid": "1", "rrule": None},
+            {"id": "2", "integration": "nextcloud", "summary": "Home thing", "start_time": now.isoformat(), "end_time": None, "location": None, "calendar": "Personal", "all_day": False, "recurring": False},
+        ]
+
+    async def empty(*_args, **_kwargs):
+        return []
+
+    monkeypatch.setattr(cal, "_resolve_calendar_integrations", integ)
+    monkeypatch.setattr(cal, "_read_nextcloud", nc)
+    monkeypatch.setattr(cal, "_read_skylight", empty)
+    monkeypatch.setattr(cal, "_read_ical", empty)
+    req = CalendarRequest(user_context=UserContext(user="u1"), action="read", calendar_name="work")
+    result = await handle_calendar(req)
+    assert [e["summary"] for e in result.events] == ["Work thing"]
+    assert result.events[0]["description"] == "Details"
+    assert result.events[0]["attendees"] == ["a@example.com"]
+    assert result.detail["calendar_filter"] == "work"
+    assert [c.get("display_name") for c in result.detail["calendars"]] == ["Work"]
