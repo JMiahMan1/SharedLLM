@@ -1030,9 +1030,12 @@ async def _play_url_via_person_ma(ctx, entity_id: str, url: str, media_type: str
     the person (``user``) so playback is filed under their account; if MA
     refuses, the failure is returned instead of trying a plain media_player call
     that would play under the household login. A person's own MA server uses
-    their own token directly. Returns None for a plain (non-MA) device, whose
-    ordinary media_player path is the documented household/device fallback; a
-    household request with no identified person also uses that plain path.
+    their own token directly.
+
+    Return value semantics (callers MUST check ``is not None``):
+    * ``ExecutionResult(status="SUCCESS")`` - played via person's MA account
+    * ``ExecutionResult(status="FAILURE")`` - target IS an MA entity but MA refused; caller MUST return this and NOT fall back to media_player
+    * ``None`` - target is NOT an MA entity (or no identified person); caller SHOULD fall back to media_player (documented household/device fallback)
     """
     own = await _play_url_via_own_ma(ctx, entity_id, url, label)
     if own is not None:
@@ -1091,6 +1094,8 @@ async def play_podcast(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionR
                     )
         else:
             via_person_ma = await _play_url_via_person_ma(ctx, entity_id, req.query, "track", "podcast")
+            # _play_url_via_person_ma returns: SUCCESS/FAILURE (MA target) or None (non-MA target).
+            # If not None, return it (SUCCESS plays; FAILURE means MA refused - do NOT fall back).
             if via_person_ma is not None:
                 return via_person_ma
         result = await ha_client.call_service(
@@ -1259,6 +1264,8 @@ async def play_podcast(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionR
                             log.info(f"[media/podcast] Found podcast in Nextcloud: {full_file_url}")
                             label = f"podcast '{req.query}' from Nextcloud"
                             via_person_ma = await _play_url_via_person_ma(ctx, entity_id, full_file_url, "track", label)
+                            # _play_url_via_person_ma returns: SUCCESS/FAILURE (MA target) or None (non-MA target).
+                            # If not None, return it (SUCCESS plays; FAILURE means MA refused - do NOT fall back).
                             if via_person_ma is not None:
                                 return via_person_ma
                             res = await ha_client.call_service(
@@ -1316,6 +1323,8 @@ async def play_url(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionResul
     content_type = req.media_content_type or "url"
 
     via_person_ma = await _play_url_via_person_ma(ctx, entity_id, url, "track", "URL")
+    # _play_url_via_person_ma returns: SUCCESS/FAILURE (MA target) or None (non-MA target).
+    # If not None, return it (SUCCESS plays; FAILURE means MA refused - do NOT fall back).
     if via_person_ma is not None:
         return via_person_ma
     result = await ha_client.call_service(
