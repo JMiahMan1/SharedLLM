@@ -593,6 +593,9 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
     }
     if (p === '/api/wake-voice/summary') return json({ counts: {}, seconds: {}, targets: {}, retention_days: 30, max_clips_per_person: 500 });
     if (p === '/api/wake-voice/clips') return json({ clips: [] });
+    if (p === '/api/wake-voice/retrain/satellites') return json({ satellites: [] });
+    if (p === '/api/wake-voice/retrain/session') return json({ session: null });
+    if (p === '/api/wake-voice/retrain/start' || p === '/api/wake-voice/retrain/cancel') return json({ session: null });
     if (p === '/api/telemetry/notifications') return json({ notifications: [] });
     if (p === '/api/communication/calls') return json({ calls: [] });
     if (p === '/api/media/token') return json({ token: 'test-media-token', expires_at: 4102444800, user: profile.username });
