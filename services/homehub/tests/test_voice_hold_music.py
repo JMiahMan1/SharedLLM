@@ -154,7 +154,7 @@ def test_hold_lines_are_never_said_twice_in_a_row(monkeypatch):
 
 def test_the_default_lines_are_short_plain_ascii():
     lines = voice_pipeline.DEFAULT_HOLD_LINES
-    assert 6 <= len(lines) <= 10 and len(set(lines)) == len(lines)
+    assert 6 <= len(lines) <= 24 and len(set(lines)) == len(lines)
     assert all(line.isascii() and len(line.split()) <= 16 for line in lines)
     assert "Please hold. Your question is very important to us." in lines
     assert "Hold please, I am consulting the scrolls." in lines

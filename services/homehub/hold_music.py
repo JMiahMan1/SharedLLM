@@ -510,7 +510,7 @@ def loop_for(
     try:
         version = str(path.stat().st_mtime_ns)
     except OSError:
-        _warn_once(f"missing:{path}", "[hold-music] clip file is missing; using built-in tune")
+        _warn_once(f"missing:{source}:{path}", "hold music: the %s clip is missing (%s), so the built-in tune plays", SOURCE_LABELS.get(source, source), path)
         return _builtin_loop(builtin, rate, "builtin"), "builtin"
 
     key = (str(path), version, rate)
@@ -520,7 +520,7 @@ def loop_for(
             samples, clip_rate = read_wav(path.read_bytes())
             pcm = prepare(samples, clip_rate, rate)
         except (ClipError, OSError, ValueError) as ex:
-            _warn_once(f"bad:{path}", f"[hold-music] cannot use clip {path.name}: {ex}; using built-in tune")
+            _warn_once(f"bad:{key}", "hold music: the %s clip could not be decoded (%s), so the built-in tune plays", SOURCE_LABELS.get(source, source), ex)
             return _builtin_loop(builtin, rate, "builtin"), "builtin"
         cached = pcm
         _CACHE[key] = cached

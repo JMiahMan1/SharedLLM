@@ -739,8 +739,8 @@ _RAVEN_TOOL_TABLE: tuple[tuple, ...] = (
      "Call any Home Assistant service directly (domain.service + data).",
      "payload fields: domain, service, entity_id, service_data."),
     ("CalendarRequest", SVC_EXECUTION, "POST", "/execute/calendar", False,
-     "Calendar: read events, list calendars, create, update, or delete events. Call action=list first when the user asks about calendar names, availability, or events, so you can see all Nextcloud, Skylight, and iCal calendars and pass calendar_name or integration to action=read. Events include calendar name, description, location, attendees, organizer, status, url, source, all_day, and recurrence. Use range_start/range_end for day or week windows. ",
-     "payload fields: action, query, summary, start_time, end_time, calendar_name, integration, event_id, priority_wins, range_start, range_end, description, attendees, recurrence. action is list, read, add, delete, or update; call list first to discover calendars and names; read filters by calendar_name (case-insensitive display name or id) and/or integration (nextcloud, skylight, ical, or all); include end_time, description, attendees, and recurrence when adding or updating events."),
+     "Calendar: list/read calendars and events; add, update, delete events. Call action=list for Nextcloud, Skylight, and iCal calendar names, then action=read (optional calendar_name or integration). Events include description, location, attendees, organizer, status, url, recurrence; use range_start/range_end.",
+     "payload fields: action, query, summary, start_time, end_time, calendar_name, integration, event_id, priority_wins, range_start, range_end, description, attendees, recurrence. action: list/read/add/delete/update; calendar_name matches name/id case-insensitively; integration: nextcloud/skylight/ical/all."),
     ("NoteRequest", SVC_EXECUTION, "POST", "/execute/note", False,
      "Notes: create, read, append, delete, list.",
      "payload fields: action, title, content, category, item, storage, directories, path."),
@@ -1459,7 +1459,7 @@ KNOWLEDGE_SOURCES: tuple[KnowledgeSource, ...] = (
         "BibleRequest", '{"tool": "BibleRequest", "action": "votd"}',
     ),
     KnowledgeSource(
-        "calendar", "the family calendars: list all calendars and read/create/update/delete events with full details; call CalendarRequest action=list first to see calendar names, then action=read with calendar_name or integration",
+        "calendar", "the family calendar: what is next, events on a day",
         "CalendarRequest", '{"tool": "CalendarRequest", "action": "read"}',
     ),
     KnowledgeSource(
