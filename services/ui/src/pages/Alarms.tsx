@@ -106,6 +106,12 @@ const EMPTY_FORM: FormState = {
   type: 'alarm', title: '', when: '', recurrence: '', scope: 'user', forUser: '', targets: [], emoji: '', sound: '',
 };
 
+/** Whether any already-selected target belongs to `member` (a phone:<member> id
+ *  or that member's owned device). */
+function deviceBelongsTo(targets: string[], member: string): boolean {
+  return targets.some((d) => d === `phone:${member}` || d.endsWith(`:${member}`));
+}
+
 export default function Alarms() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -343,7 +349,7 @@ export default function Alarms() {
                 <span className="text-base font-bold text-white">
                   {r.emoji ? `${r.emoji} ` : ''}{r.title}
                   {r.scope === 'household' || r.scope === 'family' ? ' (Household)' : ''}
-                  {r.targetUser ? ` · For ${r.targetUser}` : ''}
+                  {r.targetUser ? ` - For ${r.targetUser}` : ''}
                 </span>
                 <span className="flex flex-wrap gap-2">
                   <button
@@ -380,7 +386,7 @@ export default function Alarms() {
       {formOpen && (
         <section className="glass-panel space-y-4 p-4 sm:p-6" data-testid="alarms-form">
           <h2 className="text-lg font-bold text-white">
-            {editing ? `Edit “${editing.title}”` : 'New alarm, timer or reminder'}
+            {editing ? `Edit "${editing.title}"` : 'New alarm, timer or reminder'}
           </h2>
 
           <div className="flex flex-wrap gap-2">
@@ -404,7 +410,7 @@ export default function Alarms() {
             <input
               value={form.title}
               onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-              placeholder="Wake up, Pasta, School bus…"
+              placeholder="Wake up, Pasta, School bus..."
               className="glass-input mt-1 min-h-11 w-full text-base sm:text-sm"
               aria-label="Title"
             />
@@ -519,7 +525,7 @@ export default function Alarms() {
                     } ${allowed ? '' : 'cursor-not-allowed opacity-40'}`}
                   >
                     {d.name}
-                    {d.member ? ` · ${d.member_name || d.member}` : ''}
+                    {d.member ? ` - ${d.member_name || d.member}` : ''}
                   </button>
                 );
               })}
@@ -611,7 +617,7 @@ export default function Alarms() {
         ))}
       </nav>
 
-      {timersQuery.isLoading && <p className="text-sm text-slate-400">Loading alarms…</p>}
+      {timersQuery.isLoading && <p className="text-sm text-slate-400">Loading alarms...</p>}
       {!timersQuery.isLoading && visible.length === 0 && (
         <p className="text-sm text-slate-400" data-testid="alarms-empty">
           Nothing here yet. Set an alarm, timer or reminder above.
@@ -639,17 +645,17 @@ export default function Alarms() {
                     <span className="text-xs font-normal text-slate-400 capitalize">({t.type})</span>
                   </p>
                   <p className="mt-1 text-xs text-slate-400">
-                    {paused ? 'Paused · ' : ''}{localWhen(t.expires_at)}
-                    {!paused && <span> · {remainingLabel(t.expires_at, now)}</span>}
-                    {t.recurrence ? ` · repeats ${t.recurrence}` : ''}
-                    {t.sound ? ` · 🔊 ${t.sound}` : ''}
+                    {paused ? 'Paused - ' : ''}{localWhen(t.expires_at)}
+                    {!paused && <span> - {remainingLabel(t.expires_at, now)}</span>}
+                    {t.recurrence ? ` - repeats ${t.recurrence}` : ''}
+                    {t.sound ? ` - 🔊 ${t.sound}` : ''}
                   </p>
                   <p className="mt-1 text-xs text-slate-500">
                     {targets.length > 0 ? `📳 ${targets.map((d) => deviceLabel(d, deviceNames)).join(', ')}` : '📳 Mobile App'}
-                    {t.scope === 'household' || t.scope === 'family' ? ' · Household' : ''}
-                    {forLabel ? ` · ${forLabel}` : ''}
-                    {(t.scope === 'household' || t.scope === 'family') && t.created_by ? ` · by ${t.created_by}` : ''}
-                    {bucket === 'kids' && t.created_by ? ` · set by ${t.created_by}` : ''}
+                    {t.scope === 'household' || t.scope === 'family' ? ' - Household' : ''}
+                    {forLabel ? ` - ${forLabel}` : ''}
+                    {(t.scope === 'household' || t.scope === 'family') && t.created_by ? ` - by ${t.created_by}` : ''}
+                    {bucket === 'kids' && t.created_by ? ` - set by ${t.created_by}` : ''}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -705,10 +711,4 @@ export default function Alarms() {
       </ul>
     </div>
   );
-}
-
-/** Whether any already-selected target belongs to `member` (a phone:<member> id
- *  or that member's owned device). */
-function deviceBelongsTo(targets: string[], member: string): boolean {
-  return targets.some((d) => d === `phone:${member}` || d.endsWith(`:${member}`));
 }
