@@ -54,6 +54,8 @@ export interface OfflineModePluginInterface {
   cache(): Promise<{ items: CachedItem[] }>;
   sendCommand(options: { child: string; action: OfflineCommand['action']; minutes?: number }): Promise<{ id: string }>;
   commands(): Promise<{ commands: OfflineCommand[] }>;
+  /** A parent hands the child's offline schedule to the Bluetooth mesh (the child verifies and applies it). */
+  sendSchedule(options: { child: string }): Promise<{ id: string }>;
   getDiagnostics(): Promise<OfflineDiagnostics>;
 }
 
@@ -65,6 +67,7 @@ const OfflineMode = registerPlugin<OfflineModePluginInterface>('JarvisOfflineMod
     cache: async () => ({ items: [] }),
     sendCommand: async () => Promise.reject(new Error(NEEDS_APP)),
     commands: async () => ({ commands: [] }),
+    sendSchedule: async () => Promise.reject(new Error(NEEDS_APP)),
     getDiagnostics: async () => Promise.reject(new Error(NEEDS_APP)),
   }),
 });

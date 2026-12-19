@@ -90,6 +90,25 @@ public class OfflineModePlugin extends Plugin {
         }
     }
 
+    /** A parent's phone hands the child's offline schedule to the Bluetooth mesh, signed by this device. */
+    @PluginMethod
+    public void sendSchedule(PluginCall call) {
+        String child = call.getString("child", "");
+        if (child == null || child.isEmpty()) {
+            call.reject("child is required");
+            return;
+        }
+        try {
+            JSObject o = new JSObject();
+            o.put("id", OfflineMode.sendSchedule(getContext(), child));
+            call.resolve(o);
+        } catch (IllegalArgumentException e) {
+            call.reject(e.getMessage());
+        } catch (Exception e) {
+            call.reject("Could not hand over that schedule");
+        }
+    }
+
     @PluginMethod
     public void getDiagnostics(PluginCall call) {
         try {

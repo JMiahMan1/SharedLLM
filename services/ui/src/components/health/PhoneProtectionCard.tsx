@@ -9,6 +9,7 @@ import PhoneUsage from '../../plugins/phoneUsage';
 import MediaSession from '../../plugins/mediaSession';
 import Comms from '../../plugins/comms';
 import { readReportingAccess, type ReportingAccess } from '../../lib/reportingAccess';
+import { getDeviceKey } from '../../lib/deviceRegistration';
 
 /**
  * Setting up Jarvis's protection on a child's Android phone: device admin (no
@@ -30,7 +31,7 @@ export default function PhoneProtectionCard() {
 
   const { data: status } = useQuery({
     queryKey: ['screen-time', me],
-    queryFn: () => api.getScreenTimeStatus(me),
+    queryFn: async () => api.getScreenTimeStatus(me, await getDeviceKey()),
     enabled: Boolean(me) && android,
     retry: false,
   });
@@ -86,6 +87,11 @@ export default function PhoneProtectionCard() {
           {allOn ? 'Active' : 'Setup needed'}
         </span>
       </div>
+      {status.offline_schedule && (
+        <p className="text-[11px] leading-relaxed text-slate-400" data-testid="phone-protection-schedule">
+          Offline schedule synced {new Date(status.offline_schedule.synced_at).toLocaleString()}.
+        </p>
+      )}
       {allOn ? (
         <p className="rounded-xl border border-emerald-400/20 bg-emerald-400/5 p-3 text-xs leading-relaxed text-slate-200" data-testid="phone-protection-on">
           Jarvis is protected on this phone{guard.deviceOwner ? ' (device owner)' : ''}. Removing it or switching this off needs a parent.

@@ -40,6 +40,17 @@ final class OfflineMode {
     private static final String KEY_SNAPSHOT_AT = "snapshot_at";
     private static final String KEY_OFF_LOG = "off_log";
     private static final String KEY_LAST_RELAY = "last_relay";
+    /** The highest Guardian schedule version this (child's) phone accepted over Bluetooth. */
+    private static final String KEY_SCHED_VERSION = "sched_version";
+    /** The schedule envelope id that version came from. */
+    private static final String KEY_SCHED_ID = "sched_id";
+    /** When that schedule was accepted (epoch ms). */
+    private static final String KEY_SCHED_AT = "sched_at";
+    /** Receipts of schedule snapshots (applied or refused), reported to the server when online. */
+    private static final String KEY_SCHED_LOG = "sched_log";
+    /** How often a parent's phone hands its children's schedules to the mesh while online. */
+    private static final String KEY_SCHED_GAVE_AT = "sched_gave_at";
+    private static final long SCHED_GIVE_EVERY_MS = 30 * 60_000L;
     private static final String EC_ALIAS = "jarvis_offline_ec";
     private static final long KEYS_REFRESH_MS = 6L * 3600_000L;
     private static final long SNAPSHOT_REFRESH_MS = 15 * 60_000L;
@@ -138,6 +149,11 @@ final class OfflineMode {
             }
         } catch (Exception e) {
             Log.i(TAG, "snapshot not refreshed: " + e.getMessage());
+        }
+        try {
+            autoSendSchedules(c);
+        } catch (Exception e) {
+            Log.i(TAG, "schedules not handed out: " + e.getMessage());
         }
     }
 
@@ -280,6 +296,71 @@ final class OfflineMode {
         return item.id;
     }
 
+    // -- Guardian schedules over Bluetooth ----------------------------------------------
+
+    /** A stable envelope id per (parent, child): the newest schedule version replaces the old one in the mesh. */
+    static String scheduleId(String parent, String child) {
+        return OfflineRules.cacheId("schedule", parent + "|" + child);
+    }
+
+    /**
+     * A parent's phone fetches the child's schedule snapshot from the server and
+     * hands it over Bluetooth, signed with this parent device's key (the child
+     * checks it against its parents' registered keys, offline). The mesh keeps
+     * the newest version, so other family phones carrying it relay it too
+     * (docs/FAMILY_HUB.md). Returns the envelope id.
+     */
+    static String sendSchedule(Context context, String child) throws Exception {
+        Context c = context.getApplicationContext();
+        String me = me(c);
+        JSONObject answer = WidgetApi.get(c, "/api/offline-guard/schedule?child="
+                + java.net.URLEncoder.encode(child, "UTF-8"));
+        long version = answer.optLong("sched_version");
+        JSONObject schedule = answer.optJSONObject("schedule");
+        if (version < 1 || schedule == null) throw new IllegalStateException("no schedule snapshot");
+        ProximityRules.Config cfg = Proximity.config(c);
+        if (cfg == null || cfg.chatKey == null) throw new IllegalArgumentException("Open Jarvis online once so it can get the family key");
+        JSONObject env = OfflineRules.scheduleSnapshot(deviceKey(), scheduleId(me, child), me, PushGateway.deviceId(c),
+                child, schedule.toString(), version, System.currentTimeMillis() / 1000L);
+        long nowMs = System.currentTimeMillis();
+        MeshRules.Item item = new MeshRules.Item(env.optString("id"), nowMs / 1000L + MeshRules.CACHE_TTL_S, 0,
+                MeshRules.seal(cfg.chatKey, new JSONObject().put("schedule", env), RANDOM));
+        item.type = MeshRules.T_SCHEDULE;
+        item.meta = new JSONObject().put("to", child).put("from", me);
+        item.mine = true;
+        item.receivedAtMs = nowMs;
+        FamilyMesh.addAll(c, java.util.Collections.singletonList(item));
+        return item.id;
+    }
+
+    /**
+     * While online a parent's phone keeps handing each child's schedule to the
+     * mesh, so a child with no network still gets bedtime and school windows
+     * from any family phone that comes near. Rate limited; a child's phone has
+     * no children in its trusted list and sends nothing.
+     */
+    static void autoSendSchedules(Context c) {
+        SharedPreferences p = prefs(c);
+        long now = System.currentTimeMillis();
+        if (now - p.getLong(KEY_SCHED_GAVE_AT, 0L) < SCHED_GIVE_EVERY_MS) return;
+        p.edit().putLong(KEY_SCHED_GAVE_AT, now).apply();
+        try {
+            JSONArray children = new JSONArray(p.getString(KEY_CHILD_KEYS, "[]"));
+            for (int i = 0; i < children.length(); i++) {
+                JSONObject ch = children.optJSONObject(i);
+                String name = ch == null ? "" : ch.optString("user");
+                if (name.isEmpty()) continue;
+                try {
+                    sendSchedule(c, name);
+                } catch (Exception e) {
+                    Log.i(TAG, "schedule not sent to " + name + ": " + e.getMessage());
+                }
+            }
+        } catch (Exception e) {
+            Log.i(TAG, "schedules not refreshed: " + e.getMessage());
+        }
+    }
+
     /** After a sync: apply any parent command for this (child's) phone and answer it. */
     static void onMeshChanged(Context context) {
         Context c = context.getApplicationContext();
@@ -289,6 +370,7 @@ final class OfflineMode {
         String me = me(c);
         long nowMs = System.currentTimeMillis();
         List<MeshRules.Item> acks = new ArrayList<>();
+        boolean rearmSchedule = false;
         synchronized (LOCK) {
             OfflineRules.ChildGuard g = guard(c);
             OfflineRules.Overlay o = overlay(c);
@@ -340,10 +422,54 @@ final class OfflineMode {
             } catch (Exception e) {
                 Log.w(TAG, "guard state not saved: " + e.getMessage());
             }
+            // A Guardian schedule snapshot for this child: verify, apply at once,
+            // record what happened, and answer it. sched_version orders them
+            // (highest wins, kept across restarts); there is deliberately no
+            // clock check, because a skewed clock is exactly what the snapshot's
+            // server_time corrects (docs/FAMILY_HUB.md).
+            long kept = prefs(c).getLong(KEY_SCHED_VERSION, 0L);
+            for (MeshRules.Item i : FamilyMesh.store(c).items.values()) {
+                if (!MeshRules.T_SCHEDULE.equals(i.type) || i.meta == null || !me.equals(i.meta.optString("to"))) continue;
+                JSONObject inner = MeshRules.open(cfg.chatKey, i.env);
+                JSONObject env = inner == null ? null : inner.optJSONObject("schedule");
+                if (env == null) continue;
+                long version = env.optLong("sched_version");
+                OfflineRules.ScheduleVerdict v = OfflineRules.checkSchedule(env, me, g.parentKeys, kept);
+                if (v == OfflineRules.ScheduleVerdict.DUP) continue;
+                String result;
+                if (v == OfflineRules.ScheduleVerdict.OK) {
+                    String sched = env.optString("sched");
+                    try {
+                        JSONObject snapshot = new JSONObject(sched);
+                        long serverMs = OfflineRules.serverTimeMs(snapshot.optString("server_time", ""));
+                        long offset = serverMs > 0 ? OfflineRules.boundedOffsetMs(serverMs, nowMs) : 0L;
+                        GuardApi.applyBleSchedule(c, sched, offset);
+                        kept = version;
+                        prefs(c).edit().putLong(KEY_SCHED_VERSION, version)
+                                .putString(KEY_SCHED_ID, env.optString("id")).putLong(KEY_SCHED_AT, nowMs).apply();
+                        result = "applied";
+                        rearmSchedule = true;
+                    } catch (Exception e) {
+                        Log.w(TAG, "schedule not applied: " + e.getMessage());
+                        result = "rejected_bad_schedule";
+                    }
+                } else {
+                    result = v == OfflineRules.ScheduleVerdict.STALE ? "rejected_stale_version"
+                            : "rejected_" + v.name().toLowerCase(java.util.Locale.ROOT);
+                }
+                if (recordScheduleReceipt(c, version, env.optString("id"), result, nowMs)) {
+                    MeshRules.Item a = scheduleAck(c, cfg, env, me, result, nowMs);
+                    if (a != null) acks.add(a);
+                }
+            }
         }
         if (!acks.isEmpty()) {
             FamilyMesh.addAll(c, acks);
             GuardService.onFreshLock(c);
+        }
+        if (rearmSchedule) {
+            // The windows just changed: re-arm the transition checks and let the lock state settle.
+            GuardScheduleAlarms.reschedule(c);
         }
     }
 
@@ -404,6 +530,149 @@ final class OfflineMode {
             }
         }
         return false;
+    }
+
+    /** Remember a schedule receipt (deduped by version and result); true when it is new, so it is answered and reported. */
+    private static boolean recordScheduleReceipt(Context c, long version, String scheduleId, String result, long nowMs) {
+        JSONArray log;
+        try {
+            log = new JSONArray(prefs(c).getString(KEY_SCHED_LOG, "[]"));
+        } catch (Exception e) {
+            log = new JSONArray();
+        }
+        for (int i = 0; i < log.length(); i++) {
+            JSONObject r = log.optJSONObject(i);
+            if (r != null && r.optLong("sched_version") == version && result.equals(r.optString("result"))) return false;
+        }
+        JSONObject row;
+        try {
+            row = new JSONObject().put("sched_version", version).put("schedule_id", scheduleId).put("result", result)
+                    .put("applied_at", nowMs / 1000L).put("reported", false);
+        } catch (Exception e) {
+            return false;
+        }
+        log.put(row);
+        // Reported ones make room first: what the server has not heard never falls off.
+        while (log.length() > 20) {
+            int drop = -1;
+            for (int i = 0; i < log.length() && drop < 0; i++) {
+                JSONObject r = log.optJSONObject(i);
+                if (r != null && r.optBoolean("reported")) drop = i;
+            }
+            if (drop < 0) drop = 0;
+            log.remove(drop);
+        }
+        prefs(c).edit().putString(KEY_SCHED_LOG, log.toString()).apply();
+        return true;
+    }
+
+    /** One acknowledgement per schedule version and result, so repeats collapse in the mesh store. */
+    static String scheduleAckId(JSONObject env, String result) {
+        return OfflineRules.cacheId("schedule_ack", env.optString("id") + "@" + env.optLong("sched_version") + "|" + result);
+    }
+
+    /** The child's signed answer to a schedule snapshot, travelling back over the same mesh. */
+    private static MeshRules.Item scheduleAck(Context c, ProximityRules.Config cfg, JSONObject env, String me, String result, long nowMs) {
+        try {
+            JSONObject ack = OfflineRules.ack(deviceKey(), env.optString("id"), me, PushGateway.deviceId(c),
+                    nowMs / 1000L, result);
+            MeshRules.Item a = new MeshRules.Item(scheduleAckId(env, result), nowMs / 1000L + MeshRules.TTL_S, 0,
+                    MeshRules.seal(cfg.chatKey, new JSONObject().put("ack", ack), RANDOM));
+            a.type = MeshRules.T_ACK;
+            a.meta = new JSONObject().put("to", env.optString("parent")).put("cmd", env.optString("id"))
+                    .put("child", me).put("ver", env.optLong("sched_version"));
+            a.receivedAtMs = nowMs;
+            return a;
+        } catch (Exception e) {
+            Log.w(TAG, "schedule acknowledgement not made: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /** Hand the child's schedule receipts to the server (the parent's status view); keeps the unheard ones. */
+    static void reportScheduleLog(Context c) {
+        JSONArray log;
+        try {
+            log = new JSONArray(prefs(c).getString(KEY_SCHED_LOG, "[]"));
+        } catch (Exception e) {
+            return;
+        }
+        JSONArray batch = new JSONArray();
+        for (int i = 0; i < log.length(); i++) {
+            JSONObject r = log.optJSONObject(i);
+            if (r == null || r.optBoolean("reported")) continue;
+            try {
+                JSONObject entry = new JSONObject()
+                        .put("sched_version", r.optLong("sched_version"))
+                        .put("schedule_id", r.optString("schedule_id")).put("result", r.optString("result"))
+                        .put("applied_at", r.optLong("applied_at")).put("device", PushGateway.deviceId(c));
+                batch.put(entry);
+            } catch (Exception ignored) {
+            }
+        }
+        if (batch.length() == 0) return;
+        try {
+            WidgetApi.post(c, "/api/offline-guard/schedule-report", new JSONObject().put("reports", batch));
+        } catch (Exception e) {
+            Log.i(TAG, "schedule receipts not reported: " + e.getMessage());
+            return;
+        }
+        try {
+            for (int i = 0; i < log.length(); i++) {
+                JSONObject r = log.optJSONObject(i);
+                if (r != null && !r.optBoolean("reported")) r.put("reported", true);
+            }
+            prefs(c).edit().putString(KEY_SCHED_LOG, log.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** A parent's schedules and what each child's phone answered, for the parent's app. */
+    static JSONArray mySchedules(Context context) throws Exception {
+        Context c = context.getApplicationContext();
+        JSONArray out = new JSONArray();
+        ProximityRules.Config cfg = Proximity.config(c);
+        if (cfg == null || cfg.chatKey == null) return out;
+        String me = me(c);
+        MeshRules.Store s = FamilyMesh.store(c);
+        JSONArray childKeys;
+        try {
+            childKeys = new JSONArray(prefs(c).getString(KEY_CHILD_KEYS, "[]"));
+        } catch (Exception e) {
+            childKeys = new JSONArray();
+        }
+        for (MeshRules.Item i : s.items.values()) {
+            if (!MeshRules.T_SCHEDULE.equals(i.type) || i.meta == null || !me.equals(i.meta.optString("from"))) continue;
+            JSONObject inner = MeshRules.open(cfg.chatKey, i.env);
+            JSONObject env = inner == null ? null : inner.optJSONObject("schedule");
+            if (env == null) continue;
+            JSONObject row = new JSONObject().put("id", env.optString("id")).put("child", env.optString("child"))
+                    .put("sched_version", env.optLong("sched_version")).put("issued_at", env.optLong("issued_at"))
+                    .put("result", JSONObject.NULL);
+            MeshRules.Item a = newestScheduleAck(s, env.optString("id"));
+            JSONObject ack = a == null ? null : MeshRules.open(cfg.chatKey, a.env);
+            ack = ack == null ? null : ack.optJSONObject("ack");
+            if (ack != null && verifiedAck(childKeys, ack)) {
+                row.put("confirmed_at", ack.optLong("applied_at")).put("result", ack.optString("result"));
+            }
+            out.put(row);
+        }
+        return out;
+    }
+
+    /** The child's newest acknowledgement of one schedule envelope (kept with its version, so ordering is honest). */
+    private static MeshRules.Item newestScheduleAck(MeshRules.Store s, String scheduleId) {
+        MeshRules.Item best = null;
+        long bestVersion = Long.MIN_VALUE;
+        for (MeshRules.Item i : s.items.values()) {
+            if (!MeshRules.T_ACK.equals(i.type) || i.meta == null || !scheduleId.equals(i.meta.optString("cmd"))) continue;
+            long v = i.meta.optLong("ver", -1L);
+            if (best == null || v > bestVersion) {
+                best = i;
+                bestVersion = v;
+            }
+        }
+        return best;
     }
 
     /** Hand carried parent commands (with acknowledgements) to the server; returns the ids it took. */
@@ -481,6 +750,7 @@ final class OfflineMode {
         OfflineRules.ChildGuard g = guard(c);
         return new JSONObject().put("queued", queued).put("carrying", carrying).put("cacheItems", cache)
                 .put("commandsWaiting", commands)
+                .put("scheduleVersion", p.getLong(KEY_SCHED_VERSION, 0L))
                 .put("snapshotAt", p.getLong(KEY_SNAPSHOT_AT, 0L) > 0 ? p.getLong(KEY_SNAPSHOT_AT, 0L) : JSONObject.NULL)
                 .put("lastRelayAt", p.getLong(KEY_LAST_RELAY, 0L) > 0 ? p.getLong(KEY_LAST_RELAY, 0L) : JSONObject.NULL)
                 .put("parentKeys", g.parentKeys.size()).put("keysVersion", g.keysVersion)

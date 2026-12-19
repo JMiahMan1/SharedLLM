@@ -1504,9 +1504,14 @@ export const api = {
     return resp.data;
   },
 
-  /** Time left today and whether the phone should be locked (the member or their parents). */
-  async getScreenTimeStatus(username: string): Promise<ScreenTimeStatus> {
-    const resp = await apiClient.get(`/api/screen-time/${encodeURIComponent(username)}/status`);
+  /**
+   * Time left today and whether the phone should be locked (the member or their parents).
+   * A phone that names itself (`deviceKey`) also gets its own offline schedule
+   * snapshot (`offline_schedule`) back; a page view without it never does.
+   */
+  async getScreenTimeStatus(username: string, deviceKey?: string): Promise<ScreenTimeStatus> {
+    const query = deviceKey ? `?device_key=${encodeURIComponent(deviceKey)}` : '';
+    const resp = await apiClient.get(`/api/screen-time/${encodeURIComponent(username)}/status${query}`);
     return resp.data;
   },
 

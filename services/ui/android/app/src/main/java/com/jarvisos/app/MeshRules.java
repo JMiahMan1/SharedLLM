@@ -77,6 +77,13 @@ final class MeshRules {
      * and opened only by the person's own devices.
      */
     static final String T_OWN = "own";
+    /**
+     * A signed Guardian schedule snapshot (OfflineRules.scheduleSnapshot),
+     * sealed with the family chat key and addressed to one child: versioned
+     * like a cached item so the newest one wins and any family phone carrying
+     * a newer copy relays it (docs/FAMILY_HUB.md).
+     */
+    static final String T_SCHEDULE = "gs";
     static final int HOP_LIMIT = 4;
     static final int ID_BYTES = 16;
 
@@ -345,9 +352,9 @@ final class MeshRules {
             return T_CACHE.equals(type);
         }
 
-        /** Newest version wins (cached household information, a person's own items); no hop limit. */
+        /** Newest version wins (cached household information, a person's own items, a Guardian schedule); no hop limit. */
         boolean isVersioned() {
-            return T_CACHE.equals(type) || T_OWN.equals(type);
+            return T_CACHE.equals(type) || T_OWN.equals(type) || T_SCHEDULE.equals(type);
         }
 
         JSONObject toJson() throws Exception {
@@ -369,7 +376,7 @@ final class MeshRules {
             if (!id.matches("[0-9a-f]{32}") || env == null || !"sealed".equals(env.optString("kind"))) return null;
             Item i = new Item(id, o.optLong("exp", 0L), Math.max(0, o.optInt("hops", 0)), env);
             i.type = o.optString("type", T_CHAT);
-            if (!java.util.Arrays.asList(T_CHAT, T_REQUEST, T_ANSWER, T_CACHE, T_COMMAND, T_ACK, T_OWN).contains(i.type)) return null;
+            if (!java.util.Arrays.asList(T_CHAT, T_REQUEST, T_ANSWER, T_CACHE, T_COMMAND, T_ACK, T_OWN, T_SCHEDULE).contains(i.type)) return null;
             i.version = o.optLong("ver", 0L);
             i.meta = o.optJSONObject("meta");
             i.mine = o.optBoolean("mine", false);

@@ -139,4 +139,25 @@ describe('PhoneProtectionCard', () => {
     expect(await screen.findByTestId('phone-protection-on')).toBeTruthy();
     expect(screen.queryByTestId('phone-protection-call-filter')).toBeNull();
   });
+
+  it('shows the offline schedule last sync when the snapshot came with the status', async () => {
+    vi.mocked(Guard.status).mockResolvedValue({ adminActive: true, deviceOwner: false, guardEnabled: true });
+    vi.mocked(api.getScreenTimeStatus).mockResolvedValue({
+      protected: true,
+      offline_schedule: {
+        version: 'jarvis-guard-schedule-v1', snapshot_id: 'abcd1234',
+        synced_at: '2026-10-21T16:00:00-07:00', server_time: '2026-10-21T23:00:00+00:00',
+        timezone: 'America/Los_Angeles', limits: { daily_limit_min: null, weekend_limit_min: null, day_limits: {} },
+      },
+    } as never);
+    renderCard();
+    expect(await screen.findByTestId('phone-protection-schedule')).toHaveTextContent('Offline schedule synced');
+  });
+
+  it('shows no offline schedule line when the answer carries none', async () => {
+    vi.mocked(Guard.status).mockResolvedValue({ adminActive: true, deviceOwner: false, guardEnabled: true });
+    renderCard();
+    await screen.findByTestId('phone-protection-on');
+    expect(screen.queryByTestId('phone-protection-schedule')).toBeNull();
+  });
 });

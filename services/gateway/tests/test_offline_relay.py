@@ -46,6 +46,10 @@ class FakeRedis:
             self.data.pop(k, None)
         return len(keys)
 
+    async def incr(self, k):
+        self.data[k] = int(self.data.get(k, 0) or 0) + 1
+        return self.data[k]
+
 
 @pytest.fixture
 def env(monkeypatch):

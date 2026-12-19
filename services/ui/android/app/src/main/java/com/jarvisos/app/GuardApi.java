@@ -48,6 +48,16 @@ final class GuardApi {
     /** When that snapshot was stored (epoch ms), for the UI and for ordering. */
     static final String KEY_SCHEDULE_AT = "guard_schedule_at";
     /**
+     * The clock correction the last snapshot's server time gave (epoch ms to add
+     * to the device clock), for a phone whose own clock is skewed. Bounded to a
+     * day (OfflineRules.MAX_CLOCK_OFFSET_MS), persisted, and used only when the
+     * schedule is evaluated offline: no Bluetooth peer or schedule ever sets the
+     * clock itself (docs/FAMILY_HUB.md).
+     */
+    static final String KEY_CLOCK_OFFSET_MS = "guard_clock_offset_ms";
+    /** When that correction was last set (epoch ms). */
+    static final String KEY_CLOCK_OFFSET_AT = "guard_clock_offset_at";
+    /**
      * How recent the server's status must be for it to stay the authority on
      * "locked now". The guard refreshes every minute; five minutes of failed
      * refreshes means the phone is offline and its cached schedule decides
@@ -113,6 +123,14 @@ final class GuardApi {
             if (schedule != null) {
                 ed.putString(KEY_SCHEDULE, schedule.toString());
                 ed.putLong(KEY_SCHEDULE_AT, System.currentTimeMillis());
+                // The server's UTC time in the snapshot is the trusted clock
+                // reference over the network too: the correction refreshes and
+                // replaces whatever a Bluetooth snapshot last gave.
+                long serverMs = OfflineRules.serverTimeMs(schedule.optString("server_time", ""));
+                if (serverMs > 0) {
+                    ed.putLong(KEY_CLOCK_OFFSET_MS, OfflineRules.boundedOffsetMs(serverMs, System.currentTimeMillis()));
+                    ed.putLong(KEY_CLOCK_OFFSET_AT, System.currentTimeMillis());
+                }
             }
             if (!pausedAt.isEmpty()) {
                 ed.putString(KEY_LAST_PAUSED_AT, pausedAt);
@@ -327,7 +345,31 @@ final class GuardApi {
     /** The cached offline schedule evaluated at this instant, or null when there is none. */
     static GuardSchedule.State scheduleState(Context context) {
         GuardSchedule.Snapshot snap = scheduleSnapshot(context);
-        return snap == null ? null : GuardSchedule.evaluate(snap, System.currentTimeMillis());
+        return snap == null ? null
+                : GuardSchedule.evaluate(snap, System.currentTimeMillis(), clockOffsetMs(context), java.time.ZoneId.systemDefault());
+    }
+
+    /**
+     * The persisted correction for a skewed clock (epoch ms added to the device
+     * clock, at most a day), set from the last snapshot's server time.
+     */
+    static long clockOffsetMs(Context context) {
+        return OfflineRules.boundedOffsetMs(prefs(context).getLong(KEY_CLOCK_OFFSET_MS, 0L), 0L);
+    }
+
+    /**
+     * A schedule handed over Bluetooth (OfflineMode's receive path): stored at
+     * once and evaluated with the clock correction it carried. It does not
+     * touch the server status word; the server stays the authority when fresh.
+     */
+    static void applyBleSchedule(Context context, String schedJson, long offsetMs) throws Exception {
+        new JSONObject(schedJson); // throws when a peer sent something that is not a schedule
+        long now = System.currentTimeMillis();
+        prefs(context).edit().putString(KEY_SCHEDULE, schedJson)
+                .putLong(KEY_SCHEDULE_AT, now)
+                .putLong(KEY_CLOCK_OFFSET_MS, OfflineRules.boundedOffsetMs(offsetMs, 0L))
+                .putLong(KEY_CLOCK_OFFSET_AT, now)
+                .apply();
     }
 
     /** The cached offline schedule snapshot, or null when never stored or unusable. */
