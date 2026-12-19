@@ -36,8 +36,9 @@ final class GuardApi {
     /** The parents' offline-code verifiers, from the last status refresh (or approval) that carried them. */
     static final String KEY_OFFLINE_CODES = "guard_offline_codes";
     /**
-     * The member's offline schedule snapshot (the gateway's {@code offline_schedule}:
-     * bedtime/school windows and limits in the household zone), from the last
+     * The member's offline schedule snapshot, the gateway's
+     * {@code offline_schedule} field: bedtime/school windows and limits in
+     * the household zone, from the last
      * status refresh that carried one. With no server, {@link GuardSchedule}
      * evaluates it against the device's clock so bedtime and school hours still
      * lock (docs/MDM.md). Like the offline codes, an answer without the field
