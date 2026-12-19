@@ -180,6 +180,53 @@ def test_a_day_past_the_forecast_or_another_place_is_left_to_the_model():
     assert wx.answer_weather({}, "what's the weather", now=NOW) == ""
 
 
+@pytest.mark.parametrize("query, expected", [
+    ("what tempature will it be at 11 am", {"when": "today", "rain": False, "hour": 11}),
+    ("what will the temp be at 11", {"when": "today", "rain": False, "hour": 11, "ambiguous_ampm": True}),
+    ("what's the chance of rain at 5", {"when": "today", "rain": True, "hour": 5, "ambiguous_ampm": True}),
+    ("will it rain tomorrow at 11 am", {"when": "tomorrow", "rain": True, "hour": 11}),
+    ("what's the weather at 5 in the afternoon", {"when": "today", "rain": False, "hour": 17}),
+])
+def test_hourly_weather_questions_parse_the_requested_hour(query, expected):
+    assert wx.weather_question(query) == expected
+
+
+def test_hourly_temperature_answer_uses_only_the_requested_hour():
+    fc = wx.parse_forecast(raw(), now=NOW)
+    assert wx.answer_weather(fc, "what tempature will it be at 11 am", now=NOW) == \
+        "At 11 AM it will be 61°F, mostly clear, with a 5% chance of rain."
+    assert wx.answer_weather(fc, "what's the weather at 5 in the afternoon", now=NOW) == \
+        "At 5 PM it will be 67°F, mostly clear, with a 5% chance of rain."
+    assert wx.answer_weather(fc, "what will the temp be tomorrow at 11 am", now=NOW) == \
+        "Tomorrow at 11 AM it will be 61°F, mostly clear, with a 5% chance of rain."
+
+
+def test_hourly_rain_answer_names_the_exact_hour_and_chance():
+    fc = wx.parse_forecast(raw(), now=NOW)
+    assert wx.answer_weather(fc, "what's the chance of rain at 3 pm", now=NOW) == \
+        "At 3 PM the chance of rain is 80%, with a temperature of 65°F."
+    assert wx.answer_weather(fc, "what's the chance of rain at 5", now=NOW) == \
+        "At 5 PM the chance of rain is 5%, with a temperature of 67°F, and it will be mostly clear."
+    assert wx.answer_weather(fc, "will it rain tomorrow at 11 am", now=NOW) == \
+        "Tomorrow at 11 AM the chance of rain is 5%, with a temperature of 61°F, and it will be mostly clear."
+
+
+def test_past_explicit_hour_moves_to_tomorrow_and_unknown_hour_is_empty():
+    fc = wx.parse_forecast(raw(), now=NOW)
+    assert wx.answer_weather(fc, "what will the temp be at 5 am", now=NOW) == \
+        "Tomorrow at 5 AM it will be 55°F, mostly clear, with a 5% chance of rain."
+    assert wx.answer_weather(fc, "what will the temp be at 11 pm on Saturday", now=NOW) == ""
+
+
+def test_context_text_lists_every_forecast_hour():
+    text = wx.context_text(wx.parse_forecast(raw(), now=NOW))
+    assert "Hourly (local time):" in text
+    assert "Next 24 h" not in text
+    assert "2026-11-03T11:00: 61°F, Mostly clear, rain 5%" in text
+    assert "2026-11-04T11:00: 61°F, Mostly clear, rain 5%" in text
+    assert sum(1 for line in text.splitlines() if line.startswith("2026-11-0") and "T" in line) == 41
+
+
 # --- moon phase & planning hints -------------------------------------------------------
 
 
