@@ -4968,10 +4968,21 @@ async def _fast_drop_in_answer(query: str, creds: Any, voice_context: dict | Non
     # and how (identified_by / via limit a voice request), and the person's
     # own media accounts (Music Assistant / Audiobookshelf credentials) so a
     # drop-in or call never borrows the household media account.
+    # Only forward fields that execution's UserContext model defines (extra=ignore).
+    USER_CONTEXT_FIELDS = frozenset({
+        "user", "is_admin", "is_minor", "identified_by", "via", "voice_satellite",
+        "ha_url", "ha_token",
+        "nextcloud_url", "nextcloud_user", "nextcloud_pass",
+        "github_token", "gitlab_token", "git_token", "git_url", "git_user",
+        "api_key",
+        "audiobookshelf_url", "audiobookshelf_user", "audiobookshelf_pass", "audiobookshelf_api_key",
+        "mass_url", "mass_token", "mass_server", "mass_user_id", "mass_error",
+        "preferred_tts_voice", "calendar_settings",
+    })
     if hasattr(creds, "model_dump"):
-        user_context = creds.model_dump()
+        user_context = {k: v for k, v in creds.model_dump().items() if k in USER_CONTEXT_FIELDS}
     elif isinstance(creds, dict):
-        user_context = dict(creds)
+        user_context = {k: v for k, v in creds.items() if k in USER_CONTEXT_FIELDS}
     else:
         user_context = {
             field: getattr(creds, field, None)
