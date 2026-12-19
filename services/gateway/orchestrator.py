@@ -91,10 +91,10 @@ VOICE_HISTORY_CHARS = 400
 #: Tool rounds a single-turn inference may spend before concluding. A caller may
 #: ask for more (capped below); the small default is the cheap satellite chat/voice
 #: answer, one job with a few quick tool calls.
-DEFAULT_SINGLE_TURN_TURNS = 3
+DEFAULT_SINGLE_TURN_TURNS = 6
 #: Hard ceiling on a single-turn inference's tool rounds, whatever the caller
 #: asked for: read-only delegation (the Explorer subagent) may not go past it.
-SINGLE_TURN_MAX_TURNS = 6
+SINGLE_TURN_MAX_TURNS = 12
 #: The workspace chat / ask quick pass may spend its whole budget on reads and a
 #: single write before concluding. A task needing ~10 scripture passages plus one
 #: formatted file is one quick job, not a long one, and used to stop after the first
@@ -165,7 +165,7 @@ def _floor_phrases(text: str) -> list[str]:
                 end = m.end()
                 # Prefer the longest match at this position.
                 if best is None or end > best[0]:
-                    floor = re.sub(r"\\([0-9]+)", lambda mm: m.group(int(mm.group(1))), repl)
+                    floor = re.sub(r"\\([0-9]+)", lambda mm, _m=m: _m.group(int(mm.group(1))), repl)
                     best = (end, floor)
         if best is not None:
             end, floor = best
@@ -3141,8 +3141,7 @@ def _tool_preamble(raw: str) -> str:
 
 
 _CLOSING_TURN_INSTRUCTION = (
-    "You have used all of your tool calls for this request; no more tools will run. "
-    "Answer the user now in plain sentences, using only what the tool results above "
+    "Answer the user now in plain sentences, using everything the tool results above "
     "showed. Say what you found and what you did. If the request is not finished, "
     "say so plainly, say what is still needed, and name the exact files or details "
     "involved. Do not output JSON or a tool call."

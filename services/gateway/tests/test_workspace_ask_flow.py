@@ -123,18 +123,19 @@ SEARCH = '{"tool": "WorkspaceSearchRequest", "query": "sermon"}'
 async def test_a_spent_tool_budget_ends_in_an_answer_not_a_tool_status(monkeypatch):
     seen, calls = _scripted(monkeypatch, [SEARCH, SEARCH, SEARCH, "The video is sermon.mkv; transcribing it needs Raven."])
 
-    answer = await _run(workspace_id="sermon")
+    answer = await _run(workspace_id="sermon", max_turns=3)
 
     assert answer == "The video is sermon.mkv; transcribing it needs Raven."
     assert len(calls) == 3
-    assert "no more tools will run" in seen[-1][-1]["content"]
+    assert "Answer the user now" in seen[-1][-1]["content"]
+    assert "no more tools" not in seen[-1][-1]["content"]
 
 
 @pytest.mark.asyncio
 async def test_a_closing_turn_that_will_not_conclude_says_so(monkeypatch):
     _scripted(monkeypatch, [SEARCH, SEARCH, SEARCH, SEARCH])
 
-    answer = await _run()
+    answer = await _run(max_turns=3)
 
     assert answer.startswith("I ran out of steps")
     assert "Found 25 file names" in answer

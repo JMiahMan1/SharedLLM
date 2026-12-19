@@ -11718,6 +11718,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         # The household zone spoken wall-clock times mean (execution timer.py);
                         # None when no zone is configured, and execution falls back itself.
                         "timezone": _household_zone_name(),
+                        "family_role": getattr(creds, "family_role", None),
+                        "calendar_settings": getattr(creds, "calendar_settings", None) or {},
                         "api_key": creds.api_key,
                         "ha_url": creds.ha_url,
                         "ha_token": creds.ha_token,
