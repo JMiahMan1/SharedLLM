@@ -169,3 +169,61 @@ def test_bluetooth_and_airplane_mode_reach_the_parents_in_plain_words():
     assert gateway_main._tamper_sentence("bluetooth_off", "from 3:10 PM to 3:42 PM") == "had Bluetooth off from 3:10 PM to 3:42 PM."
     assert gateway_main._tamper_sentence("airplane_mode", "from 9:00 PM to 9:30 PM") == "was in airplane mode from 9:00 PM to 9:30 PM."
     assert gateway_main._tamper_sentence("offline_parent_command", "lock from mom").startswith("applied a parent's command")
+
+
+RULES = {"bedtime_start": "21:00", "bedtime_end": "06:30",
+         "school_start": "08:00", "school_end": "15:30", "school_days": ["mon", "tue", "wed", "thu", "fri"],
+         "daily_limit_min": 120, "weekend_limit_min": 180, "day_limits": {}}
+
+
+def schedule_client(user):
+    return TestClient(app, headers={"X-Test-User": user})
+
+
+def test_a_parent_fetches_a_versioned_schedule_snapshot(monkeypatch, env):
+    async def _rules(request, method, path, **kw):
+        assert method == "GET" and path.endswith("/screen-time/kid/rules")
+        return 200, RULES
+
+    monkeypatch.setattr(gateway_main, "_identity_as_caller", _rules)
+    first = schedule_client("mom").get("/api/offline-guard/schedule", params={"child": "kid"})
+    assert first.status_code == 200, first.text
+    out = first.json()
+    assert out["child"] == "kid" and out["sched_version"] == 1
+    assert out["schedule"]["version"] == "jarvis-guard-schedule-v1"
+    assert out["schedule"]["bedtime"] == {"start": "21:00", "end": "06:30"}
+    assert out["schedule"]["school"]["days"] == ["mon", "tue", "wed", "thu", "fri"]
+    assert out["schedule"]["timezone"] and out["schedule"]["server_time"]
+    # The version only ever grows, so a child can refuse a stale snapshot.
+    second = schedule_client("mom").get("/api/offline-guard/schedule", params={"child": "kid"})
+    assert second.json()["sched_version"] == 2
+    # The child's own phone may fetch its own snapshot; nobody else may.
+    own = schedule_client("kid").get("/api/offline-guard/schedule", params={"child": "kid"})
+    assert own.status_code == 200
+    assert schedule_client("sib").get("/api/offline-guard/schedule", params={"child": "kid"}).status_code == 403
+    assert schedule_client("mom").get("/api/offline-guard/schedule", params={"child": "nobody"}).status_code == 403
+
+
+def test_schedule_receipts_reach_the_parent(monkeypatch, env):
+    reports = [{"sched_version": 4, "schedule_id": "abcd1234", "result": "applied", "applied_at": 1730000000, "device": "kid-phone"},
+               {"sched_version": 2, "schedule_id": "abcd1234", "result": "rejected_stale_version", "applied_at": 1729999000, "device": "kid-phone"}]
+    kid = schedule_client("kid")
+    assert kid.post("/api/offline-guard/schedule-report", json={"reports": reports}).status_code == 200
+    seen = schedule_client("mom").get("/api/offline-guard/schedule-status", params={"child": "kid"}).json()
+    assert seen["child"] == "kid" and len(seen["reports"]) == 2
+    assert seen["reports"][0]["result"] == "applied" and seen["reports"][0]["sched_version"] == 4
+    assert seen["reports"][1]["result"] == "rejected_stale_version"
+    # A repeated receipt updates rather than duplicates.
+    repeat = [dict(reports[0], applied_at=1730000100)]
+    assert kid.post("/api/offline-guard/schedule-report", json={"reports": repeat}).status_code == 200
+    again = schedule_client("mom").get("/api/offline-guard/schedule-status", params={"child": "kid"}).json()
+    applied = [r for r in again["reports"] if r["result"] == "applied"]
+    assert len(applied) == 1 and applied[0]["applied_at"] == 1730000100
+    # Only the child's parents may read the receipts, a stranger may not; another
+    # member's receipts are filed under their own name and never leak into kid's.
+    assert schedule_client("sib").get("/api/offline-guard/schedule-status", params={"child": "kid"}).status_code == 403
+    assert schedule_client("kid").get("/api/offline-guard/schedule-status", params={"child": "kid"}).status_code == 403
+    assert schedule_client("sib").post("/api/offline-guard/schedule-report", json={"reports": reports}).status_code == 200
+    assert schedule_client("kid").post("/api/offline-guard/schedule-report", json={"reports": [{"sched_version": 0}]}).status_code == 422
+    final = schedule_client("mom").get("/api/offline-guard/schedule-status", params={"child": "kid"}).json()
+    assert all(r["result"] in ("applied", "rejected_stale_version") for r in final["reports"]) and len(final["reports"]) == 2

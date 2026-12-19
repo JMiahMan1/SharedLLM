@@ -181,6 +181,83 @@ final class OfflineRules {
         return a.put("sig", ecSign(key, ackBytes(a)));
     }
 
+    // -- Guardian schedules over Bluetooth ------------------------------------------------------
+
+    static final String SCHEDULE_VERSION = "jarvis-guard-schedule-v1";
+    /** How far a corrected clock may be off: a BLE peer never sets the clock itself. */
+    static final long MAX_CLOCK_OFFSET_MS = 24 * 3600_000L;
+
+    static String sha256hex(String data) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(data.getBytes(StandardCharsets.UTF_8));
+            return ProximityRules.hex(digest, 32);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The bytes a schedule snapshot is signed over; the schedule JSON is hashed, not carried raw. */
+    static byte[] scheduleBytes(JSONObject s) {
+        String[] parts = {SCHEDULE_VERSION, s.optString("id"), s.optString("parent"), s.optString("device"),
+            s.optString("child"), Long.toString(s.optLong("sched_version")), Long.toString(s.optLong("issued_at")),
+            sha256hex(s.optString("sched"))};
+        return String.join("|", parts).getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** A parent's schedule snapshot for one child, signed by the parent's device; {@code sched} is the schedule JSON. */
+    static JSONObject scheduleSnapshot(PrivateKey key, String id, String parent, String device, String child,
+                                       String schedJson, long schedVersion, long issuedAtS) throws Exception {
+        if (schedVersion < 1) throw new IllegalArgumentException("sched_version");
+        JSONObject s = new JSONObject().put("id", id).put("parent", parent).put("device", device).put("child", child)
+                .put("sched_version", schedVersion).put("issued_at", issuedAtS).put("sched", schedJson);
+        return s.put("sig", ecSign(key, scheduleBytes(s)));
+    }
+
+    /** Why a child's phone refused a schedule snapshot, or OK. */
+    enum ScheduleVerdict { OK, DUP, STALE, NOT_FOR_ME, UNKNOWN_SIGNER, BAD_SIGNATURE, MALFORMED }
+
+    /**
+     * A child's check of a schedule snapshot. Deliberately no clock check: the
+     * child's clock may be skewed, which is exactly what the snapshot's
+     * server_time corrects, so {@code sched_version} is the replay gate, held
+     * against the highest version accepted so far.
+     */
+    static ScheduleVerdict checkSchedule(JSONObject s, String me, Map<String, String> parentKeys, long keptVersion) {
+        if (s == null || !s.optString("id").matches("[0-9a-f]{32}") || s.optLong("sched_version") < 1
+                || s.optString("sched").isEmpty()) return ScheduleVerdict.MALFORMED;
+        if (!me.equals(s.optString("child"))) return ScheduleVerdict.NOT_FOR_ME;
+        String pub = parentKeys.get(s.optString("parent") + "/" + s.optString("device"));
+        if (pub == null) return ScheduleVerdict.UNKNOWN_SIGNER;
+        if (!ecVerify(pub, scheduleBytes(s), s.optString("sig"))) return ScheduleVerdict.BAD_SIGNATURE;
+        long v = s.optLong("sched_version");
+        if (keptVersion == v) return ScheduleVerdict.DUP;
+        if (keptVersion > v) return ScheduleVerdict.STALE;
+        return ScheduleVerdict.OK;
+    }
+
+    /** A snapshot's {@code server_time} (ISO 8601, bare instant or with an offset) as epoch ms; 0 when unusable. */
+    static long serverTimeMs(String iso) {
+        if (iso == null || iso.isEmpty()) return 0;
+        try {
+            return java.time.Instant.parse(iso).toEpochMilli();
+        } catch (Exception ignored) {
+            // not a bare instant; try the offset form below
+        }
+        try {
+            return java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** deviceMs corrected by trusting serverMs, clamped to at most MAX_CLOCK_OFFSET_MS either way. */
+    static long boundedOffsetMs(long serverMs, long deviceMs) {
+        long offset = serverMs - deviceMs;
+        if (offset > MAX_CLOCK_OFFSET_MS) return MAX_CLOCK_OFFSET_MS;
+        if (offset < -MAX_CLOCK_OFFSET_MS) return -MAX_CLOCK_OFFSET_MS;
+        return offset;
+    }
+
     /** Why a child's phone refused a command, or OK. */
     enum Verdict { OK, NOT_FOR_ME, UNKNOWN_SIGNER, BAD_SIGNATURE, EXPIRED, FROM_THE_FUTURE, ALREADY_SEEN, OUT_OF_ORDER, MALFORMED }
 

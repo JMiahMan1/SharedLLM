@@ -685,6 +685,8 @@ final class FamilyMesh {
                 List<String> done = new ArrayList<>();
                 done.addAll(submitRequests(c, s));
                 done.addAll(OfflineMode.reportCommands(c, s));
+                // Schedule receipts: what the Bluetooth snapshots did on this child's phone.
+                OfflineMode.reportScheduleLog(c);
                 List<MeshRules.Item> mine = new ArrayList<>();
                 for (MeshRules.Item i : s.unsyncedMine()) if (MeshRules.T_CHAT.equals(i.type)) mine.add(i);
                 if (!mine.isEmpty()) {

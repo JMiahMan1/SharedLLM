@@ -269,3 +269,108 @@ async def delivery_status(request: Request):
             if rec.get("command", {}).get("parent") == me:
                 out[cid] = {"applied_at": rec.get("applied_at"), "ack": rec.get("ack")}
     return {"commands": out}
+
+
+@router.get("/api/offline-guard/schedule")
+async def schedule(request: Request, child: str):
+    """A parent's phone fetches the child's offline schedule snapshot to hand it
+    over Bluetooth (``OfflineMode.sendSchedule``): the same snapshot the child's
+    own status poll carries, plus a ``sched_version`` that only ever grows (Redis
+    INCR), so a child's phone can refuse stale or replayed snapshots offline.
+
+    Only a parent of that child (or the child's own phone) may ask; the rules
+    call below is authorized by identity the same way the status poll is.
+    """
+    from services.common import guard_schedule
+    from services.gateway.main import _household_now, _identity_as_caller, _require_authenticated
+    from services.gateway.notices import _redis
+
+    me = str(await _require_authenticated(request)).split(".")[-1].lower()
+    child = str(child or "").lower()
+    if not _USER.fullmatch(child):
+        raise HTTPException(status_code=422, detail="child is required")
+    if child != me and me not in await _parents_of(child):
+        raise HTTPException(status_code=403, detail="Only a parent of that child may fetch its schedule")
+    now = _household_now()
+    status, body = await _identity_as_caller(request, "GET", f"/api/screen-time/{child}/rules",
+                                             params={"day": now.date().isoformat()})
+    if status != 200:
+        raise HTTPException(status_code=status, detail=(body or {}).get("detail") or "Not allowed")
+    snapshot = guard_schedule.schedule_snapshot(body if isinstance(body, dict) else {}, now=now)
+    async with _redis() as conn:
+        sched_version = int(await conn.incr(f"offline_guard:schedver:{child}"))
+    return {"child": child, "sched_version": sched_version, "schedule": snapshot}
+
+
+@router.post("/api/offline-guard/schedule-report")
+async def schedule_report(request: Request):
+    """A child's phone, back online, reports what the Bluetooth snapshots did:
+    which version arrived and whether each was applied or refused. Kept for the
+    parents' status view; a repeated receipt updates rather than duplicates."""
+    from services.gateway.main import _require_authenticated
+    from services.gateway.notices import _redis
+
+    me = str(await _require_authenticated(request)).split(".")[-1].lower()
+    if not _USER.fullmatch(me):
+        raise HTTPException(status_code=403, detail="Not a member")
+    body = await request.json()
+    items = body.get("reports") if isinstance(body, dict) else None
+    if not isinstance(items, list):
+        raise HTTPException(status_code=422, detail="reports must be a list")
+    now = int(time.time())
+    kept: list[dict] = []
+    for item in items[:20]:
+        if not isinstance(item, dict):
+            continue
+        try:
+            entry = {
+                "sched_version": int(item.get("sched_version") or 0),
+                "schedule_id": str(item.get("schedule_id") or "")[:64],
+                "result": str(item.get("result") or "")[:40],
+                "applied_at": int(item.get("applied_at") or 0),
+                "device": str(item.get("device") or "")[:128],
+                "reported_at": now,
+            }
+        except (TypeError, ValueError):
+            continue
+        if entry["sched_version"] < 1:
+            continue
+        kept = [k for k in kept
+                if not (k.get("schedule_id") == entry["schedule_id"] and k.get("result") == entry["result"])]
+        kept.append(entry)
+    if not kept:
+        raise HTTPException(status_code=422, detail="no usable reports")
+    async with _redis() as conn:
+        key = f"offline_guard:sched:{me}"
+        raw = await conn.get(key)
+        try:
+            prior = json.loads(raw) if raw else []
+        except ValueError:
+            prior = []
+        merged = prior if isinstance(prior, list) else []
+        for entry in kept:
+            merged = [k for k in merged
+                      if not (k.get("schedule_id") == entry["schedule_id"] and k.get("result") == entry["result"])]
+            merged.append(entry)
+        await conn.set(key, json.dumps(merged[-20:]), ex=KEEP_S)
+    return {"status": "ok"}
+
+
+@router.get("/api/offline-guard/schedule-status")
+async def schedule_status(request: Request, child: str):
+    """A parent: what the child's phone did with the schedule snapshots it was
+    handed over Bluetooth (applied or refused, and when)."""
+    from services.gateway.main import _require_authenticated
+    from services.gateway.notices import _redis
+
+    me = str(await _require_authenticated(request)).split(".")[-1].lower()
+    child = str(child or "").lower()
+    if not _USER.fullmatch(child) or child == me or me not in await _parents_of(child):
+        raise HTTPException(status_code=403, detail="Only a parent of that child may ask")
+    async with _redis() as conn:
+        raw = await conn.get(f"offline_guard:sched:{child}")
+    try:
+        kept = json.loads(raw) if raw else []
+    except ValueError:
+        kept = []
+    return {"child": child, "reports": (kept if isinstance(kept, list) else [])[-10:]}
