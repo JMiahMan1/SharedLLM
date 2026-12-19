@@ -219,7 +219,9 @@
 [data-site-theme-active] .border-indigo-200\/15 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-indigo-300\/10 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-indigo-300\/25 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
+[data-site-theme-active] .border-indigo-300\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-indigo-400 { border-color: var(--site-accent) !important; }
+[data-site-theme-active] .border-indigo-400\/20 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-indigo-400\/25 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-indigo-400\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-indigo-400\/35 { border-color: color-mix(in srgb, var(--site-accent) 35%, transparent) !important; }
@@ -759,6 +761,7 @@
 [data-theme-scheme="light"] .bg-\[\#182044\] { background-color: var(--ht-surface) !important; }
 [data-theme-scheme="light"] .bg-\[\#1a1f2e\] { background-color: var(--ht-surface) !important; }
 [data-theme-scheme="light"] .bg-\[\#1e293b\] { background-color: var(--ht-surface) !important; }
+[data-theme-scheme="light"] .bg-amber-900\/10 { background-color: color-mix(in srgb, oklch(96.2% 0.059 95.617) 60%, transparent) !important; }
 [data-theme-scheme="light"] .bg-amber-950\/10 { background-color: color-mix(in srgb, oklch(96.2% 0.059 95.617) 60%, transparent) !important; }
 [data-theme-scheme="light"] .bg-amber-950\/40 { background-color: color-mix(in srgb, oklch(96.2% 0.059 95.617) 60%, transparent) !important; }
 [data-theme-scheme="light"] .bg-amber-950\/70 { background-color: color-mix(in srgb, oklch(96.2% 0.059 95.617) 70%, transparent) !important; }

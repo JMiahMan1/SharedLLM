@@ -15,8 +15,8 @@ the conversion, so a threshold in a reminder is always in the units shown.
 """
 from __future__ import annotations
 
-import math
 import logging
+import math
 import re
 from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any
