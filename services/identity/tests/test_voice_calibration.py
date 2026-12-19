@@ -16,7 +16,7 @@ from sqlmodel import Session, SQLModel, StaticPool, create_engine, select
 import services.identity.main as identity_main
 from services.identity import hub_devices, voice
 from services.identity.main import app, get_session, require_api_key, require_internal
-from services.identity.models import User, VoiceCandidate, VoiceSignature
+from services.identity.models import GlobalSetting, User, VoiceCandidate, VoiceSignature
 
 SATELLITE = "assist_satellite.test_bedroom"
 
@@ -300,6 +300,208 @@ def test_calibration_derives_a_relative_lead_from_the_household():
     assert 0.02 <= calibration["relative"] <= 0.15
     assert calibration["relative_speaker"]["n"] >= 1
     assert calibration["relative_impostor"]["n"] >= 1
+
+
+# --- Dynamic recalibration: per-person floors ------------------------------------------
+
+
+def _five_profiles() -> list[dict]:
+    """Three adults and two children, voices as distinct as real ones."""
+    return [
+        _profile("dad", _direction(1), role="father"),
+        _profile("mom", _direction(3), role="mother"),
+        _profile("uncle", _direction(4), role="father"),
+        _profile("kid", _direction(2), role="child"),
+        _profile("teen", _direction(5), role="teen"),
+    ]
+
+
+def test_adding_a_profile_does_not_raise_an_adults_own_floor():
+    three = _five_profiles()[:3]
+    before = voice.calibrate(three)
+    after = voice.calibrate(three + _five_profiles()[3:])
+    assert before["key"] != after["key"]
+    assert after["people"] == 5
+    for username in ("dad", "mom", "uncle"):
+        assert after["thresholds"][username] <= before["thresholds"][username] + 1e-9
+
+
+def test_an_adult_voice_is_still_recognised_after_two_children_enrol():
+    """Three enrolled, then a child and a teen join: the adult's own scores must
+    still be accepted. The old single household threshold moved up with the new
+    profiles and started rejecting the adults."""
+    three = _five_profiles()[:3]
+    five = _five_profiles()
+    for profiles in (three, five):
+        calibration = voice.calibrate(profiles)
+        probe = _take(_direction(1), 70, 0.6)  # dad, far-field
+        decision = voice.decide(voice.rank(probe, profiles), calibration["threshold"],
+                                calibration["margin"], calibration["relative"], calibration["thresholds"])
+        assert decision["matched_username"] == "dad"
+
+
+def test_a_low_margin_between_an_adult_and_a_child_stays_unmatched():
+    """Two adults and a child whose voice is close to the mother's: the mother's
+    take ties with the child's and must come back as "not sure"."""
+    mom = _direction(3)
+    profiles = [
+        _profile("dad", _direction(1), role="father"),
+        _profile("mom", mom, role="mother"),
+        _profile("kid", _mix(mom, _direction(8), 0.12), role="child"),
+    ]
+    calibration = voice.calibrate(profiles)
+    probe = _take(mom, 71, 0.9)
+    decision = voice.decide(voice.rank(probe, profiles), calibration["threshold"],
+                            calibration["margin"], calibration["relative"], calibration["thresholds"])
+    assert decision["margin"] < decision["margin_needed"]
+    assert decision["matched"] is False
+
+
+def _enroll_directly(session: Session, username: str, base: list[float], role: str = "father",
+                     extra: list[float] | None = None, drop_cache: bool = True) -> None:
+    """A profile written straight to the table, as another worker would."""
+    samples = _profile(username, base, role=role)["samples"]
+    if extra is not None:
+        samples = [*samples, {"embedding": extra}]
+    user = session.exec(select(User).where(User.username == username)).first()
+    if user is None:
+        user = User(username=username, display_name=username.title(), family_role=role)
+    row = session.get(VoiceSignature, username) or VoiceSignature(username=username, model=voice.MODEL)
+    row.samples = json.dumps(samples)
+    session.add(row)
+    session.add(user)
+    session.commit()
+    if drop_cache:
+        identity_main._calibration_cache.clear()
+
+
+def test_the_stored_calibration_follows_enrolling_and_forgetting(client, session):
+    """Through the API: a new profile recalibrates at once, and erasing it puts
+    the earlier calibration back."""
+    before = identity_main._voice_calibration(session)
+    assert before["people"] == 2
+
+    _enroll_directly(session, "teen", _direction(31), role="teen")
+    after = identity_main._voice_calibration(session)
+    assert after["people"] == 3 and after["key"] != before["key"]
+
+    session.delete(session.get(VoiceSignature, "teen"))
+    user = session.exec(select(User).where(User.username == "teen")).first()
+    user.voice_fingerprint = None
+    session.add(user)
+    session.commit()
+    reverted = identity_main._voice_calibration(session)
+    assert reverted["key"] == before["key"]
+    assert reverted["threshold"] == before["threshold"]
+    assert reverted["thresholds"] == before["thresholds"]
+
+
+def test_a_changed_profile_recalibrates_without_an_admin_tap(client, session):
+    """A profile changed by another worker leaves the in-memory copy stale; the
+    stored key is what says so."""
+    identity_main._voice_calibration(session)
+    assert identity_main._calibration_cache
+    _enroll_directly(session, "parent", _direction(11), role="mother", extra=_take(_direction(11), 40, 0.3),
+                     drop_cache=False)
+    after = identity_main._voice_calibration(session)
+    assert after["people"] == 2
+    assert after["per_person"][0]["samples"] == 5
+
+
+def test_admin_recalibration_drops_the_cache_and_reports_names_free_scores(client, session):
+    first = identity_main._voice_calibration(session)
+    assert identity_main._calibration_cache
+    body = client.post("/api/admin/voice/calibrate").json()
+    assert body["key"] == first["key"]
+    assert "embedding" not in json.dumps(body)
+    assert set(body["thresholds"]) == {"parent", "kid"}
+
+
+def test_a_stale_stored_calibration_with_an_old_key_is_redone(client, session):
+    session.add(GlobalSetting(key=identity_main.CALIBRATION_SETTING,
+                              value=json.dumps({"key": "deadbeefdeadbeef", "version": voice.CALIBRATION_VERSION,
+                                                "threshold": 0.95, "margin": 0.5})))
+    session.commit()
+    identity_main._calibration_cache.clear()
+    fresh = identity_main._voice_calibration(session)
+    assert fresh["key"] != "deadbeefdeadbeef" and fresh["threshold"] < 0.95
+    stored = json.loads(session.exec(select(GlobalSetting).where(
+        GlobalSetting.key == identity_main.CALIBRATION_SETTING)).first().value)
+    assert stored["key"] == fresh["key"]
+
+
+def test_identify_reports_the_effective_threshold_it_used(client, session):
+    body = client.post("/api/voice/identify", json={"embedding": _take(_direction(12), 99, 0.4)}).json()
+    calibration = identity_main._voice_calibration(session)
+    assert body["household_threshold"] == calibration["threshold"]
+    if body["personal_threshold"] < calibration["threshold"]:
+        assert body["threshold"] == body["personal_threshold"]
+    else:
+        assert body["threshold"] >= calibration["threshold"]
+
+
+def test_an_explicit_threshold_still_wins_over_a_generous_floor():
+    candidates = [{"username": "dad", "name": "Dad", "score": 0.75, "group": "adult"}]
+    generous = voice.decide(candidates, 0.7, 0.04, 0.03, {"dad": 0.70})
+    assert generous["matched"] is True
+    named = voice.decide(candidates, 0.78, 0.04, 0.03, {"dad": 0.85})
+    assert named["matched"] is False
+    assert named["threshold"] == pytest.approx(0.78)
+
+
+def test_a_clear_adult_lead_over_a_child_is_accepted_at_a_drifted_household_threshold():
+    """The live rejections of December 19: an adult at their loft satellite scored
+    0.814 with a child second at 0.654 (lead 0.16) while the household threshold
+    had drifted to 0.84, and the fixed 0.03 cross-age lift made the bar 0.87."""
+    candidates = [
+        {"username": "adult_a", "name": "Adult A", "score": 0.814, "group": "adult"},
+        {"username": "child_a", "name": "Child A", "score": 0.654, "group": "child"},
+        {"username": "adult_b", "name": "Adult B", "score": 0.61, "group": "adult"},
+        {"username": "child_b", "name": "Child B", "score": 0.55, "group": "child"},
+    ]
+    drifted = voice.decide(candidates, 0.84, 0.10, 0.03)
+    assert drifted["threshold"] == pytest.approx(0.85)
+    # ...where only the cohort route can still answer, not the person's score.
+    assert drifted["decided_by"] == "cohort"
+    # The person's own floor, measured on their own takes, is 0.80; a lead of
+    # 0.16 over the child is not an ambiguity, so only 0.01 of lift applies.
+    own = voice.decide(candidates, 0.84, 0.10, 0.03, {"adult_a": 0.80})
+    assert own["threshold"] == pytest.approx(0.81)
+    assert own["personal_threshold"] == pytest.approx(0.80)
+    assert own["household_threshold"] == pytest.approx(0.84)
+    assert own["matched_username"] == "adult_a" and own["decided_by"] == "score"
+
+
+def test_a_low_margin_against_a_child_stays_unmatched_even_with_a_lead():
+    """The other live case: the adult scored 0.784 with a child at 0.771 (lead
+    0.013) - close scores across age groups must come back as "not sure"."""
+    candidates = [
+        {"username": "adult_a", "name": "Adult A", "score": 0.784, "group": "adult"},
+        {"username": "child_a", "name": "Child A", "score": 0.771, "group": "child"},
+        {"username": "child_b", "name": "Child B", "score": 0.60, "group": "child"},
+        {"username": "adult_b", "name": "Adult B", "score": 0.55, "group": "adult"},
+    ]
+    result = voice.decide(candidates, 0.827, 0.10, 0.03, {"adult_a": 0.78})
+    assert result["threshold"] == pytest.approx(0.81)
+    assert result["margin"] < result["margin_needed"]
+    assert result["matched"] is False and result["decided_by"] is None
+
+
+def test_a_cross_age_near_tie_keeps_the_full_lift():
+    """A lead under the cross-age margin gets the whole lift, so two people who
+    sound alike across generations are never separated by rounding."""
+    candidates = [
+        {"username": "adult_a", "name": "Adult A", "score": 0.80, "group": "adult"},
+        {"username": "child_a", "name": "Child A", "score": 0.72, "group": "child"},
+    ]
+    result = voice.decide(candidates, 0.76, 0.10, 0.03, {"adult_a": 0.76})
+    assert result["threshold"] == pytest.approx(0.79)
+    assert result["matched"] is False
+    # Lifted just over the line by the lead, it is accepted.
+    assert voice.decide([dict(candidates[0], score=0.795), candidates[1]], 0.76, 0.10, 0.03,
+                        {"adult_a": 0.76})["matched"] is False
+    assert voice.decide([dict(candidates[0], score=0.85), candidates[1]], 0.76, 0.10, 0.03,
+                        {"adult_a": 0.76})["matched"] is True
 
 
 def test_a_parent_is_not_refused_because_a_child_is_second():

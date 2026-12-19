@@ -5,6 +5,7 @@ replaced by fixed vectors per person (plus per-take variation), so these
 tests cover what identity owns: keeping samples, refusing a take that is not
 the same person, and deciding who is speaking.
 """
+import json
 import random
 
 import pytest
@@ -225,6 +226,72 @@ def test_forgetting_erases_the_profile(client, session):
     user = session.exec(select(User).where(User.username == "alex")).one()
     session.refresh(user)
     assert user.voice_fingerprint is None
+
+
+# --- Recalibration follows every profile change (dynamic calibration) ------------------
+
+
+def _calibration_key(session: Session) -> str:
+    return identity_main._voice_calibration(session)["key"]
+
+
+def test_calibration_follows_enrolling_learning_approving_and_forgetting(client, session):
+    """Every mutation recalculates at once (the in-memory copy is dropped), so a
+    person enrolled a minute ago is recognised without an admin tap."""
+    identity_main._calibration_cache.clear()
+    empty = identity_main._voice_calibration(session)
+    assert empty["people"] == 0 and empty["status"] == "default"
+
+    _enroll(client, "alex")
+    after_enroll = identity_main._voice_calibration(session)
+    assert after_enroll["key"] != empty["key"] and after_enroll["people"] == 1
+    assert after_enroll["status"] == "single"
+    assert "alex" in after_enroll["thresholds"]
+
+    assert _learn(client, "alex").json()["status"] == "STORED"
+    after_learn = identity_main._voice_calibration(session)
+    assert after_learn["key"] != after_enroll["key"]
+
+    client.act_as("alex")
+    client.post("/api/voice/enroll", json={
+        "username": "alex", "embedding": _take("alex", 120), "speech_seconds": 3.0,
+        "model": voice.MODEL, "session": "s9",
+    })
+    after_satellite = identity_main._voice_calibration(session)
+    assert after_satellite["key"] != after_learn["key"]
+
+    client.delete("/api/users/me/voice")
+    reverted = identity_main._voice_calibration(session)
+    assert reverted["people"] == 0 and reverted["status"] == "default"
+    assert reverted["key"] != after_satellite["key"]
+    assert reverted["thresholds"] == {}
+
+
+def test_a_profile_change_elsewhere_does_not_serve_the_cached_calibration(client, session):
+    """Another process writes the profile and leaves our copy stale: the stored
+    key no longer matches, so the next identification recalibrates."""
+    _enroll(client, "alex")
+    _enroll(client, "sam")
+    before = identity_main._voice_calibration(session)
+    assert identity_main._calibration_cache
+    row = session.get(VoiceSignature, "sam")
+    session.refresh(row)
+    samples = voice.load_samples(row.samples)
+    samples[-1] = {"embedding": _take("sam", 77, wobble=0.5)}
+    row.samples = json.dumps(samples)
+    session.add(row)
+    session.commit()
+    after = identity_main._voice_calibration(session)
+    assert after["key"] != before["key"]
+    assert {p["username"]: p["samples"] for p in after["per_person"]}["sam"] == voice.MIN_SAMPLES
+
+
+def test_recalibrating_reports_no_signature_and_the_persons_own_threshold(client, session):
+    _enroll(client, "alex")
+    _enroll(client, "sam")
+    body = identity_main._voice_calibration(session)
+    assert "embedding" not in json.dumps(body)
+    assert set(body["thresholds"]) == {p["username"] for p in body["per_person"]}
 
 
 def test_profiles_lists_who_can_be_recognised_without_signatures(client):

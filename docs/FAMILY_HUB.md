@@ -366,7 +366,7 @@ never stored.
 identity (`POST /api/voice/identify`, internal) who it is, so two family
 members who sound alike come back as "not sure" instead of the wrong name.
 Nothing in this path leaves the server. Match thresholds are **calibrated per
-household**, not fixed numbers: [VOICE_RECOGNITION.md](VOICE_RECOGNITION.md)
+household and per person**, not fixed numbers: [VOICE_RECOGNITION.md](VOICE_RECOGNITION.md)
 is the canonical doc for identification, calibration and limits
 (`services/identity/voice.py`).
 
