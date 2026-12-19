@@ -21,6 +21,11 @@ import {
 import type { IWidgetProps } from '../../types/widget';
 import * as chimeLib from '../../lib/chime';
 import { playChime, unlockChime } from '../../lib/chime';
+import {
+  startRinging,
+  stopAllRinging,
+  stopRinging as stopSharedRinging,
+} from '../../lib/ringingAlarms';
 import { api } from '../../services/api';
 import { useIntegrations } from '../../hooks/useIntegrations';
 import type { TimerTargetDevice } from '../../types/api';
@@ -148,21 +153,28 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
     } catch { /* ignore in partial mocks */ }
   }, []);
 
-  const safeStartLoopingAlarm = useCallback((sound?: string, emoji?: string, title?: string) => {
-    try {
-      if ('startLoopingAlarm' in chimeLib && typeof chimeLib.startLoopingAlarm === 'function') {
-        chimeLib.startLoopingAlarm(sound, emoji, title);
-      }
-    } catch { /* ignore in partial mocks */ }
-  }, []);
+  // Ring state is shared through lib/ringingAlarms: the Alarms page and this
+  // widget watch the same timers, and only the first surface to spot an expired
+  // alarm starts the audible loop (lib/chime's singleton). Stopping on either
+  // surface silences the ring everywhere. These wrappers keep the widget's
+  // existing call shape (and effect dependencies) unchanged.
+  const safeStartLoopingAlarm = useCallback(
+    (alarm: {
+      id: string;
+      title: string;
+      type: string;
+      sound?: string;
+      emoji?: string;
+    }) => {
+      startRinging(alarm);
+    },
+    [],
+  );
 
-  const safeStopLoopingAlarm = useCallback(() => {
-    try {
-      if ('stopLoopingAlarm' in chimeLib && typeof chimeLib.stopLoopingAlarm === 'function') {
-        chimeLib.stopLoopingAlarm();
-      }
-    } catch { /* ignore in partial mocks */ }
-  }, []);
+  const safeStopLoopingAlarm = useCallback(
+    (id?: string) => (id ? stopSharedRinging(id) : stopAllRinging()),
+    [],
+  );
 
   // The hub's media players (only while a home hub is connected) and the
   // ESPHome/mobile timer devices.
@@ -336,7 +348,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                   prevRinging.some((r) => r.id === t.id) ? prevRinging : [...prevRinging, t]
                 ));
                 if (t.type === 'alarm') {
-                  safeStartLoopingAlarm(t.sound, t.emoji, t.title);
+                  safeStartLoopingAlarm({ id: t.id, title: t.title, type: t.type, sound: t.sound, emoji: t.emoji });
                 }
               }
               if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
@@ -398,7 +410,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
   }, [timers]);
 
   const stopRinging = useCallback(async (timer?: ActiveTimer) => {
-    safeStopLoopingAlarm();
+    safeStopLoopingAlarm(timer?.id);
     if (timer) {
       setRingingTimers((prev) => prev.filter((r) => r.id !== timer.id));
     } else {
@@ -556,7 +568,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
     const timer = timers.find((t) => t.id === id);
     if (!timer) return;
 
-    safeStopLoopingAlarm();
+    safeStopLoopingAlarm(id);
     setRingingTimers((prev) => prev.filter((r) => r.id !== id));
 
     if (timer.isRemote) {

@@ -1894,6 +1894,8 @@ export interface TimerRecord {
   scope?: 'user' | 'household' | 'family';
   created_by?: string;
   user_id?: string;
+  /** Whose device this alarm is for when someone else set it (a parent's alarm on a child's phone). */
+  target_user?: string | null;
   emoji?: string | null;
   sound?: string | null;
   tts_enabled?: boolean;
@@ -1921,6 +1923,14 @@ export interface TimerTargetDevice {
   esphome_script?: string | null;
   services?: Array<{ name: string; args?: unknown[] }>;
   state?: string;
+  /** Set on a member's device a parent/admin may ring for that member (e.g. "phone:kid"): the member's username. */
+  member?: string;
+  /** The member's display name, when the target belongs to a family member. */
+  member_name?: string;
+  /** The member's family role ("child", "teen", ...), when the target belongs to a family member. */
+  member_role?: string | null;
+  /** True when the member is a child or teen. */
+  is_minor?: boolean;
 }
 
 export interface TimerDevicesResponse {

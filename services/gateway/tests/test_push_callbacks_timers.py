@@ -65,3 +65,13 @@ async def test_a_snooze_names_the_timer_it_snoozes_so_its_satellite_hears(execut
     calls, _ = execution
     await push_callbacks.PUSH_CALLBACKS["timer_snooze"](object(), {"title": "Pasta", "again_of": "t5"}, None)
     assert calls[0][2]["again_of"] == "t5"
+
+
+async def test_a_snoozed_alarm_set_for_a_child_stays_the_childs(execution):
+    calls, _ = execution
+    params = {"title": "School bus", "type": "alarm", "target_user": "kid_user", "target_device": "phone:kid_user"}
+    await push_callbacks.PUSH_CALLBACKS["timer_snooze"](object(), params, None)
+    assert calls[0][2]["target_user"] == "kid_user"
+    assert calls[0][2]["target_device"] == "phone:kid_user"
+    await push_callbacks.PUSH_CALLBACKS["timer_add_minute"](object(), params, None)
+    assert calls[1][2]["target_user"] == "kid_user"

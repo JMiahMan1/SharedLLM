@@ -25,7 +25,9 @@ class MockRedis:
         return self.store.get(key)
 
     async def keys(self, pattern):
-        prefix = pattern.replace("*", "")
+        # Everything before the first wildcard: "timer:*:*" matches "timer:" prefixes,
+        # which a plain star-strip would turn into the unmatchable "timer::".
+        prefix = pattern.split("*", 1)[0]
         return [k for k in self.store if k.startswith(prefix)]
 
     async def delete(self, key):

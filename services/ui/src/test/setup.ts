@@ -688,6 +688,10 @@ export const server = setupServer(
       flash_screen: body.flash_screen as boolean | undefined,
       esphome_script: body.esphome_script as string | undefined,
       recurrence: body.recurrence as string | undefined,
+      // Whose device an alarm is for (a parent setting one on a child's phone)
+      // and who set it; mirrors services/execution/handlers/timer.py.
+      target_user: (body.target_user as string | undefined) ?? undefined,
+      created_by: body.target_user ? 'default' : undefined,
     };
     timers = [...timers, timer];
     return HttpResponse.json({

@@ -535,3 +535,65 @@ ESP client is still a separate piece of work. Tests:
 `services/ui/src/test/FamilyCalls.test.tsx`,
 `services/ui/src/test/CallContext.test.ts`,
 `services/ui/src/test/ChatManage.test.tsx`.
+
+## Alarms page and shared alarms (shipped)
+
+The Mobile App has a first-class **Alarms** page (`/alarms`, nav entry "Alarms"
+under Everyday) beside the Family page's Announcements tab and the dashboard
+timer widget. All three surfaces read and write the same timer APIs
+(`GET/POST/DELETE /api/communication/timers`, `GET /api/communication/timers/devices`)
+and share one ring state (`services/ui/src/lib/ringingAlarms.ts`): the first
+surface to spot an expired alarm starts the audible loop (lib/chime's
+singleton), later surfaces only share the banner, and stopping an alarm on any
+surface silences it everywhere. The kiosk keeps its own hardware ring path
+(`KioskHardware.startAlarmRing`), and the Android app rings from push notices
+(docs/PUSH.md); neither double-rings with the app.
+
+What the page does:
+
+- **Filters**: All / Mine / Household / For kids. Personal alarms are visible
+  only to their owner (enforced by the execution service's list); household
+  alarms are visible to every member and show their creator; an alarm a parent
+  set for a child shows "For <member>" and appears in the child's list too.
+- **Create/edit**: alarm, timer or reminder with title, time or duration
+  (local timezone shown), recurrence, emoji and sound. Scope toggle Personal
+  (my devices) vs Household (family): household is admin-only, the button is
+  disabled with a clear message for everyone else. **For** selector: parents,
+  guardians and admins pick a family member; the alarm is stored with
+  `target_user` so it rings on that member's phone and appears in their list,
+  while the creator keeps managing it (`created_by`). Children never see the
+  selector and the backend rejects a `target_user` they did not earn.
+- **Devices**: multi-target selection from the device listing (Mobile App /
+  Phone plus ESPHome nodes, TVs and HA speakers; parents additionally see each
+  member's phone as `phone:<username>` and their children's ESPHome devices).
+  The payload sends `scope`, `target_device` (primary) and `target_devices`
+  (the rest), exactly like the widget and the Announcements tab.
+- **Actions**: pause/resume, reset, stop, delete, and Snooze 5 min / +1 min on
+  a ringing alarm (stop + re-set, keeping sound, emoji, targets and
+  `target_user`). Editing replaces the timer (the backend has no update
+  action): the new one is created, then the old one deleted.
+- **Ringing**: an expired alarm rings through `chatNotify.ringAlarm`/chime
+  with an obvious banner (Stop / Snooze 5 min / +1 min). Stop, Snooze and +1
+  are also push-callback buttons on the phone notice.
+
+Backend semantics (services/execution/handlers/timer.py):
+
+- `target_user` names whose device an alarm is for. Only parents/guardians
+  (Identity `family_role` father/mother) and admins may set it for another
+  member; the target member sees the alarm, gets the fired notice on their own
+  phone/topic (with the creator copied so they can act too), and can stop or
+  snooze it, but only its creator or an admin can reschedule or delete it.
+- Household scope is unchanged: admin-only, shared by every member, and never
+  combined with `target_user`.
+- Member phone targets ring by ntfy push notice (`ring_phone`), never as
+  hardware; `phone:<member>` ids are excluded from hardware playback in
+  `/execute/trigger`.
+- Background/local scheduling on Android (the OS alarm service ringing with
+  the app closed) is a separate local-device job; it should report rings
+  through the same `startRinging`/`stopRinging` store and keep timer fields
+  (`target_user`, `target_devices`, `scope`) consistent with these payloads.
+
+Tests: `services/ui/src/test/Alarms.test.tsx`,
+`services/ui/src/lib/ringingAlarms.test.ts`,
+`services/execution/tests/test_timer_target_user.py`,
+`services/gateway/tests/test_push_callbacks_timers.py`.

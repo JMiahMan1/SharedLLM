@@ -71,6 +71,8 @@ _AGAIN_FIELDS = (
     "url",
     # The fired timer: if it rang on a voice satellite, the satellite stops it and shows the new one.
     "again_of",
+    # Whose device the alarm was for: a snoozed parent alarm stays the child's.
+    "target_user",
 )
 
 

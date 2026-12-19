@@ -130,6 +130,10 @@ class UserContext(BaseModel):
     is_admin: bool = False
     #: A child or teen (Identity family_role): web video is always searched and screened strictly.
     is_minor: bool = False
+    #: Identity family_role ("father"/"mother"/"child"/"teen"/"adult_child"/"other"); the
+    #: gateway resolves it. Parents/guardians (father/mother) or admins may target another
+    #: member's devices with a timer (handlers/timer.py target_user).
+    family_role: str | None = None
     #: "voice" when the person was recognised by their voice alone.
     identified_by: str | None = None
     #: "assistant" when voice or chat acts: only entities the hub exposes to voice may be controlled
@@ -668,6 +672,10 @@ class TimerRequest(BaseRequest):
     # A device, an area, or "room_of:<person>" (resolved when it rings: the room they are in then).
     target_device: str | None = None
     target_devices: list[str] | None = None
+    # add: a member-specific device id from /execute/timers/devices (e.g. "phone:alex") naming whose
+    # device(s) this timer is for; the person it belongs to also receives the fired notice
+    # (handlers/timer.py notify_timer_done). Only parents/guardians/admins may set it for another user.
+    target_user: str | None = None
     scope: Literal["user", "household", "family"] | None = None
     emoji: str | None = None
     sound: str | None = None

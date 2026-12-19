@@ -236,3 +236,28 @@ Execution (host network) reaches telemetry through Caddy on
 `127.0.0.1:11438`. It used to use telemetry's bridge IP, which stopped
 working when `sharedllm_net` was recreated on 2026-12-10. Identity's stored
 `host_telemetry_svc_url` setting overrides `.env`, so check both.
+
+## Alarms for a member (shipped)
+
+Every member has their own alarms: the Mobile App's Alarms page (`/alarms`)
+lists the alarms, timers and reminders targeted at them — their own personal
+ones, the household's shared alarms, and anything a parent set *for* them.
+
+- A parent, guardian or admin creates an alarm **for** a member with the
+  Alarms page's "For" selector (or `target_user` on
+  `POST /api/communication/timers`). The alarm is stored with the member as
+  its target and the parent as its `created_by`: it rings on the member's
+  phone (`phone:<username>` target, ntfy push) and shows in the member's
+  Alarms list as "For your device" to them and "For <member>" to the parent.
+- The member can stop or snooze an alarm set for them (their notice's buttons
+  and the Alarms page banner); only the creator or an admin can reschedule,
+  reset or delete it. Children cannot set, route or delete alarms for anyone
+  else — the execution service rejects a `target_user` they did not earn.
+- The member page itself keeps showing the member's devices and notices; the
+  Alarms page is where their alarms live. Household alarms remain admin-only
+  and ring on every member's phone and the selected devices.
+
+Docs: docs/FAMILY_HUB.md ("Alarms page and shared alarms"), docs/PUSH.md
+(child-targeted alarm delivery). Tests:
+`services/execution/tests/test_timer_target_user.py`,
+`services/ui/src/test/Alarms.test.tsx`.

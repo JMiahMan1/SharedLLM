@@ -1532,6 +1532,22 @@ async def list_timer_devices(user_id: str | None = None):
         with suppress(Exception):
             creds = await resolve_internal_user(user_id=1)
     is_admin = bool((creds or {}).get("is_admin"))
+    family_role = str((creds or {}).get("family_role") or "").strip().lower()
+    is_parent = is_admin or family_role in timer.PARENT_FAMILY_ROLES
+
+    # Parents/guardians/admins may set an alarm on another member's device (a parent's
+    # alarm on a child's phone): they also see each member's phone as a target and the
+    # ESPHome devices owned by the household's children. Everyone else sees their own.
+    member_directory: list[dict[str, Any]] = []
+    minor_owners: set[str] = set()
+    if is_parent and user_id:
+        from services.common import notify
+
+        with suppress(Exception):
+            member_directory = await notify.family_directory()
+        minor_owners = {
+            str(p.get("username") or "").strip().lower() for p in member_directory if p.get("is_minor")
+        }
 
     # 1. Direct ESPHome devices
     try:
@@ -1543,7 +1559,10 @@ async def list_timer_devices(user_id: str | None = None):
         if not isinstance(cfg, dict):
             continue
         owner = str(cfg.get("owner") or "").strip().lower()
-        if owner and user_id and owner != str(user_id).strip().lower() and not is_admin:
+        if (
+            owner and user_id and owner != str(user_id).strip().lower() and not is_admin
+            and not (is_parent and owner in minor_owners)
+        ):
             continue
         kind = str(cfg.get("kind") or "esphome")
         has_speaker = bool(
@@ -1553,21 +1572,55 @@ async def list_timer_devices(user_id: str | None = None):
             )
         )
         has_mic = bool(cfg.get("has_microphone", "s3" in dev_key.lower() or "voice" in dev_key.lower() or "speaker" in dev_key.lower()))
+        entry: dict[str, Any] = {
+            "id": f"esphome:{dev_key}",
+            "device_name": dev_key,
+            "name": cfg.get("friendly_name") or dev_key.replace("_", " ").title(),
+            "kind": kind,
+            "platform": "esphome",
+            "os_version": "ESPHome",
+            "source": "esphome",
+            "has_speaker": has_speaker,
+            "has_screen": True,
+            "has_microphone": has_mic,
+            "intercom_mode": "twoway" if has_mic else "oneway",
+            "esphome_script": cfg.get("alarm_script") or "",
+            "communication_methods": ["esphome_api", "esphome_script"],
+        }
+        if owner and user_id and owner != str(user_id).strip().lower():
+            # A child's device a parent may ring with an alarm set for that child.
+            entry["member"] = owner
+            entry["member_name"] = next(
+                (str(p.get("display_name") or owner) for p in member_directory
+                 if str(p.get("username") or "").strip().lower() == owner),
+                owner,
+            )
+        devices.append(entry)
+
+    # 1b. Every other member's phone (ntfy push to their own account), for the
+    # parents/guardians/admins who may set an alarm on it. The generic "phone"
+    # target above stays "my phone".
+    self_name = str(user_id or "").strip().lower()
+    for person in member_directory:
+        username = str(person.get("username") or "").strip()
+        if not username or username.lower() == self_name:
+            continue
+        display = str(person.get("display_name") or username)
         devices.append(
             {
-                "id": f"esphome:{dev_key}",
-                "device_name": dev_key,
-                "name": cfg.get("friendly_name") or dev_key.replace("_", " ").title(),
-                "kind": kind,
-                "platform": "esphome",
-                "os_version": "ESPHome",
-                "source": "esphome",
-                "has_speaker": has_speaker,
+                "id": f"phone:{username}",
+                "name": f"{display}'s Phone (Mobile App)",
+                "kind": "phone",
+                "platform": "apk",
+                "source": "apk",
+                "member": username,
+                "member_name": display,
+                "member_role": person.get("family_role"),
+                "is_minor": bool(person.get("is_minor")),
+                "has_speaker": True,
                 "has_screen": True,
-                "has_microphone": has_mic,
-                "intercom_mode": "twoway" if has_mic else "oneway",
-                "esphome_script": cfg.get("alarm_script") or "",
-                "communication_methods": ["esphome_api", "esphome_script"],
+                "has_microphone": False,
+                "communication_methods": ["ntfy_push"],
             }
         )
 
@@ -1658,7 +1711,10 @@ async def execute_trigger(payload: dict[str, Any]):
             timer_data.get("target_device"), timer_data.get("target_devices")
         )
         hw_targets = [
-            d for d in all_targets if d.lower() not in ("phone", "mobile", "apk", "ntfy")
+            d for d in all_targets
+            if d.lower() not in ("phone", "mobile", "apk", "ntfy")
+            # A member's phone target ("phone:<member>") rings by ntfy push notice, not hardware.
+            and not d.lower().startswith("phone:")
         ]
 
         if not hw_targets:

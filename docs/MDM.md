@@ -224,3 +224,16 @@ the plugin method simply names no device, and its check-in gets no notices.
   (`adb shell dpm set-device-owner com.jarvisos.app/.GuardAdminReceiver`).
 - **App install / uninstall** stays the screen rules; there is no per-app
   install queue.
+
+## Alarms on a member's device (shipped)
+
+Device assignments are also the basis for **member-targeted alarms**: a
+parent, guardian or admin can set an alarm or reminder on a child's phone from
+the Mobile App's Alarms page (`/alarms`, "For" selector). The device listing
+(`GET /api/communication/timers/devices`) offers each member's phone as
+`phone:<username>` — and their children's ESPHome nodes — to parents,
+guardians and admins only, with the member's display name and role attached;
+everyone else sees only their own devices. The alarm is stored with the member
+as `target_user` and rings on their device by push notice (docs/PUSH.md);
+only its creator or an admin can delete or reschedule it. Tests:
+`services/execution/tests/test_timer_target_user.py`.
