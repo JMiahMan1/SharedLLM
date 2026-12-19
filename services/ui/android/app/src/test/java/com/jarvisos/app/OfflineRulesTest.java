@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import org.json.JSONObject;
 import org.junit.Test;
@@ -267,5 +268,108 @@ public class OfflineRulesTest {
         String text = OfflineRules.OffLog.text("Bluetooth", log.closed.get(0)[0], log.closed.get(0)[1], TimeZone.getTimeZone("UTC"));
         assertTrue(text, text.startsWith("Bluetooth was off from "));
         assertTrue(text.contains(" to "));
+    }
+
+    // -- Guardian schedule snapshots (offline schedule sync over BLE) -------------------
+
+    private static final String KID_SCHED =
+            "{\"bedtime\":{\"start\":\"21:00\",\"end\":\"06:30\"},\"timezone\":\"America/Denver\"}";
+
+    private JSONObject scheduleFor(KeyPair parent, String parentName, String device, String child,
+                                   long version, long issuedAtS, String sched) {
+        try {
+            return OfflineRules.scheduleSnapshot(parent.getPrivate(), "a".repeat(32), parentName, device, child,
+                    sched, version, issuedAtS);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Map<String, String> oneParent(KeyPair parent, String parentName, String device) {
+        return Collections.singletonMap(parentName + "/" + device, pub(parent));
+    }
+
+    @Test
+    public void aParentsScheduleSnapshotVerifiesAndSurvivesReplays() throws Exception {
+        KeyPair mom = ec();
+        Map<String, String> parents = oneParent(mom, "mom", "mom-phone");
+        JSONObject v1 = scheduleFor(mom, "mom", "mom-phone", "kid", 1, NOW_S, KID_SCHED);
+        assertEquals(OfflineRules.ScheduleVerdict.OK, OfflineRules.checkSchedule(v1, "kid", parents, 0));
+        // The same copy twice is a duplicate, a lower version is stale.
+        assertEquals(OfflineRules.ScheduleVerdict.DUP, OfflineRules.checkSchedule(v1, "kid", parents, 1));
+        assertEquals(OfflineRules.ScheduleVerdict.STALE, OfflineRules.checkSchedule(v1, "kid", parents, 2));
+        // Out-of-order delivery: a newer snapshot arriving before an older one is fine,
+        // and the older one does not roll the store back.
+        JSONObject v2 = scheduleFor(mom, "mom", "mom-phone", "kid", 2, NOW_S + 60, KID_SCHED);
+        assertEquals(OfflineRules.ScheduleVerdict.OK, OfflineRules.checkSchedule(v2, "kid", parents, 1));
+        assertEquals(OfflineRules.ScheduleVerdict.STALE, OfflineRules.checkSchedule(v1, "kid", parents, 2));
+    }
+
+    @Test
+    public void aTamperedScheduleSnapshotIsRefused() throws Exception {
+        KeyPair mom = ec();
+        Map<String, String> parents = oneParent(mom, "mom", "mom-phone");
+        JSONObject good = scheduleFor(mom, "mom", "mom-phone", "kid", 3, NOW_S, KID_SCHED);
+        JSONObject bumpedVersion = new JSONObject(good.toString()).put("sched_version", 4);
+        assertEquals(OfflineRules.ScheduleVerdict.BAD_SIGNATURE, OfflineRules.checkSchedule(bumpedVersion, "kid", parents, 0));
+        JSONObject movedIssued = new JSONObject(good.toString()).put("issued_at", NOW_S + 60);
+        assertEquals(OfflineRules.ScheduleVerdict.BAD_SIGNATURE, OfflineRules.checkSchedule(movedIssued, "kid", parents, 0));
+        JSONObject differentBody = new JSONObject(good.toString()).put("sched", KID_SCHED.replace("21:00", "20:00"));
+        assertEquals(OfflineRules.ScheduleVerdict.BAD_SIGNATURE, OfflineRules.checkSchedule(differentBody, "kid", parents, 0));
+        // A valid snapshot signed by someone who is not a parent is refused as unknown.
+        KeyPair uncle = ec();
+        JSONObject forged = scheduleFor(uncle, "uncle", "uncle-phone", "kid", 4, NOW_S, KID_SCHED);
+        assertEquals(OfflineRules.ScheduleVerdict.UNKNOWN_SIGNER, OfflineRules.checkSchedule(forged, "kid", parents, 0));
+    }
+
+    @Test
+    public void aSnapshotMeantForAnotherChildIsRefused() throws Exception {
+        KeyPair mom = ec();
+        Map<String, String> parents = oneParent(mom, "mom", "mom-phone");
+        JSONObject good = scheduleFor(mom, "mom", "mom-phone", "kid", 3, NOW_S, KID_SCHED);
+        assertEquals(OfflineRules.ScheduleVerdict.NOT_FOR_ME, OfflineRules.checkSchedule(good, "sibling", parents, 0));
+    }
+
+    @Test
+    public void malformedSnapshotsAreRefused() throws Exception {
+        KeyPair mom = ec();
+        Map<String, String> parents = oneParent(mom, "mom", "mom-phone");
+        JSONObject good = scheduleFor(mom, "mom", "mom-phone", "kid", 3, NOW_S, KID_SCHED);
+        assertEquals(OfflineRules.ScheduleVerdict.MALFORMED, OfflineRules.checkSchedule(null, "kid", parents, 0));
+        assertEquals(OfflineRules.ScheduleVerdict.MALFORMED,
+                OfflineRules.checkSchedule(new JSONObject(good.toString()).put("id", "not-hex"), "kid", parents, 0));
+        assertEquals(OfflineRules.ScheduleVerdict.MALFORMED,
+                OfflineRules.checkSchedule(new JSONObject(good.toString()).put("sched_version", 0), "kid", parents, 0));
+        assertEquals(OfflineRules.ScheduleVerdict.MALFORMED,
+                OfflineRules.checkSchedule(new JSONObject(good.toString()).put("sched", ""), "kid", parents, 0));
+    }
+
+    @Test
+    public void aScheduleVersionBelowOneIsRefusedBeforeSigning() throws Exception {
+        KeyPair mom = ec();
+        try {
+            OfflineRules.scheduleSnapshot(mom.getPrivate(), "a".repeat(32), "mom", "mom-phone", "kid", "{}", 0, NOW_S);
+            fail("expected IllegalArgumentException");
+        } catch (IllegalArgumentException expected) {
+        }
+    }
+
+    @Test
+    public void serverTimeParsesBothFormsAndNonsenseIsZero() {
+        assertEquals(1_799_995_200_000L, OfflineRules.serverTimeMs("2027-01-15T06:40:00Z"));
+        assertEquals(1_799_995_200_000L, OfflineRules.serverTimeMs("2027-01-15T01:40:00-05:00"));
+        assertEquals(0, OfflineRules.serverTimeMs("not a time"));
+        assertEquals(0, OfflineRules.serverTimeMs(""));
+        assertEquals(0, OfflineRules.serverTimeMs(null));
+    }
+
+    @Test
+    public void aSkewedClockIsClampedToADay() {
+        long hour = 3_600_000L;
+        assertEquals(2 * hour, OfflineRules.boundedOffsetMs(1_000_000L + 2 * hour, 1_000_000L));
+        assertEquals(-3 * hour, OfflineRules.boundedOffsetMs(1_000_000L - 3 * hour, 1_000_000L));
+        assertEquals(OfflineRules.MAX_CLOCK_OFFSET_MS, OfflineRules.boundedOffsetMs(1_000_000L + 10_000L * hour, 1_000_000L));
+        assertEquals(-OfflineRules.MAX_CLOCK_OFFSET_MS, OfflineRules.boundedOffsetMs(1_000_000L - 10_000L * hour, 1_000_000L));
+        assertEquals(0, OfflineRules.boundedOffsetMs(1_000_000L, 1_000_000L));
     }
 }

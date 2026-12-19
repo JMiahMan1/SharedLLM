@@ -413,6 +413,35 @@ public class MeshRulesTest {
     }
 
     @Test
+    public void aScheduleSnapshotIsVersionedAndRelayed() throws Exception {
+        // A Guardian schedule snapshot rides the mesh as a versioned item: newest
+        // wins, no hop limit, and a late copy of an older version never rolls the store back.
+        MeshRules.Store s = new MeshRules.Store();
+        MeshRules.Item v1 = scheduleItem("c".repeat(32), 1);
+        MeshRules.Item v2 = scheduleItem("c".repeat(32), 2);
+        assertTrue(s.add(v1, NOW_S));            // first copy kept
+        assertFalse(s.add(v1, NOW_S));           // same version again: nothing moves
+        assertTrue(s.add(v2, NOW_S));            // newer version replaces it
+        assertFalse(s.add(v1, NOW_S));           // older copy arriving late does not roll back
+        JSONObject p = MeshRules.payload("text", "mom", "family", new JSONObject().put("text", "schedule v3"), NOW_S);
+        MeshRules.Item carried = new MeshRules.Item("d".repeat(32), NOW_S + MeshRules.CACHE_TTL_S,
+                MeshRules.HOP_LIMIT + 5, // versioned items are not bounded by the hop limit
+                MeshRules.seal(KEY, p, random));
+        carried.type = MeshRules.T_SCHEDULE;
+        carried.version = 3;
+        assertTrue(s.add(carried, NOW_S));
+    }
+
+    private MeshRules.Item scheduleItem(String id, long version) throws Exception {
+        JSONObject p = MeshRules.payload("text", "mom", "family", new JSONObject().put("text", "schedule v" + version), NOW_S);
+        MeshRules.Item i = new MeshRules.Item(id, NOW_S + MeshRules.CACHE_TTL_S, 0,
+                MeshRules.seal(KEY, p, random));
+        i.type = MeshRules.T_SCHEDULE;
+        i.version = version;
+        return i;
+    }
+
+    @Test
     public void roomsAreReadFromTheServersAnswerAndShownWithoutKeys() throws Exception {
         String key = Base64.getEncoder().encodeToString(ROOM_KEY);
         String old = Base64.getEncoder().encodeToString(GROUP_KEY);
