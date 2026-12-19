@@ -13,9 +13,9 @@ import java.util.EnumSet;
 
 /**
  * The offline schedule evaluator: whether the phone should be locked right
- * now, from a cached snapshot of the member's own rules (the gateway's
- * {@code offline_schedule}, services/common/guard_schedule.py) and the
- * device's own clock - no server needed.
+ * now, from a cached snapshot of the member's own rules: the gateway's
+ * {@code offline_schedule} field (services/common/guard_schedule.py) and
+ * the device's own clock - no server needed.
  *
  * <p>Pure Java on purpose (like {@link GuardRules} and {@link LockWarning}):
  * the decision is tested on the JVM, and the guard service only wires the

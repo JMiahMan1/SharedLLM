@@ -132,9 +132,9 @@ final class LocalTimerStore {
     /**
      * Stop ringing for good: the record is cancelled locally and a
      * {@code timer_stop} callback is queued for the server. A recurring
-     * alarm's server-side schedule is untouched (the server's own Stop for a
-     * recurring alarm clears only this ring, and recurrence is the server's
-     * to own).
+     * alarm's server-side schedule is untouched: the server's own Stop for a
+     * recurring alarm clears only this ring, and recurrence stays the
+     * server's to own.
      */
     static void localStop(Context context, String timerId) {
         LocalTimerRules.Record r = parse(get(context, timerId));
