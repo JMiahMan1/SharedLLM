@@ -14,6 +14,11 @@ visible from reading the happy path:
 These assert the *text* of the scripts. That is the right level here: the bug
 was in what the script says to a remote shell, and there is no unit under test
 to call. Parsing shell by hand would test our parser, not the deploy.
+
+`scripts/deploy_local_build.sh` (the emergency server-side rebuild) is gone on
+purpose: deployable images come only from the "Build & Push Images" workflow
+in GitHub Actions, pulled from GHCR by `deploy_remote.sh`. There is no fallback
+local build path, so nothing else may advertise or provide one.
 """
 import re
 import subprocess
@@ -21,11 +26,13 @@ from pathlib import Path
 
 import pytest
 
-SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS_DIR = ROOT / "scripts"
 SCRIPTS = [
-    SCRIPTS_DIR / "deploy_local_build.sh",
     SCRIPTS_DIR / "deploy_remote.sh",
 ]
+# Paths that told people how to build images on the server.
+LOCAL_BUILD_SCRIPT = SCRIPTS_DIR / "deploy_local_build.sh"
 
 def check(failures: list[str], name: str, ok: bool, detail: str = "") -> None:
     if not ok:
@@ -108,3 +115,37 @@ def test_deploy_script_is_safe(path: Path):
 
     check(failures, f"{label}: syntax is valid", subprocess.run(["bash", "-n", str(path)]).returncode == 0)
     assert not failures, "\n".join(failures)
+
+
+# Deployable images come from CI only. These pin the absence of a local-build
+# path, because re-adding one is the failure mode: a server-side rebuild loads
+# production CPU and disk for ~20 minutes and can silently drift from the
+# committed SHA that CI published.
+LOCAL_BUILD_SCRIPT_NAME = "deploy_local_build.sh"
+ADVERTISING_DOCS = [
+    ROOT / "docs" / "SCRIPTS.md",
+    ROOT / "docs" / "MOBILE_OTA_UPDATES.md",
+    ROOT / "CONTRIBUTING.md",
+]
+
+
+def test_local_build_script_does_not_exist():
+    assert not LOCAL_BUILD_SCRIPT.exists(), (
+        f"scripts/{LOCAL_BUILD_SCRIPT_NAME} is back; images must be built by CI and "
+        "deployed from GHCR by scripts/deploy_remote.sh"
+    )
+
+
+@pytest.mark.parametrize("path", ADVERTISING_DOCS, ids=lambda p: p.name)
+def test_docs_do_not_advertise_a_server_side_build(path: Path):
+    text = path.read_text()
+    assert LOCAL_BUILD_SCRIPT_NAME not in text, f"{path.name} still names {LOCAL_BUILD_SCRIPT_NAME}"
+    offending = re.findall(r"[^\n]*(?:build images on the server|server-side build)[^\n]*", text)
+    assert not offending, f"{path.name} advertises a server-side build: {offending}"
+
+
+@pytest.mark.parametrize("path", SCRIPTS, ids=lambda p: p.name)
+def test_deploy_scripts_never_build_images(path: Path):
+    code = code_only(path.read_text())
+    builds = re.findall(r"docker build(?![a-z])[^\n]*", code)
+    assert not builds, f"{path.name} builds images instead of pulling CI-built ones: {builds}"

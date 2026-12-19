@@ -86,8 +86,8 @@ locally or on the production server.
   syncs the server checkout, runs `docker compose pull` and
   `up -d --force-recreate` for the named services, and health-gates the gateway.
 - A server-side rebuild duplicates CI work, loads production CPU and disk for about
-  20 minutes, and can drift from the pushed commit without anyone noticing. If CI is
-  unavailable, say so and get agreement before building anywhere.
+  20 minutes, and can drift from the pushed commit without anyone noticing. There is
+  no local-build fallback: if CI is unavailable, wait for it or fix it.
 
 ## Git worktrees
 
