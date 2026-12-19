@@ -6,8 +6,6 @@ from types import SimpleNamespace
 import pytest
 
 from services.homehub import voice_pipeline, wake_retrain
-from services.homehub.core import HubError
-
 from services.homehub.tests.test_voice_pipeline import (
     URL,
     Backends,
@@ -20,17 +18,50 @@ from services.homehub.tests.test_voice_pipeline import (
     speak_to,
 )
 
+
+@pytest.fixture(autouse=True)
+def settings_from_the_test(monkeypatch):
+    monkeypatch.setattr(voice_pipeline, "current_settings", voice_pipeline.VoiceSettings.from_env)
+
+
+@pytest.fixture(autouse=True)
+def loudness_alone(monkeypatch):
+    monkeypatch.setattr(voice_pipeline, "speech_classifier", lambda _engine, _mode: None)
+
+
 @pytest.fixture(autouse=True)
 def _clean_retrain_sessions():
     wake_retrain._sessions.clear()
     yield
-    # cancel any lingering task
     for s in list(wake_retrain._sessions.values()):
         task = getattr(s, "task", None)
         if task is not None and not task.done():
             task.cancel()
     wake_retrain._sessions.clear()
 
+
+@pytest.fixture
+def env(monkeypatch):
+    for k, v in {
+        "HOMEHUB_VOICE_STT": "127.0.0.1:10310",
+        "HOMEHUB_VOICE_JARVIS_URL": "http://jarvis.example.com",
+        "HOMEHUB_EXTERNAL_URL": "http://hub.example.com:8123",
+        "INTERNAL_SECRET": "test-secret",
+    }.items():
+        monkeypatch.setenv(k, v)
+    for k in (
+        "HOMEHUB_VOICE_MAX_S",
+        "HOMEHUB_VOICE_NO_SPEECH_S",
+        "HOMEHUB_VOICE_JARVIS_TIMEOUT_S",
+        "HOMEHUB_VOICE_CONTINUE",
+        "HOMEHUB_VOICE_STT_TIMEOUT_S",
+    ):
+        monkeypatch.delenv(k, raising=False)
+    from services.homehub.drivers import esphome
+
+    monkeypatch.setattr(esphome, "RECONNECT_DELAYS", (0,))
+    monkeypatch.setattr(voice_pipeline, "STREAM_CHUNK", 4096)
+    VoiceClient.instances.clear()
 
 
 def _retrain_settings(**overrides):
@@ -48,7 +79,7 @@ async def _start_and_get_run(drv, client, *, wake="Hey Jarvis"):
     deadline = asyncio.get_running_loop().time() + 2.0
     while drv.voice._pending is None and asyncio.get_running_loop().time() < deadline:
         await asyncio.sleep(0)
-    assert drv.voice._pending is not None
+    assert drv.voice._pending is not None, f"session never prompted: {wake_retrain.status_for(drv.entry.entry_id)}"
     port = await client.handlers["start"]("conv-retrain", 0, SimpleNamespace(volume_multiplier=1.0), wake)
     assert port == 0
     return drv.voice._task
@@ -58,9 +89,9 @@ async def _start_and_get_run(drv, client, *, wake="Hey Jarvis"):
 async def test_retrain_saves_raw_audio_and_never_routes_to_llm(env, monkeypatch):
     monkeypatch.setenv("INTERNAL_SECRET", "test-secret")
     hub, drv = make_driver()
-    client = VoiceClient()
-    await drv.on_connect(client)
-    Backends(reply="should never be used").install(monkeypatch)
+    await drv.async_setup()
+    client = drv._client
+    be = Backends(reply="should never be used").install(monkeypatch)
     monkeypatch.setattr(wake_retrain, "STYLES", ("normal", "far"))
     monkeypatch.setattr(wake_retrain, "TAKES_PER_STYLE", 1)
     monkeypatch.setattr(wake_retrain, "NEXT_TAKE_DELAY_S", 0)
@@ -109,7 +140,7 @@ async def test_retrain_saves_raw_audio_and_never_routes_to_llm(env, monkeypatch)
 
     assert [s["style"] for s in saved] == ["normal", "far"]
     # The LLM was never asked and the negative-training capture was never scheduled.
-    assert voice_pipeline.BACKENDS.asked == []
+    assert be.asked == []
     assert scheduled == []
     # Spoken feedback went out through the satellite announcement/start_conversation path.
     assert len(client.announced) >= 2
@@ -123,9 +154,9 @@ async def test_retrain_saves_raw_audio_and_never_routes_to_llm(env, monkeypatch)
 async def test_retrain_cancel_by_voice_word(env, monkeypatch):
     monkeypatch.setenv("INTERNAL_SECRET", "test-secret")
     hub, drv = make_driver()
-    client = VoiceClient()
-    await drv.on_connect(client)
-    Backends(reply="should never be used").install(monkeypatch)
+    await drv.async_setup()
+    client = drv._client
+    be = Backends(reply="should never be used").install(monkeypatch)
     monkeypatch.setattr(wake_retrain, "STYLES", ("normal",))
     monkeypatch.setattr(wake_retrain, "TAKES_PER_STYLE", 2)
     monkeypatch.setattr(wake_retrain, "NEXT_TAKE_DELAY_S", 0)
@@ -137,7 +168,7 @@ async def test_retrain_cancel_by_voice_word(env, monkeypatch):
 
     monkeypatch.setattr(wake_retrain, "_save_take", fake_save)
     # STT hears a stop word.
-    voice_pipeline.BACKENDS.stt = FakeSTT(text="stop")
+    be.stt = FakeSTT(text="stop")
 
     wake_retrain.start(hub, drv.entry.entry_id, "robin")
     task = await _start_and_get_run(drv, client)
@@ -155,15 +186,15 @@ async def test_retrain_cancel_by_voice_word(env, monkeypatch):
 
     assert saved == []
     assert s["detail"] == "stopped by voice"
-    assert voice_pipeline.BACKENDS.asked == []
+    assert be.asked == []
 
 
 @pytest.mark.asyncio
 async def test_retrain_cancel_from_settings_cleans_up(env, monkeypatch):
     monkeypatch.setenv("INTERNAL_SECRET", "test-secret")
     hub, drv = make_driver()
-    client = VoiceClient()
-    await drv.on_connect(client)
+    await drv.async_setup()
+    client = drv._client
     Backends().install(monkeypatch)
     monkeypatch.setattr(wake_retrain, "STYLES", ("normal",))
     monkeypatch.setattr(wake_retrain, "TAKES_PER_STYLE", 2)
@@ -189,8 +220,8 @@ async def test_retrain_cancel_from_settings_cleans_up(env, monkeypatch):
 async def test_retrain_start_rejects_ineligible_and_conflicting(env, monkeypatch):
     monkeypatch.setenv("INTERNAL_SECRET", "test-secret")
     hub, drv = make_driver()
-    client = VoiceClient()
-    await drv.on_connect(client)
+    await drv.async_setup()
+    client = drv._client
     Backends().install(monkeypatch)
 
     # A running conversation blocks start.
@@ -216,8 +247,8 @@ async def test_retrain_start_rejects_ineligible_and_conflicting(env, monkeypatch
 async def test_eligible_reports_reason_and_session(env, monkeypatch):
     monkeypatch.setenv("INTERNAL_SECRET", "test-secret")
     hub, drv = make_driver()
-    client = VoiceClient()
-    await drv.on_connect(client)
+    await drv.async_setup()
+    client = drv._client
     Backends().install(monkeypatch)
 
     items = wake_retrain.eligible(hub)
@@ -235,9 +266,9 @@ async def test_eligible_reports_reason_and_session(env, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_normal_turn_still_routes_to_llm_with_no_session(env, monkeypatch):
-    hub, drv = make_driver()
-    client = VoiceClient()
-    await drv.on_connect(client)
+    _hub, drv = make_driver()
+    await drv.async_setup()
+    client = drv._client
     backends = Backends(reply="It is sunny.").install(monkeypatch)
     scheduled: list[dict] = []
     monkeypatch.setattr(voice_pipeline, "_schedule_training_turn", lambda *a, **k: scheduled.append({"a": a}))

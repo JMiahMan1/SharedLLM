@@ -319,7 +319,7 @@ def run_finished(voice: Any, run: Any) -> None:
     if not _sessions:
         return
     session = _sessions.get(_key(voice))
-    if session is None or session.state != "capturing":
+    if session is None:
         return
     if not getattr(run, "retrain", False) or session.run_id != run.id:
         return
@@ -345,7 +345,6 @@ async def observe(voice: Any, run: Any, text: str, pcm: bytes) -> str | None:
 
     # This is this session's take: consume the pending marker so nothing else
     # (a follow-up) inherits it, and stop listening for this take.
-    session.run_id = ""
     ctx = voice._context(run, consume_pending=False)
     voice._pending = None
     session.awaiting = False
