@@ -35,7 +35,7 @@ class SendspinConnection:
             self._wsock_server = web.WebSocketResponse(heartbeat=30, compress=False)
 ```
 
-**Citation:** 
+**Citation:**
 - File: `aiosendspin/server/connection.py`
 - Lines: L320-L330 (WebSocket initialization with heartbeat=30)
 - URL: https://raw.githubusercontent.com/Sendspin-Protocol/aiosendspin/main/aiosendspin/server/connection.py#L320-L330

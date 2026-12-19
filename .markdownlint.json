@@ -9,5 +9,19 @@
   "MD060": false,
   "MD013": false,
   "MD034": false,
+  "MD024": {
+    "siblings_only": true
+  },
+  "MD033": {
+    "allowed_elements": [
+      "child",
+      "game",
+      "owner",
+      "repo",
+      "ref",
+      "path"
+    ]
+  },
+  "MD041": false,
   "default": true
 }
