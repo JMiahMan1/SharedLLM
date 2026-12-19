@@ -1,4 +1,4 @@
-"""Timer notification buttons: Stop, Snooze 5 min, +1 min, acting as the caller."""
+"""Timer notification buttons: Stop, Snooze, +1 min, acting as the caller."""
 import pytest
 from fastapi.responses import JSONResponse
 
@@ -15,7 +15,7 @@ def execution(monkeypatch):
 
     async def proxy(request, endpoint, payload=None, **_):
         calls.append((request, endpoint, payload))
-        return JSONResponse(content=answer)
+        return JSONResponse(content=dict(answer))
 
     monkeypatch.setattr(main, "_proxy_execution_with_identity", proxy)
     return calls, answer
@@ -26,14 +26,15 @@ def test_the_timer_buttons_are_registered():
         assert name in push_callbacks.PUSH_CALLBACKS
 
 
-async def test_snooze_adds_five_minutes_with_the_same_name_and_speaker(execution):
+async def test_snooze_adds_default_minutes_with_the_same_name_and_speaker(execution):
     calls, _ = execution
     request = object()
     params = {"title": "Pasta", "type": "timer", "target_device": "kitchen", "user": "someone_else"}
     assert (await push_callbacks.PUSH_CALLBACKS["timer_snooze"](request, params, None))["status"] == "SUCCESS"
     ((req, endpoint, payload),) = calls
     assert req is request and endpoint == "/execute/timer"
-    assert payload == {"action": "add", "type": "timer", "duration_str": "5m", "title": "Pasta", "target_device": "kitchen"}
+    # No snooze_minutes in the notice: fall back to the product default (9 min).
+    assert payload == {"action": "add", "type": "timer", "duration_str": "9m", "title": "Pasta", "target_device": "kitchen"}
 
 
 async def test_a_snoozed_note_reminder_keeps_its_link(execution):
@@ -50,15 +51,30 @@ async def test_one_more_minute_keeps_an_alarm_an_alarm(execution):
 
 
 async def test_stop_deletes_a_one_off_by_id_and_leaves_a_recurring_alarm(execution):
-    calls, answer = execution
+    calls, _answer = execution
     await push_callbacks.PUSH_CALLBACKS["timer_stop"](object(), {"id": "t1"}, None)
     assert calls[0][2] == {"action": "delete", "id": "t1"}
     calls.clear()
+    # No id (recurring alarm): keep it scheduled but silence the active ring/loop.
     assert (await push_callbacks.PUSH_CALLBACKS["timer_stop"](object(), {}, None))["status"] == "SUCCESS"
-    assert calls == []
-    # Already fired and removed: stopping it is still a success
-    answer.update(status="FAILURE", message="No matching timer found.")
+    assert calls[0][2] == {"action": "stop"}
+    calls.clear()
+
+
+async def test_stop_already_fired_timer_still_silences(monkeypatch):
+    from services.gateway import main
+    calls = []
+
+    async def proxy(request, endpoint, payload=None, **_):
+        calls.append((endpoint, payload))
+        if payload and payload.get("action") == "delete":
+            return JSONResponse(content={"status": "FAILURE", "message": "No matching timer found."})
+        return JSONResponse(content={"status": "SUCCESS", "message": "Stopped."})
+
+    monkeypatch.setattr(main, "_proxy_execution_with_identity", proxy)
     assert (await push_callbacks.PUSH_CALLBACKS["timer_stop"](object(), {"id": "t1"}, None))["status"] == "SUCCESS"
+    assert calls[0][1] == {"action": "delete", "id": "t1"}
+    assert calls[1][1] == {"action": "stop", "id": "t1"}
 
 
 async def test_a_snooze_names_the_timer_it_snoozes_so_its_satellite_hears(execution):

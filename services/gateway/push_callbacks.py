@@ -17,6 +17,8 @@ from typing import Any
 
 from fastapi import HTTPException, Request
 
+from services.common.alarm import SNOOZE_DEFAULT_MINUTES
+
 log = logging.getLogger("gateway.push_callbacks")
 
 PushCallback = Callable[[Request, dict, str | None], Awaitable[Any]]
@@ -73,6 +75,10 @@ _AGAIN_FIELDS = (
     "again_of",
     # Whose device the alarm was for: a snoozed parent alarm stays the child's.
     "target_user",
+    # A rich alarm's content sequence, so the snooze resumes the full experience.
+    "alarm_content",
+    # The alarm's own snooze length, when it has one (else Execution uses the person's default).
+    "snooze_minutes",
 )
 
 
@@ -98,7 +104,8 @@ async def _again(request: Request, params: dict, duration: str) -> dict:
 async def timer_stop(request: Request, params: dict, reply: str | None) -> dict:
     """Stop ringing. A one-off timer is normally gone once it fires; one the
     scheduler is still retrying is deleted so it cannot ring again. A
-    recurring alarm sends no id and stays scheduled."""
+    recurring alarm sends no id and stays scheduled, but we still ask execution
+    to stop the active rich-alarm loop / ringing devices for this user."""
     if params.get("device"):
         return await _execute_timer(
             request,
@@ -109,16 +116,28 @@ async def timer_stop(request: Request, params: dict, reply: str | None) -> dict:
             },
         )
     if not params.get("id"):
-        return {"status": "SUCCESS", "message": "Stopped."}
+        # Recurring alarm: keep it scheduled, but silence the current ring/loop.
+        return await _execute_timer(request, {"action": "stop"})
     result = await _execute_timer(request, {"action": "delete", "id": str(params["id"])})
     if result.get("status") != "SUCCESS" and "No matching timer" in str(result.get("message")):
-        return {"status": "SUCCESS", "message": "Stopped."}
+        # Already fired/removed: still stop any active loop/ringing.
+        return await _execute_timer(request, {"action": "stop", "id": str(params["id"])})
     return result
 
 
 @push_callback("timer_snooze")
 async def timer_snooze(request: Request, params: dict, reply: str | None) -> dict:
-    return await _again(request, params, "5m")
+    """Snooze for the person's configured duration.
+
+    The notice names the length it will use (``snooze_minutes``: the alarm's own
+    override or the person's default from Identity, resolved when the alarm rang),
+    so the button and the countdown agree. Without it (an older notice) fall back
+    to the product default (9 minutes) — the same default used by Execution.
+    """
+    minutes = params.get("snooze_minutes")
+    if isinstance(minutes, (int, float)) and not isinstance(minutes, bool) and 1 <= minutes <= 120:
+        return await _again(request, params, f"{int(round(minutes))}m")  # noqa: RUF046 (round() is a float)
+    return await _again(request, params, f"{SNOOZE_DEFAULT_MINUTES}m")
 
 
 @push_callback("timer_add_minute")
