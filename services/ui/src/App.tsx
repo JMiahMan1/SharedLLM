@@ -191,6 +191,7 @@ function App() {
             color: 'var(--site-text)',
             backdropFilter: 'blur(8px)',
             border: '1px solid var(--color-border-mid)',
+            pointerEvents: 'none',
           }
         }} />
         <MediaPlayerProvider>
