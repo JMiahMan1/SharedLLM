@@ -1,12 +1,10 @@
 import base64
-import io
 import wave
 
 import pytest
 from fastapi.testclient import TestClient
 
-from services.gateway import main, wake_voice
-from services.gateway import automation_routes
+from services.gateway import automation_routes, main, wake_voice
 
 
 @pytest.fixture(autouse=True)
@@ -27,7 +25,7 @@ def _non_admin(monkeypatch):
         return {"user": "robin", "is_admin": False, "family_role": "child"}
 
     monkeypatch.setattr(main, "_resolve_strict_identity", fake)
-    return TestClient(main.app)
+    return TestClient(main.app, headers={"Authorization": "Bearer test-token", "X-API-Key": "test-token"})
 
 
 def _hub_recorder(monkeypatch):
@@ -67,10 +65,12 @@ def _hub_recorder(monkeypatch):
     monkeypatch.setattr(automation_routes, "INTERNAL_SECRET", "made-up-secret")
     monkeypatch.setattr("services.common.hub_login.homehub_url", lambda: "http://hub.example:8123")
     from services.gateway import config as gw_config
-    monkeypatch.setattr(gw_config, "HOMEHUB_URL", "http://hub.example:8123")
+    if hasattr(gw_config, "HOMEHUB_URL"):
+        monkeypatch.setattr(gw_config, "HOMEHUB_URL", "http://hub.example:8123")
     try:
         from services import config as svc_config
-        monkeypatch.setattr(svc_config, "HOMEHUB_URL", "http://hub.example:8123")
+        if hasattr(svc_config, "HOMEHUB_URL"):
+            monkeypatch.setattr(svc_config, "HOMEHUB_URL", "http://hub.example:8123")
     except Exception:
         pass
     return calls
