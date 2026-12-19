@@ -628,6 +628,71 @@ async def add_recording(request: Request, body: dict = Body(...)):
     return {"status": "SUCCESS", "clip": clip}
 
 
+# -- guided retraining session (parent/admin -> HomeHub) ---------------------
+
+_RETRAIN_SAT = re.compile(r"^[A-Za-z0-9_.:-]{1,200}$")
+
+
+def _retrain_satellite(body: dict[str, Any]) -> str:
+    sat = str((body or {}).get("satellite") or "").strip()
+    if not sat:
+        raise HTTPException(status_code=422, detail="Pick a satellite first")
+    if not _RETRAIN_SAT.match(sat):
+        raise HTTPException(status_code=422, detail="That satellite id is not valid")
+    return sat
+
+
+@router.get("/api/wake-voice/retrain/satellites")
+async def retrain_satellites(request: Request):
+    """Eligible voice satellites and any session status (parent/admin)."""
+    await _require_recorder(request)
+    from services.gateway.automation_routes import _answer, _hub
+
+    status, body = await _hub("GET", "/hub/wake_retrain/satellites", request=request)
+    return _answer(status, body)
+
+
+@router.post("/api/wake-voice/retrain/start")
+async def retrain_start(request: Request, body: dict = Body(...)):
+    """Start a guided wake-word retraining session on a satellite."""
+    ident = await _require_recorder(request)
+    from services.gateway.automation_routes import _answer, _hub
+
+    person = _safe_person(str((body or {}).get("person") or ""))
+    satellite = _retrain_satellite(body)
+    status, payload = await _hub(
+        "POST",
+        "/hub/wake_retrain/start",
+        json={"satellite": satellite, "person": person, "requested_by": str(ident.get("user") or "")},
+        request=request,
+    )
+    return _answer(status, payload)
+
+
+@router.get("/api/wake-voice/retrain/session")
+async def retrain_session(request: Request, satellite: str = ""):
+    """Status of one satellite's retraining session (parent/admin)."""
+    await _require_recorder(request)
+    from services.gateway.automation_routes import _answer, _hub
+
+    sat = (satellite or "").strip()
+    if not sat or not _RETRAIN_SAT.match(sat):
+        raise HTTPException(status_code=422, detail="A satellite is required")
+    status, body = await _hub("GET", "/hub/wake_retrain/session", params={"satellite": sat}, request=request)
+    return _answer(status, body)
+
+
+@router.post("/api/wake-voice/retrain/cancel")
+async def retrain_cancel(request: Request, body: dict = Body(...)):
+    """Cancel a capturing retraining session (parent/admin)."""
+    await _require_recorder(request)
+    from services.gateway.automation_routes import _answer, _hub
+
+    satellite = _retrain_satellite(body)
+    status, payload = await _hub("POST", "/hub/wake_retrain/cancel", json={"satellite": satellite}, request=request)
+    return _answer(status, payload)
+
+
 # -- export for training -----------------------------------------------------
 
 
@@ -727,6 +792,47 @@ async def ingest_turn(request: Request, body: dict = Body(...)):
 
 
 # -- purge and orphans -------------------------------------------------------
+
+
+@router.post("/internal/wake-voice/retrain-clip")
+async def ingest_retrain_clip(request: Request, body: dict = Body(...)):
+    """A guided retraining take (HomeHub -> gateway): a positive clip for one person.
+
+    Internal only. The raw audio stays on this server; no transcript is stored.
+    """
+    _require_internal(request)
+    _require_storage()
+    person = _safe_person(str((body or {}).get("person") or ""))
+    style = _safe_style(str((body or {}).get("style") or ""))
+    if style not in POSITIVE_STYLES:
+        raise HTTPException(status_code=422, detail="Retraining saves wake-word takes only")
+    raw = str((body or {}).get("audio_b64") or "").strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="A recording is required.")
+    try:
+        data = base64.b64decode(raw, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="That is not a recording.") from None
+    if not data:
+        raise HTTPException(status_code=400, detail="That recording is empty.")
+    if len(data) > MAX_CLIP_BYTES:
+        raise HTTPException(status_code=413, detail="That recording is too long.")
+    try:
+        pcm = wav_pcm(data)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Recordings must be 16 kHz mono 16-bit WAV.") from exc
+    seconds = len(pcm) / (SAMPLE_RATE * SAMPLE_WIDTH)
+    if seconds > MAX_TURN_SECONDS:
+        # Keep at most the guided-take cap; the utterance is already a wake phrase.
+        limit = int(MAX_TURN_SECONDS * SAMPLE_RATE) * SAMPLE_WIDTH
+        pcm = pcm[:limit]
+    meta = {
+        "room": str((body or {}).get("room") or ""),
+        "device": str((body or {}).get("device") or ""),
+        "source": "retrain",
+    }
+    clip = await asyncio.to_thread(_write, person, style, pcm, meta)
+    return {"status": "SUCCESS", "clip": clip}
 
 
 @router.post("/internal/users/{username}/purge")
