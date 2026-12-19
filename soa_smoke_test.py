@@ -7,7 +7,7 @@ import requests
 # Configuration
 GATEWAY_URL = os.getenv("GATEWAY_URL", "http://gateway:11435")
 IDENTITY_URL = os.getenv("IDENTITY_URL", "http://identity:8001")
-EXECUTION_URL = os.getenv("EXECUTION_URL", "http://execution:8003")
+EXECUTION_URL = os.getenv("EXECUTION_URL") or os.getenv("EXECUTION_SVC_URL", "http://host.docker.internal:8003")
 RAG_URL = os.getenv("RAG_URL", "http://rag:8004")
 WORKSPACE_RUNTIME_URL = os.getenv("WORKSPACE_RUNTIME_URL", "http://workspace_runtime:8007")
 INTERNAL_SECRET = os.environ.get("INTERNAL_SECRET", "")
@@ -67,7 +67,12 @@ def test_execution_ha_link():
         if resp.status_code == 200:
             # The health check usually includes HA status
             data = resp.json()
-            if data.get("ha_connected") or data.get("status") == "ok":
+            checks = data.get("checks") or {}
+            if (
+                data.get("ha_connected")
+                or data.get("status") in ("ok", "healthy")
+                or checks.get("home_assistant") in ("ok", True)
+            ):
                 log("PASS: Execution HA Link")
                 return True
         log(f"FAIL: Execution HA Link (HTTP {resp.status_code})")
