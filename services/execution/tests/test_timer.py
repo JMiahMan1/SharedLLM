@@ -1,10 +1,16 @@
 # services/execution/tests/test_timer.py
 import json
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
-from services.execution.handlers.timer import handle_timer
+from services.execution.handlers.timer import (
+    _parse_time_str,
+    _parse_wall_time,
+    _resolve_timer_zone,
+    handle_timer,
+)
 from services.execution.schemas import TimerRequest, UserContext
 
 
@@ -487,4 +493,312 @@ def test_synthesize_and_combine_alarm_wav_bytes():
 
     rtttl = get_rtttl_for_timer(sound="egg_timer", emoji="🥚")
     assert "egg:" in rtttl
+
+
+# --- Next-occurrence wall-clock parsing (the timezone/date-boundary fix) -------
+#
+# The bug: at 22:06 local — 05:06 UTC already the NEXT day — "Set an alarm for
+# 10:10 PM" stored the following night, because dateparser anchored the date
+# from the container's UTC clock. The rules are documented in
+# handlers/timer.py ("Wall-clock times" section); these tests pin them.
+
+PHOENIX = ZoneInfo("America/Phoenix")  # UTC-7 year-round: the brief's scenario
+NEW_YORK = ZoneInfo("America/New_York")
+LOS_ANGELES = ZoneInfo("America/Los_Angeles")
+
+
+def _utc(y, mo, d, h, mi=0, s=0):
+    return datetime(y, mo, d, h, mi, s, tzinfo=UTC)
+
+
+class TestNextOccurrenceParsing:
+    def test_regression_2206_local_0506z_next_day_1010_pm(self):
+        # 22:06 in Phoenix is 05:06 UTC already the NEXT day (2026-12-19).
+        # "10:10 PM" must be 22:10 the same LOCAL night (4 minutes later),
+        # not the following night (2026-12-20T05:10Z, the stored bug).
+        now = _utc(2026, 12, 19, 5, 6)
+        got = _parse_wall_time("10:10 PM", now, PHOENIX)
+        assert got is not None
+        assert got == datetime(2026, 12, 18, 22, 10, tzinfo=PHOENIX)
+        assert got.astimezone(UTC) == _utc(2026, 12, 19, 5, 10)
+
+    def test_bare_time_0930_gives_same_morning(self):
+        # 09:30 local: the next 10:10 is 10:10 AM the same morning.
+        now = _utc(2026, 12, 18, 16, 30)
+        got = _parse_wall_time("10:10", now, PHOENIX)
+        assert got.astimezone(PHOENIX) == datetime(2026, 12, 18, 10, 10, tzinfo=PHOENIX)
+
+    def test_bare_time_2206_gives_same_night_pm(self):
+        # 22:06 local: the next 10:10 is 10:10 PM the same night.
+        now = _utc(2026, 12, 19, 5, 6)
+        got = _parse_wall_time("10:10", now, PHOENIX)
+        assert got.astimezone(PHOENIX) == datetime(2026, 12, 18, 22, 10, tzinfo=PHOENIX)
+
+    def test_bare_time_1100_gives_nearest_1010_pm(self):
+        # 11:00 local: 10:10 AM has passed, so the nearest is 10:10 PM.
+        now = _utc(2026, 12, 18, 18, 0)
+        got = _parse_wall_time("10:10", now, PHOENIX)
+        assert got.astimezone(PHOENIX) == datetime(2026, 12, 18, 22, 10, tzinfo=PHOENIX)
+
+    def test_bare_time_2330_gives_next_day_1010_am(self):
+        # 23:30 local: both of today's are past; the nearest is tomorrow's
+        # 10:10 AM (11h40m away) — not +24h and not tomorrow's PM.
+        now = _utc(2026, 12, 19, 6, 30)
+        got = _parse_wall_time("10:10", now, PHOENIX)
+        assert got.astimezone(PHOENIX) == datetime(2026, 12, 19, 10, 10, tzinfo=PHOENIX)
+
+    @pytest.mark.parametrize("phrase", ["10:10 PM", "10:10 p.m.", "10:10 this evening", "10:10 tonight"])
+    def test_evening_phrases_mean_pm_not_morning_or_noon(self, phrase):
+        now = _utc(2026, 12, 18, 16, 0)  # 09:00 Phoenix
+        got = _parse_wall_time(phrase, now, PHOENIX)
+        assert got.astimezone(PHOENIX) == datetime(2026, 12, 18, 22, 10, tzinfo=PHOENIX)
+
+    def test_evening_phrase_passed_today_rolls_to_tomorrow(self):
+        # "tonight" at 23:30: today's PM is past, so it is tomorrow's PM.
+        now = _utc(2026, 12, 19, 6, 30)
+        got = _parse_wall_time("10:10 tonight", now, PHOENIX)
+        assert got.astimezone(PHOENIX) == datetime(2026, 12, 19, 22, 10, tzinfo=PHOENIX)
+
+    def test_tomorrow_night_is_tomorrows_pm_not_todays(self):
+        now = _utc(2026, 12, 19, 5, 6)  # 22:06 Phoenix Dec 18
+        got = _parse_wall_time("10:10 tomorrow night", now, PHOENIX)
+        assert got.astimezone(PHOENIX) == datetime(2026, 12, 19, 22, 10, tzinfo=PHOENIX)
+
+    @pytest.mark.parametrize("phrase", ["10:10 AM", "10:10 in the morning", "10:10 this morning"])
+    def test_morning_phrases_mean_am(self, phrase):
+        now = _utc(2026, 12, 18, 16, 30)  # 09:30 Phoenix
+        got = _parse_wall_time(phrase, now, PHOENIX)
+        assert got.astimezone(PHOENIX) == datetime(2026, 12, 18, 10, 10, tzinfo=PHOENIX)
+
+    def test_morning_phrase_passed_today_rolls_to_tomorrow(self):
+        now = _utc(2026, 12, 18, 21, 0)  # 14:00 Phoenix
+        got = _parse_wall_time("10:10 in the morning", now, PHOENIX)
+        assert got.astimezone(PHOENIX) == datetime(2026, 12, 19, 10, 10, tzinfo=PHOENIX)
+
+    def test_bare_time_with_tomorrow_takes_earliest_on_that_date(self):
+        # Documented rule: "tomorrow" without a period word takes the earliest
+        # occurrence on tomorrow's date — the AM one.
+        now = _utc(2026, 12, 19, 5, 6)
+        got = _parse_wall_time("10:10 tomorrow", now, PHOENIX)
+        assert got.astimezone(PHOENIX) == datetime(2026, 12, 19, 10, 10, tzinfo=PHOENIX)
+
+    def test_24_hour_time_is_unambiguous(self):
+        now = _utc(2026, 12, 18, 16, 30)  # 09:30 Phoenix: 17:30 is still ahead
+        assert _parse_wall_time("17:30", now, PHOENIX).astimezone(PHOENIX) == datetime(
+            2026, 12, 18, 17, 30, tzinfo=PHOENIX
+        )
+        now2 = _utc(2026, 12, 19, 3, 0)  # 20:00 Phoenix Dec 18: 17:30 has passed
+        assert _parse_wall_time("17:30", now2, PHOENIX).astimezone(PHOENIX) == datetime(
+            2026, 12, 19, 17, 30, tzinfo=PHOENIX
+        )
+
+    def test_utc_date_boundary_crossing(self):
+        # 23:00 in Los_Angeles is 07:00 UTC the next day: the local date and
+        # the UTC date differ, and the next 10:10 is tomorrow local morning.
+        now = _utc(2026, 12, 19, 7, 0)
+        got = _parse_wall_time("10:10", now, LOS_ANGELES)
+        assert got.astimezone(LOS_ANGELES) == datetime(2026, 12, 19, 10, 10, tzinfo=LOS_ANGELES)
+        assert got.astimezone(UTC) == _utc(2026, 12, 19, 18, 10)
+
+    def test_dst_spring_forward_skipped_hour_still_yields_a_future_instant(self):
+        # 2026-03-08 02:30 does not exist in New_York (clocks jump 02:00 ->
+        # 03:00). The result must be a real instant after "now", never a crash
+        # or a time in the past.
+        now = _utc(2026, 3, 8, 6, 30)  # 01:30 EST
+        got = _parse_wall_time("2:30 AM", now, NEW_YORK)
+        assert got is not None
+        assert got > now
+
+    def test_dst_fall_back_repeated_hour_second_pass(self):
+        # 2026-11-01 01:30 happens twice in New_York. Said during the first
+        # pass (01:30 EDT), the next 1:30 AM is the second pass an hour later,
+        # not tomorrow. Compared as instants: CPython's == between a fold=1
+        # zoneinfo datetime and a UTC one is unreliable (a - b == 0 yet ==
+        # False), while astimezone(UTC) and ordering are exact.
+        now = _utc(2026, 11, 1, 5, 30)  # 01:30 EDT
+        got = _parse_wall_time("1:30 AM", now, NEW_YORK)
+        assert got.astimezone(UTC) == _utc(2026, 11, 1, 6, 30)  # 01:30 EST, same night
+
+    def test_calendar_date_strings_are_left_to_dateparser(self):
+        now = _utc(2026, 12, 19, 5, 6)
+        assert _parse_wall_time("December 25", now, PHOENIX) is None
+        assert _parse_wall_time("next friday at 3", now, PHOENIX) is None
+        assert _parse_wall_time("2099-01-01T09:00:00+00:00", now, PHOENIX) is None
+        assert _parse_wall_time("", now, PHOENIX) is None
+
+
+class TestDateparserFallback:
+    def test_explicit_iso_datetime_is_kept(self):
+        now = _utc(2026, 12, 18, 16, 30)
+        got = _parse_time_str("2099-01-01T09:00:00+00:00", now, PHOENIX)
+        assert got == _utc(2099, 1, 1, 9, 0)
+
+    def test_naive_full_datetime_localizes_to_the_users_zone(self):
+        now = _utc(2026, 12, 18, 16, 30)
+        got = _parse_time_str("2099-01-01 09:00", now, PHOENIX)
+        # 09:00 Phoenix == 16:00 UTC, not the container's 09:00.
+        assert got == _utc(2099, 1, 1, 16, 0)
+
+    def test_relative_words_anchor_to_the_users_today(self):
+        # 22:06 Phoenix Dec 18 == 05:06 UTC Dec 19: the server's "tomorrow"
+        # is Dec 20, the user's is Dec 19. dateparser reads a bare "tomorrow"
+        # as the same wall time the next day (its previous behaviour too);
+        # RELATIVE_BASE anchors that to the user's today (the date-boundary
+        # bug, fallback path): Dec 19 22:06 Phoenix, not the server's Dec 20.
+        now = _utc(2026, 12, 19, 5, 6)
+        got = _parse_time_str("tomorrow", now, PHOENIX)
+        assert got == _utc(2026, 12, 20, 5, 6)  # Dec 19 22:06 Phoenix == 05:06Z Dec 20
+
+    def test_explicit_past_date_rolls_to_the_next_day(self):
+        # Previous behaviour kept: a date in the past rolls forward a day.
+        now = _utc(2026, 12, 18, 16, 30)
+        got = _parse_time_str("2000-01-01", now, PHOENIX)
+        assert got == _utc(2000, 1, 2, 7, 0)  # 00:00 Phoenix Jan 1 -> Jan 2
+
+
+class TestZoneResolution:
+    def test_request_timezone_wins(self):
+        req = TimerRequest(
+            user_context=UserContext(user="u", timezone="Asia/Bangkok"), action="add"
+        )
+        zone, source = _resolve_timer_zone(req)
+        assert getattr(zone, "key", None) == "Asia/Bangkok"
+        assert source == "request timezone"
+
+    def test_invalid_request_timezone_falls_back_to_household(self, monkeypatch):
+        from services.common import household_tz
+
+        monkeypatch.setattr(household_tz, "zoneinfo", lambda: ZoneInfo("America/Denver"))
+        req = TimerRequest(
+            user_context=UserContext(user="u", timezone="Not/AZone"), action="add"
+        )
+        zone, source = _resolve_timer_zone(req)
+        assert getattr(zone, "key", None) == "America/Denver"
+        assert source == "household"
+
+    def test_household_zone_used_when_no_request_timezone(self, monkeypatch):
+        from services.common import household_tz
+
+        monkeypatch.setattr(household_tz, "zoneinfo", lambda: ZoneInfo("Europe/Oslo"))
+        req = TimerRequest(user_context=UserContext(user="u"), action="add")
+        zone, source = _resolve_timer_zone(req)
+        assert getattr(zone, "key", None) == "Europe/Oslo"
+        assert source == "household"
+
+    def test_server_local_zone_is_the_documented_last_fallback(self, monkeypatch):
+        # A box with no zone configured anywhere still sets timers on its own
+        # wall clock instead of failing (household_tz itself has no default).
+        from services.common import household_tz
+
+        def _boom():
+            raise household_tz.HouseholdTimeZoneError("No household time zone is configured")
+
+        monkeypatch.setattr(household_tz, "zoneinfo", _boom)
+        req = TimerRequest(user_context=UserContext(user="u"), action="add")
+        zone, source = _resolve_timer_zone(req)
+        assert source == "server local"
+        assert zone is not None
+
+
+class _FrozenDatetime(datetime):
+    """``datetime`` whose ``now()`` is pinned, for end-to-end add tests."""
+
+    fixed: datetime = None
+
+    @classmethod
+    def now(cls, tz=None):
+        if tz is None:
+            return cls.fixed.replace(tzinfo=None)
+        return cls.fixed.astimezone(tz)
+
+
+@pytest.mark.asyncio
+async def test_alarm_add_regression_stores_next_occurrence_in_user_zone(mock_redis_conn, mocker):
+    from services.execution.handlers import timer as timer_mod
+
+    # The reported bug: 22:06 Phoenix == 05:06 UTC the next day; "10:10 PM"
+    # stored 2026-12-20T05:10Z (the following night) instead of 4 minutes
+    # later.
+    _FrozenDatetime.fixed = _utc(2026, 12, 19, 5, 6)
+    mocker.patch.object(timer_mod, "datetime", _FrozenDatetime)
+
+    req = TimerRequest(
+        user_context=UserContext(user="test_user", timezone="America/Phoenix"),
+        action="add",
+        type="alarm",
+        title="Alarm",
+        time_str="10:10 PM",
+    )
+    res = await handle_timer(req)
+    assert res.status == "SUCCESS"
+    stored = json.loads(next(iter(mock_redis_conn.store.values())))
+    assert stored["expires_at"] == "2026-12-19T05:10:00+00:00"
+    # The reply is the person's wall clock, not the container's.
+    assert "10:10 PM" in res.message
+    assert res.detail["expires_at"] == "2026-12-19T05:10:00+00:00"
+
+
+@pytest.mark.asyncio
+async def test_alarm_add_bare_time_uses_nearest_occurrence(mock_redis_conn, mocker):
+    from services.execution.handlers import timer as timer_mod
+
+    _FrozenDatetime.fixed = _utc(2026, 12, 18, 16, 30)  # 09:30 Phoenix
+    mocker.patch.object(timer_mod, "datetime", _FrozenDatetime)
+
+    req = TimerRequest(
+        user_context=UserContext(user="test_user", timezone="America/Phoenix"),
+        action="add",
+        type="alarm",
+        title="Standup prep",
+        time_str="10:10",
+    )
+    res = await handle_timer(req)
+    assert res.status == "SUCCESS"
+    stored = json.loads(next(iter(mock_redis_conn.store.values())))
+    assert stored["expires_at"] == "2026-12-18T17:10:00+00:00"  # 10:10 AM same morning
+    assert "10:10 AM" in res.message
+
+
+@pytest.mark.asyncio
+async def test_duration_timer_is_unaffected_by_the_timezone_fix(mock_redis_conn, mocker):
+    from services.execution.handlers import timer as timer_mod
+
+    _FrozenDatetime.fixed = _utc(2026, 12, 19, 5, 6)
+    mocker.patch.object(timer_mod, "datetime", _FrozenDatetime)
+
+    req = TimerRequest(
+        user_context=UserContext(user="test_user", timezone="America/Phoenix"),
+        action="add",
+        type="timer",
+        title="Pasta",
+        duration_str="10m",
+    )
+    res = await handle_timer(req)
+    assert res.status == "SUCCESS"
+    stored = json.loads(next(iter(mock_redis_conn.store.values())))
+    assert stored["expires_at"] == "2026-12-19T05:16:00+00:00"
+    assert stored["duration_sec"] == 600
+
+
+@pytest.mark.asyncio
+async def test_timezone_context_persists_correct_utc_and_local_reply(mock_redis_conn, mocker):
+    from services.execution.handlers import timer as timer_mod
+
+    # Asia/Bangkok (UTC+7): 22:06 local == 15:06 UTC the same day. Bare
+    # "10:10" -> 22:10 Bangkok == 15:10 UTC, and the reply says 10:10 PM.
+    _FrozenDatetime.fixed = _utc(2026, 12, 18, 15, 6)
+    mocker.patch.object(timer_mod, "datetime", _FrozenDatetime)
+
+    req = TimerRequest(
+        user_context=UserContext(user="test_user", timezone="Asia/Bangkok"),
+        action="add",
+        type="alarm",
+        title="Wind down",
+        time_str="10:10",
+    )
+    res = await handle_timer(req)
+    assert res.status == "SUCCESS"
+    stored = json.loads(next(iter(mock_redis_conn.store.values())))
+    assert stored["expires_at"] == "2026-12-18T15:10:00+00:00"
+    assert "10:10 PM" in res.message
 

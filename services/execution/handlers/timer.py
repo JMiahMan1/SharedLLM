@@ -9,10 +9,12 @@ import struct
 import uuid
 import wave
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import dateparser
 import redis.asyncio as redis
 
+from services.common import household_tz
 from services.common.links import app_link  # shared with geo's place reminders
 from services.config import REDIS_URL
 from services.execution import satellite_timers
@@ -504,6 +506,214 @@ def _parse_duration(text: str | None) -> timedelta | None:
     return total if total > timedelta() else None
 
 
+# --- Wall-clock times: the next occurrence on the person's own clock -----------
+#
+# "Set an alarm for 10:10" means the NEXT 10:10 on the speaker's wall clock,
+# not the next one on the server's date. The old dateparser path anchored the
+# date from the container's (UTC) clock, so at 22:06 local — 05:06 UTC already
+# the next day — "10:10 PM" landed on the following night. The rules below
+# (pinned by tests/test_timer.py) fix that:
+#
+# * A bare time ("10:10") is ambiguous between AM and PM: both of today's
+#   occurrences and tomorrow's are considered and the EARLIEST strictly-future
+#   one wins. 22:06 -> 22:10 the same night; 09:30 -> 10:10 AM the same
+#   morning; 23:30 -> 10:10 AM the next day (11h40m away, not +24h).
+# * A meridiem or period word pins that occurrence: "10:10 PM", "10:10 p.m.",
+#   "10:10 this evening", "10:10 tonight" -> the PM occurrence, today if it is
+#   still in the future, else tomorrow. "tonight"/"this evening" never mean
+#   today's morning or noon. "10:10 AM", "10:10 in the morning", "10:10 this
+#   morning" -> the AM occurrence, same rule.
+# * "10:10 tomorrow night"/"tomorrow evening" -> tomorrow's PM occurrence, not
+#   today's. A bare time with "tomorrow" and no period word ("10:10 tomorrow")
+#   takes the earliest occurrence on tomorrow's date — the AM one.
+# * A 24-hour time ("17:30") is unambiguous: that occurrence, today if still
+#   in the future, else tomorrow.
+# * Ambiguous local times (the repeated hour when DST ends) take the first
+#   occurrence (fold=0); a wall time that does not exist (the skipped hour
+#   when DST starts) resolves through zoneinfo's fold=0 mapping, so the
+#   instant is one hour later on the clock. Either way the result is a real
+#   instant, and "tomorrow" rolls keep the wall clock (22:10 stays 22:10).
+# * Strings that name a calendar date ("December 25", "next friday", full ISO
+#   dates) are left to dateparser, anchored to the person's local now
+#   (RELATIVE_BASE) so the date comes from their today, not the server's.
+
+
+#: Tokens that name a calendar date or day; their presence means the string is
+#: dateparser's job, not the clock-time rules above.
+_CALENDAR_TOKEN_RE = re.compile(
+    r"\b("
+    r"january|february|march|april|may|june|july|august|september|october|november|december"
+    r"|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec"
+    r"|monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+    r"|mon|tues|wed|thur|thurs|fri|sat|sun"
+    r"|next|last|yesterday|this\s+(?:week|month|year|weekend)"
+    r"|\d{4}-\d{1,2}-\d{1,2}"
+    r"|\d{1,2}(?:st|nd|rd|th)\b"
+    r"|\b\d{4}\b"
+    r")\b",
+    re.I,
+)
+
+# The trailing lookahead (not \b) lets a meridiem written with dots ("10:10
+# p.m.") match: \b never fires after a final "." at the end of the string.
+_CLOCK_RE = re.compile(
+    r"\b(\d{1,2})(?::(\d{1,2})(?::(\d{1,2}))?)?\s*(a\.m\.|p\.m\.|am|pm|noon|midnight)?(?![a-z])",
+    re.I,
+)
+
+
+def _resolve_timer_zone(req: TimerRequest) -> tuple[object, str]:
+    """``(zone, source)`` the request's wall-clock times mean.
+
+    Order (documented; tests/test_timer.py pins it):
+
+    1. The request's ``user_context.timezone`` — an IANA zone the Gateway
+       propagated for this person (agent_loop.py) — when it is valid.
+    2. The household zone (services/common/household_tz.py: Identity global
+       setting > ``TZ`` in .env > home location).
+    3. Only then the server's own local zone, logged, so a box with no zone
+       configured anywhere still sets timers on its own wall clock instead of
+       failing (the household_tz module itself deliberately has no default).
+    """
+    wanted = str(getattr(req.user_context, "timezone", None) or "").strip()
+    if wanted:
+        if household_tz.valid_zone(wanted):
+            return ZoneInfo(wanted), "request timezone"
+        log.warning(
+            "[timer] user_context.timezone %r is not a valid IANA time zone; using the household zone",
+            wanted,
+        )
+    try:
+        return household_tz.zoneinfo(), "household"
+    except household_tz.HouseholdTimeZoneError as exc:
+        log.warning("[timer] no household time zone (%s); using the server's local zone", exc)
+        return datetime.now().astimezone().tzinfo, "server local"
+
+
+def _parse_wall_time(time_str: str, now: datetime, zone) -> datetime | None:
+    """The next occurrence of a wall-clock ``time_str`` in ``zone``, or None.
+
+    ``now`` is an aware UTC instant; the result is aware (in ``zone``). None
+    means "not a clock-time expression" (a full date, a day name, ...): the
+    caller falls back to dateparser for those. The AM/PM, period-word and
+    tomorrow rules are documented above :func:`_parse_wall_time`'s section.
+    """
+    text = (time_str or "").strip().lower()
+    if not text:
+        return None
+    text = re.sub(r"\ba\.m\.?", "am", text)
+    text = re.sub(r"\bp\.m\.?", "pm", text)
+    text = re.sub(r"^at\s+", "", text).strip()
+    if not text or _CALENDAR_TOKEN_RE.search(text):
+        return None
+
+    words = set(re.findall(r"[a-z]+", text))
+    day_offset = 1 if "tomorrow" in words else 0
+
+    period: str | None = None
+    if words & {"tonight", "evening", "night", "afternoon"}:
+        period = "pm"
+    elif "morning" in words:
+        period = "am"
+    elif "noon" in words:
+        period = "noon"
+    elif "midnight" in words:
+        period = "midnight"
+
+    hour = minute = second = 0
+    meridiem: str | None = None
+    m = _CLOCK_RE.search(text)
+    if m:
+        hour = int(m.group(1))
+        minute = int(m.group(2) or 0)
+        second = int(m.group(3) or 0)
+        if not (0 <= hour <= 23 and 0 <= minute <= 59 and 0 <= second <= 59):
+            return None
+        suffix = (m.group(4) or "").replace(".", "")
+        if suffix in ("am", "pm"):
+            meridiem = suffix
+        elif suffix == "noon":
+            meridiem, hour, minute = "noon", 12, 0
+        elif suffix == "midnight":
+            meridiem, hour, minute = "midnight", 0, 0
+    elif period in ("noon", "midnight"):
+        meridiem, hour, minute = period, (12 if period == "noon" else 0), 0
+    else:
+        return None  # no time in the string at all
+
+    effective = meridiem or period
+    local_now = now.astimezone(zone)
+    base_date = (local_now + timedelta(days=day_offset)).date()
+
+    def _at(day, h: int, mi: int, s: int) -> datetime:
+        return datetime(day.year, day.month, day.day, h, mi, s, tzinfo=zone, fold=0)
+
+    if effective is None and hour <= 12:
+        # Ambiguous bare time: the earliest strictly-future of today's AM and
+        # PM occurrences, then tomorrow's. (hour 12: 12 AM = 00:xx, 12 PM = 12.)
+        for day in (0, 1):
+            d = base_date + timedelta(days=day)
+            for h in (hour % 12, hour % 12 + 12):
+                candidate = _at(d, h, minute, second)
+                if candidate > now:
+                    return candidate
+                # DST end: when the first pass of a repeated hour has gone,
+                # the second pass (fold=1) is still ahead.
+                second_pass = candidate.replace(fold=1)
+                if second_pass > now:
+                    return second_pass
+        return _at(base_date + timedelta(days=1), hour % 12 + 12, minute, second)
+
+    if effective == "am":
+        h24 = hour % 12
+    elif effective == "pm":
+        h24 = hour % 12 + 12
+    else:
+        h24 = hour  # noon/midnight, or an unambiguous 24-hour time
+    candidate = _at(base_date, h24, minute, second)
+    if candidate <= now:
+        # DST end: the wall time may occur twice today; when the first pass
+        # (fold=0) has gone but the second (fold=1) has not, take it.
+        second_pass = candidate.replace(fold=1)
+        if second_pass > now:
+            return second_pass
+        # Pinned day or meridiem that has passed: the same wall-clock time on
+        # the next day (wall clock preserved across the roll, DST included).
+        candidate += timedelta(days=1)
+    return candidate
+
+
+def _parse_time_str(time_str: str, now: datetime, zone) -> datetime | None:
+    """``time_str`` -> the chosen instant in UTC, or None when unparseable.
+
+    Wall-clock expressions are resolved against the person's local clock by
+    :func:`_parse_wall_time`; everything else (full dates, day names,
+    "tomorrow at 9" when the clock rules did not claim it) goes to dateparser,
+    anchored to the person's local now via RELATIVE_BASE so the date comes
+    from their today rather than the server's UTC date.
+    """
+    parsed = _parse_wall_time(time_str, now, zone)
+    if parsed is not None:
+        return parsed.astimezone(UTC)
+    settings: dict = {
+        "PREFER_DATES_FROM": "future",
+        # Anchor relative words ("tomorrow at 9", "next friday") to the
+        # person's today, not the server's date (the 22:06-local bug).
+        "RELATIVE_BASE": now.astimezone(zone).replace(tzinfo=None),
+    }
+    if isinstance(zone, ZoneInfo):
+        settings["TIMEZONE"] = zone.key
+        settings["RETURN_AS_TIMEZONE_AWARE"] = True
+    dt = dateparser.parse(time_str, settings=settings)
+    if not dt:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=zone)
+    expires_at = dt.astimezone(UTC)
+    if expires_at <= now:
+        # An explicit past date rolls to the next day (previous behaviour).
+        expires_at += timedelta(days=1)
+    return expires_at
 
 
 def timer_link(stored: str) -> dict:
@@ -813,6 +1023,10 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
             now = datetime.now(UTC)
             expires_at = now
 
+            # Wall-clock times mean the NEXT occurrence on the person's own
+            # clock (see the section above _resolve_timer_zone): their zone,
+            # resolved here for both the parse and the reply message.
+            zone, zone_source = _resolve_timer_zone(req)
             duration = _parse_duration(req.duration_str)
             # The Communication page has one box for "10m" *or* "3pm": a value
             # that is not a duration is a clock time.
@@ -820,15 +1034,10 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
             if duration is not None:
                 expires_at += duration
             elif time_str:
-                dt = dateparser.parse(time_str, settings={"PREFER_DATES_FROM": "future"})
-                if dt:
-                    # Naive wall-clock input ("3pm") means the container's
-                    # local zone; normalize everything to UTC for storage.
-                    if dt.tzinfo is None:
-                        dt = dt.astimezone()
-                    expires_at = dt.astimezone(UTC)
-                    if expires_at <= now:
-                        expires_at += timedelta(days=1)
+                log.info("[timer] %r resolved against the %s zone %s", time_str, zone_source, getattr(zone, "key", zone))
+                parsed = _parse_time_str(time_str, now, zone)
+                if parsed is not None:
+                    expires_at = parsed
 
             if expires_at == now:
                 return ExecutionResult(status="FAILURE", message="Could not determine timer duration/time.", service="timer_add")
@@ -889,7 +1098,8 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
             bucket = HOUSEHOLD_BUCKET if is_household else user_id
             await r.set(f"timer:{bucket}:{timer_id}", json.dumps(timer_obj))
 
-            local_expires = expires_at.astimezone()
+            # The reply is the person's wall clock, not the container's.
+            local_expires = expires_at.astimezone(zone)
             scope_note = " (household)" if is_household else ""
             msg = f"Set {req.type}{scope_note} '{timer_obj['title']}' for {local_expires.strftime('%I:%M %p')}."
             detail = {

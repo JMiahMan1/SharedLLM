@@ -213,4 +213,46 @@ describe('DisplayKiosk ambient and alarm parity', () => {
       id: 'timer-42',
     });
   });
+
+  it('stops a ringing alarm when the satellite reports it cancelled', async () => {
+    renderKiosk();
+
+    await waitFor(() => expect(satellite.options).not.toBeNull());
+    satellite.options?.onTimerEvent({
+      timer_id: 'timer-77',
+      name: 'Laundry',
+      event: 'finished',
+      is_active: false,
+      seconds_left: 0,
+      total_seconds: 600,
+    });
+
+    const overlay = await screen.findByTestId('kiosk-alarm-overlay');
+    expect(overlay).toBeInTheDocument();
+    expect(hardware.startAlarmRing).toHaveBeenCalledWith({
+      timerId: 'timer-77',
+      title: 'Laundry',
+      kind: 'timer',
+    });
+
+    // Remote stop (voice "stop", phone button, or hub): the cancelled event must
+    // silence the local ringer and drop the overlay without re-stopping the timer.
+    satellite.options?.onTimerEvent({
+      timer_id: 'timer-77',
+      name: 'Laundry',
+      event: 'cancelled',
+      is_active: false,
+      seconds_left: 0,
+      total_seconds: 600,
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('kiosk-alarm-overlay')).not.toBeInTheDocument();
+    });
+    expect(hardware.stopAlarmRing).toHaveBeenCalledWith({
+      timerId: 'timer-77',
+      broadcastStop: true,
+    });
+    expect(api.timerAction).not.toHaveBeenCalled();
+  });
 });

@@ -135,6 +135,24 @@ _LESSON_MARKERS = ("RULE:", "ROOT CAUSE:", "OUTCOME:", "CONFIDENCE:", "SUPERSEDE
 _BATCH_RESULTS_KEY = "batch_results"
 
 
+def _household_zone_name() -> str | None:
+    """The household IANA zone for ``user_context.timezone``, or None when unset.
+
+    The Gateway resolves the household zone once at startup (main.py,
+    services/common/household_tz.py) and refreshes it when the setting is
+    saved. Execution's timer/alarm parsing prefers this propagated zone over
+    its own household resolution (services/execution/handlers/timer.py,
+    ``_resolve_timer_zone``); None means "no zone known here", and execution
+    falls back to the household zone or the server's local zone itself.
+    """
+    from services.common import household_tz
+
+    try:
+        return household_tz.zone_name()
+    except household_tz.HouseholdTimeZoneError:
+        return None
+
+
 def _parse_lesson_marker(text: str) -> dict:
     """Best-effort parse of structured lesson fields from free-form text.
 
@@ -10474,6 +10492,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         "identified_by": getattr(creds, "identified_by", None),
                         "via": "assistant",
                         "voice_satellite": getattr(creds, "voice_satellite", None),
+                        # The household zone spoken wall-clock times mean (execution timer.py).
+                        "timezone": _household_zone_name(),
                         "api_key": creds.api_key,
                         "ha_url": creds.ha_url,
                         "ha_token": creds.ha_token,
@@ -11685,6 +11705,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         "via": "assistant",
                         # The voice satellite a spoken request came from (execution satellite_timers.py).
                         "voice_satellite": getattr(creds, "voice_satellite", None),
+                        # The household zone spoken wall-clock times mean (execution timer.py);
+                        # None when no zone is configured, and execution falls back itself.
+                        "timezone": _household_zone_name(),
                         "api_key": creds.api_key,
                         "ha_url": creds.ha_url,
                         "ha_token": creds.ha_token,
