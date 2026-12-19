@@ -15,9 +15,11 @@ import dateparser
 import redis.asyncio as redis
 
 from services.common import household_tz
+from services.common.alarm import SNOOZE_DEFAULT_MINUTES, validate_snooze_minutes
 from services.common.links import app_link  # shared with geo's place reminders
 from services.config import REDIS_URL
-from services.execution import satellite_timers
+from services.execution import alarm_loops, satellite_timers
+from services.execution.handlers.alarm_content import content_labels, validate_alarm_content
 from services.execution.schemas import ExecutionResult, TimerRequest
 
 log = logging.getLogger("execution.timer")
@@ -734,13 +736,68 @@ def timer_link(stored: str) -> dict:
     return notify.link("family", tab="announce")
 
 
+async def alarm_settings_for(user: str) -> dict:
+    """The person's alarm settings from Identity (default snooze, default music source).
+
+    Best-effort: {} when Identity cannot be reached or the person has no settings
+    yet; callers apply the shared defaults (services/common/alarm.py) and log the
+    resolution path, per the no-silent-fallbacks rule.
+    """
+    import aiohttp
+
+    from services.common.http import get_client
+    from services.config import IDENTITY_SVC_URL, INTERNAL_SECRET
+
+    try:
+        async with get_client().get(
+            f"{IDENTITY_SVC_URL.rstrip('/')}/api/internal/alarm/settings",
+            params={"username": user},
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=3),
+        ) as resp:
+            if resp.status == 200:
+                data = await resp.json(content_type=None) or {}
+                settings = data.get("settings")
+                if isinstance(settings, dict):
+                    log.debug("[timer] alarm settings for %s resolved from Identity", user)
+                    return settings
+            else:
+                log.info("[timer] Identity answered %s for alarm settings of %s", resp.status, user)
+    except Exception as e:
+        log.info("[timer] no alarm settings for %s: %s: %s", user, type(e).__name__, e)
+    return {}
+
+
+async def snooze_minutes_for(user: str, timer_data: dict) -> int:
+    """The snooze duration an alarm's Snooze uses: the alarm's override, else the
+    person's configured default (Identity), else the product default (9 min)."""
+    override = timer_data.get("snooze_minutes")
+    if override is not None:
+        try:
+            return validate_snooze_minutes(override)
+        except ValueError:
+            log.warning("[timer] alarm %s has an invalid snooze_minutes %r; using the default",
+                        timer_data.get("id"), override)
+    settings = await alarm_settings_for(user)
+    configured = settings.get("default_snooze_minutes")
+    if configured is not None:
+        try:
+            return validate_snooze_minutes(configured)
+        except ValueError:
+            log.warning("[timer] invalid default_snooze_minutes %r in alarm settings; using %s",
+                        configured, SNOOZE_DEFAULT_MINUTES)
+    return SNOOZE_DEFAULT_MINUTES
+
+
 async def notify_timer_done(user: str, timer_data: dict) -> bool:
     """Put "<title> is done" on the person's phone (category ``timers``).
 
     When ``scope == 'household'`` (set up by an admin as a family reminder or
     household alarm), notifies every member of the household. Its buttons are
     gateway push callbacks (services/gateway/push_callbacks.py) that act as the
-    person: Stop, Snooze 5 min and +1 min.
+    person: Stop, Snooze (the person's configured default snooze duration) and
+    +1 min. A rich alarm (``alarm_content``) carries its sequence and content
+    labels through the buttons and the phone ring payload.
     """
     from services.common import notify
 
@@ -753,6 +810,7 @@ async def notify_timer_done(user: str, timer_data: dict) -> bool:
     scope = timer_data.get("scope")
     target_devices = timer_data.get("target_devices")
     target_user = timer_data.get("target_user")
+    alarm_content = timer_data.get("alarm_content") or None
 
     again: dict = {
         "title": title,
@@ -771,8 +829,15 @@ async def notify_timer_done(user: str, timer_data: dict) -> bool:
         again["esphome_script"] = timer_data.get("esphome_script")
     if scope == "household":
         again["scope"] = "household"
-    if timer_id and satellite_timers.valid_satellite(timer_data.get("satellite")):
-        # The snooze stops this ring on the voice satellite and counts down there (remember_fired_satellite).
+    if alarm_content:
+        # A snooze resumes the full alarm experience, not just a beep.
+        again["alarm_content"] = alarm_content
+    if timer_data.get("snooze_minutes") is not None:
+        again["snooze_minutes"] = timer_data.get("snooze_minutes")
+    if timer_id and (satellite_timers.valid_satellite(timer_data.get("satellite")) or alarm_content):
+        # The snooze stops this ring on the voice satellite and counts down there
+        # (remember_fired_satellite); a rich alarm's continuous loop is stopped by
+        # the new timer's add (handle_timer: again_of -> alarm_loops.mark_stopped).
         again["again_of"] = timer_id
     # A reminder made from a note opens that note; a snooze keeps the link.
     # Otherwise a tap opens the Family page's Announcements tab, where timers
@@ -799,11 +864,20 @@ async def notify_timer_done(user: str, timer_data: dict) -> bool:
         and any(d in ("phone", "mobile", "apk") or str(d).startswith("phone:") for d in target_devices)
     ):
         extra_data["ring_phone"] = True
+    if alarm_content:
+        # The phone rings with the configured experience: content sequence + labels
+        # (PushNotice -> ChatNotify.ringAlarm -> KioskAlarmPlayer speaks/plays them).
+        extra_data["alarm_content"] = alarm_content
+        extra_data["alarm_labels"] = content_labels(alarm_content)
 
     display_prefix = f"{emoji} " if emoji and not title.startswith(str(emoji)) else ""
     notice_title = f"{display_prefix}{kind.title()}: {title}"
     notice_body = f"{title} is done" if kind == "timer" else title
     priority = 5 if kind == "alarm" else 4
+    # The Snooze button names the duration it will actually use: the alarm's
+    # override, else the person's configured default (Identity alarm settings).
+    snooze_min = await snooze_minutes_for(user, timer_data)
+    snooze_label = f"Snooze {snooze_min} min"
 
     expires_at = timer_data.get("expires_at")
 
@@ -817,7 +891,7 @@ async def notify_timer_done(user: str, timer_data: dict) -> bool:
             actions=[
                 # A recurring alarm stays scheduled: Stop only clears this ring.
                 notify.callback_action("Stop", "timer_stop", {} if timer_data.get("recurrence") else {"id": timer_id}),
-                notify.callback_action("Snooze 5 min", "timer_snooze", again),
+                notify.callback_action(snooze_label, "timer_snooze", again),
                 notify.callback_action("+1 min", "timer_add_minute", again),
             ],
             # One notice per firing, however often the scheduler retries it.
@@ -1092,6 +1166,19 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
             title = req.title or f"{req.type.title()} {timer_id[:4]}"
             emoji = extract_emoji(title, req.emoji)
 
+            # Rich alarm content: an ordered sequence (weather/calendar/funny/chime/
+            # music/tts) that loops until snoozed or stopped. Invalid content fails
+            # the add loudly rather than silently dropping the person's alarm.
+            alarm_content, content_err = validate_alarm_content(req.alarm_content)
+            if content_err:
+                return ExecutionResult(status="FAILURE", message=content_err, service="timer_add")
+            snooze_minutes = None
+            if req.snooze_minutes is not None:
+                try:
+                    snooze_minutes = validate_snooze_minutes(req.snooze_minutes)
+                except ValueError as e:
+                    return ExecutionResult(status="FAILURE", message=str(e), service="timer_add")
+
             timer_obj: dict = {
                 "id": timer_id,
                 "user_id": user_id,
@@ -1124,10 +1211,33 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                 timer_obj["esphome_script"] = req.esphome_script
             if req.flash_screen is not None:
                 timer_obj["flash_screen"] = req.flash_screen
+            if alarm_content:
+                timer_obj["alarm_content"] = alarm_content
+            if snooze_minutes is not None:
+                timer_obj["snooze_minutes"] = snooze_minutes
+            zone_key = getattr(zone, "key", None)
+            if zone_key:
+                # The person's zone at add time: the alarm loop reads today's
+                # calendar and speaks wall-clock times in it, hours later.
+                timer_obj["zone"] = zone_key
 
             link = app_link(req.url)
             if link:
                 timer_obj["url"] = link
+            if req.again_of:
+                # Snooze/+1 min: the fired occurrence's continuous loop silences now
+                # (its devices go quiet via its own cleanup); this timer fires its own
+                # loop when it comes due.
+                await alarm_loops.mark_stopped(r, req.again_of)
+                # Also silence any still-ringing ESPHome/HA media devices from the
+                # fired occurrence (classic ring path or rich-loop device alerts).
+                try:
+                    await stop_ringing_devices(
+                        r, timer_id=req.again_of, user_id=user_id,
+                        ha_url=req.user_context.ha_url, ha_token=req.user_context.ha_token,
+                    )
+                except Exception as _stop_err:
+                    log.debug("[timer] could not stop ringing devices for %s: %s", req.again_of, _stop_err)
             satellite = await _resolve_timer_satellite(req, primary_device)
             fired = await _take_fired_satellite(r, req.again_of, user_id) if req.again_of else None
             if fired is not None:
@@ -1196,11 +1306,13 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                 if req.id:
                     if t.get("id") == req.id:
                         await r.delete(k)
+                        await alarm_loops.mark_stopped(r, req.id)
                         await stop_ringing_devices(r, timer_id=req.id, user_id=user_id, ha_url=ha_url, ha_token=ha_token)
                         await _tell_satellite(t, "cancelled", req)
                         deleted_count += 1
                 elif req.title and req.title.lower() in t["title"].lower():
                     await r.delete(k)
+                    await alarm_loops.mark_stopped(r, str(t.get("id")))
                     await stop_ringing_devices(r, timer_id=t.get("id"), user_id=user_id, ha_url=ha_url, ha_token=ha_token)
                     await _tell_satellite(t, "cancelled", req)
                     deleted_count += 1
@@ -1209,6 +1321,7 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                 await _forget_fired_satellite(r, req.id)
                 return ExecutionResult(status="SUCCESS", message=f"Deleted {deleted_count} timer(s).", service="timer_delete")
             if req.id:
+                await alarm_loops.mark_stopped(r, req.id)
                 await stop_ringing_devices(r, timer_id=req.id, user_id=user_id, ha_url=ha_url, ha_token=ha_token)
                 # Already fired (Stop on the phone's notice): its satellite may still be ringing it.
                 fired = await _take_fired_satellite(r, req.id, user_id)
@@ -1224,6 +1337,7 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
             # For a voice satellite, only act when a timer actually fired on it.
             if satellite and not fired_records:
                 ringing = False
+            stopped_devs: list[str] = []
             if ringing:
                 stopped_devs = await stop_ringing_devices(
                     r,
@@ -1238,13 +1352,38 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                     await r.delete(_fired_key(rec.get("id")))
                     with contextlib.suppress(Exception):
                         await _tell_satellite(rec, "cancelled", req)
-            else:
-                stopped_devs = []
+                    # Its continuous rich-alarm loop (if any) silences with it.
+                    await alarm_loops.mark_stopped(r, str(rec.get("id")))
+            # Stop always reaches a rich alarm's continuous loop, whichever device
+            # asked: a named target, an id (or the title matched below), or nothing
+            # at all (a recurring alarm's phone button sends no id). The Redis stop
+            # flag reaches the loop in any process, the local cancel silences it
+            # here and now, and the ringing record is stopped directly in case the
+            # loop already ended between cycles.
+            loop_ids: list[str] = [req.id] if req.id else []
+            if not req.id and not req.target_device:
+                loop_ids = await alarm_loops.user_active_timer_ids(r, user_id)
+            stop_requested = bool(req.id or req.target_device or req.title) or bool(loop_ids)
+            for tid in loop_ids:
+                await alarm_loops.mark_stopped(r, tid)
+            # A target-only stop (a satellite or a kiosk) names no id: the loops
+            # this person has running must still end, so nothing keeps ringing.
+            if req.target_device and not req.id:
+                for tid in await alarm_loops.user_active_timer_ids(r, user_id):
+                    await alarm_loops.mark_stopped(r, tid)
             # If a one-off timer is still in Redis, delete it; leave recurring alarms scheduled.
             told = False
             if req.id or req.title:
                 for k, t in await _load_timers(r, user_id, req.user_context.is_admin):
                     if _targets(t, req):
+                        # A named timer's rich loop silences too (stop by title).
+                        await alarm_loops.mark_stopped(r, str(t.get("id")))
+                        for dev in await stop_ringing_devices(
+                            r, timer_id=t.get("id"), user_id=user_id,
+                            ha_url=req.user_context.ha_url, ha_token=req.user_context.ha_token,
+                        ):
+                            if dev not in stopped_devs:
+                                stopped_devs.append(dev)
                         if not t.get("recurrence"):
                             await r.delete(k)
                             await _tell_satellite(t, "cancelled", req)
@@ -1254,7 +1393,7 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                 fired = await _take_fired_satellite(r, req.id, user_id)
                 if fired is not None and not told:
                     await _tell_satellite(fired, "cancelled", req)
-            if satellite and not ringing:
+            if satellite and not ringing and not stop_requested:
                 return ExecutionResult(
                     status="SUCCESS",
                     message="No timer ringing.",
