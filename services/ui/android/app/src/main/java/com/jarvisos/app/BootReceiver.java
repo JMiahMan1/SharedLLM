@@ -47,6 +47,9 @@ public class BootReceiver extends BroadcastReceiver {
             // reboot clears every alarm, and a cached bedtime/school schedule
             // with no alarm behind it only wakes at the guard's next tick.
             GuardScheduleAlarms.reschedule(app);
+            // The device's local timer schedule: same story - the alarms are
+            // gone with the reboot, the records are not (LocalTimerStore).
+            LocalTimerAlarms.reschedule(app);
         } catch (Exception e) {
             Log.w(TAG, "could not resume background work after " + a, e);
         }

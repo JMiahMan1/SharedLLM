@@ -77,11 +77,17 @@ final class PushNotice {
     final long messageId;
     /** True once the phone opened the message itself for a preview ({@link #withPreview}). */
     final boolean preview;
+    /**
+     * The compact timer record a {@code timer_sync} signal carries
+     * ({@code data.timer}), as JSON; "" for any other notice. The device's
+     * local schedule stores it as it is ({@link LocalTimerStore}).
+     */
+    final String timerJson;
 
     private PushNotice(String id, String category, String kind, String title, String body,
                        int priority, String tag, String path, String dataToken,
                        boolean ringPhone, String sound, String emoji, List<Action> actions,
-                       boolean privateChat, long messageId, boolean preview) {
+                       boolean privateChat, long messageId, boolean preview, String timerJson) {
         this.id = id;
         this.category = category;
         this.kind = kind;
@@ -98,12 +104,13 @@ final class PushNotice {
         this.privateChat = privateChat;
         this.messageId = messageId;
         this.preview = preview;
+        this.timerJson = timerJson;
     }
 
     /** The same notice with the text this phone decrypted for a private-chat preview. */
     PushNotice withPreview(String text) {
         return new PushNotice(id, category, kind, title, text, priority, tag, path, dataToken,
-                ringPhone, sound, emoji, actions, privateChat, messageId, true);
+                ringPhone, sound, emoji, actions, privateChat, messageId, true, timerJson);
     }
 
     /** The notice in a stream message, or null when the text is not a notice. */
@@ -129,6 +136,7 @@ final class PushNotice {
         String emoji = data != null ? str(data, "emoji") : "";
         boolean privateChat = data != null && data.optBoolean("private", false);
         long messageId = data != null ? data.optLong("message_id", 0) : 0;
+        JSONObject timer = data != null ? data.optJSONObject("timer") : null;
         String category = str(o, "category");
         return new PushNotice(
                 str(o, "id"),
@@ -146,14 +154,15 @@ final class PushNotice {
                 actions(o.optJSONArray("actions")),
                 privateChat,
                 Math.max(0, messageId),
-                false);
+                false,
+                timer != null ? timer.toString() : "");
     }
 
     /** A message that is not a notice (sent to the topic by hand): shown as it is. */
     static PushNotice plain(String id, String title, String body) {
         return new PushNotice(id == null ? "" : id, PushCategories.GENERAL, "",
                 title == null || title.isEmpty() ? "Jarvis" : title, body == null ? "" : body,
-                3, "", "", "", false, "", "", Collections.<Action>emptyList(), false, 0, false);
+                3, "", "", "", false, "", "", Collections.<Action>emptyList(), false, 0, false, "");
     }
 
     private static List<Action> actions(JSONArray list) {
@@ -217,6 +226,16 @@ final class PushNotice {
     /** An alarm or phone-targeted timer that should ring on the Android alarm stream. */
     boolean isAlarmRing() {
         return "timers".equals(category) && ("alarm".equals(kind) || ringPhone || priority >= 5);
+    }
+
+    /**
+     * The data-only signal that a timer changed on the server (added,
+     * updated, paused, resumed or cancelled): the phone keeps its local
+     * schedule in step so the timer still rings when the hub cannot announce
+     * it, and shows nothing ({@link LocalTimerStore}).
+     */
+    boolean isTimerSync() {
+        return "timer_sync".equals(kind);
     }
 
     /**

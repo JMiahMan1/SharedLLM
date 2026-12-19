@@ -231,4 +231,40 @@ public class PushNoticeTest {
                 + "\"data\":{\"ring_phone\":true,\"emoji\":\"🥚\"}}");
         assertTrue(phoneTimer.isAlarmRing());
     }
+
+    @Test
+    public void aTimerSyncSignalCarriesTheRecordAndShowsNothing() {
+        PushNotice n = PushNotice.parse("{\"id\":\"s1\",\"category\":\"timers\",\"kind\":\"timer_sync\","
+                + "\"title\":\"Timer updated\",\"body\":\"'Wake up' is set and saved on your devices.\","
+                + "\"priority\":2,\"tag\":\"timer-sync:t1\",\"data\":{\"timer\":{\"timer_id\":\"t1\","
+                + "\"type\":\"alarm\",\"expires_at\":\"2026-12-19T12:00:00Z\","
+                + "\"status\":\"active\",\"version\":3}}}");
+        assertTrue(n.isTimerSync());
+        // Data-only: never the alarm stream (that is the server's firing notice).
+        assertFalse(n.isAlarmRing());
+        assertTrue(n.timerJson.contains("\"timer_id\":\"t1\""));
+        assertTrue(n.timerJson.contains("\"version\":3"));
+        // The record parses with the same rules the store uses.
+        LocalTimerRules.Record r = LocalTimerRules.parse(n.timerJson);
+        assertEquals("t1", r.timerId);
+        assertEquals(LocalTimerRules.STATUS_ACTIVE, r.status);
+    }
+
+    @Test
+    public void timerJsonIsEmptyForEverythingElse() {
+        assertEquals("", PushNotice.parse(CHAT).timerJson);
+        assertFalse(PushNotice.parse(CHAT).isTimerSync());
+        // The kind alone identifies the signal, data or not.
+        assertTrue(PushNotice.parse("{\"kind\":\"timer_sync\",\"title\":\"x\",\"body\":\"y\",\"data\":{}}")
+                .isTimerSync());
+        assertEquals("", PushNotice.plain("p1", "T", "B").timerJson);
+    }
+
+    @Test
+    public void aPreviewKeepsTheTimerRecord() {
+        PushNotice n = PushNotice.parse("{\"id\":\"s2\",\"category\":\"timers\",\"kind\":\"timer_sync\","
+                + "\"title\":\"Timer updated\",\"body\":\"b\",\"data\":{\"timer\":{\"timer_id\":\"t2\"}}}");
+        assertEquals(n.timerJson, n.withPreview("decrypted").timerJson);
+        assertTrue(n.withPreview("decrypted").isTimerSync());
+    }
 }
