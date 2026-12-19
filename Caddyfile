@@ -538,6 +538,12 @@ http://{$MUSIC_ASSISTANT_EXTERNAL_HOST:music.invalid} {
             import patient
         }
     }
+    # Settings > Alarms: the gateway forwards to identity and validates who may change whose settings.
+    handle /api/users/*/alarm-settings {
+        reverse_proxy gateway:11435 {
+            import patient
+        }
+    }
     handle /api/users* {
         reverse_proxy identity:8001 {
             import patient
