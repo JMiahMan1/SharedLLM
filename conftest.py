@@ -125,6 +125,7 @@ _TEST_ENV_DEFAULTS = {
     # pairing tests set it themselves, and the rest must not depend on a
     # developer's .env.
     "JARVIS_HOST": "",
+    "JARVIS_UI_URL": "",
     # ntfy (docs/PUSH.md): no token in tests, so nothing is published unless
     # a test sets one against its own fake server.
     "NTFY_URL": "http://localhost:2586",

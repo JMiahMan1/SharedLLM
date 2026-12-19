@@ -324,6 +324,7 @@ export function presentExport(
         const on = Object.keys(names).filter((k) => o[k] === true).map((k) => names[k]);
         return { at: null, item: { title: 'Nearby & offline', detail: on.length ? `On: ${on.join(', ')}` : 'Every part is off' } };
       },
+      alarm_settings: (r) => ({ at: when(r.updated_at), item: { title: 'Alarm settings', facts: settingsFacts(r.data) } }),
       activity_sharing: (r) => ({ at: null, item: { title: 'Activity sharing', facts: settingsFacts(r.data) } }),
       profile_sharing: (r) => {
         const areas = arr(obj(r.data).areas).map(sentence).filter(Boolean);
@@ -615,7 +616,7 @@ export function presentExport(
   const SERVICE_LABELS: Record<string, string> = { identity: 'Profile and settings', health: 'Health', bible: 'Bible', geo: 'Places, trips and steps' };
   const LABELS: Record<string, string> = {
     profile: 'Profile', avatar_image: 'Profile picture', theme: 'Theme', weather: 'Weather', calendar_settings: 'Calendar',
-    notification_preferences: 'Notifications', nearby_settings: 'Nearby & offline', activity_sharing: 'Activity sharing', profile_sharing: 'Profile sharing', dashboard_widgets: 'Dashboard',
+    notification_preferences: 'Notifications', nearby_settings: 'Nearby & offline', alarm_settings: 'Alarm settings', activity_sharing: 'Activity sharing', profile_sharing: 'Profile sharing', dashboard_widgets: 'Dashboard',
     workspace_sessions: 'Workspace sessions', workspace_chats: 'Workspace chats', assistant_conversations: 'Conversations with Jarvis',
     feature_usage: 'Features you use', screen_rules: 'Screen time rules', recommendation_lanes: 'Recommendations',
     screen_time_metrics: 'Screen time metrics', screen_time_requests: 'Screen time requests', guard_requests: 'App requests', unlock_requests: 'Unlock requests', chore_checks: 'Chores',
