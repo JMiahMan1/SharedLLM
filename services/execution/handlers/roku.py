@@ -13,6 +13,7 @@ For transport:
 """
 import asyncio
 import logging
+from typing import Any
 
 try:
     import device_discovery
@@ -24,6 +25,11 @@ except ImportError:
     from ..schemas import ExecutionResult
 
 from services.shared.ma_player import is_music_assistant_player
+
+try:
+    from services.common import ma_identity
+except ImportError:
+    from services.common import ma_identity  # type: ignore
 
 log = logging.getLogger("execution.roku")
 
@@ -171,12 +177,19 @@ def _ma_uri_type(query: str) -> str | None:
 
 
 async def roku_play_music(ha_url: str, ha_token: str, roku_entity: str, query: str,
-                          mass_config_entry_id: str = "", enqueue: str = "replace") -> ExecutionResult:
+                          mass_config_entry_id: str = "", enqueue: str = "replace",
+                          user_context: Any = None) -> ExecutionResult:
     """
     Play music on Roku using the two-part approach:
     1. Launch Media Assistant (782875) via ECP for the UI
     2. Call music_assistant/play_media on the MA player sibling for audio
+
+    ``user_context`` (optional, for backward compatibility) carries the
+    identified person: on the household Music Assistant the MA service calls
+    pass ``user`` so playback is filed under their account rather than the
+    household login. Calls straight to a person's own MA server use its token.
     """
+    act_as = ma_identity.act_as(user_context)
     log.info(f"[roku.music] Playing '{query}' on {roku_entity}")
 
     # Resolve MA config entry at runtime if not seeded
@@ -192,7 +205,7 @@ async def roku_play_music(ha_url: str, ha_token: str, roku_entity: str, query: s
         if ma_entity:
             result = await ha_client.call_service(
                 ha_url, ha_token, "music_assistant", "play_media", ma_entity,
-                {"media_id": query, "media_type": _ma_uri_type(query) or "track", "enqueue": enqueue},
+                {"media_id": query, "media_type": _ma_uri_type(query) or "track", "enqueue": enqueue, **act_as},
             )
             if result.get("ok"):
                 return ExecutionResult(status="SUCCESS", message=f"Playing '{query}' on {roku_entity} (MA only).", service="roku_music")
@@ -225,6 +238,7 @@ async def roku_play_music(ha_url: str, ha_token: str, roku_entity: str, query: s
                 "name": query,
                 "media_type": ["track", "artist", "album", "playlist"],
                 "limit": 1,
+                **act_as,
             },
             return_response=True,
         )
@@ -297,12 +311,22 @@ async def roku_play_music(ha_url: str, ha_token: str, roku_entity: str, query: s
     # Primary: use music_assistant.play_media service with library:// URI
     result = await ha_client.call_service(
         ha_url, ha_token, "music_assistant", "play_media", ma_entity,
-        {"media_id": play_media_id, "media_type": ma_media_type, "enqueue": enqueue},
+        {"media_id": play_media_id, "media_type": ma_media_type, "enqueue": enqueue, **act_as},
     )
     if result.get("ok"):
         return ExecutionResult(status="SUCCESS", message=f"Playing '{song_name}' on {roku_entity}.", service="roku_music")
 
-    # Fallback: try core media_player.play_media
+    # Fallback: try core media_player.play_media. A generic media_player call
+    # cannot impersonate the person on Music Assistant, so do not silently fall
+    # back to the household account when a person's MA identity is in play:
+    # report the failure instead of attributing their play to someone else.
+    if act_as:
+        return ExecutionResult(
+            status="FAILURE",
+            message=(f"Music Assistant refused to play '{song_name}' as the identified person "
+                     f"on {roku_entity}: {result.get('error') or 'no reason given'}"),
+            service="roku_music", detail=result,
+        )
     result = await ha_client.call_service(
         ha_url, ha_token, "media_player", "play_media", ma_entity,
         {"media_content_id": play_media_id, "media_content_type": "music"},

@@ -4011,27 +4011,36 @@ async def _speaker_record(query: str) -> dict | None:
 
 
 async def _recognised_speaker(query: str) -> str | None:
-    """Who said ``query`` at a voice satellite just now (services/common/voice_speaker)."""
+    """Confidently identified speaker for ``query``, else None (uncertain voice does not name anyone)."""
+    from services.common import voice_speaker
+
     record = await _speaker_record(query)
-    return record.get("username") if record else None
+    speaker, _reason = voice_speaker.confident_speaker(record)
+    return speaker
 
 
 def apply_voice_identity(body: dict, record: dict | None, voice_context: dict | None) -> str | None:
     """Name who a request is from, in the fixed order, for identity's resolve.
 
-    1. The speaker the voice identified (``voice_id``).
+    1. The speaker the voice confidently identified (``voice_id``). A missing,
+       below-threshold, tied or low-margin recognition is never trusted: it is
+       treated as unidentified so the request uses the satellite/device default,
+       or the household/system default account when the device is shared.
     2. Else, at a voice satellite, the satellite itself (``voice_device``):
-       identity answers with the person an admin assigned it to, if any.
-    3. Else nothing: the request goes on as the household (the default user).
+       identity answers with the person an admin assigned it to when there is
+       exactly one, else the default account.
+    3. Else nothing: the request goes on as the household (default account).
 
     A client never names itself: ``voice_device`` is dropped from the body and
     set only from an internal caller's voice context. An API key outranks all
     of this (the caller leaves ``record`` None). Returns the identified speaker.
     """
+    from services.common import voice_speaker
+
     body.pop("voice_device", None)
     if body.get("api_key"):
         return None
-    speaker = record.get("username") if record else None
+    speaker, _reason = voice_speaker.confident_speaker(record) if record else (None, "voice-unavailable")
     if speaker:
         body["voice_id"] = speaker
     elif voice_context and voice_context.get("satellite"):
@@ -4061,6 +4070,15 @@ def voice_decision(identified_by: str | None, user: str | None, satellite: str |
         f"top={score(0)} second={score(1)} threshold={record.get('threshold', '-')} "
         f"margin={record.get('margin', '-')} speech={f'{speech}s' if speech is not None else '-'}"
     )
+    if decision == "default":
+        from services.common import voice_speaker
+
+        if record:
+            _name, why = voice_speaker.confident_speaker(record)
+            reason = why if why and why not in ("voice-unavailable", "no-speaker-recognised") else "voice-uncertain-or-unavailable"
+        else:
+            reason = "voice-unavailable"
+        line += f" fallback=default-account reason={reason}"
     return decision, line
 
 
@@ -4946,12 +4964,19 @@ async def _fast_drop_in_answer(query: str, creds: Any, voice_context: dict | Non
     payload = dict(match.get("payload") or {})
     target = payload.get("target_room")
 
-    # Forward what execution's UserContext reads, including who is asking and how
-    # (identified_by / via limit a voice request to the entities exposed to voice).
-    user_context = {
-        field: getattr(creds, field, None)
-        for field in ("user", "is_admin", "identified_by", "via", "ha_url", "ha_token")
-    }
+    # Forward everything execution's UserContext reads, including who is asking
+    # and how (identified_by / via limit a voice request), and the person's
+    # own media accounts (Music Assistant / Audiobookshelf credentials) so a
+    # drop-in or call never borrows the household media account.
+    if hasattr(creds, "model_dump"):
+        user_context = creds.model_dump()
+    elif isinstance(creds, dict):
+        user_context = dict(creds)
+    else:
+        user_context = {
+            field: getattr(creds, field, None)
+            for field in ("user", "is_admin", "identified_by", "via", "ha_url", "ha_token")
+        }
     satellite = (voice_context or {}).get("satellite") or getattr(creds, "voice_satellite", None)
     user_context["voice_satellite"] = satellite
 

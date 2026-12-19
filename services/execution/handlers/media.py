@@ -596,6 +596,7 @@ async def _play_music_via_ha(req: MediaPlayRequest, entity_id: str, ctx, correct
         log.info(f"[media/play] Detected Roku device, using Roku music handler for query '{req.query}'")
         return await roku_handler.roku_play_music(
             ctx.ha_url, ctx.ha_token, entity_id, req.query or "", mass_entry, enqueue=req.enqueue or "replace",
+            user_context=ctx,
         )
 
     mass_entity = await resolve_mass_entity(ctx, entity_id)
@@ -749,7 +750,10 @@ async def _global_setting(key: str) -> str:
 async def _library_names(ctx, mass_entry: str, kind: str, limit: int) -> list[dict]:
     from . import mass_ha_client
 
-    items = await mass_ha_client.get_library(ctx.ha_url, ctx.ha_token, kind, limit=limit, mass_entry_id=mass_entry)
+    act_as = ma_identity.act_as(ctx)
+    extra = {"act_as": act_as} if act_as else {}
+    items = await mass_ha_client.get_library(ctx.ha_url, ctx.ha_token, kind, limit=limit, mass_entry_id=mass_entry,
+                                             **extra)
     vocab_kind = {"artist": "artist", "playlist": "playlist"}.get(kind)
     if vocab_kind and items:
         media_vocabulary.remember(vocab_kind, (i.get("name") for i in items))
@@ -967,8 +971,10 @@ async def play_web_audio(video_url: str, entity_id: str, ctx) -> ExecutionResult
     log.info(f"[media.audio] YouTube audio of {title!r} on {target} ({'Music Assistant' if via_ma else 'the player'})")
     if via_ma:
         result = await ha_client.call_service(ctx.ha_url, ctx.ha_token, "music_assistant", "play_media", target,
-                                              {"media_id": stream_url, "enqueue": "replace"})
+                                              {"media_id": stream_url, "enqueue": "replace", **ma_identity.act_as(ctx)})
     else:
+        # A plain media_player (not a Music Assistant player) has no MA account
+        # to act as; play directly, which is the household/device fallback.
         result = await ha_client.call_service(ctx.ha_url, ctx.ha_token, "media_player", "play_media", target,
                                               {"media_content_id": stream_url, "media_content_type": "music"})
     if result.get("ok"):
@@ -979,23 +985,114 @@ async def play_web_audio(video_url: str, entity_id: str, ctx) -> ExecutionResult
                            detail={"reason": result.get("error"), "entity_id": target})
 
 
+async def _play_url_via_own_ma(ctx, entity_id: str, url: str, label: str) -> ExecutionResult | None:
+    """Play a URL straight on the person's own Music Assistant server.
+
+    Only when they configured their own MA (``mass_server == "own"`` with
+    `mass_url`/`mass_token`). Returns None when this entity is not one of their
+    MA players, so a plain speaker still falls back to `media_player.play_media`.
+    A failing own server is reported, never silently redirected to the
+    household account.
+    """
+    if not (getattr(ctx, "mass_server", None) == "own" and getattr(ctx, "mass_url", None)
+            and getattr(ctx, "mass_token", None)):
+        return None
+    from . import mass_client
+
+    try:
+        player = mass_client.match_player(await mass_client.get_players(ctx.mass_url, ctx.mass_token), entity_id)
+    except (mass_client.MACommandError, mass_client.MASearchError) as e:
+        return ExecutionResult(
+            status="FAILURE", service="media_play",
+            message=f"Your own Music Assistant did not answer: {e}",
+            detail={"route": "mass_direct", "reason": str(e)},
+        )
+    if player is None or not player.get("player_id"):
+        return None
+    try:
+        await mass_client.play_media(ctx.mass_url, ctx.mass_token, player["player_id"], url, "play")
+    except (mass_client.MACommandError, mass_client.MASearchError) as e:
+        return ExecutionResult(
+            status="FAILURE", service="media_play",
+            message=f"Your own Music Assistant refused to play this on {entity_id}: {e}",
+            detail={"route": "mass_direct", "reason": str(e)},
+        )
+    return ExecutionResult(
+        status="SUCCESS", message=await _play_message(ctx, entity_id, label), service="media_play",
+        detail={"route": "mass_direct", "player_id": player["player_id"], "uri": url},
+    )
+
+
+async def _play_url_via_person_ma(ctx, entity_id: str, url: str, media_type: str, label: str) -> ExecutionResult | None:
+    """Play a URL through the identified person's Music Assistant when the target is MA.
+
+    On the household MA server the relayed music_assistant.play_media call names
+    the person (``user``) so playback is filed under their account; if MA
+    refuses, the failure is returned instead of trying a plain media_player call
+    that would play under the household login. A person's own MA server uses
+    their own token directly. Returns None for a plain (non-MA) device, whose
+    ordinary media_player path is the documented household/device fallback; a
+    household request with no identified person also uses that plain path.
+    """
+    own = await _play_url_via_own_ma(ctx, entity_id, url, label)
+    if own is not None:
+        return own
+    act_as = ma_identity.act_as(ctx)
+    if not act_as:
+        return None
+    target = await resolve_mass_entity(ctx, entity_id)
+    is_ma = target != entity_id or await _is_ma_entity(ctx, target)
+    if not is_ma:
+        return None
+    result = await ha_client.call_service(
+        ctx.ha_url, ctx.ha_token, "music_assistant", "play_media", target,
+        {"media_id": url, "media_type": media_type, "enqueue": "play", **act_as},
+    )
+    if result.get("ok"):
+        return ExecutionResult(
+            status="SUCCESS", message=await _play_message(ctx, entity_id, label), service="media_play",
+            detail={"route": "music_assistant", "entity_id": target},
+        )
+    return ExecutionResult(
+        status="FAILURE", service="media_play",
+        message=(f"Music Assistant refused to play this as the identified person on {entity_id}: "
+                 f"{result.get('error') or 'no reason given'}"),
+        detail=result,
+    )
+
+
 async def play_podcast(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionResult:
     """Play podcast via Music Assistant or URL."""
     from . import roku as roku_handler
 
     if req.query and req.query.startswith(("http://", "https://")):
         # Direct podcast URL
+        act_as = ma_identity.act_as(ctx)
         is_roku = await roku_handler.is_roku_device(ctx.ha_url, ctx.ha_token, entity_id)
         if is_roku:
             ma_entity = await roku_handler.find_ma_player_sibling(ctx.ha_url, ctx.ha_token, entity_id)
             if ma_entity:
+                own = await _play_url_via_own_ma(ctx, ma_entity, req.query, "podcast")
+                if own is not None:
+                    return own
                 result = await ha_client.call_service(
                     ctx.ha_url, ctx.ha_token, "music_assistant", "play_media", ma_entity,
-                    {"media_id": req.query, "media_type": "track", "enqueue": "play"},
+                    {"media_id": req.query, "media_type": "track", "enqueue": "play", **act_as},
                 )
                 if result.get("ok"):
                     return ExecutionResult(status="SUCCESS", message=await _play_message(ctx, entity_id, "podcast"),
                                            service="media_play")
+                if act_as:
+                    return ExecutionResult(
+                        status="FAILURE", service="media_play",
+                        message=(f"Music Assistant refused to play the podcast as the identified person on "
+                                 f"{entity_id}: {result.get('error') or 'no reason given'}"),
+                        detail=result,
+                    )
+        else:
+            via_person_ma = await _play_url_via_person_ma(ctx, entity_id, req.query, "track", "podcast")
+            if via_person_ma is not None:
+                return via_person_ma
         result = await ha_client.call_service(
             ctx.ha_url, ctx.ha_token, "media_player", "play_media", entity_id,
             {"media_content_id": req.query, "media_content_type": "audio"},
@@ -1069,6 +1166,7 @@ async def play_podcast(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionR
     if is_roku:
         return await roku_handler.roku_play_music(
             ctx.ha_url, ctx.ha_token, entity_id, req.query or "", mass_entry, enqueue=req.enqueue or "replace",
+            user_context=ctx,
         )
 
     mass_entity = await resolve_mass_entity(ctx, entity_id)
@@ -1081,6 +1179,7 @@ async def play_podcast(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionR
                 "name": sq,
                 "media_type": ["podcast", "episode"],
                 "limit": 5,
+                **ma_identity.act_as(ctx),
             },
             return_response=True,
         )
@@ -1100,7 +1199,7 @@ async def play_podcast(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionR
                 if uri:
                     result = await ha_client.call_service(
                         ctx.ha_url, ctx.ha_token, "music_assistant", "play_media", mass_entity,
-                        {"media_id": uri, "enqueue": "play"},
+                        {"media_id": uri, "enqueue": "play", **ma_identity.act_as(ctx)},
                     )
                     if result.get("ok"):
                         return ExecutionResult(status="SUCCESS", message=await _play_message(ctx, entity_id,
@@ -1116,6 +1215,7 @@ async def play_podcast(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionR
             "name": req.query,
             "media_type": ["track"],
             "limit": 5,
+            **ma_identity.act_as(ctx),
         },
         return_response=True,
     )
@@ -1128,7 +1228,7 @@ async def play_podcast(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionR
             if uri:
                 result = await ha_client.call_service(
                     ctx.ha_url, ctx.ha_token, "music_assistant", "play_media", mass_entity,
-                    {"media_id": uri, "enqueue": "play"},
+                    {"media_id": uri, "enqueue": "play", **ma_identity.act_as(ctx)},
                 )
                 if result.get("ok"):
                     return ExecutionResult(status="SUCCESS", message=await _play_message(ctx, entity_id,
@@ -1157,14 +1257,17 @@ async def play_podcast(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionR
                         if query_slug in clean_href and any(href.lower().endswith(ext) for ext in (".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wav")):
                             full_file_url = f"{nc_url.rstrip('/')}{href}"
                             log.info(f"[media/podcast] Found podcast in Nextcloud: {full_file_url}")
+                            label = f"podcast '{req.query}' from Nextcloud"
+                            via_person_ma = await _play_url_via_person_ma(ctx, entity_id, full_file_url, "track", label)
+                            if via_person_ma is not None:
+                                return via_person_ma
                             res = await ha_client.call_service(
                                 ctx.ha_url, ctx.ha_token, "media_player", "play_media", entity_id,
                                 {"media_content_id": full_file_url, "media_content_type": "music"}
                             )
                             if res.get("ok"):
                                 return ExecutionResult(status="SUCCESS", message=await _play_message(ctx, entity_id,
-                                          f"podcast '{req.query}' from Nextcloud"),
-                                                       service="media_play")
+                                          label), service="media_play")
     except Exception as e:
         log.debug(f"[media/podcast] Nextcloud podcast search error: {e}")
 
@@ -1212,6 +1315,9 @@ async def play_url(req: MediaPlayRequest, entity_id: str, ctx) -> ExecutionResul
     url = req.media_content_id or req.query
     content_type = req.media_content_type or "url"
 
+    via_person_ma = await _play_url_via_person_ma(ctx, entity_id, url, "track", "URL")
+    if via_person_ma is not None:
+        return via_person_ma
     result = await ha_client.call_service(
         ctx.ha_url, ctx.ha_token, "media_player", "play_media", entity_id,
         {"media_content_id": url, "media_content_type": content_type},

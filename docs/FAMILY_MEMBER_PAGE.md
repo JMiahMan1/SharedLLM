@@ -164,6 +164,12 @@ it, and it links on here.
 | Faith & growth | weekly recap, praying for …, talk journal, suggestion lanes | existing cards |
 | Devices (father, admin) | each device: model, Android and build, app version and build, last seen, address, first seen, battery; protection the phone reported (device admin, device owner, Accessibility guard, web filter allowed and running, usage access); tamper reports; which parents set an offline code | `/api/family/member/{u}/devices` |
 
+### Shared voice devices and media accounts
+
+Hub/voice satellites, speakers and TVs are assigned under **Admin > Users & Devices > Voice satellites, speakers & TVs**, not on a member's page. One device may be assigned to one person or to several people (for example both parents sharing a kitchen satellite); removing everyone marks it shared. HomeHub sync updates labels and rooms only and preserves the assignment rows (`HubDeviceAssignment`).
+
+A confident voice match always selects that person. If the voice is missing or uncertain (below threshold, tied/ambiguous candidates, low margin), a device with exactly one assigned person uses that configured owner; shared and multi-person devices use the household/system default account, never an arbitrary assignee. The same identity decides media account attribution: Music Assistant and Audiobookshelf playback use the identified person's own server/credentials or their account on the household Music Assistant, and default to the household account when identity falls back. Details and API fields are in `VOICE_RECOGNITION.md` and `MEDIA_PLAYER.md`.
+
 Charts are recharts (`components/member/charts.tsx`): one sky hue for the
 measure, amber plus the words "over the limit" for a status, a dashed limit
 or goal line, a dotted average, a tooltip on every bar, a text summary and a

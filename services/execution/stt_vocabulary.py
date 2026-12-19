@@ -239,13 +239,17 @@ async def music_names(ctx) -> dict[str, list[str]]:
 
 async def _ma_library(ctx, source, kind: str) -> list[str]:
     if source.route == "hub":
+        from services.common import ma_identity
         from services.execution.handlers import mass_ha_client
 
+        act_as = ma_identity.act_as(ctx)
+        extra = {"act_as": act_as} if act_as else {}
         items: list[dict] = []
         for order in ("play_count_desc", ""):
             try:
                 items = await mass_ha_client.get_library(ctx.ha_url, ctx.ha_token, kind, limit=MAX_PER_KIND,
-                                                         order_by=order, mass_entry_id=source.entry_id)
+                                                         order_by=order, mass_entry_id=source.entry_id,
+                                                         **extra)
             except Exception as exc:
                 log.info("[vocabulary] Music Assistant %s list (order %r) failed: %s", kind, order or "none", exc)
                 items = []

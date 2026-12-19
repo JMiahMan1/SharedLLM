@@ -2090,8 +2090,14 @@ export const api = {
     return resp.data?.devices ?? [];
   },
 
-  /** Admin: assign a shared device to a person (null: shared) and/or a room. */
-  async assignHubDevice(deviceKey: string, change: { owner_username?: string | null; room?: string | null }): Promise<HubDevice> {
+  /** Admin: assign a shared device to one or more people and/or a room. */
+  async assignHubDevice(deviceKey: string, change: {
+    owner_username?: string | null;
+    assigned_usernames?: string[];
+    add_assigned_username?: string;
+    remove_assigned_username?: string;
+    room?: string | null;
+  }): Promise<HubDevice> {
     const resp = await apiClient.patch(`/api/admin/hub-devices/${encodeURIComponent(deviceKey)}`, change);
     return resp.data;
   },

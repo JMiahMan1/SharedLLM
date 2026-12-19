@@ -3926,7 +3926,8 @@ async def _resolve_mass_ha_creds(user_id: str) -> dict[str, Any]:
         return creds
 
 
-async def _get_ma_playlists_via_ha(ha_url: str, ha_token: str, mass_entry_id: str = "", limit: int = 50) -> list[dict[str, Any]]:
+async def _get_ma_playlists_via_ha(ha_url: str, ha_token: str, mass_entry_id: str = "", limit: int = 50,
+                                   act_as: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Get MA playlists via HA's music_assistant.get_library service."""
     if not ha_url or not ha_token:
         return []
@@ -3937,6 +3938,8 @@ async def _get_ma_playlists_via_ha(ha_url: str, ha_token: str, mass_entry_id: st
     }
     if mass_entry_id:
         service_data["config_entry_id"] = mass_entry_id
+    if act_as:
+        service_data.update(act_as)
 
     result = await ha_client.call_service(
         ha_url, ha_token, "music_assistant", "get_library", entity_id="",
@@ -3967,7 +3970,8 @@ async def _get_ma_playlists_via_ha(ha_url: str, ha_token: str, mass_entry_id: st
     ]
 
 
-async def _get_ma_recent_via_ha(ha_url: str, ha_token: str, mass_entry_id: str = "", limit: int = 25) -> list[dict[str, Any]]:
+async def _get_ma_recent_via_ha(ha_url: str, ha_token: str, mass_entry_id: str = "", limit: int = 25,
+                                act_as: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Get MA recently played via HA's music_assistant.get_library service (tracks)."""
     if not ha_url or not ha_token:
         return []
@@ -3979,6 +3983,8 @@ async def _get_ma_recent_via_ha(ha_url: str, ha_token: str, mass_entry_id: str =
     }
     if mass_entry_id:
         service_data["config_entry_id"] = mass_entry_id
+    if act_as:
+        service_data.update(act_as)
 
     result = await ha_client.call_service(
         ha_url, ha_token, "music_assistant", "get_library", entity_id="",
@@ -4017,17 +4023,29 @@ async def get_ma_playlists(user_id: str = ""):
         mass_url = creds.get("mass_url") or ""
         mass_token = creds.get("mass_token") or ""
 
+        from services.common import ma_identity
+
         if mass_url and mass_token:
             from services.execution.handlers.mass_client import get_playlists as _direct_playlists
-            playlists = await _direct_playlists(mass_url, mass_token)
-            if playlists:
+            try:
+                playlists = await _direct_playlists(mass_url, mass_token)
+            except Exception as e:
+                if creds.get("mass_server") == "own":
+                    return {"status": "FAILURE", "playlists": [],
+                            "notice": ma_identity.unreachable_message(creds, str(e))}
+                raise
+            if playlists or creds.get("mass_server") == "own":
                 return {"status": "SUCCESS", "playlists": playlists}
 
         ha_url = creds.get("ha_url") or ""
         ha_token = creds.get("ha_token") or ""
         mass_entry_id = creds.get("mass_config_entry_id", "") or ""
         if ha_url and ha_token:
-            playlists = await _get_ma_playlists_via_ha(ha_url, ha_token, mass_entry_id)
+            act_as = ma_identity.act_as(creds)
+            if act_as:
+                playlists = await _get_ma_playlists_via_ha(ha_url, ha_token, mass_entry_id, act_as=act_as)
+            else:
+                playlists = await _get_ma_playlists_via_ha(ha_url, ha_token, mass_entry_id)
             return {"status": "SUCCESS", "playlists": playlists}
 
         return {"status": "FAILURE", "playlists": [], "notice": f"No Music Assistant credentials for user '{user_id}'."}
@@ -4047,17 +4065,29 @@ async def get_ma_recent(user_id: str = ""):
         mass_url = creds.get("mass_url") or ""
         mass_token = creds.get("mass_token") or ""
 
+        from services.common import ma_identity
+
         if mass_url and mass_token:
             from services.execution.handlers.mass_client import get_recent as _direct_recent
-            recent = await _direct_recent(mass_url, mass_token)
-            if recent:
+            try:
+                recent = await _direct_recent(mass_url, mass_token)
+            except Exception as e:
+                if creds.get("mass_server") == "own":
+                    return {"status": "FAILURE", "recent": [],
+                            "notice": ma_identity.unreachable_message(creds, str(e))}
+                raise
+            if recent or creds.get("mass_server") == "own":
                 return {"status": "SUCCESS", "recent": recent}
 
         ha_url = creds.get("ha_url") or ""
         ha_token = creds.get("ha_token") or ""
         mass_entry_id = creds.get("mass_config_entry_id", "") or ""
         if ha_url and ha_token:
-            recent = await _get_ma_recent_via_ha(ha_url, ha_token, mass_entry_id)
+            act_as = ma_identity.act_as(creds)
+            if act_as:
+                recent = await _get_ma_recent_via_ha(ha_url, ha_token, mass_entry_id, act_as=act_as)
+            else:
+                recent = await _get_ma_recent_via_ha(ha_url, ha_token, mass_entry_id)
             return {"status": "SUCCESS", "recent": recent}
 
         return {"status": "FAILURE", "recent": [], "notice": f"No Music Assistant credentials for user '{user_id}'."}
@@ -4083,9 +4113,22 @@ async def get_ma_library(user_id: str = "", media_type: str = "TRACKS", offset: 
                 f"Browsing the Music Assistant library needs Home Assistant credentials, and user "
                 f"'{user_id}' has none (MA credentials alone only cover search and direct reads)."
             )
+        from services.common import ma_identity
+
+        if creds.get("mass_server") == "own":
+            # The HA integration browses the household server and cannot act as
+            # a person's own server; fail rather than show/play household data.
+            raise ServiceNotConfiguredError(
+                ma_identity.unreachable_message(
+                    creds, "browsing the music library is not available through the household Home Assistant proxy")
+            )
 
         from services.execution.handlers.mass_ha_client import get_library as _ma_get_library
-        items = await _ma_get_library(ha_url, ha_token, media_type, limit=limit, offset=offset, search=search, order_by=order_by, mass_entry_id=mass_entry_id)
+        act_as = ma_identity.act_as(creds)
+        kwargs: dict[str, Any] = {}
+        if act_as:
+            kwargs["act_as"] = act_as
+        items = await _ma_get_library(ha_url, ha_token, media_type, limit=limit, offset=offset, search=search, order_by=order_by, mass_entry_id=mass_entry_id, **kwargs)
         return {"status": "SUCCESS", "items": items, "media_type": media_type, "offset": offset, "limit": limit}
     except ServiceNotConfiguredError as e:
         log.warning(f"[ma/browse] {e}")
@@ -4109,6 +4152,8 @@ async def search_ma(user_id: str = "", query: str = "", media_type: str = "", li
         # MA REST /api endpoint are unreliable in MA 2.9.x). Return its results directly,
         # including an empty list when there are no matches. Do NOT fall through to HA
         # on an empty result, which previously produced spurious FAILURE responses.
+        from services.common import ma_identity
+
         if mass_url and mass_token:
             from services.execution.handlers.mass_client import search as _direct_search
             try:
@@ -4122,15 +4167,23 @@ async def search_ma(user_id: str = "", query: str = "", media_type: str = "", li
                 )
                 return {"status": "SUCCESS", "results": results, "query": query, "source": "music_assistant"}
             except Exception as e:
+                if creds.get("mass_server") == "own":
+                    # A person's own Music Assistant failed: report it, never
+                    # silently fall back to the household server/account.
+                    return {"status": "FAILURE", "results": [],
+                            "notice": ma_identity.unreachable_message(creds, str(e))}
                 log.warning(f"[ma/search] direct MA search failed, falling back to HA: {e}")
 
-        # Fallback: HA music_assistant.search service
+        # Fallback: HA music_assistant.search service (same person's MA
+        # account when this is the household server)
         ha_url = creds.get("ha_url") or ""
         ha_token = creds.get("ha_token") or ""
         mass_entry_id = creds.get("mass_config_entry_id", "") or ""
         if ha_url and ha_token:
             from services.execution.handlers.mass_ha_client import search as _ma_search
-            results = await _ma_search(ha_url, ha_token, query, mass_entry_id=mass_entry_id, media_types=[media_type] if media_type else None, limit=limit, artist=artist, album=album, library_only=library_only)
+            act_as = ma_identity.act_as(creds)
+            extra: dict[str, Any] = {"act_as": act_as} if act_as else {}
+            results = await _ma_search(ha_url, ha_token, query, mass_entry_id=mass_entry_id, media_types=[media_type] if media_type else None, limit=limit, artist=artist, album=album, library_only=library_only, **extra)
             return {"status": "SUCCESS", "results": results, "query": query, "source": "ha"}
 
         return {"status": "FAILURE", "results": [], "notice": f"No Music Assistant credentials for user '{user_id}'."}

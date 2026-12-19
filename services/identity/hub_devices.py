@@ -31,7 +31,7 @@ from typing import Any
 from sqlmodel import Session, select
 
 from services.identity import device_archive
-from services.identity.models import Device, User
+from services.identity.models import Device, HubDeviceAssignment, User
 
 log = logging.getLogger("identity.hub_devices")
 
@@ -136,7 +136,49 @@ def sync(session: Session, devices: list[Any]) -> dict[str, int]:
     return {"added": added, "updated": updated, "reported": len(seen)}
 
 
-def read(device: Device, names: dict[str, str]) -> dict[str, Any]:
+def assigned_usernames(session: Session, device: Device) -> list[str]:
+    """All people assigned to a hub device, in the order they were added.
+
+    An older row that only has ``owner_username`` (from before multiple
+    assignments existed) counts as its one assigned person, so existing data and
+    HomeHub syncs need no destructive migration.
+    """
+    names: list[str] = []
+    if device.id is not None:
+        rows = session.exec(
+            select(HubDeviceAssignment)
+            .where(HubDeviceAssignment.device_id == device.id)
+            .order_by(HubDeviceAssignment.id)
+        ).all()
+        for row in rows:
+            name = (row.username or "").strip().lower()
+            if name and name not in names:
+                names.append(name)
+    if names:
+        return names
+    legacy = (device.owner_username or "").strip().lower()
+    return [legacy] if legacy else []
+
+
+def _write_assignments(session: Session, device: Device, usernames: list[str]) -> None:
+    """Replace a device's assignment rows and mirror the legacy single-owner field."""
+    if device.id is not None:
+        for old in session.exec(
+            select(HubDeviceAssignment).where(HubDeviceAssignment.device_id == device.id)
+        ).all():
+            session.delete(old)
+        # Flush the deletes before inserting the replacement rows so a person
+        # kept in the new list does not trip the (device_id, username) unique
+        # constraint during SQLAlchemy's batched commit ordering.
+        session.flush()
+        for name in usernames:
+            session.add(HubDeviceAssignment(device_id=device.id, username=name))
+    device.owner_username = usernames[0] if len(usernames) == 1 else None
+
+
+def read(session: Session, device: Device, names: dict[str, str]) -> dict[str, Any]:
+    assigned = assigned_usernames(session, device)
+    sole = assigned[0] if len(assigned) == 1 else None
     return {
         "device_key": device.device_key,
         "hardware_id": device.hardware_id,
@@ -144,9 +186,13 @@ def read(device: Device, names: dict[str, str]) -> dict[str, Any]:
         "kind": device.kind,
         "label": device.label,
         "entity_ids": entity_list(device),
-        "owner_username": device.owner_username,
-        "owner_name": names.get(device.owner_username or "") if device.owner_username else None,
-        "assignment": "person" if device.owner_username else "shared",
+        "owner_username": sole,
+        "owner_name": names.get(sole) if sole else None,
+        "assigned_usernames": assigned,
+        "assigned_people": [
+            {"username": name, "name": names.get(name, name)} for name in assigned
+        ],
+        "assignment": "person" if len(assigned) == 1 else ("multi" if assigned else "shared"),
         "room": device.room,
         "hub_area": device.hub_area,
         "manufacturer": device.manufacturer,
@@ -161,27 +207,79 @@ def listing(session: Session) -> list[dict[str, Any]]:
     rows = [d for d in session.exec(select(Device).where(Device.kind.in_(HUB_KINDS))).all() if is_hub_device(d)]  # type: ignore[attr-defined]
     order = {k: i for i, k in enumerate(HUB_KINDS)}
     rows.sort(key=lambda d: (order.get(d.kind, 9), (d.label or "").lower()))
-    return [read(d, names) for d in rows]
+    return [read(session, d, names) for d in rows]
+
+
+def _person(session: Session, raw: Any) -> str:
+    """Validate one username an admin wants to assign; return its normal form."""
+    name = str(raw).strip().lower() if raw is not None else ""
+    if not name:
+        raise HubDeviceError("Enter a person's username.", 422)
+    person = session.exec(select(User).where(User.username == name)).first()
+    if person is None:
+        raise HubDeviceError("No such person.", 422)
+    if person.is_system_default:
+        raise HubDeviceError("Leave it shared instead: shared devices already answer as the default user.", 422)
+    return name
 
 
 def assign(session: Session, device_key: str, body: dict[str, Any]) -> tuple[Device, list[dict[str, str]]]:
-    """Set a hub device's person (``owner_username``; None or "" is shared) and/or ``room``."""
+    """Set a hub device's assigned people and/or ``room``.
+
+    Assignment fields (send at most one):
+    * ``owner_username`` -- legacy single person; null/"" makes it shared;
+    * ``assigned_usernames`` -- replace the whole list of assigned people;
+    * ``add_assigned_username`` -- add one person without dropping the others;
+    * ``remove_assigned_username`` -- remove one person from the list.
+    """
     row = session.exec(select(Device).where(Device.device_key == device_key)).first()
     if row is None or not is_hub_device(row):
         raise HubDeviceError("No such shared device.", 404)
+    assign_fields = [
+        key for key in ("owner_username", "assigned_usernames",
+                        "add_assigned_username", "remove_assigned_username")
+        if key in body
+    ]
+    if len(assign_fields) > 1:
+        raise HubDeviceError(
+            "Send one of owner_username, assigned_usernames, add_assigned_username "
+            "or remove_assigned_username (plus room).", 422,
+        )
     changes = []
+    current = assigned_usernames(session, row)
+    updated = list(current)
+    field = "assigned_usernames"
     if "owner_username" in body:
-        owner = body.get("owner_username")
-        owner = str(owner).strip().lower() if owner else None
-        if owner:
-            person = session.exec(select(User).where(User.username == owner)).first()
-            if person is None:
-                raise HubDeviceError("No such person.", 422)
-            if person.is_system_default:
-                raise HubDeviceError("Leave it shared instead: shared devices already answer as the default user.", 422)
-        if owner != row.owner_username:
-            changes.append({"field": "owner_username", "change": f"{row.owner_username or 'shared'} -> {owner or 'shared'}"})
-            row.owner_username = owner
+        field = "owner_username"
+        raw = body.get("owner_username")
+        owner = _person(session, raw) if raw not in (None, "") else None
+        updated = [owner] if owner else []
+    elif "assigned_usernames" in body:
+        raw_list = body.get("assigned_usernames")
+        if not isinstance(raw_list, list):
+            raise HubDeviceError("assigned_usernames must be a list of usernames.", 422)
+        if len(raw_list) > 20:
+            raise HubDeviceError("A shared device can be assigned to at most 20 people.", 422)
+        updated = []
+        for raw in raw_list:
+            name = _person(session, raw)
+            if name not in updated:
+                updated.append(name)
+    elif "add_assigned_username" in body:
+        name = _person(session, body.get("add_assigned_username"))
+        if name not in updated:
+            updated.append(name)
+    elif "remove_assigned_username" in body:
+        raw = body.get("remove_assigned_username")
+        name = str(raw).strip().lower() if raw is not None else ""
+        if not name or name not in updated:
+            raise HubDeviceError("That person is not assigned to this device.", 422)
+        updated = [u for u in updated if u != name]
+    if updated != current:
+        def label(names: list[str]) -> str:
+            return ", ".join(names) if names else "shared"
+        changes.append({"field": field, "change": f"{label(current)} -> {label(updated)}"})
+        _write_assignments(session, row, updated)
     if "room" in body:
         room = _clean(body.get("room"), 60)
         if room != row.room:
@@ -196,7 +294,10 @@ def assign(session: Session, device_key: str, body: dict[str, Any]) -> tuple[Dev
 def owner_for(session: Session, entity_id: str | None) -> dict | None:
     """The hub device an entity belongs to, with its assignment; None when unknown.
 
-    ``username`` is the assigned person, or None when the device is shared.
+    ``username`` is the sole assigned person, or None when the device is shared
+    by several people or nobody. ``assigned_usernames`` always carries the full
+    list, so resolution can fall back to the default account deterministically
+    instead of guessing one of several people.
     """
     entity = (entity_id or "").strip()
     if not entity:
@@ -205,14 +306,15 @@ def owner_for(session: Session, entity_id: str | None) -> dict | None:
     with _lock:
         hit = _cache.get(entity)
         if hit and now - hit[0] < CACHE_TTL_S:
-            return dict(hit[1]) if hit[1] else None
+            return {**hit[1], "assigned_usernames": list(hit[1].get("assigned_usernames", []))} if hit[1] else None
     found = None
     pattern = f'%"{entity}"%'
     for row in session.exec(select(Device).where(Device.entity_ids.like(pattern))).all():  # type: ignore[attr-defined]
         if is_hub_device(row) and not row.revoked and entity in entity_list(row):
+            assigned = assigned_usernames(session, row)
             person = (
-                session.exec(select(User).where(User.username == row.owner_username)).first()
-                if row.owner_username else None
+                session.exec(select(User).where(User.username == assigned[0])).first()
+                if len(assigned) == 1 else None
             )
             found = {
                 "device_key": row.device_key,
@@ -223,11 +325,12 @@ def owner_for(session: Session, entity_id: str | None) -> dict | None:
                 "username": person.username if person else None,
                 "name": (person.display_name or person.username) if person else None,
                 "family_role": getattr(person, "family_role", None) if person else None,
+                "assigned_usernames": assigned,
             }
             break
     with _lock:
         _cache[entity] = (now, found)
-    return dict(found) if found else None
+    return {**found, "assigned_usernames": list(found.get("assigned_usernames", []))} if found else None
 
 
 def find_person(session: Session, name: str | None) -> User | None:
@@ -254,10 +357,12 @@ def person_devices(session: Session, name: str | None) -> dict[str, Any] | None:
     user = find_person(session, name)
     if user is None:
         return None
-    rows = session.exec(select(Device).where(Device.owner_username == user.username)).all()
+    rows = session.exec(select(Device)).all()
     devices = [
         {"kind": d.kind, "label": d.label, "entity_ids": entity_list(d), "room": d.room or d.hub_area}
-        for d in rows if is_hub_device(d) and not d.revoked and not d.archived_at
+        for d in rows
+        if is_hub_device(d) and not d.revoked and not d.archived_at
+        and user.username in assigned_usernames(session, d)
     ]
     return {"username": user.username, "name": user.display_name or user.username, "devices": devices}
 

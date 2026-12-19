@@ -299,3 +299,49 @@ def test_talk_request_target_room_normalized_without_tool():
     assert out["action"] == "talkrequest"
     assert out["payload"]["target_room"] == "Family"
     assert out["payload"]["action"] == "send"
+
+
+@pytest.mark.asyncio
+async def test_drop_in_forwards_person_media_credentials(monkeypatch):
+    """Per-person Music Assistant / Audiobookshelf credentials reach execution in the fast path."""
+    from contextlib import asynccontextmanager
+
+    from services.gateway import main
+    from services.gateway.schemas import ResolvedCredentials
+
+    sent = {}
+
+    class _Resp:
+        status = 200
+
+        async def json(self, content_type=None):
+            return {"message": "ok"}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class _Client:
+        def post(self, url, **kwargs):
+            sent.update(kwargs.get("json") or {})
+            return _Resp()
+
+    @asynccontextmanager
+    async def _borrow():
+        yield _Client()
+
+    monkeypatch.setattr(main, "borrow_http_client", _borrow)
+    creds = ResolvedCredentials(
+        user="parent-a", is_admin=True, identified_by="voice", via="assistant",
+        mass_url="http://ma.example.test:8095", mass_token="tok-a", mass_server="household",
+        mass_user_id="u-parent-a", audiobookshelf_url="http://abs.example.test",
+        audiobookshelf_user="parent-a", audiobookshelf_api_key="abs-key-a",
+    )
+    await main._fast_drop_in_answer("drop in on the kitchen", creds, {"satellite": "assist_satellite.den"})
+    ctx = sent["user_context"]
+    assert ctx["mass_user_id"] == "u-parent-a" and ctx["mass_server"] == "household"
+    assert ctx["mass_url"] == "http://ma.example.test:8095" and ctx["mass_token"] == "tok-a"
+    assert ctx["audiobookshelf_url"] == "http://abs.example.test" and ctx["audiobookshelf_api_key"] == "abs-key-a"
+    assert ctx["voice_satellite"] == "assist_satellite.den"

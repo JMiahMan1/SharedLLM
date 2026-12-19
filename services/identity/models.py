@@ -549,6 +549,25 @@ class Device(SQLModel, table=True):  # type: ignore
     hub_area: str | None = None
 
 
+class HubDeviceAssignment(SQLModel, table=True):  # type: ignore
+    """One person a shared hub device (voice satellite, speaker, TV) is assigned to.
+
+    A hub device may belong to several people (parents sharing a kitchen
+    satellite). ``Device.owner_username`` is kept for single-owner/backward
+    compatibility: it mirrors the sole assignee when there is exactly one and is
+    None when the device is shared by several or by nobody. An existing row with
+    only ``owner_username`` set is treated as a one-person assignment until it is
+    next edited (services/identity/hub_devices.py).
+    """
+    __table_args__ = (
+        UniqueConstraint("device_id", "username", name="uq_hubdeviceassignment_device_user"),
+        {"extend_existing": True},
+    )
+    id: int | None = Field(default=None, primary_key=True)
+    device_id: int = Field(foreign_key="device.id", index=True)
+    username: str = Field(foreign_key="user.username", index=True)
+
+
 class DeviceEvent(SQLModel, table=True):  # type: ignore
     """Append-only usage timeline for trends ("how often is the app used").
 

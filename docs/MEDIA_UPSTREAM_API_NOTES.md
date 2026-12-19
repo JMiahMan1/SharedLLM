@@ -550,3 +550,38 @@ the playback registry):
 * MA `recent` items carry `last_played: ""` and playlists `items: 0` on this
   install, so Jump back in orders MA items after dated ABS books and playlist
   rows say "Playlist" rather than a track count.
+
+## Per-person Music Assistant attribution (`act_as`, 2026-12-19)
+
+Music Assistant keeps play history and resume points per MA account, so a
+playback started through HomeHub's household MA integration must name the
+person's MA account. `services/common/ma_identity.py::act_as(creds)` returns
+`{"user": str(mass_user_id)}` only when `mass_server == "household"` and a
+`mass_user_id` exists; an own-server person or a household request returns `{}`
+(an own server is reached directly with that person's own `mass_url`/`mass_token`).
+
+- Pass `**ma_identity.act_as(ctx)` in the `service_data` of
+  `music_assistant.search`, `music_assistant.play_media` and
+  `music_assistant.get_library` when relaying through Home Assistant.
+  Playback/control starts covered: music HA/direct paths, podcast search and
+  play, web audio, Roku (`roku_play_music` optional `user_context`),
+  Audiobookshelf -> MA (`_dispatch_stream`, `_roku_play_audiobook`), media
+  finder searches/library names and STT vocabulary reads. Per `ma_identity.py`
+  comments this `user` argument is MA 2.10's impersonation argument on
+  `player_queues/play_media` and `music/search`; no live upstream re-probe was
+  performed for this change, and existing service contract tests remain the
+  source of truth.
+- Direct MA calls use the person's own `mass_url` and `mass_token`. A failure
+  on a person's own MA server (`search`, playlists, recent, direct URL/music
+  playback) returns `FAILURE` with `ma_identity.unreachable_message` and must
+  never fall back to the household HA proxy/MA account. `/browse` via HA is
+  refused for own-server users instead of showing household library data.
+- Plain `media_player.play_media` cannot impersonate an MA user; it remains the
+  documented fallback only for plain non-MA players (or household/no-identity
+  paths where no person is being impersonated). If an identified person's MA
+  call fails, return the refusal instead of retrying through plain
+  `media_player` under the household account.
+- Regression coverage: `services/execution/tests/test_media_act_as_paths.py`
+  (web audio, podcast, Roku, Audiobookshelf, direct URL/own server, own-server
+  failures and browse guard), `test_ma_acts_as_person.py`,
+  `test_audiobook_voice_controls.py`, `test_mass_search_fallback.py`.

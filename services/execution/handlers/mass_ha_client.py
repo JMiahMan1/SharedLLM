@@ -71,6 +71,7 @@ async def search(
     artist: str = "",
     album: str = "",
     library_only: bool = True,
+    act_as: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Search MA for media items via HA proxy.
 
@@ -97,6 +98,10 @@ async def search(
 
     if mass_entry_id:
         service_data["config_entry_id"] = mass_entry_id
+    if act_as:
+        # Music Assistant impersonation for the identified person on the
+        # household server (services/common/ma_identity.py).
+        service_data.update(act_as)
 
     if media_types:
         # MA HA integration expects lowercase media type strings as a list
@@ -180,6 +185,7 @@ async def get_library(
     search: str = "",
     order_by: str = "",
     mass_entry_id: str = "",
+    act_as: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Get library content from MA via HA proxy.
 
@@ -215,6 +221,8 @@ async def get_library(
         service_data["search"] = search
     if order_by:
         service_data["order_by"] = order_by
+    if act_as:
+        service_data.update(act_as)
 
     result = await _call_ha_ma_service(ha_url, ha_token, "get_library", service_data)
     if not result:
