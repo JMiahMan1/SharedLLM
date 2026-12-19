@@ -100,4 +100,53 @@ describe('the unified sign-in page (/oauth/authorize)', () => {
     expect(error.textContent).toMatch(/missing required parameters/i);
     expect(redirectBrowser).not.toHaveBeenCalled();
   });
+
+  // The browser only ever goes where the SERVER says: the query's redirect_uri
+  // is a request parameter an attacker controls, so it is never a fallback.
+  it('refuses to redirect when Identity does not say where to send the browser', async () => {
+    window.localStorage.setItem('jarvis_api_key', 'test-token');
+    server.use(
+      http.post('*/api/oauth/authorize', () =>
+        HttpResponse.json({ code: 'code-1', state: 'inner-state-1', expires_in: 60 }),
+      ),
+    );
+    renderPage(REQUEST);
+
+    const error = await screen.findByTestId('oauth-authorize-error');
+    expect(error.textContent).toMatch(/did not say where to send you back/i);
+    expect(redirectBrowser).not.toHaveBeenCalled();
+  });
+
+  it('refuses a redirect address this browser cannot use', async () => {
+    window.localStorage.setItem('jarvis_api_key', 'test-token');
+    server.use(
+      http.post('*/api/oauth/authorize', () =>
+        HttpResponse.json({ code: 'code-1', state: 'inner-state-1', redirect_uri: 'not a url', expires_in: 60 }),
+      ),
+    );
+    renderPage(REQUEST);
+
+    const error = await screen.findByTestId('oauth-authorize-error');
+    expect(error.textContent).toMatch(/cannot use/i);
+    expect(redirectBrowser).not.toHaveBeenCalled();
+  });
+
+  it('refuses a redirect on a protocol a browser will not follow', async () => {
+    window.localStorage.setItem('jarvis_api_key', 'test-token');
+    server.use(
+      http.post('*/api/oauth/authorize', () =>
+        HttpResponse.json({
+          code: 'code-1',
+          state: 'inner-state-1',
+          redirect_uri: 'javascript:alert(1)',
+          expires_in: 60,
+        }),
+      ),
+    );
+    renderPage(REQUEST);
+
+    const error = await screen.findByTestId('oauth-authorize-error');
+    expect(error.textContent).toMatch(/will not follow/i);
+    expect(redirectBrowser).not.toHaveBeenCalled();
+  });
 });

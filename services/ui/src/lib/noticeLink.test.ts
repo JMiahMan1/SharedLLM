@@ -4,6 +4,7 @@ import {
   NOTICE_ROUTES,
   focusNoun,
   focusSelector,
+  inAppPath,
   linkHref,
   noticeHref,
   routeOf,
@@ -64,6 +65,22 @@ describe('notice links (docs/PUSH.md, Deep links)', () => {
     }
     expect(focusNoun('msg-42')).toBe('message');
     expect(focusNoun('odd')).toBe('item');
+  });
+
+  it('keeps an in-app url on this app and nothing else', () => {
+    expect(inAppPath('/family?chat=t')).toBe('/family?chat=t');
+    // Percent-encoding stays inside the path — the browser never reads it as
+    // a new origin — so it is safe to keep.
+    expect(inAppPath('/%2Fevil.example')).toBe('/%2Fevil.example');
+    expect(inAppPath('//evil.example')).toBeNull();
+    expect(inAppPath('/\\evil.example')).toBeNull();
+    expect(inAppPath('https://evil.example')).toBeNull();
+    expect(inAppPath(undefined)).toBeNull();
+    // Browsers strip control characters from URLs, so "/<tab>/evil.example"
+    // would arrive as the protocol-relative "//evil.example": refuse those.
+    expect(inAppPath('/\t/evil.example')).toBeNull();
+    expect(inAppPath('/\n/family')).toBeNull();
+    expect(inAppPath('/family\u007f')).toBeNull();
   });
 
   it('selects the marked element safely', () => {

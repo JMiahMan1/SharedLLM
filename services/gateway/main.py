@@ -6757,14 +6757,20 @@ async def proxy_oauth_authorize(request: Request):
     The caller's own ``Authorization`` header (their API key) is forwarded —
     Identity is what decides whether that person may authorize the client, and
     the answer carries only the code, never the key (docs/UNIFIED_LOGIN.md).
+    The caller's resolved origin travels with the same trusted mechanism the
+    device routes use, so Identity's audit and rate limits see the browser's
+    address, not the gateway's. A body that is not JSON is the caller's error
+    (400), not a server fault (500).
     """
-    body = await request.json()
-    auth_header = request.headers.get("Authorization")
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"detail": "Request body must be valid JSON"})
     async with shared_http_client() as client:
         resp = await client.post(
             f"{IDENTITY_SVC}/api/oauth/authorize",
             json=body,
-            headers={"Authorization": auth_header} if auth_header else {},
+            headers=_panel_headers(request, forward_client_ip=True),
             timeout=aiohttp.ClientTimeout(total=10.0),
         )
         return await _proxy_json_response(resp)

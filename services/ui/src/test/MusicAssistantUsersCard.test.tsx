@@ -131,6 +131,47 @@ describe('Music Assistant accounts', () => {
     );
   });
 
+  it('keeps the Connect button reachable when the link status cannot be read', async () => {
+    let posted = false;
+    server.use(
+      listAccounts(),
+      http.get('*/api/media/music-assistant/hub-link/status', () =>
+        HttpResponse.json({ status: 'FAILURE', message: 'HomeHub unreachable' }, { status: 502 }),
+      ),
+      http.post('*/api/media/music-assistant/hub-link', () => {
+        posted = true;
+        return HttpResponse.json({ status: 'SUCCESS', instance_id: 'i1' });
+      }),
+    );
+    renderWithProviders(<MusicAssistantUsersCard />);
+    const user = userEvent.setup();
+
+    expect(await screen.findByText(/could not read the home assistant link status/i)).toBeInTheDocument();
+    // Not knowing the state must not lock the admin out of retrying the link.
+    await user.click(screen.getByTestId('ma-hub-link-connect'));
+
+    await waitFor(() => expect(posted).toBe(true));
+  });
+
+  it('says why Jarvis sign-in is not available', async () => {
+    server.use(
+      listAccounts(),
+      http.get('*/api/media/music-assistant/hub-link/status', () =>
+        HttpResponse.json({
+          status: 'SUCCESS',
+          connected: true,
+          hub_url: 'http://homehub.example.test:8123',
+          sso_available: false,
+          sso_reason:
+            'The Jarvis UI address is not configured (JARVIS_UI_URL, or JARVIS_HOST as its public address); see docs/UNIFIED_LOGIN.md.',
+        }),
+      ),
+    );
+    renderWithProviders(<MusicAssistantUsersCard />);
+
+    expect(await screen.findByTestId('ma-hub-link-sso-reason')).toHaveTextContent(/JARVIS_UI_URL/);
+  });
+
   it('relays the loopback browser sign-in warning from the hub', async () => {
     server.use(
       listAccounts(),

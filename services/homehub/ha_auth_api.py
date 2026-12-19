@@ -17,7 +17,6 @@ from __future__ import annotations
 import html
 import json
 import logging
-import os
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
@@ -74,6 +73,21 @@ def _message(message: str, status: int) -> JSONResponse:
     return JSONResponse({"message": message}, status_code=status)
 
 
+def _runtime_ui_url() -> str:
+    """Where a browser reaches the Jarvis UI: ``JARVIS_UI_URL``, else ``JARVIS_HOST``.
+
+    Both are operator-configured addresses. ``JARVIS_HOST`` is Jarvis's own
+    public address — the same origin Caddy serves the UI from — so it is a
+    safe deterministic fallback when ``JARVIS_UI_URL`` is unset. Nothing here
+    derives the address from the request (that would be an open redirect
+    waiting to happen), and when neither is set the sign-in leg stays off and
+    :meth:`SSOManager.unavailable_reason` says why (docs/UNIFIED_LOGIN.md).
+    """
+    from services.hub_url import runtime_str
+
+    return (runtime_str("JARVIS_UI_URL") or runtime_str("JARVIS_HOST") or "").strip().rstrip("/")
+
+
 def build_router(runtime: Any, auth: Any) -> APIRouter:
     router = APIRouter()
     ha = HAAuth(runtime.store, auth)
@@ -88,15 +102,22 @@ def build_router(runtime: Any, auth: Any) -> APIRouter:
     # configured identity provider and its UI address is known, /auth/authorize
     # sends the browser to Jarvis instead of showing the page below. Built
     # after the manager so the provider registry it consults already exists.
-    from services.homehub.service_logins_api import _runtime_str, default_hub_url
+    from services.hub_url import default_hub_url, runtime_str
 
     sso = SSOManager(
         ha,
         getattr(runtime, "auth_providers", None),
-        identity_url=(os.getenv("IDENTITY_SVC_URL") or "").strip().rstrip("/"),
-        ui_url=_runtime_str("JARVIS_UI_URL"),
+        identity_url=runtime_str("IDENTITY_SVC_URL"),
+        ui_url=_runtime_ui_url(),
         hub_url=default_hub_url(),
     )
+    if sso.identity_url and sso.hub_url and not sso.ui_url:
+        # Never a silent sign-in: say at startup why the hub serves its own page.
+        log.warning(
+            "Jarvis sign-in is disabled: JARVIS_UI_URL (or JARVIS_HOST as its public address) "
+            "is not set, so the hub does not know where a browser reaches the Jarvis UI. "
+            "See docs/UNIFIED_LOGIN.md."
+        )
     runtime.ha_sso = sso  # tests and the link-status route reach it here
 
     @router.post("/auth/token")

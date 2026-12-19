@@ -59,7 +59,27 @@ const OAuthAuthorize = () => {
           code_challenge: challenge,
           code_challenge_method: method,
         });
-        const url = new URL(data.redirect_uri || redirectUri);
+        // Follow only the redirect the server validated and returned. The
+        // query's redirect_uri was sent for validation, but falling back to
+        // it here would turn this page into an open redirect for any answer
+        // that omits the field — so a missing, malformed, or non-http(s)
+        // answer is an error shown to the person, never a navigation.
+        const target = typeof data.redirect_uri === 'string' ? data.redirect_uri : '';
+        if (!target) {
+          setError('Jarvis did not say where to send you back to. Close it and try again.');
+          return;
+        }
+        let url: URL;
+        try {
+          url = new URL(target);
+        } catch {
+          setError('Jarvis returned a redirect address this browser cannot use. Close it and try again.');
+          return;
+        }
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+          setError('Jarvis returned a redirect this browser will not follow. Close it and try again.');
+          return;
+        }
         url.searchParams.set('code', data.code);
         url.searchParams.set('state', data.state || state);
         redirectBrowser(url.toString());

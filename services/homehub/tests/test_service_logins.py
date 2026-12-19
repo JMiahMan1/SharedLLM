@@ -26,7 +26,7 @@ def parts(tmp_path):
 
 
 def test_a_service_login_is_its_own_non_admin_user_and_revocable(parts):
-    store, auth, ha = parts
+    _store, auth, ha = parts
     uid = ha.ensure_service_user("Music Assistant")
     assert ha.ensure_service_user("Music Assistant") == uid  # created once
     token = ha.create_long_lived_token(uid, "ma")
@@ -37,15 +37,17 @@ def test_a_service_login_is_its_own_non_admin_user_and_revocable(parts):
 
 
 class FakeMA:
-    def __init__(self, errors=None):
+    def __init__(self, errors=None, providers=None):
         self.entry = ConfigEntry("ma", "music_assistant")
         self.calls = []
         self.errors = errors or {}
+        self.providers = providers if providers is not None else [
+            {"domain": "spotify", "instance_id": "spotify--1"}, {"domain": "hass", "instance_id": "hass--x"}]
 
     async def command(self, command, **args):
         self.calls.append((command, args))
         if command == "config/providers":
-            return [{"domain": "spotify", "instance_id": "spotify--1"}, {"domain": "hass", "instance_id": "hass--x"}]
+            return self.providers
         if command == "config/providers/reconfigure":
             return {"flow_id": "f1", "type": "form", "errors": {}}
         if command == "config/flows/submit":
@@ -169,3 +171,107 @@ def test_ha_ws_commands_music_assistant_asks_for(tmp_path):
                 assert r["result"]["entities"][0] == {"ei": "light.desk", "pl": "wiz", "ai": "office"}
             if cmd == "config/auth/list":
                 assert "credentials" in r["result"][0] and r["result"][0]["credentials"] == []
+
+
+# -- Music Assistant link status (docs/UNIFIED_LOGIN.md: linked means pointed AT this hub) --------
+
+def _clear_hub_env(monkeypatch):
+    """The address must come only from what a test pins: the root conftest sets
+    EXECUTION_EXTERNAL_HOST=localhost for every test, and a leftover value here
+    would make the expected address disagree with the route's."""
+    for name in ("HOMEHUB_EXTERNAL_URL", "EXECUTION_EXTERNAL_HOST", "HOMEHUB_LOCAL_URL", "HOMEHUB_PORT"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def _link_status(tmp_path, monkeypatch, *, providers=None, with_driver=True, hub_env=None,
+                 sso_factory=None):
+    """GET /hub/music_assistant/link_ha/status through the real router, as the internal caller."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from services.homehub.service_logins_api import build_router
+
+    _clear_hub_env(monkeypatch)
+    for name, value in (hub_env or {}).items():
+        monkeypatch.setenv(name, value)
+    store = Store(str(tmp_path / "hub.db"), Fernet.generate_key().decode())
+    auth = Auth(store, "internal")
+    hub = Hub()
+    if with_driver:
+        hub.drivers["ma"] = FakeMA(providers=providers if providers is not None else [])
+    runtime = Runtime(hub, store)
+    if sso_factory is not None:
+        runtime.ha_sso = sso_factory(store, auth)
+    app = FastAPI()
+    app.include_router(build_router(runtime, auth))
+    with TestClient(app) as client:
+        return client.get("/hub/music_assistant/link_ha/status",
+                          headers={"x-internal-secret": "internal"}).json()
+
+
+def test_link_status_counts_only_a_plugin_pointed_at_this_hub(tmp_path, monkeypatch):
+    _clear_hub_env(monkeypatch)
+    hub_url = default_hub_url()  # the loopback default with no environment set
+    out = _link_status(tmp_path, monkeypatch,
+                       providers=[{"domain": "hass", "instance_id": "hass--x", "url": hub_url}])
+    assert out["connected"] is True
+    assert out["hub_url"] == hub_url
+    # The same origin spelled differently (default port elided) still counts.
+    out = _link_status(tmp_path, monkeypatch,
+                       hub_env={"HOMEHUB_EXTERNAL_URL": "https://hub.example.lan:443"},
+                       providers=[{"domain": "hass", "instance_id": "hass--x",
+                                   "url": "https://hub.example.lan"}])
+    assert out["connected"] is True and out["hub_url"] == "https://hub.example.lan:443"
+
+
+def test_link_status_a_plugin_pointed_elsewhere_is_not_linked(tmp_path, monkeypatch):
+    # Pointed at another Home Assistant (the direct-HA case) is NOT a hub link.
+    out = _link_status(tmp_path, monkeypatch,
+                       providers=[{"domain": "hass", "instance_id": "hass--x",
+                                   "url": "http://192.0.2.20:8123"}])
+    assert out["connected"] is False
+    # A plugin whose URL cannot be discovered cannot be proved linked, so it is not.
+    out = _link_status(tmp_path, monkeypatch,
+                       providers=[{"domain": "hass", "instance_id": "hass--x"}])
+    assert out["connected"] is False
+    # Another domain never counts, however it is pointed.
+    out = _link_status(tmp_path, monkeypatch,
+                       providers=[{"domain": "spotify", "instance_id": "s--1",
+                                   "url": default_hub_url()}])
+    assert out["connected"] is False
+
+
+def test_link_status_without_music_assistant_is_not_linked(tmp_path, monkeypatch):
+    out = _link_status(tmp_path, monkeypatch, with_driver=False)
+    assert out["connected"] is False
+
+
+def test_link_status_says_why_jarvis_sign_in_is_off(tmp_path, monkeypatch):
+    """A sign-in leg that cannot run says which setting is missing (never silently off)."""
+    from services.homehub.ha_auth import HAAuth
+    from services.homehub.ha_auth_sso import SSOManager
+
+    def make_sso(store, auth):
+        return SSOManager(HAAuth(store, auth), None, "http://identity.test:8001", "",
+                          "http://homehub.test:8123")
+
+    out = _link_status(tmp_path, monkeypatch, sso_factory=make_sso)
+    assert out["sso_available"] is False
+    assert "JARVIS_UI_URL" in out.get("sso_reason", "")
+
+
+def test_link_status_carries_no_reason_when_sign_in_is_available(tmp_path, monkeypatch):
+    from services.homehub.ha_auth import HAAuth
+    from services.homehub.ha_auth_sso import SSOManager
+
+    class _ActiveProviders:
+        def is_active(self, kind):
+            return True
+
+    def make_sso(store, auth):
+        return SSOManager(HAAuth(store, auth), _ActiveProviders(), "http://identity.test:8001",
+                          "http://ui.test", "http://homehub.test:8123")
+
+    out = _link_status(tmp_path, monkeypatch, sso_factory=make_sso)
+    assert out["sso_available"] is True
+    assert "sso_reason" not in out

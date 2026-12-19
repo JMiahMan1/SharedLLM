@@ -3,15 +3,18 @@
 When Jarvis is the configured identity provider, the hub's /auth/authorize
 sends the browser to Jarvis instead of asking for a password again. These
 tests drive SSOManager directly — the piece that starts the leg, exchanges
-the code at Identity, maps the Identity username to a hub user, and completes
+the code at Identity, maps the Identity user to a hub user, and completes
 the Home Assistant flow the app started — with Identity replaced by stubs, so
 nothing here touches the network.
 
 The invariants under test: the redirect target is the one stored at start
-(never the callback's), the PKCE verifier never leaves this process, a state
-works exactly once, a failed exchange says "try again" without leaking why,
-and a linked provider user keeps their hub identity while an unlinked one is
-provisioned on the spot.
+(never the callback's), the token exchange is bound to the callback redirect,
+the PKCE verifier never leaves this process, a state works exactly once, a
+failed exchange says "try again" without leaking why, a linked provider user
+keeps their hub identity, an unlinked one is provisioned on the spot with an
+explicit provider link — and a local account that merely shares the username
+is never adopted, disabled accounts are refused rather than routed around,
+and a provider sync can later promote the provisioned user.
 """
 import base64
 import hashlib
@@ -23,7 +26,9 @@ from cryptography.fernet import Fernet
 
 from services.homehub import ha_auth_sso
 from services.homehub.auth import Auth
-from services.homehub.ha_auth import AuthError, HAAuth
+from services.homehub.auth_providers import sync
+from services.homehub.auth_providers.base import ProviderUser
+from services.homehub.ha_auth import HAAuth
 from services.homehub.ha_auth_sso import (
     CALLBACK_PATH,
     CLIENT_ID,
@@ -48,7 +53,13 @@ def parts(tmp_path):
 
 
 class FakeProviders:
-    """Stands in for auth_providers.ProviderManager: active? linked user?"""
+    """Stands in for auth_providers.ProviderManager: active? linked user?
+
+    The real manager scans the hub's user store; this fake only answers what a
+    test pins down. That is deliberate: _provision_user's own store scan is
+    what makes provisioning idempotent, so the blind fake below still proves
+    the second sign-in reuses the first sign-in's user.
+    """
 
     def __init__(self, active=True, linked=None, raises=False):
         self._active = active
@@ -93,7 +104,7 @@ def _stub_identity(monkeypatch, *, token_status=200, token_body=None, who_status
     async def get_json(url, headers):
         calls["userinfo"] = {"url": url, "headers": headers}
         return who_status, who_body if who_body is not None else {
-            "username": "default", "name": "Default User", "is_admin": True,
+            "username": "default", "name": "Default User", "is_admin": True, "uid": "7",
         }
 
     monkeypatch.setattr(ha_auth_sso, "_post_form", post_form)
@@ -112,6 +123,22 @@ def test_sso_is_only_available_when_jarvis_is_fully_configured(parts):
     assert _manager(parts, providers=FakeProviders(active=False)).available() is False
     # A provider registry that cannot answer must not break the hub's login page.
     assert _manager(parts, providers=FakeProviders(raises=True)).available() is False
+
+
+def test_unavailable_reason_names_the_setting_that_is_missing(parts):
+    assert _manager(parts).unavailable_reason() is None
+    reason = _manager(parts, identity_url="").unavailable_reason()
+    assert reason and "IDENTITY_SVC_URL" in reason
+    reason = _manager(parts, ui_url="").unavailable_reason()
+    assert reason and "JARVIS_UI_URL" in reason
+    reason = _manager(parts, hub_url="").unavailable_reason()
+    assert reason and "callback" in reason
+    reason = _manager(parts, providers=None).unavailable_reason()
+    assert reason and "providers" in reason
+    reason = _manager(parts, providers=FakeProviders(active=False)).unavailable_reason()
+    assert reason and "not configured" in reason
+    reason = _manager(parts, providers=FakeProviders(raises=True)).unavailable_reason()
+    assert reason and "could not be read" in reason
 
 
 # -- starting the leg --------------------------------------------------------------------------
@@ -170,6 +197,8 @@ async def test_complete_exchanges_the_code_and_finishes_the_apps_flow(parts, mon
     assert calls["token"]["data"]["code_verifier"] == expected_verifier
     assert calls["token"]["data"]["client_id"] == CLIENT_ID
     assert calls["token"]["data"]["grant_type"] == "authorization_code"
+    # RFC 6749 4.1.3: the exchange is bound to the redirect the code was issued with.
+    assert calls["token"]["data"]["redirect_uri"] == HUB_URL + CALLBACK_PATH
     # The userinfo call carried the access token as a Bearer header.
     assert calls["userinfo"]["url"] == IDENTITY_URL + "/api/oauth/userinfo"
     assert calls["userinfo"]["headers"]["Authorization"] == "Bearer at-1"
@@ -224,54 +253,155 @@ async def test_a_failed_userinfo_call_says_try_again(parts, monkeypatch):
     assert excinfo.value.status == 502
 
 
+async def test_a_userinfo_without_a_uid_is_refused_and_provisions_nothing(parts, monkeypatch):
+    """The provider link is keyed by Identity's stable uid; without one there is nothing to link."""
+    store, _auth, _ha = parts
+    mgr = _manager(parts)
+    url = mgr.authorize_url("http://client.test:9000", "http://client.test:9000/callback",
+                            "outer", _pkce_pair()[1])
+    inner_state = parse_qs(urlparse(url).query)["state"][0]
+    _stub_identity(monkeypatch, who_body={"username": "default", "name": "Default User"})
+    with pytest.raises(SSOError) as excinfo:
+        await mgr.complete(inner_state, "code-1")
+    assert excinfo.value.status == 502
+    assert store.get_kv("users", []) == []
+
+
 # -- mapping an Identity user to a hub user ------------------------------------------------------
 
 def test_a_linked_provider_user_keeps_their_hub_identity(parts):
+    store, _auth, _ha = parts
     mgr = _manager(parts, providers=FakeProviders(
         linked={"id": "u1", "provider": {"type": PROVIDER_KIND, "key": "k1"}, "is_active": True}))
-    credential = mgr._map_user("default", "Default User")
+    credential = mgr._map_user("default", "Default User", "7")
     assert credential == {"id": f"{PROVIDER_KIND}:k1", "user_id": "u1"}
+    assert store.get_kv("users", []) == []  # nothing new was written
 
 
 def test_an_unlinked_user_is_provisioned_once_and_reused(parts):
-    _store, _auth, ha = parts
+    store, _auth, ha = parts
     mgr = _manager(parts)
-    credential = mgr._map_user("newperson", "New Person")
+    credential = mgr._map_user("newperson", "New Person", "uid-new")
     user_id = credential["user_id"]
-    assert ha.username_of(user_id) == "newperson"
-    # Idempotent: the same Identity user maps to the same hub user again.
-    again = mgr._map_user("newperson", "New Person")
+    assert credential["id"] == f"{PROVIDER_KIND}:uid-new"
+    # Provisioned WITHOUT a password credential: a duplicate local credential
+    # would shadow the local username at password login.
+    assert ha.credential_of(user_id, "newperson") is None
+    users = store.get_kv("users", [])
+    assert len(users) == 1
+    user = users[0]
+    assert user["id"] == user_id
+    assert user["name"] == "New Person"
+    assert user["is_owner"] is False and user["is_active"] is True
+    assert user["system_generated"] is False and user["service"] is False
+    assert user["group_ids"] == ["system-users"]
+    assert user["provider"] == {"type": PROVIDER_KIND, "key": "uid-new", "username": "newperson",
+                                "linked": "created", "is_admin": False, "removed": False}
+    # Idempotent without any registry help: the store scan finds this user by key.
+    again = mgr._map_user("newperson", "New Person", "uid-new")
     assert again == credential
+    # And once the real registry sees the link, it resolves to the same user too.
+    seen = _manager(parts, providers=FakeProviders(
+        linked={"id": user_id, "provider": {"type": PROVIDER_KIND, "key": "uid-new"}, "is_active": True}))
+    assert seen._map_user("newperson", "New Person", "uid-new") == credential
 
 
-def test_a_conflict_from_the_hub_user_store_surfaces_as_an_sso_error(parts, monkeypatch):
-    """A username the hub refuses (a service account's, say) is not a 500.
+def test_a_local_account_sharing_the_username_is_never_adopted(parts):
+    """The takeover hole: an SSO username must never land on an existing local account.
 
-    The hub's own store raises the conflict (ensure_person_user, tested in
-    test_ha_auth_provisioning); what is under test here is that SSOManager
-    carries the refusal — and its status — through to the person, instead of
-    crashing the callback with an unhandled exception.
+    Whether the local account is an admin or an ordinary person, the first
+    Jarvis sign-in provisions a NEW hub user with its own provider link, and
+    the local account keeps its credentials, groups, and identity untouched.
     """
-    _store, _auth, ha = parts
+    store, _auth, ha = parts
+    local = ha.ensure_person_user("default", "Local Admin", "pw-long-enough", is_admin=True)
+    local_id = local["user_id"]
     mgr = _manager(parts)
 
-    def refuse(username, display_name=None, password=None, is_admin=False):
-        raise AuthError("conflict", "username belongs to a service or system account", status=409)
+    credential = mgr._map_user("default", "Jarvis User", "uid-7")
 
-    monkeypatch.setattr(ha, "ensure_person_user", refuse)
-    with pytest.raises(SSOError) as excinfo:
-        mgr._map_user("music assistant", "")
-    assert excinfo.value.status == 409
-    assert "service or system account" in str(excinfo.value)
+    assert credential["user_id"] != local_id
+    users = {u["id"]: u for u in store.get_kv("users", [])}
+    assert len(users) == 2
+    # The local admin is exactly as it was: admin groups, its own password credential.
+    assert users[local_id]["group_ids"] == ["system-admin"]
+    assert "provider" not in users[local_id]
+    assert ha.username_of(local_id) == "default"
+    assert ha.credential_of(local_id, "default") is not None
+    # The SSO user is new, plainly linked, non-admin, and has no password of its own.
+    sso_user = users[credential["user_id"]]
+    assert sso_user["provider"] == {"type": PROVIDER_KIND, "key": "uid-7", "username": "default",
+                                    "linked": "created", "is_admin": False, "removed": False}
+    assert sso_user["group_ids"] == ["system-users"]
+    assert ha.credential_of(credential["user_id"], "default") is None
 
 
-def test_a_disabled_linked_user_is_provisioned_instead(parts):
-    _store, _auth, ha = parts
+def test_a_local_person_sharing_the_username_is_never_adopted(parts):
+    store, _auth, ha = parts
+    local = ha.ensure_person_user("newperson", "New Person", "pw-long-enough")
+    mgr = _manager(parts)
+
+    credential = mgr._map_user("newperson", "New Person", "uid-new")
+
+    assert credential["user_id"] != local["user_id"]
+    assert len(store.get_kv("users", [])) == 2
+    assert ha.credential_of(credential["user_id"], "newperson") is None
+
+
+def test_a_disabled_linked_user_is_refused_not_routed_around(parts):
+    """A disabled account stays disabled: provisioning a second user around it would
+    quietly undo the administrator's decision, so the sign-in is refused."""
+    store, _auth, _ha = parts
     mgr = _manager(parts, providers=FakeProviders(
         linked={"id": "u1", "provider": {"type": PROVIDER_KIND, "key": "k1"}, "is_active": False}))
-    credential = mgr._map_user("default", "Default User")
-    assert credential["user_id"] != "u1"
-    assert ha.username_of(credential["user_id"]) == "default"
+    with pytest.raises(SSOError) as excinfo:
+        mgr._map_user("default", "Default User", "7")
+    assert excinfo.value.status == 403
+    assert "disabled" in str(excinfo.value)
+    assert store.get_kv("users", []) == []
+
+
+def test_a_provisioned_user_who_is_later_disabled_is_refused(parts):
+    store, _auth, _ha = parts
+    mgr = _manager(parts)
+    mgr._map_user("default", "Default User", "uid-7")
+    users = store.get_kv("users", [])
+    users[0]["is_active"] = False  # an administrator deactivates the account afterwards
+    store.set_kv("users", users)
+    with pytest.raises(SSOError) as excinfo:
+        mgr._map_user("default", "Default User", "uid-7")
+    assert excinfo.value.status == 403
+    assert "disabled" in str(excinfo.value)
+
+
+def test_a_provider_sync_promotes_the_provisioned_user_by_key(parts):
+    """First sign-in never carries the admin flag; the next sync applies it.
+
+    The provisioned link is keyed by Identity's stable uid, so the sync finds
+    this exact user (by key, not by username) and — because the link says
+    ``created`` — applies Identity's admin policy to its groups.
+    """
+    store, _auth, ha = parts
+    mgr = _manager(parts)
+    credential = mgr._map_user("default", "Default User", "uid-admin")
+
+    class _JarvisProvider:
+        type = PROVIDER_KIND
+        jarvis_usernames = True
+
+    sync.apply_users(store, ha, _JarvisProvider(),
+                     [ProviderUser(key="uid-admin", username="default", name="Default User",
+                                   is_admin=True)],
+                     {}, sync.new_counts())
+
+    users = {u["id"]: u for u in store.get_kv("users", [])}
+    assert len(users) == 1  # the sync matched by key; no duplicate was created
+    user = users[credential["user_id"]]
+    assert user["group_ids"] == ["system-admin"]
+    assert user["provider"]["linked"] == "created"
+    assert user["provider"]["is_admin"] is True
+    assert user["entity_access"] is None  # admins are not entity-limited
+    assert user["jarvis_user"] == "default"
 
 
 # -- pending state hygiene ------------------------------------------------------------------------

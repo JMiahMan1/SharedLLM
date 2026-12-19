@@ -20,9 +20,16 @@ Guarantees this module keeps:
   Home Assistant flow expects. Nothing secret is logged.
 * No cookies and no sessions: the whole exchange lives in the browser's
   redirects and this process's memory.
+* No adoption of local accounts: a first sign-in provisions a NEW hub user
+  carrying an explicit provider link keyed by Identity's stable user id. A
+  local person account that merely shares the username is never adopted —
+  that would hand the sign-in person the local user's id, tokens, admin
+  rights and devices.
 * A local fallback: when Jarvis is not configured (or not the active provider),
   :meth:`SSOManager.available` is False and the hub serves its own login page,
   and local Music Assistant passwords keep working as always.
+  :meth:`SSOManager.unavailable_reason` names the missing setting, so status
+  reporting never leaves a disabled sign-in leg silent.
 
 The two HTTP helpers (:func:`_post_form`, :func:`_get_json`) are module
 attributes so tests replace them; nothing here reaches the network on import.
@@ -35,13 +42,14 @@ import logging
 import secrets
 import threading
 import time
+import uuid
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlencode
 
 import aiohttp
 
-from services.homehub.ha_auth import AuthError, HAAuth, normalize_username
+from services.homehub.ha_auth import HAAuth, normalize_username
 
 log = logging.getLogger("homehub.ha_auth_sso")
 
@@ -53,6 +61,9 @@ CALLBACK_PATH = "/auth/sso/callback"
 PROVIDER_KIND = "jarvis_identity"
 #: A pending sign-in lives this long (HA's own flow lifetime) and is single use.
 PENDING_TTL_S = 600
+#: Shown when the linked hub account for this Identity user is disabled: the
+#: hub honours the disable instead of provisioning a second account around it.
+_DISABLED_MESSAGE = "Your Jarvis account is disabled for this hub. Ask a hub administrator."
 
 
 class SSOError(Exception):
@@ -115,16 +126,35 @@ class SSOManager:
         True only when all three hold: Identity's address and the Jarvis UI's
         address are configured, and the Jarvis identity provider is configured
         and active on this hub. Otherwise the hub serves its own page.
+        :meth:`unavailable_reason` names which leg is missing.
         """
-        if not (self.identity_url and self.ui_url and self.hub_url):
-            return False
+        return self.unavailable_reason() is None
+
+    def unavailable_reason(self) -> str | None:
+        """Why the sign-in leg is off (``None`` when it is available).
+
+        For status reporting only: the reason names the setting an operator
+        would have to set, and never invents an address — an unset Jarvis UI
+        URL means the browser would be sent somewhere unknown, so the hub
+        serves its own login page instead (docs/UNIFIED_LOGIN.md).
+        """
+        if not self.identity_url:
+            return "Identity's address is not configured on the hub (IDENTITY_SVC_URL)."
+        if not self.ui_url:
+            return ("The Jarvis UI address is not configured (JARVIS_UI_URL, or JARVIS_HOST as its "
+                    "public address); see docs/UNIFIED_LOGIN.md.")
+        if not self.hub_url:
+            return ("The hub's own address could not be determined, so the sign-in callback has "
+                    "nowhere to land.")
         providers = self.providers
         if providers is None:
-            return False
+            return "The hub's login providers are not available."
         try:
-            return bool(providers.is_active(PROVIDER_KIND))
+            if not providers.is_active(PROVIDER_KIND):
+                return "The Jarvis identity provider is not configured or not active on this hub."
         except Exception:
-            return False
+            return "The hub's login providers could not be read."
+        return None
 
     def authorize_url(self, client_id: str, redirect_uri: str, state: str | None,
                       code_challenge: str | None) -> str:
@@ -177,6 +207,9 @@ class SSOManager:
             "code": code,
             "code_verifier": pending.verifier,
             "client_id": CLIENT_ID,
+            # RFC 6749 4.1.3: the code was issued for this exact callback, so
+            # the exchange must present it again — Identity refuses any other.
+            "redirect_uri": self.hub_url + CALLBACK_PATH,
         })
         if status != 200 or not isinstance(body, dict) or not body.get("access_token"):
             # The reason stays a log line; the person gets the retry advice.
@@ -193,18 +226,28 @@ class SSOManager:
             log.warning("identity refused the userinfo call (HTTP %s)", status)
             raise SSOError("Jarvis could not confirm who you are. Try again.", 502)
         username = normalize_username(str(who["username"]))
-        credential = self._map_user(username, str(who.get("name") or ""))
+        uid = str(who.get("uid") or "")
+        if not uid:
+            # Without Identity's stable user id the hub cannot link this person
+            # to a provider account, so it refuses rather than guessing.
+            log.warning("identity userinfo carried no uid (HTTP %s)", status)
+            raise SSOError("Jarvis could not confirm who you are. Try again.", 502)
+        credential = self._map_user(username, str(who.get("name") or ""), uid)
         hub_code = self.ha.create_code(pending.flow, credential)
         log.info("SSO sign-in completed for %s (client %s)", username, pending.client_id)
         return pending.redirect_uri, hub_code, pending.state
 
-    def _map_user(self, username: str, display_name: str) -> dict[str, str]:
+    def _map_user(self, username: str, display_name: str, uid: str) -> dict[str, str]:
         """The hub credential for an Identity user.
 
         The user linked to the Jarvis identity provider when there is one (so
         an existing hub user keeps their id, tokens and settings); otherwise a
-        person hub user created on the spot. Identity's admin flag is deliberately
-        not carried over: a hub admin is a separate, local decision.
+        NEW hub user provisioned with an explicit provider link keyed by
+        Identity's stable user id (:meth:`_provision_user`). A local person
+        account that merely shares the username is never adopted. Identity's
+        admin flag is deliberately not carried over on first sign-in: the next
+        provider sync matches the link by key and applies Identity's admin
+        policy to the user's groups, which is where hub admins are decided.
         """
         providers = self.providers
         linked = None
@@ -215,19 +258,58 @@ class SSOManager:
                 linked = None
         if linked:
             key = str((linked.get("provider") or {}).get("key") or "")
-            if key and linked.get("id") and linked.get("is_active", True):
+            if key and linked.get("id"):
+                if not linked.get("is_active", True):
+                    # Disabled on purpose (by Identity or by the hub): honour
+                    # it instead of provisioning a second account around it.
+                    raise SSOError(_DISABLED_MESSAGE, 403)
                 return {"id": f"{PROVIDER_KIND}:{key}", "user_id": str(linked["id"])}
-        try:
-            person = self.ha.ensure_person_user(username, display_name=display_name or None, is_admin=False)
-        except AuthError as exc:
-            raise SSOError(
-                f"Jarvis account {username!r} cannot sign in to the hub: {exc.description or exc.code}",
-                exc.status,
-            ) from exc
-        credential = self.ha.credential_of(str(person["user_id"]), username)
-        if credential is None:
-            raise SSOError("The hub could not prepare a login for this Jarvis account.", 500)
-        return credential
+        return self._provision_user(username, display_name, uid)
+
+    def _provision_user(self, username: str, display_name: str, uid: str) -> dict[str, str]:
+        """Create (or find) the provider-linked hub user for one Identity uid.
+
+        The user carries an explicit ``provider`` link so the next
+        :mod:`services.homehub.auth_providers` sync matches it by key instead
+        of hunting for a username, and so its groups follow Identity's admin
+        policy from then on. No password credential is created: Jarvis is this
+        account's sign-in, and a duplicate local credential under the same
+        username would shadow the local account's own password login.
+        Idempotent by key — a second sign-in finds the same user.
+        """
+        store = self.ha.store
+        with self.ha._lock:
+            users = store.get_kv("users", []) or []
+            for user in users:
+                link = user.get("provider")
+                if not (isinstance(link, dict) and link.get("type") == PROVIDER_KIND):
+                    continue
+                if str(link.get("key") or "") != uid:
+                    continue
+                if user.get("is_active", True) and not link.get("removed"):
+                    return {"id": f"{PROVIDER_KIND}:{uid}", "user_id": str(user["id"])}
+                raise SSOError(_DISABLED_MESSAGE, 403)
+            user_id = uuid.uuid4().hex
+            users.append({
+                "id": user_id,
+                "name": str(display_name or username).strip() or username,
+                "is_owner": False,
+                "is_active": True,
+                "system_generated": False,
+                "group_ids": ["system-users"],
+                "service": False,
+                "provider": {
+                    "type": PROVIDER_KIND,
+                    "key": uid,
+                    "username": username,
+                    "linked": "created",
+                    "is_admin": False,
+                    "removed": False,
+                },
+            })
+            store.set_kv("users", users)
+        log.info("provisioned hub user %s for Jarvis identity %s", username, uid)
+        return {"id": f"{PROVIDER_KIND}:{uid}", "user_id": user_id}
 
     def _prune(self) -> None:
         now = time.monotonic()

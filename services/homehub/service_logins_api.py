@@ -17,13 +17,13 @@ Admin only:
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
 from services.homehub.auth import Auth, bearer
 from services.homehub.ha_auth import AuthError, HAAuth
+from services.hub_url import default_hub_url  # re-exported: tests and ha_auth_api import it from here
 
 log = logging.getLogger("homehub.service_logins")
 
@@ -41,33 +41,78 @@ BROWSER_SIGNIN_WARNING = (
 )
 
 
-def _runtime_str(name: str) -> str:
-    """A setting from Identity-loaded runtime config, falling back to the environment."""
-    import sys
+def _provider_url(provider: Any) -> str:
+    """The URL a Music Assistant provider entry points at, however MA shapes it.
 
-    cfg = sys.modules.get("services.config")
-    runtime_fn = getattr(cfg, "runtime_value", None) if cfg is not None else None
-    if callable(runtime_fn):
-        return runtime_fn(name, name, "")
-    return (os.getenv(name) or "").strip()
-
-
-def default_hub_url() -> str:
-    """Where Music Assistant (on the host network) reaches the hub.
-
-    Prefers an address other machines can reach, so the address handed to Music
-    Assistant also works as the origin of its browser sign-in: the configured
-    external hub URL first, then the execution host's LAN address. Only when
-    neither is set does it fall back to ``HOMEHUB_LOCAL_URL``, and last of all to
-    the loopback address, which only a service on this very host can use.
+    ``config/providers`` entries are only guaranteed to carry ``domain`` and
+    ``instance_id`` here, so the address is looked for under the keys this
+    stack has seen (``url``, ``server_url``) and nested config dicts. An
+    entry with no discoverable URL cannot be verified — callers treat that as
+    "not provably linked", never as "linked".
     """
-    explicit = _runtime_str("HOMEHUB_EXTERNAL_URL")
-    if explicit:
-        return explicit.rstrip("/")
-    host = _runtime_str("EXECUTION_EXTERNAL_HOST")
-    if host:
-        return f"http://{host}:{os.getenv('HOMEHUB_PORT', '8123')}"
-    return os.getenv("HOMEHUB_LOCAL_URL") or f"http://127.0.0.1:{os.getenv('HOMEHUB_PORT', '8123')}"
+    if not isinstance(provider, dict):
+        return ""
+    for key in ("url", "server_url"):
+        value = provider.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    for key in ("data", "options", "provider_config"):
+        nested = provider.get(key)
+        if isinstance(nested, dict):
+            value = nested.get("url")
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return ""
+
+
+def _same_origin(a: str, b: str) -> bool:
+    """Two URLs address the same origin: same scheme, host and port (default ports included).
+
+    Trailing slashes and case differences do not matter; anything else does.
+    Unparseable input is never the same origin as anything.
+    """
+    from urllib.parse import urlparse
+
+    def _port(parts: Any) -> int | None:
+        try:
+            port = parts.port
+        except ValueError:
+            return None
+        return port if port is not None else (443 if parts.scheme == "https" else 80)
+
+    try:
+        pa, pb = urlparse(a), urlparse(b)
+    except ValueError:
+        return False
+    if pa.scheme != pb.scheme or not pa.hostname or not pb.hostname:
+        return False
+    return pa.hostname.lower() == pb.hostname.lower() and _port(pa) == _port(pb)
+
+
+async def ma_points_at_hub(runtime: Any, hub_url: str) -> bool:
+    """Is Music Assistant's Home Assistant plugin actually pointed at this hub address?
+
+    A ``hass`` provider merely existing is not enough: it may point at another
+    Home Assistant, or at this one under a different address, so the plugin's
+    configured URL is compared with ``hub_url`` by origin. An entry with no
+    discoverable URL reports False — honestly "cannot verify" — and the admin's
+    Connect button re-points it (docs/UNIFIED_LOGIN.md).
+    """
+    hub = runtime.hub
+    driver = next((d for d in hub.drivers.values() if getattr(d.entry, "domain", "") == "music_assistant"), None)
+    # The driver holds its live connection in ``conn`` (an MAConnection with ``command``).
+    driver = getattr(driver, "conn", None) or driver
+    if driver is None or not hasattr(driver, "command"):
+        return False
+    try:
+        providers = await driver.command("config/providers")
+    except Exception:
+        return False  # a hub that cannot answer reports "not linked", not an error
+    return any(
+        (p.get("domain") if isinstance(p, dict) else None) == MA_HASS_DOMAIN
+        and _same_origin(_provider_url(p), hub_url)
+        for p in providers or []
+    )
 
 
 async def link_music_assistant(runtime: Any, ha: HAAuth, hub_url: str) -> dict[str, Any]:
@@ -171,34 +216,34 @@ def build_router(runtime: Any, auth: Auth) -> APIRouter:
     async def link_ha_status(request: Request) -> dict[str, Any]:
         """Read-only: is Music Assistant's Home Assistant plugin pointed at this hub (admin).
 
-        Says whether the link exists, the browser-reachable hub address the
-        plugin uses, whether the Jarvis sign-in leg is available, and the
-        browser sign-in warning when that address is loopback. It never carries
-        a token — not the plugin's, not anyone's (docs/UNIFIED_LOGIN.md).
+        Says whether the link exists — the plugin's configured URL is compared
+        with this hub's address by origin, so a plugin pointed at a different
+        Home Assistant reports not linked — the browser-reachable hub address
+        the plugin uses, whether the Jarvis sign-in leg is available (and why
+        it is not, when it is not), and the browser sign-in warning when that
+        address is loopback. It never carries a token — not the plugin's, not
+        anyone's (docs/UNIFIED_LOGIN.md).
         """
         admin(request)
         from services.homehub.music_assistant_server import _is_loopback
 
-        hub = runtime.hub
-        driver = next((d for d in hub.drivers.values() if getattr(d.entry, "domain", "") == "music_assistant"), None)
-        # The driver holds its live connection in ``conn`` (an MAConnection with ``command``).
-        driver = getattr(driver, "conn", None) or driver
-        connected = False
-        if driver is not None and hasattr(driver, "command"):
-            try:
-                providers = await driver.command("config/providers")
-            except Exception:
-                providers = None  # a hub that cannot answer reports "not linked", not an error
-            connected = any((p.get("domain") if isinstance(p, dict) else None) == MA_HASS_DOMAIN
-                            for p in providers or [])
         hub_url = default_hub_url()
+        connected = await ma_points_at_hub(runtime, hub_url)
         sso = getattr(runtime, "ha_sso", None)
         available = getattr(sso, "available", None)
+        sso_available = bool(available()) if callable(available) else False
         out: dict[str, Any] = {
             "connected": connected,
             "hub_url": hub_url,
-            "sso_available": bool(available()) if callable(available) else False,
+            "sso_available": sso_available,
         }
+        if not sso_available:
+            # Say why, so a disabled sign-in leg is never a silent one: the
+            # reason names the missing setting (docs/UNIFIED_LOGIN.md).
+            reason_fn = getattr(sso, "unavailable_reason", None)
+            reason = reason_fn() if callable(reason_fn) else None
+            if reason:
+                out["sso_reason"] = reason
         if _is_loopback(hub_url):
             out["browser_signin"] = BROWSER_SIGNIN_WARNING
         return out
