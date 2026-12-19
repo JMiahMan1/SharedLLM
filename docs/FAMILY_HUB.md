@@ -136,6 +136,10 @@ events"), and the tab no longer links out to `/calendar` or `/notes` either.
   warm line a day pointing at the Family Games shelf — a favourite or
   recommended pick, or an invite when family members are playing in an arcade
   live room right now — inside the person's hour and never in quiet hours.
+- **Guardian schedules over Bluetooth LE**: the child's phone's offline
+  lock/unlock windows travel over the same mesh, signed by the parent's
+  phone, so a child with no Wi-Fi still gets bedtime/school lock changes
+  (see "Guardian schedules over Bluetooth LE" below).
 - **Offline chat over Bluetooth LE** (`services/gateway/family_mesh.py`,
   `/api/family-mesh/*`): when Wi-Fi and data are down, phones swap messages
   for every Talk room they are in over BLE in sealed AES-256-GCM envelopes
@@ -617,3 +621,70 @@ Tests: `services/ui/src/test/Alarms.test.tsx`,
 `services/ui/src/lib/ringingAlarms.test.ts`,
 `services/execution/tests/test_timer_target_user.py`,
 `services/gateway/tests/test_push_callbacks_timers.py`.
+
+
+## Guardian schedules over Bluetooth LE (shipped)
+
+A child's lock/unlock schedule reaches the phone even with no Wi-Fi and no
+data. The same signed snapshot the child's status poll carries
+(`offline_schedule`, `docs/MDM.md`) is handed out over the family BLE mesh:
+
+- **Fetch (parent, online).** A parent's phone fetches the signed snapshot
+  from the gateway with `GET /api/offline-guard/schedule?child=<name>`.
+  Parents and the child themself may fetch it; anyone else gets 403. The
+  snapshot carries a monotonic `sched_version` (the gateway bumps it with a
+  Redis `INCR`, so it only ever grows), the `jarvis-guard-schedule-v1` body
+  (bedtime/school windows, per-day limits, household timezone, the server's
+  UTC time) and a `schedule_id`. `GuardSchedule`/`OfflineRules.scheduleSnapshot`
+  on the parent's phone signs the envelope with the parent's device key;
+  the payload hash, not the raw JSON, is signed.
+- **Send and relay.** `OfflineMode.sendSchedule` broadcasts the signed
+  envelope as mesh item type `gs` (`MeshRules.T_SCHEDULE`) to nearby family
+  phones. The mesh carries it like any cached item: the newest version wins,
+  with no hop limit, so a parent out of range can be replaced by any family
+  phone that holds a newer copy. While online, a parent's phone re-sends each
+  child's snapshot whenever it is near one (`autoSendSchedules`), so the
+  newest snapshot keeps circulating rather than expiring on one handset.
+- **Receive (child, offline).** The child's phone verifies the envelope
+  before touching anything: it must be addressed to this child, signed by a
+  known parent key (`OfflineRules.checkSchedule`, `ScheduleVerdict`), and
+  carry a version newer than the last one applied (`DUP`/`STALE` are dropped
+  and logged, older parents' snapshots never roll the phone back). On accept
+  the phone persists the snapshot at once and the `GuardScheduleAlarms`
+  re-arms around it, so bedtime/school lock and unlock still happen on time
+  with no server. Envelopes not addressed to this child are ignored.
+- **Receipts.** Every accept/reject is recorded with its `sched_version` and
+  `schedule_id`; the phone posts them to `/api/offline-guard/schedule-report`
+  when it is next online and the parent reads them at
+  `/api/offline-guard/schedule-status`, so "did the kid's phone get the new
+  bedtime?" is answerable.
+- **Clock skew.** The snapshot carries the server's UTC time. A child whose
+  clock is off applies a persisted correction bounded to plus/minus 24 h
+  (`OfflineRules.MAX_CLOCK_OFFSET_MS`, stored as `guard_clock_offset_ms`);
+  the correction shifts only schedule evaluation, never the system clock,
+  and an offset beyond the bound is clamped, not applied. DST and timezone
+  changes are handled by evaluating in the household zone from the snapshot,
+  not from raw device locale.
+
+Limits, stated plainly:
+
+- BLE must be on and permitted (Android 12+: `BLUETOOTH_CONNECT`/`SCAN`;
+  older releases need location for scanning). A phone with BLE off cannot
+  receive schedule updates any more than chat.
+- Delivery is store-and-forward, not real-time: some family phone holding a
+  recent signed snapshot must be in range. The parent's own phone must have
+  been online to fetch that snapshot; a family member who has never held it
+  cannot invent one. There is no delivery to a child with no family phone in
+  BLE range.
+- The snapshot carries scheduled windows only, never usage counters, so
+  daily budgets and per-app limits still need the server (or a future local
+  usage tracker), exactly as in `docs/MDM.md`.
+- Exact-time alarms need the exact-alarm permission (`SCHEDULE_EXACT_ALARM` /
+  `USE_EXACT_ALARM`); without it Android defers the lock/unlock to an
+  inexact window and Doze can stretch it further. `BootReceiver` re-arms at
+  boot and on app update.
+- The relay carries the snapshot only inside the family mesh; it is not
+  routed through the gateway or any third party, and a snapshot that fails
+  verification on the child is dropped, not stored.
+- Guardian schedules are delivered to the Android app; ESPHome voice
+  satellites and other BLE-only peripherals do not consume them.
