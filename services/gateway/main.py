@@ -4971,6 +4971,7 @@ async def _fast_drop_in_answer(query: str, creds: Any, voice_context: dict | Non
     # Only forward fields that execution's UserContext model defines (extra=ignore).
     USER_CONTEXT_FIELDS = frozenset({
         "user", "is_admin", "is_minor", "identified_by", "via", "voice_satellite",
+        "family_role", "timezone",
         "ha_url", "ha_token",
         "nextcloud_url", "nextcloud_user", "nextcloud_pass",
         "github_token", "gitlab_token", "git_token", "git_url", "git_user",

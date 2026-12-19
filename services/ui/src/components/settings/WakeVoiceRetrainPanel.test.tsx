@@ -84,7 +84,7 @@ describe('WakeVoiceRetrainPanel', () => {
   });
 
   it('surfaces start errors', async () => {
-    const toast = (await import('react-hot-toast')).default as any;
+    const toast = (await import('react-hot-toast')).default;
     api.startWakeVoiceRetrain.mockRejectedValue(new Error('boom'));
     draw();
     const start = await screen.findByTestId('wake-voice-retrain-start');
