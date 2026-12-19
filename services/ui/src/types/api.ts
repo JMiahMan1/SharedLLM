@@ -1901,6 +1901,26 @@ export interface TimerRecord {
   tts_enabled?: boolean;
   esphome_script?: string | null;
   flash_screen?: boolean;
+  /** The rich alarm experience, played in order and looped until stopped/snoozed. */
+  alarm_content?: AlarmContentItem[];
+  /** Display labels for `alarm_content` (Execution renders them). */
+  alarm_labels?: string[];
+  /** Snooze length the alarm will use, in minutes (default resolved per person). */
+  snooze_minutes?: number;
+}
+
+export type AlarmContentKind = 'weather' | 'calendar' | 'funny' | 'chime' | 'music' | 'tts';
+
+export interface AlarmContentItem {
+  kind: AlarmContentKind;
+  /** chime: which alarm sound to play. */
+  sound?: string;
+  /** music: a Music Assistant query, playlist or artist. */
+  query?: string;
+  playlist?: string;
+  artist?: string;
+  /** tts: the line to speak. */
+  text?: string;
 }
 
 export interface TimerTargetDevice {

@@ -38,6 +38,29 @@ A speaker or TV is matched by the HA entity's name: HA names entities after
 the device (`media_player.example_speaker` is MA's "Example Speaker"), so the
 slug is the join key.
 
+### Rich alarms while the hub is down
+
+An alarm with an `alarm_content` list keeps ringing on the loop that Execution
+owns, because the loop, the stop/snooze state (Redis) and the per-item playback
+all live in Execution (`services/execution/alarm_loops.py`,
+`alarm_delivery.py`). What breaks is only the parts that need homehub:
+
+| Content | While HA is down |
+|---|---|
+| chime, custom message (`tts`) | Works: Kokoro TTS and the local stream on `:8888`, speakers via Music Assistant or Cast |
+| music | Works when Music Assistant is reachable; the query resolves against MA directly, so a playlist or artist still plays |
+| weather | Works: Open-Meteo is the primary source |
+| calendar | Works when the calendar's own backend is reachable (Nextcloud); the hub is not in that path |
+| funny line | Works: generated locally |
+| Echo (Alexa) targets | Does not ring: the ring and the stop go through HA. The alarm has rung nowhere else only if Echo was its only target |
+| HomeHub / ESPHome displays | The flash/toast action is an HA service call; on an ESPHome board the native API still works for its own switches, but the timer event is not shown until the hub is back |
+
+Because the loop is in Execution, a Stop or Snooze from any device that can
+reach Execution still silences every target on the next fallback cycle even if
+the hub is unreachable for one of them; the hub-only target is the one that
+keeps ringing at the hardware level (an Echo drop-in has to be stopped on the
+device).
+
 ## What does not
 
 - **Locks, alarm panels, garage openers on HA integrations.** Deliberately

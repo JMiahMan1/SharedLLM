@@ -35,11 +35,20 @@ from services.config import (
 )
 
 # Now import everything from sibling modules
-from services.execution import announce_clips, device_registry, ha_client, ha_health, hardware_router
+from services.execution import (
+    alarm_delivery,
+    alarm_loops,
+    announce_clips,
+    device_registry,
+    ha_client,
+    ha_health,
+    hardware_router,
+)
 from services.execution.announce_handlers import detect_tv_type as _detect_tv_type
 from services.execution.artifacts import artifact_name, create_artifact
 from services.execution.handlers import (
     activity_feed,
+    alarm_content,
     audiobookshelf,
     bible,
     browser,
@@ -1704,6 +1713,70 @@ async def execute_trigger(payload: dict[str, Any]):
         except Exception as announce_err:
             log.warning("Timer alert fallback announce on %s failed: %s", satellite, announce_err)
     await timer.remember_fired_satellite(timer_data)  # a Stop or Snooze from a phone still reaches it
+
+    # A rich alarm (alarm_content) plays its sequence on a continuous loop until
+    # snoozed or stopped (services/execution/alarm_loops.py). The phone notice and
+    # the satellite event above already ring it; the loop takes over the hardware
+    # side through its own claim, so a retry or restart cannot ring twice.
+    if timer_data.get("alarm_content"):
+        try:
+            from services.config import EXECUTION_EXTERNAL_HOST
+            from services.execution.schemas import UserContext
+
+            loop_r = await timer.get_redis()
+            occurrence = str(timer_data.get("expires_at") or timer_data.get("due") or "")
+            started_loop = await alarm_loops.claim_loop(
+                loop_r, str(timer_data.get("id") or ""), occurrence, user_id=effective_user,
+            )
+            if started_loop:
+                # The person's context at ring time: today's calendar and wall-clock
+                # times are read in their zone (stored when the alarm was added).
+                alarm_ctx = UserContext(
+                    user=effective_user,
+                    timezone=timer_data.get("zone") or None,
+                    ha_url=hub_url,
+                    ha_token=hub_token,
+                )
+                default_music = (await timer.alarm_settings_for(effective_user)).get("music") or None
+                delivery = alarm_delivery.build_delivery(
+                    timer_data=timer_data,
+                    creds=creds,
+                    user=effective_user,
+                    satellite=satellite,
+                    text_to_speech=text_to_speech,
+                    esphome_client=esphome_client,
+                    ha_client=ha_client,
+                    media_file_url=media_file_url,
+                    cache_temp_audio=cache_temp_audio,
+                    external_host=EXECUTION_EXTERNAL_HOST,
+                )
+                alarm_loops.start_loop_task(
+                    timer_data=timer_data,
+                    occurrence=occurrence,
+                    resolvers=alarm_content.real_resolvers(
+                        user=effective_user,
+                        user_context=alarm_ctx,
+                        mass_url=creds.get("mass_url"),
+                        mass_token=creds.get("mass_token"),
+                        default_music=default_music,
+                    ),
+                    deliver=delivery,
+                    default_sound=timer_data.get("sound"),
+                    stop_music=delivery.stop_music,
+                )
+                where = f" on {satellite}" if satellite else ""
+                return _ok(
+                    f"Triggered {timer_data.get('title')}{where}: the alarm experience is looping until "
+                    f"stopped or snoozed",
+                    "automation_trigger",
+                )
+            log.info("Alarm %r already ringing or stopped; not starting a second loop", timer_data.get("title"))
+            return _ok(f"Triggered {timer_data.get('title')} (already ringing)", "automation_trigger")
+        except Exception as loop_err:
+            # The classic ring still happened (notice + satellite): never lose the alarm
+            # because the rich loop could not start.
+            log.error("Alarm content loop failed to start for %r: %s: %s",
+                      timer_data.get("title"), type(loop_err).__name__, loop_err)
 
     # Execute the actual alert across all assigned hardware devices (ESPHome + TVs + Home Assistant Speakers)
     try:

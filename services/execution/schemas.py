@@ -686,6 +686,14 @@ class TimerRequest(BaseRequest):
     # add: the fired timer this one snoozes or extends (a phone notice's button). If that timer rang on a voice
     # satellite, the satellite stops ringing it and shows the new one (handlers/timer.py remember_fired_satellite).
     again_of: str | None = None
+    # add: ordered rich-alarm content sequence (handlers/alarm_content.py validates kinds/bounds):
+    # [{"kind": "weather"|"calendar"|"funny"|"chime"|"music"|"tts", ...per-kind options}]. When set on an
+    # alarm, the sequence plays in a continuous loop until the alarm is stopped or snoozed; when absent the
+    # classic one-pass alarm sound/TTS behaviour is preserved.
+    alarm_content: list[dict] | None = None
+    # add: this alarm's snooze override in minutes (1-120). When unset, snoozing uses the user's
+    # default_snooze_minutes from their Identity alarm settings (Identity /api/alarm/settings).
+    snooze_minutes: int | None = None
 
 
 class TalkFileRequest(BaseModel):

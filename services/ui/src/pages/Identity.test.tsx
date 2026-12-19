@@ -1,8 +1,13 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
+import toast from 'react-hot-toast';
 import Identity from './Identity';
 import { renderWithProviders } from '../test/render';
+
+vi.mock('react-hot-toast', () => ({
+  default: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
+}));
 import { server } from '../test/setup';
 
 vi.stubGlobal('prompt', vi.fn(() => 'CLI Client'));
@@ -113,5 +118,50 @@ describe('Identity page', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /Private Git$/ }));
     expect(screen.queryByRole('button', { name: /^test$/i })).toBeNull();
+  });
+
+  it('shows and saves the default snooze length and wake music', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    server.use(
+      http.get('/api/users/me/alarm-settings', () => HttpResponse.json({
+        username: 'default',
+        settings: { default_snooze_minutes: 9, music: { query: 'Morning Coffee' } },
+        can_change: true,
+      })),
+      http.put('/api/users/me/alarm-settings', async ({ request }) => {
+        bodies.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({ username: 'default', settings: { default_snooze_minutes: 12, music: {} } });
+      }),
+    );
+
+    renderWithProviders(<Identity />);
+
+    await waitFor(() => expect(screen.getByLabelText('Default snooze minutes')).toHaveValue(9));
+    expect(screen.getByLabelText('Default wake music')).toHaveValue('Morning Coffee');
+
+    fireEvent.change(screen.getByLabelText('Default snooze minutes'), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText('Default wake music'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: /save alarm settings/i }));
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({ default_snooze_minutes: 12, music: {} });
+  });
+
+  it('refuses a snooze length outside the bounds the backend accepts', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    server.use(
+      http.put('/api/users/me/alarm-settings', async ({ request }) => {
+        bodies.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({ username: 'default', settings: { default_snooze_minutes: 9, music: {} } });
+      }),
+    );
+
+    renderWithProviders(<Identity />);
+
+    fireEvent.change(await screen.findByLabelText('Default snooze minutes'), { target: { value: '500' } });
+    fireEvent.click(screen.getByRole('button', { name: /save alarm settings/i }));
+
+    expect(toast.error).toHaveBeenCalledWith('Snooze must be between 1 and 120 minutes');
+    expect(bodies).toHaveLength(0);
   });
 });

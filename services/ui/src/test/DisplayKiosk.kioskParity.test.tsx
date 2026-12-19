@@ -118,10 +118,12 @@ vi.mock('../lib/echoDropInClient', () => ({
 }));
 
 const api = vi.hoisted(() => ({
-  getEntities: vi.fn(async () => []),
-  getTimers: vi.fn(async () => []),
-  getCameras: vi.fn(async () => []),
+  getEntities: vi.fn(async () => [] as unknown[]),
+  getTimers: vi.fn(async (): Promise<Array<Record<string, unknown>>> => []),
+  getCameras: vi.fn(async () => [] as unknown[]),
   timerAction: vi.fn(async () => undefined),
+  createTimer: vi.fn(async () => ({ status: 'SUCCESS' })),
+  getAlarmSettings: vi.fn(async () => ({ default_snooze_minutes: 9, music: {} })),
   callHaService: vi.fn(async () => undefined),
 }));
 
@@ -152,6 +154,7 @@ beforeEach(() => {
   assist.addListener.mockResolvedValue({ remove: vi.fn(async () => {}) });
   api.getEntities.mockResolvedValue([]);
   api.getTimers.mockResolvedValue([]);
+  api.getAlarmSettings.mockResolvedValue({ default_snooze_minutes: 9, music: {} });
 });
 
 describe('DisplayKiosk ambient and alarm parity', () => {
@@ -254,5 +257,91 @@ describe('DisplayKiosk ambient and alarm parity', () => {
       broadcastStop: true,
     });
     expect(api.timerAction).not.toHaveBeenCalled();
+  });
+
+  it('shows a rich alarm experience with the alarm own snooze length', async () => {
+    const user = userEvent.setup();
+    // The fired timer record carries what Execution made of the alarm; the
+    // satellite event only names the timer, so the screen reads the record.
+    api.getTimers.mockResolvedValue([
+      {
+        id: 'timer-88',
+        type: 'alarm',
+        title: 'School Run',
+        expires_at: '2026-05-06T07:00:00',
+        active: true,
+        alarm_content: [{ kind: 'weather' }, { kind: 'chime', sound: 'classic_alarm' }],
+        alarm_labels: ['Weather', 'Chime (Classic Alarm)'],
+        snooze_minutes: 12,
+      },
+    ]);
+    renderKiosk();
+
+    await waitFor(() => expect(api.getTimers).toHaveBeenCalled());
+    // The ringing screen reads the alarm's record from the loaded list.
+    await screen.findByText('School Run');
+    satellite.options?.onTimerEvent({
+      timer_id: 'timer-88',
+      name: 'School Run',
+      event: 'finished',
+      is_active: false,
+      seconds_left: 0,
+      total_seconds: 0,
+    });
+
+    const overlay = await screen.findByTestId('kiosk-alarm-overlay');
+    expect(await within(overlay).findByTestId('kiosk-alarm-content')).toHaveTextContent('1. Weather');
+    expect(within(overlay).getByText('Alarm ringing')).toBeInTheDocument();
+    expect(hardware.startAlarmRing).toHaveBeenCalledWith({
+      timerId: 'timer-88',
+      title: 'School Run',
+      kind: 'alarm',
+      labels: ['Weather', 'Chime (Classic Alarm)'],
+    });
+
+    // Snooze creates the same alarm again, for the alarm's own length.
+    await user.click(within(overlay).getByRole('button', { name: /snooze \(\+12 min\)/i }));
+    await waitFor(() => expect(api.timerAction).toHaveBeenCalled());
+    expect(hardware.stopAlarmRing).toHaveBeenCalledWith({
+      timerId: 'timer-88',
+      broadcastStop: true,
+    });
+  });
+
+  it('snoozes an alarm for the person default when the alarm names no length', async () => {
+    const user = userEvent.setup();
+    api.getAlarmSettings.mockResolvedValue({ default_snooze_minutes: 14, music: {} });
+    api.getTimers.mockResolvedValue([
+      {
+        id: 'timer-99',
+        type: 'alarm',
+        title: 'Wake Up',
+        expires_at: '2026-05-06T07:00:00',
+        active: true,
+      },
+    ]);
+    renderKiosk();
+
+    await screen.findByText('Wake Up');
+    satellite.options?.onTimerEvent({
+      timer_id: 'timer-99',
+      name: 'Wake Up',
+      event: 'finished',
+      is_active: false,
+      seconds_left: 0,
+      total_seconds: 0,
+    });
+
+    const overlay = await screen.findByTestId('kiosk-alarm-overlay');
+    // The button names the length the person configured, not a guessed one.
+    expect(await within(overlay).findByRole('button', { name: /snooze \(\+14 min\)/i })).toBeInTheDocument();
+    await user.click(within(overlay).getByRole('button', { name: /snooze \(\+14 min\)/i }));
+
+    await waitFor(() => expect(api.timerAction).toHaveBeenCalled());
+    await waitFor(() => expect(api.createTimer).toHaveBeenCalledWith({
+      title: 'Wake Up (Snoozed)',
+      duration_str: '14 minutes',
+      type: 'alarm',
+    }));
   });
 });

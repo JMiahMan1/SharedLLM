@@ -226,8 +226,16 @@ public class KioskHardwarePlugin extends Plugin {
         if (arbitrator != null) {
             arbitrator.broadcastRinging(true);
         }
-        notifyHardware("alarm_ringing", new JSObject().put("timerId", timerId)
-                .put("title", title).put("kind", kind));
+        // A rich alarm carries its ordered content labels (weather, chime, a
+        // spoken message...): Execution plays and loops them, the kiosk screen
+        // shows them, so the native ring event names them too.
+        JSArray labels = call.getArray("labels");
+        JSObject event = new JSObject().put("timerId", timerId)
+                .put("title", title).put("kind", kind);
+        if (labels != null) {
+            event.put("labels", labels);
+        }
+        notifyHardware("alarm_ringing", event);
         call.resolve();
     }
 

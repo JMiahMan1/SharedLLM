@@ -22,7 +22,9 @@ import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import { useHaptics } from '../../hooks/useHaptics';
 import { ALARM_SOUNDS, EMOJI_PRESETS, playTimerSound, stopLoopingAlarm, unlockChime } from '../../lib/chime';
-import type { DeviceAssignment, TimerDevicesResponse, TimerRecord, TimerTargetDevice } from '../../services/api';
+import AlarmContentEditor from './AlarmContentEditor';
+import { contentError, contentLabel, preparedContent } from '../../lib/alarmContent';
+import type { AlarmContentItem, DeviceAssignment, TimerDevicesResponse, TimerRecord, TimerTargetDevice } from '../../services/api';
 
 const EMPTY_TIMERS: TimerRecord[] = [];
 const EMPTY_DEVICES: DeviceAssignment[] = [];
@@ -68,6 +70,8 @@ const AnnouncementsPanel = () => {
   const [targetDevices, setTargetDevices] = useState<string[]>([]);
   const [flashScreen, setFlashScreen] = useState(false);
   const [esphomeScript, setEsphomeScript] = useState('');
+  const [alarmContent, setAlarmContent] = useState<AlarmContentItem[]>([]);
+  const [snoozeMinutes, setSnoozeMinutes] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   const [announcementDevice, setAnnouncementDevice] = useState('');
@@ -166,6 +170,17 @@ const AnnouncementsPanel = () => {
       }
       if (esphomeScript.trim()) {
         payload.esphome_script = esphomeScript.trim();
+      }
+      if (timerType === 'alarm' && alarmContent.length > 0) {
+        // The rich alarm experience: Execution plays these in order, looping
+        // until the alarm is stopped or snoozed.
+        payload.alarm_content = preparedContent(alarmContent);
+      }
+      if (timerType === 'alarm' && snoozeMinutes.trim()) {
+        const minutes = Number(snoozeMinutes);
+        if (Number.isFinite(minutes)) {
+          payload.snooze_minutes = Math.round(minutes);
+        }
       }
       return api.createTimer(payload);
     },
@@ -314,6 +329,18 @@ const AnnouncementsPanel = () => {
                 if (!timerTitle.trim() || !timerDuration.trim()) {
                   toast.error('Enter a timer title and duration');
                   return;
+                }
+                const contentProblem = timerType === 'alarm' ? contentError(alarmContent) : null;
+                if (contentProblem) {
+                  toast.error(contentProblem);
+                  return;
+                }
+                if (timerType === 'alarm' && snoozeMinutes.trim()) {
+                  const minutes = Number(snoozeMinutes);
+                  if (!Number.isFinite(minutes) || minutes < 1 || minutes > 120) {
+                    toast.error('Snooze must be between 1 and 120 minutes');
+                    return;
+                  }
                 }
                 unlockChime();
                 createTimerMutation.mutate();
@@ -519,6 +546,32 @@ const AnnouncementsPanel = () => {
                 </div>
               </div>
 
+              {/* Rich alarm experience + snooze length (alarms only) */}
+              {timerType === 'alarm' && (
+                <AlarmContentEditor items={alarmContent} onChange={setAlarmContent} />
+              )}
+
+              {timerType === 'alarm' && (
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-300" htmlFor="alarm-snooze-minutes">
+                    Snooze length for this alarm (minutes)
+                  </label>
+                  <input
+                    id="alarm-snooze-minutes"
+                    type="number"
+                    min={1}
+                    max={120}
+                    value={snoozeMinutes}
+                    onChange={(e) => setSnoozeMinutes(e.target.value)}
+                    placeholder="Use my default"
+                    className="glass-input min-h-11 w-full text-xs sm:min-h-9 sm:w-48"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Leave empty to use the default in Settings. Both snooze buttons and the ringing screen use it.
+                  </p>
+                </div>
+              )}
+
               {/* Screen Flash & ESPHome Script */}
               <div className="rounded-xl border border-amber-400/20 bg-amber-500/5 p-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -587,6 +640,18 @@ const AnnouncementsPanel = () => {
                       {timer.sound && ` | 🎵 ${timer.sound.replace(/_/g, ' ')}`}
                       {timer.flash_screen && ' | ⚡ Screen Flash'}
                     </p>
+                    {timer.alarm_content && timer.alarm_content.length > 0 && (
+                      <p className="mt-1 flex flex-wrap gap-1 text-[11px] text-indigo-300">
+                        {(timer.alarm_labels?.length
+                          ? timer.alarm_labels
+                          : timer.alarm_content.map(contentLabel)
+                        ).map((label, i) => (
+                          <span key={`${label}-${i}`} className="rounded bg-indigo-500/15 px-1.5 py-0.5">
+                            {i + 1}. {label}
+                          </span>
+                        ))}
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     <button

@@ -28,6 +28,26 @@ events"), and the tab no longer links out to `/calendar` or `/notes` either.
 
 ## What is there now
 
+- **Rich alarms (alarm experience)** in the Family page's Announce tab: an
+  *alarm* can carry an ordered list of what it should say when it rings -
+  weather, today's calendar, a funny line, a chime, music (a playlist, artist
+  or song), and a custom spoken message - and Execution plays that list in
+  order and loops it until somebody stops or snoozes the alarm. An alarm with
+  no list keeps the classic behaviour (its sound and its spoken title). The
+  order, the per-kind options and the labels are chosen in the create form
+  (`components/family/AlarmContentEditor.tsx`) and validated again by
+  Execution (`services/execution/handlers/alarm_content.py`): at most 12 items,
+  a custom message of at most 500 characters. The list is shown on the alarm's
+  row as `1. Weather`, `2. Chime (Classic Alarm)` and on every ringing screen
+  (kiosk, phone) so what is about to play is never a surprise.
+- **Default snooze length** in Settings > Accounts & Integrations > Alarms: the
+  minutes every Snooze button (phone notice, kiosk, voice, Echo) waits, and the
+  wake music a `music` item plays when it names nothing of its own. An alarm may
+  set its own snooze length when it is created; otherwise the person's default
+  is used (9 minutes until they choose, bounds 1-120). Identity stores it
+  (`services/identity/alarm_settings.py`), Execution reads it
+  (`/api/internal/alarm/settings`) and logs which source answered. A child's
+  parents set theirs.
 - **Family page** with Chat / Calls / Announce / Games / Create tabs. On phones the chat tab is
   exactly the screen's height and only the conversation list (or the thread)
   scrolls; the shell sizes to the dynamic viewport (`dvh`).

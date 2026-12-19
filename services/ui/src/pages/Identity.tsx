@@ -1,5 +1,6 @@
 import { useState, useRef, FC } from 'react';
 import { 
+  AlarmClock,
   Cloud, 
   Music, 
   Mic, 
@@ -31,6 +32,7 @@ import type { UserProfile, APIKey } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 import { errorText } from '../lib/errorText';
+import { SNOOZE_MAX_MINUTES, SNOOZE_MIN_MINUTES, type AlarmMusic } from '../lib/alarmSettings';
 import SecretInput from '../components/ui/SecretInput';
 import SystemValueHint from '../components/ui/SystemValueHint';
 import { credentialPayload, inUse, integrationFor, isSecretKey, missingFields, prefill, type Defaults } from '../lib/credentialForm';
@@ -643,6 +645,112 @@ const NewApiKey = () => {
   );
 };
 
+const AlarmSettingsPanel = () => {
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+  // Only what the person changed. Until they type, the boxes show the stored
+  // answer straight from the query, so a half-typed number is never saved on
+  // every keystroke and the form needs no effect to stay in sync.
+  const [edits, setEdits] = useState<{ minutes?: string; music?: string }>({});
+
+  const { data: settings } = useQuery({
+    queryKey: ['alarm-settings', user?.username ?? 'me'],
+    queryFn: () => api.getAlarmSettings('me'),
+    enabled: !!user,
+  });
+
+  const storedMusic = settings?.music;
+  const minutes = edits.minutes ?? (settings ? String(settings.default_snooze_minutes) : '');
+  const music = edits.music
+    ?? (storedMusic ? storedMusic.playlist || storedMusic.artist || storedMusic.query || '' : '');
+  const dirty = edits.minutes !== undefined || edits.music !== undefined;
+
+  const saveMutation = useMutation({
+    mutationFn: (payload: { default_snooze_minutes: number; music: AlarmMusic }) =>
+      api.setAlarmSettings(payload, 'me'),
+    onSuccess: () => {
+      setEdits({});
+      queryClient.invalidateQueries({ queryKey: ['alarm-settings'] });
+      toast.success('Alarm settings saved');
+    },
+    onError: (err) => toast.error(errorText(err, 'Could not save your alarm settings')),
+  });
+
+  const save = () => {
+    const value = Number(minutes.trim());
+    if (!Number.isInteger(value) || value < SNOOZE_MIN_MINUTES || value > SNOOZE_MAX_MINUTES) {
+      toast.error(`Snooze must be between ${SNOOZE_MIN_MINUTES} and ${SNOOZE_MAX_MINUTES} minutes`);
+      return;
+    }
+    const wanted = music.trim();
+    saveMutation.mutate({ default_snooze_minutes: value, music: wanted ? { query: wanted } : {} });
+  };
+
+  return (
+    <section className="glass-panel p-6 md:p-8 bg-amber-900/10 border-amber-500/20">
+      <div className="flex items-center gap-3 mb-6">
+        <AlarmClock size={20} className="text-amber-400" />
+        <h3 className="font-bold text-white uppercase text-xs tracking-widest">Alarms</h3>
+      </div>
+
+      <div className="space-y-5">
+        <div>
+          <label htmlFor="alarm-default-snooze" className="text-[9px] text-slate-500 uppercase font-black block mb-2 tracking-widest">
+            Default snooze length
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              id="alarm-default-snooze"
+              type="number"
+              inputMode="numeric"
+              min={SNOOZE_MIN_MINUTES}
+              max={SNOOZE_MAX_MINUTES}
+              aria-label="Default snooze minutes"
+              value={minutes}
+              onChange={(e) => setEdits((prev) => ({ ...prev, minutes: e.target.value }))}
+              className="glass-input w-28 text-sm"
+            />
+            <span className="text-sm text-slate-400">minutes</span>
+          </div>
+          <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
+            Every Snooze button (phone notice, kiosk, voice, Echo) waits this long, unless an alarm sets its own.
+          </p>
+        </div>
+
+        <div>
+          <label htmlFor="alarm-default-music" className="text-[9px] text-slate-500 uppercase font-black block mb-2 tracking-widest">
+            Wake music
+          </label>
+          <input
+            id="alarm-default-music"
+            type="text"
+            aria-label="Default wake music"
+            value={music}
+            onChange={(e) => setEdits((prev) => ({ ...prev, music: e.target.value }))}
+            placeholder="A playlist, artist or song (optional)"
+            className="glass-input w-full text-sm"
+          />
+          <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
+            Plays when an alarm&apos;s experience includes music but names nothing of its own. Leave empty and the alarm uses its chime.
+          </p>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 pt-4 border-t border-white/5">
+          <p className="text-[11px] text-slate-500">{dirty ? 'Not saved yet.' : 'Saved.'}</p>
+          <button
+            type="button"
+            onClick={save}
+            disabled={saveMutation.isPending}
+            className="flex items-center gap-2 rounded-xl bg-amber-500/20 px-4 py-2 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/30 disabled:opacity-50"
+          >
+            <Save size={14} /> Save alarm settings
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+};
+
 const Identity = () => {
   const [pickingAvatar, setPickingAvatar] = useState(false);
   const { user } = useAuth();
@@ -979,6 +1087,8 @@ const Identity = () => {
                 </div>
              </div>
           </section>
+
+          <AlarmSettingsPanel />
 
           {fullUser?.is_admin && (
             <section className="glass-panel p-6 border-blue-500/20">

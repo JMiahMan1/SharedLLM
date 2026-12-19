@@ -194,25 +194,59 @@ export function playTimerSound(sound?: string, emoji?: string): void {
 
 let loopInterval: ReturnType<typeof setInterval> | null = null;
 
+/** What a looping alarm can be given beyond its sound. */
+export interface LoopingAlarmOptions {
+  /** The alarm's ordered content labels, spoken/shown between chimes. */
+  labels?: string[];
+  /** How long the alarm rings before it says its labels again. */
+  intervalMs?: number;
+}
+
 /** Start a repeating alarm sound in the browser/WebView (and native Android alarm stream when available). */
-export function startLoopingAlarm(sound?: string, emoji?: string, title?: string): void {
+export function startLoopingAlarm(sound?: string, emoji?: string, title?: string, options?: LoopingAlarmOptions): void {
   stopLoopingAlarm();
   playTimerSound(sound, emoji);
+  const intervalMs = options?.intervalMs && options.intervalMs >= 1000 ? options.intervalMs : 2200;
+  let round = 0;
   loopInterval = setInterval(() => {
     playTimerSound(sound, emoji);
-  }, 2200);
+    // A rich alarm says what it has to say between rings, once per minute at
+    // most so a long loop never becomes a wall of speech.
+    const labels = options?.labels ?? [];
+    if (labels.length > 0 && round % 12 === 0) {
+      void speakLabels(labels);
+    }
+    round += 1;
+  }, intervalMs);
 
   // Also trigger the native Android STREAM_ALARM service if running inside the APK
   void import('../plugins/chatNotify')
     .then(({ default: ChatNotify }) => {
       if (typeof ChatNotify?.ringAlarm === 'function') {
+        const first = options?.labels?.[0];
         void ChatNotify.ringAlarm({
           title: title ? `⏰ ${title}` : '⏰ Jarvis Alarm',
-          body: title ? `${title} is ringing - tap Stop to silence.` : 'Tap Stop to silence.',
+          body: first
+            ? `${first}${options && options.labels && options.labels.length > 1 ? ` (+${options.labels.length - 1} more)` : ''}`
+            : title ? `${title} is ringing - tap Stop to silence.` : 'Tap Stop to silence.',
         }).catch(() => {});
       }
     })
     .catch(() => {});
+}
+
+/** Speak the alarm's content lines aloud (best effort; silence is fine). */
+async function speakLabels(labels: string[]): Promise<void> {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  for (const label of labels) {
+    if (!label.trim()) continue;
+    await new Promise<void>((resolve) => {
+      const utter = new SpeechSynthesisUtterance(label);
+      utter.onend = () => resolve();
+      utter.onerror = () => resolve();
+      window.speechSynthesis.speak(utter);
+    });
+  }
 }
 
 /** Stop any currently looping browser or native APK alarm. */

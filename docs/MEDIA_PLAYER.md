@@ -439,7 +439,30 @@ client→MA frame:
 
 ---
 
-## 5. Streaming
+## 4b. Alarms as media (`alarm_content`)
+
+A rich alarm is a list of content items Execution plays in order and loops
+until stop or snooze (`services/execution/handlers/alarm_content.py`,
+`alarm_delivery.py`, `alarm_loops.py`). Each cycle builds a list of segments
+and the delivery announces or plays each one on the alarm's targets:
+
+| Kind | What plays | Limits |
+|---|---|---|
+| `weather` | Kokoro TTS of the current conditions for the person's place | Nothing to say when the source is unreachable; skipped, the loop goes on |
+| `calendar` | Kokoro TTS of today's events | Skipped with no events, or when the calendar backend is down |
+| `funny` | one generated line, spoken | Generated locally; skipped if the generator fails |
+| `chime` | the alarm's sound through `play_media` (ESPHome alert, MA, Cast) | `sound` is one of the alarm sounds the UI offers |
+| `music` | a Music Assistant query (playlist, artist or song) | MA only; without a query it uses the person's default wake music; skipped if MA is unreachable |
+| `tts` | the person's own message, spoken with Kokoro | at most 500 characters |
+
+Every kind degrades to the plain chime rather than failing the alarm: a
+builder never raises, and a segment the target cannot play is dropped, so the
+alarm always rings. The list is capped at 12 items and validated both in the
+UI (`AlarmContentEditor.tsx`) and again in Execution. An alarm with no
+`alarm_content` keeps the classic path (its sound and its spoken title). The
+loop lives in the Execution process and is capped at 2 h; a claim in Redis
+keeps one loop per `(timer, occurrence)` across replicas, and the stop state is
+checked between items so a Stop from any device ends the loop on every target.
 
 ### Music Assistant (`POST`/`GET /api/media/stream/music-assistant`)
 
