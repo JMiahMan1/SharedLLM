@@ -46,6 +46,7 @@ from urllib.parse import urlparse
 
 from sqlmodel import Session, select
 
+from services.hub_url import default_hub_url
 from services.identity.models import GlobalSetting
 
 log = logging.getLogger("identity.oauth")
@@ -81,29 +82,47 @@ def default_clients() -> dict[str, dict[str, Any]]:
     it may be sent back to. ``OAUTH_CLIENTS_JSON`` / the ``oauth_clients``
     setting replace this dict entirely (see :func:`load_clients`).
     """
+    # HomeHub resolves its own address through the one shared helper
+    # (services/hub_url.py) that the hub itself uses to build its callback, so
+    # the redirect registered here is always the one the hub will present — no
+    # second derivation to drift out of sync (docs/UNIFIED_LOGIN.md). The
+    # docker-internal and loopback addresses stay registered as well, so the
+    # flow works however the browser reached the hub.
+    port = (os.getenv("HOMEHUB_PORT") or "").strip() or "8123"
+    hub_redirects = [
+        f"http://homehub:{port}/auth/sso/callback",
+        f"http://127.0.0.1:{port}/auth/sso/callback",
+    ]
+    hub_callback = f"{default_hub_url().rstrip('/')}/auth/sso/callback"
+    if hub_callback not in hub_redirects:
+        hub_redirects.append(hub_callback)
     clients: dict[str, dict[str, Any]] = {
         "homehub": {
             "name": "HomeHub (Home Assistant companion)",
-            "redirect_uris": [
-                "http://homehub:8123/auth/sso/callback",
-                "http://127.0.0.1:8123/auth/sso/callback",
-            ],
+            "redirect_uris": hub_redirects,
         },
         "alpaca": {"name": "Alpaca", "redirect_uris": ["http://127.0.0.1/oauth/callback"]},
         "curator": {"name": "Curator", "redirect_uris": ["http://127.0.0.1/oauth/callback"]},
         "jarvis_ui": {"name": "Jarvis UI", "redirect_uris": []},
     }
-    # HomeHub resolves its own address the same way (HOMEHUB_EXTERNAL_URL, else
-    # the execution host's LAN address, else loopback); register the LAN one so
-    # the default flow works without editing the registry.
-    host = (os.getenv("EXECUTION_EXTERNAL_HOST") or "").strip()
-    if host:
-        port = (os.getenv("HOMEHUB_PORT") or "8123").strip() or "8123"
-        clients["homehub"]["redirect_uris"].append(f"http://{host}:{port}/auth/sso/callback")
-    ui_url = (os.getenv("JARVIS_UI_URL") or "").strip().rstrip("/")
+    ui_url = ui_base_url()
     if ui_url:
         clients["jarvis_ui"]["redirect_uris"] = [f"{ui_url}/oauth/callback"]
     return clients
+
+
+def ui_base_url() -> str:
+    """Where a browser reaches the Jarvis UI, for the ``jarvis_ui`` client.
+
+    ``JARVIS_UI_URL`` when set; otherwise ``JARVIS_HOST`` — the household's own
+    public address for Jarvis, which serves the UI on the same origin. Both are
+    operator configuration; nothing is guessed from a request, which would be
+    an open redirect. With neither set, ``jarvis_ui`` stays registered with no
+    redirects and its sign-in answers a clear "not registered" instead of
+    silently pretending to work (docs/UNIFIED_LOGIN.md).
+    """
+    return ((os.getenv("JARVIS_UI_URL") or "").strip().rstrip("/")
+            or (os.getenv("JARVIS_HOST") or "").strip().rstrip("/"))
 
 
 def load_clients(session: Session) -> tuple[dict[str, dict[str, Any]], str]:
@@ -149,8 +168,42 @@ def load_clients(session: Session) -> tuple[dict[str, dict[str, Any]], str]:
                 f"OAuth client {client_id!r} in {source} needs a non-empty list of redirect_uris.",
                 status=500,
             )
+        for uri in uris:
+            if uri.strip().endswith("*") and not _wildcard_origin_ok(uri.strip()):
+                raise OAuthError(
+                    "server_error",
+                    f"OAuth client {client_id!r} in {source} has an unsafe redirect_uri {uri!r}: a trailing "
+                    "* may only extend the path of a complete http(s) origin (see docs/UNIFIED_LOGIN.md).",
+                    status=500,
+                )
         clients[str(client_id)] = {"name": str(entry.get("name") or client_id), "redirect_uris": [str(u) for u in uris]}
     return clients, source
+
+
+def _wildcard_origin_ok(entry: str) -> bool:
+    """Is ``entry`` (a redirect ending in ``*``) a wildcard that stays inside one origin?
+
+    A trailing ``*`` is safe only when what precedes it is a complete http(s)
+    origin: ``https://hub.example.test/prefix*`` widens one known origin's
+    path, while ``https://host*`` would also match ``https://host.evil`` and
+    is refused here at config load (and never matches in
+    :func:`match_redirect_uri`, which re-checks the origin on every call).
+    """
+    prefix = entry[:-1]
+    try:
+        parts = urlparse(prefix)
+        _ = parts.port
+    except ValueError:
+        return False
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return False
+    # A wildcard may only ever extend the path of a complete, boring origin.
+    return not (
+        parts.fragment
+        or parts.query
+        or parts.username is not None
+        or parts.password is not None
+    )
 
 
 def match_redirect_uri(registered: list[str], redirect_uri: str) -> bool:
@@ -159,8 +212,11 @@ def match_redirect_uri(registered: list[str], redirect_uri: str) -> bool:
     Exact string match first — that is the rule. Two documented exceptions,
     both narrow:
 
-    * a registered entry ending in ``*`` is a prefix match (an operator who
-      wants to allow a range of addresses writes the prefix themselves);
+    * a registered entry ending in ``*`` widens only the PATH of one known
+      origin: scheme, host and port must match exactly, so ``https://host*``
+      can never reach ``https://host.evil``. Registry entries that would do
+      so are refused at config load; this re-checks the origin on every call,
+      so the built-in defaults stay safe too;
     * RFC 8252 §7.3: a *loopback* registration written without a port accepts
       any port, because a CLI on the machine cannot know its own ephemeral
       port in advance. Scheme, host and path must still match exactly.
@@ -179,8 +235,12 @@ def match_redirect_uri(registered: list[str], redirect_uri: str) -> bool:
     for entry in registered:
         if entry == redirect_uri:
             return True
-        if entry.endswith("*") and redirect_uri.startswith(entry[:-1]):
-            return True
+        if entry.endswith("*"):
+            # A wildcard may only widen the PATH of one known origin — never
+            # the host: "https://host*" must not match "https://host.evil".
+            if _wildcard_matches(entry[:-1], parts):
+                return True
+            continue
         try:
             reg = urlparse(entry)
             _ = reg.port
@@ -194,23 +254,58 @@ def match_redirect_uri(registered: list[str], redirect_uri: str) -> bool:
     return False
 
 
+def _effective_port(parts: Any) -> int:
+    """The port a parsed URL actually uses, default ports included."""
+    return parts.port if parts.port is not None else (443 if parts.scheme == "https" else 80)
+
+
+def _wildcard_matches(prefix: str, parts: Any) -> bool:
+    """Does the candidate ``parts`` fall under a wildcard entry's origin + path?
+
+    ``prefix`` is everything before the registered entry's trailing ``*``. The
+    candidate must be the same scheme, host and port (default ports equal),
+    and its path must start with the prefix's path — so the star can only ever
+    extend the path of the one origin the operator named.
+    """
+    try:
+        reg = urlparse(prefix)
+        reg_port = _effective_port(reg)
+        cand_port = _effective_port(parts)
+    except ValueError:
+        return False
+    if reg.scheme != parts.scheme or not reg.hostname or not parts.hostname:
+        return False
+    if reg.hostname.lower() != parts.hostname.lower():
+        return False
+    if reg_port != cand_port:
+        return False
+    return (parts.path or "/").startswith(reg.path or "")
+
+
 # -- PKCE (RFC 7636, S256 only) ------------------------------------------------------------
 
 def verify_challenge_shape(challenge: str) -> bool:
-    """A base64url S256 challenge: 43-128 characters, no padding."""
+    """A base64url S256 challenge: 43-128 characters, no padding.
+
+    Strictly ASCII: ``str.isalnum()`` is True for letters and digits of every
+    alphabet, and a Unicode challenge could never have come from the base64url
+    encoding RFC 7636 specifies.
+    """
     return bool(challenge) and 43 <= len(challenge) <= 128 and all(
-        c.isalnum() or c in "-_" for c in challenge
+        c.isascii() and (c.isalnum() or c in "-_") for c in challenge
     )
 
 
 def verify_pkce_s256(verifier: str, challenge: str) -> bool:
-    """Does ``verifier`` hash (S256) to ``challenge``? Timing-safe."""
-    if not verifier or not (43 <= len(verifier) <= 128):
+    """Does ``verifier`` hash (S256) to ``challenge``? Timing-safe.
+
+    The verifier must be ASCII before hashing: dropping non-ASCII characters
+    the way an error-tolerant encoding would lets a different verifier pass,
+    so anything outside ASCII is refused outright.
+    """
+    if not verifier or not (43 <= len(verifier) <= 128) or not verifier.isascii():
         return False
-    try:
-        digest = hashlib.sha256(verifier.encode("ascii", "ignore")).digest()
-    except UnicodeEncodeError:
-        return False
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
     computed = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
     return hmac.compare_digest(computed, challenge)
 
@@ -222,40 +317,53 @@ class CodeStore:
 
     One household, one server: a restart forgetting an unexchanged code costs
     a retried sign-in, which is the correct failure. Codes are 256-bit random;
-    a code presented to the wrong client is burned, not returned.
+    a code presented to the wrong client — or presented without the exact
+    redirect URI it was issued with — is burned, not returned.
     """
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
-        # code -> (client_id, user_id, challenge, created monotonic)
-        self._codes: dict[str, tuple[str, str, str | None, float]] = {}
+        # code -> (client_id, user_id, challenge, redirect_uri, created monotonic)
+        self._codes: dict[str, tuple[str, str, str, str, float]] = {}
 
-    def issue(self, client_id: str, user_id: str, challenge: str | None) -> str:
+    def issue(self, client_id: str, user_id: str, challenge: str, redirect_uri: str) -> str:
+        if not challenge:
+            # Every code this server issues is a PKCE code. A missing challenge
+            # would open an exchange path without one, so refuse instead of
+            # silently degrading (the authorize route validates the shape
+            # first; this is the backstop).
+            raise OAuthError(
+                "server_error",
+                "Internal error: refusing to issue a code without a PKCE challenge",
+                status=500,
+            )
         code = secrets.token_urlsafe(32)
         with self._lock:
             self._prune()
-            self._codes[code] = (client_id, user_id, challenge, time.monotonic())
+            self._codes[code] = (client_id, user_id, challenge, redirect_uri, time.monotonic())
         return code
 
-    def redeem(self, code: str, client_id: str) -> tuple[str, str | None]:
+    def redeem(self, code: str, client_id: str, redirect_uri: str) -> tuple[str, str]:
         """(user_id, challenge) for a valid code, or :class:`OAuthError`.
 
         The code is removed whatever the outcome — single use, even when the
-        client_id does not match, so a code cannot be probed across clients.
+        client_id or the redirect_uri does not match, so a code cannot be
+        probed across clients or redirect targets (RFC 6749 4.1.3: the
+        redirect URI the code was issued with must be presented again).
         """
         with self._lock:
             self._prune()
             entry = self._codes.pop(code, None)
         if entry is None:
             raise OAuthError("invalid_grant", "Invalid or already used authorization code")
-        stored_client, user_id, challenge, _created = entry
-        if stored_client != client_id:
+        stored_client, user_id, challenge, stored_redirect, _created = entry
+        if stored_client != client_id or stored_redirect != redirect_uri:
             raise OAuthError("invalid_grant", "Invalid or already used authorization code")
         return user_id, challenge
 
     def _prune(self) -> None:
         now = time.monotonic()
-        for code in [c for c, v in self._codes.items() if now - v[3] > CODE_TTL_S]:
+        for code in [c for c, v in self._codes.items() if now - v[4] > CODE_TTL_S]:
             self._codes.pop(code, None)
 
 
@@ -277,11 +385,14 @@ def sign_jwt(claims: dict[str, Any], secret: str) -> str:
     return f"{header}.{payload}.{signature}"
 
 
-def verify_jwt(token: str, secret: str) -> dict[str, Any]:
+def verify_jwt(token: str, secret: str, audience: str | None = None) -> dict[str, Any]:
     """Claims of a token signed by ``secret``, or :class:`OAuthError` (401).
 
     HS256 only: ``alg: none``, a different algorithm, a bad signature, an
-    expired token and a foreign issuer are all refused the same way.
+    expired token, a foreign issuer and a missing audience are all refused the
+    same way. When ``audience`` is given, a token issued for another client is
+    refused too — the audience claim is what ties a token to the client that
+    exchanged the code.
     """
     try:
         header_b64, payload_b64, signature_b64 = str(token).split(".")
@@ -299,10 +410,15 @@ def verify_jwt(token: str, secret: str) -> dict[str, Any]:
         claims = json.loads(_b64url_decode(payload_b64))
         if not isinstance(claims, dict):
             raise OAuthError("invalid_token", "Malformed token", status=401)
-        if float(claims.get("exp") or 0) < time.time():
+        if float(claims.get("exp") or 0) <= time.time():
             raise OAuthError("invalid_token", "Token has expired", status=401)
         if claims.get("iss") != ISSUER:
             raise OAuthError("invalid_token", "Token was not issued by this server", status=401)
+        aud = claims.get("aud")
+        if not isinstance(aud, str) or not aud:
+            raise OAuthError("invalid_token", "Token has no audience", status=401)
+        if audience is not None and aud != audience:
+            raise OAuthError("invalid_token", "Token was not issued for this client", status=401)
         return claims
     except OAuthError:
         raise
@@ -314,14 +430,23 @@ def verify_jwt(token: str, secret: str) -> dict[str, Any]:
 
 _SECRET_SETTING = "oauth_token_secret"
 
+#: Guards the generate-and-persist step so two concurrent first requests cannot
+#: race two different secrets into the settings table: the loser re-reads the
+#: setting under the lock and finds the winner's value.
+_SECRET_LOCK = threading.Lock()
 
-def token_secret(session: Session) -> str:
+
+def token_secret(session: Session, persist: bool = True) -> str:
     """The HS256 signing secret, and where it came from (logged).
 
     ``OAUTH_TOKEN_SECRET`` when set (at least 32 characters — a short one is
     an error, not something to paper over), else a secret generated once and
     persisted in the ``oauth_token_secret`` setting so tokens survive a
     restart. Never a value from source.
+
+    ``persist=False`` is for read-only callers (userinfo on a GET): they must
+    not write the settings table, so when no secret exists yet that is a
+    server error naming the fix, not a silent generation.
     """
     env = (os.getenv("OAUTH_TOKEN_SECRET") or "").strip()
     if env:
@@ -337,12 +462,25 @@ def token_secret(session: Session) -> str:
     row = session.exec(select(GlobalSetting).where(GlobalSetting.key == _SECRET_SETTING)).first()
     if row is not None and (row.value or "").strip():
         return row.value.strip()
-    generated = secrets.token_hex(32)
-    session.add(GlobalSetting(
-        key=_SECRET_SETTING,
-        value=generated,
-        description="Generated OAuth2 access-token signing secret (HS256). Replace with OAUTH_TOKEN_SECRET to control it.",
-    ))
-    session.commit()
+    if not persist:
+        raise OAuthError(
+            "server_error",
+            "The access-token signing secret has not been generated yet. "
+            "Complete a token exchange first, or set OAUTH_TOKEN_SECRET.",
+            status=500,
+        )
+    with _SECRET_LOCK:
+        # Re-check under the lock: another request may have generated and
+        # committed one while this caller waited.
+        row = session.exec(select(GlobalSetting).where(GlobalSetting.key == _SECRET_SETTING)).first()
+        if row is not None and (row.value or "").strip():
+            return row.value.strip()
+        generated = secrets.token_hex(32)
+        session.add(GlobalSetting(
+            key=_SECRET_SETTING,
+            value=generated,
+            description="Generated OAuth2 access-token signing secret (HS256). Replace with OAUTH_TOKEN_SECRET to control it.",
+        ))
+        session.commit()
     log.info("oauth: generated an access-token signing secret and stored it in the oauth_token_secret setting")
     return generated

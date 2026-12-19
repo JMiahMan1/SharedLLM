@@ -176,6 +176,9 @@ services:
       - FORCE_RESEED=${FORCE_RESEED:-false}
       - NETWORK_MODE=bridge
       - IDENTITY_SVC_URL=${BRIDGE_IDENTITY_SVC_URL}
+      # Where a browser reaches the Jarvis UI; the built-in "jarvis_ui" OAuth client's redirect
+      # is derived from it (falls back to JARVIS_HOST, docs/UNIFIED_LOGIN.md).
+      - JARVIS_UI_URL=${JARVIS_UI_URL:-}
       - TZ=${TZ:?TZ must name the household time zone in .env, e.g. America/Denver}
     volumes:
       - ./data/identity:/data
@@ -1032,6 +1035,9 @@ services:
       - GEO_SVC_URL=${HOST_GEO_SVC_URL:-http://127.0.0.1:8009}
       - REDIS_URL=${HOST_REDIS_URL}
       - HOMEHUB_PORT=${HOMEHUB_PORT:-8123}
+      # Where a browser reaches the Jarvis UI for Jarvis sign-in (falls back to JARVIS_HOST,
+      # docs/UNIFIED_LOGIN.md). Unset means the hub keeps its local password form only.
+      - JARVIS_UI_URL=${JARVIS_UI_URL:-}
       - HOMEHUB_DB=/data/homehub.db
       - HOMEHUB_IMPORT_DIR=/import
       - MATTER_SERVER_URL=${MATTER_SERVER_URL:-ws://127.0.0.1:5580/ws}

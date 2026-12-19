@@ -4525,7 +4525,7 @@ def oauth_authorize(
     back unchanged, and an S256 challenge — ``plain`` is not accepted, because
     every client here is a public one that can do better.
     """
-    ip = (request.client.host if request.client else "") or "unknown"
+    ip = (_client_ip(request) or "unknown")
     client_id = (req.client_id or "").strip()
     if not client_id or len(client_id) > 128:
         raise HTTPException(status_code=400, detail="client_id is required (at most 128 characters)")
@@ -4569,7 +4569,10 @@ def oauth_authorize(
             detail=(f"redirect_uri is not registered for {client_id}. Registered: "
                     + ", ".join(client["redirect_uris"])),
         )
-    code = _oauth_codes.issue(client_id, str(user.id or ""), challenge)
+    try:
+        code = _oauth_codes.issue(client_id, str(user.id or ""), challenge, req.redirect_uri)
+    except oauth.OAuthError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.description or exc.code) from exc
     central_audit("oauth.code_issued", user=user.username, origin=ip, service="identity", reason=client_id)
     # No secret in the answer: the code is bound to this client and challenge,
     # and the caller's API key is not echoed anywhere.
@@ -4582,10 +4585,12 @@ async def oauth_token(request: Request, session: Session = Depends(get_session))
     """Exchange a code + PKCE verifier for a short-lived access token.
 
     Form-encoded per RFC 6749. The code is single-use and dies with the
-    client_id it was issued to; the verifier must hash (S256) to the challenge
-    issued with it. The answer is a 15-minute HS256 JWT and nothing else — no
-    refresh token, no API key, no secret. Failures are counted per IP and
-    audited; the code and verifier never appear in a log line or an answer.
+    client_id and redirect_uri it was issued to; the verifier must hash (S256)
+    to the challenge issued with it. A code whose account was deleted in the
+    meantime is refused, never signed for a nobody. The answer is a 15-minute
+    HS256 JWT and nothing else — no refresh token, no API key, no secret.
+    Failures are counted per (trusted) client IP and audited; the code and
+    verifier never appear in a log line or an answer.
     """
     raw = await request.body()
     if len(raw) > 16 * 1024:
@@ -4593,10 +4598,12 @@ async def oauth_token(request: Request, session: Session = Depends(get_session))
     from urllib.parse import parse_qsl
 
     pairs = parse_qsl(raw.decode("utf-8", "replace"), keep_blank_values=True)
-    if len({k for k, _ in pairs}) != len(pairs):
-        raise HTTPException(status_code=400, detail="A parameter was given twice")
     form = dict(pairs)
-    ip = (request.client.host if request.client else "") or "unknown"
+    # Trusted client IP: the gateway forwards the browser's real address with
+    # the stack's internal secret (see _client_ip); a direct caller (HomeHub)
+    # is counted by its socket address. Without this every browser behind the
+    # gateway would share one counter and one prober could lock everyone out.
+    ip = (_client_ip(request) or "unknown")
     fail_key = f"oauth_token:{ip}"
     now = time.monotonic()
     if len(_oauth_recent_failures(fail_key, now)) >= _OAUTH_MAX_TOKEN_FAILURES_PER_IP:
@@ -4612,31 +4619,43 @@ async def oauth_token(request: Request, session: Session = Depends(get_session))
         return JSONResponse({"error": code, "error_description": description},
                             status_code=status, headers={"Cache-Control": "no-store"})
 
+    if len({k for k, _ in pairs}) != len(pairs):
+        # An ambiguous form is a refusal like any other: counted and audited,
+        # not an uncounted 400 a prober can spam for free.
+        return refuse("invalid_request", "A parameter was given twice")
     grant = form.get("grant_type") or ""
     client_id = (form.get("client_id") or "").strip()
     code = form.get("code") or ""
     verifier = form.get("code_verifier") or ""
+    redirect_uri = form.get("redirect_uri") or ""
     if grant != "authorization_code":
         return refuse("unsupported_grant_type", "Only grant_type=authorization_code is supported")
-    if not client_id or not code or not verifier:
-        return refuse("invalid_request", "client_id, code and code_verifier are all required")
+    if not client_id or not code or not verifier or not redirect_uri:
+        return refuse("invalid_request", "client_id, code, code_verifier and redirect_uri are all required")
     try:
         clients, _source = oauth.load_clients(session)
         if client_id not in clients:
             return refuse("invalid_client", f"Unknown client_id {client_id!r}")
-        user_id, challenge = _oauth_codes.redeem(code, client_id)  # single use: burned whatever happens next
-        if challenge is not None and not oauth.verify_pkce_s256(verifier, challenge):
+        # The code is only honourable for the exact redirect_uri it was issued
+        # with (RFC 6749 4.1.3): a stolen code + verifier pair is useless to a
+        # client that cannot also replay the authorization request's redirect.
+        user_id, challenge = _oauth_codes.redeem(code, client_id, redirect_uri)  # single use: burned whatever happens next
+        if not oauth.verify_pkce_s256(verifier, challenge):
             return refuse("invalid_grant", "Invalid code verifier")
         secret = oauth.token_secret(session)
         user_row = session.exec(select(User).where(User.id == int(user_id))).first() if user_id.isdigit() else None
+        if user_row is None:
+            # The account was renamed or deleted between code and exchange:
+            # never sign a token for an account that no longer exists.
+            return refuse("invalid_grant", "The account behind this code no longer exists")
         issued = int(time.time())
         claims = {
             "iss": oauth.ISSUER,
-            "sub": user_row.username if user_row else "",
+            "sub": user_row.username,
             "aud": client_id,
             "uid": user_id,
-            "name": (user_row.display_name if user_row and user_row.display_name else "") or "",
-            "is_admin": bool(user_row.is_admin) if user_row else False,
+            "name": user_row.display_name or "",
+            "is_admin": bool(user_row.is_admin),
             "iat": issued,
             "exp": issued + oauth.ACCESS_TOKEN_TTL_S,
             "jti": uuid.uuid4().hex,
@@ -4659,31 +4678,40 @@ def oauth_userinfo(
     session: Session = Depends(get_session),
     authorization: str = Header(None),
 ):
-    """Who the access token belongs to: ``username``, ``is_admin``, display ``name``.
+    """Who the access token belongs to: ``uid``, ``username``, ``is_admin``, display ``name``.
 
-    The token is verified (signature, expiry, issuer) and the user is re-read
-    so a renamed or de-admined account answers with today's values, not the
-    ones from fifteen minutes ago. No API key, no hash, nothing else.
+    The token is verified (signature, expiry, issuer, audience) and the user
+    is re-read **by uid** so a renamed or de-admined account answers with
+    today's values, not the ones from fifteen minutes ago. A token whose
+    account was deleted is refused with 401 — claims are never trusted for an
+    account that no longer exists. ``persist=False``: this GET must not create
+    the signing secret as a side effect (only a token exchange does that).
     """
-    ip = (request.client.host if request.client else "") or "unknown"
+    ip = (_client_ip(request) or "unknown")
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="A Bearer access token is required",
                             headers={"WWW-Authenticate": "Bearer"})
     token = authorization.split(" ", 1)[1].strip()
     try:
-        claims = oauth.verify_jwt(token, oauth.token_secret(session))
+        claims = oauth.verify_jwt(token, oauth.token_secret(session, persist=False))
     except oauth.OAuthError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.description or exc.code,
                             headers={"WWW-Authenticate": f'Bearer error="{exc.code}"'}) from exc
-    username = str(claims.get("sub") or "")
-    user = session.exec(select(User).where(User.username == username)).first() if username else None
-    central_audit("oauth.userinfo", user=username or "unknown", origin=ip, service="identity",
+    uid = str(claims.get("uid") or "")
+    user = session.exec(select(User).where(User.id == int(uid))).first() if uid.isdigit() else None
+    if user is None:
+        # Renamed accounts still resolve (the uid is stable); deleted ones do not.
+        raise HTTPException(status_code=401, detail="The account behind this token no longer exists",
+                            headers={"WWW-Authenticate": 'Bearer error="invalid_grant"'})
+    username = user.username
+    central_audit("oauth.userinfo", user=username, origin=ip, service="identity",
                   reason=str(claims.get("aud") or ""))
     return {
-        "sub": username,
-        "username": user.username if user else username,
-        "is_admin": bool(user.is_admin) if user else bool(claims.get("is_admin")),
-        "name": (user.display_name if user and user.display_name else str(claims.get("name") or "")) or username,
+        "sub": str(claims.get("sub") or username),
+        "uid": str(user.id),
+        "username": username,
+        "is_admin": bool(user.is_admin),
+        "name": (user.display_name or str(claims.get("name") or "")) or username,
         "client_id": claims.get("aud"),
     }
 

@@ -44,9 +44,18 @@ export interface NoticeLink {
 
 const FOCUS_RE = /^([a-z][a-z_]{0,31})-([A-Za-z0-9_.:@~-]{1,160})$/;
 
-/** A notice's link when it is a path inside the app; anything else is not followed. */
+/** A notice's link when it is a path inside the app; anything else is not followed.
+ *
+ * Control characters are rejected too: browsers strip them from URLs, so a
+ * path like `/\t/evil.com` would reach the browser as protocol-relative
+ * `//evil.com` — an off-app redirect wearing an in-app path's clothes.
+ * Percent-encoded sequences (`/%2F…`) stay inside the path and are fine.
+ */
 export function inAppPath(url: unknown): string | null {
-  return typeof url === 'string' && url.startsWith('/') && !url.startsWith('//') && !url.startsWith('/\\') ? url : null;
+  if (typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//') || url.startsWith('/\\')) return null;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001F\u007F]/.test(url)) return null;
+  return url;
 }
 
 /** The placeholders of `spec.path` filled from `path`, or null when it is another page. */

@@ -87,6 +87,22 @@ export const MusicAssistantUsersCard: FC = () => {
   const users = data?.users ?? [];
   const pendingFor = setPassword.isPending ? setPassword.variables?.username.toLowerCase() : undefined;
 
+  // Shown whether or not the status query succeeded: when the status cannot
+  // be read, reconnecting is still the way to fix a plugin pointed elsewhere,
+  // so the retry must stay reachable (docs/UNIFIED_LOGIN.md).
+  const connectButton = (
+    <button
+      type="button"
+      data-testid="ma-hub-link-connect"
+      onClick={() => connectHub.mutate()}
+      disabled={connectHub.isPending}
+      className="glass-button min-h-11 px-3 text-[10px] font-black uppercase tracking-widest flex items-center gap-2 disabled:opacity-40"
+    >
+      <Link2 size={14} />
+      {connectHub.isPending ? 'Connecting...' : hubLink.data?.connected ? 'Reconnect' : 'Connect'}
+    </button>
+  );
+
   return (
     <div className="p-4 glass-card border-white/5 bg-white/5 rounded-xl space-y-3" data-testid="ma-users">
       <div className="flex items-center gap-2">
@@ -119,7 +135,10 @@ export const MusicAssistantUsersCard: FC = () => {
         {hubLink.isLoading ? (
           <p className="text-[10px] text-slate-500">Checking the Home Assistant link...</p>
         ) : hubLink.isError ? (
-          <p className="text-[10px] text-amber-300">Could not read the Home Assistant link status.</p>
+          <>
+            <p className="text-[10px] text-amber-300">Could not read the Home Assistant link status.</p>
+            {connectButton}
+          </>
         ) : (
           <>
             <p className="text-[10px] text-slate-400" data-testid="ma-hub-link-state">
@@ -128,21 +147,17 @@ export const MusicAssistantUsersCard: FC = () => {
                 : 'Music Assistant is not linked to the hub yet.'}
               {hubLink.data?.sso_available ? ' Jarvis sign-in is available.' : ''}
             </p>
+            {!hubLink.data?.sso_available && hubLink.data?.sso_reason ? (
+              <p className="text-[10px] text-amber-300 leading-relaxed" data-testid="ma-hub-link-sso-reason">
+                {hubLink.data.sso_reason}
+              </p>
+            ) : null}
             {hubLink.data?.browser_signin ? (
               <p className="text-[10px] text-amber-300 leading-relaxed" data-testid="ma-hub-link-warning">
                 {hubLink.data.browser_signin}
               </p>
             ) : null}
-            <button
-              type="button"
-              data-testid="ma-hub-link-connect"
-              onClick={() => connectHub.mutate()}
-              disabled={connectHub.isPending}
-              className="glass-button min-h-11 px-3 text-[10px] font-black uppercase tracking-widest flex items-center gap-2 disabled:opacity-40"
-            >
-              <Link2 size={14} />
-              {connectHub.isPending ? 'Connecting...' : hubLink.data?.connected ? 'Reconnect' : 'Connect'}
-            </button>
+            {connectButton}
           </>
         )}
       </div>

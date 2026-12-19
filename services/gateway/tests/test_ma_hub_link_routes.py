@@ -183,3 +183,65 @@ def test_the_authorize_proxy_passes_a_refusal_through(client, monkeypatch):
     )
     assert resp.status_code == 404
     assert "Unknown client_id" in resp.json()["detail"]
+
+
+def test_the_authorize_proxy_answers_a_malformed_body_with_a_400(client, monkeypatch):
+    fake = _FakeIdentity()
+    _install_fake_identity(monkeypatch, fake)
+    resp = client.post(
+        "/api/oauth/authorize",
+        content=b"{not json",
+        headers={"Authorization": "Bearer k", "Content-Type": "application/json"},
+    )
+
+    # A body that is not JSON is the caller's error, never a server fault.
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "Request body must be valid JSON"
+    # Identity was never asked: the refusal happens before the proxy call
+    # (the fake also sees the gateway's own log writes, so check the URL).
+    assert all("/api/oauth/authorize" not in c["url"] for c in fake.calls)
+
+
+def test_the_authorize_proxy_forwards_the_resolved_origin(client, monkeypatch):
+    fake = _FakeIdentity()
+    _install_fake_identity(monkeypatch, fake)
+    body = {
+        "client_id": "homehub",
+        "redirect_uri": "http://homehub.example.test:8123/auth/sso/callback",
+        "state": "st-1",
+        "code_challenge": "x" * 43,
+        "code_challenge_method": "S256",
+    }
+    resp = client.post(
+        "/api/oauth/authorize",
+        json=body,
+        headers={"X-Real-IP": "203.0.113.9"},
+    )
+
+    assert resp.status_code == 200, resp.text
+    headers = fake.calls[0]["headers"]
+    # Caddy resolved the browser's address; Identity must see it (with the
+    # internal secret that makes Identity believe it) instead of the gateway's.
+    assert headers["X-Real-IP"] == "203.0.113.9"
+    assert headers["X-Forwarded-For"] == "203.0.113.9"
+    assert headers["X-Internal-Secret"] == gateway_main.INTERNAL_SECRET
+
+
+def test_the_authorize_proxy_invents_no_origin_when_none_resolves(client, monkeypatch):
+    fake = _FakeIdentity()
+    _install_fake_identity(monkeypatch, fake)
+    body = {
+        "client_id": "homehub",
+        "redirect_uri": "http://homehub.example.test:8123/auth/sso/callback",
+        "state": "st-1",
+        "code_challenge": "x" * 43,
+        "code_challenge_method": "S256",
+    }
+    # The test client's address ("testclient") is not an IP: nothing may be
+    # forwarded as if the browser had one.
+    resp = client.post("/api/oauth/authorize", json=body)
+
+    assert resp.status_code == 200, resp.text
+    headers = fake.calls[0]["headers"]
+    assert "X-Real-IP" not in headers
+    assert "X-Internal-Secret" not in headers
