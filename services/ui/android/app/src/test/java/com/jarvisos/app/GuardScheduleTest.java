@@ -9,6 +9,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -176,6 +177,62 @@ public class GuardScheduleTest {
     }
 
     @Test
+    public void lockedNextChangeIsTheWindowEndWithAReason() {
+        GuardSchedule.Snapshot s = parse(snapshotJson(DENVER, "09:00", "11:00", "08:00", "15:30",
+                new String[] {"mon", "tue", "wed", "thu", "fri"}));
+        // Wednesday 10:00: bedtime is active and wins the reason; the next
+        // change is its 11:00 end, not a no-op start inside the locked window.
+        GuardSchedule.State st = GuardSchedule.evaluate(s, ms(2026, 10, 21, 10, 0, DENVER));
+        assertTrue(st.locked);
+        assertEquals("bedtime", st.reason);
+        assertEquals(ms(2026, 10, 21, 11, 0, DENVER), st.windowEndMs);
+        assertEquals(st.windowEndMs, st.nextChangeMs);
+        assertEquals("bedtime", st.nextReason);
+        // At 11:05 bedtime ended and the overlapping school window holds.
+        GuardSchedule.State school = GuardSchedule.evaluate(s, ms(2026, 10, 21, 11, 5, DENVER));
+        assertTrue(school.locked);
+        assertEquals("school", school.reason);
+        assertEquals(ms(2026, 10, 21, 15, 30, DENVER), school.windowEndMs);
+        assertEquals(school.windowEndMs, school.nextChangeMs);
+        assertEquals("school", school.nextReason);
+        // At 11:00 exactly the bedtime half-open end leaves school in force.
+        GuardSchedule.State edge = GuardSchedule.evaluate(s, ms(2026, 10, 21, 11, 0, DENVER));
+        assertTrue(edge.locked);
+        assertEquals("school", edge.reason);
+    }
+
+    @Test
+    public void overnightSchoolWindowUsesTheStartDaysWeekday() {
+        // School 21:00-06:30 Monday-Friday: Friday night into Saturday morning
+        // belongs to Friday (locked), Sunday night into Monday morning belongs
+        // to Sunday (not a school day, unlocked).
+        GuardSchedule.Snapshot s = parse(snapshotJson(DENVER, null, null, "21:00", "06:30",
+                new String[] {"mon", "tue", "wed", "thu", "fri"}));
+        GuardSchedule.State friNight = GuardSchedule.evaluate(s, ms(2026, 10, 23, 22, 0, DENVER));
+        assertTrue(friNight.locked);
+        assertEquals("school", friNight.reason);
+        assertEquals(ms(2026, 10, 24, 6, 30, DENVER), friNight.windowEndMs);
+        GuardSchedule.State satMorning = GuardSchedule.evaluate(s, ms(2026, 10, 24, 5, 0, DENVER));
+        assertTrue(satMorning.locked);
+        assertEquals("school", satMorning.reason);
+        assertEquals(ms(2026, 10, 24, 6, 30, DENVER), satMorning.windowEndMs);
+        GuardSchedule.State satNight = GuardSchedule.evaluate(s, ms(2026, 10, 24, 22, 0, DENVER));
+        assertTrue(!satNight.locked);
+        GuardSchedule.State sunMorning = GuardSchedule.evaluate(s, ms(2026, 10, 25, 5, 0, DENVER));
+        assertTrue(!sunMorning.locked);
+        GuardSchedule.State monMorning = GuardSchedule.evaluate(s, ms(2026, 10, 26, 5, 0, DENVER));
+        assertTrue(!monMorning.locked);
+        GuardSchedule.State monNight = GuardSchedule.evaluate(s, ms(2026, 10, 26, 22, 0, DENVER));
+        assertTrue(monNight.locked);
+        assertEquals("school", monNight.reason);
+        // From Saturday midday the next school start is Monday 21:00.
+        GuardSchedule.State satNoon = GuardSchedule.evaluate(s, ms(2026, 10, 24, 12, 0, DENVER));
+        assertTrue(!satNoon.locked);
+        assertEquals(ms(2026, 10, 26, 21, 0, DENVER), satNoon.nextChangeMs);
+        assertEquals("school", satNoon.nextReason);
+    }
+
+    @Test
     public void nextChangeIsTheEarliestOfEndsAndStarts() {
         GuardSchedule.Snapshot s = parse(snapshotJson(DENVER, "21:00", "06:30", "08:00", "15:30",
                 new String[] {"mon", "tue", "wed", "thu", "fri"}));
@@ -254,6 +311,44 @@ public class GuardScheduleTest {
         assertEquals(ms(2026, 11, 2, 6, 30, DENVER), st.windowEndMs);
         GuardSchedule.State after = GuardSchedule.evaluate(s, ms(2026, 11, 2, 7, 0, DENVER));
         assertTrue(!after.locked);
+    }
+
+    @Test
+    public void dstFallBackRepeatedHourKeepsWindowCoveredThroughSecondPass() {
+        // 2026-11-01 Denver: 01:00-01:59 happens twice (MDT -06, then MST -07).
+        // A window ending at 01:30 must end at the second 01:30, not the first.
+        GuardSchedule.Snapshot s = parse(snapshotJson(DENVER, "01:00", "01:30", null, null, null));
+        long first0110 = Instant.parse("2026-11-01T07:10:00Z").toEpochMilli(); // 01:10 MDT
+        long second0110 = Instant.parse("2026-11-01T08:10:00Z").toEpochMilli(); // 01:10 MST
+        long second0130 = Instant.parse("2026-11-01T08:30:00Z").toEpochMilli(); // 01:30 MST
+        GuardSchedule.State first = GuardSchedule.evaluate(s, first0110);
+        assertTrue(first.locked);
+        assertEquals("bedtime", first.reason);
+        assertEquals(second0130, first.windowEndMs);
+        GuardSchedule.State second = GuardSchedule.evaluate(s, second0110);
+        assertTrue(second.locked);
+        assertEquals(second0130, second.windowEndMs);
+        GuardSchedule.State after = GuardSchedule.evaluate(s, second0130);
+        assertTrue(!after.locked);
+    }
+
+    @Test
+    public void dstFallBackNextStartDoesNotSkipTheSecondOccurrence() {
+        // Window 01:45-02:30. At 01:10 MST (the second pass) the next start is
+        // the second 01:45 MST, not tomorrow's 01:45.
+        GuardSchedule.Snapshot s = parse(snapshotJson(DENVER, "01:45", "02:30", null, null, null));
+        long first0010 = Instant.parse("2026-11-01T07:10:00Z").toEpochMilli(); // 01:10 MDT
+        long second0010 = Instant.parse("2026-11-01T08:10:00Z").toEpochMilli(); // 01:10 MST
+        long first0145 = Instant.parse("2026-11-01T07:45:00Z").toEpochMilli(); // 01:45 MDT
+        long second0145 = Instant.parse("2026-11-01T08:45:00Z").toEpochMilli(); // 01:45 MST
+        GuardSchedule.State before = GuardSchedule.evaluate(s, first0010);
+        assertTrue(!before.locked);
+        assertEquals(first0145, before.nextChangeMs);
+        assertEquals("bedtime", before.nextReason);
+        GuardSchedule.State between = GuardSchedule.evaluate(s, second0010);
+        assertTrue(!between.locked);
+        assertEquals(second0145, between.nextChangeMs);
+        assertEquals("bedtime", between.nextReason);
     }
 
     // --- clock skew correction -----------------------------------------------

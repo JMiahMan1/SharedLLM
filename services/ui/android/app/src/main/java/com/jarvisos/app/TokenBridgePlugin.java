@@ -111,6 +111,9 @@ public class TokenBridgePlugin extends Plugin {
                 // running kept uploading the previous person's location and
                 // steps, with their notifications still on screen.
                 stopBackgroundServices(getContext());
+                // The previous person's local timers, queued callbacks and
+                // armed alarms must not ring for the next account.
+                LocalTimerStore.clear(getContext());
                 // The previous person's notices leave the shade with them.
                 PushNotifier.clearAll(getContext());
                 UnifiedPushDistributor.signOut(getContext(), previousServer, previousKey);
@@ -118,6 +121,7 @@ public class TokenBridgePlugin extends Plugin {
                 if (accountChanged) {
                     // The previous person's notices go, so none of their
                     // buttons can act as the new one.
+                    LocalTimerStore.clear(getContext());
                     PushNotifier.clearAll(getContext());
                     UnifiedPushDistributor.switchAccount(getContext(), previousServer, previousKey);
                 }

@@ -196,4 +196,100 @@ public class GuardScheduleMergeTest {
         assertTrue(GuardApi.isLocked(context));
         assertEquals("limit", GuardApi.lockReason(context));
     }
+
+    // --- granted_until, paused precedence, overlay, clock correction ---------------
+
+    @Test
+    public void staleStatusGrantedTimeLiftsTheCachedSchedule() {
+        long now = System.currentTimeMillis();
+        putStatus(status(true, "bedtime", iso(now + 3_600_000L), "", ""), now - STALE);
+        String[] w = windowAround(now);
+        putSnapshot(w[0], w[1], now - STALE);
+        prefs().edit().putLong(GuardApi.KEY_GRANTED_UNTIL, now + 1_800_000L).apply();
+        assertFalse(GuardApi.isLocked(context));
+        assertEquals("", GuardApi.lockReason(context));
+        // Once the granted time has passed the schedule locks again.
+        prefs().edit().putLong(GuardApi.KEY_GRANTED_UNTIL, now - 1_000L).apply();
+        assertTrue(GuardApi.isLocked(context));
+        assertEquals("bedtime", GuardApi.lockReason(context));
+    }
+
+    @Test
+    public void staleServerPauseKeepsPrecedenceOverScheduleAndGrant() {
+        long now = System.currentTimeMillis();
+        putStatus(status(true, "paused", "", "", ""), now - STALE);
+        String[] w = windowAround(now);
+        putSnapshot(w[0], w[1], now - STALE);
+        prefs().edit().putLong(GuardApi.KEY_GRANTED_UNTIL, now + 1_800_000L).apply();
+        assertTrue(GuardApi.isLocked(context));
+        assertEquals("paused", GuardApi.lockReason(context));
+    }
+
+    @Test
+    public void offlineOverlayLockAndUnlockAreMirroredByLockReason() {
+        long now = System.currentTimeMillis();
+        putStatus(status(false, "", "", "", ""), now - STALE);
+        // A parent's offline lock newer than the status locks like a pause.
+        long lockAtS = now / 1000L;
+        context.getSharedPreferences(OfflineMode.PREFS, Context.MODE_PRIVATE).edit()
+                .putString("overlay", "{\"lock_until\":0,\"lock_at\":" + lockAtS + ",\"unlocked_until\":0}")
+                .apply();
+        assertTrue(GuardApi.isLocked(context));
+        assertEquals("paused", GuardApi.lockReason(context));
+
+        // A newer offline unlock lifts a stale server pause.
+        putStatus(status(true, "paused", "", "", ""), now - STALE);
+        context.getSharedPreferences(OfflineMode.PREFS, Context.MODE_PRIVATE).edit()
+                .putString("overlay", "{\"lock_until\":-1,\"lock_at\":" + lockAtS + ",\"unlocked_until\":0}")
+                .apply();
+        assertFalse(GuardApi.isLocked(context));
+        assertEquals("", GuardApi.lockReason(context));
+    }
+
+    @Test
+    public void correctedClockIsUsedForServerUntilAndInvalidatedOnClockChange() {
+        long now = System.currentTimeMillis();
+        putStatus(status(true, "limit", iso(now - 1_800_000L), "", ""), now);
+        // Raw clock is past until; a -2h correction puts server time before it.
+        prefs().edit()
+                .putLong(GuardApi.KEY_CLOCK_OFFSET_MS, -2 * 3_600_000L)
+                .putLong(GuardApi.KEY_CLOCK_OFFSET_AT, now)
+                .apply();
+        assertTrue(GuardApi.isLocked(context));
+        assertEquals("limit", GuardApi.lockReason(context));
+        GuardApi.invalidateClockOffset(context);
+        assertEquals(0L, GuardApi.clockOffsetMs(context));
+        assertFalse(GuardApi.isLocked(context));
+    }
+
+    @Test
+    public void statusStampedInTheFutureIsNotFresh() {
+        long now = System.currentTimeMillis();
+        putStatus(status(true, "limit", iso(now + 3_600_000L), "", ""), now + 60_000L);
+        assertFalse(GuardApi.statusFresh(context));
+    }
+
+    @Test
+    public void bleScheduleMustBeValidBeforeStoringOrChangingTheClock() {
+        long now = System.currentTimeMillis();
+        String valid = "{\"version\":\"jarvis-guard-schedule-v1\",\"timezone\":\"UTC\","
+                + "\"bedtime\":{\"start\":\"21:00\",\"end\":\"06:30\"}}";
+        try {
+            GuardApi.applyBleSchedule(context, "{}", 3_600_000L);
+            org.junit.Assert.fail("invalid snapshot accepted");
+        } catch (Exception expected) {
+            // malformed/unknown-version snapshot is refused
+        }
+        assertEquals("", prefs().getString(GuardApi.KEY_SCHEDULE, ""));
+        assertEquals(0L, GuardApi.clockOffsetMs(context));
+        try {
+            GuardApi.applyBleSchedule(context, valid, 3_600_000L);
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+        org.junit.Assert.assertNotNull(GuardApi.scheduleSnapshot(context));
+        assertEquals(3_600_000L, GuardApi.clockOffsetMs(context));
+        GuardApi.invalidateClockOffset(context);
+        assertEquals(0L, GuardApi.clockOffsetMs(context));
+    }
 }

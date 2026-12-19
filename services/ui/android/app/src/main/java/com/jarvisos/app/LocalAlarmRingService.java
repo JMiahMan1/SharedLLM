@@ -57,6 +57,12 @@ public class LocalAlarmRingService extends Service {
     private AudioManager audio;
     private int previousAlarmVolume = -1;
     private String timerId;
+    /** True only while this process has a ring service actually running. */
+    private static volatile boolean running = false;
+
+    static boolean isRunning() {
+        return running;
+    }
 
     /**
      * Start ringing {@code timerId}. Returns false when the service could not
@@ -98,16 +104,40 @@ public class LocalAlarmRingService extends Service {
         }
         timerId = intent != null ? intent.getStringExtra(EXTRA_TIMER_ID) : null;
         if (timerId == null || timerId.isEmpty()) {
+            running = false;
+            LocalTimerStore.setRinging(this, "");
             stopSelf();
             return START_NOT_STICKY;
         }
-        startForegroundCompat();
+        if (!startForegroundCompat()) {
+            // The foreground notification was refused (background start limits,
+            // notifications off, ...): stop right away so Android does not kill
+            // the app for a foreground service that never started, clear the
+            // persisted ring, and use the in-app ringer as the fallback.
+            Log.w(TAG, "foreground service refused for timer " + timerId + "; falling back");
+            running = false;
+            LocalTimerStore.setRinging(this, "");
+            fallbackRing(timerId);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         startRinging();
+        running = true;
         // Redeliver the ring intent if the process dies mid-ring: an alarm
         // somebody set must not silence itself because the system reclaimed
         // the service. The answer actions above are START_NOT_STICKY, so a
         // stopped ring is never redelivered.
         return START_REDELIVER_INTENT;
+    }
+
+    private void fallbackRing(String id) {
+        LocalTimerRules.Record r = LocalTimerRules.parse(LocalTimerStore.get(this, id));
+        String title = r != null && !r.title.isEmpty() ? r.title : "Alarm";
+        try {
+            FindPhoneService.startAlarm(this, title, r != null && !r.title.isEmpty() ? r.title : "");
+        } catch (Exception e) {
+            Log.w(TAG, "fallback ringer could not start: " + e.getMessage());
+        }
     }
 
     /**
@@ -117,6 +147,7 @@ public class LocalAlarmRingService extends Service {
      */
     private void answer(String id, boolean stop, long minutes, String callback) {
         Context app = getApplicationContext();
+        running = false;
         if (stop) {
             LocalTimerStore.localStop(app, id);
         } else {
@@ -232,7 +263,8 @@ public class LocalAlarmRingService extends Service {
         }
     }
 
-    private void startForegroundCompat() {
+    private boolean startForegroundCompat() {
+        PushNotifier.ensureChannels(this);
         Notification notification = buildNotification();
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -241,8 +273,10 @@ public class LocalAlarmRingService extends Service {
             } else {
                 startForeground(NOTIFICATION_ID, notification);
             }
+            return true;
         } catch (Exception e) {
             Log.w(TAG, "foreground refused: " + e.getMessage());
+            return false;
         }
     }
 
@@ -284,6 +318,7 @@ public class LocalAlarmRingService extends Service {
 
     @Override
     public void onDestroy() {
+        running = false;
         stopRinging();
         LocalTimerStore.setRinging(this, "");
         stopForeground(true);

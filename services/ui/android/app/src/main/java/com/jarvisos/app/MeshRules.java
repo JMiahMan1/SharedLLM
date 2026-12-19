@@ -397,6 +397,45 @@ final class MeshRules {
         final Map<String, Item> items = new LinkedHashMap<>();
         /** Null: keep anything well formed (a store that holds no own key). */
         Acceptor acceptor;
+        /**
+         * Family chat key that opens a T_SCHEDULE item's sealed
+         * {{@code schedule: signedEnvelope}}. The wire's clear {@code ver} is
+         * never trusted for a schedule: the version is derived from the signed
+         * inner envelope, and an unverifiable schedule is refused.
+         */
+        private byte[] scheduleKey;
+
+        void setScheduleKey(byte[] key) {
+            scheduleKey = key;
+            if (key == null) return;
+            List<String> drop = new ArrayList<>();
+            for (Item i : items.values()) {
+                if (!T_SCHEDULE.equals(i.type)) continue;
+                long v = scheduleVersion(i);
+                if (v < 1L) drop.add(i.id);
+                else i.version = v;
+            }
+            for (String id : drop) items.remove(id);
+        }
+
+        /** The signed inner envelope's sched_version, or -1 when it cannot be opened or is invalid. */
+        private long scheduleVersion(Item item) {
+            if (item == null || scheduleKey == null) return -1L;
+            JSONObject inner = open(scheduleKey, item.env);
+            JSONObject env = inner == null ? null : inner.optJSONObject("schedule");
+            if (env == null || !env.has("sched_version") || env.isNull("sched_version")) return -1L;
+            long version;
+            try {
+                version = env.getLong("sched_version");
+            } catch (Exception e) {
+                return -1L;
+            }
+            if (version < 1L) return -1L;
+            String envId = env.optString("id", "");
+            if (!envId.isEmpty() && !envId.equals(item.id)) return -1L;
+            if (env.optString("sched", "").isEmpty()) return -1L;
+            return version;
+        }
 
         /** Keep a message unless it is a duplicate, expired, too far travelled or junk; true when it is new. */
         boolean add(Item item, long nowS) {
@@ -473,9 +512,18 @@ final class MeshRules {
         boolean receive(JSONObject wire, long nowS, long nowMs) {
             Item i = Item.fromWire(wire);
             if (i == null) return false;
+            long version = i.version;
+            if (T_SCHEDULE.equals(i.type)) {
+                // Never trust the clear wire ver for a schedule: a peer could
+                // advertise a huge version to poison the store and suppress
+                // relaying the genuine newer schedule. Derive it from the
+                // signed inner envelope sealed under the chat key instead.
+                version = scheduleVersion(i);
+                if (version < 1L) return false;
+            }
             Item kept = new Item(i.id, i.expiresS, i.isVersioned() ? 0 : i.hops + 1, i.env);
             kept.type = i.type;
-            kept.version = i.version;
+            kept.version = version;
             kept.meta = i.meta;
             kept.receivedAtMs = nowMs;
             return add(kept, nowS);

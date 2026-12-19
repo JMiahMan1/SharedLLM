@@ -6,10 +6,13 @@ import org.json.JSONObject;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.EnumSet;
+import java.util.List;
 
 /**
  * The offline schedule evaluator: whether the phone should be locked right
@@ -68,15 +71,64 @@ final class GuardSchedule {
             LocalDate day = at.toLocalDate();
             // Overnight window past its start: the end falls on the next day.
             if (startMin >= endMin && minutes >= startMin) day = day.plusDays(1);
-            return day.atTime(LocalTime.of(endMin / 60, endMin % 60)).atZone(at.getZone());
+            // On a fall-back overlap the local end time occurs twice; choosing
+            // the later occurrence keeps the window covering the whole repeated
+            // hour instead of ending in the past during its second pass.
+            return localLatest(day, LocalTime.of(endMin / 60, endMin % 60), at.getZone());
         }
 
         /** The next start of this window strictly after {@code at}. */
         ZonedDateTime nextStart(ZonedDateTime at) {
-            ZonedDateTime today = at.toLocalDate()
-                    .atTime(LocalTime.of(startMin / 60, startMin % 60)).atZone(at.getZone());
-            return today.isAfter(at) ? today : today.plusDays(1);
+            LocalTime time = LocalTime.of(startMin / 60, startMin % 60);
+            LocalDate today = at.toLocalDate();
+            for (int offset = 0; offset <= 2; offset++) {
+                ZonedDateTime candidate = firstAfter(at, today.plusDays(offset), time);
+                if (candidate != null) return candidate;
+            }
+            return localLatest(today.plusDays(1), time, at.getZone());
         }
+    }
+
+    /**
+     * The latest occurrence of a local date/time in {@code zone}: on a
+     * fall-back overlap this is the later offset; on a spring-forward gap the
+     * zone shifts it forward to the first valid instant, as atZone does.
+     */
+    private static ZonedDateTime localLatest(LocalDate day, LocalTime time, ZoneId zone) {
+        LocalDateTime ldt = LocalDateTime.of(day, time);
+        List<ZoneOffset> offsets = zone.getRules().getValidOffsets(ldt);
+        if (offsets.isEmpty()) return ldt.atZone(zone);
+        ZonedDateTime best = null;
+        for (ZoneOffset offset : offsets) {
+            ZonedDateTime candidate = ZonedDateTime.ofLocal(ldt, zone, offset);
+            if (best == null || candidate.toInstant().isAfter(best.toInstant())) best = candidate;
+        }
+        return best;
+    }
+
+    /**
+     * The earliest occurrence of a local date/time strictly after {@code at}.
+     * A fall-back repeated time returns its second occurrence when the first
+     * is not after {@code at}, so a next-start is never skipped.
+     */
+    private static ZonedDateTime firstAfter(ZonedDateTime at, LocalDate day, LocalTime time) {
+        ZoneId zone = at.getZone();
+        LocalDateTime ldt = LocalDateTime.of(day, time);
+        List<ZoneOffset> offsets = zone.getRules().getValidOffsets(ldt);
+        ZonedDateTime best = null;
+        if (offsets.isEmpty()) {
+            ZonedDateTime candidate = ldt.atZone(zone);
+            if (candidate.toInstant().isAfter(at.toInstant())) best = candidate;
+        } else {
+            for (ZoneOffset offset : offsets) {
+                ZonedDateTime candidate = ZonedDateTime.ofLocal(ldt, zone, offset);
+                if (candidate.toInstant().isAfter(at.toInstant())
+                        && (best == null || candidate.toInstant().isBefore(best.toInstant()))) {
+                    best = candidate;
+                }
+            }
+        }
+        return best;
     }
 
     /** A parsed offline schedule snapshot: the windows a device can enforce with no server. */
@@ -227,43 +279,62 @@ final class GuardSchedule {
         ZonedDateTime now = Instant.ofEpochMilli(epochMs + clockOffsetMs).atZone(zone);
         int minutes = now.getHour() * 60 + now.getMinute();
 
-        // Bedtime first, the order the server evaluates in; then school on its days.
+        // Bedtime first, the order the server evaluates in; then school on its
+        // start day (an overnight window before its end belongs to yesterday's
+        // school day).
         ZonedDateTime end = snap.bedtime != null ? snap.bedtime.endOf(now) : null;
         String reason = end != null ? "bedtime" : "";
-        if (end == null && snap.school != null && snap.schoolDays.contains(now.getDayOfWeek())) {
+        if (end == null && snap.school != null && schoolApplies(snap, now, minutes)) {
             end = snap.school.endOf(now);
             if (end != null) reason = "school";
         }
 
-        // The next change in either direction: the current window's end, or the
-        // next start of any window (a lock beginning, or an unlock arriving).
+        // While locked, the next change is this window's end (a start inside
+        // the locked window is a no-op). While unlocked, it is the earliest
+        // upcoming window start.
         long nextChangeMs = 0L;
         String nextReason = "";
-        if (end != null) nextChangeMs = end.toInstant().toEpochMilli();
-        if (snap.bedtime != null) {
-            ZonedDateTime start = snap.bedtime.nextStart(now);
-            if (nextChangeMs == 0L || start.toInstant().toEpochMilli() < nextChangeMs) {
+        if (end != null) {
+            nextChangeMs = end.toInstant().toEpochMilli();
+            nextReason = reason;
+        } else {
+            if (snap.bedtime != null) {
+                ZonedDateTime start = snap.bedtime.nextStart(now);
                 nextChangeMs = start.toInstant().toEpochMilli();
                 nextReason = "bedtime";
             }
-        }
-        if (snap.school != null) {
-            ZonedDateTime start = nextSchoolStart(snap, now);
-            if (start != null && (nextChangeMs == 0L || start.toInstant().toEpochMilli() < nextChangeMs)) {
-                nextChangeMs = start.toInstant().toEpochMilli();
-                nextReason = "school";
+            if (snap.school != null) {
+                ZonedDateTime start = nextSchoolStart(snap, now);
+                if (start != null && (nextChangeMs == 0L
+                        || start.toInstant().toEpochMilli() < nextChangeMs)) {
+                    nextChangeMs = start.toInstant().toEpochMilli();
+                    nextReason = "school";
+                }
             }
         }
         return new State(end != null, reason, end != null ? end.toInstant().toEpochMilli() : 0L,
                 nextChangeMs, nextReason);
     }
 
+    /** Whether the school window covers now on its start day's school days. */
+    private static boolean schoolApplies(Snapshot snap, ZonedDateTime now, int minutes) {
+        if (!snap.school.covers(minutes)) return false;
+        LocalDate startDay = now.toLocalDate();
+        if (snap.school.startMin > snap.school.endMin && minutes < snap.school.endMin) {
+            startDay = startDay.minusDays(1);
+        }
+        return snap.schoolDays.contains(startDay.getDayOfWeek());
+    }
+
     /** The next school-window start on one of the school days, strictly after {@code at}. */
     private static ZonedDateTime nextSchoolStart(Snapshot snap, ZonedDateTime at) {
+        LocalTime time = LocalTime.of(snap.school.startMin / 60, snap.school.startMin % 60);
+        LocalDate today = at.toLocalDate();
         for (int offset = 0; offset <= 7; offset++) {
-            ZonedDateTime day = at.plusDays(offset).toLocalDate().atTime(
-                    LocalTime.of(snap.school.startMin / 60, snap.school.startMin % 60)).atZone(at.getZone());
-            if (day.isAfter(at) && snap.schoolDays.contains(day.getDayOfWeek())) return day;
+            LocalDate date = today.plusDays(offset);
+            if (!snap.schoolDays.contains(date.getDayOfWeek())) continue;
+            ZonedDateTime candidate = firstAfter(at, date, time);
+            if (candidate != null) return candidate;
         }
         return null;
     }

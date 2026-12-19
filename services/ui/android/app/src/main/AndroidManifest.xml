@@ -766,15 +766,15 @@
 
         <!-- The offline schedule's exact-change wake (a bedtime/school window
               starting or ending) and the clock/time-zone changes that move it.
-              Protected system broadcasts: no other app can send them; the
-              schedule-change action is this app's own and only re-arms an
-              alarm from the phone's cached snapshot. -->
+              Not exported: the schedule-change wake is an explicit PendingIntent
+              from GuardScheduleAlarms, and the time/time-zone actions are
+              protected system broadcasts, which still reach an unexported
+              receiver. -->
         <receiver
             android:name=".GuardScheduleReceiver"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
-                <action android:name="com.jarvisos.app.guard.SCHEDULE_CHANGE" />
-                <action android:name="android.intent.action.TIME_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
@@ -782,12 +782,13 @@
         <!-- The device's local timer schedule: fires each timer's alarm at
              its moment (rings when the hub cannot announce it) and re-arms
              every schedule when the clock or time zone moves. Timer fires
-             are PendingIntents from LocalTimerAlarms, not broadcasts. -->
+             are explicit PendingIntents from LocalTimerAlarms, not exported
+             broadcast actions. -->
         <receiver
             android:name=".LocalTimerReceiver"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
-                <action android:name="android.intent.action.TIME_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>

@@ -69,6 +69,17 @@ public class LocalTimerRulesTest {
     }
 
     @Test
+    public void storedRecordsParseLocalTerminalStatusesLeniently() {
+        LocalTimerRules.Record missed = LocalTimerRules.parseStored(record("t1", "missed", iso(NOW - 1000), 3));
+        assertNotNull(missed);
+        assertEquals(LocalTimerRules.STATUS_MISSED, missed.status);
+        LocalTimerRules.Record fired = LocalTimerRules.parseStored(record("t2", "fired", iso(NOW), 4));
+        assertNotNull(fired);
+        assertEquals(LocalTimerRules.STATUS_FIRED, fired.status);
+        assertNull(LocalTimerRules.parseStored(record("t3", "weird", iso(NOW), 1)));
+    }
+
+    @Test
     public void rejectsRecordWithoutUsableVersion() {
         String noVersion = "{\"timer_id\":\"t1\",\"status\":\"active\","
                 + "\"expires_at\":\"" + iso(NOW) + "\"}";
@@ -109,9 +120,9 @@ public class LocalTimerRulesTest {
     // --- version acceptance --------------------------------------------------
 
     @Test
-    public void newerOrEqualVersionWins() {
+    public void strictlyNewerVersionWins() {
         assertTrue(LocalTimerRules.accepts(5, 6));
-        assertTrue(LocalTimerRules.accepts(5, 5)); // idempotent re-delivery
+        assertFalse(LocalTimerRules.accepts(5, 5)); // equal is a replay, never overwrites local state
     }
 
     @Test

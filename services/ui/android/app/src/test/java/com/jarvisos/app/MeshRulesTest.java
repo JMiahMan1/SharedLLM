@@ -441,6 +441,45 @@ public class MeshRulesTest {
         return i;
     }
 
+    /** A schedule sealed like OfflineMode.sendSchedule: {schedule: signedEnvelope} under the chat key. */
+    private MeshRules.Item sealedScheduleItem(String id, long signedVersion, long wireVersion) throws Exception {
+        JSONObject signed = new JSONObject()
+                .put("id", id).put("parent", "mom").put("device", "mom-phone").put("child", "kid")
+                .put("sched_version", signedVersion).put("issued_at", NOW_S)
+                .put("sched", "{\"version\":\"jarvis-guard-schedule-v1\",\"timezone\":\"UTC\"}")
+                .put("sig", "00");
+        MeshRules.Item i = new MeshRules.Item(id, NOW_S + MeshRules.CACHE_TTL_S, 0,
+                MeshRules.seal(KEY, new JSONObject().put("schedule", signed), random));
+        i.type = MeshRules.T_SCHEDULE;
+        i.version = wireVersion;
+        return i;
+    }
+
+    @Test
+    public void aReceivedScheduleUsesTheSignedInnerVersionNotTheWireVer() throws Exception {
+        String id = "e".repeat(32);
+        MeshRules.Store s = new MeshRules.Store();
+        s.setScheduleKey(KEY);
+        // A genuine v2 arrives (advertising a bogus huge wire ver is ignored).
+        MeshRules.Item genuine = sealedScheduleItem(id, 2, 999_999L);
+        assertTrue(s.receive(genuine.wire(), NOW_S, NOW_MS));
+        assertEquals(2, s.items.get(id).version);
+
+        // A peer replays the old v1 payload with a huge wire ver: refused,
+        // and the stored newer schedule is untouched.
+        MeshRules.Item poisoned = sealedScheduleItem(id, 1, 555_555_555L);
+        assertFalse(s.receive(poisoned.wire(), NOW_S, NOW_MS));
+        assertEquals(2, s.items.get(id).version);
+
+        // A genuine v3 still replaces v2.
+        assertTrue(s.receive(sealedScheduleItem(id, 3, 1L).wire(), NOW_S, NOW_MS));
+        assertEquals(3, s.items.get(id).version);
+
+        // Without the chat key a sealed schedule cannot be verified and is not kept.
+        MeshRules.Store noKey = new MeshRules.Store();
+        assertFalse(noKey.receive(sealedScheduleItem(id, 4, 4).wire(), NOW_S, NOW_MS));
+    }
+
     @Test
     public void roomsAreReadFromTheServersAnswerAndShownWithoutKeys() throws Exception {
         String key = Base64.getEncoder().encodeToString(ROOM_KEY);
