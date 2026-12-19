@@ -596,6 +596,17 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
     if (p === '/api/wake-voice/retrain/satellites') return json({ satellites: [] });
     if (p === '/api/wake-voice/retrain/session') return json({ session: null });
     if (p === '/api/wake-voice/retrain/start' || p === '/api/wake-voice/retrain/cancel') return json({ session: null });
+    if (p === '/api/media/music-assistant/hub-link/status') return json({ status: 'SUCCESS', connected: false, hub_url: 'http://homehub.example.test:8123', sso_available: false });
+    const alarmSettingsMatch = /^\/api\/users\/([^/]+)\/alarm-settings$/.exec(p);
+    if (alarmSettingsMatch) {
+      const username = decodeURIComponent(alarmSettingsMatch[1]);
+      return json({
+        username: username === 'me' ? 'default' : username,
+        settings: { default_snooze_minutes: 9, music: {} },
+        can_change: true,
+        managed_by_parent: false,
+      });
+    }
     if (p === '/api/telemetry/notifications') return json({ notifications: [] });
     if (p === '/api/communication/calls') return json({ calls: [] });
     if (p === '/api/media/token') return json({ token: 'test-media-token', expires_at: 4102444800, user: profile.username });

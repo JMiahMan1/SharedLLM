@@ -286,7 +286,7 @@ def test_without_ffmpeg_a_compressed_upload_says_to_use_a_wav(hub, monkeypatch):
 # -- the setting and the lines ------------------------------------------------------------------------------
 def test_the_setting_checks_what_it_is_given(hub):
     with pytest.raises(hold_music.ClipError, match="source must be one of"):
-        hold_music.save_settings(hub, {"source": "jazz"})
+        hold_music.save_settings(hub, {"source": "polka"})
     with pytest.raises(hold_music.ClipError, match="Upload a clip first"):
         hold_music.save_settings(hub, {"source": "upload"})
     with pytest.raises(hold_music.ClipError, match="at most 160"):
@@ -315,9 +315,9 @@ def test_the_api_reads_changes_and_takes_an_upload(hub):
     assert client.get("/hub/voice/hold-music").status_code == 401
     assert client.put("/hub/voice/hold-music", json={"source": "builtin"}).status_code == 401
     got = client.get("/hub/voice/hold-music", headers=h).json()
-    assert got["source"] == "gameshow" and [s["id"] for s in got["sources"]] == ["gameshow", "builtin", "upload"]
+    assert got["source"] == "gameshow" and [s["id"] for s in got["sources"]] == ["gameshow", "builtin", "lofi", "jazz", "bright", "upload"]
     assert got["limits"]["max_bytes"] == 5 * 1024 * 1024 and got["limits"]["types"] == ["wav", "mp3", "ogg", "m4a"]
-    assert client.put("/hub/voice/hold-music", headers=h, json={"source": "jazz"}).status_code == 400
+    assert client.put("/hub/voice/hold-music", headers=h, json={"source": "polka"}).status_code == 400
     assert client.put("/hub/voice/hold-music", headers=h, json=[1]).status_code == 400
     assert client.put("/hub/voice/hold-music", headers=h, json={"source": "builtin"}).json()["source"] == "builtin"
     up = client.post("/hub/voice/hold-music/clip", headers=h, params={"filename": "ours.wav"},
