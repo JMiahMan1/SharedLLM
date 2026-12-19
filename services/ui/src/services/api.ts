@@ -84,9 +84,13 @@ import { Capacitor } from '@capacitor/core';
 import { nativeBinaryAdapter, wantsNativeBinary } from '../lib/nativeBinary';
 import { nearbyState, type NearbyParts, type NearbySettingsState } from '../lib/nearbySettings';
 import {
+  wakeVoiceRetrainSatellites,
+  wakeVoiceRetrainSession,
   wakeVoiceSettingState,
   wakeVoiceSummary,
   type WakeVoiceClip,
+  type WakeVoiceRetrainSatellite,
+  type WakeVoiceRetrainSession,
   type WakeVoiceSettingState,
   type WakeVoiceStyle,
   type WakeVoiceSummary,
@@ -2750,6 +2754,27 @@ export const api = {
   /** Admin: the training tar for selected people (and household negatives), over the LAN. */
   wakeVoiceExportUrl(people: string[]): string {
     return `/api/wake-voice/export?people=${encodeURIComponent(people.join(','))}`;
+  },
+
+  /** Parents/admins: voice satellites eligible for a guided retraining session. */
+  async getWakeVoiceRetrainSatellites(): Promise<WakeVoiceRetrainSatellite[]> {
+    const resp = await apiClient.get('/api/wake-voice/retrain/satellites');
+    return wakeVoiceRetrainSatellites(resp.data);
+  },
+
+  async startWakeVoiceRetrain(satellite: string, person: string): Promise<WakeVoiceRetrainSession | null> {
+    const resp = await apiClient.post('/api/wake-voice/retrain/start', { satellite, person });
+    return wakeVoiceRetrainSession(resp.data?.session ?? resp.data);
+  },
+
+  async getWakeVoiceRetrainSession(satellite: string): Promise<WakeVoiceRetrainSession | null> {
+    const resp = await apiClient.get('/api/wake-voice/retrain/session', { params: { satellite } });
+    return wakeVoiceRetrainSession(resp.data?.session ?? null);
+  },
+
+  async cancelWakeVoiceRetrain(satellite: string): Promise<WakeVoiceRetrainSession | null> {
+    const resp = await apiClient.post('/api/wake-voice/retrain/cancel', { satellite });
+    return wakeVoiceRetrainSession(resp.data?.session ?? null);
   },
 
   // Family arrival / departure notices for the signed-in user (on by default).

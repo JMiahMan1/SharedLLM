@@ -18,6 +18,7 @@ import MapStylePanel from '../components/settings/MapStylePanel';
 import MyVoicePanel from '../components/settings/MyVoicePanel';
 import WakeVoiceClipsPanel from '../components/settings/WakeVoiceClipsPanel';
 import WakeVoiceRecorderPanel from '../components/settings/WakeVoiceRecorderPanel';
+import WakeVoiceRetrainPanel from '../components/settings/WakeVoiceRetrainPanel';
 import MobileMenuPanel from '../components/settings/MobileMenuPanel';
 import NearbyOfflinePanel from '../components/settings/NearbyOfflinePanel';
 import NotificationPreferencesPanel from '../components/settings/NotificationPreferencesPanel';
@@ -137,6 +138,7 @@ const Settings = () => {
         <MyVoicePanel />
         <WakeVoiceClipsPanel />
         {mayManageWakeVoice && <WakeVoiceRecorderPanel />}
+        {mayManageWakeVoice && <WakeVoiceRetrainPanel />}
       </section>
 
       <section className="space-y-4" aria-labelledby="settings-weather" data-focus-id="section-weather">
