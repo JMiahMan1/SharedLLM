@@ -195,9 +195,18 @@ export const HubDevicesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
                   disabled={assign.isPending}
                   onChange={(e) => {
                     const value = e.target.value || null;
-                    if (!value && assigned.length > 1) {
-                      assign.mutate({ key: d.device_key, change: { assigned_usernames: [] } });
+                    if (!value) {
+                      // Clear all assignments (shared)
+                      if (assigned.length > 1) {
+                        assign.mutate({ key: d.device_key, change: { assigned_usernames: [] } });
+                      } else {
+                        assign.mutate({ key: d.device_key, change: { owner_username: null } });
+                      }
+                    } else if (assigned.length > 1) {
+                      // Switch from multi to single person
+                      assign.mutate({ key: d.device_key, change: { assigned_usernames: [value] } });
                     } else {
+                      // Single person or shared -> single person
                       assign.mutate({ key: d.device_key, change: { owner_username: value } });
                     }
                   }}
