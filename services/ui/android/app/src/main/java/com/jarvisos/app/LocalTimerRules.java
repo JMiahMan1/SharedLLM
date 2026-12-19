@@ -137,6 +137,10 @@ final class LocalTimerRules {
         return parse(json, true);
     }
 
+    private static String text(JSONObject o, String key) {
+        return (!o.has(key) || o.isNull(key)) ? "" : o.optString(key, "").trim();
+    }
+
     private static Record parse(String json, boolean allowLocalStatuses) {
         if (json == null || json.trim().isEmpty()) return null;
         JSONObject o;
@@ -145,7 +149,7 @@ final class LocalTimerRules {
         } catch (Exception e) {
             return null;
         }
-        String timerId = o.optString("timer_id", "").trim();
+        String timerId = text(o, "timer_id");
         if (timerId.isEmpty()) return null;
         if (!o.has("version") || o.isNull("version")) return null;
         long version;
@@ -154,36 +158,37 @@ final class LocalTimerRules {
         } catch (Exception e) {
             return null;
         }
-        String status = o.optString("status", "");
+        String status = text(o, "status");
         boolean known = STATUS_ACTIVE.equals(status) || STATUS_PAUSED.equals(status)
                 || STATUS_CANCELLED.equals(status);
         boolean localTerminal = allowLocalStatuses
                 && (STATUS_MISSED.equals(status) || STATUS_FIRED.equals(status));
         if (!known && !localTerminal) return null;
-        String expiresAt = o.optString("expires_at", "");
+        String expiresAt = text(o, "expires_at");
         long due = dueMsFromIso(expiresAt);
         if (due <= 0 && !STATUS_CANCELLED.equals(status) && !localTerminal) return null;
         List<String> targets = new ArrayList<>();
         JSONArray arr = o.optJSONArray("target_devices");
         if (arr != null) {
             for (int i = 0; i < arr.length(); i++) {
+                if (arr.isNull(i)) continue;
                 String d = arr.optString(i, "").trim();
                 if (!d.isEmpty()) targets.add(d);
             }
         }
         return new Record(
                 timerId,
-                orDefault(o.optString("type", ""), "timer"),
-                o.optString("title", ""),
+                orDefault(text(o, "type"), "timer"),
+                text(o, "title"),
                 expiresAt,
                 o.optLong("duration_sec", 0),
-                emptyToNull(o.optString("recurrence", "")),
-                emptyToNull(o.optString("sound", "")),
-                emptyToNull(o.optString("emoji", "")),
-                emptyToNull(o.optString("target_device", "")),
+                emptyToNull(text(o, "recurrence")),
+                emptyToNull(text(o, "sound")),
+                emptyToNull(text(o, "emoji")),
+                emptyToNull(text(o, "target_device")),
                 targets,
-                emptyToNull(o.optString("satellite", "")),
-                orDefault(o.optString("scope", ""), "user"),
+                emptyToNull(text(o, "satellite")),
+                orDefault(text(o, "scope"), "user"),
                 status,
                 version);
     }
