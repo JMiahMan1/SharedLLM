@@ -779,6 +779,19 @@
             </intent-filter>
         </receiver>
 
+        <!-- The device's local timer schedule: fires each timer's alarm at
+             its moment (rings when the hub cannot announce it) and re-arms
+             every schedule when the clock or time zone moves. Timer fires
+             are PendingIntents from LocalTimerAlarms, not broadcasts. -->
+        <receiver
+            android:name=".LocalTimerReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_CHANGED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Holds the push stream (/api/push/stream): Jarvis notices become
              system notifications and UnifiedPush messages go to the apps
              that registered for them. No outside push service. -->
@@ -1014,6 +1027,15 @@
         <!-- Rings the phone for a find_phone notice from the watch. -->
         <service
             android:name=".FindPhoneService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback"
+            android:stopWithTask="false" />
+
+        <!-- Rings a timer the device scheduled itself (LocalTimerStore)
+             until it is stopped, snoozed or given a minute: the offline
+             voice for alarms and timers when the hub cannot announce them. -->
+        <service
+            android:name=".LocalAlarmRingService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback"
             android:stopWithTask="false" />

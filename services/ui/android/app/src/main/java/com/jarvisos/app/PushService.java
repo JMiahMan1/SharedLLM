@@ -214,6 +214,7 @@ public class PushService extends Service {
                     PushEvent event = PushEvent.parse(line);
                     if (event == null) continue;
                     streamHealthyAt = System.currentTimeMillis();
+                    markServerReachable(p);
                     if (event.isLiveness()) backoffMs = MIN_BACKOFF_MS;
                     if (!event.isMessage()) continue;
                     handle(event);
@@ -247,6 +248,7 @@ public class PushService extends Service {
      */
     private void streamOpened(SharedPreferences p) {
         streamHealthyAt = System.currentTimeMillis();
+        markServerReachable(p);
         if (p.contains(TokenBridgePlugin.KEY_POLL_CURSOR)) {
             p.edit().remove(TokenBridgePlugin.KEY_POLL_CURSOR).apply();
         }
@@ -305,6 +307,10 @@ public class PushService extends Service {
                 return backoffMs;
             }
             if (status != 200) throw new Exception("HTTP " + status);
+            // The outbox answers: a firing announced while the stream was down
+            // still reaches the phone, so the local timers stay quiet and let
+            // the server's notice ring ({@link LocalTimerStore}).
+            markServerReachable(p);
             PushFallback.Answer answer = PushFallback.parse(read(conn), cursor);
             for (PushNotice notice : answer.notices) {
                 if (polled.add(notice.id)) show(notice);
@@ -362,6 +368,14 @@ public class PushService extends Service {
                 FindPhoneService.start(this);
                 return;
             }
+            if (notice.isTimerSync()) {
+                // Data-only: a timer changed on the server. Keep the local
+                // schedule in step so it still rings when the hub cannot
+                // announce it, and show nothing.
+                LocalTimerStore.apply(this, notice.timerJson);
+                LocalTimerAlarms.reschedule(this);
+                return;
+            }
             if (notice.isAlarmRing()) {
                 FindPhoneService.startAlarm(this, notice.title, notice.body);
             }
@@ -384,6 +398,16 @@ public class PushService extends Service {
             // One bad notice must not end the stream or the poll.
             Log.w(TAG, "could not show notice " + notice.id + ": " + e.getMessage());
         }
+    }
+
+    /**
+     * Note that the server just carried something (a stream line, an opened
+     * stream, an outbox answer): while this stays fresh a timer whose moment
+     * arrives rings through the server's own firing notice instead of the
+     * device's local ring ({@link LocalTimerStore#serverReachable}).
+     */
+    private static void markServerReachable(SharedPreferences p) {
+        p.edit().putLong(LocalTimerStore.KEY_STREAM_HEALTHY_AT, System.currentTimeMillis()).apply();
     }
 
     /** Waits, unless a reconnect request or a returning network ends the wait early. */
