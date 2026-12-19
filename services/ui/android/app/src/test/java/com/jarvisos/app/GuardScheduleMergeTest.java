@@ -185,4 +185,15 @@ public class GuardScheduleMergeTest {
         assertTrue(GuardApi.isLocked(context));
         assertEquals("chores", GuardApi.lockReason(context));
     }
+
+    @Test
+    public void staleStatusWithoutASnapshotTheServerLockUntilStillHolds() {
+        // With no cached schedule a stale status must not drop the server's
+        // own lock while its until still runs - the pre-snapshot behaviour,
+        // which is the safe direction (docs/MDM.md).
+        long now = System.currentTimeMillis();
+        putStatus(status(true, "limit", iso(now + 3_600_000L), "", ""), now - STALE);
+        assertTrue(GuardApi.isLocked(context));
+        assertEquals("limit", GuardApi.lockReason(context));
+    }
 }
