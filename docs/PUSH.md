@@ -651,3 +651,34 @@ Scripts and cron jobs on the server notify admins with
 `{"user": "@admins", "category": "admin", ...}` from inside the telemetry
 container, which already holds `INTERNAL_SECRET`, so the secret never appears
 in a command line or log. (`"user": "@admins"` fans out to every admin.)
+
+## Alarms: personal, household and for a child (shipped)
+
+Timer/alarm notices (`notify_timer_done`, category `timers`) now have three
+audiences, all with the same Stop / Snooze 5 min / +1 min callback buttons
+(`timer_stop`, `timer_snooze`, `timer_add_minute`):
+
+- **Personal** (`scope: user`): one notice to the owner, as before.
+- **Household** (`scope: household`, admin-created): one notice per member
+  with a per-member `once` key, as before.
+- **For a member** (`target_user` set, e.g. a parent's alarm on a child's
+  phone): the notice goes to the **target member's** topic (their phone rings
+  via `ring_phone`/ntfy push) *and* to the creator, each with their own
+  `once` key, so either can stop or snooze it. The callback params keep
+  `target_user`, so a snooze or +1 min re-sets the alarm for the same member.
+
+The Alarms page (`/alarms`) rings expired alarms in-app through the shared
+ring state (`services/ui/src/lib/ringingAlarms.ts` + lib/chime's singleton),
+so the page, the dashboard widget and the Family tab never double-ring, and a
+Stop on one surface silences the others. Member phone targets are
+`phone:<username>` ids from `GET /api/communication/timers/devices` (parents,
+guardians and admins only); they ring by push notice and are never treated as
+hardware speakers.
+
+The Android app rings from the push notice itself (native
+`PushNotice`); background/local scheduling with the OS alarm service is a
+separate local-device job — it should keep `target_user`/`target_devices`/
+`scope` consistent with these payloads and report rings through the same
+store. Tests: `services/execution/tests/test_timer_target_user.py`,
+`services/gateway/tests/test_push_callbacks_timers.py`,
+`services/ui/src/test/Alarms.test.tsx`.

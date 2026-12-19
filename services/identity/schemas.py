@@ -41,6 +41,10 @@ class ResolvedCredentials(BaseModel):
     is_admin: bool = False
     #: A child or teen (family_role): web video is searched and screened strictly for them.
     is_minor: bool = False
+    #: Household relationship role ("father"/"mother"/"child"/"teen"/"adult_child"/"other"):
+    #: services use it to decide who may manage another member's devices (a parent setting an
+    #: alarm on a child's phone). Not a credential; None for the household identity.
+    family_role: FamilyRole | None = None
     #: "device" when the person was named by the voice satellite assigned to them.
     identified_by: str | None = None
     api_key: str | None = None         # decrypted at resolution time for tool usage

@@ -1,4 +1,5 @@
 import {
+  AlarmClock,
   BookOpen,
   Brain,
   Bluetooth,
@@ -111,6 +112,9 @@ export const NAV_PAGES: NavPage[] = [
   { icon: HeartPulse, label: 'Health', path: '/fitness', keywords: 'steps workouts pedometer fitness goals achievements', pinnedOnMobile: 5, group: 'everyday' },
   { icon: Flower, label: 'Garden', path: '/garden', keywords: 'plants houseplants herbs watering care cadence soil light', group: 'everyday' },
   { icon: Users, label: 'Family', path: '/family', keywords: 'games talk chores rewards together recipes timers alarms announcements speakers devices notifications', pinnedOnMobile: 3, group: 'everyday' },
+  // The Mobile App's first-class alarms experience (docs/FAMILY_HUB.md): personal
+  // alarms, shared household alarms, and alarms a parent set for a child's phone.
+  { icon: AlarmClock, label: 'Alarms', path: '/alarms', keywords: 'alarms timers reminders snooze wake morning household family for child device ring', group: 'everyday' },
   { icon: ShieldHalf, label: 'Guardian', path: '/guardian', keywords: 'family guardian parental controls screen time safety children kids wellbeing', group: 'everyday' },
   // Each person's stats across Jarvis (docs/PROFILE_STATS.md): streaks, scores and habits, opt-in for the family.
   { icon: Trophy, label: 'Profile', path: '/profile', keywords: 'profile stats streaks scores high scores trivia quiz achievements badges me family', group: 'everyday' },

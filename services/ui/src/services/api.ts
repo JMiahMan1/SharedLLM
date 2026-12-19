@@ -4472,6 +4472,8 @@ export const api = {
     target_device?: string;
     target_devices?: string[];
     scope?: 'user' | 'household' | 'family';
+    /** Whose device this is for (a parent setting an alarm on a child's phone); the member's username. */
+    target_user?: string;
     emoji?: string;
     sound?: string;
     tts_enabled?: boolean;

@@ -151,12 +151,8 @@ async def send_many(users, make, **kw) -> int:
     return sent
 
 
-async def family_or_none(*, client=None, identity: str | None = None, secret: str | None = None) -> list[str] | None:
-    """The family list, or None when identity cannot tell.
-
-    Callers that must never act on an empty guess (inviting nobody) use this;
-    most callers use ``family``, which degrades to an empty list instead.
-    """
+async def _family_user_rows(*, client=None, identity: str | None = None, secret: str | None = None) -> list[dict] | None:
+    """Identity's roster rows (never the system account), or None when it cannot say."""
     if identity is None or secret is None:
         from services import config
 
@@ -175,8 +171,38 @@ async def family_or_none(*, client=None, identity: str | None = None, secret: st
         return None
     if not isinstance(users, list):
         return None
-    return sorted(str(u["username"]) for u in users
-                  if isinstance(u, dict) and u.get("username") and not u.get("is_system_default"))
+    return [u for u in users if isinstance(u, dict) and u.get("username") and not u.get("is_system_default")]
+
+
+async def family_or_none(*, client=None, identity: str | None = None, secret: str | None = None) -> list[str] | None:
+    """The family list, or None when identity cannot tell.
+
+    Callers that must never act on an empty guess (inviting nobody) use this;
+    most callers use ``family``, which degrades to an empty list instead.
+    """
+    users = await _family_user_rows(client=client, identity=identity, secret=secret)
+    if users is None:
+        return None
+    return sorted(str(u["username"]) for u in users)
+
+
+async def family_directory(*, client=None, identity: str | None = None, secret: str | None = None) -> list[dict]:
+    """The roster with relationship roles and display names, for family pickers.
+
+    Each entry: ``{"username", "display_name", "family_role", "is_minor", "is_admin"}``
+    (Identity's own fields). Degrades to an empty list like ``family``.
+    """
+    users = await _family_user_rows(client=client, identity=identity, secret=secret)
+    return [
+        {
+            "username": str(u["username"]),
+            "display_name": str(u.get("display_name") or u["username"]),
+            "family_role": u.get("family_role"),
+            "is_minor": bool(u.get("is_minor")),
+            "is_admin": bool(u.get("is_admin")),
+        }
+        for u in (users or [])
+    ]
 
 
 async def family(*, client=None, identity: str | None = None, secret: str | None = None) -> list[str]:

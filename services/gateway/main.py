@@ -8616,6 +8616,9 @@ async def proxy_add_timer(request: Request):
         # The page the notice opens (a note's reminder opens that note);
         # execution keeps in-app paths only.
         "url",
+        # Whose device this alarm is for (a parent setting one on a child's phone);
+        # execution checks that only parents/guardians/admins may set it for another user.
+        "target_user",
     ):
         if body.get(optional_key) is not None:
             payload[optional_key] = body.get(optional_key)

@@ -752,12 +752,15 @@ async def notify_timer_done(user: str, timer_data: dict) -> bool:
     sound = timer_data.get("sound")
     scope = timer_data.get("scope")
     target_devices = timer_data.get("target_devices")
+    target_user = timer_data.get("target_user")
 
     again: dict = {
         "title": title,
         "type": "alarm" if kind == "alarm" else "timer",
         "target_device": timer_data.get("target_device"),
     }
+    if target_user:
+        again["target_user"] = target_user
     if target_devices:
         again["target_devices"] = target_devices
     if emoji:
@@ -789,7 +792,12 @@ async def notify_timer_done(user: str, timer_data: dict) -> bool:
         extra_data["sound"] = sound
     if scope == "household":
         extra_data["scope"] = "household"
-    if kind == "alarm" or (target_devices and any(d in ("phone", "mobile", "apk") for d in target_devices)):
+    if target_user:
+        extra_data["target_user"] = target_user
+    if kind == "alarm" or (
+        target_devices
+        and any(d in ("phone", "mobile", "apk") or str(d).startswith("phone:") for d in target_devices)
+    ):
         extra_data["ring_phone"] = True
 
     display_prefix = f"{emoji} " if emoji and not title.startswith(str(emoji)) else ""
@@ -805,6 +813,33 @@ async def notify_timer_done(user: str, timer_data: dict) -> bool:
                 members.append(candidate)
         sent_any = False
         for member in members:
+            ok = await notify.send(notify.notice(
+                member, "timers", notice_title, notice_body,
+                link=target, kind="alarm" if kind == "alarm" else "timer",
+                priority=priority, tag=f"timer:{timer_id}",
+                data=extra_data or None,
+                actions=[
+                    notify.callback_action("Stop", "timer_stop", {} if timer_data.get("recurrence") else {"id": timer_id}),
+                    notify.callback_action("Snooze 5 min", "timer_snooze", again),
+                    notify.callback_action("+1 min", "timer_add_minute", again),
+                ],
+                once=f"timer:{timer_id}:{timer_data.get('expires_at')}:{member}",
+            ))
+            sent_any = sent_any or ok
+        return sent_any
+
+    if target_user and target_user != user:
+        # An alarm/reminder set for another member (a parent's alarm on a child's
+        # phone): it rings on the target's phone/topic, and the creator gets the
+        # same notice so they can Stop/Snooze it from their own app too.
+        creator = timer_data.get("created_by")
+        recipients = [m for m in (target_user, user, creator) if m and m != HOUSEHOLD_BUCKET]
+        seen_recipients: set[str] = set()
+        sent_any = False
+        for member in recipients:
+            if member in seen_recipients:
+                continue
+            seen_recipients.add(member)
             ok = await notify.send(notify.notice(
                 member, "timers", notice_title, notice_body,
                 link=target, kind="alarm" if kind == "alarm" else "timer",
@@ -1017,6 +1052,31 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                     service="timer_add",
                 )
 
+            # A timer "for" another member (a parent's alarm on a child's phone): only
+            # parents/guardians/admins may target someone else's device. The target person
+            # receives the fired notice on their own phone/topic; the creator keeps managing
+            # it through their own list (created_by).
+            target_user = (req.target_user or "").strip() or None
+            user_id = req.user_context.user
+            if target_user and target_user == HOUSEHOLD_BUCKET:
+                return ExecutionResult(
+                    status="FAILURE",
+                    message="A timer cannot target the household bucket; use household scope instead.",
+                    service="timer_add",
+                )
+            if target_user and target_user != user_id and not _is_parent_like(req.user_context):
+                return ExecutionResult(
+                    status="FAILURE",
+                    message="Only a parent, guardian, or admin can set an alarm or reminder for another family member.",
+                    service="timer_add",
+                )
+            if is_household and target_user:
+                return ExecutionResult(
+                    status="FAILURE",
+                    message="A household timer is shared by every member; it cannot target one member.",
+                    service="timer_add",
+                )
+
             # 1. Resolve Time
             # Single timestamp convention: UTC-aware everywhere. Legacy Redis
             # entries written as naive-local are handled by the scheduler.
@@ -1046,7 +1106,6 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
             duration_sec = max(1, int((expires_at - now).total_seconds()))
 
             # 3. Normalize multi-device targets, emoji, sound, and scope
-            user_id = req.user_context.user
             timer_id = str(uuid.uuid4())
             devices = normalize_target_devices(req.target_device, req.target_devices)
             primary_device = req.target_device if req.target_device is not None else (devices[0] if len(devices) == 1 else (", ".join(devices) if devices else None))
@@ -1071,6 +1130,10 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                 timer_obj["created_by"] = user_id
             else:
                 timer_obj["scope"] = "user"
+            if target_user:
+                # Whose device/phone this alarm is for; also marks the creator as the manager.
+                timer_obj["target_user"] = target_user
+                timer_obj["created_by"] = user_id
             if emoji:
                 timer_obj["emoji"] = emoji
             if req.sound:
@@ -1101,13 +1164,16 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
             # The reply is the person's wall clock, not the container's.
             local_expires = expires_at.astimezone(zone)
             scope_note = " (household)" if is_household else ""
-            msg = f"Set {req.type}{scope_note} '{timer_obj['title']}' for {local_expires.strftime('%I:%M %p')}."
+            for_note = f" for {target_user}" if target_user and target_user != user_id else ""
+            msg = f"Set {req.type}{scope_note} '{timer_obj['title']}'{for_note} for {local_expires.strftime('%I:%M %p')}."
             detail = {
                 "timer_id": timer_id,
                 "scope": timer_obj["scope"],
                 "target_devices": devices,
                 "expires_at": timer_obj["expires_at"],
             }
+            if target_user:
+                detail["target_user"] = target_user
             told = await _tell_satellite(timer_obj, "started", req)
             if told is not None:
                 detail["satellite"] = told
@@ -1115,16 +1181,23 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
 
         elif action == "list":
             user_id = req.user_context.user
-            timers = [t for _, t in await _load_timers(r, user_id)]
+            timers = [t for _, t in await _load_timers(r, user_id, req.user_context.is_admin)]
 
             if not timers:
                 return ExecutionResult(status="SUCCESS", message="No active timers.", service="timer_list")
 
-            lines = [
-                f"- {t.get('emoji') + ' ' if t.get('emoji') else ''}{t['title']}: {t['expires_at']}"
-                + (" [Household]" if t.get("scope") == "household" else "")
-                for t in timers
-            ]
+            def _line(t: dict) -> str:
+                notes = []
+                if t.get("scope") == "household":
+                    notes.append("Household")
+                if t.get("target_user") and t.get("target_user") != user_id:
+                    notes.append(f"For {t['target_user']}")
+                elif t.get("target_user"):
+                    notes.append("For your device")
+                suffix = (" [" + "; ".join(notes) + "]") if notes else ""
+                return f"- {t.get('emoji') + ' ' if t.get('emoji') else ''}{t['title']}: {t['expires_at']}{suffix}"
+
+            lines = [_line(t) for t in timers]
             return ExecutionResult(status="SUCCESS", message="Active Timers:\n" + "\n".join(lines), service="timer_list")
 
         elif action == "delete":
@@ -1133,8 +1206,12 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
             ha_url = req.user_context.ha_url
             ha_token = req.user_context.ha_token
             deleted_count = 0
-            for k, t in await _load_timers(r, user_id):
+            for k, t in await _load_timers(r, user_id, req.user_context.is_admin):
                 if t.get("scope") == "household" and not req.user_context.is_admin and t.get("user_id") != user_id:
+                    continue
+                if not _can_manage(t, user_id, req.user_context.is_admin):
+                    # An alarm someone set for you rings and can be stopped/snoozed by you,
+                    # but only its creator (or an admin) may delete it.
                     continue
                 if req.id:
                     if t.get("id") == req.id:
@@ -1186,7 +1263,7 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
             # If a one-off timer is still in Redis, delete it; leave recurring alarms scheduled.
             told = False
             if req.id or req.title:
-                for k, t in await _load_timers(r, user_id):
+                for k, t in await _load_timers(r, user_id, req.user_context.is_admin):
                     if _targets(t, req):
                         if not t.get("recurrence"):
                             await r.delete(k)
@@ -1213,7 +1290,9 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
 
         elif action == "pause":
             user_id = req.user_context.user
-            for k, t in await _load_timers(r, user_id):
+            for k, t in await _load_timers(r, user_id, req.user_context.is_admin):
+                if not _can_manage(t, user_id, req.user_context.is_admin):
+                    continue
                 if t.get("active") and _targets(t, req):
                     t["active"] = False
                     t["paused_at"] = datetime.now(UTC).isoformat()
@@ -1224,7 +1303,9 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
 
         elif action == "resume":
             user_id = req.user_context.user
-            for k, t in await _load_timers(r, user_id):
+            for k, t in await _load_timers(r, user_id, req.user_context.is_admin):
+                if not _can_manage(t, user_id, req.user_context.is_admin):
+                    continue
                 if not t.get("active") and t.get("paused_at") and _targets(t, req):
                     try:
                         paused_at = datetime.fromisoformat(t["paused_at"])
@@ -1252,7 +1333,9 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
 
         elif action == "reset":
             user_id = req.user_context.user
-            for k, t in await _load_timers(r, user_id):
+            for k, t in await _load_timers(r, user_id, req.user_context.is_admin):
+                if not _can_manage(t, user_id, req.user_context.is_admin):
+                    continue
                 if _targets(t, req):
                     dur = max(1, int(t.get("duration_sec") or 60))
                     now = datetime.now(UTC)
@@ -1374,7 +1457,7 @@ async def remember_fired_satellite(timer_data: dict) -> None:
     timer_id = str(timer_data.get("id") or "")
     if not satellite or not timer_id:
         return
-    record = {k: timer_data.get(k) for k in ("id", "title", "duration_sec", "user_id", "created_by", "scope")}
+    record = {k: timer_data.get(k) for k in ("id", "title", "duration_sec", "user_id", "created_by", "scope", "target_user")}
     record.update(satellite=satellite, expires_at=timer_data.get("expires_at"), active=False)
     try:
         r = await get_redis()
@@ -1397,7 +1480,11 @@ async def _take_fired_satellite(r, timer_id: str | None, user_id: str | None) ->
         record = json.loads(raw)
     except ValueError:
         return None
-    if record.get("scope") != "household" and record.get("user_id") != user_id:
+    if (
+        record.get("scope") != "household"
+        and record.get("user_id") != user_id
+        and record.get("target_user") != user_id
+    ):
         return None
     await r.delete(_fired_key(timer_id))
     return record
@@ -1429,6 +1516,31 @@ async def fired_satellites_for(r, satellite: str) -> list[dict]:
     return out
 
 
+#: Family roles that manage another member's devices (mirrors the gateway's
+#: CHORE_MANAGER_ROLES); admins always qualify too.
+PARENT_FAMILY_ROLES = frozenset({"father", "mother"})
+
+
+def _is_parent_like(user_context) -> bool:
+    """Whether this caller may target another member's devices with a timer."""
+    if getattr(user_context, "is_admin", False):
+        return True
+    role = (getattr(user_context, "family_role", None) or "").strip().lower()
+    return role in PARENT_FAMILY_ROLES
+
+
+def _can_manage(timer: dict, user_id: str | None, is_admin: bool) -> bool:
+    """Whether the caller may change or delete this timer (pause/resume/reset/delete).
+
+    A timer someone else set "for" a member belongs to its creator (and admins):
+    the target member can see it and stop or snooze its ring, but not reschedule
+    or delete it. Timers with no ``target_user`` keep their existing rules.
+    """
+    if timer.get("user_id") == user_id or is_admin:
+        return True
+    return not (timer.get("target_user") and timer.get("target_user") == user_id)
+
+
 def _targets(timer: dict, req) -> bool:
     """Whether a pause/resume/reset/stop request names this timer.
 
@@ -1442,7 +1554,7 @@ def _targets(timer: dict, req) -> bool:
     return not req.title or req.title.lower() in str(timer.get("title", "")).lower()
 
 
-async def _load_timers(r, user_id: str | None) -> list[tuple[str, dict]]:
+async def _load_timers(r, user_id: str | None, is_admin: bool = False) -> list[tuple[str, dict]]:
     """Every stored timer as (key, timer), for one user (plus household) or everyone.
 
     Timers live at ``timer:<user>:<id>`` (and ``timer:__household__:<id>`` for
@@ -1450,9 +1562,10 @@ async def _load_timers(r, user_id: str | None) -> list[tuple[str, dict]]:
     timer's run history beside it as a Redis list at ``timer:<user>:<id>:history``,
     which the same ``timer:<user>:*`` pattern also matches; reading that as a
     string raised WRONGTYPE and failed every list, pause and delete once a timer
-    had fired. Only three-part keys are timers.
+    had fired. Only three-part keys are timers. An admin sees every timer; a
+    member also sees the ones set "for" them (``target_user``).
     """
-    patterns = [f"timer:{user_id}:*", f"timer:{HOUSEHOLD_BUCKET}:*"] if user_id else ["timer:*:*"]
+    patterns = ["timer:*:*"] if not user_id or is_admin else [f"timer:{user_id}:*", f"timer:{HOUSEHOLD_BUCKET}:*"]
     out: list[tuple[str, dict]] = []
     seen_keys: set[str] = set()
     for pattern in patterns:
@@ -1468,9 +1581,26 @@ async def _load_timers(r, user_id: str | None) -> list[tuple[str, dict]]:
                 out.append((key, json.loads(data)))
             except ValueError:
                 log.warning(f"[timer] skipping unreadable timer {key}")
+    if user_id:
+        # Timers another member set "for" this one (a parent's alarm on a child's
+        # phone) live under the creator's bucket; the target member sees them too.
+        for k in await r.keys("timer:*:*"):
+            key = k.decode() if isinstance(k, bytes) else k
+            if key in seen_keys or key.count(":") != 2:
+                continue
+            data = await r.get(key)
+            if not data:
+                continue
+            try:
+                timer = json.loads(data)
+            except ValueError:
+                continue
+            if timer.get("target_user") == user_id:
+                seen_keys.add(key)
+                out.append((key, timer))
     return out
 
 
-async def get_active_timers(user_id: str | None = None):
+async def get_active_timers(user_id: str | None = None, is_admin: bool = False):
     r = await get_redis()
-    return [t for _, t in await _load_timers(r, user_id)]
+    return [t for _, t in await _load_timers(r, user_id, is_admin)]
