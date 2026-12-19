@@ -1427,12 +1427,6 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                 fired = await _take_fired_satellite(r, req.id, user_id)
                 if fired is not None:
                     await _tell_satellite(fired, "cancelled", req)
-                # A device that rang this timer locally stops when the phone
-                # says Stop, even though the server's record is already gone.
-                cancel_rec = dict(fired) if isinstance(fired, dict) else {}
-                cancel_rec.setdefault("id", req.id)
-                cancel_rec.setdefault("user_id", user_id)
-                await _sync_timer(r, cancel_rec, status="cancelled")
             return ExecutionResult(status="FAILURE", message="No matching timer found.", service="timer_delete")
 
         elif action == "stop":
