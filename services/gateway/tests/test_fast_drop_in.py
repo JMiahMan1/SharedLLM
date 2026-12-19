@@ -265,12 +265,24 @@ async def test_call_person_falls_back_to_app_notice_and_chat(monkeypatch):
     assert payload.get("target_user_id") == "michele"
     assert payload.get("target_room") is None
 
-    # urgent call notice to the target's Jarvis app
+    # urgent call notice to the target's Jarvis app, with a real answer room
     assert sent_notices, "expected an urgent call notice"
     notice = sent_notices[0]
     assert notice["user"] == "michele"
     assert notice["category"] == "call"
     assert "Incoming call" in notice["title"]
+    room = notice["data"]["call"]
+    assert isinstance(room, str) and room.startswith("call_")
+    answer_url = notice["data"]["url"]
+    assert answer_url == f"/family?tab=calls&answer={room}"
+    assert notice["actions"][0]["label"] == "Answer"
+
+    # caller also gets a join notice without drop_in auto-answer
+    caller_notice = next(n for n in sent_notices if n["user"] == "jeremiah")
+    assert caller_notice["title"].startswith("Calling ")
+    assert caller_notice["data"]["call"] == room
+    assert caller_notice["data"]["drop_in"] is False
+    assert caller_notice["data"]["url"] == f"/family?tab=calls&answer={room}"
 
     # short Talk DM so they see it in chat too
     assert sent_talks, "expected a Talk DM"
@@ -278,6 +290,94 @@ async def test_call_person_falls_back_to_app_notice_and_chat(monkeypatch):
     assert path == "/execute/talk"
     assert talk["action"] == "send"
     assert talk["target_user"] == "michele"
+
+
+def test_household_relationships_resolve_mom_and_dad():
+    users = [
+        {"username": "mom", "display_name": "Michele", "family_role": "mother", "mother_username": None},
+        {"username": "dad", "display_name": "Robert", "family_role": "father", "mother_username": None},
+        {"username": "kid", "display_name": "Kid", "family_role": "child", "mother_username": "mom"},
+    ]
+    assert gw_main._match_household_user("mom", users, caller="kid") == "mom"
+    assert gw_main._match_household_user("my dad", users, caller="kid") == "dad"
+    assert gw_main._match_household_user("mom", users, caller="dad") == "mom"
+    # Unknown/ambiguous relationship words don't guess.
+    assert gw_main._match_household_user("cat", users, caller="kid") is None
+    assert gw_main._match_household_user("dad", users[:1], caller="kid") is None
+
+
+@pytest.mark.asyncio
+async def test_call_mom_rings_real_room_and_marks_drop_in(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    from services.gateway import calls as gw_calls
+
+    sent_notices: list[dict] = []
+    sent_talks: list = []
+
+    class _Resp:
+        status = 200
+
+        async def json(self, content_type=None):
+            return {"success": False, "message": "No Echo reachable for mom"}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class _Client:
+        def __init__(self) -> None:
+            self.last_json = None
+
+        def post(self, url, *, headers=None, json=None, timeout=None):
+            self.last_json = json
+            return _Resp()
+
+    @asynccontextmanager
+    async def _borrow():
+        yield _Client()
+
+    async def _household_users(satellite: str) -> list[dict]:
+        return [
+            {"username": "mom", "display_name": "Michele", "family_role": "mother", "mother_username": None},
+            {"username": "kid", "display_name": "Kid", "family_role": "child", "mother_username": "mom"},
+        ]
+
+    async def _notify_send(payload: dict) -> bool:
+        sent_notices.append(payload)
+        return True
+
+    async def _execution_post(path: str, payload: dict, timeout: float = 120.0) -> dict:
+        sent_talks.append((path, payload))
+        return {"status": "SUCCESS"}
+
+    async def _drop_in_recipients(caller: str, recipients: set[str]) -> set[str]:
+        assert caller == "kid" and recipients == {"mom"}
+        return {"mom"}
+
+    monkeypatch.setattr(gw_main, "borrow_http_client", _borrow)
+    monkeypatch.setattr(gw_main, "EXECUTION_SVC", "http://execution:8002")
+    monkeypatch.setattr(gw_main, "INTERNAL_SECRET", "s3cr3t")
+    monkeypatch.setattr(gw_main, "_household_users", _household_users)
+    monkeypatch.setattr(gw_main._notify, "send", _notify_send)
+    monkeypatch.setattr(gw_main, "_execution_post", _execution_post)
+    monkeypatch.setattr(gw_main._calls, "hub", gw_calls.CallHub())
+    monkeypatch.setattr(gw_main._calls, "drop_in_recipients", _drop_in_recipients)
+
+    creds = ResolvedCredentials(user="kid", identified_by="voice", via="assistant")
+    reply = await gw_main._fast_drop_in_answer("call mom", creds, {"satellite": "assist_satellite.den"})
+    assert "michele" in reply.lower()
+    assert sent_notices and sent_notices[0]["user"] == "mom"
+    target_notice = sent_notices[0]
+    room = target_notice["data"]["call"]
+    assert target_notice["data"]["drop_in"] is True
+    assert target_notice["data"]["url"].endswith("&drop_in=1")
+    assert target_notice["data"]["url"].startswith(f"/family?tab=calls&answer={room}")
+    snap_mom = await gw_main._calls.hub.snapshot("mom")
+    assert snap_mom and snap_mom[0]["token"] == room and snap_mom[0]["ringing"] is True
+    assert snap_mom[0]["drop_in"] is True
 
 
 def test_talk_request_normalized_without_tool():

@@ -78,7 +78,6 @@ public class DropInConnectionService extends ConnectionService {
                 return;
             }
             setActive();
-            DropInCall.ding();
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 useSpeakerUnlessHeadset(getCallAudioState());
             }

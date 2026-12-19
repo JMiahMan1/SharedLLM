@@ -5,7 +5,7 @@ import Toggle from '../ui/Toggle';
 import { api } from '../../services/api';
 import { getDeviceKey } from '../../lib/deviceRegistration';
 import { storeDeviceDropIn } from '../../lib/callSettings';
-import { nativeDropInStatus, openOverlaySettings } from '../../lib/dropIn';
+import { nativeDropInStatus, openOverlaySettings, requestDropInPermissions } from '../../lib/dropIn';
 import type { DropInPerson, DropInSetting, DropInSettings } from '../../types/api';
 
 /**
@@ -85,6 +85,15 @@ export default function FamilyDropInSettings() {
   };
 
   const saveDevice = async (setting: DropInSetting, deviceKey: string, on: boolean) => {
+    if (on && deviceKey === thisDevice) {
+      // Background Drop In needs the microphone to answer and phone permission
+      // so Android Telecom accepts Jarvis's self-managed call account.
+      const permissions = await requestDropInPermissions();
+      if (permissions && !permissions.granted) {
+        toast.error('Allow microphone and phone permissions for Drop In so this phone can answer calls by itself.');
+        return;
+      }
+    }
     const before = data;
     setData((d) => d && {
       ...d,

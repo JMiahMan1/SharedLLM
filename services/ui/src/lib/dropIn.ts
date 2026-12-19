@@ -14,8 +14,9 @@ interface DropInPlugin {
   /** Newer APKs: the app is in the call, so the phone's safety net (ring after 15 s) stands down. */
   joined(options: { room: string }): Promise<void>;
   /** ``overOtherApps`` only from APKs that also ding by themselves. */
-  status(): Promise<{ active: boolean; overOtherApps?: boolean }>;
+  status(): Promise<{ active: boolean; overOtherApps?: boolean; microphone?: boolean; phone?: boolean }>;
   openOverlaySettings(): Promise<void>;
+  requestCallPermissions(): Promise<{ granted: boolean; microphone?: boolean; phone?: boolean }>;
   addListener(event: 'join', listener: (data: { room: string; name: string }) => void): Promise<PluginListenerHandle>;
   addListener(event: 'hangup', listener: () => void): Promise<PluginListenerHandle>;
 }
@@ -78,6 +79,28 @@ export async function nativeDropInStatus(): Promise<{ overOtherApps: boolean } |
   try {
     const s = await native.status();
     return typeof s?.overOtherApps === 'boolean' ? { overOtherApps: s.overOtherApps } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ask for the microphone and phone permissions a background Drop In needs on
+ * Android: microphone to answer, phone (READ_PHONE_NUMBERS) so Telecom accepts
+ * the self-managed call account. Null off Android or on an older APK.
+ */
+export async function requestDropInPermissions(): Promise<{
+  granted: boolean;
+  microphone: boolean;
+  phone: boolean;
+} | null> {
+  const native = dropIn();
+  if (!native) return null;
+  try {
+    const result = await native.requestCallPermissions();
+    const microphone = result?.microphone === true;
+    const phone = result?.phone === true;
+    return { granted: microphone && phone, microphone, phone };
   } catch {
     return null;
   }
