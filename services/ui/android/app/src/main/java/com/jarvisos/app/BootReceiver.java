@@ -43,6 +43,10 @@ public class BootReceiver extends BroadcastReceiver {
             // The collecting workers, in case a sign-out cancelled them and the
             // sign-in after it never put them back (BackgroundWork).
             BackgroundWork.ensureScheduled(app);
+            // The offline schedule's next window boundary (GuardSchedule): a
+            // reboot clears every alarm, and a cached bedtime/school schedule
+            // with no alarm behind it only wakes at the guard's next tick.
+            GuardScheduleAlarms.reschedule(app);
         } catch (Exception e) {
             Log.w(TAG, "could not resume background work after " + a, e);
         }

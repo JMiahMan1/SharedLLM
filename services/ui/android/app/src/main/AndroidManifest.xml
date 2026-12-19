@@ -764,6 +764,21 @@
             </intent-filter>
         </receiver>
 
+        <!-- The offline schedule's exact-change wake (a bedtime/school window
+              starting or ending) and the clock/time-zone changes that move it.
+              Protected system broadcasts: no other app can send them; the
+              schedule-change action is this app's own and only re-arms an
+              alarm from the phone's cached snapshot. -->
+        <receiver
+            android:name=".GuardScheduleReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.jarvisos.app.guard.SCHEDULE_CHANGE" />
+                <action android:name="android.intent.action.TIME_CHANGED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Holds the push stream (/api/push/stream): Jarvis notices become
              system notifications and UnifiedPush messages go to the apps
              that registered for them. No outside push service. -->
