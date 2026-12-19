@@ -10,6 +10,12 @@ workflow (`.github/workflows/build-images.yml`) and pulled from GHCR. There is n
 local or server-side image build path in this repository; `deploy_remote.sh`
 waits for the CI build and pulls the result.
 
+## Documentation
+
+| Script | Purpose |
+|---|---|
+| `gen_docs_toc.py` | `python scripts/gen_docs_toc.py [--output PATH] [--check]`: rebuild `docs/toc.html`, the static table of contents of every git-tracked service, document and repository file (search, category filters, collapsible groups, inline CSS/JS, no network). Output is deterministic and built from `git ls-files`, so untracked, ignored and local/private files never appear. `--check` exits non-zero with a diff when the committed page is missing or stale; CI (`Documentation Check`) runs it. Never edit `docs/toc.html` by hand; rerun the script and commit the result. |
+
 ## Deploy and operations
 
 | Script | Purpose |
