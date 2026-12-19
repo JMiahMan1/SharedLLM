@@ -2045,6 +2045,7 @@ def approve_pending_voice(
            changes=[{"field": "voice_samples", "change": str(len(samples))}],
            note=f"approved {len(added)} of {len(pending)} takes from {satellite or 'a voice satellite'}")
     log.info(f"[voice] {user.username} approved {len(added)} satellite takes ({len(samples)} samples now)")
+    _voice_profiles_changed(f"{user.username}: approved {len(added)} satellite takes")
     return {"status": "SUCCESS", "added": len(added), **_my_voice(session, user.username)}
 
 
@@ -2112,6 +2113,7 @@ async def enroll_voice(
     _audit(request, session, "user.voice_enroll", user.username, actor=user,
            changes=[{"field": "voice_samples", "change": str(len(samples))}])
     log.info(f"[voice] {user.username} enrolled sample {len(samples)} ({signature.get('speech_seconds')}s of speech)")
+    _voice_profiles_changed(f"{user.username}: enrolled sample {len(samples)}")
     return {"status": "SUCCESS", "speech_seconds": signature.get("speech_seconds"), "snr_db": signature.get("snr_db"),
             **_voice_status(row)}
 
@@ -2131,6 +2133,7 @@ def forget_my_voice(request: Request, user: User = Depends(require_api_key), ses
     session.commit()
     _audit(request, session, "user.voice_forget", user.username, actor=user,
            changes=[{"field": "voice_samples", "change": "cleared"}])
+    _voice_profiles_changed(f"{user.username}: voice profile erased")
     return {"status": "SUCCESS", **_voice_status(None), "pending": []}
 
 
@@ -2156,6 +2159,7 @@ async def check_my_voice(
         calibration["threshold"],
         calibration["margin"],
         calibration.get("relative"),
+        calibration.get("thresholds"),
     )
     return {**result, "is_me": result["matched_username"] == user.username}
 
@@ -2226,6 +2230,7 @@ def learn_voice(request: Request, req: VoiceLearnRequest, session: Session = Dep
     session.commit()
     _audit(request, session, "user.voice_learn", req.username, note=f"learned sample {len(samples)}")
     log.info(f"[voice] learned sample {len(samples)} for {req.username} ({req.speech_seconds}s of speech)")
+    _voice_profiles_changed(f"{req.username}: learned sample {len(samples)}")
     return {"status": "STORED", "speech_seconds": req.speech_seconds, **_voice_status(row)}
 
 
@@ -2319,6 +2324,7 @@ def enroll_voice_from_satellite(request: Request, req: VoiceEnrollRequest, sessi
             f"[voice] {req.username} taught sample {len(samples)} at {req.satellite or 'a satellite'} "
             f"({req.speech_seconds}s of speech)"
         )
+        _voice_profiles_changed(f"{req.username}: taught sample {len(samples)}")
         return {"status": "STORED", "speech_seconds": req.speech_seconds, **_voice_status(row)}
 
     held = voice.load_samples(pending.samples) if pending else []
@@ -2389,11 +2395,26 @@ CALIBRATION_SETTING = "voice_calibration"
 _calibration_cache: dict[str, Any] = {}
 
 
+def _voice_profiles_changed(reason: str) -> None:
+    """Drop the in-process calibration after a profile changed.
+
+    The stored ``GlobalSetting`` row is keyed on the enrolled samples, so another
+    worker's change is still noticed on the next request; this only makes the
+    process that made the change redo it straight away instead of on the next
+    identification.
+    """
+    if _calibration_cache:
+        _calibration_cache.clear()
+        log.info(f"[voice] calibration invalidated: {reason}")
+
+
 def _voice_calibration(session: Session, profiles: list[dict] | None = None) -> dict:
-    """The household's calibrated threshold and margin (voice.calibrate).
+    """The household's calibrated threshold and margin (``voice.calibrate``).
 
     Made again, and stored in ``GlobalSetting`` for the admin page, whenever a
-    profile has changed since the last one; otherwise read from memory.
+    profile has changed since the last one; otherwise read from memory. The
+    result also carries a floor per person (``thresholds``), so the household
+    number never has to be every voice's number.
     """
     profiles = _voice_profiles(session) if profiles is None else profiles
     key = voice.profiles_key(profiles)
@@ -2418,9 +2439,13 @@ def _voice_calibration(session: Session, profiles: list[dict] | None = None) -> 
     session.add(row)
     session.commit()
     _calibration_cache["value"] = result
+    names = sorted(p["username"] for p in profiles if len(p["samples"]) >= voice.MIN_SAMPLES)
+    personal = result.get("thresholds") or {}
     log.info(
-        f"[voice] calibrated on {result['people']} enrolled voice(s): threshold {result['threshold']}, "
-        f"margin {result['margin']} ({result['status']})"
+        f"[voice] calibrated on {result['people']} enrolled voice(s) [{', '.join(names) or 'none'}]: "
+        f"threshold {result['threshold']}, margin {result['margin']} ({result['status']}); "
+        f"per person {', '.join(f'{u} {t}' for u, t in personal.items()) or 'none'}; "
+        f"key {result['key']} v{result['version']}"
     )
     return result
 
@@ -2447,7 +2472,8 @@ def identify_voice(req: VoiceIdentifyRequest, session: Session = Depends(get_ses
     calibration = _voice_calibration(session, profiles)
     threshold = req.threshold if req.threshold is not None else calibration["threshold"]
     return {
-        **voice.decide(candidates, threshold, calibration["margin"], calibration.get("relative")),
+        **voice.decide(candidates, threshold, calibration["margin"], calibration.get("relative"),
+                       calibration.get("thresholds")),
         "calibration": calibration["status"],
     }
 
@@ -2712,6 +2738,7 @@ def admin_approve_voice_candidate(
     session.commit()
     _audit(request, session, "user.voice_candidate_approve", username, actor=caller,
            changes=[{"field": "voice_samples", "change": str(len(samples))}])
+    _voice_profiles_changed(f"{username}: approved a candidate sample")
     return {"status": "SUCCESS", "samples": len(samples)}
 
 
@@ -2756,6 +2783,7 @@ def admin_clear_auto_samples(
         session.add(person)
     session.commit()
     _audit(request, session, "user.voice_auto_clear", profile.username, actor=caller)
+    _voice_profiles_changed(f"{profile.username}: removed auto-added samples")
     return {"status": "SUCCESS", "samples": len(samples)}
 
 
@@ -3064,6 +3092,7 @@ def update_user(username: str, body: UserUpdate, request: Request, session: Sess
 
     update_data = body.model_dump(exclude_unset=True)
     clear_fields = update_data.pop("clear_fields", None)
+    was_role = user.family_role
 
     # Prevent non-default users from changing system skylight integration credentials
     if any(k in update_data for k in ["skylight_url", "skylight_email", "skylight_pass"]) and user.id != 1 and user.username != "default":
@@ -3080,6 +3109,9 @@ def update_user(username: str, body: UserUpdate, request: Request, session: Sess
     session.commit()
     session.refresh(user)
     _audit(request, session, "user.update", user.username, actor=admin, before=before, after=audit.snapshot(user))
+    if user.family_role != was_role:
+        # The age group is part of the calibrated key and of the cross-age rule.
+        _voice_profiles_changed(f"{user.username}: family role {was_role} -> {user.family_role}")
     touched_abs = bool(_ABS_CREDENTIAL_FIELDS.intersection(update_data.keys()) or _ABS_CREDENTIAL_FIELDS.intersection(clear_fields or []))
     if touched_abs:
         _sync_user_ma_audiobookshelf(
@@ -3370,6 +3402,7 @@ async def delete_user(username: str, request: Request, session: Session = Depend
         log.error(f"[delete_user] tables not covered by cleanup: {', '.join(gaps)}")
     user_cleanup.cleanup_user(session, user)
     session.commit()
+    _voice_profiles_changed(f"{name}: account deleted")
 
     # The account is gone locally; now ask every other service to forget them.
     # Never block on a down service: failures land in PendingUserPurge and the
@@ -3745,6 +3778,7 @@ def update_family(
     target = session.exec(select(User).where(User.username == username.strip().lower())).first()
     if target is None:
         raise HTTPException(status_code=404, detail="User not found")
+    previous_role = target.family_role
 
     if not caller.is_admin:
         if target.is_admin or target.family_role in ("father", "mother"):
@@ -3780,6 +3814,8 @@ def update_family(
     session.add(target)
     session.commit()
     session.refresh(target)
+    if next_role != previous_role:
+        _voice_profiles_changed(f"{target.username}: family role {previous_role} -> {next_role}")
     _audit(
         request,
         session,

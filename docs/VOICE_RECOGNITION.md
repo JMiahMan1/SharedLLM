@@ -69,20 +69,46 @@ noise (speech under 12 dB above it) or clipping is refused with what to change
 (`services/execution/voiceprint.py` `check_quality`). More takes can be added
 any time; the newest six are kept.
 
-## The threshold is calibrated on the household
+## The threshold is calibrated on the household, and per person
 
 Identity scores every enrolled sample against the rest of its own person's
 samples (same speaker) and against every other person's profile (other
-speakers), and sets the threshold just above the highest other-speaker score,
-between 0.72 and 0.90, and the margin to half the typical lead
-(`voice.calibrate`). It is redone whenever a profile changes and stored in the
-`voice_calibration` setting; Admin > Users & Devices > Voice recognition shows
-it and the two score spreads. With only one person enrolled there is no one to
-separate them from, so the threshold only stays just under their own scores.
+speakers), and sets the household threshold just above the highest
+other-speaker score, between 0.72 and 0.90, and the margin to half the typical
+lead (`voice.calibrate`). It is redone whenever a profile changes and stored in
+the `voice_calibration` setting; Admin > Users & Devices > Voice recognition
+shows it and the two score spreads. With only one person enrolled there is no
+one to separate them from, so the threshold only stays just under their own
+scores.
 
-When the two best candidates are a child and an adult the bar is higher (twice
-the margin and 0.03 more score): a weak score says nothing rather than name a
-child as a parent or a parent as a child.
+The household number is only a fallback. Each person also gets a floor of
+their own (`calibration.thresholds`), made from their own genuine takes and
+their own impostor scores: the lower tenth of their take-to-profile scores,
+0.02 under, but never under 0.68, and never under the best score anyone else's
+voice reaches against them plus 0.03. A recognition uses the best-scoring
+person's own floor, so enrolling a new family member cannot raise the bar for
+somebody who was already recognised, and erasing a profile cannot lower it.
+The household threshold still applies to anyone whose profile is too new to
+measure, and an explicit `threshold` on a request always wins over both.
+
+The stored calibration carries the profile key (a hash of who is enrolled and
+how their voice sounds) and a version. Every identification re-derives the key,
+so a change made by another worker or process is noticed on the next request,
+and a calibration from an older version is recomputed rather than served. Each
+recalibration logs the enrolled names, the household threshold and margin, and
+each person's floor (scores only - never a signature). Admin > Users &
+Devices > Voice recognition's "Calibrate now" drops the stored copy, which is
+only ever needed to pick up a change in a running process.
+
+When the two best candidates are a child and an adult the bar is higher: the
+lead must be at least twice the margin (and never under 0.10), and the score
+must clear the person's floor by the full 0.03 only when the lead is under that
+margin. A clear lead over the other generation (a parent 0.16 ahead of their own
+child, say) needs just 0.01 more, because that lead already says which
+generation the voice is from. A near-tie still says nothing rather than name a
+child as a parent or a parent as a child. Every decision reports both numbers it
+used (`household_threshold`, `personal_threshold`) and the effective
+`threshold`, so a rejection in the logs can be read without guessing.
 
 ## Candidate samples from assigned satellites
 

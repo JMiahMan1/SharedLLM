@@ -51,7 +51,8 @@ CALIBRATION_TAIL = 8
 #: Bumped whenever scoring or the thresholds change. A calibration stored by an
 #: older version is stale even though the enrolled samples are unchanged, and
 #: serving it kept the pre-0.72 floor long after the code that made it changed.
-CALIBRATION_VERSION = 2
+#: 3: per-person thresholds and the lead-scaled cross-age lift.
+CALIBRATION_VERSION = 3
 #: A new take that scores below this against the person's own earlier takes
 #: is almost certainly someone else, or mostly noise. Real-microphone
 #: same-speaker scores sit well above it; different speakers mostly below.
@@ -81,10 +82,29 @@ MIN_MARGIN = MATCH_MARGIN
 MAX_MARGIN = 0.10
 #: A child taken for an adult (or the reverse) is the mistake that matters most,
 #: so when the two best candidates are in different age groups the lead and the
-#: score both have to be clearly larger.
+#: score both have to be clearly larger. The extra score a cross-age match needs
+#: grows with the lead it has: a near-tie gets the full ``CROSS_AGE_SCORE_LIFT``
+#: (still "not sure"), while a clear lead over the other age group gets
+#: ``CROSS_AGE_LEAD_SLACK`` less of it. That clear lead is what a parent has over
+#: their own child in the room: 0.16 over a child is not an ambiguity, but the
+#: fixed lift used to turn it into a rejection whenever the household threshold
+#: had drifted up.
 CROSS_AGE_MARGIN_FACTOR = 2.0
 CROSS_AGE_SCORE_LIFT = 0.03
+CROSS_AGE_LEAD_SLACK = 0.02
 CHILD_ROLES = frozenset({"child", "teen"})
+#: A usable profile counts towards a person's own threshold once it has this
+#: many takes; below it a leave-one-out same-speaker score is two noisy takes in
+#: a row, not a measurement.
+THRESHOLD_MIN_TAKES = 3
+#: A person's own threshold sits this far under the lowest of their genuine takes,
+#: so an honest take with a little room noise still clears it.
+PERSONAL_SLACK = 0.02
+#: A person's floor never drops below ``MATCH_THRESHOLD`` less this, whoever
+#: enrolled: low enough to stay under a genuine far-field take (a microphone
+#: changes a voice by .05-.10) and high enough that a stranger never clears it on
+#: their own.
+THRESHOLD_FLOOR_GAP = 0.12
 
 # --- Candidate samples (``candidate_gate``) --------------------------------------
 #: A command heard at a satellite assigned to one person, not confident enough to
@@ -245,10 +265,18 @@ def decide(
     threshold: float | None = None,
     margin_needed: float | None = None,
     relative_needed: float | None = None,
+    thresholds: dict[str, float] | None = None,
 ) -> dict:
     """Who it is, if anyone: the best candidate only when it clears the
     threshold and leads the runner-up by the margin - or when it stands clearly
     out from the household's other profiles (``REL_MARGIN``).
+
+    ``threshold`` is the household's calibrated floor; ``thresholds`` carries the
+    per-person floors (``calibrate()["thresholds"]``) for the people enrolled when
+    it was made. The best candidate uses its own floor when it has one, and never
+    one that contradicts a threshold the caller named explicitly: adding a new
+    profile must not lift the bar over somebody's normal scores, and dropping one
+    must not lower it for the people who stayed.
 
     The second route exists because a quiet take scores low against everyone:
     the leader is still the leader, yet its lead over the runner-up shrinks with
@@ -259,12 +287,12 @@ def decide(
     ``RELATIVE_SCORE_SLACK`` keeps it just under the calibrated threshold.
 
     When the two best are a child and an adult the score must clear a slightly
-    higher bar (``CROSS_AGE_SCORE_LIFT``) and lead by at least ``MAX_MARGIN``
-    rather than the calibrated margin, and the cohort route asks for double the
-    relative lead. It used to ask for double the absolute margin too, which
-    rejected a parent whose own child was simply the runner-up: in a house with
-    one adult and two children, every request is cross-age and a 0.18 lead is
-    not an ambiguity.
+    higher bar (up to ``CROSS_AGE_SCORE_LIFT``, less when the lead is large
+    enough) and lead by at least ``MAX_MARGIN`` rather than the calibrated
+    margin, and the cohort route asks for double the relative lead. It used to
+    ask for double the absolute margin too, which rejected a parent whose own
+    child was simply the runner-up: in a house with one adult and two children,
+    every request is cross-age and a 0.18 lead is not an ambiguity.
     """
     floor = MATCH_THRESHOLD if threshold is None else threshold
     lead = MATCH_MARGIN if margin_needed is None else margin_needed
@@ -276,8 +304,19 @@ def decide(
     relative = round(best["score"] - sum(cohort) / len(cohort), 3) if cohort else None
     cross_age = bool(best and runner and best.get("group") and runner.get("group")
                      and best["group"] != runner["group"])
-    need_score = floor + (CROSS_AGE_SCORE_LIFT if cross_age else 0.0)
     need_margin = max(lead, MAX_MARGIN) if cross_age else lead
+    lift = 0.0
+    if cross_age:
+        # A lead that already clears the cross-age margin says which generation
+        # the voice is from; only the score bar's extra lift eases, the margin
+        # itself is unchanged.
+        settled = margin is not None and margin >= need_margin
+        lift = CROSS_AGE_SCORE_LIFT - (CROSS_AGE_LEAD_SLACK if settled else 0.0)
+    personal = (thresholds or {}).get(best["username"]) if best else None
+    best_floor = floor if personal is None else (
+        min(floor, personal) if threshold is not None else personal
+    )
+    need_score = round(best_floor + lift, 3)
     need_relative = rel_lead * (CROSS_AGE_MARGIN_FACTOR if cross_age else 1.0)
     relative_floor = round(max(0.0, need_score - RELATIVE_SCORE_SLACK), 3)
     certain = bool(best and best["score"] >= need_score and (margin is None or margin >= need_margin))
@@ -293,7 +332,9 @@ def decide(
         "matched_username": best["username"] if matched else None,
         "matched_name": best["name"] if matched else None,
         "score": best["score"] if best else None,
-        "threshold": round(need_score, 3),
+        "threshold": need_score,
+        "household_threshold": round(floor, 3),
+        "personal_threshold": round(best_floor, 3),
         "margin": margin,
         "margin_needed": round(need_margin, 3) if runner else None,
         "relative": relative,
@@ -339,11 +380,18 @@ def calibrate(profiles: list[dict]) -> dict:
 
     Every enrolled sample is scored against its own person's other samples
     (same-speaker, leave one out) and against every other person's profile
-    (other-speaker). The threshold sits just above the highest other-speaker
-    score, so nobody enrolled is taken for someone else, within
+    (other-speaker). The household threshold sits just above the highest
+    other-speaker score, so nobody enrolled is taken for someone else, within
     ``CALIBRATED_MIN/MAX_THRESHOLD``; the margin is half the typical lead a
-    sample has over its closest other person. With one person enrolled there is
-    nothing to separate, so the threshold only stays under their own scores.
+    sample has over its closest other person.
+
+    A single household threshold has to guess for everyone, and its guess moves
+    when somebody new enrols: two new profiles in a row lifted it from 0.78 to
+    0.84, over the scores the adults actually get at their far-field satellites.
+    So each person also gets a ``thresholds[username]`` floor of their own,
+    worked out from their own genuine takes and their own impostor scores only,
+    and ``decide`` prefers it for that person. Adding a voice cannot raise
+    someone else's floor, and removing one cannot lower it.
 
     ``status`` says how much to trust it: ``default`` (nothing enrolled),
     ``single`` (one person), ``separated`` (other-speaker scores all sit below
@@ -358,9 +406,11 @@ def calibrate(profiles: list[dict]) -> dict:
     rel_same: list[float] = []
     rel_other: list[float] = []
     per_person = []
+    person_scores: dict[str, tuple[list[float], list[float]]] = {}
     centroids = {p["username"]: centroid(p["samples"]) for p in usable}
     for p in usable:
         own_scores = []
+        person_other: list[float] = []
         for i, sample in enumerate(p["samples"]):
             rest = p["samples"][:i] + p["samples"][i + 1:]
             own = cosine(sample["embedding"], centroid(rest))
@@ -368,6 +418,7 @@ def calibrate(profiles: list[dict]) -> dict:
             scores = {u: cosine(sample["embedding"], c) for u, c in centroids.items()}
             others = [s for u, s in scores.items() if u != p["username"]]
             other.extend(others)
+            person_other.extend(others)
             if others:
                 leads.append(own - max(others))
                 rel_same.append(own - sum(others) / len(others))
@@ -381,15 +432,28 @@ def calibrate(profiles: list[dict]) -> dict:
                     if rest_scores:
                         rel_other.append(score - sum(rest_scores) / len(rest_scores))
         same.extend(own_scores)
+        person_scores[p["username"]] = (own_scores, person_other)
         per_person.append({
             "username": p["username"],
             "samples": len(p["samples"]),
             "same_min": round(min(own_scores), 3),
             "group": age_group(p.get("role")),
         })
+    clamp = lambda x: min(CALIBRATED_MAX_THRESHOLD, max(CALIBRATED_MIN_THRESHOLD, x))  # noqa: E731
+    thresholds: dict[str, float] = {}
+    for username, (own_scores, person_other) in person_scores.items():
+        if len(own_scores) < THRESHOLD_MIN_TAKES:
+            continue
+        genuine = max(_quantile(own_scores, 0.10) - PERSONAL_SLACK, MATCH_THRESHOLD - THRESHOLD_FLOOR_GAP)
+        impostor = max(person_other) + IMPOSTOR_SAFETY if person_other else None
+        floor = genuine if impostor is None else max(genuine, impostor)
+        thresholds[username] = round(clamp(floor), 3)
+    for person in per_person:
+        person["threshold"] = thresholds.get(person["username"])
     result = {
         "people": len(usable),
         "per_person": per_person,
+        "thresholds": dict(sorted(thresholds.items())),
         "same_speaker": _spread(same),
         "other_speaker": _spread(other),
         "relative_speaker": _spread(rel_same),
@@ -410,7 +474,6 @@ def calibrate(profiles: list[dict]) -> dict:
             "relative": REL_MARGIN,
             "version": CALIBRATION_VERSION,
         }
-    clamp = lambda x: min(CALIBRATED_MAX_THRESHOLD, max(CALIBRATED_MIN_THRESHOLD, x))  # noqa: E731
     if not other:
         threshold = clamp(min(same) - SINGLE_PROFILE_SLACK)
         return {
