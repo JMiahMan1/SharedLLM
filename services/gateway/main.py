@@ -33,9 +33,9 @@ from starlette.requests import ClientDisconnect
 
 from services.common import active_minutes as _active_minutes
 from services.common import device_noun as _device_noun
+from services.common import guard_schedule, ma_identity, spotify
 from services.common import guardian_recap as _recap
 from services.common import health_coach as _health_coach
-from services.common import ma_identity, spotify
 from services.common import model_settings as _model_settings
 from services.common import notify as _notify
 from services.common import nutrition_label as _nutrition_label
@@ -10492,6 +10492,15 @@ async def screen_time_status(request: Request, username: str, device_key: str | 
         # A minor's Nearby & offline parts (Settings > Nearby & offline), set by
         # their parents; the phone's guard applies them natively.
         **({"nearby": body["nearby"]} if isinstance(body.get("nearby"), dict) else {}),
+        # The member's own schedule windows and limits as an offline snapshot
+        # (services/common/guard_schedule.py), so the phone can still lock at
+        # bedtime/school hours from its own clock when the server is down. Only
+        # for the member's own registered device (like notices/offline_codes):
+        # a push to one phone never carries another's schedule, and a parent
+        # viewing the page never has the child's device_key. Usage accounting is
+        # deliberately not here - the windows are what this makes enforceable
+        # offline; the minute totals still need the server (docs/MDM.md).
+        **({"offline_schedule": guard_schedule.schedule_snapshot(rules, now=now)} if device_key else {}),
         "week": weekly_screen_time(usage, now.date()),
         **state,
     }
