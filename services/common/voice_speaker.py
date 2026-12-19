@@ -10,12 +10,20 @@ unrelated request that happens to say the same words.
 """
 import hashlib
 import json
+import os
 import re
 import time
 
 #: Home Assistant asks for the reply right after the transcript; anything
 #: later than this is a different request.
 TTL_SECONDS = 20
+
+#: Minimum absolute lead over the runner-up for a confident match (default 0.04).
+#: Can be overridden with VOICE_CONFIDENT_MIN_MARGIN environment variable.
+CONFIDENT_MIN_MARGIN = float(os.getenv("VOICE_CONFIDENT_MIN_MARGIN", "0.04"))
+#: Minimum lead when the top two candidates are in different age groups (default 0.10).
+#: Can be overridden with VOICE_CONFIDENT_CROSS_AGE_MARGIN environment variable.
+CONFIDENT_CROSS_AGE_MARGIN = float(os.getenv("VOICE_CONFIDENT_CROSS_AGE_MARGIN", "0.10"))
 
 _SPACE = re.compile(r"\s+")
 _PUNCT = re.compile(r"[^\w\s']")
@@ -79,8 +87,7 @@ def decode_record(raw: str | bytes | bytearray | None) -> dict | None:
 #: A stored recognition is trusted only when it is confidently one person. The
 #: same minimum lead as identity's MATCH_MARGIN, kept here so a legacy record
 #: without ``margin_needed`` is still judged conservatively.
-CONFIDENT_MIN_MARGIN = 0.04
-CONFIDENT_CROSS_AGE_MARGIN = 0.10
+#: Defaults are set at module load from environment variables (see top of file).
 
 
 def _number(value: object) -> float | None:
