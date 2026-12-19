@@ -18,7 +18,8 @@ import org.junit.Test;
 public class PushCategoriesTest {
 
     private static final List<String> CONTRACT = Arrays.asList(
-        "chat", "family_presence", "family_safety", "guardian_apps", "leave_by", "calendar", "timers", "bible",
+        "chat",
+            "call", "family_presence", "family_safety", "guardian_apps", "leave_by", "calendar", "timers", "bible",
         "games", "garden", "reports", "home", "jobs", "raven", "app_updates", "health", "admin");
 
     @Test
@@ -105,5 +106,14 @@ public class PushCategoriesTest {
         assertEquals(R.drawable.mi_chat, PushCategories.icon(PushCategories.CHAT, 3));
         // An urgent notice shows the warning sign, as it uses the urgent channel.
         assertEquals(R.drawable.mi_warning, PushCategories.icon("home", 5));
+    }
+
+    @Test
+    public void callUsesDistinctiveRingChannel() {
+        assertEquals("jarvis_call_v2", PushCategories.channelId(PushCategories.CALL, 4));
+        assertTrue(PushCategories.RETIRED_CHANNELS.contains("jarvis_call"));
+        assertFalse(PushCategories.RETIRED_CHANNELS.contains("jarvis_call_v2"));
+        assertEquals(PushCategories.POP_UP, PushCategories.forId(PushCategories.CALL).importance);
+        assertTrue(PushCategories.CALL_VIBRATION.length >= 4);
     }
 }

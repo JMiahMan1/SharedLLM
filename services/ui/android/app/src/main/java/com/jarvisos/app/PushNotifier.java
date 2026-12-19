@@ -100,6 +100,14 @@ public final class PushNotifier {
                 .setAutoCancel(true)
                 .setShowWhen(true)
                 .setContentIntent(openIntent(context, n.path.isEmpty() ? "/" : n.path, id));
+        boolean isCall = PushCategories.CALL.equals(n.category) && !PushCategories.PRIVATE_REMINDER.equals(n.kind);
+        if (isCall) {
+            b.setFullScreenIntent(openIntent(context, n.path.isEmpty() ? "/" : n.path, id), true);
+            b.setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                b.setSound(callSound(context)).setVibrate(PushCategories.CALL_VIBRATION);
+            }
+        }
         if (PushCategories.silent(n.priority)) b.setSilent(true);
         if (PushCategories.NUDGE.equals(n.category) && !PushCategories.PRIVATE_REMINDER.equals(n.kind)) {
             // Before Android 8 the sound and vibration go on the notification itself.
@@ -344,6 +352,15 @@ public final class PushNotifier {
                 ch.enableVibration(true);
                 ch.setVibrationPattern(PushCategories.NUDGE_VIBRATION);
             }
+            if (PushCategories.CALL.equals(c.id)) {
+                ch.setSound(callSound(context), new android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build());
+                ch.enableVibration(true);
+                ch.setVibrationPattern(PushCategories.CALL_VIBRATION);
+                ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            }
             if (c.group != null) ch.setGroup(c.group);
             channels.add(ch);
         }
@@ -355,6 +372,10 @@ public final class PushNotifier {
         return android.net.Uri.parse("android.resource://" + context.getPackageName() + "/" + R.raw.jarvis_nudge);
     }
 
+    static Uri callSound(Context context) {
+        return Uri.parse("android.resource://" + context.getPackageName() + "/" + R.raw.jarvis_call_ring);
+    }
+
     private static int importance(int level) {
         if (level >= PushCategories.POP_UP) return NotificationManager.IMPORTANCE_HIGH;
         if (level <= PushCategories.QUIET) return NotificationManager.IMPORTANCE_LOW;
@@ -364,6 +385,8 @@ public final class PushNotifier {
     private static String androidCategory(String category, int priority) {
         if (PushNotice.clampPriority(priority) >= 5) return NotificationCompat.CATEGORY_ALARM;
         switch (category == null ? "" : category) {
+            case "call":
+                return NotificationCompat.CATEGORY_CALL;
             case "timers":
                 return NotificationCompat.CATEGORY_ALARM;
             case "calendar":

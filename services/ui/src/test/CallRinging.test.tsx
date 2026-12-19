@@ -93,7 +93,7 @@ describe('incoming call ringing', () => {
 
     renderCallProvider();
 
-    await waitFor(() => expect(getUserMedia).toHaveBeenCalled());
+    await waitFor(() => expect(getUserMedia).toHaveBeenCalled(), { timeout: 3000 });
     expect(screen.queryByTestId('incoming-call')).not.toBeInTheDocument();
   });
 

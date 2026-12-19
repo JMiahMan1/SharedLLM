@@ -1,4 +1,6 @@
 package com.jarvisos.app;
+import android.os.Build;
+import android.media.AudioAttributes;
 
 import android.app.KeyguardManager;
 import android.content.ComponentName;
@@ -7,11 +9,14 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.PixelFormat;
 import android.media.AudioManager;
+import android.media.MediaPlayer;
 import android.media.ToneGenerator;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.provider.Settings;
 import android.telecom.PhoneAccount;
 import android.telecom.PhoneAccountHandle;
@@ -77,6 +82,7 @@ final class DropInCall {
 
     /** How long a Drop In taken by itself may take to really connect before it rings instead. */
     static final long CONNECT_WITHIN_MS = 15_000;
+    private static final long DROP_IN_ALERT_MS = 1200;
     /** The room the app said it is in (DropInPlugin.joined); null when none. */
     static volatile String joinedRoom;
 
@@ -135,7 +141,6 @@ final class DropInCall {
                 telecom.addNewIncomingCall(handle, wrapper);
             } else {
                 how = "direct (Android's call system was busy)";
-                ding();
                 join(context, room, name);
             }
         } catch (Exception e) {
@@ -145,7 +150,6 @@ final class DropInCall {
             if (why.length() > 200) why = why.substring(0, 200);
             how = "direct (" + e.getClass().getSimpleName() + " at: " + step
                     + (why.isEmpty() ? "" : ": " + why) + ")";
-            ding();
             join(context, room, name);
         }
         Log.i(TAG, "dropping in to " + room + " via " + how);
@@ -204,19 +208,61 @@ final class DropInCall {
         PhoneAccountHandle handle = new PhoneAccountHandle(
                 new ComponentName(context, DropInConnectionService.class), ACCOUNT_ID);
         if (telecom.getPhoneAccount(handle) == null) {
-            telecom.registerPhoneAccount(PhoneAccount.builder(handle, "Jarvis Drop In")
-                    .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
-                    .build());
+            try {
+                telecom.registerPhoneAccount(PhoneAccount.builder(handle, "Jarvis Drop In")
+                                    .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
+                                    .build());
+            } catch (SecurityException e) {
+                Log.w(TAG, "could not register Jarvis call account: " + e.getMessage());
+            }
         }
         return handle;
     }
 
     /** Telecom answered (or the phone joins without it): join the room in the WebView. */
     static void join(Context context, String room, String name) {
+        Context app = context.getApplicationContext();
+        playDropInAlert(app);
+        new Handler(Looper.getMainLooper()).postDelayed(() -> joinNow(app, room, name), DROP_IN_ALERT_MS);
+    }
+
+    private static void joinNow(Context context, String room, String name) {
         DropInService.start(context, room, name);
         if (DropInPlugin.join(room, name)) return;
         // No WebView running: open the call page (over the lock screen, or over another app).
         openCallPage(context.getApplicationContext(), room);
+    }
+
+    /** Distinctive pre-drop-in alert: sound and vibration before the microphone opens. */
+    static void playDropInAlert(Context context) {
+        try {
+            Vibrator vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+            if (vibrator != null) {
+                long[] pattern = {0, 320, 120, 320, 120, 520};
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1));
+                } else {
+                    vibrator.vibrate(pattern, -1);
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "no drop-in vibration: " + e.getMessage());
+        }
+        try {
+            MediaPlayer player = MediaPlayer.create(context, R.raw.jarvis_drop_in_alert);
+            if (player != null) {
+                player.setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build());
+                player.setOnCompletionListener(MediaPlayer::release);
+                player.start();
+                return;
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "no drop-in alert sound: " + e.getMessage());
+        }
+        ding();
     }
 
     /**

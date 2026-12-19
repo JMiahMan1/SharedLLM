@@ -1,10 +1,12 @@
 package com.jarvisos.app;
+import android.Manifest;
 
 import android.app.Notification;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
@@ -35,6 +37,7 @@ public class DropInService extends Service {
             }
         } catch (Exception e) {
             Log.w(TAG, "could not start: " + e.getMessage());
+            DropInReport.send(context, room, "start_refused", e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage()));
         }
     }
 
@@ -60,13 +63,19 @@ public class DropInService extends Service {
             return START_NOT_STICKY;
         }
         Notification notification = build(room, name == null ? "Family call" : name);
+        boolean canRecord = Build.VERSION.SDK_INT < Build.VERSION_CODES.M
+                || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                startForeground(NOTIFICATION_ID, notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
-                                | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+                int types = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL;
+                if (canRecord) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+                startForeground(NOTIFICATION_ID, notification, types);
             } else {
                 startForeground(NOTIFICATION_ID, notification);
+            }
+            if (!canRecord) {
+                DropInReport.send(this, room, "microphone_permission_missing",
+                        "RECORD_AUDIO is not granted; the call page needs microphone permission to answer by itself.");
             }
         } catch (Exception e) {
             // Refused (no active Telecom call to vouch for us): the call can

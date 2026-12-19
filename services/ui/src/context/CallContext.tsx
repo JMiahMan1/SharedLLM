@@ -27,6 +27,7 @@ import {
 } from '../lib/callSettings';
 import { getDeviceKey } from '../lib/deviceRegistration';
 import { listenForDropIn, nativeDropInStatus, reportDropInEnded, reportDropInJoined } from '../lib/dropIn';
+import { DROP_IN_PREROLL_MS, playCallBanner, playCallRing, playDropInAlert } from '../lib/callSounds';
 import UserAvatar from '../components/UserAvatar';
 import { useFamilyDirectory } from '../components/chat/familyDirectory';
 import { setApkUpdateBusyCheck } from '../lib/appUpdater';
@@ -176,39 +177,6 @@ function errorName(error: unknown): string {
 
 function messageError(error: unknown): string {
   return error instanceof Error ? error.message : 'The call could not start.';
-}
-
-/** Best-effort drop-in chime. Browsers may keep audio suspended until a tap. */
-function playDropInChime(): void {
-  try {
-    navigator.vibrate?.([180, 80, 180]);
-  } catch {
-    // Vibration is unavailable on desktop and some browsers.
-  }
-  try {
-    const AudioContextClass = window.AudioContext;
-    if (!AudioContextClass) return;
-    const context = new AudioContextClass();
-    void context.resume().catch(() => {});
-    const now = context.currentTime;
-    const notes = [880, 1174.66, 880];
-    notes.forEach((frequency, index) => {
-      const oscillator = context.createOscillator();
-      const gain = context.createGain();
-      oscillator.type = 'sine';
-      oscillator.frequency.value = frequency;
-      gain.gain.setValueAtTime(0.0001, now + index * 0.18);
-      gain.gain.exponentialRampToValueAtTime(0.16, now + index * 0.18 + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + index * 0.18 + 0.16);
-      oscillator.connect(gain);
-      gain.connect(context.destination);
-      oscillator.start(now + index * 0.18);
-      oscillator.stop(now + index * 0.18 + 0.18);
-    });
-    window.setTimeout(() => { void context.close().catch(() => {}); }, 1200);
-  } catch {
-    // Sound is a nicety; the alert still works without it.
-  }
 }
 
 interface PeerConnection {
@@ -1226,6 +1194,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const autoDropInRef = useRef(false);
   const autoTriedRef = useRef<Set<string>>(new Set());
   const autoJoinRef = useRef<(active: ActiveCall) => void>(() => {});
+  const dropInPreJoinTimerRef = useRef<number | null>(null);
 
   const [call, setCall] = useState<CallInfo | null>(null);
   const [peers, setPeers] = useState<CallPeer[]>([]);
@@ -1350,8 +1319,17 @@ export function CallProvider({ children }: { children: ReactNode }) {
             && !(username && active.participants.some((person) => person.username === username)));
           if (ringing) {
             autoTriedRef.current.add(ringing.token);
-            playDropInChime();
-            autoJoinRef.current(ringing);
+            playDropInAlert();
+            if (dropInPreJoinTimerRef.current !== null) {
+              window.clearTimeout(dropInPreJoinTimerRef.current);
+            }
+            dropInPreJoinTimerRef.current = window.setTimeout(() => {
+              dropInPreJoinTimerRef.current = null;
+              const stillRinging = activeCallsRef.current.some(
+                (active) => active.token === ringing.token && active.ringing,
+              );
+              if (!callRef.current && stillRinging) autoJoinRef.current(ringing);
+            }, DROP_IN_PREROLL_MS);
           }
         }
         const tokens = new Set(list.map((active) => active.token));
@@ -1368,6 +1346,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      if (dropInPreJoinTimerRef.current !== null) {
+        window.clearTimeout(dropInPreJoinTimerRef.current);
+        dropInPreJoinTimerRef.current = null;
+      }
     };
   }, [token, call]);
 
@@ -1553,34 +1535,60 @@ export function CallProvider({ children }: { children: ReactNode }) {
   // Android answered a ring by itself while the app was in the background or
   // the phone was locked (DropInCall.java): join the room now.
   const endCallRef = useRef<() => void>(() => {});
-  useEffect(() => listenForDropIn(
-    (room, name) => {
-      autoTriedRef.current.add(room);
-      // The one sound a drop-in makes. Newer APKs ding by themselves as they answer; older ones do not.
-      void nativeDropInStatus().then((status) => { if (!status) playDropInChime(); });
-      // Whether it is a video drop-in this device shows its camera for. Never worth delaying the join:
-      // without an answer in VIDEO_LOOKUP_MS (or signed out) it joins with sound.
-      const videoOf = async (): Promise<boolean> => {
-        const known = activeCallsRef.current.find((active) => active.token === room);
-        if (known) return Boolean(known.video && autoDropInVideoRef.current);
-        if (!tokenRef.current) return false;
-        const lookup = (async () => {
-          const deviceKey = await getDeviceKey().catch(() => '');
-          const fresh = await api.getCallList(deviceKey || undefined).catch(() => null);
-          if (fresh?.deviceDropInVideo !== undefined) autoDropInVideoRef.current = fresh.deviceDropInVideo;
-          return Boolean(fresh?.calls.find((active) => active.token === room)?.video && autoDropInVideoRef.current);
-        })();
-        const giveUp = new Promise<boolean>((resolve) => { window.setTimeout(() => resolve(false), VIDEO_LOOKUP_MS); });
-        return Promise.race([lookup, giveUp]);
-      };
-      void videoOf().then((video) => startCall(room, name, { auto: true, video })).then(() => {
-        // Signed out, or already in another call: nothing joined, so the
-        // native call must not stay up holding the microphone.
-        if (callRef.current?.room !== room) reportDropInEnded();
-      });
-    },
-    () => endCallRef.current(),
-  ), [startCall]);
+  useEffect(() => {
+    const stopListening = listenForDropIn(
+      (room, name) => {
+        autoTriedRef.current.add(room);
+        // Whether it is a video drop-in this device shows its camera for. Never worth delaying the join:
+        // without an answer in VIDEO_LOOKUP_MS (or signed out) it joins with sound.
+        const videoOf = async (): Promise<boolean> => {
+          const known = activeCallsRef.current.find((active) => active.token === room);
+          if (known) return Boolean(known.video && autoDropInVideoRef.current);
+          if (!tokenRef.current) return false;
+          const lookup = (async () => {
+            const deviceKey = await getDeviceKey().catch(() => '');
+            const fresh = await api.getCallList(deviceKey || undefined).catch(() => null);
+            if (fresh?.deviceDropInVideo !== undefined) autoDropInVideoRef.current = fresh.deviceDropInVideo;
+            return Boolean(fresh?.calls.find((active) => active.token === room)?.video && autoDropInVideoRef.current);
+          })();
+          const giveUp = new Promise<boolean>((resolve) => { window.setTimeout(() => resolve(false), VIDEO_LOOKUP_MS); });
+          return Promise.race([lookup, giveUp]);
+        };
+        const join = () => {
+          void videoOf().then((video) => startCall(room, name, { auto: true, video })).then(() => {
+            // Signed out, or already in another call: nothing joined, so the
+            // native call must not stay up holding the microphone.
+            if (callRef.current?.room !== room) reportDropInEnded();
+          });
+        };
+        // Newer APKs play their own distinctive warning and delay before they
+        // answer. Browsers and older APKs get the warning here, before the mic
+        // opens, with the same pre-roll pause.
+        void nativeDropInStatus().then((status) => {
+          if (status) {
+            join();
+            return;
+          }
+          playDropInAlert();
+          if (dropInPreJoinTimerRef.current !== null) {
+            window.clearTimeout(dropInPreJoinTimerRef.current);
+          }
+          dropInPreJoinTimerRef.current = window.setTimeout(() => {
+            dropInPreJoinTimerRef.current = null;
+            join();
+          }, DROP_IN_PREROLL_MS);
+        });
+      },
+      () => endCallRef.current(),
+    );
+    return () => {
+      if (dropInPreJoinTimerRef.current !== null) {
+        window.clearTimeout(dropInPreJoinTimerRef.current);
+        dropInPreJoinTimerRef.current = null;
+      }
+      stopListening();
+    };
+  }, [startCall]);
 
   // Whenever this device is not in a live call, the native drop-in call (if
   // any) must not linger: its notification and microphone end with ours.
@@ -1670,22 +1678,22 @@ export function CallProvider({ children }: { children: ReactNode }) {
   // a phone left on a table cannot ring all afternoon.
   useEffect(() => {
     if (!incomingToken) return;
-    playDropInChime();
+    playCallRing();
     const startedAt = Date.now();
     const timer = window.setInterval(() => {
       if (Date.now() - startedAt >= RING_MAX_MS) {
         window.clearInterval(timer);
         return;
       }
-      playDropInChime();
+      playCallRing();
     }, RING_INTERVAL_MS);
     return () => window.clearInterval(timer);
   }, [incomingToken]);
 
-  // A call already in progress is not ringing anybody: one chime when it
+  // A call already in progress is not ringing anybody: one soft chime when it
   // first shows, then a quiet banner.
   useEffect(() => {
-    if (bannerToken) playDropInChime();
+    if (bannerToken) playCallBanner();
   }, [bannerToken]);
 
   const value = useMemo<CallContextValue>(() => ({

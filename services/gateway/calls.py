@@ -298,6 +298,31 @@ class CallHub:
                 self._private.add(peer.room)
             return existing
 
+    async def start_ring(
+        self, room: str, caller: str, caller_name: str, recipients: set[str],
+        drop_in: set[str] | None = None,
+        video: bool = False,
+        name: str = "",
+    ) -> bool:
+        """Ring a new call room before the caller's browser has joined.
+
+        Voice ``call <person>`` requests have no WebSocket peer yet. Creating the
+        room with its members and ring lets the target's app receive a real
+        incoming call and lets either side join later through the answer link.
+        """
+        async with self._lock:
+            if room in self._rooms or room in self._rings:
+                return False
+            self._rooms[room] = {}
+            if name:
+                self._names[room] = name[:100]
+            self._members[room] = {caller, *recipients}
+            self._rings[room] = Ring(
+                caller, caller_name, set(recipients),
+                drop_in=set(drop_in or ()) & set(recipients), video=video,
+            )
+            return True
+
     async def is_member(self, room: str, username: str) -> bool:
         """Whether ``username`` is a recorded member of the call in ``room`` (it rang them)."""
         async with self._lock:
@@ -369,21 +394,30 @@ class CallHub:
         async with self._lock:
             calls = []
             for token, room in self._rooms.items():
-                if not room:
+                members = self._members.get(token) or set()
+                # Voice/chat-started calls create the room and ring before anyone
+                # joins; keep those visible to their members. A call with no
+                # recorded members is listed only to people already in it.
+                if not room and not members:
                     continue
                 participants = sorted(room.values(), key=lambda p: p.joined_at)
                 present = {p.username for p in participants}
-                members = self._members.get(token) or set()
                 # Never shown to someone who is not a member: a call nobody has rung yet
                 # (its members unknown) is listed only to the people already in it.
                 if not username or (username not in members and username not in present):
                     continue
                 ring = self._rings.get(token)
+                if participants:
+                    started_at = participants[0].joined_at
+                elif ring is not None:
+                    started_at = ring.started_at
+                else:
+                    started_at = now
                 calls.append(
                     {
                         "token": token,
                         "name": self._names.get(token, ""),
-                        "started_at": participants[0].joined_at,
+                        "started_at": started_at,
                         "participants": [p.public() for p in participants],
                         "ringing": bool(ring and username not in present and ring.rings(username, now)),
                         "caller": ring.caller_name if ring else "",

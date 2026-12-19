@@ -151,6 +151,7 @@ from services.gateway.agent_loop import (
     get_vram_safe_params,
     sd_proxy_base_url,
 )
+from services.gateway import calls as _calls
 from services.gateway.apk_manifest import clear_cache as clear_apk_version_cache
 from services.gateway.apk_manifest import read_apk_digest, read_apk_version
 from services.gateway.background_worker import worker as raven_worker
@@ -4302,15 +4303,49 @@ async def _household_users(satellite: str) -> list[dict]:
         return []
 
 
-def _match_household_user(spoken: str, users: list[dict]) -> str | None:
-    """Match a spoken first name to one household user, or None when ambiguous.
+_HOUSEHOLD_RELATIONSHIPS = {
+    "mom": "mother", "mum": "mother", "mommy": "mother", "mama": "mother", "mother": "mother",
+    "dad": "father", "daddy": "father", "papa": "father", "father": "father",
+}
+
+
+def _relationship_household_match(spoken: str, users: list[dict], caller: str) -> str | None:
+    """Resolve ``call mom`` / ``call dad`` against the caller's family links."""
+    target = re.sub(r"^(?:my|our)\s+", "", (spoken or "").strip().lower())
+    target = re.sub(r"[^a-z]+", " ", target).strip()
+    role = _HOUSEHOLD_RELATIONSHIPS.get(target)
+    if not role or not users:
+        return None
+    by_username = {
+        str(u.get("username", "")).lower(): u for u in users if u.get("username")
+    }
+    caller_user = by_username.get(str(caller or "").lower()) or {}
+    if role == "mother":
+        linked = str(caller_user.get("mother_username") or "").strip().lower()
+        if linked and linked in by_username:
+            return str(by_username[linked]["username"])
+    matches = [
+        str(u["username"]) for u in users
+        if str(u.get("family_role") or "").strip().lower() == role
+    ]
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
+def _match_household_user(spoken: str, users: list[dict], caller: str = "") -> str | None:
+    """Match a spoken name or family relationship to one household user.
 
     Matches case-insensitively on username, display_name and first name, with a
-    fuzzy close match (Whisper "Michelle" -> "Michele"). Returns None for no
-    match or ambiguity.
+    fuzzy close match (Whisper "Michelle" -> "Michele"). Relationship words
+    ("mom", "dad") resolve against the caller's links or the unique parent
+    role. Returns None for no match or ambiguity.
     """
     if not spoken or not users:
         return None
+    related = _relationship_household_match(spoken, users, caller)
+    if related:
+        return related
     target = spoken.lower()
     scores: list[tuple[str, float]] = []
     for u in users:
@@ -4992,14 +5027,17 @@ async def _fast_drop_in_answer(query: str, creds: Any, voice_context: dict | Non
     satellite = (voice_context or {}).get("satellite") or getattr(creds, "voice_satellite", None)
     user_context["voice_satellite"] = satellite
 
-    # Resolve a person target ("Drop in on Jeremiah" / "Call Michele") to a
-    # household user so it rings their devices/app instead of a room.
+    # Resolve a person target ("Drop in on Jeremiah" / "Call Michele" /
+    # "Call mom") to a household user so it rings their devices/app instead of
+    # a room.
+    caller = str(getattr(creds, "user", "") or "Jarvis")
     matched_username = None
     matched_display = None
+    users: list[dict] = []
     if target:
         users = await _household_users(satellite or "")
         if users:
-            matched_username = _match_household_user(target, users)
+            matched_username = _match_household_user(target, users, caller=caller)
             if matched_username:
                 for u in users:
                     if str(u.get("username")) == matched_username:
@@ -5008,7 +5046,6 @@ async def _fast_drop_in_answer(query: str, creds: Any, voice_context: dict | Non
                 payload["target_user_id"] = matched_username
                 payload["target_room"] = None
 
-    caller = str(getattr(creds, "user", "") or "Jarvis")
     source = satellite or target or "a voice device"
 
     data: dict = {}
@@ -5036,23 +5073,91 @@ async def _fast_drop_in_answer(query: str, creds: Any, voice_context: dict | Non
         return "Could not reach Drop In right now."
 
     # Call fallback: the target is a person we could not reach on an Echo.
+    # Open a real family call room and ring their Jarvis app so the call can be
+    # answered (and, when enabled, auto-answered by native Drop In).
     if (is_call or matched_username) and matched_username:
         display = matched_display or matched_username
-        # Ring the target's Jarvis app (urgent call notice).
+        caller_display = _display_name_for(users, caller) if users else caller
+        room = f"call_{uuid.uuid4().hex[:16]}"
+        drop_in: set[str] = set()
         try:
-            notice = _notify.notice(
-                matched_username,
-                "call",
-                f"Incoming call from {caller}",
-                "Tap to answer or message back.",
-                link=_notify.link("family", tab="calls"),
-                tag=f"call:{matched_username}",
-                priority=4,
-                data={"call": True, "caller": caller},
-            )
-            await _notify.send(notice)
+            drop_in = await _calls.drop_in_recipients(caller, {matched_username})
         except Exception as exc:
-            log.warning("[FastPath] call notice to %s failed: %s", matched_username, exc)
+            log.warning("[FastPath] drop-in permissions for %s failed: %s", matched_username, type(exc).__name__)
+        started = False
+        try:
+            started = await _calls.hub.start_ring(
+                room,
+                caller,
+                caller_display,
+                {matched_username},
+                drop_in=drop_in,
+                video=False,
+            )
+        except Exception as exc:
+            log.warning("[FastPath] could not open call room for %s: %s", matched_username, type(exc).__name__)
+
+        answer_href = f"/family?tab=calls&answer={room}"
+        if matched_username in drop_in:
+            answer_href += "&drop_in=1"
+        if started:
+            try:
+                notice = _notify.notice(
+                    matched_username,
+                    "call",
+                    f"Incoming call from {caller_display}",
+                    "Tap to answer or message back.",
+                    link=_notify.link_from_href(answer_href),
+                    tag=f"call:{room}",
+                    priority=4,
+                    data={
+                        "call": room,
+                        "caller": caller_display,
+                        "drop_in": matched_username in drop_in,
+                        "video": False,
+                    },
+                    actions=[_notify.view_action(answer_href, "Answer")],
+                )
+                await _notify.send(notice)
+            except Exception as exc:
+                log.warning("[FastPath] call notice to %s failed: %s", matched_username, exc)
+            if caller and caller not in ("Jarvis", matched_username):
+                try:
+                    join_href = f"/family?tab=calls&answer={room}"
+                    caller_notice = _notify.notice(
+                        caller,
+                        "call",
+                        f"Calling {display}",
+                        "Tap to join the call.",
+                        link=_notify.link_from_href(join_href),
+                        tag=f"call:{room}",
+                        priority=4,
+                        data={
+                            "call": room,
+                            "caller": caller_display,
+                            "drop_in": False,
+                            "video": False,
+                        },
+                        actions=[_notify.view_action(join_href, "Join")],
+                    )
+                    await _notify.send(caller_notice)
+                except Exception as exc:
+                    log.warning("[FastPath] caller notice to %s failed: %s", caller, exc)
+        else:
+            try:
+                notice = _notify.notice(
+                    matched_username,
+                    "call",
+                    f"Incoming call from {caller_display}",
+                    "Tap to answer or message back.",
+                    link=_notify.link("family", tab="calls"),
+                    tag=f"call:{matched_username}",
+                    priority=4,
+                    data={"call": True, "caller": caller_display},
+                )
+                await _notify.send(notice)
+            except Exception as exc:
+                log.warning("[FastPath] call notice to %s failed: %s", matched_username, exc)
         # Post a short Talk DM so they see it in chat too.
         try:
             await _execution_post("/execute/talk", {
@@ -5063,7 +5168,7 @@ async def _fast_drop_in_answer(query: str, creds: Any, voice_context: dict | Non
             })
         except Exception as exc:
             log.warning("[FastPath] call talk DM to %s failed: %s", matched_username, exc)
-        return f"I couldn't reach {display} on an Echo, so I alerted their Jarvis app and sent them a message in chat."
+        return f"I couldn't reach {display} on an Echo, so I'm ringing their Jarvis app and sent them a message in chat."
 
     return msg or "Could not reach Drop In right now."
 

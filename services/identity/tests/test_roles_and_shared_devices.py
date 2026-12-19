@@ -13,7 +13,7 @@ from sqlmodel import Session, select
 
 from services.identity import roles
 from services.identity.main import INTERNAL_SECRET, _assignments_for
-from services.identity.models import Role
+from services.identity.models import Role, User
 from services.identity.tests.test_entity_protection import (  # noqa: F401 (fixtures)
     _as,
     _lock,
@@ -137,6 +137,25 @@ def test_a_new_user_gets_the_weather_role(client: TestClient, session: Session):
 
     _as(session, client, "newbie")
     assert "entities.weather" in client.get("/api/users/me").json()["permissions"]
+
+
+def test_household_users_include_family_relationships(client: TestClient, session: Session):
+    bob = session.exec(select(User).where(User.username == "bob")).one()
+    alice = session.exec(select(User).where(User.username == "alice")).one()
+    bob.family_role = "mother"
+    alice.family_role = "child"
+    alice.mother_username = "bob"
+    session.add(bob)
+    session.add(alice)
+    session.commit()
+
+    resp = client.get("/api/internal/household-users")
+    assert resp.status_code == 200, resp.text
+    users = {u["username"]: u for u in resp.json()["users"]}
+    assert users["bob"]["family_role"] == "mother"
+    assert users["bob"]["mother_username"] is None
+    assert users["alice"]["family_role"] == "child"
+    assert users["alice"]["mother_username"] == "bob"
 
 
 def test_only_admins_manage_roles(client: TestClient, session: Session):

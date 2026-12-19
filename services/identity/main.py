@@ -9926,11 +9926,17 @@ def internal_household_users(session: Session = Depends(get_session)):
     to a household user ("Michele") before opening a shared teaching session.
     Excludes the system-default / household account.
     """
-    users = [
-        {"username": user.username, "display_name": user.display_name or user.username}
-        for user in session.exec(select(User)).all()
-        if not _is_system_default_user(user) and not getattr(user, "is_test_account", False)
-    ]
+    users = []
+    for user in session.exec(select(User)).all():
+        if _is_system_default_user(user) or getattr(user, "is_test_account", False):
+            continue
+        family_role = (user.family_role or "other").strip().lower()
+        users.append({
+            "username": user.username,
+            "display_name": user.display_name or user.username,
+            "family_role": family_role if family_role in roles.FAMILY_ROLES else "other",
+            "mother_username": user.mother_username or None,
+        })
     return {"status": "SUCCESS", "users": users}
 
 

@@ -380,6 +380,33 @@ def test_a_video_ring_says_so_to_everyone_it_rings(one_loop_client, drop_in_stor
         dad.send({"type": "websocket.disconnect", "code": 1000})
 
 
+async def test_a_voice_started_ring_is_listed_and_joinable_before_a_peer_joins(fresh_hub):
+    hub = calls.hub
+    assert await hub.start_ring("voicecall", "mom", "Mom", {"kid"}, {"kid"}, name="Voice call")
+    assert await hub.start_ring("voicecall", "mom", "Mom", {"kid"}) is False
+    assert await hub.is_member("voicecall", "mom") and await hub.is_member("voicecall", "kid")
+
+    mom_calls = await hub.snapshot("mom")
+    assert len(mom_calls) == 1
+    assert mom_calls[0]["token"] == "voicecall"
+    assert mom_calls[0]["participants"] == []
+    assert mom_calls[0]["ringing"] is False
+    assert mom_calls[0]["started_at"] > 0
+
+    kid_calls = await hub.snapshot("kid")
+    assert len(kid_calls) == 1
+    assert kid_calls[0]["ringing"] is True
+    assert kid_calls[0]["drop_in"] is True
+    assert kid_calls[0]["caller"] == "Mom"
+    assert await hub.snapshot("outsider") == []
+
+    peer = calls.Peer(id="kid-peer", room="voicecall", username="kid", name="Kid", websocket=None)
+    assert await hub.join(peer, "Voice call") == []
+    joined = await hub.snapshot("kid")
+    assert joined[0]["ringing"] is False
+    assert [p["username"] for p in joined[0]["participants"]] == ["kid"]
+
+
 def test_a_phone_reports_what_it_did_with_a_drop_in(one_loop_client, caplog):
     c = one_loop_client
     body = {"event": "rang", "detail": "the phone is unlocked and Jarvis may not open over other apps",

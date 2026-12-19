@@ -27,6 +27,8 @@ final class PushCategories {
     static final String PRIVATE_REMINDER = "private_reminder";
     /** Two quick pulses, a pause, two more: a heartbeat, unlike any other notice. */
     static final long[] NUDGE_VIBRATION = {0, 120, 90, 120, 450, 120, 90, 120};
+    static final long[] CALL_VIBRATION = {0, 500, 250, 500, 250, 500, 700, 500, 250, 500, 250, 500};
+    static final String CALL = "call";
 
     static final String CHANNEL_PREFIX = "jarvis_";
 
@@ -58,6 +60,7 @@ final class PushCategories {
         }
 
         String channelId() {
+            if (CALL.equals(id)) return CHANNEL_PREFIX + "call_v2";
             return CHANNEL_PREFIX + id;
         }
     }
@@ -67,7 +70,7 @@ final class PushCategories {
             "New messages and Jarvis answers in your conversations.", POP_UP, GROUP_FAMILY, R.drawable.mi_chat),
         new Category(NUDGE, "Nudges",
             "When the other parent nudges you in your private chat.", POP_UP, GROUP_FAMILY, R.drawable.mi_favorite),
-        new Category("call", "Family calls",
+        new Category(CALL, "Family calls",
             "When somebody starts a family call.", POP_UP, GROUP_FAMILY, R.drawable.mi_call),
         new Category(GAMES, "Family games",
             "Encouraging notices for family game nights, high scores and rematches.", NORMAL, GROUP_FAMILY,
@@ -118,7 +121,7 @@ final class PushCategories {
 
     /** Channel ids of earlier builds, replaced by the per-category channels. */
     static final List<String> RETIRED_CHANNELS = Collections.unmodifiableList(
-        Arrays.asList("family_chat", "family_notices"));
+        Arrays.asList("family_chat", "family_notices", "jarvis_call"));
 
     private PushCategories() {}
 

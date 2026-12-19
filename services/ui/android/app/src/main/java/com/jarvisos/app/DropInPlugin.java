@@ -1,4 +1,5 @@
 package com.jarvisos.app;
+import android.Manifest;
 
 import android.os.Build;
 import android.os.Handler;
@@ -7,7 +8,10 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.PermissionCallback;
+import com.getcapacitor.annotation.Permission;
 
 /**
  * The web app's side of a background drop-in ({@link DropInCall}): native
@@ -15,7 +19,10 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  * the call notification); the web app says {@code ended} when its call is
  * over so the Telecom call and the foreground service end with it.
  */
-@CapacitorPlugin(name = "DropIn")
+@CapacitorPlugin(name = "DropIn", permissions = {
+        @Permission(alias = "microphone", strings = {Manifest.permission.RECORD_AUDIO}),
+        @Permission(alias = "phone", strings = {Manifest.permission.READ_PHONE_NUMBERS})
+})
 public class DropInPlugin extends Plugin {
     private static volatile DropInPlugin instance;
 
@@ -75,6 +82,45 @@ public class DropInPlugin extends Plugin {
         JSObject result = new JSObject();
         result.put("active", DropInCall.isActive());
         result.put("overOtherApps", DropInCall.canOpenOverOtherApps(getContext()));
+        result.put("microphone", getPermissionState("microphone") == PermissionState.GRANTED);
+        result.put("phone", getPermissionState("phone") == PermissionState.GRANTED);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void requestCallPermissions(PluginCall call) {
+        if (getPermissionState("microphone") != PermissionState.GRANTED) {
+            requestPermissionForAlias("microphone", call, "microphoneThenPhone");
+            return;
+        }
+        requestPhonePermission(call);
+    }
+
+    @PermissionCallback
+    private void microphoneThenPhone(PluginCall call) {
+        requestPhonePermission(call);
+    }
+
+    private void requestPhonePermission(PluginCall call) {
+        if (getPermissionState("phone") != PermissionState.GRANTED) {
+            requestPermissionForAlias("phone", call, "callPermissionsResult");
+            return;
+        }
+        resolveCallPermissions(call);
+    }
+
+    @PermissionCallback
+    private void callPermissionsResult(PluginCall call) {
+        resolveCallPermissions(call);
+    }
+
+    private void resolveCallPermissions(PluginCall call) {
+        JSObject result = new JSObject();
+        boolean microphone = getPermissionState("microphone") == PermissionState.GRANTED;
+        boolean phone = getPermissionState("phone") == PermissionState.GRANTED;
+        result.put("granted", microphone);
+        result.put("microphone", microphone);
+        result.put("phone", phone);
         call.resolve(result);
     }
 
