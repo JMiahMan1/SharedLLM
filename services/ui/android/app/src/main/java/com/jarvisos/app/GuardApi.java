@@ -271,11 +271,14 @@ final class GuardApi {
      * {@link #STATUS_FRESH_MS}) the cached offline schedule decides instead:
      * {@link GuardSchedule} evaluates the member's own bedtime/school windows
      * from the device's clock, so the phone still locks at bedtime and unlocks
-     * at the window's end with no server. A usage-shaped lock the server last
-     * announced (chores, or a limit with its time still to run) keeps holding
-     * until the server can answer again - counting minutes offline is not
-     * something this device can do (docs/MDM.md). A parent's Bluetooth
-     * command, newer than the server's last word, still wins over everything.
+     * at the window's end with no server. With no usable snapshot the phone
+     * falls back to exactly the pre-snapshot logic - the server's last word
+     * plus the clock - so a stale status can never drop a lock early. A
+     * usage-shaped lock the server last announced (chores, or a limit with
+     * its time still to run) keeps holding until the server can answer again
+     * - counting minutes offline is not something this device can do
+     * (docs/MDM.md). A parent's Bluetooth command, newer than the server's
+     * last word, still wins over everything.
      */
     static boolean isLocked(Context context) {
         JSONObject s = lastStatus(context);
@@ -286,33 +289,26 @@ final class GuardApi {
         if (Boolean.FALSE.equals(offline)) {
             return LockWarning.lockedByClock(now, nextLockAt(context), nextLockReason(context));
         }
-        if (statusFresh(context)) {
+        // Fresh status, or stale with no cached schedule: the server's own
+        // word and the clock-lock path, exactly as before the snapshot existed.
+        GuardSchedule.State st = statusFresh(context) ? null : scheduleState(context);
+        if (st == null) {
             if (!s.optBoolean("locked", false)) {
                 return LockWarning.lockedByClock(now, nextLockAt(context), nextLockReason(context));
             }
-            long until = epochMs(s.optString("until", ""));
-            return until == 0L || now < until;
+            return serverLockHolds(s, now);
         }
-        // Stale: the cached schedule is the authority on the windows; the
-        // server's own last word still holds while it runs (never lifted here).
-        GuardSchedule.State st = scheduleState(context);
-        if (st == null) {
-            return LockWarning.lockedByClock(now, nextLockAt(context), nextLockReason(context));
-        }
+        // Stale with a cached schedule: the windows are the authority; the
+        // server's last word still holds while it runs (never lifted here).
         return st.locked || serverLockHolds(s, now) || usageLockHolds(context, now);
     }
 
     static String lockReason(Context context) {
         JSONObject s = lastStatus(context);
         long now = System.currentTimeMillis();
-        if (statusFresh(context)) {
-            if (!s.optBoolean("locked", false)
-                    && LockWarning.lockedByClock(now, nextLockAt(context), nextLockReason(context))) {
-                return nextLockReason(context);
-            }
-            return s.optString("reason", "");
-        }
-        GuardSchedule.State st = scheduleState(context);
+        // Fresh status, or stale with no cached schedule: the server's word
+        // plus the clock-lock path, exactly as before the snapshot existed.
+        GuardSchedule.State st = statusFresh(context) ? null : scheduleState(context);
         if (st == null) {
             if (!s.optBoolean("locked", false)
                     && LockWarning.lockedByClock(now, nextLockAt(context), nextLockReason(context))) {
