@@ -175,3 +175,41 @@ micro_wake_word:
 
 Use the cutoff/window from the model's own evaluation; the sensitivity levels HomeHub applies to hassmic Echos do
 not change ESPHome satellites.
+
+## Interactive retraining session (voice satellite, guided)
+
+Parents/admins can collect real "Hey Jarvis" takes from a household voice satellite without using the browser
+recorder. The flow is driven by HomeHub's voice pipeline (the only component that hears the raw satellite
+utterance) and the clips are stored through the existing wake-voice store.
+
+**How it works**
+
+1. Open **Settings > Voice > Wake word recordings** and use the **Retrain with a voice satellite** panel.
+2. Pick the person and an eligible satellite. The panel shows why a satellite is not ready (offline, voice pipeline
+   off, firmware missing `start conversation`, pipeline not configured, or already running a conversation/session).
+3. Confirm the local-only consent note, then start the session. Only do this with the person named in the picker.
+4. The satellite speaks a short prompt for each take and then listens. Say "Hey Jarvis" the way the prompt asks
+   (normal, quiet, excited, far away, natural). The session captures ~10 takes (2 per style) by default.
+5. After each take Jarvis speaks back: saved/count, or a short retry message if the take was too short or missed.
+   Say **"stop"** / **"cancel"** / **"never mind"** to end the session early; takes already saved are kept.
+6. When the session completes, the clips are ready for the next training run. Training/building the model is a
+   separate step (the session never fabricates a model).
+
+**What is captured (and what is not)**
+
+- The RAW utterance audio for each take is saved as a **positive** wake-word clip for the selected person/style in the
+  normal wake-voice store (same layout/retention as the browser recorder), tagged with source `retrain`.
+- The utterance is **never** routed to the LLM/chat and is **not** stored as a transcript. The session does not run
+  normal voice commands.
+- Session status shown to the UI contains counts/labels only (no audio, no transcript, no secrets).
+
+**Safety / scope**
+
+- Start/status/cancel are parent/admin only (gateway enforced) and proxied to HomeHub over the internal stack path.
+- HomeHub delivers the clip to the gateway over an internal-only endpoint (`X-Internal-Secret`); the gateway
+  validates person/style and stores a real 16 kHz mono 16-bit WAV.
+- State is scoped per satellite: one capturing session per satellite, and a session refuses to start while a
+  conversation is already running on that satellite.
+- Disconnects, timeouts, and errors fail the session cleanly and restore the satellite to normal voice mode; a
+  cancelled/stopped session keeps the clips that were already saved.
+- If no eligible satellite is available, use the browser recorder on the same page (the original flow is unchanged).
