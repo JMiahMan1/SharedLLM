@@ -4118,9 +4118,14 @@ async def get_ma_library(user_id: str = "", media_type: str = "TRACKS", offset: 
         if creds.get("mass_server") == "own":
             # The HA integration browses the household server and cannot act as
             # a person's own server; fail rather than show/play household data.
+            # Browsing the MA library requires direct access to the user's own MA server
+            # (via its REST API), because the HomeHub proxy only exposes the household server.
             raise ServiceNotConfiguredError(
-                ma_identity.unreachable_message(
-                    creds, "browsing the music library is not available through the household Home Assistant proxy")
+                f"Browsing the Music Assistant library requires direct access to your own MA server. "
+                f"Your own Music Assistant at {creds.get('mass_url') or 'its address'} is configured, "
+                f"but library browsing through HomeHub's proxy is not supported for personal MA servers. "
+                f"Use the Music Assistant app or web UI directly for browsing, or switch to the household "
+                f"Music Assistant in Accounts & Integrations."
             )
 
         from services.execution.handlers.mass_ha_client import get_library as _ma_get_library
