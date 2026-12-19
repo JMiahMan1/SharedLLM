@@ -288,3 +288,51 @@ def test_a_role_can_grant_every_unlocked_entity():
     assert perms.may_control("light.anything")
     # A lock still wins: only a permit (or a role with locked devices) opens it.
     assert not perms.may_control("lock.front_door")
+
+
+def test_weather_scope_covers_weather_sunrise_and_sunset_entities_generically():
+    perms = EntityPermissions(entity_scopes=frozenset({"weather"}))
+    allowed = (
+        "weather.home",
+        "weather.forecast",
+        "sun.sun",
+        "sensor.sun_next_dawn",
+        "sensor.sun_next_setting",
+        "sensor.sun_solar_elevation",
+        "sensor.sun_solar_azimuth",
+        "binary_sensor.sun_solar_rising",
+    )
+    for entity_id in allowed:
+        assert perms.may_control(entity_id) is True, entity_id
+        assert perms.may_view(entity_id) is True, entity_id
+
+    for entity_id in ("light.kitchen", "sensor.other", "lock.front_door",
+                      "media_player.kitchen", "weather_unrelated.sensor"):
+        assert perms.may_control(entity_id) is False, entity_id
+        assert perms.may_view(entity_id) is False, entity_id
+
+
+def test_weather_scope_does_not_override_entity_protection():
+    protected = EntityPermissions(
+        protected=frozenset({"sensor.sun_next_dawn"}),
+        entity_scopes=frozenset({"weather"}),
+    )
+    assert protected.may_view("sensor.sun_next_dawn") is False
+    assert protected.may_view("sun.sun") is True
+
+    permitted = EntityPermissions(
+        protected=frozenset({"sensor.sun_next_dawn"}),
+        permitted=frozenset({"sensor.sun_next_dawn"}),
+        entity_scopes=frozenset({"weather"}),
+    )
+    assert permitted.may_control("sensor.sun_next_dawn") is True
+
+
+def test_entity_scopes_payload_parses_known_scopes_and_ignores_junk():
+    perms = _permissions_from({
+        "device_ids": [],
+        "entity_scopes": ["weather", "root.everything", None, 42],
+    })
+    assert perms.entity_scopes == frozenset({"weather"})
+    assert _permissions_from({"device_ids": ["light.a"]}).entity_scopes == frozenset()
+    assert _permissions_from(["light.a"]).entity_scopes == frozenset()

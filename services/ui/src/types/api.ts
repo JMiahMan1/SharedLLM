@@ -482,6 +482,8 @@ export interface Role {
   builtin: boolean;
   /** Seed key for a built-in role, e.g. `mother` or `teen`; null otherwise. */
   builtin_key?: string | null;
+  /** Built-in role automatically held by every account (for example Weather). */
+  auto_member?: boolean;
   members: string[];
 }
 

@@ -20,6 +20,7 @@ from typing import Any
 
 import aiohttp
 
+from services.common.entity_scopes import clean_scopes
 from services.homehub.auth_providers.base import (
     AuthProvider,
     EntityAccess,
@@ -117,7 +118,8 @@ class JarvisIdentityProvider(AuthProvider):
         protected = ids("protected_entity_ids")
         return EntityAccess(assigned=ids("device_ids"), protected=protected,
                             permitted=ids("permitted_entity_ids") & protected,
-                            all_unprotected=body.get("all_unprotected") is True)
+                            all_unprotected=body.get("all_unprotected") is True,
+                            entity_scopes=clean_scopes(body.get("entity_scopes")))
 
     def describe(self) -> dict[str, Any]:
         return {"url": self.url}

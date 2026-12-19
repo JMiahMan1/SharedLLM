@@ -931,9 +931,11 @@ async def lifespan(app: FastAPI):
         _migrate_unchosen_voices(session)
         roles.seed_default_roles(session)
         family_synced = False
+        auto_synced = False
         for existing in session.exec(select(User)).all():
             family_synced = roles.sync_family_role(session, existing) or family_synced
-        if family_synced:
+            auto_synced = roles.sync_auto_roles(session, existing) or auto_synced
+        if family_synced or auto_synced:
             session.commit()
     # Registered devices that stopped checking in are archived, and deleted a year later (device_archive.py).
     archive_task = asyncio.create_task(device_archive.run(engine), name="device-archive")
@@ -3542,6 +3544,7 @@ def _role_read(session: Session, role: Role) -> RoleRead:
         permissions=roles.role_permissions(role),
         builtin=role.builtin is not None,
         builtin_key=role.builtin,
+        auto_member=role.builtin in roles.AUTO_MEMBER_BUILTINS,
         members=sorted(members),
     )
 
@@ -3626,9 +3629,11 @@ def set_user_roles(username: str, body: UserRolesUpdate, request: Request, sessi
             session.delete(row)
     for role_id in wanted - set(before):
         session.add(UserRole(user_id=user.id or 0, role_id=role_id))
-    # A person's family built-in role mirrors their relationship; re-assert it
-    # so a role edit cannot silently strip a Mother/Teen of the household role.
+    # A person's family built-in role mirrors their relationship and all-users
+    # built-ins are automatic; re-assert both so a role edit cannot silently
+    # strip them.
     roles.sync_family_role(session, user)
+    roles.sync_auto_roles(session, user)
     session.commit()
     _audit(request, session, "user.roles", user.username, actor=admin,
            before={"role_ids": before}, after={"role_ids": sorted(wanted)})
@@ -3852,6 +3857,7 @@ def update_family(
         _force_minor_activity_sharing(session, target)
 
     roles.sync_family_role(session, target)
+    roles.sync_auto_roles(session, target)
     session.add(target)
     session.commit()
     session.refresh(target)
@@ -3936,7 +3942,9 @@ def create_user(body: UserCreate, request: Request, session: Session = Depends(g
     if user.family_role in roles.MINOR_FAMILY_ROLES:
         _force_minor_activity_sharing(session, user)
         session.commit()
-    if roles.sync_family_role(session, user):
+    family_changed = roles.sync_family_role(session, user)
+    auto_changed = roles.sync_auto_roles(session, user)
+    if family_changed or auto_changed:
         session.commit()
     _audit(request, session, "user.create", user.username, actor=admin, before={}, after=audit.snapshot(user))
 
@@ -4344,12 +4352,14 @@ def internal_user_device_assignments(
             "protected_entity_ids": [p.entity_id for p in _entity_protection_rows(session)],
             "permitted_entity_ids": [],
             "all_unprotected": household_device_access(session) == "unlocked",
+            "entity_scopes": [],
         }
     if not user:
         return {
             "device_ids": [],
             "protected_entity_ids": [],
             "permitted_entity_ids": [],
+            "entity_scopes": [],
         }
     rows = session.exec(
         select(DeviceAssignment).where(
@@ -4364,6 +4374,8 @@ def internal_user_device_assignments(
         "permitted_entity_ids": _permitted_protected_entity_ids(session, user),
         # Every unlocked entity, assigned or not (role permission).
         "all_unprotected": roles.has_permission(session, user, "devices.use_all"),
+        # Role-granted generic entity scopes (e.g. weather/sun for everyone).
+        "entity_scopes": roles.entity_scopes(session, user),
     }
 
 

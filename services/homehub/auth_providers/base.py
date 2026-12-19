@@ -12,6 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from services.common.entity_scopes import clean_scopes, entity_in_any_scope
+
 
 class ProviderError(Exception):
     """A provider could not do what was asked."""
@@ -60,12 +62,15 @@ class EntityAccess:
     protected: frozenset[str] = field(default_factory=frozenset)
     permitted: frozenset[str] = field(default_factory=frozenset)
     all_unprotected: bool = False
+    entity_scopes: frozenset[str] = field(default_factory=frozenset)
 
     def may_control(self, entity_id: str) -> bool:
         if not entity_id:
             return False
         if entity_id in self.protected:
             return entity_id in self.permitted
+        if entity_in_any_scope(entity_id, self.entity_scopes):
+            return True
         return self.all_unprotected or entity_id in self.assigned
 
     def may_view(self, entity_id: str) -> bool:
@@ -73,7 +78,8 @@ class EntityAccess:
 
     def snapshot(self) -> dict[str, Any]:
         return {"assigned": sorted(self.assigned), "protected": sorted(self.protected),
-                "permitted": sorted(self.permitted), "all_unprotected": self.all_unprotected}
+                "permitted": sorted(self.permitted), "all_unprotected": self.all_unprotected,
+                "entity_scopes": sorted(self.entity_scopes)}
 
     @classmethod
     def from_snapshot(cls, data: Any) -> EntityAccess:
@@ -87,7 +93,8 @@ class EntityAccess:
 
         protected = ids("protected")
         return cls(assigned=ids("assigned"), protected=protected, permitted=ids("permitted") & protected,
-                   all_unprotected=data.get("all_unprotected") is True)
+                   all_unprotected=data.get("all_unprotected") is True,
+                   entity_scopes=clean_scopes(data.get("entity_scopes")))
 
 
 class AuthProvider:

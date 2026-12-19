@@ -63,9 +63,13 @@ def _act_as(session: Session, client: TestClient, username: str) -> None:
 def client_fixture(session: Session):
     identity_main.engine = session.bind
     SQLModel.metadata.create_all(identity_main.engine)
-    # Startup seeds the built-in roles; the test fixture mirrors that so the
-    # admin Roles panel and family-role sync have real rows to work with.
+    # Startup seeds the built-in roles and reconciles family and all-users
+    # roles; the test fixture mirrors that so the admin Roles panel and role
+    # sync have real rows to work with.
     identity_roles.seed_default_roles(session)
+    for user in session.exec(select(User)).all():
+        identity_roles.sync_auto_roles(session, user)
+    session.commit()
     app.dependency_overrides[require_internal] = lambda: True
     client = TestClient(app)
     _act_as(session, client, ADMIN)
@@ -278,6 +282,7 @@ def test_an_unknown_user_gets_empty_everything(client: TestClient):
         "device_ids": [],
         "protected_entity_ids": [],
         "permitted_entity_ids": [],
+        "entity_scopes": [],
     }
 
 
@@ -353,4 +358,4 @@ def test_the_household_may_use_every_unlocked_device_but_no_locked_one(client: T
 
 def test_an_unknown_username_still_gets_nothing(client: TestClient):
     perms = _permissions(client, "nobody-by-that-name")
-    assert perms == {"device_ids": [], "protected_entity_ids": [], "permitted_entity_ids": []}
+    assert perms == {"device_ids": [], "protected_entity_ids": [], "permitted_entity_ids": [], "entity_scopes": []}

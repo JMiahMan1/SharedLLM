@@ -442,6 +442,46 @@ def test_entity_access_snapshot_rules():
     assert not EntityAccess.from_snapshot("garbage").may_view("light.a")  # unreadable means nothing, never all
 
 
+def test_weather_scope_snapshot_covers_weather_and_sun_entities():
+    scoped = EntityAccess.from_snapshot({
+        "assigned": ["light.a"],
+        "entity_scopes": ["weather", "bogus"],
+    })
+    assert scoped.entity_scopes == frozenset({"weather"})
+    for entity_id in ("weather.home", "weather.forecast", "sun.sun",
+                      "sensor.sun_next_dawn", "sensor.sun_solar_elevation",
+                      "binary_sensor.sun_solar_rising"):
+        assert scoped.may_view(entity_id) and scoped.may_control(entity_id), entity_id
+    assert scoped.may_view("light.a")
+    assert not scoped.may_view("light.office")
+    assert EntityAccess(entity_scopes=frozenset({"weather"})).snapshot()["entity_scopes"] == ["weather"]
+    assert EntityAccess.from_snapshot({"assigned": ["light.a"]}).entity_scopes == frozenset()
+
+    protected_weather = EntityAccess.from_snapshot({
+        "protected": ["weather.home"],
+        "entity_scopes": ["weather"],
+    })
+    assert not protected_weather.may_view("weather.home")
+    assert protected_weather.may_view("sun.sun")
+
+
+def test_weather_scope_from_identity_grants_weather_and_sun_states(env):
+    hub = env["runtime"].hub
+    entity_ids = ("weather.home", "sun.sun", "sensor.sun_next_dawn",
+                  "binary_sensor.sun_solar_rising", "light.kitchen", "light.office")
+    for entity_id in entity_ids:
+        hub.states.set(entity_id, "on", {"friendly_name": entity_id})
+    env["fake"].access["robin"]["entity_scopes"] = ["weather"]
+    sync(env)
+    assert users(env)["robin"]["entity_access"]["entity_scopes"] == ["weather"]
+    token = token_for(env["client"], "robin", "robin-jarvis-pass")
+    h = {"Authorization": f"Bearer {token}"}
+    seen = {s["entity_id"] for s in env["client"].get("/api/states", headers=h).json()}
+    assert {"weather.home", "sun.sun", "sensor.sun_next_dawn",
+            "binary_sensor.sun_solar_rising", "light.kitchen"} <= seen
+    assert "light.office" not in seen
+
+
 # -- persons and the admin views ------------------------------------------------------------------------
 
 def test_jarvis_persons_are_read_only_on_the_hub(env):
