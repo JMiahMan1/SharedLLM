@@ -1,7 +1,12 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import toast from 'react-hot-toast';
 import AnnouncementsPanel from './AnnouncementsPanel';
 import { renderWithProviders } from '../../test/render';
+
+vi.mock('react-hot-toast', () => ({
+  default: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
+}));
 
 describe('Announcements panel', () => {
   it('renders live execution-backed sections', async () => {
@@ -80,5 +85,46 @@ describe('Announcements panel', () => {
 
     expect(await screen.findByText('Family Dinner Alarm')).toBeInTheDocument();
     expect(screen.getByText('Household')).toBeInTheDocument();
+  });
+
+  it('sends the rich alarm experience and the alarm own snooze length', async () => {
+    renderWithProviders(<AnnouncementsPanel />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /configure alarm, sound, emoji and devices/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^alarm$/i }));
+
+    // Build a two-step experience: weather first, then a custom message.
+    fireEvent.click(screen.getByRole('button', { name: /^weather$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^custom message$/i }));
+    fireEvent.change(screen.getByLabelText('Message to speak'), {
+      target: { value: 'The bus leaves in twenty minutes' },
+    });
+    fireEvent.change(screen.getByLabelText('Snooze length for this alarm (minutes)'), {
+      target: { value: '12' },
+    });
+
+    fireEvent.change(screen.getByPlaceholderText('Timer name'), { target: { value: 'School Run' } });
+    fireEvent.change(screen.getByLabelText('Duration or time'), { target: { value: '7:00am' } });
+    fireEvent.click(screen.getByText('Add Timer'));
+
+    // The list shows what the alarm will say, in order.
+    expect(await screen.findByText('School Run')).toBeInTheDocument();
+    expect(await screen.findByText('1. Weather')).toBeInTheDocument();
+    expect(await screen.findByText('2. Custom message (The bus leaves in twenty minutes)')).toBeInTheDocument();
+  });
+
+  it('refuses an empty custom message before the backend sees it', async () => {
+    renderWithProviders(<AnnouncementsPanel />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /configure alarm, sound, emoji and devices/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^alarm$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^custom message$/i }));
+
+    fireEvent.change(screen.getByPlaceholderText('Timer name'), { target: { value: 'Empty Message' } });
+    fireEvent.change(screen.getByLabelText('Duration or time'), { target: { value: '7:00am' } });
+    fireEvent.click(screen.getByText('Add Timer'));
+
+    expect(toast.error).toHaveBeenCalledWith('Write the message the alarm should speak.');
+    expect(screen.queryByText('Empty Message')).not.toBeInTheDocument();
   });
 });

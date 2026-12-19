@@ -83,6 +83,7 @@ import type {
 import { Capacitor } from '@capacitor/core';
 import { nativeBinaryAdapter, wantsNativeBinary } from '../lib/nativeBinary';
 import { nearbyState, type NearbyParts, type NearbySettingsState } from '../lib/nearbySettings';
+import { alarmSettings, type AlarmSettings } from '../lib/alarmSettings';
 import {
   wakeVoiceRetrainSatellites,
   wakeVoiceRetrainSession,
@@ -155,6 +156,7 @@ import type {
   FamilyGameState,
   TimerRecord,
   TimerDevicesResponse,
+  AlarmContentItem,
   SmokeTestResult,
   StorageEntry,
   RagStats,
@@ -432,6 +434,7 @@ export type {
   TimerRecord,
   TimerTargetDevice,
   TimerDevicesResponse,
+  AlarmContentItem,
   StorageEntry,
   TalkConversation,
   TalkMessage,
@@ -2703,6 +2706,17 @@ export const api = {
     return nearbyState(resp.data);
   },
 
+  /** Settings > Alarms: a person's default snooze length and wake music. */
+  async getAlarmSettings(username = 'me'): Promise<AlarmSettings> {
+    const resp = await apiClient.get(`/api/users/${encodeURIComponent(username)}/alarm-settings`);
+    return alarmSettings(resp.data);
+  },
+
+  async setAlarmSettings(settings: Partial<AlarmSettings>, username = 'me'): Promise<AlarmSettings> {
+    const resp = await apiClient.put(`/api/users/${encodeURIComponent(username)}/alarm-settings`, settings);
+    return alarmSettings(resp.data);
+  },
+
   /** Settings > Voice: whether a person keeps voice turns (a child's is set by a parent). */
   async getWakeVoiceSetting(username = 'me'): Promise<WakeVoiceSettingState> {
     const resp = await apiClient.get(`/api/users/${encodeURIComponent(username)}/wake-voice`);
@@ -4479,6 +4493,10 @@ export const api = {
     tts_enabled?: boolean;
     esphome_script?: string;
     flash_screen?: boolean;
+    /** Ordered rich alarm experience (weather, calendar, funny, chime, music, tts). */
+    alarm_content?: AlarmContentItem[];
+    /** This alarm's own snooze length; absent means the person's default. */
+    snooze_minutes?: number;
     /** The app page the notice opens, e.g. a note's `/notes?note=...` (in-app paths only). */
     url?: string;
   }): Promise<ExecutionResponse> {

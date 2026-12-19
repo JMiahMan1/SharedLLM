@@ -55,6 +55,7 @@ from services.config import (
 )
 from services.identity import (
     abuse_ch,
+    alarm_settings,
     audit,
     battery_alerts,
     book_metadata_check,
@@ -1256,6 +1257,14 @@ app.include_router(nearby_settings.build_router(
 
 # Settings > Voice: keep my voice turns to help Jarvis hear me (a child's set by their parents)
 app.include_router(wake_voice.build_router(
+    get_session,
+    require_api_key,
+    require_internal,
+    lambda viewer, subject: _may_manage_screen_time(viewer, subject),
+))
+
+# Settings > Alarms: default snooze length and default wake music (used by every alarm surface)
+app.include_router(alarm_settings.build_router(
     get_session,
     require_api_key,
     require_internal,

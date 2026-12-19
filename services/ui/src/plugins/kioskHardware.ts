@@ -19,6 +19,8 @@ export interface KioskHardwareEvent {
   timerId?: string;
   title?: string;
   kind?: 'alarm' | 'timer';
+  /** A rich alarm's ordered content labels, as the ringing screen shows them. */
+  labels?: string[];
   /** Live talker level in dBFS reported by the hardware microphone. */
   talkerDb?: number;
 }
@@ -58,8 +60,13 @@ export interface KioskHardwarePlugin {
   stopBleScan(): Promise<{ running: boolean; supported: boolean }>;
   /** Read the native BLE scanner status. */
   getBleScanStatus(): Promise<{ running: boolean; supported: boolean }>;
-  /** Start the local alarm/timer ring. */
-  startAlarmRing(opts: { timerId: string; title: string; kind: 'alarm' | 'timer' }): Promise<void>;
+  /** Start the local alarm/timer ring (labels name a rich alarm's content). */
+  startAlarmRing(opts: {
+    timerId: string;
+    title: string;
+    kind: 'alarm' | 'timer';
+    labels?: string[];
+  }): Promise<void>;
   /** Stop one local ring, or all local rings when no timer id is supplied. */
   stopAlarmRing(opts?: { timerId?: string; broadcastStop?: boolean }): Promise<void>;
   /** Configure the optional local hardware arbitration endpoints. */
@@ -151,9 +158,15 @@ export class KioskHardwareWeb implements KioskHardwarePlugin {
     return { running: false, supported: false };
   }
 
-  async startAlarmRing(opts: { timerId: string; title: string; kind: 'alarm' | 'timer' }): Promise<void> {
+  async startAlarmRing(opts: {
+    timerId: string;
+    title: string;
+    kind: 'alarm' | 'timer';
+    labels?: string[];
+  }): Promise<void> {
     const timerId = opts.timerId.trim();
     if (!timerId) return;
+    void opts.labels;
     this.activeAlarmIds.add(timerId);
     this.ensureAlarmChime();
   }

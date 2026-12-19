@@ -8613,6 +8613,10 @@ async def proxy_add_timer(request: Request):
         "tts_enabled",
         "esphome_script",
         "flash_screen",
+        # The rich alarm experience (ordered, looped until stopped/snoozed) and
+        # the alarm's own snooze length (absent: the person's default).
+        "alarm_content",
+        "snooze_minutes",
         # The page the notice opens (a note's reminder opens that note);
         # execution keeps in-app paths only.
         "url",
@@ -11044,6 +11048,22 @@ async def nearby_settings_put(request: Request, username: str):
     )
     if status == 200 and isinstance(body, dict) and body.get("managed_by_parent"):
         await _screen_time_refresh(str(body.get("username") or username).strip().lower())
+    return JSONResponse(status_code=status, content=body)
+
+
+@app.get("/api/users/{username}/alarm-settings")
+async def alarm_settings_get(request: Request, username: str):
+    """Settings > Alarms: how long this person snoozes (identity decides who may read it)."""
+    status, body = await _identity_as_caller(request, "GET", f"/api/users/{username}/alarm-settings")
+    return JSONResponse(status_code=status, content=body)
+
+
+@app.put("/api/users/{username}/alarm-settings")
+async def alarm_settings_put(request: Request, username: str):
+    """A grown member changes their own snooze length and wake music; a minor's parents change theirs."""
+    status, body = await _identity_as_caller(
+        request, "PUT", f"/api/users/{username}/alarm-settings", json=await request.json()
+    )
     return JSONResponse(status_code=status, content=body)
 
 

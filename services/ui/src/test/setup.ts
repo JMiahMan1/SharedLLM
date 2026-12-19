@@ -29,6 +29,7 @@ let discoveredUsers: Array<Record<string, unknown>> = [];
 let devices: Array<Record<string, unknown>> = [];
 let settings: Array<Record<string, unknown>> = [];
 let timers: Array<Record<string, unknown>> = [];
+let alarmSettings: Record<string, unknown> = {};
 let apiKeys: Array<Record<string, unknown>> = [];
 let logs: Array<Record<string, unknown>> = [];
 let talkConversations: Array<Record<string, unknown>> = [];
@@ -76,6 +77,8 @@ const resetMockState = () => {
   timers = [
     { id: 'timer-1', type: 'timer', title: 'Kitchen Timer', expires_at: '2026-05-06T18:00:00', active: true },
   ];
+  // Settings > Alarms for the signed-in person (Identity's own defaults).
+  alarmSettings = { default_snooze_minutes: 9, music: {} };
   apiKeys = [
     { id: 1, label: 'OpenWebUI', prefix: 'sk-jarvis', created_at: '2026-05-06T01:00:00' },
   ];
@@ -657,6 +660,24 @@ export const server = setupServer(
     });
   }),
   http.get('/api/communication/timers', () => HttpResponse.json(timers)),
+  // Settings > Alarms: the person's default snooze length and wake music.
+  http.get('/api/users/:username/alarm-settings', ({ params }) => HttpResponse.json({
+    username: params.username === 'me' ? 'default' : params.username,
+    settings: alarmSettings,
+    can_change: true,
+    managed_by_parent: false,
+  })),
+  http.put('/api/users/:username/alarm-settings', async ({ request }) => {
+    const body = await request.json() as { settings?: Record<string, unknown> } & Record<string, unknown>;
+    const changes = (body.settings && typeof body.settings === 'object' ? body.settings : body) as Record<string, unknown>;
+    if (typeof changes.default_snooze_minutes === 'number') {
+      alarmSettings = { ...alarmSettings, default_snooze_minutes: changes.default_snooze_minutes };
+    }
+    if (changes.music && typeof changes.music === 'object') {
+      alarmSettings = { ...alarmSettings, music: changes.music as Record<string, string> };
+    }
+    return HttpResponse.json({ username: 'default', settings: alarmSettings, can_change: true, managed_by_parent: false });
+  }),
   http.get('/api/communication/timers/devices', () => HttpResponse.json({
     devices: [
       { id: 'phone', name: 'Mobile App (Phone Alarm)', kind: 'mobile', has_speaker: true, has_screen: true },
@@ -692,6 +713,10 @@ export const server = setupServer(
       // and who set it; mirrors services/execution/handlers/timer.py.
       target_user: (body.target_user as string | undefined) ?? undefined,
       created_by: body.target_user ? 'default' : undefined,
+      // Execution stores the rich alarm experience and the alarm's own snooze
+      // length and lists both back to the panel.
+      alarm_content: body.alarm_content as Array<Record<string, unknown>> | undefined,
+      snooze_minutes: body.snooze_minutes as number | undefined,
     };
     timers = [...timers, timer];
     return HttpResponse.json({

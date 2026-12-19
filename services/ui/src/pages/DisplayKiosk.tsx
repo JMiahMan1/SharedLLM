@@ -32,7 +32,8 @@ import JarvisHead from '../components/voice/JarvisHead';
 import { faceStateFor } from '../components/voice/jarvisFace';
 import { cleanVoiceDisplayText } from '../components/voice/voiceDisplayText';
 import { weatherIcon } from '../lib/weather';
-import type { ActiveCall, TimerRecord } from '../types/api';
+import { SNOOZE_DEFAULT_MINUTES } from '../lib/alarmSettings';
+import type { ActiveCall, AlarmContentItem, TimerRecord } from '../types/api';
 import type { CalendarEvent } from '../types/widget';
 import type { WeatherIcon } from '../lib/weather';
 
@@ -42,8 +43,11 @@ const TOUCH = 'min-h-11 pointer-coarse:min-h-11';
 const CALL_BUTTON = `${TOUCH} min-h-12 pointer-coarse:min-h-12`;
 const STATES_KEY = ['display-kiosk', 'states'];
 const TIMERS_KEY = ['display-kiosk', 'timers'];
+const ALARM_SETTINGS_KEY = ['display-kiosk', 'alarm-settings'];
 const CALENDAR_KEY = ['display-kiosk', 'calendar'];
 const DEFAULT_AMBIENT_TIMEOUT_MINUTES = 5;
+/** A plain timer's snooze, the same five minutes the phone notice's Snooze uses. */
+const TIMER_SNOOZE_MINUTES = 5;
 const AMBIENT_BRIGHTNESS = 0.12;
 const KIOSK_MODE_KEY = 'echo.kioskMode';
 type KioskMode = 'echo-home' | 'jarvis-face';
@@ -69,6 +73,16 @@ interface RingingAlarm {
   timerId: string;
   title: string;
   kind: 'alarm' | 'timer';
+  /** The rich alarm's ordered content labels, for the ringing screen. */
+  labels?: string[];
+  /** Snooze length this alarm uses (minutes). */
+  snoozeMinutes?: number;
+  /** The fired alarm's own settings, so a snooze resumes the same experience. */
+  alarmContent?: AlarmContentItem[];
+  sound?: string | null;
+  emoji?: string | null;
+  targetDevice?: string | null;
+  targetDevices?: string[];
 }
 
 function kioskIdentity(): KioskIdentity {
@@ -308,6 +322,8 @@ export default function DisplayKiosk() {
   const [satelliteTimers, setSatelliteTimers] = useState<Record<string, SatelliteTimer>>({});
   const [ringingAlarm, setRingingAlarm] = useState<RingingAlarm | null>(null);
   const ringingAlarmRef = useRef<RingingAlarm | null>(null);
+  /** The timer list as last fetched: the ringing screen reads the alarm's own content from it. */
+  const timersRef = useRef<TimerRecord[]>([]);
   const assistReactionTimerRef = useRef<number | null>(null);
   const localReplyRef = useRef('');
   const [ambientMode, setAmbientMode] = useState(false);
@@ -441,10 +457,28 @@ export default function DisplayKiosk() {
   const startRingingAlarm = useCallback((command: KioskTimerEventCommand) => {
     const timerId = command.timer_id || `satellite-${Date.now()}`;
     const title = command.name || 'Timer finished';
-    setRingingAlarm({ timerId, title, kind: 'timer' });
+    // The timer's own record carries the rich alarm experience and snooze
+    // length (Execution puts them on the fired timer); the satellite event only
+    // names the timer, so the ringing screen shows what will actually play.
+    const record = timersRef.current.find((timer) => timer.id === timerId);
+    const isAlarm = record?.type === 'alarm' || Boolean(record?.alarm_content?.length);
+    const kind: 'alarm' | 'timer' = isAlarm ? 'alarm' : 'timer';
+    setRingingAlarm({
+      timerId,
+      title,
+      kind,
+      labels: record?.alarm_labels?.length ? record.alarm_labels : undefined,
+      snoozeMinutes: record?.snooze_minutes,
+      alarmContent: record?.alarm_content,
+      sound: record?.sound,
+      emoji: record?.emoji,
+      targetDevice: record?.target_device,
+      targetDevices: record?.target_devices,
+    });
     wakeDisplay();
     void KioskHardware.setDucking({ active: true, gain: 0.25 }).catch(() => undefined);
-    void KioskHardware.startAlarmRing({ timerId, title, kind: 'timer' }).catch(() => undefined);
+    void KioskHardware.startAlarmRing({ timerId, title, kind, labels: record?.alarm_labels ?? undefined })
+      .catch(() => undefined);
   }, [wakeDisplay]);
 
   const dismissRingingAlarm = useCallback(async () => {
@@ -497,11 +531,46 @@ export default function DisplayKiosk() {
       reportFailure(`Could not stop ${alarm.title} before snoozing`, error);
       return;
     }
+    // The length an alarm snoozes: the alarm's own, else the person's default
+    // from Settings > Alarms (Identity), read rather than guessed. A plain timer
+    // keeps the five minutes a timer always snoozed, which is also what the
+    // phone notice's Snooze uses when it names no length.
+    let snoozeFor = alarm.snoozeMinutes;
+    if (!snoozeFor) {
+      if (alarm.kind !== 'alarm') {
+        snoozeFor = TIMER_SNOOZE_MINUTES;
+      } else {
+        try {
+          const settings = typeof api.getAlarmSettings === 'function'
+            ? await api.getAlarmSettings('me')
+            : null;
+          snoozeFor = settings?.default_snooze_minutes;
+        } catch (error) {
+          reportFailure(`Could not read the snooze length for ${alarm.title}`, error);
+          return;
+        }
+        if (!snoozeFor) {
+          reportFailure(
+            `Could not read the snooze length for ${alarm.title}`,
+            new Error('Set a default snooze length in Settings > Alarms'),
+          );
+          return;
+        }
+      }
+    }
     try {
       const createResult = await api.createTimer({
         title: `${alarm.title} (Snoozed)`,
-        duration_str: '5 minutes',
-        type: 'timer',
+        // A snoozed alarm resumes the same experience on the same devices, for
+        // the length the Snooze button promised.
+        duration_str: `${snoozeFor} minutes`,
+        type: alarm.kind,
+        ...(alarm.alarmContent?.length ? { alarm_content: alarm.alarmContent } : {}),
+        ...(alarm.sound ? { sound: alarm.sound } : {}),
+        ...(alarm.emoji ? { emoji: alarm.emoji } : {}),
+        ...(alarm.targetDevice ? { target_device: alarm.targetDevice } : {}),
+        ...(alarm.targetDevices?.length ? { target_devices: alarm.targetDevices } : {}),
+        ...(alarm.snoozeMinutes ? { snooze_minutes: alarm.snoozeMinutes } : {}),
       });
       if (createResult && typeof createResult === 'object' && 'status' in createResult && (createResult as { status?: string }).status !== 'SUCCESS') {
         throw new Error((createResult as { message?: string }).message || 'Snooze timer was not created');
@@ -529,6 +598,22 @@ export default function DisplayKiosk() {
     refetchInterval: 10_000,
     retry: 1,
   });
+  // A ringing alarm whose own record names no snooze length uses the person's
+  // default from Settings > Alarms; the screen must show the length the Snooze
+  // button will really use, so it asks Identity rather than guessing.
+  const needsDefaultSnooze = Boolean(
+    ringingAlarm && ringingAlarm.kind === 'alarm' && !ringingAlarm.snoozeMinutes,
+  );
+  const alarmSettingsQuery = useQuery({
+    queryKey: ALARM_SETTINGS_KEY,
+    queryFn: async () => (typeof api.getAlarmSettings === 'function' ? api.getAlarmSettings('me') : null),
+    enabled: needsDefaultSnooze,
+    staleTime: Infinity,
+    retry: 1,
+  });
+  /** The snooze length the ringing alarm uses: its own, else the person's default. */
+  const ringingSnoozeMinutes = ringingAlarm?.snoozeMinutes
+    ?? (ringingAlarm?.kind === 'alarm' ? alarmSettingsQuery.data?.default_snooze_minutes : undefined);
   const calendarQuery = useQuery({
     queryKey: CALENDAR_KEY,
     queryFn: async () => {
@@ -542,6 +627,10 @@ export default function DisplayKiosk() {
   const states = statesQuery.data ?? EMPTY_STATES;
   const fleet = useMemo(() => extractEchoFleet(states as EchoState[]), [states]);
   const timers = (timersQuery.data ?? []).filter((timer) => timer.active);
+
+  useEffect(() => {
+    timersRef.current = timersQuery.data ?? [];
+  }, [timersQuery.data]);
   const mediaPlayers = states.filter((state) => state.domain === 'media_player');
   const activeMedia = mediaPlayers.find((state) => state.state === 'playing') ?? mediaPlayers[0];
   // Home Hub reports volume as 0..1. Never invent a default: when it is not
@@ -1637,8 +1726,28 @@ export default function DisplayKiosk() {
                 <BellRing size={48} aria-hidden />
               </span>
             </div>
-            <p className="mt-6 text-sm font-bold uppercase tracking-[0.3em] text-orange-300">Timer finished</p>
+            <p className="mt-6 text-sm font-bold uppercase tracking-[0.3em] text-orange-300">
+              {ringingAlarm.kind === 'alarm' ? 'Alarm ringing' : 'Timer finished'}
+            </p>
             <h2 className="mt-3 max-w-3xl text-4xl font-bold sm:text-6xl">{ringingAlarm.title}</h2>
+            {ringingAlarm.labels && ringingAlarm.labels.length > 0 && (
+              <ul
+                data-testid="kiosk-alarm-content"
+                aria-label="Alarm experience"
+                className="mt-4 flex max-w-3xl flex-wrap items-center justify-center gap-2 text-sm text-indigo-100"
+              >
+                {ringingAlarm.labels.map((label, index) => (
+                  <li key={`${label}-${index}`} className="rounded-full border border-indigo-300/30 bg-indigo-500/15 px-3 py-1">
+                    {index + 1}. {label}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-3 text-sm text-indigo-200/80">
+              {ringingAlarm.kind === 'alarm'
+                ? 'This alarm keeps ringing until you stop or snooze it.'
+                : 'This timer rings until you stop or snooze it.'}
+            </p>
             <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
               <button
                 type="button"
@@ -1646,7 +1755,7 @@ export default function DisplayKiosk() {
                 onClick={() => void snoozeRingingAlarm()}
                 className={`${TOUCH} min-w-48 rounded-2xl border border-orange-300/40 bg-orange-950/40 px-8 py-5 text-xl font-bold text-orange-100 hover:bg-orange-900/50`}
               >
-                Snooze (+5 min)
+                Snooze (+{ringingSnoozeMinutes ?? SNOOZE_DEFAULT_MINUTES} min)
               </button>
               <button
                 type="button"

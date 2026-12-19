@@ -56,4 +56,41 @@ describe('chime', () => {
     const { playChime } = await import('./chime');
     expect(() => playChime()).not.toThrow();
   });
+
+  it('loops the alarm and speaks its content lines between rings', async () => {
+    vi.useFakeTimers();
+    const speak = vi.fn();
+    Object.defineProperty(window, 'speechSynthesis', {
+      configurable: true,
+      writable: true,
+      value: { speak, cancel: vi.fn() },
+    });
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', {
+      configurable: true,
+      writable: true,
+      value: class {
+        text: string;
+        onend: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        constructor(text: string) {
+          this.text = text;
+          // Resolve at once so the loop's await does not hang the test.
+          queueMicrotask(() => this.onend?.());
+        }
+      },
+    });
+
+    const { startLoopingAlarm, stopLoopingAlarm } = await import('./chime');
+    startLoopingAlarm('classic_alarm', undefined, 'School Run', {
+      labels: ['Weather', 'Chime'],
+    });
+
+    // The first ring happens at once; the labels are said on the first round.
+    await vi.advanceTimersByTimeAsync(2300);
+    await Promise.resolve();
+    expect(speak).toHaveBeenCalled();
+
+    stopLoopingAlarm();
+    vi.useRealTimers();
+  });
 });
