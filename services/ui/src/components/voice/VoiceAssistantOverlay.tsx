@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Capacitor } from '@capacitor/core';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { Check, Keyboard, Mic, Send, Sparkles, Square, X } from 'lucide-react';
@@ -43,38 +43,6 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
   const native = Capacitor.isNativePlatform();
   const scroller = useRef<HTMLDivElement | null>(null);
   const sheet = useRef<HTMLDivElement | null>(null);
-
-  /** Persisted companion view: 'assistant' (standard sheet) or 'face' (hero Jarvis Face). */
-  const [viewMode, setViewMode] = useState<'assistant' | 'face'>(() => {
-    try {
-      const stored = localStorage.getItem('jarvis.voiceViewMode');
-      if (stored === 'face') return 'face';
-    } catch {
-      // localStorage unavailable: fall back to the standard assistant view.
-    }
-    return 'assistant';
-  });
-
-  useEffect(() => {
-    try {
-      if (viewMode === 'face') localStorage.setItem('jarvis.voiceViewMode', 'face');
-      else localStorage.removeItem('jarvis.voiceViewMode');
-    } catch {
-      // localStorage unavailable: the preference simply won't persist.
-    }
-  }, [viewMode]);
-
-  /** Hero head size: 224px on narrow/short screens, 268px on sm+/tablet/desktop. */
-  const [headSize, setHeadSize] = useState(224);
-  useEffect(() => {
-    const mq = typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 640px)') : null;
-    const setSize = () => setHeadSize(mq?.matches ?? false ? 268 : 224);
-    setSize();
-    mq?.addEventListener?.('change', setSize);
-    return () => mq?.removeEventListener?.('change', setSize);
-  }, []);
-
-  const reduced = useReducedMotion();
 
   // Focus moves to the sheet itself, not to Close: a focused button draws its
   // ring on every open, and the app opens this sheet from a deep link.
@@ -315,34 +283,7 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
             <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.28em] text-white/40">
               <Sparkles size={12} /> Jarvis
             </span>
-            <div className="flex-1 flex justify-center">
-              <div role="radiogroup" aria-label="Voice view mode" className="inline-flex rounded-full border border-white/10 bg-white/5">
-                <button
-                  type="button"
-                  aria-pressed={viewMode === 'assistant'}
-                  onClick={() => setViewMode('assistant')}
-                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    viewMode === 'assistant'
-                      ? 'bg-white text-[#0b0d12]'
-                      : 'text-white/60 hover:bg-white/10'
-                  }`}
-                >
-                  Assistant
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={viewMode === 'face'}
-                  onClick={() => setViewMode('face')}
-                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    viewMode === 'face'
-                      ? 'bg-white text-[#0b0d12]'
-                      : 'text-white/60 hover:bg-white/10'
-                  }`}
-                >
-                  Jarvis Face
-                </button>
-              </div>
-            </div>
+            <div className="flex-1" />
             <button
               onClick={close}
               aria-label="Close"
@@ -354,51 +295,6 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
 
           {/* the face, and what it heard and says */}
           <div className="relative flex min-h-0 flex-1 flex-col items-center gap-4 px-6">
-            {viewMode === 'face' ? (
-              <>
-                <div className="relative grid shrink-0 place-items-center py-2">
-                  {/* Reactive pulsing concentric rings while listening or speaking, motion-safe. */}
-                  {(state === 'listening' || state === 'speaking') && !reduced && (
-                    <>
-                      {[0, 0.35, 0.7].map((delay) => (
-                        <motion.span
-                          key={delay}
-                          aria-hidden
-                          className="absolute h-40 w-40 rounded-full border border-white/15"
-                          initial={{ scale: 0.9, opacity: 0.5 }}
-                          animate={{ scale: 2.1, opacity: 0 }}
-                          transition={{ duration: 2.4, repeat: Infinity, delay, ease: 'easeOut' }}
-                        />
-                      ))}
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handlePrimary}
-                    aria-label={primary.label}
-                    className="grid place-items-center"
-                  >
-                    <JarvisHead state={face} level={level} size={headSize} />
-                  </button>
-                </div>
-
-                <div className="flex shrink-0 flex-col items-center gap-1">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.32em] text-white/45">
-                    {words[state]}
-                  </p>
-                  {/* Compact live caption below the face: scrollable if long, never pushes controls off-screen. */}
-                  <div className="min-h-0 w-full max-w-md overflow-y-auto text-center [scrollbar-width:none]">
-                    {heard || said ? (
-                      <p className="text-base leading-relaxed text-white/70">
-                        {cleanVoiceDisplayText(heard || said)}
-                      </p>
-                    ) : (
-                      <p className="text-[10px] text-white/35">Tap face to speak</p>
-                    )}
-                  </div>
-                </div>
-              </>
-            ) : (
               <>
                 <div className="relative grid shrink-0 place-items-center py-2">
                   {speaking && (
@@ -448,7 +344,6 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
                   </p>
                 </div>
               </>
-            )}
           </div>
 
           {/* controls */}
@@ -458,7 +353,7 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
                 {error}
               </p>
             )}
-            {viewMode === 'assistant' && native && roleOffer && (
+            {native && roleOffer && (
               <p className="text-center text-xs text-white/40">
                 Hold your home button and talk to me:{' '}
                 <button
@@ -472,7 +367,7 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
               </p>
             )}
 
-            {viewMode === 'assistant' && typing ? (
+            {typing ? (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();

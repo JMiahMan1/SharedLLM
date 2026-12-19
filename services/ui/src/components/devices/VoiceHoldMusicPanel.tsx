@@ -15,6 +15,9 @@ const KEY = ['homehub-voice-hold-music'];
 const DESCRIPTIONS: Record<HoldMusicSource, string> = {
   gameshow: 'A playful, original thinking loop: pizzicato strings and a ticking clock.',
   builtin: 'Soft chords the hub makes itself.',
+  lofi: 'Warm lo-fi chords with a sleepy sway.',
+  jazz: 'After-hours jazz chords, soft and unhurried.',
+  bright: 'A bright, gently plucked loop.',
   upload: 'A clip of your own.',
 };
 

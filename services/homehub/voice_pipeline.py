@@ -180,6 +180,14 @@ DEFAULT_HOLD_LINES = (
     "Almost there. I would tell you a joke about waiting, but it takes too long.",
     "Let me think about that... cue the thinking music.",
     "Good question. The clock is ticking while I think it over.",
+    "Still working on that. I am consulting the neighborhood owl.",
+    "Give me a moment. I am sorting the thoughts into the correct drawers.",
+    "Working on it. Time moves slower while you wait for a clever answer.",
+    "Almost there. I am tuning the idea to the proper frequency.",
+    "One moment more. I have located the right page in the manual.",
+    "Let me check that. I will be right back with something useful.",
+    "Hang on. I am double-checking the details before I answer.",
+    "Thanks for your patience. I am putting the finishing touches on this.",
 )
 #: Said when Jarvis does not answer in time or is too busy to (HOMEHUB_VOICE_TIMEOUT_LINE).
 DEFAULT_TIMEOUT_LINE = "I'm still tied up with something. Please ask me again in a minute."
@@ -972,52 +980,111 @@ def pick_hold_line(lines: tuple[str, ...] | list[str]) -> str | None:
 
 #: The hold music's chords: a slow I-vi-IV-V in C (C, A minor, F, G), each a bass note and a triad, in Hz.
 _HOLD_CHORDS = (
-    (65.41, 261.63, 329.63, 392.00),  # C2  C4 E4 G4
-    (55.00, 220.00, 261.63, 329.63),  # A1  A3 C4 E4
-    (87.31, 220.00, 261.63, 349.23),  # F2  A3 C4 F4
-    (98.00, 246.94, 293.66, 392.00),  # G2  B3 D4 G4
+    (65.41, 261.63, 329.63, 392.00),
+    (55.00, 220.00, 261.63, 329.63),
+    (87.31, 220.00, 261.63, 349.23),
+    (98.00, 246.94, 293.66, 392.00),
 )
 HOLD_CHORD_S = 2.0
-_HOLD_MUSIC: dict[int, bytes] = {}
+_HOLD_THEMES = {
+    "builtin": {
+        "chords": _HOLD_CHORDS,
+        "chord_s": 2.0,
+        "attack_s": 0.4,
+        "decay_tau": 2.5,
+        "ring_s": 0.8,
+        "harmonic_div": 9.0,
+        "bass_weight": 0.8,
+        "other_weight": 0.5,
+    },
+    "lofi": {
+        "chords": (
+            (65.41, 130.81, 196.00, 261.63, 329.63),
+            (49.00, 123.47, 196.00, 246.94, 293.66),
+            (55.00, 130.81, 196.00, 261.63, 329.63),
+            (43.65, 110.00, 174.61, 261.63, 329.63),
+        ),
+        "chord_s": 2.6,
+        "attack_s": 0.65,
+        "decay_tau": 3.4,
+        "ring_s": 1.0,
+        "harmonic_div": 11.0,
+        "bass_weight": 0.9,
+        "other_weight": 0.45,
+    },
+    "jazz": {
+        "chords": (
+            (65.41, 261.63, 329.63, 392.00, 493.88),
+            (55.00, 220.00, 261.63, 329.63, 392.00),
+            (73.42, 220.00, 261.63, 293.66, 349.23),
+            (98.00, 246.94, 293.66, 349.23, 392.00),
+        ),
+        "chord_s": 2.2,
+        "attack_s": 0.35,
+        "decay_tau": 2.8,
+        "ring_s": 0.9,
+        "harmonic_div": 7.0,
+        "bass_weight": 0.85,
+        "other_weight": 0.42,
+    },
+    "bright": {
+        "chords": (
+            (87.31, 349.23, 440.00, 523.25),
+            (98.00, 392.00, 493.88, 587.33),
+            (110.00, 440.00, 523.25, 659.25),
+            (130.81, 392.00, 493.88, 659.25),
+        ),
+        "chord_s": 1.5,
+        "attack_s": 0.18,
+        "decay_tau": 1.5,
+        "ring_s": 0.55,
+        "harmonic_div": 5.0,
+        "bass_weight": 0.75,
+        "other_weight": 0.4,
+    },
+}
+_HOLD_MUSIC: dict[tuple[int, str], bytes] = {}
 
 
-def hold_music_loop(rate: int) -> bytes:
-    """The hold music: one seamless loop of mono 16-bit little-endian PCM at ``rate``, made once per rate.
-
-    Deterministic and generated here (no file, no network): soft triangle-like tones (a sine with a
-    faint third harmonic, so it sounds rounded, as if low-passed), each chord fading in over 0.4 s and
-    ringing on 0.8 s into the next one so the changes are smooth, and the last chord's tail wrapping
-    round onto the start so the loop has no seam. Scaled to ``HOLD_MUSIC_DBFS`` RMS.
-    """
-    cached = _HOLD_MUSIC.get(rate)
+def hold_music_loop(rate: int, theme: str = "builtin") -> bytes:
+    """A soft synthesized hold loop for ``theme`` (unknown names fall back to builtin)."""
+    if theme not in _HOLD_THEMES:
+        theme = "builtin"
+    cached = _HOLD_MUSIC.get((rate, theme))
     if cached is not None:
         return cached
+
     import numpy as np
 
-    n_chord = int(HOLD_CHORD_S * rate)
-    total = n_chord * len(_HOLD_CHORDS)
-    ring = int(0.8 * rate)
+    spec = _HOLD_THEMES[theme]
+    chords = spec["chords"]
+    n_chord = int(float(spec["chord_s"]) * rate)
+    total = n_chord * len(chords)
+    ring = int(float(spec["ring_s"]) * rate)
     t = np.arange(n_chord + ring) / rate
-    attack = np.minimum(1.0, t / 0.4)
-    attack = 0.5 - 0.5 * np.cos(np.pi * attack)  # an S-curve fade in
-    decay = np.exp(-t / 2.5)  # a soft bell-like settle while it holds
-    tail = np.clip((n_chord + ring - np.arange(n_chord + ring)) / ring, 0.0, 1.0)
-    tail = 0.5 - 0.5 * np.cos(np.pi * tail)  # an S-curve fade out over the ring
+    attack = np.minimum(1.0, t / max(float(spec["attack_s"]), 0.01))
+    attack = 0.5 - 0.5 * np.cos(np.pi * attack)
+    decay = np.exp(-t / max(float(spec["decay_tau"]), 0.01))
+    tail_pos = np.arange(n_chord + ring)
+    tail = np.clip((n_chord + ring - tail_pos) / max(ring, 1), 0.0, 1.0)
+    tail = 0.5 - 0.5 * np.cos(np.pi * tail)
     env = attack * decay * tail
     out = np.zeros(total)
-    for i, chord in enumerate(_HOLD_CHORDS):
+    for i, chord in enumerate(chords):
         tone = np.zeros_like(t)
         for k, freq in enumerate(chord):
-            weight = 0.8 if k == 0 else 0.5  # the bass a little stronger
-            tone += weight * (np.sin(2 * np.pi * freq * t) + np.sin(2 * np.pi * 3 * freq * t) / 9)
+            weight = float(spec["bass_weight"]) if k == 0 else float(spec["other_weight"])
+            tone += weight * (
+                np.sin(2.0 * np.pi * freq * t)
+                + np.sin(2.0 * np.pi * 3.0 * freq * t) / float(spec["harmonic_div"])
+            )
         idx = (i * n_chord + np.arange(len(t))) % total
         np.add.at(out, idx, tone * env)
-    rms = float(np.sqrt(np.mean(out ** 2))) or 1.0
-    out *= 32767 * 10 ** (HOLD_MUSIC_DBFS / 20) / rms
+    rms = float(np.sqrt(np.mean(out * out))) or 1.0
+    out *= 32767.0 * 10 ** (HOLD_MUSIC_DBFS / 20.0) / rms
     pcm = np.clip(np.round(out), -32768, 32767).astype("<i2").tobytes()
-    _HOLD_MUSIC[rate] = pcm
+    _HOLD_MUSIC[(rate, theme)] = pcm
     return pcm
-
 
 def _busy_error(detail: Any) -> bool:
     """An answer that means Jarvis is busy (its slot queue timed out), not broken."""
