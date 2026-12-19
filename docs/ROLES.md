@@ -109,6 +109,7 @@ Only admins manage roles; changes are in the account audit log (`role.create`,
 - Only device and family-management permissions exist so far. Other admin
   pages (users, network, services) stay admin-only. A Home manager manages
   family links from Settings, not from the Admin page, which only admins open.
-- Entity Protection is managed from the Admin page, which only admins open, so
-  someone with `devices.lock` can lock through the API but has no screen for
-  it yet.
+- Entity Protection has a management screen (`EntityProtectionPanel`, wired
+  into the Admin page), but the Admin page is admin-only, so someone with
+  `devices.lock` can lock through the API but has no screen for it unless
+  they are an admin.

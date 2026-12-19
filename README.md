@@ -44,9 +44,21 @@ bridge services through Caddy (`docs/CADDY_CROSS_NETWORK_IMPLEMENTATION.md`).
 | **bible** | 8010 | Bible reader, study, plans, games (`docs/BIBLE_STUDY.md`) |
 | **automation** | 11437 | Timers and scheduled triggers (`docs/AUTOMATION_SERVICE.md`) |
 | **telemetry** | 11438 | Device telemetry, reports, notification outbox |
+| **health** | internal | Health Hub: profiles, metrics, sleep, readiness, nutrition, family challenges (`docs/HEALTH_HUB.md`) |
+| **garden** | internal | Garden and plant-care hub (`docs/PLANT_CARE.md`) |
+| **homehub** | internal | HomeHub: replaces Home Assistant (serves its REST+WS API), Echo satellites, voice pipeline, wake models, drop-ins (`docs/ECHO_SATELLITES.md`, `docs/DEVICE_CAPABILITIES.md`) |
 | **ui** | via caddy | React app (also the Android app via Capacitor) |
 | **dns** | 15353 (host), 172.27.0.254 (bridge) | Name server for all containers (`docs/DNS_SERVICE.md`) |
 | **osrm**, **osrm-foot**, **nominatim** | internal | Road/foot routing and self-hosted geocoding for geo |
+| **tiles** | internal | MapLibre Martin serving PMTiles vector tiles for the map |
+| **music-assistant** | host network | Music Assistant multi-room audio server (`docs/MEDIA_PLAYER.md`) |
+| **esphome** | internal | ESPHome dashboard for building and flashing the satellites |
+| **whisper** | host network | Wyoming-Whisper STT for satellite voice (`docs/VOICE_RECOGNITION.md`) |
+| **piper** | host network | Wyoming-Piper TTS fallback voice (announce/TTS chain) |
+| **coturn** | host network | TURN relay for WebRTC family calls |
+| **go2rtc** | internal | WebRTC camera gateway |
+| **matter-server** | host network | Matter.js fabric (Thread/Matter device onboarding) |
+| **ntfy** | behind proxy | Self-hosted push notifications (`docs/PUSH.md`) |
 | **capabilities-sync** | none | One-shot: indexes system capabilities into RAG |
 | **redis** | 6379 | Job queue, sessions, history, caches |
 

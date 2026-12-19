@@ -7,6 +7,26 @@ current network monitoring and device-registry behavior, see
 [NETWORK.md](NETWORK.md). Parts of this design landed differently or remain
 unimplemented; verify claims below against code before treating them as current.
 
+**Current state (re-verified 2026-12-18):**
+
+- The canonical device registry is `services/control_plane/network_devices.py`
+  (`router.db`, documented in [NETWORK.md](NETWORK.md)). A second, undocumented
+  registry lives in homehub (`services/homehub/registries.py`,
+  `/hub/network_devices`: name, user, device type, arrival/departure notify and
+  email flags), and `services/telemetry/device_tracker.py` reads a third
+  representation (Redis `device:registry:`). Picking one owner is an open
+  decision (tracked in `docs/PENDING_TASKS.md`).
+- `services/telemetry/device_tracker.py` is dead code: nothing imports or starts
+  it, and the endpoints it would post to (`CONTROL_PLANE_URL /api/email/send`,
+  `/api/automation/trigger`) do not exist.
+- The email integration is a dead stub: `services/email/main.py` has no FastAPI
+  app, no Dockerfile and no compose entry, while the gateway's
+  `services/gateway/email_routes.py` is mounted and proxies to an identity
+  route (`/api/users/{u}/email-settings`) and a control-plane route
+  (`/api/email/send`) that are both absent — those calls 404. Finish-or-remove
+  is tracked in `docs/PENDING_TASKS.md`.
+- Automation `device_arrival` / `device_departure` triggers are not implemented.
+
 ## Overview
 
 This document describes an earlier design for:

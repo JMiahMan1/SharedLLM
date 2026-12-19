@@ -6,6 +6,17 @@ outlook), the weather on the dashboard and calendar, and the weather measured
 against energy use and anything else a sensor or service tracks. One source,
 one cache, one event stream, many readers.
 
+## The Weather page
+
+The rebuilt `/weather` page (`services/ui/src/pages/Weather.tsx`) renders
+WeatherBanners, WeatherHero, TodayPlanner, ForecastList and DetailTiles, with a
+WeatherDetailSheet and the dashboard/weather widget tiers in
+`components/widgets/WeatherWidget.tsx`. The page design, the pattern research
+behind it and the still-open Phase 6 (satellite/precipitation map) are
+documented in [design/WEATHER_REDESIGN.md](design/WEATHER_REDESIGN.md); its
+Section 4 is the feature-loss gate for
+`services/ui/src/pages/Weather.features.test.tsx`.
+
 ## Source: Open-Meteo
 
 Forecasts come from [Open-Meteo](https://open-meteo.com): the server is open
@@ -169,8 +180,8 @@ any kind to narrow it, for example only a thunderstorm with wind.
   the others 4 unless the rule sets `priority` (1 to 5).
 - **Messages.** `title` and `note` may use `{start_time}`, `{end_time}`,
   `{amount}`, `{rain}`, `{snow}`, `{gust}`, `{wind}`, `{chance}`, `{temp}`,
-  `{high}`, `{low}`, `{threshold}`, `{location}` and `{rule}`. A note with at
-  least one `{` is the whole message (the forecast sentence is not added); a
+  `{high}`, `{low}`, `{threshold}`, `{location}` and `{rule}`. A note using at
+  least one placeholder is the whole message (the forecast sentence is not added); a
   note without placeholders is appended after the forecast sentence, as before.
   An unknown name becomes empty.
 - **Where.** `location` empty is home; the admin panel offers Wander's saved

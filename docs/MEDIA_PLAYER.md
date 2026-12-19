@@ -79,8 +79,10 @@ shows both as an error with a retry, never as an empty library.
 
 ### Unified endpoints (used by the media section)
 
-The endpoints below are live and contract-tested but no screen calls them yet
-(the Media page still uses the provider endpoints above). One call per screen. Wire shapes are Pydantic models in
+The endpoints below are live, contract-tested, and called by the media section
+(`services/ui/src/features/media/api/client.ts` calls `GET /api/media/home` and
+`GET /api/media/search`; the provider endpoints above remain for direct
+upstream control). One call per screen. Wire shapes are Pydantic models in
 `services/gateway/media_models.py`; the generated JSON Schema dump
 (`services/ui/src/features/media/__generated__/schemas.json`) is kept in
 lockstep by a pytest drift guard and validated against UI fixtures with ajv
@@ -383,7 +385,7 @@ fields as above. Rules:
 The only way the browser talks to MA. Two server-side gates apply to every
 client→MA frame:
 
-1. **Command allowlist** (`services/gateway/ma_allowlist.py`, 47 commands):
+1. **Command allowlist** (`services/gateway/ma_allowlist.py`, 49 commands):
    anything else is answered with
    `{"error_code": "forbidden", "message_id": "<same id>"}` and never forwarded.
 2. **Per-user player scope** (`services/gateway/ma_scope.py`): commands that

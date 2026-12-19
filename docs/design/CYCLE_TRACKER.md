@@ -6,6 +6,16 @@ Phase: DESIGN DOC ONLY. This phase produces a design document. No app code is ch
 
 Status: DESIGN DOC ONLY. Verify and commit only.
 
+> **Historical design record (re-verified 2026-12-18).** All nine phases of this
+> plan were implemented: the cycle tracker lives at `/cycle` (App.tsx; the older
+> `/fitness/cycle` links keep working through the metric-detail wildcard), with
+> `services/health/cycle.py`, `CycleCard.tsx`, partner support in
+> `services/gateway/beloved.py`, and tests `test_cycle.py`,
+> `test_cycle_recording.py` and `CycleTracker.test.tsx`. Fertile windows are
+> deliberately not predicted. The current behavior is documented in
+> [../HEALTH_HUB.md](../HEALTH_HUB.md); route references to `/fitness/cycle`
+> below mean `/cycle`.
+
 ## 0. User request (verbatim)
 
 "make sure we still have a Period Tracker in Health for females, please have a opencode model research the highest rated period trackers across android and apple and learn from their interfaces and features and incorporate that into health (maybe a sub page) only viewable to those who select female in health and are over 10 Years old"

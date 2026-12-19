@@ -102,10 +102,25 @@ events"), and the tab no longer links out to `/calendar` or `/notes` either.
   prompt) and the battery exemption (`LocationBackgroundNotice`, shown on the
   Dashboard and Location panel); `BootReceiver` resumes location sharing and
   chat notifications after a reboot or app update.
-- **Games** (trivia, memory), **Draw together**, **Make music**, **Recipes**,
-  **Voice signatures** and **Calls** (sections below). Bible games and
-  memorisation are linked from the Games tab (`/bible?tab=play`,
-  `/bible?tab=memorize`).
+- **Games** (trivia, memory, Bible trivia), **Draw together**, **Make music**,
+  **Recipes**, **Voice signatures** and **Calls** (sections below). Bible
+  games and memorisation are linked from the Games tab (`/bible?tab=play`,
+  `/bible?tab=memorize`). The arcade shelf, the Family Games collection, live
+  multiplayer rooms, party rooms and the TV stage live in
+  [ARCADE_INTEGRATION.md](ARCADE_INTEGRATION.md) (gateway `/api/arcade/*`).
+- **Family game nights** (`services/execution/handlers/game_nights.py`,
+  gateway `/api/family/game-nights*`): schedule a game night, invite the
+  family and collect RSVPs; notices go through the normal push path
+  (docs/PUSH.md).
+- **Game encouragement** (`services/gateway/games_encouragements.py`): one
+  warm line a day pointing at the Family Games shelf — a favourite or
+  recommended pick, or an invite when family members are playing in an arcade
+  live room right now — inside the person's hour and never in quiet hours.
+- **Offline chat over Bluetooth LE** (`services/gateway/family_mesh.py`,
+  `/api/family-mesh/*`): when Wi-Fi and data are down, phones swap messages
+  for every Talk room they are in over BLE in sealed AES-256-GCM envelopes
+  (the same scheme as the private chat) and hand them to the server later.
+  The parents' end-to-end private chats deliberately stay online-only.
 - **Send to chat** (`components/chat/SendToChat.tsx`): a drawing, Jarvis's
   improved picture or a finished song goes into a conversation the person
   picks, as a Talk attachment (25 MB cap, like the composer).
@@ -117,6 +132,13 @@ events"), and the tab no longer links out to `/calendar` or `/notes` either.
 - No third-party chat-as-a-service (Stream/Sendbird): proprietary, per-seat
   pricing, and the data would leave the house.
 - No bespoke reactions/polls/call stack; Talk ships them.
+
+One open proposal would revisit the chat rule:
+[FAMILY_CHAT_PLAN.md](FAMILY_CHAT_PLAN.md) (2026-11-28, "planning, not
+started") designs a native, local Jarvis family chat — roles from Jarvis
+family roles instead of Talk's creator-is-owner, the same offline BLE mesh,
+cards, Guardian and faith features — to replace Talk. Until that plan is
+decided and built, the rule above stands and Talk remains the chat.
 
 ## Mobile-first checklist (phones and tablets are primary)
 
@@ -341,10 +363,12 @@ checked against the existing profile before it is added, and the audio is still
 never stored.
 
 `sharedllm_speaker_identify` signs a workspace clip the same way and asks
-identity (`POST /api/voice/identify`, internal) who it is: a match needs
-similarity 0.80 and a 0.04 lead over the runner-up, so two family members who
-sound alike come back as "not sure" instead of the wrong name. Nothing in this
-path leaves the server. Calibration and limits are in `services/identity/voice.py`.
+identity (`POST /api/voice/identify`, internal) who it is, so two family
+members who sound alike come back as "not sure" instead of the wrong name.
+Nothing in this path leaves the server. Match thresholds are **calibrated per
+household**, not fixed numbers: [VOICE_RECOGNITION.md](VOICE_RECOGNITION.md)
+is the canonical doc for identification, calibration and limits
+(`services/identity/voice.py`).
 
 ## Make music (shipped)
 

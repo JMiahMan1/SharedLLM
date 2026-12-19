@@ -2,6 +2,15 @@
 
 Branch: feat/weather-redesign. Base: microservices. Phase 1 produces a design doc only; do NOT change app code in this phase.
 
+> **Partly historical design record (re-verified 2026-12-18).** Phases 1-5 were
+> implemented: `pages/Weather.tsx` renders WeatherBanners, WeatherHero,
+> TodayPlanner, ForecastList and DetailTiles, with a WeatherDetailSheet and
+> widget tiers in `components/widgets/WeatherWidget.tsx`. Phase 6 (the
+> satellite/precipitation map) is NOT built, and Phase 7 verification is
+> incomplete. Section 4 remains the feature-loss gate for
+> `services/ui/src/pages/Weather.features.test.tsx` — do not rewrite it. The
+> API and bus behavior is documented in [../WEATHER.md](../WEATHER.md).
+
 Screenshots: 20+ current (2023-2026) screenshots saved outside the repo under /Users/jeremiahsummers/Code/design-refs/weather/, listed with URLs and dates in SOURCES.md in that folder. Apps covered: Google Weather (Pixel), Samsung Weather (One UI 7/8), Apple Weather (iOS), AccuWeather (Android), CARROT Weather (iOS), The Weather Channel (iOS/Android).
 
 ## 1. Patterns to borrow from each researched app

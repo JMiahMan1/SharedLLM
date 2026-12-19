@@ -1,5 +1,15 @@
 # Media Overhaul: Remaining Backlog
 
+> **Status 2026-12-18.** Phases 3-7 have shipped (frontend target architecture,
+> backend target architecture, signed media tokens, the media UI overhaul, the
+> hermetic E2E suite — see the phase checklists in Section 8 and
+> `docs/MEDIA_OVERHAUL_QA.md`, 53/53 UX rows PASS). What remains open is the
+> **Phase 8 device checklist** (real-phone checks: background-playback
+> swipe-away, home-screen widget transport) and the **Phase 9 release** (full
+> hermetic E2E run plus one `LIVE=1` run, UI version bump). Both are also
+> tracked in `docs/PENDING_TASKS.md`. The 2026-10-15 status block below is
+> kept for history.
+>
 > **Status 2026-10-15.** Phases 0-2 are done (P0-T3 ... P2-T34 in `git log`:
 > test infrastructure, all security bugs BUG-01...09, backend bugs BUG-10...33,
 > the unified `/api/media/*` endpoints, the event stream and the schema
@@ -24,8 +34,9 @@
 > browser's Sendspin player only starts for "This device". Ledger rows
 > below are marked. Phase 4 shipped (2026-10-22, `538315bc`): the global
 > MiniPlayer, now-playing sheet with sleep timer, output picker, queue,
-> keyboard shortcuts and the hermetic end-to-end suite. What follows is the
-> plan for the remaining phases 3 and 5-9.
+> keyboard shortcuts and the hermetic end-to-end suite. (At the time, phases 3
+> and 5-9 were still planned; all but the Phase 8 device checklist and the
+> Phase 9 release have since shipped.)
 
 ---
 
@@ -129,7 +140,7 @@ Paths are relative to `services/ui/src/`.
 | BUG-47 | P1 | `maWebPlayer.ts:509-513,613` | **Fixed 2026-10-15**: volume read from a ref on (re)connect. Stale closure resets volume to 70 on reconnect | Read from a ref/store. Unit test |
 | BUG-48 | P1 | `maWebPlayer.ts:372-374` | **Fixed 2026-10-24**: a timed-out call removes its listener (2026-10-15), and calls still waiting when the connection closes are rejected at once (`pendingRpcRef`, `maWebPlayer.rpc.test.ts`). JSON-RPC timeout leaks listeners; pending calls are never rejected on close | Pending map keyed by `message_id`; reject all on close. Unit test |
 | BUG-49 | P1 | `maWebPlayer.ts:437-440,498-504,602-612,1019-1027` | **Fixed 2026-10-15**: one teardown closes both sockets and removes the `<audio>` element. `<audio>` element leaked on every retry/disconnect; Sendspin WS left open on failure | Exactly one audio element, owned by the engine. Unit test: 3 connect/disconnect cycles -> 1 `<audio>` in the DOM |
-| BUG-50 | P1 | `maWebPlayer.ts:521-561` | **Fixed 2026-10-15**: backoff reconnect drives `CONNECTING/CONNECTED/RECONNECTING/FAILED` (`test/maWebPlayer.test.ts`). No auto-reconnect; `connectionState` only ever becomes CONNECTED | Exponential backoff reconnect (1s, 2s, 4s ... max 30s, with jitter) that drives `CONNECTING/CONNECTED/RECONNECTING/FAILED`. Unit test with fake timers |
+| BUG-50 | P1 | `maWebPlayer.ts:521-561` | **Fixed 2026-10-15**: backoff reconnect drives `CONNECTING/CONNECTED/RECONNECTING/FAILED` (`services/ui/src/test/maWebPlayer.test.ts`). No auto-reconnect; `connectionState` only ever becomes CONNECTED | Exponential backoff reconnect (1s, 2s, 4s ... max 30s, with jitter) that drives `CONNECTING/CONNECTED/RECONNECTING/FAILED`. Unit test with fake timers |
 | BUG-51 | P1 | `maWebPlayer.ts:285-288,313-314,291` | Previous track's art/title sticks; favorite never applied (`null` vs `undefined`) | Replace metadata wholesale on a track change. Unit tests on the event reducer |
 | BUG-52 | P1 | `maWebPlayer.ts:262,268` | Player-id filter uses `includes` both ways | Strict equality. Unit test |
 | BUG-53 | P1 | `maWebPlayer.ts:726,744,762,787,804` | Transport sends with `expectResult=false` -> MA errors are swallowed | Await results; surface a toast. Unit test |
@@ -519,7 +530,7 @@ Plain TS classes, no React:
 
 ### 6.7 MediaSession (web and Android WebView)
 In `mediaSession.ts`, subscribed to the store:
-- `metadata`: title, artist, album, `artwork: [96,192,256,512].map(s => ({src: proxiedArtworkUrl(img, s), sizes:`${s}x${s}`, type: 'image/jpeg'}))`. It must go through the proxy (BUG-56).
+- `metadata`: title, artist, album, `` `artwork: [96,192,256,512].map(s => ({src: proxiedArtworkUrl(img, s), sizes:`${s}x${s}`, type: 'image/jpeg'}))` ``. It must go through the proxy (BUG-56).
 - `playbackState` mirrors the status.
 - `setPositionState({duration, position, playbackRate})` on every position anchor change. Skip it for live streams.
 - Handlers: `play`, `pause`, `stop`, `previoustrack`, `nexttrack`, `seekto`, `seekbackward` (15s), `seekforward` (30s). Wrap each `setActionHandler` in try/catch (not every browser supports every action).
@@ -616,7 +627,7 @@ player scope, the unified endpoints and the schema contract test. Details:
 
 ### Phase 3: Frontend foundations (no visual change yet)
 - P3-T1 `features/media/format.ts` + tests (BUG-41). Replace the `formatTime` copies in `Media.tsx` and `ActiveMediaWidget.tsx`. **Done 2026-10-24:** `format.ts` (`formatDuration` `H:MM:SS`/`--:--`, `formatRemaining`, `formatTimeLeft`, `spokenDuration`, `normalizePlayedAt`, `formatTimeAgo`) and `log.ts` (`mediaLog`, BUG-70) with `__tests__/format.test.ts`; the page, sheets, queue and dashboard widget use it.
-- P3-T2 `types.ts`, `api/keys.ts`, `api/client.ts`, `api/queries.ts` + tests with msw (BUG-62/63). **Done 2026-10-24:** `api/keys.ts` (one `mediaKeys` factory), `api/client.ts` (typed `home`/`search`/`item`/`library`/`favorites`/`abs/progress` wrappers on the shared axios client; the older per-service calls stay on `services/api.ts`), `api/queries.ts` (shared defaults, 250 ms debounced search with `keepPreviousData`, infinite library paging). The page and the explorer use them, so `['ma-playlists']` is one cache entry. The e2e/msw fixtures for the unified endpoints now carry the gateway's real shapes and are schema-checked in `__tests__/queries.test.tsx`. `types.ts` keeps the wire types; the Section 6.3 domain types arrive with the store (P3-T5).
+- P3-T2 `types.ts`, `api/keys.ts`, `api/client.ts`, `api/queries.ts` + tests with msw (BUG-62/63). **Done 2026-10-24:** `api/keys.ts` (one `mediaKeys` factory), `api/client.ts` (typed `home`/`search`/`item`/`library`/`favorites`/`abs/progress` wrappers on the shared axios client; the older per-service calls stay on `services/ui/src/services/api.ts`), `api/queries.ts` (shared defaults, 250 ms debounced search with `keepPreviousData`, infinite library paging). The page and the explorer use them, so `['ma-playlists']` is one cache entry. The e2e/msw fixtures for the unified endpoints now carry the gateway's real shapes and are schema-checked in `__tests__/queries.test.tsx`. `types.ts` keeps the wire types; the Section 6.3 domain types arrive with the store (P3-T5).
 - P3-T3 `engine/maRpc.ts` + tests (BUG-46/48/50/52/53). **Done 2026-10-24:** `MaRpc` (shared connect promise, pending map with per-call timeouts, every waiting call failed on close, `onEvent` with MA's `object_id`, `onUnexpectedClose`) and `eventIsForPlayer` (strict ids, BUG-52) with `__tests__/maRpc.test.ts`. It is now the web player's only JSON-RPC code (the hook's own socket handling and `sameId` are gone), and transport commands wait for MA's answer and toast a refusal (BUG-53). Superseded detail: reconnect/backoff (BUG-50) stays in `useMAWebPlayer`, which must bring the control and audio sockets back together. Remote speakers keep `sendMaRemoteCommand`, which is REST through the gateway (`POST /api/media/ma-command`), not a second JSON-RPC client. Hermetic mocks now match server paths by pathname, because the `**/api/**` glob also caught Vite's `src/features/media/api/*.ts` modules.
 - P3-T4 `engine/sendspinEngine.ts` + `sendspinInternals.ts` + tests (BUG-47/49). **Done 2026-10-24:** `sendspinInternals.ts` is the only code touching sendspin-js private fields (`core.wsManager.ws`, `scheduler`), with a shape test against the real library (vitest now inlines it); `sendspinEngine.ts`'s `SendspinAudioOutput` owns the single `<audio>` element and the one `unlock()` (BUG-49: three connect/disconnect cycles leave one element). `@sendspin/sendspin-js` is pinned to exactly 3.2.0. Superseded detail: the connection lifecycle stays in `useMAWebPlayer` rather than moving into a non-React class; BUG-47 (volume from a ref on reconnect) was already fixed there.
 - P3-T5 `store/mediaStore.ts` + `ingest` reducer + tests. Include a table-driven test with ≥15 event sequences covering track change, position anchors (BUG-45), volume grace, metadata replacement (BUG-51), favorite, player going unavailable, and queue updates. **Done 2026-10-24:** `store/ingest.ts` (pure reducer for the status poll, MA player list, event-stream snapshot/player/queue events; position anchors with `livePosition`, 1.5 s volume grace, wholesale metadata on a track change, identical updates keep the same object), `store/mediaStore.ts` (zustand: active output, follow-a-playing-speaker until picked, pending keys, sheet flags, event-stream state, recent searches; persists only output choice and searches) and `store/selectors.ts` (`deviceOptions` dedupe, `playingElsewhere`). `__tests__/mediaStore.test.ts` has 18 table-driven sequences. The Media page's own device state, polling, 4 s volume grace and 1 s position tick are gone: it reads the store, `engine/statusFeed.ts` feeds it, and `engine/useLivePosition.ts` runs the clock. Superseded detail: this device's playback is not mirrored into `nowPlaying`; `useMAWebPlayer` stays its single source, and favorites live on Music Assistant (`/api/media/favorite`), not in the store.
@@ -767,7 +778,7 @@ Rules for tests:
 - [ ] The Section 9.4 checklist is fully passed and recorded
 - [ ] `pages/Media.tsx` < 30 lines; no file in `features/media` > 400 lines
 - [ ] No `console.log` in `features/media` except via `mediaLog`
-- [ ] No API key in any URL (`grep -rn "token=\${" services/ui/src` only finds the `mt=` media-token builder)
+- [ ] No API key in any URL (search `services/ui/src` for the legacy `token=` template-literal builder; only the `mt=` media-token builder may appear)
 - [ ] `docs/MEDIA_PLAYER.md`, `docs/api_reference.md`, and `docs/MEDIA_UPSTREAM_API_NOTES.md` are up to date
 
 ---

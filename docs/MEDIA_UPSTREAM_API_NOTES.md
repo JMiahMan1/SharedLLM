@@ -20,7 +20,9 @@ service.
 - **Live verification 2026-10-05:** fetched
   `http://<mass_url>/api-docs/commands.json` from the running MA instance
   (reachable at `http://ha.example.com:8095`). It lists 310 commands. All 47
-  allowlisted names exist upstream (`missing upstream: []`), every one is
+  allowlisted names at the time (the allowlist has since grown; the current
+  count is in `services/gateway/ma_allowlist.py`) exist upstream
+  (`missing upstream: []`), every one is
   `authenticated: true`, and MA marks them with the expected scopes
   (`players.read|control`, `queues.read|control`, `library.read|write`).
   Parameter names captured for the per-user player scope: `player_id`,

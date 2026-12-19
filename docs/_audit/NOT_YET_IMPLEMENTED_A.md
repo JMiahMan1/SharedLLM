@@ -2,6 +2,13 @@
 
 Generated: 2026-12-02 (branch `docs/audit-a`, worktree `docs-audit-a`). Verified against current code in this worktree; file paths are relative to the repo root unless noted. This report replaces any earlier draft.
 
+> **Historical snapshot (kept for traceability).** This is a point-in-time audit
+> of the `docs/audit-a` worktree, not a live status board. Some rows are
+> superseded on `microservices` — for example, the row claiming
+> `docs/FAMILY_CHAT_PLAN.md` is missing was true in that worktree but the file
+> exists on `microservices`. Current status lives in `docs/FEATURE_MAP.md` and
+> `docs/PENDING_TASKS.md`.
+
 ## Summary (by status)
 
 | Status | Count (items listed) |

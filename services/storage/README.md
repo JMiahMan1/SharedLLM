@@ -102,5 +102,5 @@ to the designated provider path.
 
 Relevant tests live under:
 
-- `services/tests/test_storage.py`
+- `services/storage/tests/` (unit tests for the storage service itself)
 - `services/tests/test_storage_advanced.py`

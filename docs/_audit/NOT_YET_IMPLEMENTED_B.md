@@ -5,6 +5,12 @@ Branch: docs/audit-b
 Base: microservices
 Scope: docs listed in brief_docs_audit_b.md (home, devices, voice, infrastructure) and related service READMEs.
 
+> **Historical snapshot (kept for traceability).** This is a point-in-time audit,
+> not a live status board. Some rows are superseded on `microservices` — for
+> example, "Continuous on-device wake word on phone" shipped in `62b9afb43`
+> (2026-12-13), after this audit. Current status lives in `docs/FEATURE_MAP.md`
+> and `docs/PENDING_TASKS.md`.
+
 Status legend: Not started | Partial (what exists) | Done (doc fixed) - feature is implemented; documentation was corrected.
 
 | Feature | Source doc / section | Status | Evidence (code/doc paths) | Size | Privacy / safety notes |

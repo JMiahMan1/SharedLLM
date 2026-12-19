@@ -8,10 +8,14 @@ Google.
 
 ## Data sources
 
-- **Home Assistant** (`HA_URL` / `HA_TOKEN` from Identity via
-  `resolve_runtime_config`): `person` / `device_tracker` states, `zone`
-  geofences ("Places"), Recorder history for replay, `device_tracker.see` for
-  pushes. Called with the insecure pooled client (HA uses a self-signed cert).
+- **Home hub** (Home Assistant or HomeHub, whichever is configured —
+  `_hub_kind()` in `services/geo/main.py` answers `home_assistant` or
+  `homehub`; the hub token is the household HA token while one is set,
+  otherwise the hub's own login, which only ever goes to `HOMEHUB_URL`):
+  `person` / `device_tracker` states, Recorder history for replay,
+  `device_tracker.see` for pushes. Called with the insecure pooled client
+  (HA uses a self-signed cert). Places/zones do **not** come from here —
+  every place is a HomeHub zone (see "Places" below).
 - **The Jarvis app**: phones post GPS to `POST /api/users/{user}/location`
   (gateway → Identity), which stores `user_location:{user}` and forwards to
   HA and to geo (`/people/{id}/record`). The Android app's native
@@ -36,7 +40,10 @@ Google.
 | Place reminders | `GET /place-reminders?user=`, `POST /place-reminders?user=` `{zone, on: arrive\|leave, title, url?}`, `DELETE /place-reminders/{id}?user=` (internal secret; gateway `/api/geo/place-reminders`, always the caller). A note's "when I get home" reminder, rung once by that person's own arrival or departure (docs/NOTES.md) |
 | Trips | `GET /trips`, `GET/PATCH /trips/{id}`, `PATCH /trips/{id}/share`, `GET /trips/{id}/route`, `GET /trips/{id}/locations`, `GET /locations/suggestions` |
 | Steps and metrics | `POST/GET /steps`, `GET /steps/sources`, `GET /steps/ranges`, `GET/PUT /steps/goal`, `GET /metrics/ranges`, `GET /metrics/catalog`, `GET /events` |
-| Workouts | `GET /workouts`, `POST /workouts/start`, `GET /workouts/active`, `POST /workouts/stop`, `GET /workouts/{id}/route` |
+| Workouts | `GET /workouts`, `POST /workouts/start`, `GET /workouts/active`, `POST /workouts/stop`, `GET /workouts/{id}/route`, `POST /workouts/import` (gateway `/api/geo/workouts/import`; workouts the caller's phone read from Health Connect, for the caller only) |
+| Person watches | `GET/POST /person-watches`, `DELETE /person-watches/{watch_id}` (gateway `/api/geo/person-watches`). A one-shot watch on one person; expires the day after it is set (`geo/person_watches.py`) |
+| Proximity | `GET /proximity/near`, `GET /proximity/config`, `POST /proximity/key/rotate`, `POST /proximity/{user}` (gateway `/api/geo/proximity*`). BLE "travelling together" bands — next to you / same room / nearby, never metres (`geo/proximity.py`; guardian UI `NearbyChildCard.tsx`) |
+| Meetup and driving | `GET /meetup`, `POST /driving-events`, `GET /people/{user}/driving`, `GET /people/{user}/heading`, `GET /people/{user}/day`, `GET /city-name`, `GET /places/nearby` |
 | Goals, achievements, stars | `GET/PUT /goals`, `GET /achievements`, `GET /points`, `GET/POST /api/geo/stars` (`docs/ACHIEVEMENTS.md`) |
 | Sharing | `GET /activity/summary`, `GET /activity/feed` (consent-gated) |
 | Trends | `GET /trends/activity` (read-only), `POST /trends/activity/analyze` (explicit opt-in, per-user lock) |
@@ -133,7 +140,8 @@ costs do not change when gas moves.
 
 | Setting | Source | What |
 |---|---|---|
-| `HA_URL`, `HA_TOKEN` | Identity | Home Assistant |
+| `HA_URL`, `HA_TOKEN` | Identity | Home Assistant (hub token while one is set) |
+| `HOMEHUB_URL` | compose env | HomeHub base URL; required for places (`hub_places.py` raises `PlacesUnavailable` without it) |
 | `OSRM_URL`, `OSRM_FOOT_URL` | compose env | road / foot routing |
 | `NOMINATIM_URL` | compose env | self-hosted geocoding (public Nominatim is the fallback outside the import) |
 | `FAMILY_CHAT_TOKEN` | env | room for achievement cards (silent when unset) |
@@ -157,8 +165,9 @@ routed via Caddy `:8009`.
 
 ## Clients
 
-- **In-app** (React): Leaflet maps (`components/geo/LiveFamilyMap.tsx`,
-  `MiniRouteMap.tsx`, `TripLocationsMap.tsx`). Freshness: live < 2 min, recent
+- **In-app** (React): MapLibre GL maps (`components/geo/LiveFamilyMap.tsx`,
+  `MiniRouteMap.tsx`, `TripLocationsMap.tsx`, shared style in
+  `lib/vectorMap.ts`; see `docs/MAP_GAPS.md`). Freshness: live < 2 min, recent
   < 15 min, last seen up to 24 h (dimmed pin); members within 60 m cluster;
   the map starts at the home zone and auto-fits once. The UI reads positions
   from `GET /api/users/location/all` (signed-in members only, as is
@@ -174,14 +183,17 @@ routed via Caddy `:8009`.
   only; browsers use the Caddy-served public demo at `/tiles/`
   (`services/geo/static/vector.html`).
 
-## Why Home Assistant and not Traccar
+## Why the home hub and not Traccar
 
-HA was already deployed and its companion app pushes GPS/battery. Traccar
-(Apache-2) stays the documented upgrade path if HA's sharing/geofence model
-proves insufficient; HA has a `traccar_server` integration, so clients would
-not need rework.
+The household hub was already deployed and its companion app pushes
+GPS/battery, so geo treats it as first-class: `_hub_kind()` answers
+`home_assistant` or `homehub`, and `_hub_target()` prefers the household HA
+token while one is configured and otherwise uses the hub's own login
+(which never goes to `HA_URL`). Traccar (Apache-2) stays the documented
+upgrade path if the hub's sharing/geofence model proves insufficient; HA has
+a `traccar_server` integration, so clients would not need rework.
 
 ## License notes
 
-Leaflet: BSD-2 · MapLibre GL JS: BSD-2 · OSM data: ODbL · OSRM: BSD-2 ·
+MapLibre GL JS: BSD-2 · OSM data: ODbL · OSRM: BSD-2 ·
 Nominatim: GPL-2 · HA core: Apache-2.

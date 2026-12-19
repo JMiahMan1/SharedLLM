@@ -178,10 +178,12 @@ redis-cli ZRANGE raven:inference_queue 0 -1 WITHSCORES
 
 # View processing jobs
 redis-cli LRANGE raven:inference_processing 0 -1
-
-# Check running Raven mission
-redis-cli GET raven:preemption  # Not used currently
 ```
+
+The mission registry is per process (`services/gateway/messaging.py`); the
+pause flag for one mission lives in its Redis key
+`raven:mission:pause:<mission_id>` (`PREEMPTED`, or `PAUSED` for a user
+pause). There is no global `raven:preemption` key.
 
 ### Logs to Watch
 ```
