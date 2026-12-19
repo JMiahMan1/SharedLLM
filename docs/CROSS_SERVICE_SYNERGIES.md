@@ -1,0 +1,255 @@
+# Cross-service synergies: flows that combine Jarvis services
+
+Companion to [FEATURE_MAP.md](FEATURE_MAP.md) and [PENDING_TASKS.md](PENDING_TASKS.md).
+Jarvis is a service-oriented stack; the most valuable next features are rarely
+one service's work — they are wires between services that already exist. Each
+synergy below names the services, what is already wired, what is missing, and
+the concrete next step (with the PENDING_TASKS item it belongs to).
+
+Statuses reference the feature map; nothing here is built until the owning
+task says so.
+
+## 1. Alarm / timer → announcement → push → quiet hours
+
+**Services:** automation, execution, telemetry, identity, homehub.
+
+**Already wired:** a fired timer rings the owner's phone (push priority 5)
+with Stop/Snooze/+1min callbacks, syncs an LED countdown to Echo satellites,
+and can trigger an ESPHome speaker alert. Weather notices already respect
+quiet hours (10 PM–7 AM).
+
+**Missing:** one quiet-hours rule shared by timers, announcements, intercom,
+and push; a retry/digest path when a speaker was offline; progressive
+wake-ups (volume ramp, favorite music/radio) for morning alarms.
+
+**Next step:** the shared quiet-hours helper + announcement outbox (P0 items
+"Quiet hours beyond weather notices" and "Announcement failure handling"),
+then a `wake_style` field on alarms (gradual/standard/emergency) consumed by
+`_announce_one`. Emergency style bypasses quiet hours and repeats until
+acknowledged — the safety-critical case first.
+
+**Why it matters for the family:** a woken child hears a gentler alarm; a
+safety alert never waits for a quiet-hours window; nobody wonders whether the
+announcement actually reached the room.
+
+## 2. Sound events → priority announcements → parent push
+
+**Services:** homehub, execution, telemetry.
+
+**Already wired:** `sound_guard.py` corroborates sounds over a 15 s window;
+the announcement stack can target any speaker and push to phones; HA-outage
+direct routes keep announcements working when HA is down.
+
+**Missing:** the mapping from detected sound (smoke, CO, glass break, baby,
+water leak) to an announcement + push, with emergency quiet-hours bypass.
+
+**Next step:** P0 "Sound-event recognition → announcements": a small event
+catalog (sensor entity → sound class → announcement template → push category),
+scoped to entities the household actually has, tested through the same
+HA-outage paths as ordinary announcements.
+
+## 3. Family devotion verse → chat thread → calendar → spoken rhythm
+
+**Services:** bible, gateway, execution (chat/announce), ui.
+
+**Already wired:** verse of the day (deterministic, `votd.py`), devotionals
+with cadence, reading plans with reminders, verse-share to chat, the TTS
+chain, and the family hub.
+
+**Missing:** a devotion *thread* — the verse posted once daily to a family
+surface with a place to respond, optionally read aloud at a set time.
+
+**Next step:** interim: a daily verse card posted to the family chat via the
+existing Talk card path (`post_card`) by the background worker, plus an
+optional spoken announce at family-worship time. Full version: the devotion
+thread in the native chat plan (P1 "Family devotion thread"; `docs/
+FAMILY_CHAT_PLAN.md` phase 4). Keep it voluntary and gentle — a rhythm, not
+a chore.
+
+## 4. Meal plan → shopping list → calendar → health & nutrition
+
+**Services:** execution (recipes/meal plan), gateway (cookbook), health,
+geo (steps/challenges), ui.
+
+**Already wired:** meal plan + shopping list + imports (RECIPES.md phases
+0–11), family cookbook, Skylight write-through for chores/stars, health
+challenges (cook_nights kind), recipe nutrition data in the UI.
+
+**Missing:** the loop closing — plan suggestions informed by nutrition
+targets, cook_nights challenge credit when a planned meal is cooked, and the
+week's meals visible on the family calendar/kiosk.
+
+**Next step:** P1 "Collaborative meal planning": a weekly suggestion endpoint
+(cookbook + nutrition targets + family preferences), cook confirmation from
+the Skylight chore completion or a chat card crediting cook_nights stars, and
+a calendar feed of planned dinners. Depends on: the open Phase 11 nutrition
+targets item in RECIPES.md.
+
+## 5. Health reminder → push controls → challenge → celebration
+
+**Services:** health, automation, telemetry, geo.
+
+**Already wired:** health profiles/metrics/steps, challenge kinds
+(water/sleep/cook/step days), the automation scheduler, the push stack with
+category preferences, and the stars/achievements ledger.
+
+**Missing:** coaching nudges on the event bus and challenge completion
+celebrating where it is seen (family hub, satellite announce option).
+
+**Next step:** P1 "Coaching/reminders": a health→automation rule type
+(daily/interval, per-person, quiet-hours aware) that posts a nudge push and,
+on challenge completion, grants stars and posts a family-hub celebration card.
+Privacy rule: health nudges go to the individual; only challenge *results*
+are family-visible, and only with the member's consent setting.
+
+## 6. Beloved / couple reminder → private chat → push
+
+**Services:** gateway (beloved, private_chat), telemetry, ui (Android).
+
+**Already wired:** the sealed private chat, daily encouragements (quiet
+22–07), daily study, cycle support (opt-in), special-day reminders (Android),
+reply reminders, and the push stack.
+
+**Missing:** a couple-planned event (date night, anniversary, prayer time)
+that flows Beloved → Just us calendar → private-chat card → gentle push, all
+inside the sealed boundary.
+
+**Next step:** P1 "Date-night planning + reminders": pick from the date ideas,
+save to Just us, post a card in the private chat, remind both partners
+(device-side where possible). Hard boundary, unchanged: admins excluded,
+server sees metadata only, nothing leaves the sealed space.
+
+## 7. Prayer request → family hub → notification → answered history
+
+**Services:** bible (proposed home), gateway, execution (chat/cards),
+telemetry.
+
+**Already wired:** the family hub, chat cards, push categories, and the
+bible service's consent-gated sharing patterns (Bible activity feed).
+
+**Missing:** household prayer requests with a "praying" tap, an answered
+mark, and a kept history — the household's testimony log.
+
+**Next step:** P1 "Household prayer requests": smallest version first — a
+bible-service table + family-hub card + push to opted-in family members;
+answered prayers move to a visible history (kids can see and celebrate
+answers). Visibility follows the consent pattern already used for the Bible
+activity feed.
+
+## 8. Achievements / chores → Skylight + calendar → family celebration
+
+**Services:** geo (stars), execution (Skylight), gateway, ui.
+
+**Already wired:** the stars ledger with Skylight write-through, 19 geo +
+22 bible achievement badges, Skylight chore management, game nights, and the
+announcement stack.
+
+**Missing:** chore completion automatically crediting stars and a periodic
+family celebration digest (week's stars, new badges, upcoming birthdays).
+
+**Next step:** P1 "Allowance/chore/stars economy": recurring allowance rules
+on the stars ledger + a Sunday-evening family digest card (hub + optional
+announce). Keep the tone celebratory, never comparative — every member's
+effort named, mistakes not.
+
+## 9. School / family calendar → kiosk → screen-time requests
+
+**Services:** execution (calendar), gateway (Guardian), ui (DisplayKiosk),
+homehub.
+
+**Already wired:** the shared calendar (Nextcloud/Skylight/iCal), leave-by
+calculations, the Jarvis Head / DisplayKiosk face, Guardian's read-only
+parent view, and the offline screen-time guard.
+
+**Missing:** today's schedule + chores on the kiosk screen, and a kid's
+screen-time request appearing as a Guardian card (today it has no surface
+until the native chat exists).
+
+**Next step:** P1 "Household meeting mode" + kids section: kiosk widget
+reading the same calendar feed the phone uses; screen-time requests routed to
+the parents' existing guardian notice path (push + hub card) in the interim.
+
+## 10. Presence / location → security mode → announcements → automations
+
+**Services:** geo, telemetry, automation, homehub, execution.
+
+**Already wired:** family presence with 90 s batching, On-my-way/SOS/battery
+alerts, the automation event bus, device tracking (code exists, unwired), and
+the announcement stack.
+
+**Missing:** device arrival/departure events on the bus; presence-driven
+scenes (welcome-home announce, away-mode security) that respect who is
+actually home.
+
+**Next step:** P0 "Device telemetry: wire up what exists" first (the tracker
+is written but not mounted); then a presence rule type in the automation
+service (arrival/departure + person filter) dispatching to the allowlisted
+services. Safety note: presence-driven locks stay under entity protection —
+a locked entity never moves on a presence rule without an explicit grant.
+
+## 11. Media target resolver + satellite announcements + multi-room
+
+**Services:** execution (playback_target, announce), homehub, gateway.
+
+**Already wired:** capability-aware playback-target resolution (RBAC-safe),
+the MA group commands, satellite alarms, and the Echo ring/sound guard.
+
+**Missing:** announcements that automatically pick the *best* speaker per
+room (capability + volume + who's home), and multi-room "announce everywhere
+someone is" that joins groups correctly.
+
+**Next step:** extend `announce_targets.py` to consult the capability index
+already used by `playback_target.py`, so "announce to the kitchen" resolves
+to a real playable target instead of a hardcoded entity; log the resolution
+path for the diagnostics dashboard (P2).
+
+## 12. Unified login / RBAC across all services
+
+**Services:** identity, gateway, every service.
+
+**Already wired:** strict identity resolution (no anonymous fallback),
+per-user credentials with shared grants, linked accounts (HomeHub sync,
+Spotify), capability policies, guardian read-only mode, entity protection.
+
+**Missing:** delegated permissions per persona (guest = chat-only, kid =
+Guardian-limited, partner = Beloved-only) resolved in one place, so every
+service enforces the same rules without re-deriving them.
+
+**Next step:** P2 "Unified login/SSO": model personas as role bundles in
+identity; gateway resolves the bundle once per request and passes claims
+down; services keep their existing internal-secret checks as defense in
+depth. Depends on: the guest-role work (P1 family collaboration).
+
+## 13. Weather events → household rhythm
+
+**Services:** gateway (weather), execution (weather_bus), automation,
+homehub.
+
+**Already wired:** weather alerts API, the Redis weather event stream,
+quiet-hours notices, and the announcement stack.
+
+**Missing:** weather as an automation trigger (storm warning → close covers /
+announce; cold snap → watering pause reminder for the garden service) and
+garden-aware suggestions.
+
+**Next step:** a weather rule type on the automation bus consuming
+`weather:events`, dispatching to execution/homehub/garden within the existing
+allowlist. Small, safe, and it makes the garden + weather + announce services
+work as one household rhythm.
+
+---
+
+## How to pick from this list
+
+1. Safety and parity first (P0 items in
+   [PENDING_TASKS.md](PENDING_TASKS.md)) — broken wires before new ones.
+2. Then the family/faith/marriage/kids deepenings (P1) that match the
+   household's current season.
+3. Platform and fun (P2) when there is slack — including the ones that are
+   just joy: quiz nights, karaoke on the TV stage, a joke library the kids
+   will quote all week.
+
+Every synergy above reuses shipped services; none asks for a new platform.
+When one ships, update its row in [FEATURE_MAP.md](FEATURE_MAP.md), move the
+task out of [PENDING_TASKS.md](PENDING_TASKS.md), and note the wire here so
+the next idea starts from it.

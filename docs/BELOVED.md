@@ -13,7 +13,8 @@ chat is unlocked.
 |---|---|
 | **Us** (home) | Both spouses' profile pictures side by side, their names, how many days they have been married (and the years and months), a cover photo they choose, the next milestone and the next special day, today's verse, the latest love note, and a **Thinking of you** button that sends a heart to the other phone. |
 | **Days** | The wedding anniversary, both birthdays, their children's birthdays ("Sky's 9th birthday"), the first date, and any days of their own (yearly or once), each with a countdown and, for the coming week, that day's weather. Milestones are added automatically: every 100 days to 1,000, every 500 to 10,000, then every 1,000, plus every yearly anniversary. A 29 February date is kept on 28 February in other years. |
-| **Today** | A verse (fetched from the family's Bible service), a short devotion and prayer, and a question to talk about together. Each spouse can mark it done and write an answer the other can read. The same content shows on both phones for a given calendar day. |
+| **Today** | A verse (fetched from the family's Bible service), a short devotion and prayer, and a question to talk about together. Each spouse can mark it done and write an answer the other can read. The same content shows on both phones for a given calendar day. With the optional daily study on, Today also carries a short study from the books the couple chose (see below). |
+| **Cycle support** | When the wife has cycle tracking enabled in Health Hub, the husband's Beloved page shows a gentle daily summary — phase and tips only, never raw logs, and opt-in on her side (see below). |
 | **Notes** | Love notes (the other spouse is told one arrived) and prayer requests for each other, with "Prayed for this" counts and answered-prayer tracking (with how it was answered). |
 | **Dates** | 54 date night ideas (at home, out, outdoors, serving together, faith), a fresh handful each day; tap one to suggest it to your spouse, mark it done, or suggest your own. |
 | **Just us** | The couple's own private calendar (a moon on the tab). See below. |
@@ -271,13 +272,37 @@ This needs a new APK (built by CI): the reminder plugin and receiver
 channel and sound, so they need nothing new. On an older APK everything works
 except reminders, and Our details says the app needs an update for them.
 
+## Daily study and cycle support
+
+Two shipped features the table above only summarises:
+
+- **Daily study** (`services/gateway/beloved_studies.py`,
+  `beloved_study_queue.py`, `beloved_catalog.py`; routes in `beloved.py`:
+  `/study/today`, `/study/generate`, `/study-sources`, `/calibre-books`):
+  the couple chooses books from the household Calibre library (or switches the
+  feature off), and each day a short study is prepared from a chosen book's
+  excerpt plus a Bible passage, written by the local model. It needs the local
+  model and a configured Calibre library; without them the Today devotion
+  stays the ordinary one. UI: `BelovedStudyBooks.tsx` with
+  `lib/beloved/studies.ts`; tests `test_beloved_studies.py` and
+  `test_beloved_study_queue.py`.
+- **Cycle support** (`beloved.py` `_wife_cycle_support`; gateway
+  `/api/beloved/cycle-support-status`): when the wife has cycle tracking
+  enabled and applicable in Health Hub (see [HEALTH_HUB.md](HEALTH_HUB.md)),
+  the husband's view shows a daily summary — phase and tips only. Only safe
+  summary fields cross the boundary; raw logs never leave the health service,
+  and the whole feature is opt-in on her side.
+
 ## Files
 
 - Server: `services/gateway/beloved.py`, `private_chat.is_couple`,
-  `services/gateway/beloved_encouragements.py`, tests in
-  `services/gateway/tests/test_beloved.py` and
-  `services/gateway/tests/test_beloved_encouragements.py`.
+  `services/gateway/beloved_encouragements.py`, `beloved_studies.py`,
+  `beloved_study_queue.py`, `beloved_catalog.py`, tests in
+  `services/gateway/tests/test_beloved.py`,
+  `test_beloved_encouragements.py`, `test_beloved_studies.py` and
+  `test_beloved_study_queue.py`.
 - App: `services/ui/src/lib/beloved/` (dates, days, content, records,
-  reminders, access, with `beloved.test.ts`),
+  reminders, access, activity, studies, tips, sections, children, sky,
+  justus, with `beloved.test.ts` and companions),
   `services/ui/src/components/chat/beloved/`, `plugins/belovedReminders.ts`,
   `e2e/layout/beloved.spec.ts`.

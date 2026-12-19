@@ -1,14 +1,366 @@
-# Pending Tasks
+# Pending tasks: the backlog of open work
 
-The one backlog for work that is **not done yet**. Verified against the code
-on 2026-10-26. When something here ships, delete it; history lives in git.
+Verified against the code on 2026-12-18 (HEAD `b9c75fad0`). This is the single
+backlog of open work; the shipped-state picture lives in
+[FEATURE_MAP.md](FEATURE_MAP.md), and ideas that combine services live in
+[CROSS_SERVICE_SYNERGIES.md](CROSS_SERVICE_SYNERGIES.md).
 
-## Media player
+Priorities:
 
-- Background playback on a real phone: the native hand-off (P8-T2) is built
-  and emulator-verified; it still needs the swipe-away check on a phone with
-  the live server, and the home-screen widget's transport on a real phone.
-- The rest of `docs/MEDIA_OVERHAUL.md`: the Phase 8 device checklist and
-  Phase 9 (release: the full hermetic E2E and one `LIVE=1` run).
-  Phases 3, 4 and 5, P6-T1 to P6-T5 and P7-T1 to P7-T5 have shipped
-  (P6-T5 and P7-T3 to P7-T5 shipped 2026-10-25 in `0316f940`).
+- **P0 — safety & parity.** Things that protect the family, or where a shipped
+  feature is broken/unfinished in a way users can hit today.
+- **P1 — family, faith, marriage, kids.** Deepening the household rhythms this
+  stack exists to support.
+- **P2 — platform & fun.** Infrastructure polish and delight.
+
+Every item says what can actually be done, who owns it, and what it depends
+on. Point-in-time audit snapshots (`docs/_audit/`) fed this list; where they
+disagree with the code, the code wins.
+
+## P0 — safety & parity
+
+### Media overhaul, phase 8: real-device checks (ui / Android)
+
+- Background playback on a real phone: the native hand-off
+  (`NativeSendspinPlayer`, `MediaPlaybackService`) is built and
+  emulator-verified; still needs a swipe-away check on a real phone with a
+  live server, and the home-screen widget transport check on a real phone
+  (`docs/MEDIA_OVERHAUL.md` §9.4 device checklist). Depends on: a real phone +
+  live server. Owner: ui.
+- Phase 9 release: full hermetic E2E run plus one `LIVE=1` run, then the UI
+  version bump (`docs/MEDIA_OVERHAUL.md` phase 9;
+  `docs/MEDIA_OVERHAUL_QA.md` is 53/53 PASS today). Depends on: the device
+  checks above. Owner: ui + gateway.
+
+### Bible encouragement verses + streak freeze are 404 in production (gateway + bible)
+
+The bible service implements the four routes (welcome-back, streak-milestone,
+daily encouragement, streak freeze) and the UI calls them, but the gateway has
+no proxy routes, so real clients get 404s (the e2e suite mocks them, which
+masks it). What can be done: add the four proxy routes in
+`services/gateway/main.py` next to the existing `/api/bible/*` proxies, and add
+one non-mocked check. Depends on: nothing. Owner: gateway. Cross-service:
+bible achievements already bank to geo stars, so encouragement/streaks should
+feed the same ledger consistently.
+
+### Quiet hours beyond weather notices (execution)
+
+`in_quiet_hours` (10 PM–7 AM) gates weather notices only. Timers,
+announcements, intercom, and push notices ignore it. What can be done: a
+shared quiet-hours helper (per-person, per-room, emergency-bypass flag) that
+the announce/timer/push paths consult, with an emergency bypass for safety
+alerts. Depends on: identity room/person settings. Owner: execution +
+identity. Cross-service: satellite alarms, Beloved encouragements (already
+quiet 22–07), game encouragements (already quiet-aware) should all read the
+same rule.
+
+### Announcement failure handling (execution)
+
+Announce fan-out summarizes what was skipped but has no retry queue and no
+follow-up notice when a target was offline. What can be done: a small
+outbox (reuse the telemetry notification outbox) that retries failed targets
+once and posts a "these rooms missed the announcement" digest to the parent's
+phone. Depends on: telemetry outbox. Owner: execution + telemetry.
+
+### Device telemetry: wire up what exists (telemetry)
+
+`services/telemetry/device_tracker.py` exists but is not wired into
+`telemetry/main.py` (dead code: nothing imports or starts it), and device
+arrival/departure events never reach the automation service. It also posts to
+two endpoints that do not exist (`CONTROL_PLANE_URL /api/email/send` and
+`/api/automation/trigger`), and reads a third device-registry representation
+(Redis `device:registry:`) alongside control_plane's `router.db` and
+homehub's `/hub/network_devices` (see "Device registries" below). What can be
+done: wire the tracker (or remove it in favour of the canonical registry),
+emit `device_arrival`/`device_departure` events on the automation event bus,
+and document the event schema. Depends on: device-registry decision below.
+Owner: telemetry + automation. Cross-service: presence → security mode,
+announcements ("who's home"), automations.
+
+### Device registries: pick one owner (control_plane + homehub)
+
+Three representations of the same MAC→device/name/user mapping exist:
+`services/control_plane/network_devices.py` (`router.db`, the canonical one
+documented in `docs/NETWORK.md`), `services/homehub/registries.py`
+(`/hub/network_devices`: name, user, device type, arrival/departure notify and
+email flags — undocumented), and Redis `device:registry:` (read by the dead
+tracker). What can be done: declare control_plane canonical, keep the homehub
+registry as the derived notify-config store it effectively is, retire the
+Redis copy, and document the split in `docs/NETWORK.md`. Depends on: nothing.
+Owner: control_plane + homehub.
+
+### Email integration: finish or remove (gateway + identity + control_plane)
+
+`services/gateway/email_routes.py` is mounted but proxies to an identity route
+(`/api/users/{u}/email-settings`) and a control-plane route
+(`/api/email/send`) that do not exist — every call 404s. `services/email/main.py`
+has no FastAPI app, no Dockerfile and no compose entry. What can be done:
+decide finish (build the email service: app, Dockerfile, compose entry, the
+identity settings route and the control-plane send route, with tests) or remove
+(the gateway router and the stub), and record the decision in
+`docs/NETWORK_DEVICE_TRACKING.md`, whose design this descends from. Depends on:
+nothing. Owner: gateway + identity + control_plane.
+
+### Entity protection hardening (execution + identity)
+
+From the 2026-12-02 audit: rename rebind (a locked entity renamed by HA loses
+its lock binding), assignment visibility (parents cannot see who holds which
+lock), and a structured audit log for lock/unlock changes. What can be done:
+re-bind by entity id + area instead of name, surface assignments in the
+Guardian page, and write lock changes to the identity audit stream. Depends on:
+nothing. Owner: execution + identity.
+
+### Per-user credential grant audit (identity)
+
+Credential-share grants are application-logged only (see
+`services/identity/README.md` "Current Gaps"). What can be done: record grant
+changes as `AuditEvent`s like account changes already are. Depends on: nothing.
+Owner: identity.
+
+### Music Assistant password exchange in the token flow (identity)
+
+Identity exchanges tokens for home_assistant, nextcloud, audiobookshelf — not
+Music Assistant; MA relies on the household-default fallback. What can be done:
+add the MA exchange (or the password-exchange step MA needs) so per-user MA
+accounts work without the household default. Depends on: MA account provisioning
+in onboarding. Owner: identity.
+
+### Sound-event recognition → announcements (homehub + execution)
+
+`sound_guard.py` corroborates sounds (15 s window) but the catalogue is not
+wired to announcements. What can be done: map supported sensor/sound events
+(smoke, CO, glass break, baby, water leak) to priority announcements + parent
+push with emergency bypass of quiet hours, using entities the household
+actually has. Depends on: quiet-hours helper (above), announcement priority.
+Owner: homehub + execution. Cross-service: HA-outage fallbacks must still work
+for these (direct routes).
+
+### MDM gaps (control_plane + gateway)
+
+From the audit: the notice queue is check-in based (a device that never checks
+in misses notices), there is one global build, and wipe requires device owner.
+What can be done: server-side pending-notice delivery on next check-in with
+expiry, per-device build channels, and a documented owner-enrollment flow.
+Depends on: nothing. Owner: control_plane. Cross-service: Windows Guard phases
+below share the agent.
+
+### Windows Guard phases (agent/jarvis-guard)
+
+Web filter (P4) and app control (P5) are not built (`docs/APP_VETTING.md`,
+`docs/WINDOWS_LOCK_SCREEN.md`). The P6 CI build now exists
+(`.github/workflows/windows-build.yml`: dotnet test, self-contained publish
+behind a PE/size gate, Inno Setup installer, artifact upload, publish-to-hub,
+GitHub Release), but the exe is unsigned and there is no agent-side updater;
+the agent has never run on a real PC. What can be done: code signing, an
+update-push path, a real-PC verification pass, then P4/P5 in phase order.
+Depends on: MDM build channels. Owner: agent.
+
+### Wake-word model: training, evaluation, serving (gateway + training box)
+
+Capture shipped (`services/gateway/wake_voice.py`: clips, opt-in turns,
+export). Steps 2–5 of `docs/WAKE_WORD.md` remain: household negatives,
+microWakeWord training on the quiet-window GPU, honest evaluation (held-out
+real clips), and serving the `.tflite` to satellites + phone. Depends on:
+captured positives/negatives. Owner: gateway + training box.
+
+## P1 — family, faith, marriage, kids
+
+### Faith & Biblical worldview (bible + execution + gateway)
+
+- Bible intent routing (phase 7 of `docs/BIBLE_STUDY.md`) so voice asks reach
+  the study tools reliably. Owner: gateway + bible.
+- Bible workspace export (study sessions out of Jarvis). Owner: bible.
+- Jarvis-authored quiz questions (today's banks are curated). Owner: bible.
+- Extra game modes: guess_the_verse, word_find, true_false; plus Talk
+  leaderboard cards for game nights. Owner: bible + execution.
+- Scripture-memory quiz nights: schedule via game nights, server-scored from
+  the memorization sets, stars as the reward. Depends on: game nights (shipped),
+  memorization (shipped). Owner: execution + geo. Cross-service: game nights →
+  announcements → stars → Skylight.
+- Family devotion thread: verse of the day (shipped, `votd.py`) posted to a
+  family surface with responses. Today it needs the native chat
+  (`docs/FAMILY_CHAT_PLAN.md` phase 4) or a Talk card as an interim. Owner:
+  gateway + bible.
+- Household prayer requests + answered-prayer history (consent-gated, kid-safe
+  visibility). Proposed in `docs/FAMILY_CHAT_PLAN.md`; can start as a Bible
+  service feature + family-hub card before chat exists. Owner: bible + gateway.
+- Seasonal rhythms (Advent/Lent series, Lord's Day quiet-hours suggestion):
+  deterministic calendar hooks in the bible service + optional announcement.
+  Owner: bible.
+- Catechism/doctrine Q&A and sermon notes: no code or docs yet; scope first
+  (source set, guardrails, citation style), then build in the bible service
+  with the same AI guardrails as study-ask. Owner: bible.
+- Church calendar/liturgy awareness and a counselor/pastor referral directory
+  (privacy-respecting): proposed; design before build. Owner: bible + gateway.
+
+### Family collaboration (gateway + execution + ui)
+
+- Native family chat to replace Talk: `docs/FAMILY_CHAT_PLAN.md` (planning,
+  not started). Decide open decisions 1–6 and guest decisions G1–G5, then
+  phase 1 (service, 1:1 + group, roles, live updates, push, read state).
+  Depends on: decisions. Owner: new `chat` service.
+- Guest flow: `guest` role exists in identity with no permissions; the invite
+  flow (single-use links, chat-only web app, guest↔child controls) is design
+  only. Depends on: native chat decision. Owner: identity + chat.
+- `@Jarvis steps` chat command (health steps in chat; `docs/ACHIEVEMENTS.md`
+  open item). Depends on: nothing. Owner: execution + health.
+- veg-servings challenge kind (`services/health/challenges.py` KINDS). Owner:
+  health.
+- Household meeting mode: agenda card in family hub (game-night scheduler
+  pattern reused), notes to the shared notes service, decisions posted as
+  cards. Owner: gateway + ui.
+- Allowance/chore/stars economy: stars ledger + Skylight write-through exist;
+  add recurring allowance rules and a family dashboard widget. Depends on:
+  Skylight path configured. Owner: geo + ui.
+- Multi-user shared lists beyond the HA to-do (per-person assignments,
+  completion push). Owner: gateway.
+- Collaborative meal planning: meal plan + shopping list exist; add "what
+  should we eat this week" suggestions from the cookbook with nutrition
+  targets (the open Phase 11 item in `docs/RECIPES.md`). Owner: execution.
+- Family dashboard widgets (chores, stars, next event, verse) on the hub
+  page. Owner: ui.
+
+### Marriage & Beloved (gateway + ui)
+
+- Voice-accessible private briefings (Beloved content via the voice path,
+  couple-only). Depends on: voice signatures (shipped). Owner: gateway.
+- Couple prayer/devotion plans: the daily-study plumbing exists
+  (`beloved_studies.py`); add a shared plan (reading cadence, prayer pairs,
+  anniversary milestones). Owner: gateway.
+- Date-night planning + reminders: date ideas exist in
+  `lib/beloved/content.ts`; add pick-from-ideas → calendar (Just us) → push
+  reminder flow. Owner: gateway + ui.
+- Gratitude journal + love-language encouragement queue: extend the daily
+  encouragement picker with couple-authored entries and a queue. Owner:
+  gateway.
+- Shared goals + conflict-repair prompts: proposed; keep the sealed-boundary
+  rules (admin excluded, E2EE) absolute. Owner: gateway.
+- Anniversary/milestone timelines: special-day reminders exist device-side;
+  add a server-side timeline view. Owner: gateway + ui.
+
+### Kids & guardianship (identity + gateway + agent)
+
+- Age-appropriate assistant persona/content boundaries: study depths
+  (child/teen/adult) exist; extend to a persona layer (vocabulary, topics,
+  refusal style) with parent-set defaults. Owner: gateway + bible.
+- Safe stories + homework helper: nothing exists; scope stories (source set,
+  read-aloud via the TTS chain) and homework help (study-ask pattern with
+  child depth + parent visibility). Owner: gateway + bible.
+- Positive routines: morning/evening routine cards (timers + announcements +
+  checklist) reused from the timer/announce stack. Owner: execution + ui.
+- Screen-time / voice-device controls for kids: offline guard exists; add
+  per-child satellite quiet windows and voice-feature gates. Depends on:
+  quiet-hours helper. Owner: gateway + homehub.
+- Alerts to parents + AI-transparency for kids: kids' requests (screen-time
+  asks, SOS) should surface in a parents' surface; every assistant answer for
+  a minor should carry a plain-language "what I am / what I don't know"
+  footer option. Owner: gateway.
+- Custom child-hearing wake model: training steps tracked under P0 above.
+
+### Health & wellness (health + execution)
+
+- Coaching/reminders: hydration, sleep, movement nudges on the automation bus
+  (challenge kinds already exist). Depends on: quiet-hours helper. Owner:
+  health + automation.
+- Medication/visit notes: nothing exists; a notes-service template + reminder
+  is the smallest version. Owner: execution.
+- Nutrition/meal-plan loop: connect recipes → nutrition targets → challenges
+  (cook_nights kind exists). Owner: execution + health.
+- Clinician export/print summaries: a read-only PDF/print view of a member's
+  health page (consent-gated, privacy-respecting). Owner: health + ui.
+- Real-device checks: Health Connect import + Android health widget were built
+  and need verification on real devices. Owner: ui (Android).
+
+## P2 — platform & fun
+
+### Platform (gateway + identity + scripts)
+
+- Unified login/SSO beyond linked accounts: delegated per-service permissions
+  (a guest that is chat-only, a kid that is Guardian-limited) with one sign-in.
+  Depends on: guest role work. Owner: identity.
+- Offline cache expansion: sealed snapshots exist for chat/mesh; extend to
+  calendar + recipes read caches. Owner: gateway.
+- Audit/health dashboards: the audit stream + readiness board exist; combine
+  into one admin view (failed announcements, parked timers, breaker states).
+  Depends on: announcement outbox. Owner: gateway + control_plane.
+- Diagnostics for failed announcements/timers: a "why did this not fire"
+  trace (automation history + announce summary + push outbox in one view).
+  Owner: gateway.
+- Backup automation: an in-stack scheduled `backup_databases.sh` run +
+  rotation check; automate `INTERNAL_SECRET` rotation procedure. Owner:
+  scripts + control_plane.
+- Multilingual support: `HOMEHUB_VOICE_LANGUAGE` is single-language; add
+  per-household/per-person language + translation for chat. Owner: homehub +
+  gateway.
+- Structured tracing + central sanitization: ADR 004 is still proposed
+  (`docs/adr_004_structured_tracing_sanitizer.md`); adopting it would replace
+  per-call-site redaction. Owner: gateway + common.
+
+### Raven capability gaps
+
+(The section `docs/RAVEN_LEARNING_MEMORY.md` points at.) From
+`docs/RAVEN_HARNESS.md` "Next": waypoint checkpoints with rollback,
+hung-inference cancel/retry, and a harness benchmark. Job persistence and
+tiered locks already shipped (ADR 005/010 implemented differently). Owner:
+gateway + workspace_runtime.
+
+### Fun & delight (gateway + execution + ui)
+
+- Collaborative trivia/quiz nights: party rooms + TV stage exist; add a
+  scheduled quiz-night mode with teams and a leaderboard card. Depends on:
+  game nights (shipped). Owner: gateway.
+- Choose-your-own-adventure family stories: stories pipeline does not exist;
+  start as a Family Games collection entry (the test/publish flow is built).
+  Owner: gateway.
+- Karaoke / dance party: MA + multi-room audio exist; add a lyrics display +
+  queue mode on the TV stage. Owner: gateway + ui.
+- Seasonal celebrations: birthday/anniversary prompts exist (Beloved,
+  special days); extend to a household celebration card (calendar + announce +
+  decoration scenes). Owner: gateway.
+- Joke/riddle library: a deterministic library (no online models) served by
+  the fast path ("tell me a joke") + kid-safe filtering. Owner: gateway.
+- Family awards + shared memories: awards from the stars ledger; a memories
+  page (photos from the gallery share flow) is the bigger piece. Owner: geo +
+  ui.
+- Avatar/character modes: avatars exist; assistant persona modes tracked under
+  kids above. Owner: ui + gateway.
+- Draw & Guess: confirm whether it lives in the external arcade repo; if not,
+  port it into the Family Games collection. Owner: gateway.
+
+## Deep-dive coverage map
+
+Where each 2026-12-18 cleanup brief deep-dive landed:
+
+- Alarm/announcement parity → P0 (quiet hours, failure handling, sound
+  events), P1 (routines), plus shipped: recurring rules, satellite alarms,
+  push callbacks, preemption. Open: progressive-volume alarms, custom sounds,
+  DST correctness, accessibility (vibration/captions/visual ring).
+- Natural conversation & accessibility → P1 (multilingual under P2 platform,
+  voice-ID shipped, whisper mode shipped); open: barge-in/interruption,
+  noise robustness, latency transparency.
+- Smart home & devices → P0 (device tracker, sound events), P2 (matter
+  onboarding); open: energy/solar dashboards shipped via homehub `energy.py`
+  (HA-sensor dependent), cameras PTZ, vacuum/scenes.
+- Communications/productivity → shipped: calls (WebRTC), calendar, notes,
+  lists; open: SMS/voicemail/contacts, email triage, package tracking,
+  external calendars (P2, not yet scheduled — smallest first step: email
+  triage via the email service).
+- Family collaboration → P1 section above.
+- Marriage/Beloved → P1 section above.
+- Faith/Biblical worldview → P1 section above.
+- Kids/safety → P1 section above + P0 Windows Guard/MDM.
+- Health/wellness → P1 section above.
+- Fun → P2 section above.
+- Platform → P2 section above.
+
+## Recently closed (kept for traceability)
+
+- Phases 3–7 of the media overhaul shipped (2026-10-22 … 2026-10-25,
+  `538315bc`, `0316f940`); signed media tokens replaced legacy `?token=`
+  (2026-10-24). Remaining: phase 8 device checks + phase 9 release (P0 above).
+- Continuous on-phone wake word shipped 2026-12-13 (`62b9afb43`); wake-voice
+  capture shipped 2026-12-02 (`4b898b3b6`).
+- Reading-along plan groups shipped (bible `PlanGroup` tables + routes +
+  gateway proxies).
+- Bible encouragement/streak-freeze: service + UI shipped (`a0095f238`);
+  gateway proxy routes still missing (P0 above).

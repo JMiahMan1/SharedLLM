@@ -58,7 +58,7 @@ The goal is stored as `geo:steps_goal:{user}`; the default remains 10,000.
 
 | Surface | File | Notes |
 |---|---|---|
-| **Health page** | `pages/Health.tsx` | ring + 7-day bars, goal editor, achievements, opt-in AI trends, workout start/stop + history. Reached at `/fitness` (sidebar + mobile bottom bar); `/health` is reserved for service health checks. |
+| **Health page** | `pages/Health.tsx` | ring + 7-day bars, goal editor, achievements, opt-in AI trends, workout start/stop + history. Reached at `/fitness` (sidebar + mobile bottom bar); the app router redirects the older `/health` link to `/fitness` (`App.tsx`). |
 | Wander | `pages/Wander.tsx` | family presence, places and trips only; steps/workouts moved to Health |
 | Dashboard Health widget | `components/widgets/HealthActivityWidget.tsx` | today + 7-day average, best day, estimated miles; all values real; tapping opens `/fitness` |
 | Android home-screen widget | `android/.../widgets/HealthWidget.java` | today, progress, 7-day average; tints from the active theme |

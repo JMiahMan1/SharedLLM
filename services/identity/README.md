@@ -95,9 +95,11 @@ flowchart TD
 
 ## Current Gaps
 
-- the service does not yet maintain a structured user action audit log
-- credential resolution and admin changes are application-logged, but not
-  stored as queryable per-user audit records
+- account changes are recorded as structured audit events
+  (`services/identity/audit.py`, `GET /api/admin/audit`,
+  `GET /api/users/me/audit`), but credential-share grants and credential
+  resolution remain application-logged only, not queryable per-user audit
+  records (see `docs/PER_USER_CREDENTIALS.md`)
 - workspace authorization should eventually build on DB-backed roles and audit
   trails rather than only resolved flags and service logs
 

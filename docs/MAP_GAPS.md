@@ -13,6 +13,7 @@ Map rendering (all React maps and the standalone geo page use the self-hosted ve
 Routing and ETAs (geo service, `services/geo/main.py`):
 
 - `GET /eta`, `GET /people/{id}/eta`, and place-to-place `compute_place_eta` give a travel time to a destination (home, zone, saved place, address, or lat/lon) with mode `driving` or `walking`. The result has only `duration_s`, `distance_m`, and `eta` - no route geometry, no maneuver steps, no alternatives.
+- `GET /route?from=&to=&mode=` (2026-12-11, `services/geo/directions.py`; gateway `/api/geo/route`) fills that gap: the full route line, up to two alternatives and turn-by-turn steps as sentences (P0-2 below).
 - `map_match.route` (`services/geo/map_match.py`) likewise returns only `distance_m` and `duration_s`.
 - `GET /closest` gives who can reach a place soonest (a table of durations).
 - Trips are drives detected from fixes, map-matched to roads (OSRM). `GET /trips/{id}/route` returns the breadcrumb trace points (snapped to roads when matched) so the UI can draw the actual path; it is not a route geometry with steps.
@@ -22,7 +23,7 @@ Search and geocoding (geo service, server-side only):
 - `_geocode_place` (Nominatim search, cached in Redis) resolves an address or place name when a destination is given as an address or name.
 - Reverse geocoding (Nominatim) names positions (street/POI/city labels).
 - `GET /locations/suggestions` for a coordinate returns the current place plus candidate labels: HA zones containing the point, POIs within about 250 m (the household Nominatim), and address components. This is used when editing trip locations, not as a search box.
-- No UI search box exists; places are created from admin-drawn zones (HomeHub) or manual lat/lon entry (`services/ui/src/components/wander/PlacesPanel.tsx`).
+- A search box exists on Wander's family map and in the new-place form (2026-12-11, `services/ui/src/components/geo/PlaceSearch.tsx`, over `GET /api/geo/search`; P0-1 below). Places are also created from admin-drawn zones (HomeHub) or manual lat/lon entry (`services/ui/src/components/wander/PlacesPanel.tsx`).
 
 Places and alerts:
 

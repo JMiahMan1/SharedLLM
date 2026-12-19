@@ -1,6 +1,9 @@
 # Recipes and meal planning
 
-Status: **Phases 0-11 built** - the importer (`scripts/import_recipes.py`) renders the
+Status: **Phases 0-11 built, with a short open list** (the two Phase 0
+confirmations, the optional Wikibooks Cookbook import, the after-next-change
+live deploy check, and the optional Phase 11 nutrition targets — the unchecked
+boxes in the phase checklists below) - the importer (`scripts/import_recipes.py`) renders the
 first level-balanced note set; the Recipes page (plan, shopping list, search, link and
 photo import, the duplicate-import guard) and the Health connection (recipe logging, the
 Dinner tonight card with a planned-vs-eaten comparison and a USDA-seed estimate, and the
@@ -156,8 +159,9 @@ Shipped since this list was written: `services/ui/src/test/recipeImport.test.ts`
 `recipeNutrition.test.ts`, `recipeEaten.test.ts` and `recipeShare.test.ts` cover the importer,
 the nutrition estimate, the Dinner-tonight comparison and share-to-chat, and
 `services/ui/src/pages/Recipes.test.tsx` covers the page (including the photo import).
-`services/ui/src/lib/mealPlan.ts` and `shoppingList.ts`, with `test/mealPlan.test.ts` and
-`test/shoppingList.test.ts`, cover plan parsing, surprise fill and list merging;
+`services/ui/src/lib/mealPlan.ts` and `shoppingList.ts`, with
+`services/ui/src/test/mealPlan.test.ts` and `services/ui/src/test/shoppingList.test.ts`,
+cover plan parsing, surprise fill and list merging;
 `pages/RecipesPlan.test.tsx` covers the day pick, cooked tick, save, build list, share and dinner
 log. The typecheck / lint / full-suite / build gates run on every change, and the browser suite
 runs nightly in CI.

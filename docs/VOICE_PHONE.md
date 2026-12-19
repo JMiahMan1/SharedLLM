@@ -89,21 +89,32 @@ available.
 ## Tests
 
 - `services/common/tests/test_voice_phone.py` - what a phone may and may not claim.
-- `services/gateway/tests/test_voice_phone.py` - listen/speak end to end with a
-  faked execution service, the identity order, and the refusals.
+- `services/gateway/tests/test_voice_phone_routes.py` - listen/speak end to end
+  with a faked execution service, the identity order, and the refusals.
 - `services/ui/android/app/src/test/java/com/jarvisos/app/VoiceTurnRulesTest.java`
   and `VoiceWavTest.java` - the turn-taking and audio-format rules.
 - `services/ui/src/plugins/jarvisAssist.test.ts` - the web fallback never throws.
 
-## Still not built
+## On-device wake word (shipped)
 
-- **Continuous on-device wake word on the phone.** `AssistService` accepts a
-  wake extra (`EXTRA_WAKE` / `wakeMode`) and checks `VoiceTurnRules.wake()` /
-  trims with `VoiceTurnRules.withoutWake()`
-  (`services/ui/android/app/src/main/java/com/jarvisos/app/AssistService.java`,
-  `services/ui/android/app/src/test/java/com/jarvisos/app/VoiceTurnRulesTest.java`),
-  but nothing feeds continuous audio to that path. A production wake word needs
-  always-on low-power on-device detection, a clear battery impact story, and a
-  local-only privacy story. HomeHub wake-word model install/serving and
-  wake-word training clip / opt-in voice turn flows exist elsewhere in the
-  stack, but they are not the same as a continuous phone-side wake detector.
+Continuous on-device wake detection landed with the "full hassmic parity"
+commit (`62b9afb43`, 2026-12-13):
+
+- `MicroWakeWordDetector` runs the TFLite microWakeWord model on-device
+  (int8/uint8/float32 streaming layouts; model asset
+  `app/src/main/assets/wake/hey_jarvis.tflite`, kept uncompressed by
+  `build.gradle`; when the asset is missing the detector falls back
+  gracefully instead of failing).
+- `WakeArbitrator` is a UDP arbitration daemon so the phone, the kiosk
+  satellite, and the hub's own wake path do not all answer the same "Hey
+  Jarvis": kiosk on UDP 2330 (plaintext JSON), hassmic signed `HMA1` on the
+  mesh-key port when provisioned, with a persisted replay counter.
+- `WakeMicRules` decides when the mic chain may run (for example it backs off
+  while media is recent); `AssistService.startWakeChain` wires it together.
+  The older wake extra path (`EXTRA_WAKE` / `wakeMode`,
+  `VoiceTurnRules.wake()` / `withoutWake()`) still works.
+
+Still open (tracked in [WAKE_WORD.md](WAKE_WORD.md) and
+[PENDING_TASKS.md](PENDING_TASKS.md)): a custom children-hearing "Hey Jarvis"
+model — the stock model's recall for children's voices is the known gap — and
+training/eval/serving of household clips.

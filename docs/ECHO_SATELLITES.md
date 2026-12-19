@@ -18,7 +18,7 @@ How to flash both models, what to solder on the Dot 3, the USB-C port mod and it
 
 Implemented in this repository:
 
-- Auto-provisioned Noise PSK (`services/homehub/flows.py`), `EventInfo`/`UpdateInfo`, zero-touch `tag_scanned` Echo mesh vouching (`services/homehub/drivers/esphome.py`), Music Assistant Sendspin pairing (`GET/POST /hub/music_assistant/sendspin/{device_id}`).
+- Auto-provisioned Noise PSK (`services/homehub/flows.py`), `EventInfo`/`UpdateInfo`, zero-touch `tag_scanned` Echo mesh vouching (`services/homehub/drivers/esphome.py`), Music Assistant Sendspin pairing (`GET /hub/music_assistant/sendspin/{device_id}`, `POST /hub/music_assistant/sendspin/{device_id}/pair`).
 - Native Echo↔Echo Drop-In (`services/execution/handlers/drop_in.py`, FastPath `services/gateway/fast_drop_in.py`, `DropInRequest` tool, BLE room-presence target resolution with `may_see_room` privacy enforcement).
 - Whisper Mode, heard from the command's own audio (see "Whisper mode" below; `services/homehub/voice_whisper.py`, `services/homehub/voice_pipeline.py`).
 - Ambient Light Ring services (`services/homehub/echo_ring.py`: `notify`, `progress`, `music_mode`, `flash_all`, `clear`).
@@ -32,7 +32,7 @@ No hardcoded defaults or secrets are documented here; set these in your environm
 
 | Variable | Purpose |
 |---|---|
-| `HOMEHUB_VOICE_WHISPER_VOLUME` | The default whisper reply volume (0 to 1] until one is saved in HomeHub's voice settings. |
+| `HOMEHUB_VOICE_WHISPER_VOLUME` | The default whisper reply volume (0 to 1) until one is saved in HomeHub's voice settings. |
 | `HOMEHUB_VOICE_WHISPER_TTS_VOICE` | TTS voice used when a run is whispered. |
 | `HOMEHUB_ECHO_MESH_KEY` | Shared key for the encrypted UDP Opus Drop-In Bridge between phone/web and Echo Dot. |
 | `HA_URL` | Optional Home Assistant URL (only when HA is used as an optional integration). |

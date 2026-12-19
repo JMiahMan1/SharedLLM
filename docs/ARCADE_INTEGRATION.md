@@ -2,7 +2,9 @@
 
 How the family hub pulls the **highest-rated games from the Alpaca arcade**
 (`../alpaca`) alongside the games we build ourselves (Bible trivia, Bible
-memorisation, family trivia, draw & guess).
+memorisation, family trivia — all in
+`services/execution/handlers/family_games.py`; draw & guess is listed below
+but has no implementation in this repository yet).
 
 ## What the arcade already gives us
 
@@ -157,7 +159,8 @@ it never touches a running, paused or restarting game.
    needs to be exposed publicly.
 3. **Family -> Games tab** shows two groups:
    - **Family games** (ours, later slices): Bible Trivia, Bible Memory Verses,
-     Family Trivia, Draw & Guess. State lives in Talk rooms, scores feed the
+     Family Trivia, Draw & Guess (the first three ship; Draw & Guess is not
+     built in this repository yet). State lives in Talk rooms, scores feed the
      points ledger.
    - **Arcade**: curated/auto-selected games sorted by rating, each with its
      stars and vote count, so the family sees *why* something is featured.

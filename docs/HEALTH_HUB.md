@@ -5,7 +5,7 @@ Companion plans: `docs/RECIPES.md` (Phases 10-11 carry the recipe-nutrition and
 calorie-budget work that this hub consumes), `docs/HEALTH_STEPS.md` (step counting,
 already live).
 
-## Implementation status (2026-10-22)
+## Implementation status
 
 The hub is a new `health` service (`services/health`, port 8011) with its own
 SQLite store, proxied through the gateway at `/api/health/*`. It deliberately
@@ -73,8 +73,10 @@ Health Connect import of sleep, resting heart rate, HRV, weight and walks/runs/r
 Also built on Android (same caveat, Phase 8): the *Health today* home-screen widget.
 
 Built since on the server and web (2026-10-24): per-metric switches, kid-mode hiding, the
-fasting window, weekly active minutes, streaks, micro-lessons, the coach (chat answers, weekly
-goals, daily reminders), cheers and share-my-day, the dashboard's Health today card, plan <-> log
+fasting window, weekly active minutes, streaks, micro-lessons, coach surfaces (weekly goals in
+`health`; the chat answers themselves are the gateway's agent loop, and the daily reminders are
+ordinary timers created from the UI — the health service exposes no `/coach`, `/reminders` or
+`/lessons` endpoint), cheers and share-my-day, the dashboard's Health today card, plan <-> log
 <-> shopping list, calendar workouts, and photo and voice food logging.
 
 Built since (2026-10-25, the last open non-device items): **what you do in Jarvis** (a member's
@@ -707,9 +709,10 @@ point.
       average, total, per-day breakdown and top apps from `services/common/screen_time.py:weekly_report`
       on `GET /api/screen-time/{user}/status`, built 2026-10-27) and `ScreenTimeControls` (a parent,
       under the child in the phone-use card).
-      **4b (next): enforcement on the phone** - the Android app reads the status and locks
-      everything but the always-allowed apps; this needs an Accessibility service and a device
-      check, and pairs with tamper resistance below.
+      **4b enforcement on the phone (built, needs a device check)** - the Android app reads the
+      status and locks everything but the always-allowed apps through the Accessibility guard's
+      `TYPE_ACCESSIBILITY_OVERLAY` window (`GuardOverlay.java`, owned by `GuardService`); this
+      pairs with tamper resistance below.
 - [x] **Earning time and chores first (built 2026-11-04).** A parent decides what a child's
       effort is worth: "every 1,000 steps earns 5 min", "every 15 min of exercise earns 10 min",
       "each approved chore earns 10 min", and the most a day can earn (`ScreenRules.earn`:
@@ -1128,7 +1131,7 @@ point.
 
 ### Discipleship (what those apps do not have)
 
-- [ ] **Recommendations and positive, Biblical direction.** Jarvis reads the digital profile
+- [x] **Recommendations and positive, Biblical direction (all six lanes built).** Jarvis reads the digital profile
       and suggests rather than scolds: an artist whose lyrics are not appropriate maps to a
       Christian artist with a similar style (genre, era, energy); a **YouTube video or
       creator** with a negative theme is first *redeemed* - the same theme told well, by a
@@ -1175,7 +1178,7 @@ point.
       All six kinds render in one `recommendations` dashboard widget ("For You",
       `RecommendationsWidget`), on by default for every role; it shows only what the server
       derived, an explicit empty state when there is nothing yet, and per-kind failures.
-- [ ] **Who sees what (the visibility rule).** The collected data is parents-only: a minor's
+- [x] **Who sees what (the visibility rule) (enforced in code: identity `may_view_raw_data`, `GET /api/internal/may-view-raw`).** The collected data is parents-only: a minor's
       profile - every raw section - is open to both parents (including the linked mother
       under `docs/ROLES.md`) and to no one else; a minor does not browse their own raw feed,
       and siblings never see each other. The member's own view is the *output*, not the
@@ -1209,7 +1212,7 @@ point.
       child's own morning check-ins show low mood or energy (1-2 of 5) on three of the last
       five, both parents get one gentle notice that week ("... has had a few hard days"), never
       the answers (`services/common/burden.py`, checked when a check-in is saved).
-- [ ] **Sharing follows the family roles (`docs/ROLES.md`).** Minor rules stay circle-on and
+- [x] **Sharing follows the family roles (`docs/ROLES.md`) (enforced; tests `services/health/tests/test_kid_mode_forced.py`, `services/gateway/tests/test_fasting_share_roles.py`).** Minor rules stay circle-on and
       locked; children never see parents' private sections; kid mode respected throughout.
 
 **Build order (profile first):** (1) the digital profile store and the activity recorders

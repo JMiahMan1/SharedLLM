@@ -6,6 +6,16 @@ Phase: 1 (design doc only, no app code changes)
 
 Status: DESIGN DOC ONLY. This phase produces a design document. No app code is changed in this phase.
 
+> **Historical design record (re-verified 2026-12-18).** Phases 2-7 of this plan
+> were implemented; the shipped Health Hub is documented in
+> [../HEALTH_HUB.md](../HEALTH_HUB.md). The Phase 8-9 widget names used below
+> (HealthRingsWidget, HealthSleepWidget, HealthNutritionWidget, HealthCycleWidget,
+> HealthFamilyWidget) were never built under those names: what shipped is
+> `HealthTodayWidget.tsx` + `HealthActivityWidget.tsx` (web) and
+> `HealthWidget.java` + `HealthTodayWidget.java` (Android), documented in
+> HEALTH_HUB.md and HEALTH_STEPS.md. Section 4 remains the feature-loss gate for
+> `services/ui/src/test/HealthDashboardPage.test.tsx` — do not rewrite it.
+
 ## 1. Research Summary
 
 We collected 49 screenshots across 8 health and fitness apps, saved under /Users/jeremiahsummers/Code/design-refs/health/ (outside the repo, never committed). Sources are listed in /Users/jeremiahsummers/Code/design-refs/health/SOURCES.md with each file's URL and collection date (2026-12-02).

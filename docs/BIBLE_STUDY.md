@@ -27,7 +27,8 @@ fail-fast rules).
 
 ## Implementation status (2026-12-02)
 
-Audited against code on 2026-12-02. What differs from the plan below:
+Audited against code on 2026-12-02 and re-verified on 2026-12-18. What
+differs from the plan below:
 
 - **Routes**: reading position is `PUT /state` (not `/state/position`);
   quizzes are games: `GET /games/{mode}`, `POST /games/{mode}/attempt`,
@@ -35,9 +36,10 @@ Audited against code on 2026-12-02. What differs from the plan below:
   `DELETE /memorize/{verse_id}`, `GET /memorize/due`,
   `POST /memorize/{verse_id}/recall` (no "sets"); plans also have
   `GET /plans/{id}/family`, `POST /plans/{id}/catch-up` and day un-complete.
-- **Page tabs** are **Read - Today - Play - Memorize - Progress**. Plans and
-  the devotional live on Today; study help opens from a verse's action sheet
-  rather than from a Study tab.
+- **Page tabs** are **Read - Today - Play - Memorize - Studies - Progress**
+  (`TAB_IDS` in `services/ui/src/pages/Bible.tsx`). Plans and the devotional
+  live on Today; the **Studies** tab is first-class (imported study books and
+  sessions, see below); study help also opens from a verse's action sheet.
 - **No Redis.** Every count, streak and badge is derived from the
   `ReadingEvent` rows in SQLite (each carries its `day`), and narration audio
   is cached in the `NarrationAudio` table. The compose file still passes
@@ -97,6 +99,19 @@ Audited against code on 2026-12-02. What differs from the plan below:
   Read-aloud stops when the passage, translation or voice changes and when the
   reader leaves; closing "Ask about this verse" aborts the streaming answer.
   Stopping a plan asks first (starting again begins at day 1).
+- **Reading-along plan groups shipped** (the Phase 4 "no group table" note
+  below is out of date): `PlanGroup`/`PlanGroupMember`
+  (`services/bible/models.py`), group routes (create/join/decline/leave/nudge,
+  `services/bible/main.py`), gateway proxies, and tests
+  (`services/bible/tests/test_bible_groups.py`).
+- **Known gap — encouragement verses and streak freeze**: the bible service
+  implements `/encouragement/welcome-back`, `/encouragement/streak-milestone/
+  {days}`, `/encouragement/daily` and `/streak/freeze`, and the UI calls
+  `/api/bible/encouragement/*` and `/api/bible/streak/freeze`
+  (`services/ui/src/services/api.ts`), but the gateway has **no proxy routes
+  for these four**, so they 404 in production (the hermetic e2e mocks mask
+  it). Tracked in [PENDING_TASKS.md](PENDING_TASKS.md); needs gateway routes
+  plus a real (non-mocked) check.
 
 ## Principles
 
@@ -772,7 +787,7 @@ failure (`_bible_json`).
 ### Achievements (data-driven, derived)
 
 `services/bible/achievements.json` uses the same `kind`/`rule` schema as
-geo's. An excerpt (the file holds 20 badges over 8 rule types:
+geo's. An excerpt (the file holds 22 badges over 8 rule types:
 `chapters_total`, `books_read`, `read_streak`, `plan_days_total`,
 `plan_completed`, `memory_mastered`, `quizzes_total`, `quiz_perfect`):
 
@@ -906,7 +921,8 @@ Route **`/bible`** (`src/pages/Bible.tsx`), registered in `App.tsx` inside
 `ProtectedRoute`, with the nav entry **Bible** defined once in
 `components/layout/navItems.ts` (used by the Sidebar, the BottomNav and the
 Header search). Admins also get **Admin > Bible** at `/admin/bible`. API
-methods are in `services/api.ts`, types in `types/api.ts`.
+methods are in `services/ui/src/services/api.ts`, types in
+`services/ui/src/types/api.ts`.
 
 Inside the page, one row of **section tabs**:
 **Read - Today - Play - Memorize - Progress** (`?tab=` selects one;
@@ -1487,7 +1503,7 @@ parity with the Bible App" passes on desktop **and** phone.
 | **1** **The reader** (mostly done) | `BookPicker`, compare view, HA speaker playback (read-aloud itself ships in Phase 0 via `BibleReadAloud.tsx`), note editor -> Nextcloud, Continue reading card, verse image share, reference popover, offline cache. **Shipped (2026-10-13):** opaque reading page in dark/sepia/light tones (AAA contrast), 66-book + chapter grid picker, swipe to turn the chapter, last 120 passages kept on the device for offline reading, verse image share card, Continue reading card. **Shipped (2026-10-20):** per-verse highlight while speaking and sending the reading to a chosen speaker. **Shipped (2026-10-24):** Panes comparison with verse-synced scroll, and the reference-chip popover | A user opens the app and is reading, where they left off, on desktop and phone; marks/notes/position sync; chapters read offline; read-aloud speaks a chapter and states its errors honestly |
 | **2** Plans + daily rhythm (plans done) | **Shipped (2026-10-13):** `services/bible/plans.py` (twelve plans in `games/plans.json` generated from the canonical chapter table, every chapter exactly once, side-by-side tracks), `PlanEnrollment` table, `/plans*` (start, complete/undo a day, catch me up, stop), plans on the Today tab, plan badges live. Plan line on the dashboard widget and a daily reading reminder (bible-service loop + telemetry notify with a per-day `once` key, the leave-by pattern; automation has no timer-create API and its daily recurrence drifts across DST) also shipped. Reading along: family members on the same plan, consent-gated | Completing a plan day advances the plan and the badges (tests); missed days are catchable (test) |
 | **3** Achievements + points | Rules engine already shipped in Phase 0 (reading/streak rules); plan, memory and quiz rules land with those features; banking to `POST /api/geo/stars`, Talk announcement cards, `AchievementsPanel` reuse in Progress | Unlock -> points land in the one ledger, `earned_on` is stable across re-reads, family card posts when configured |
-| **4** Family sharing (mostly done) | Family plan board, per-day discussion cards in Talk, in-chat Bible trivia; the `bible` sharing scope already ships in Phase 0. **Shipped (2026-10-13):** consent now reads Identity's real `{users:[...]}` payload (it was always false before), reading along on a plan (no group table: following the same plan is the group), family chat cards for a daily quiz score, a finished plan and a mastered verse (sharers only), badge cards fixed to an accepted `card_kind`. In-chat Bible trivia is wired in the Talk game API/UI (`kind=bible`) but remains off unless `FAMILY_GAMES_ENABLED` is enabled | Non-consented user gets 404; feed omits; family plan board and Talk round work for members only |
+| **4** Family sharing (mostly done) | Family plan board, per-day discussion cards in Talk, in-chat Bible trivia; the `bible` sharing scope already ships in Phase 0. **Shipped (2026-10-13):** consent now reads Identity's real `{users:[...]}` payload (it was always false before), reading along on a plan (the "no group table" note here was superseded later — real plan groups shipped; see Implementation status above), family chat cards for a daily quiz score, a finished plan and a mastered verse (sharers only), badge cards fixed to an accepted `card_kind`. In-chat Bible trivia is wired in the Talk game API/UI (`kind=bible`) but remains off unless `FAMILY_GAMES_ENABLED` is enabled | Non-consented user gets 404; feed omits; family plan board and Talk round work for members only |
 | **5** Memorization (done) | **Shipped (2026-10-13):** `services/bible/memorize.py` (ladder read -> cloze -> first letters -> recall -> mastered, intervals 1/3/7/14/30 days then 90, a miss drops a level), `MemoryVerse` table, six built-in sets (`games/memory_sets.json`), word-level server grading against the corpus, `/memorize*` routes, Bible > Memorize tab, "Memorise this verse" in the verse sheet, `memory_mastered` badges live. Not yet: timed/chain challenge modes, widget line | Recall session advances levels; due queue respects intervals (tests) |
 | **6** Quizzes + games (first slice done) | **Shipped (2026-10-13):** `services/bible/games.py` generators built from the installed text (`which_book`, `fill_blank`, `book_after`, `chapter_count`; curated verse refs in `games/verses.json`), modes Daily Quiz / Verse Race (60s) / Which Book? / Fill the Gap / What Comes Next? / Books of the Bible, `GameScore` table, server-side scoring by regenerating from `(mode, seed, version)`, first daily try banks one geo star per right answer, consent-gated family leaderboard, quiz badges now live (`quizzes_total`, `quiz_perfect`), Bible > Play tab. **Still to do:** Jarvis-authored (validated) questions, `guess_the_verse`, `word_find`, true/false, Talk leaderboard cards | Daily quiz identical per family member (test); the answer key never reaches the client (test); scores bank to geo (test) |
 | **7** Jarvis study (part done) | Streaming ask, reference chips, depth selector (child/teen/adult), intent routing, study-aid generation with server-validated answer keys, **study memory** (RAG ingest with citable ids + a study-memory search), **workspace export** (opt-in). *(The grounded ask panel ships in Phase 0; this phase adds streaming, chips and the rest.)* **Shipped:** depth selector (answer pitched for a child, teen or adult; rules unchanged), reference chips (only references the server parser accepts), streaming answers (`POST /study/ask/stream`), and a study-memory search over saved session turns (`/study/sessions/search`). RAG ingest of promoted notes and plan reflections (2026-10-24). Not yet: workspace export, study-aid generation | Ask a question on a passage -> streaming answer with chips; "where did we discuss this?" returns prior family notes with citations; export writes to the workspace when enabled |

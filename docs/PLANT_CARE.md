@@ -1,6 +1,6 @@
 # Jarvis Garden: Plant, Herb & Garden Care
 
-Status: **Phase 2 complete (2026-11-19)** — Family assignments, push digests, streaks & Skylite mirror built; Phase 3 complete (2026-11-19) — Weather-Smart Care & Unknown Species Lookup implemented.
+Status: **Phases 0-8 complete** — Phases 1-3 landed 2026-11-19 (service skeleton, family assignments, push digests, streaks & Skylight mirror, weather-smart care, unknown-species lookup); Phases 4-8 landed 2026-11-20 (harvest log & recipes bridge, outdoor garden planner, harvest forecast & preservation pantry, voice/chat/vision bridge, Home Hub sensors, valves & tags). See the roadmap table below for per-phase detail.
 Companion docs: [HEALTH_HUB.md](HEALTH_HUB.md) (sibling domain microservice and progressive-disclosure pattern),
 [RECIPES.md](RECIPES.md) (shared cookbook, meal planning and shopping list),
 [WEATHER.md](WEATHER.md) (Open-Meteo forecasts and `weather:events` bus),

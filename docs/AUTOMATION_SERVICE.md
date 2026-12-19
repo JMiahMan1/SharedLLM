@@ -26,9 +26,9 @@ Automation scheduler   -- SCAN timer:* --> due?  -- dispatch --> execution /exec
   never reach an arbitrary host. Calls carry `X-Internal-Secret`.
 - **Recurring timers**: after firing, `expires_at` is advanced past the fire
   time from the `recurrence` text (`every N minutes/hours/days/weeks`,
-  hourly, daily, weekly, monthly, yearly; unrecognised text advances one
-  day, since wrong-but-bounded beats an endless refire). One-time timers are
-  deleted after a successful run.
+  hourly, weekday, weekend, biweek, weekly, monthly, yearly; unrecognised
+  text advances one day, since wrong-but-bounded beats an endless refire).
+  One-time timers are deleted after a successful run.
 - **Failures**: a failed dispatch is retried with exponential backoff (30 s,
   doubling, capped at 30 min) up to `max_attempts` (default 5); then the timer
   is parked inactive (kept 7 days for inspection). Recurring timers still

@@ -290,7 +290,7 @@ New workflow **`.github/workflows/windows-build.yml`** (models `android-build.ym
   the somber shield (minimal).
 
 
-## Implementation status (uncommitted, 2026-11-09)
+## Implementation status (committed; CI build added 2026-12)
 
 Client code in `agent/jarvis-guard/` (single-file .NET 10, BCL-only):
 
@@ -319,11 +319,16 @@ assigns Windows PCs (owner select, no phone wipe button), and
 child-facing GET advertisement).
 
 What's verified: `npm run typecheck` clean; deviceKind unit tests green
-(18/18, windows-pc covered). What's NOT verified: the agent itself has
-never been built - the dev machine has no .NET SDK. First build expects a
-repair round. Remaining phases P2 (logon rear-guard edge cases), P4
-(web filter), P5 (app control), P6 (signed CI exe + publish flow) are
-untouched by design.
+(18/18, windows-pc covered). The agent now builds in CI:
+`.github/workflows/windows-build.yml` runs `dotnet test` over
+`agent/jarvis-guard/tests/` (5 xunit files), publishes a self-contained
+single-file exe behind a PE-header/size gate, wraps it with an Inno Setup
+installer, uploads the CI artifact and publishes it to the hub
+(`scripts/deploy_remote.sh` copies it to `data/app_updates/windows/`).
+What's still missing: code signing (the exe is unsigned) and an
+agent-side updater (installs are manual via `install.ps1`); the agent has
+never run on a real PC. Remaining phases P2 (logon rear-guard edge cases),
+P4 (web filter) and P5 (app control) are untouched by design.
 
 Install: download the `jarvis-guard-windows` CI artifact (exe, its SHA-256,
 `install.ps1`, `uninstall.ps1`) and run `install.ps1` elevated on a PC whose
@@ -378,6 +383,8 @@ that CI runs.
 
 Still missing against this plan: signing, the update push (no agent-side
 updater; upgrade by running the new install.ps1), safe-mode detection that
-can actually fire (Task Scheduler does not run in safe mode), a Windows row
-for the capabilities on the Devices page, and the web filter / app control
-phases. None of the Windows side has run on a real PC yet.
+can actually fire (Task Scheduler does not run in safe mode), and the web
+filter / app control phases. Done since: the Devices page renders the
+Windows PC's guard capabilities (`GUARD_ROWS` in `Devices.tsx`, from the
+agent-reported `device.capabilities.guard`). None of the Windows side has
+run on a real PC yet.

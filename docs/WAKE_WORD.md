@@ -50,10 +50,12 @@ per-model cutoff/window), and lists the recent wake-ups the Echo logged (`wake: 
 N/255)`) with the probability and the cutoff at the time. A wake-up that passed with little to spare means the
 setting is close; many nobody asked for mean it is too sensitive. Near misses are not logged by the Echo.
 
-## Plan: a custom "Hey Jarvis" model that hears children (not started)
+## Plan: a custom "Hey Jarvis" model that hears children (capture shipped, training not started)
 
 The setting above trades false accepts for children's recall. A model trained with children's voices moves the
-whole curve instead. Plan:
+whole curve instead. On-device microWakeWord detection now runs on both the Echo satellites and the Android phone
+(see [VOICE_PHONE.md](VOICE_PHONE.md)), so a better household model improves both. The recording/export plumbing
+below has shipped; steps 2 to 5 (negatives, training, evaluation, serving) are still open. Plan:
 
 ### 1. Positives (about 30,000 to 50,000 clips)
 
@@ -67,9 +69,15 @@ whole curve instead. Plan:
   semitones and formants up 1.15x to 1.3x (vocal tract length scaling), separately and together, from the higher
   female and blended voices; the arcade's paper boy (`am_eric,af_kore` resampled 1.32x) is a working example. Keep
   a third of positives child-shifted.
-- **Optional real recordings**: a few dozen takes of each child saying it in different rooms, with the parents'
-  consent, kept on the training box only (never in git, never in a cloud service), and used only for evaluation if
-  possible, so the score is honest.
+- **Real recordings (capture shipped)**: the household wake-voice store
+  (`services/gateway/wake_voice.py`, opt-in switch in Identity) already collects
+  opted-in clips and voice turns from the satellites and the phone, exports them
+  (`GET /api/wake-voice/export`), and keeps them on the household server only —
+  never in git, never in a cloud service, never indexed or logged. Only admins
+  and parents can list, play, download or delete them. A few dozen takes of each
+  child saying it in different rooms, with the parents' consent, can be drawn
+  from that store and used only for evaluation if possible, so the score is
+  honest.
 - **Augmentation** (microWakeWord's `Augmentation` / audiomentations): room impulse responses (far field, 1 to 5 m),
   household noise and music beds at SNR 0 to 20 dB, TV/radio speech underneath, gain -10 to +10 dB, the Echo's
   far-field front end where possible (record a handful of clips through an Echo's `micAsr` to check the spectrum).

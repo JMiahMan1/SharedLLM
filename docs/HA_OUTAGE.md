@@ -1,7 +1,10 @@
 # When Home Assistant is down
 
-Jarvis drives most of the house through Home Assistant (HA). This page says
-what keeps working while HA is unreachable, how, and what does not.
+Jarvis drives most of the house through homehub (`services/homehub`), which
+replaced Home Assistant and serves HA's own REST and WebSocket API (see
+`docs/DEVICE_CAPABILITIES.md`). "HA" below means that home-hub endpoint:
+`HA_URL` may point at a real Home Assistant or at homehub. This page says
+what keeps working while the hub is unreachable, how, and what does not.
 
 ## Detecting it (`services/execution/ha_health.py`)
 

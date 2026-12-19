@@ -4,9 +4,11 @@
 
 1. `CONTRIBUTING.md`: project rules (temp files, mobile parity, fail fast, build and deploy)
 2. `README.md`: architecture and the service/port table
-3. `docs/CONFIG.md`: configuration model (`.env` bootstrap, GlobalSettings)
-4. `docs/PENDING_TASKS.md`: the one backlog of open work
-5. `TESTING.md`: what CI runs and how to run tests
+3. `docs/FEATURE_MAP.md`: every feature by category — Implemented / Partial / Proposed, owning service, code paths, limitations (audited 2026-12-18)
+4. `docs/CROSS_SERVICE_SYNERGIES.md`: concrete flows that combine services into better features
+5. `docs/CONFIG.md`: configuration model (`.env` bootstrap, GlobalSettings)
+6. `docs/PENDING_TASKS.md`: the one backlog of open work (P0 safety/parity, P1 family/faith/marriage/kids, P2 platform/fun)
+7. `TESTING.md`: what CI runs and how to run tests
 
 ## Services
 
@@ -36,7 +38,11 @@
 - `docs/PROFILE_STATS.md`: each person's profile stats across Jarvis (opt-in per area for the family) and the admin's per-person page (devices, collector health, features, errors, trends)
 - `docs/HEALTH_STEPS.md`: pedometer capture, device ledger, widgets
 - `docs/HEALTH_HUB.md`: Health hub service and UI: profiles, open metric ingestion, sleep, readiness, nutrition, sharing
-- `docs/PLANT_CARE.md`: Garden hub (planned): species-specific houseplant care, personal plant names, kitchen herbs, family-sized outdoor garden planner, harvest-driven recipes, food preservation & Put-Up Pantry, weather automation, and opt-in Home Hub sensors/valves
+- `docs/RECIPES.md`: recipes, meal plan, shopping list, cookbook, imports (Phases 0-11 built, with a short open list)
+- `docs/BELOVED.md`: the sealed parents-only couple space: daily encouragements, private chat, date nights, daily study, cycle support, children's birthdays
+- `docs/FAMILY_MEMBER_PAGE.md`: each member's page and the Guardian view: what family and parents see, and what stays private
+- `docs/FAMILY_CHAT_PLAN.md`: the open proposal (planning, not started) for a native family chat to replace Nextcloud Talk, with the guest design
+- `docs/PLANT_CARE.md`: Garden hub (deployed, Phases 0-8): species-specific houseplant care, personal plant names, kitchen herbs, family-sized outdoor garden planner, harvest-driven recipes, food preservation & Put-Up Pantry, weather automation, and opt-in Home Hub sensors/valves
 - `docs/APP_VETTING.md`: App vetting on children's devices: installed apps, public Play listing and review lookups, Common Sense Media, the local review, the security scan (stalkerware, sideloads, risky access), the MalwareBazaar check, age policy, notices
 - `docs/NOTES.md`: Keep-style notes over Nextcloud markdown (and the Recipes cookbook)
 - `docs/CALENDAR.md`: merged Nextcloud/Skylight/iCal agenda, windows, repeats, edit by UID
@@ -46,15 +52,26 @@
 - `docs/WINDOWS_LOCK_SCREEN.md`: a Jarvis lock screen for Windows 10/11 family PCs - bedtime/school windows, time budgets, ask-to-time, managed-device signage, CI-built exe
 - `docs/MDM.md`: device management (MDM): tablet/phone awareness, ESPHome companion control/OTA, OS update policies, always-on VPN lockdown, Wi-Fi & CA cert provisioning, and audit log
 - `docs/VOICE_RECOGNITION.md`: recognising who speaks at a Home Assistant voice satellite
-- `docs/VOICE_PHONE.md`: the phone as a voice assistant (listen, think, answer out loud), the turn rules, and what is not built yet
+- `docs/VOICE_PHONE.md`: the phone as a voice assistant (listen, think, answer out loud), the turn rules, and the on-device wake word (shipped)
 - `docs/THEMES.md`: Jarvis-wide theme packs, import/export, widget tinting
+
+## Home, devices & voice
+
+- `docs/ECHO_SATELLITES.md`: the ESPHome voice satellites: voice pipeline, drop-in and intercom, light ring, BLE, off-LAN tunnel, Sendspin pairing
+- `docs/ECHO_FLASHING.md`: flashing Echo devices (`scripts/echo_flash.sh`; model limits and bricking risks)
+- `docs/WAKE_WORD.md`: wake-word sensitivity, household wake models on the satellites, and the custom "Hey Jarvis" model plan (capture shipped, training not started)
+- `docs/HA_OUTAGE.md`: what keeps working while the home hub is unreachable, how the fallbacks work, and what does not
+- `docs/JARVIS_HEAD.md`: the Jarvis Head face, drawn the same way on every surface (phone, wall tablet, watch, ESPHome OLED, tray)
+- `docs/PRIORITY_PREEMPTION.md`: announcement priority preemption of Raven missions (registry, pause/resume, scoring)
+- `docs/DEVICE_CAPABILITIES.md`: what each homehub integration can do, and what homehub exposes (homehub replaced Home Assistant)
 
 ## Media
 
 - `docs/MEDIA_PLAYER.md`: media pipeline, device targeting, transport (canonical)
 - `docs/MEDIA_PLAYBACK_TARGETS.md`: where playback lands -- the capability-based target resolver (announcement-only satellites, siblings, RBAC)
 - `docs/MEDIA_UPSTREAM_API_NOTES.md`: Music Assistant / Audiobookshelf / HA contracts
-- `docs/MEDIA_OVERHAUL.md`: remaining media redesign backlog
+- `docs/MEDIA_OVERHAUL.md`: remaining media redesign backlog (Phase 8 device checklist + Phase 9 release open)
+- `docs/MEDIA_OVERHAUL_QA.md`: the media UX issue ledger and its verification (53/53 rows PASS)
 
 ## Mobile
 
@@ -64,6 +81,7 @@
 
 - `docs/DNS_SERVICE.md`: the DNS service (health-checked mappings, upstream cache)
 - `docs/CADDY_CROSS_NETWORK_IMPLEMENTATION.md`: Caddy routing and the execution host-port bridge
+- `docs/NETWORK_DEVICE_TRACKING.md`: historical design for per-account email, device tracking and arrival/departure triggers (superseded by NETWORK.md; current-state notes inside)
 
 ## Raven
 
@@ -71,20 +89,23 @@
 - `docs/RAVEN_HARNESS.md`: the workspace field kit — exact patch, numbered reads, capped search, list-files, shell output file
 - `docs/JARVIS_TRAINER.md`: the trainer around the local model: the feature catalogue derived from the code, the evaluation curriculum (repairs, sermons, image edits, memory), self-repair proven by workspace tests, dreaming's improvement backlog, and the Lab's Training tab
 - `docs/WORKSPACE_STUDIO.md`: the Workspace as a build surface: project detection (Python, Node/Vite/Next, Go, Rust, Java, .NET, static), running and testing in the sandbox, dev-server previews with published ports, generated art and narration, self-contained slide decks and playable single-file games
+- `docs/HARNESS_ARCHITECTURE.md`: how Jarvis runs four harnesses on one gateway, sharing identity, memory, retrieval and tools
+- `docs/TEACHER_TRACES.md`: teacher traces — teaching the local model from strong cloud models doing real agentic work on the repo
+- `docs/SIM_MEMORY.md`: Self-Improvement Memory (SIM): the shared, problem-grouped learning ledger the assistant and Raven learn from
 
 Architecture decision records:
 
 - `docs/adr_004_structured_tracing_sanitizer.md`: structured request tracing and central secret sanitization in logs (proposed, not implemented)
 - `docs/adr_005_job_persistence.md`: Raven job checkpoints in Redis so jobs can resume (implemented differently)
-- `docs/adr_006_circuit_breaker.md`: circuit breakers around inter-service HTTP calls (proposed, not implemented)
+- `docs/adr_006_circuit_breaker.md`: circuit breakers around inter-service HTTP calls (partly implemented: `services/common/circuit_breaker.py`, RAG-search breaker, `GET /api/health/circuit-breakers`)
 - `docs/adr_007_hard_timeout.md`: hard wall-clock limit per Raven job (partly implemented)
-- `docs/adr_008_streaming_first.md`: streaming inference by default in the agent loop
+- `docs/adr_008_streaming_first.md`: streaming inference by default in the agent loop (implemented)
 - `docs/adr_009_quarantine_guardrails.md`: quarantining workspaces whose files keep failing verification (implemented differently)
-- `docs/adr_010_tiered_inference_locks.md`: tiered inference locks so Raven work does not block quick queries
-- `docs/adr_011_hardened_json_extraction.md`: hardened JSON extraction from LLM responses
-- `docs/adr_012_raven_routing_guards.md`: keeping Raven requests off the fast path
-- `docs/adr_013_agentloop_termination_safeguards.md`: success criteria and iteration guards for the agent loop
-- `docs/adr_014_multidialect_tool_execution_and_resilience.md`: parsing several tool-call dialects and surviving handler failures
+- `docs/adr_010_tiered_inference_locks.md`: tiered inference locks so Raven work does not block quick queries (implemented)
+- `docs/adr_011_hardened_json_extraction.md`: hardened JSON extraction from LLM responses (implemented)
+- `docs/adr_012_raven_routing_guards.md`: keeping Raven requests off the fast path (implemented)
+- `docs/adr_013_agentloop_termination_safeguards.md`: success criteria and iteration guards for the agent loop (implemented)
+- `docs/adr_014_multidialect_tool_execution_and_resilience.md`: parsing several tool-call dialects and surviving handler failures (implemented; per-user credentials note inside)
 - `docs/adr_raven_branch_push_guardrails.md`: Raven pushes only to unprotected branches, enforced in `workspace_runtime`
 - `docs/adr_raven_hardening_slice_01.md`: first set of in-place Raven hardening controls
 
@@ -94,7 +115,16 @@ Architecture decision records:
 - `docs/HEAVY_JOBS.md`: running heavy jobs (tile builds, imports) next to the services without starving them
 - `docs/api_reference.md`: selected endpoints (the full list is the live OpenAPI at `/docs`)
 - `docs/SCRIPTS.md`: deploy, test and diagnostic scripts
+- `docs/PRODUCTION_READINESS.md`: the 2026-10 readiness review and what it deliberately left
 - `tools/README.md`: command-line tools the execution service runs
+
+## Design & audit records (historical)
+
+- `docs/design/HEALTH_REDESIGN.md`: the health redesign research and plan (Phases 2-7 shipped; section 4 is a UI-test feature gate)
+- `docs/design/CYCLE_TRACKER.md`: the cycle tracker research and plan (all nine phases shipped)
+- `docs/design/WEATHER_REDESIGN.md`: the weather redesign research and plan (Phases 1-5 shipped, Phase 6 open; section 4 is a UI-test feature gate)
+- `docs/_audit/NOT_YET_IMPLEMENTED_A.md`: point-in-time "not yet implemented" audit, family/faith/bible/health/recipes (2026-12-02)
+- `docs/_audit/NOT_YET_IMPLEMENTED_B.md`: point-in-time "not yet implemented" audit, home/devices/voice/infra (2026-12-02)
 
 ## Critical values (verify in code)
 
