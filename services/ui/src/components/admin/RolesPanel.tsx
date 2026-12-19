@@ -39,10 +39,11 @@ export const RolesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
   const save = useMutation({
     mutationFn: async (d: Draft) => {
       const role = await api.saveRole(d);
-      // Household roles get their members from each person's family role, so
-      // the roster owns membership and this form only edits permissions.
-      const isFamilyRole = FAMILY_BUILTINS.has(roles.find((r) => r.id === d.id)?.builtin_key ?? '');
-      if (isFamilyRole) return role;
+      // Household roles get their members from each person's family role and
+      // automatic roles belong to everyone, so membership is not edited here.
+      const previous = roles.find((r) => r.id === d.id);
+      const fixedMembership = FAMILY_BUILTINS.has(previous?.builtin_key ?? '') || Boolean(previous?.auto_member);
+      if (fixedMembership) return role;
       // Membership is stored per user: re-save only the users whose roles change.
       const before = new Set(roles.find((r) => r.id === role.id)?.members ?? []);
       const after = new Set(d.members);
@@ -126,6 +127,11 @@ export const RolesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
                     Family
                   </span>
                 )}
+                {role.auto_member && (
+                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-widest text-emerald-200">
+                    Everyone
+                  </span>
+                )}
               </span>
               {role.description && <span className="mt-1 block break-words text-xs text-slate-400">{role.description}</span>}
               <span className="mt-2 block text-[11px] text-slate-500 [overflow-wrap:anywhere]">
@@ -188,6 +194,10 @@ export const RolesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
           {FAMILY_BUILTINS.has(roles.find((r) => r.id === draft.id)?.builtin_key ?? '') ? (
             <p className="rounded-xl bg-white/5 px-3 py-3 text-xs text-slate-400">
               Household roles are assigned from each person&apos;s family role in Admin &gt; Users &gt; Family or Settings &gt; Family roles. This form edits what the role allows.
+            </p>
+          ) : roles.find((r) => r.id === draft.id)?.auto_member ? (
+            <p className="rounded-xl bg-white/5 px-3 py-3 text-xs text-slate-400">
+              Everyone automatically has this role. This form edits what the role allows.
             </p>
           ) : (
             <fieldset className="space-y-2">

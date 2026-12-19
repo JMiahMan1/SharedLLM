@@ -90,7 +90,53 @@ def test_default_roles_are_seeded_once(session: Session):
         "Home manager",
         "Mother",
         "Teen",
+        "Weather",
     ]
+
+
+def test_weather_role_is_seeded_for_everyone_without_granting_devices(client: TestClient, session: Session):
+    catalog = client.get("/api/users/roles").json()
+    assert "entities.weather" in {p["key"] for p in catalog["permissions"]}
+    weather = next(r for r in catalog["roles"] if r["builtin_key"] == "weather")
+    assert weather["name"] == "Weather"
+    assert weather["auto_member"] is True
+    assert weather["permissions"] == ["entities.weather"]
+    assert {"alice", "bob", "default", "root"} <= set(weather["members"])
+
+    for username in ("alice", "bob", "default", "root"):
+        assert _permissions(client, username)["entity_scopes"] == ["weather"]
+    alice = _permissions(client, "alice")
+    assert alice["all_unprotected"] is False
+    assert alice["device_ids"] == []
+
+
+def test_weather_role_is_generic_and_can_still_be_edited(client: TestClient, session: Session):
+    created = client.post(
+        "/api/users/roles",
+        json={"name": "Forecast", "permissions": ["entities.weather", "devices.use_all"]},
+    )
+    assert created.status_code == 200, created.text
+    body = created.json()
+    assert body["permissions"] == ["devices.use_all", "entities.weather"]
+    assert body["auto_member"] is False
+
+
+def test_weather_role_survives_role_and_family_edits(client: TestClient, session: Session):
+    assert client.put("/api/users/alice/roles", json={"role_ids": []}).status_code == 200
+    assert _permissions(client, "alice")["entity_scopes"] == ["weather"]
+
+    resp = client.patch("/api/users/alice/family", json={"family_role": "child"})
+    assert resp.status_code == 200, resp.text
+    assert _permissions(client, "alice")["entity_scopes"] == ["weather"]
+
+
+def test_a_new_user_gets_the_weather_role(client: TestClient, session: Session):
+    resp = client.post("/api/users", json={"username": "newbie", "password": "made-up-pass"})
+    assert resp.status_code == 200, resp.text
+    assert _permissions(client, "newbie")["entity_scopes"] == ["weather"]
+
+    _as(session, client, "newbie")
+    assert "entities.weather" in client.get("/api/users/me").json()["permissions"]
 
 
 def test_only_admins_manage_roles(client: TestClient, session: Session):

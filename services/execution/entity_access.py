@@ -46,6 +46,7 @@ from dataclasses import dataclass, field
 
 import aiohttp
 
+from services.common.entity_scopes import clean_scopes, entity_in_any_scope
 from services.common.http import get_client
 from services.common.last_known_good import LastKnownGoodCache
 from services.config import IDENTITY_SVC_URL, INTERNAL_SECRET
@@ -84,6 +85,8 @@ class EntityPermissions:
     unrestricted: bool = False
     # A role grants every unlocked entity, assigned or not.
     all_unprotected: bool = False
+    # Role-granted generic entity scopes (for example weather/sun for all users).
+    entity_scopes: frozenset[str] = field(default_factory=frozenset)
 
     def may_control(self, entity_id: str) -> bool:
         """Protection wins: a locked entity ignores its assignment row."""
@@ -93,6 +96,8 @@ class EntityPermissions:
             return True
         if entity_id in self.protected:
             return entity_id in self.permitted
+        if entity_in_any_scope(entity_id, self.entity_scopes):
+            return True
         return self.all_unprotected or entity_id in self.assigned
 
     def may_view(self, entity_id: str) -> bool:
@@ -124,8 +129,10 @@ def _permissions_from_payload(data: object) -> EntityPermissions:
     Identity cannot hard-break every control path.
     """
     all_unprotected = False
+    entity_scopes: frozenset[str] = frozenset()
     if isinstance(data, dict):
         all_unprotected = data.get("all_unprotected") is True
+        entity_scopes = clean_scopes(data.get("entity_scopes"))
         assigned = _id_set(data.get("device_ids") or data.get("entities") or [])
         protected = _id_set(data.get("protected_entity_ids") or [])
         permitted = _id_set(data.get("permitted_entity_ids") or [])
@@ -138,7 +145,11 @@ def _permissions_from_payload(data: object) -> EntityPermissions:
     # than letting it widen access later if the entity ever gets locked.
     permitted = permitted & protected
     return EntityPermissions(
-        assigned=assigned, protected=protected, permitted=permitted, all_unprotected=all_unprotected,
+        assigned=assigned,
+        protected=protected,
+        permitted=permitted,
+        all_unprotected=all_unprotected,
+        entity_scopes=entity_scopes,
     )
 
 

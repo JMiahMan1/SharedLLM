@@ -420,6 +420,7 @@ class RoleRead(BaseModel):
     permissions: list[str]
     builtin: bool
     builtin_key: str | None = None
+    auto_member: bool = False
     members: list[str]
 
 

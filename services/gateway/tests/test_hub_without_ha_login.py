@@ -70,6 +70,22 @@ async def test_visible_entities_trims_the_hubs_view_to_the_callers(no_login):
     assert len(await hub_access.visible_entities({"user": "a", "is_admin": True}, STATES)) == len(STATES)
 
 
+async def test_visible_entities_includes_weather_and_sun_from_role_scope(no_login, monkeypatch):
+    async def load(username, is_admin=False):
+        return EntityPermissions(entity_scopes=frozenset({"weather"}))
+
+    monkeypatch.setattr(hub_access, "load_entity_permissions", load)
+    entities = STATES + [
+        {"entity_id": "weather.home", "state": "sunny", "attributes": {}},
+        {"entity_id": "sun.sun", "state": "above_horizon", "attributes": {}},
+        {"entity_id": "sensor.sun_next_dawn", "state": "dawn", "attributes": {}},
+        {"entity_id": "binary_sensor.sun_solar_rising", "state": "off", "attributes": {}},
+    ]
+    kid = {"user": "kid", "is_admin": False}
+    ids = [e["entity_id"] for e in await hub_access.visible_entities(kid, entities)]
+    assert ids == ["weather.home", "sun.sun", "sensor.sun_next_dawn", "binary_sensor.sun_solar_rising"]
+
+
 def test_entity_dropdowns_read_through_the_hub_without_a_token_in_the_query(client, upstream, no_login):
     mock_upstream(upstream, "GET", f"{gateway_main.EXECUTION_SVC}/discovery/entities", payload={"entities": STATES})
     resp = client.get("/api/entities")
