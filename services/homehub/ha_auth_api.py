@@ -17,12 +17,15 @@ from __future__ import annotations
 import html
 import json
 import logging
+import os
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from services.homehub.ha_auth import PROVIDER, AuthError, HAAuth, verify_client_id, verify_redirect_uri
+from services.homehub.ha_auth_sso import SSOError, SSOManager
 
 log = logging.getLogger("homehub.ha_auth_api")
 
@@ -80,6 +83,21 @@ def build_router(runtime: Any, auth: Any) -> APIRouter:
     # The login providers: the hub's own users always, and the external ones main.py found configured.
     ProviderManager(runtime, auth, ha, getattr(runtime, "provider_configs", None) or {},
                     sync_every_s=float(getattr(runtime, "provider_sync_every_s", 60.0) or 60.0))
+
+    # The unified login's hub leg (docs/UNIFIED_LOGIN.md): when Jarvis is the
+    # configured identity provider and its UI address is known, /auth/authorize
+    # sends the browser to Jarvis instead of showing the page below. Built
+    # after the manager so the provider registry it consults already exists.
+    from services.homehub.service_logins_api import _runtime_str, default_hub_url
+
+    sso = SSOManager(
+        ha,
+        getattr(runtime, "auth_providers", None),
+        identity_url=(os.getenv("IDENTITY_SVC_URL") or "").strip().rstrip("/"),
+        ui_url=_runtime_str("JARVIS_UI_URL"),
+        hub_url=default_hub_url(),
+    )
+    runtime.ha_sso = sso  # tests and the link-status route reach it here
 
     @router.post("/auth/token")
     async def token(request: Request) -> Response:
@@ -176,6 +194,17 @@ def build_router(runtime: Any, auth: Any) -> APIRouter:
         client_id, redirect_uri = q.get("client_id", ""), q.get("redirect_uri", "")
         if not verify_client_id(client_id) or not verify_redirect_uri(client_id, redirect_uri):
             return HTMLResponse("<p>This app cannot log in here: unknown client or redirect.</p>", status_code=400)
+        # The unified login (docs/UNIFIED_LOGIN.md): when Jarvis is configured,
+        # the person signs in there once instead of here again. Anything that
+        # goes wrong starting it falls through to the page below, so a broken
+        # SSO leg can only ever cost the single sign-on, never the login.
+        if sso.available():
+            try:
+                location = sso.authorize_url(client_id, redirect_uri, q.get("state"), q.get("code_challenge"))
+            except Exception:
+                log.exception("could not start the Jarvis sign-in; showing the hub's own login page")
+            else:
+                return RedirectResponse(location, status_code=302, headers=_NO_STORE)
         providers = getattr(runtime, "auth_providers", None)
         primary = providers.primary() if providers is not None else "local"
         heading = "Log in with your Jarvis account" if primary == "jarvis_identity" else "Log in to your home"
@@ -186,6 +215,43 @@ def build_router(runtime: Any, auth: Any) -> APIRouter:
         return HTMLResponse(page, headers={**_NO_STORE, "X-Frame-Options": "DENY",
                                            "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; "
                                                                       "style-src 'unsafe-inline'; frame-ancestors 'none'"})
+
+    @router.get("/auth/sso/callback")
+    async def sso_callback(request: Request) -> Response:
+        """Where Jarvis's /oauth/authorize page sends the browser back with the code.
+
+        Exchanges the code at Identity (the verifier never leaves this process),
+        maps the Identity username to a hub user, and completes the Home
+        Assistant flow the app started. The redirect target is the one stored
+        when the flow started — never anything from this query — so this route
+        cannot be turned into an open redirect. No cookie is set and nothing
+        secret is logged.
+        """
+        q = request.query_params
+        code, state = q.get("code") or "", q.get("state") or ""
+        if not code or not state:
+            return HTMLResponse(
+                "<p>This sign-in link is incomplete. Close it and start the Music Assistant sign-in again.</p>",
+                status_code=400, headers=_NO_STORE,
+            )
+        try:
+            redirect_uri, hub_code, outer_state = await sso.complete(state, code)
+        except SSOError as exc:
+            return HTMLResponse(f"<p>{html.escape(str(exc))}</p>", status_code=exc.status, headers=_NO_STORE)
+        except Exception:
+            log.exception("the Jarvis sign-in could not be completed")
+            return HTMLResponse(
+                "<p>The hub could not finish the Jarvis sign-in. Try again, or use a local Music Assistant "
+                "password.</p>",
+                status_code=502, headers=_NO_STORE,
+            )
+        parts = urlparse(redirect_uri)
+        params = dict(parse_qsl(parts.query, keep_blank_values=True))
+        params["code"] = hub_code
+        if outer_state:
+            params["state"] = outer_state
+        target = urlunparse(parts._replace(query=urlencode(params)))
+        return RedirectResponse(target, status_code=302, headers=_NO_STORE)
 
     _register_ws(runtime)
     return router

@@ -31,6 +31,14 @@ MA_USER = "Music Assistant"
 MA_CLIENT = "music_assistant_ha_plugin"
 #: Music Assistant's Home Assistant plugin (provider domain), as MA names it.
 MA_HASS_DOMAIN = "hass"
+#: Shown when the hub address Music Assistant would use is loopback: its
+#: browser sign-in button only works on this machine. Never carries a token.
+BROWSER_SIGNIN_WARNING = (
+    "The hub address is a loopback URL only this machine can reach, so Music Assistant's "
+    "Home Assistant sign-in button will not work from a browser. Set people local Music "
+    "Assistant passwords in the admin UI (Accounts & Integrations > Music Assistant "
+    "accounts) and sign in with those."
+)
 
 
 def _runtime_str(name: str) -> str:
@@ -101,12 +109,7 @@ async def link_music_assistant(runtime: Any, ha: HAAuth, hub_url: str) -> dict[s
         # origin is this address, and it cannot be turned off from here: a
         # loopback address only works on this machine, so point the admin at
         # local Music Assistant passwords instead. The token is never in here.
-        out["browser_signin"] = (
-            "The hub address is a loopback URL only this machine can reach, so Music Assistant's "
-            "Home Assistant sign-in button will not work from a browser. Set people local Music "
-            "Assistant passwords in the admin UI (Accounts & Integrations > Music Assistant "
-            "accounts) and sign in with those."
-        )
+        out["browser_signin"] = BROWSER_SIGNIN_WARNING
         log.warning("linked Music Assistant to the loopback address %s: its browser sign-in "
                     "points people at an address only this machine can reach", hub_url)
     return out
@@ -163,6 +166,42 @@ def build_router(runtime: Any, auth: Auth) -> APIRouter:
         raw = await request.body()
         body = await request.json() if raw else {}
         return await link_music_assistant(runtime, ha, str((body or {}).get("hub_url") or default_hub_url()))
+
+    @router.get("/hub/music_assistant/link_ha/status")
+    async def link_ha_status(request: Request) -> dict[str, Any]:
+        """Read-only: is Music Assistant's Home Assistant plugin pointed at this hub (admin).
+
+        Says whether the link exists, the browser-reachable hub address the
+        plugin uses, whether the Jarvis sign-in leg is available, and the
+        browser sign-in warning when that address is loopback. It never carries
+        a token — not the plugin's, not anyone's (docs/UNIFIED_LOGIN.md).
+        """
+        admin(request)
+        from services.homehub.music_assistant_server import _is_loopback
+
+        hub = runtime.hub
+        driver = next((d for d in hub.drivers.values() if getattr(d.entry, "domain", "") == "music_assistant"), None)
+        # The driver holds its live connection in ``conn`` (an MAConnection with ``command``).
+        driver = getattr(driver, "conn", None) or driver
+        connected = False
+        if driver is not None and hasattr(driver, "command"):
+            try:
+                providers = await driver.command("config/providers")
+            except Exception:
+                providers = None  # a hub that cannot answer reports "not linked", not an error
+            connected = any((p.get("domain") if isinstance(p, dict) else None) == MA_HASS_DOMAIN
+                            for p in providers or [])
+        hub_url = default_hub_url()
+        sso = getattr(runtime, "ha_sso", None)
+        available = getattr(sso, "available", None)
+        out: dict[str, Any] = {
+            "connected": connected,
+            "hub_url": hub_url,
+            "sso_available": bool(available()) if callable(available) else False,
+        }
+        if _is_loopback(hub_url):
+            out["browser_signin"] = BROWSER_SIGNIN_WARNING
+        return out
 
     @router.get("/hub/music_assistant/server")
     async def music_assistant_server_info(request: Request) -> dict[str, Any]:

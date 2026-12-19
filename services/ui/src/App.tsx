@@ -50,6 +50,7 @@ const Workspaces = lazy(() => import('./pages/Workspaces'));
 const Artifacts = lazy(() => import('./pages/Artifacts'));
 const Docs = lazy(() => import('./pages/Docs'));
 const Login = lazy(() => import('./pages/Login'));
+const OAuthAuthorize = lazy(() => import('./pages/OAuthAuthorize'));
 const Media = lazy(() => import('./pages/Media'));
 const Remote = lazy(() => import('./pages/Remote'));
 const Cameras = lazy(() => import('./pages/Cameras'));
@@ -207,6 +208,11 @@ function App() {
           <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/login" element={<Login />} />
+            {/* The unified login's entry point (docs/UNIFIED_LOGIN.md): where
+                HomeHub and other OAuth2 clients send the browser to sign in.
+                Public — the page itself sends an unsigned-in browser to
+                /login carrying the whole request in `next`. */}
+            <Route path="/oauth/authorize" element={<OAuthAuthorize />} />
             <Route path="/" element={<ProtectedRoute isMobile={isMobile}><Dashboard /></ProtectedRoute>} />
             
             {/* Admin-only routes */}

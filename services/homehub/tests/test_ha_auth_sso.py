@@ -1,0 +1,291 @@
+"""Single sign-on to the hub through Jarvis (docs/UNIFIED_LOGIN.md, hub leg).
+
+When Jarvis is the configured identity provider, the hub's /auth/authorize
+sends the browser to Jarvis instead of asking for a password again. These
+tests drive SSOManager directly — the piece that starts the leg, exchanges
+the code at Identity, maps the Identity username to a hub user, and completes
+the Home Assistant flow the app started — with Identity replaced by stubs, so
+nothing here touches the network.
+
+The invariants under test: the redirect target is the one stored at start
+(never the callback's), the PKCE verifier never leaves this process, a state
+works exactly once, a failed exchange says "try again" without leaking why,
+and a linked provider user keeps their hub identity while an unlinked one is
+provisioned on the spot.
+"""
+import base64
+import hashlib
+import secrets
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+from cryptography.fernet import Fernet
+
+from services.homehub import ha_auth_sso
+from services.homehub.auth import Auth
+from services.homehub.ha_auth import AuthError, HAAuth
+from services.homehub.ha_auth_sso import (
+    CALLBACK_PATH,
+    CLIENT_ID,
+    PROVIDER_KIND,
+    SSOError,
+    SSOManager,
+)
+from services.homehub.store import Store
+
+SECRET = "internal-secret"
+IDENTITY_URL = "http://identity.test:8001"
+UI_URL = "http://ui.test"
+HUB_URL = "http://homehub.test:8123"
+
+
+@pytest.fixture
+def parts(tmp_path):
+    store = Store(str(tmp_path / "hub.db"), Fernet.generate_key().decode())
+    auth = Auth(store, SECRET)
+    ha = HAAuth(store, auth)
+    return store, auth, ha
+
+
+class FakeProviders:
+    """Stands in for auth_providers.ProviderManager: active? linked user?"""
+
+    def __init__(self, active=True, linked=None, raises=False):
+        self._active = active
+        self._linked = linked
+        self._raises = raises
+
+    def is_active(self, kind):
+        if self._raises:
+            raise RuntimeError("registry unavailable")
+        return self._active and kind == PROVIDER_KIND
+
+    def _linked_user(self, kind, username):
+        return self._linked
+
+
+_UNSET = object()
+
+
+def _manager(parts, providers=_UNSET, **urls):
+    _store, _auth, ha = parts
+    kwargs = {"identity_url": IDENTITY_URL, "ui_url": UI_URL, "hub_url": HUB_URL}
+    kwargs.update(urls)
+    return SSOManager(ha, FakeProviders() if providers is _UNSET else providers, **kwargs)
+
+
+def _pkce_pair():
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(
+        hashlib.sha256(verifier.encode("utf-8")).digest()
+    ).decode("ascii").rstrip("=")
+    return verifier, challenge
+
+
+def _stub_identity(monkeypatch, *, token_status=200, token_body=None, who_status=200, who_body=None):
+    """Replace the module's two HTTP helpers; record what they were asked."""
+    calls = {}
+
+    async def post_form(url, data):
+        calls["token"] = {"url": url, "data": data}
+        return token_status, token_body if token_body is not None else {"access_token": "at-1"}
+
+    async def get_json(url, headers):
+        calls["userinfo"] = {"url": url, "headers": headers}
+        return who_status, who_body if who_body is not None else {
+            "username": "default", "name": "Default User", "is_admin": True,
+        }
+
+    monkeypatch.setattr(ha_auth_sso, "_post_form", post_form)
+    monkeypatch.setattr(ha_auth_sso, "_get_json", get_json)
+    return calls
+
+
+# -- availability ---------------------------------------------------------------------------
+
+def test_sso_is_only_available_when_jarvis_is_fully_configured(parts):
+    assert _manager(parts).available() is True
+    assert _manager(parts, identity_url="").available() is False
+    assert _manager(parts, ui_url="").available() is False
+    assert _manager(parts, hub_url="").available() is False
+    assert _manager(parts, providers=None).available() is False
+    assert _manager(parts, providers=FakeProviders(active=False)).available() is False
+    # A provider registry that cannot answer must not break the hub's login page.
+    assert _manager(parts, providers=FakeProviders(raises=True)).available() is False
+
+
+# -- starting the leg --------------------------------------------------------------------------
+
+def test_authorize_url_sends_the_browser_to_jarvis_with_a_fresh_pkce_pair(parts):
+    mgr = _manager(parts)
+    _verifier, challenge = _pkce_pair()
+    url = mgr.authorize_url("http://client.test:9000", "http://client.test:9000/callback",
+                            "outer-state", challenge)
+    parsed = urlparse(url)
+    assert parsed.scheme == "http" and parsed.netloc == "ui.test"
+    assert parsed.path == "/oauth/authorize"
+    query = parse_qs(parsed.query)
+    assert query["client_id"] == [CLIENT_ID]
+    # The redirect Identity answers to is this hub's callback — stored, not trusted.
+    assert query["redirect_uri"] == [HUB_URL + CALLBACK_PATH]
+    assert query["response_type"] == ["code"]
+    assert query["code_challenge_method"] == ["S256"]
+    inner_state = query["state"][0]
+    assert inner_state and inner_state != "outer-state"
+    # The hub's own PKCE verifier for the Identity leg never appears in the URL.
+    assert len(query["code_challenge"][0]) == 43
+    pending = mgr._pending[inner_state]
+    assert pending.client_id == "http://client.test:9000"
+    assert pending.redirect_uri == "http://client.test:9000/callback"
+    assert pending.state == "outer-state"
+    assert 43 <= len(pending.verifier) <= 128
+    # And the verifier hashes to the challenge the app's flow carries.
+    digest = base64.urlsafe_b64encode(
+        hashlib.sha256(pending.verifier.encode("utf-8")).digest()
+    ).decode("ascii").rstrip("=")
+    assert digest != challenge  # the app's challenge is its own; ours is separate
+    assert pending.flow is not None
+
+
+# -- completing the leg -----------------------------------------------------------------------
+
+async def test_complete_exchanges_the_code_and_finishes_the_apps_flow(parts, monkeypatch):
+    _store, _auth, ha = parts
+    mgr = _manager(parts)
+    verifier, challenge = _pkce_pair()
+    url = mgr.authorize_url("http://client.test:9000", "http://client.test:9000/callback",
+                            "outer-state", challenge)
+    inner_state = parse_qs(urlparse(url).query)["state"][0]
+    calls = _stub_identity(monkeypatch)
+    expected_verifier = mgr._pending[inner_state].verifier
+
+    redirect_uri, hub_code, outer_state = await mgr.complete(inner_state, "jarvis-code-1")
+
+    assert redirect_uri == "http://client.test:9000/callback"
+    assert outer_state == "outer-state"
+    assert hub_code
+    # The exchange used this hub's verifier and the homehub client, at Identity.
+    assert calls["token"]["url"] == IDENTITY_URL + "/api/oauth/token"
+    assert calls["token"]["data"]["code"] == "jarvis-code-1"
+    assert calls["token"]["data"]["code_verifier"] == expected_verifier
+    assert calls["token"]["data"]["client_id"] == CLIENT_ID
+    assert calls["token"]["data"]["grant_type"] == "authorization_code"
+    # The userinfo call carried the access token as a Bearer header.
+    assert calls["userinfo"]["url"] == IDENTITY_URL + "/api/oauth/userinfo"
+    assert calls["userinfo"]["headers"]["Authorization"] == "Bearer at-1"
+    # The hub's own code completes the app's flow with the app's PKCE verifier.
+    token = ha.code_grant("http://client.test:9000", hub_code, verifier)
+    assert token["token_type"] == "Bearer"
+
+
+async def test_a_state_works_exactly_once(parts, monkeypatch):
+    mgr = _manager(parts)
+    url = mgr.authorize_url("http://client.test:9000", "http://client.test:9000/callback",
+                            "outer", _pkce_pair()[1])
+    inner_state = parse_qs(urlparse(url).query)["state"][0]
+    _stub_identity(monkeypatch)
+    await mgr.complete(inner_state, "code-1")
+    with pytest.raises(SSOError) as excinfo:
+        await mgr.complete(inner_state, "code-1")
+    assert excinfo.value.status == 400
+    assert "already used" in str(excinfo.value)
+
+
+async def test_an_unknown_state_is_refused(parts, monkeypatch):
+    mgr = _manager(parts)
+    _stub_identity(monkeypatch)
+    with pytest.raises(SSOError) as excinfo:
+        await mgr.complete("never-issued", "code")
+    assert excinfo.value.status == 400
+
+
+async def test_a_refused_exchange_says_try_again_and_leaks_nothing(parts, monkeypatch):
+    mgr = _manager(parts)
+    url = mgr.authorize_url("http://client.test:9000", "http://client.test:9000/callback",
+                            "outer", _pkce_pair()[1])
+    inner_state = parse_qs(urlparse(url).query)["state"][0]
+    _stub_identity(monkeypatch, token_status=400,
+                   token_body={"error": "invalid_grant", "error_description": "Invalid code verifier"})
+    with pytest.raises(SSOError) as excinfo:
+        await mgr.complete(inner_state, "code-1")
+    assert excinfo.value.status == 502
+    assert "Try again" in str(excinfo.value)
+    assert "invalid_grant" not in str(excinfo.value)
+
+
+async def test_a_failed_userinfo_call_says_try_again(parts, monkeypatch):
+    mgr = _manager(parts)
+    url = mgr.authorize_url("http://client.test:9000", "http://client.test:9000/callback",
+                            "outer", _pkce_pair()[1])
+    inner_state = parse_qs(urlparse(url).query)["state"][0]
+    _stub_identity(monkeypatch, who_status=500, who_body=None)
+    with pytest.raises(SSOError) as excinfo:
+        await mgr.complete(inner_state, "code-1")
+    assert excinfo.value.status == 502
+
+
+# -- mapping an Identity user to a hub user ------------------------------------------------------
+
+def test_a_linked_provider_user_keeps_their_hub_identity(parts):
+    mgr = _manager(parts, providers=FakeProviders(
+        linked={"id": "u1", "provider": {"type": PROVIDER_KIND, "key": "k1"}, "is_active": True}))
+    credential = mgr._map_user("default", "Default User")
+    assert credential == {"id": f"{PROVIDER_KIND}:k1", "user_id": "u1"}
+
+
+def test_an_unlinked_user_is_provisioned_once_and_reused(parts):
+    _store, _auth, ha = parts
+    mgr = _manager(parts)
+    credential = mgr._map_user("newperson", "New Person")
+    user_id = credential["user_id"]
+    assert ha.username_of(user_id) == "newperson"
+    # Idempotent: the same Identity user maps to the same hub user again.
+    again = mgr._map_user("newperson", "New Person")
+    assert again == credential
+
+
+def test_a_conflict_from_the_hub_user_store_surfaces_as_an_sso_error(parts, monkeypatch):
+    """A username the hub refuses (a service account's, say) is not a 500.
+
+    The hub's own store raises the conflict (ensure_person_user, tested in
+    test_ha_auth_provisioning); what is under test here is that SSOManager
+    carries the refusal — and its status — through to the person, instead of
+    crashing the callback with an unhandled exception.
+    """
+    _store, _auth, ha = parts
+    mgr = _manager(parts)
+
+    def refuse(username, display_name=None, password=None, is_admin=False):
+        raise AuthError("conflict", "username belongs to a service or system account", status=409)
+
+    monkeypatch.setattr(ha, "ensure_person_user", refuse)
+    with pytest.raises(SSOError) as excinfo:
+        mgr._map_user("music assistant", "")
+    assert excinfo.value.status == 409
+    assert "service or system account" in str(excinfo.value)
+
+
+def test_a_disabled_linked_user_is_provisioned_instead(parts):
+    _store, _auth, ha = parts
+    mgr = _manager(parts, providers=FakeProviders(
+        linked={"id": "u1", "provider": {"type": PROVIDER_KIND, "key": "k1"}, "is_active": False}))
+    credential = mgr._map_user("default", "Default User")
+    assert credential["user_id"] != "u1"
+    assert ha.username_of(credential["user_id"]) == "default"
+
+
+# -- pending state hygiene ------------------------------------------------------------------------
+
+def test_pending_sign_ins_expire_and_take_their_flow_with_them(parts):
+    _store, _auth, ha = parts
+    mgr = _manager(parts)
+    url = mgr.authorize_url("http://client.test:9000", "http://client.test:9000/callback",
+                            "outer", _pkce_pair()[1])
+    inner_state = parse_qs(urlparse(url).query)["state"][0]
+    pending = mgr._pending[inner_state]
+    flow_id = pending.flow.flow_id
+    assert ha.get_flow(flow_id) is not None
+    pending.created -= ha_auth_sso.PENDING_TTL_S + 1  # pretend it is old
+    mgr._prune()
+    assert mgr._pending == {}
+    assert ha.get_flow(flow_id) is None

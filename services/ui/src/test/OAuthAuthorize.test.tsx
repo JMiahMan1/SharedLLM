@@ -1,0 +1,103 @@
+import { screen, waitFor } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { Route, Routes, useLocation } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import OAuthAuthorize from '../pages/OAuthAuthorize';
+import { redirectBrowser } from '../lib/browserRedirect';
+import { renderWithProviders } from '../test/render';
+import { server } from '../test/setup';
+
+// The page's final act is a cross-origin navigation the router cannot do;
+// watching the hand-off here keeps the test from leaving jsdom.
+vi.mock('../lib/browserRedirect', () => ({ redirectBrowser: vi.fn() }));
+
+const REQUEST =
+  '/oauth/authorize?client_id=homehub' +
+  '&redirect_uri=http%3A%2F%2Fhomehub.example.test%3A8123%2Fauth%2Fsso%2Fcallback' +
+  '&state=inner-state-1' +
+  '&code_challenge=' + 'c'.repeat(43) +
+  '&code_challenge_method=S256' +
+  '&response_type=code';
+
+/** Stands in for the login page: shows where the sign-in redirect landed. */
+const LoginStub = () => {
+  const location = useLocation();
+  return <div data-testid="login-stub">{`${location.pathname}${location.search}`}</div>;
+};
+
+const renderPage = (route: string) =>
+  renderWithProviders(
+    <Routes>
+      <Route path="/oauth/authorize" element={<OAuthAuthorize />} />
+      <Route path="/login" element={<LoginStub />} />
+    </Routes>,
+    { route },
+  );
+
+beforeEach(() => {
+  vi.mocked(redirectBrowser).mockClear();
+  window.localStorage.clear();
+});
+
+describe('the unified sign-in page (/oauth/authorize)', () => {
+  it('sends a browser that is not signed in to the login, carrying the whole request', async () => {
+    renderPage(REQUEST);
+
+    const stub = await screen.findByTestId('login-stub');
+    const expectedNext = encodeURIComponent(`/oauth/authorize${REQUEST.slice('/oauth/authorize'.length)}`);
+    expect(stub.textContent).toBe(`/login?next=${expectedNext}`);
+  });
+
+  it('trades the session for a code and hands the browser to the client', async () => {
+    window.localStorage.setItem('jarvis_api_key', 'test-token');
+    let sent: Record<string, unknown> | null = null;
+    server.use(
+      http.post('*/api/oauth/authorize', async ({ request }) => {
+        sent = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({
+          code: 'code-1',
+          state: 'inner-state-1',
+          redirect_uri: 'http://homehub.example.test:8123/auth/sso/callback',
+          expires_in: 60,
+        });
+      }),
+    );
+    renderPage(REQUEST);
+
+    await waitFor(() => expect(redirectBrowser).toHaveBeenCalled());
+    const url = new URL(vi.mocked(redirectBrowser).mock.calls[0][0]);
+    expect(url.origin + url.pathname).toBe('http://homehub.example.test:8123/auth/sso/callback');
+    expect(url.searchParams.get('code')).toBe('code-1');
+    expect(url.searchParams.get('state')).toBe('inner-state-1');
+    // The request carried the browser's own session parameters, in S256.
+    expect(sent).toMatchObject({
+      client_id: 'homehub',
+      redirect_uri: 'http://homehub.example.test:8123/auth/sso/callback',
+      state: 'inner-state-1',
+      code_challenge_method: 'S256',
+    });
+  });
+
+  it('shows Identity\'s reason when the client is not registered', async () => {
+    window.localStorage.setItem('jarvis_api_key', 'test-token');
+    server.use(
+      http.post('*/api/oauth/authorize', () =>
+        HttpResponse.json({ detail: "Unknown client_id 'nope'. Register it (see docs/UNIFIED_LOGIN.md)." }, { status: 404 }),
+      ),
+    );
+    renderPage(REQUEST.replace('client_id=homehub', 'client_id=nope'));
+
+    const error = await screen.findByTestId('oauth-authorize-error');
+    expect(error.textContent).toMatch(/Unknown client_id 'nope'/);
+    expect(redirectBrowser).not.toHaveBeenCalled();
+  });
+
+  it('refuses a request that is missing its parameters', async () => {
+    window.localStorage.setItem('jarvis_api_key', 'test-token');
+    renderPage('/oauth/authorize?client_id=homehub&redirect_uri=http%3A%2F%2Fhomehub.example.test%3A8123%2Fauth%2Fsso%2Fcallback');
+
+    const error = await screen.findByTestId('oauth-authorize-error');
+    expect(error.textContent).toMatch(/missing required parameters/i);
+    expect(redirectBrowser).not.toHaveBeenCalled();
+  });
+});

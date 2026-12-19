@@ -6509,6 +6509,56 @@ export const api = {
     return resp.data;
   },
 
+  /**
+   * Unified login (docs/UNIFIED_LOGIN.md): buy a short-lived authorization
+   * code for an OAuth2 client (HomeHub's sign-in, and anything else registered
+   * in Identity). The request carries this browser's own API key, so Identity
+   * knows who is signing in; the answer is a single-use code bound to the PKCE
+   * challenge, never a key or a secret.
+   */
+  async oauthAuthorize(body: {
+    client_id: string;
+    redirect_uri: string;
+    state: string;
+    code_challenge: string;
+    code_challenge_method: string;
+  }): Promise<{ code: string; state: string; redirect_uri: string; expires_in: number }> {
+    const resp = await apiClient.post('/api/oauth/authorize', body, { timeout: 15000 });
+    return resp.data;
+  },
+
+  /**
+   * Whether Music Assistant's Home Assistant plugin is linked to HomeHub.
+   * Admin only, and the answer never carries a token — only whether the link
+   * exists, the browser-reachable hub address, whether Jarvis sign-in is
+   * available to it, and the loopback browser sign-in warning when there is one.
+   */
+  async musicAssistantHubLinkStatus(): Promise<{
+    status: string;
+    connected: boolean;
+    hub_url?: string;
+    sso_available?: boolean;
+    browser_signin?: string;
+  }> {
+    const resp = await apiClient.get('/api/media/music-assistant/hub-link/status');
+    return resp.data;
+  },
+
+  /** Point Music Assistant's Home Assistant plugin at HomeHub. Admin only. */
+  async connectMusicAssistantHub(hubUrl?: string): Promise<{
+    status: string;
+    instance_id?: string;
+    hub_url?: string;
+    browser_signin?: string;
+  }> {
+    const resp = await apiClient.post(
+      '/api/media/music-assistant/hub-link',
+      hubUrl ? { hub_url: hubUrl } : {},
+      { timeout: 30000 },
+    );
+    return resp.data;
+  },
+
   async playAudiobook(payload: {
     book_id: string;
     entity_id?: string;
