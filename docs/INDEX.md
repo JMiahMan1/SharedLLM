@@ -10,6 +10,11 @@
 6. `docs/PENDING_TASKS.md`: the one backlog of open work (P0 safety/parity, P1 family/faith/marriage/kids, P2 platform/fun)
 7. `TESTING.md`: what CI runs and how to run tests
 
+Every tracked service, document and repository file is also browsable in the
+generated table of contents at `docs/toc.html` (with search and category filters).
+It is built from git-tracked paths by `python scripts/gen_docs_toc.py`; do not
+edit it by hand.
+
 ## Services
 
 - `docs/AUTOMATION_SERVICE.md`: timers and scheduled triggers

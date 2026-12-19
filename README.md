@@ -94,3 +94,7 @@ See `CONTRIBUTING.md` for the project rules (including deploys) and `docs/SCRIPT
   that confine Raven to what it is allowed to do in each workspace.
 
 Docs index: `docs/INDEX.md`. Backlog: `docs/PENDING_TASKS.md`.
+
+Browse the generated file/service table of contents: `docs/toc.html` (open it from
+a checkout; it is generated from git-tracked paths by
+`python scripts/gen_docs_toc.py`, never edited by hand).
