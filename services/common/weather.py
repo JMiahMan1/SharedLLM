@@ -553,11 +553,25 @@ def context_text(forecast: dict) -> str:
         f"Now: {cur.get('label')}, {_r(cur.get('temp'))}{t} (feels like {_r(cur.get('feels_like'))}{t}), "
         f"humidity {_r(cur.get('humidity'))}%, wind {_r(cur.get('wind'))} {w} gusting {_r(cur.get('gust'))} {w}.",
     ]
-    hours = (forecast.get("hourly") or [])[:24:3]
+    hours = forecast.get("hourly") or []
     if hours:
-        lines.append("Next 24 h: " + "; ".join(
-            f"{_clock(h['ts'], offset)} {_r(h.get('temp'))}{t} {h.get('label')} {_r(h.get('precip_prob'))}%"
-            for h in hours))
+        lines.append("Hourly (local time):")
+        for h in hours:
+            line = (
+                f"{h.get('time', _clock(h['ts'], offset))}: {_r(h.get('temp'))}{t}"
+            )
+            if h.get("feels_like") is not None:
+                line += f" (feels {_r(h.get('feels_like'))}{t})"
+            line += (
+                f", {h.get('label') or 'Unknown'}, rain {_r(h.get('precip_prob'))}%"
+            )
+            if h.get("precip"):
+                line += f" ({h['precip']} {p})"
+            if h.get("wind") is not None:
+                line += f", wind {_r(h.get('wind'))} {w}"
+                if h.get("gust") is not None:
+                    line += f" gust {_r(h.get('gust'))} {w}"
+            lines.append(line)
     for day in forecast.get("daily") or []:
         lines.append(
             f"{day.get('date')}: {day.get('label')}, high {_r(day.get('high'))}{t}, low {_r(day.get('low'))}{t}, "
@@ -598,9 +612,10 @@ def event_note(forecast: dict, ts: float) -> str:
 # goes to the model as before.
 
 _WEATHER_WORDS = re.compile(
-    r"\b(weather|forecast|temperature|temp outside|umbrella|jacket|coat|"
+    r"\b(weather|forecast|temperature|tempature|temperatur|chances? of (rain|snow)|"
+    r"temp(?: outside)?\b|umbrella|jacket|coat|hourly|"
     r"(will|is|does|did) it (be )?(going to )?(rain|snow|storm|drizzle|hail|freeze|be (hot|cold|warm|windy|sunny|cloudy|nice|chilly))|"
-    r"(going|gonna) to (rain|snow)|raining|snowing|chance of (rain|snow)|"
+    r"(going|gonna) to (rain|snow)|raining|snowing|"
     r"how (hot|cold|warm|windy|chilly) (is it|will it|was it|it is|it'?s)|"
     r"(high|low) (today|tonight|tomorrow))\b",
     re.IGNORECASE,
@@ -621,11 +636,57 @@ _ELSEWHERE = re.compile(
     re.IGNORECASE,
 )
 _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_CLOCK_AMPM = re.compile(
+    r"(?<![\d:])(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)\b", re.IGNORECASE
+)
+_CLOCK_AT = re.compile(r"\b(?:at|by|around)\s+(\d{1,2})(?::(\d{2}))?\b", re.IGNORECASE)
+_CLOCK_COLON = re.compile(r"(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)\b")
+_CLOCK_PERIOD = re.compile(r"\b(?:in the|this)\s+(morning|afternoon|evening|night)\b", re.IGNORECASE)
+
+
+def _parse_clock(low: str) -> dict | None:
+    """Parse a clock time from a weather question.
+
+    Explicit am/pm and 24-hour times become 0-23. A bare hour ("at 5") stays
+    1-12 with ``ambiguous=True`` so the answer can choose its next occurrence.
+    """
+    m = _CLOCK_AMPM.search(low)
+    if m:
+        hour = int(m.group(1))
+        minute = int(m.group(2) or 0)
+        marker = m.group(3).lower()
+        if not 1 <= hour <= 12 or minute > 59:
+            return None
+        hour = hour % 12 + (12 if marker.startswith("p") else 0)
+        return {"hour": hour, "minute": minute, "ambiguous": False}
+
+    m = _CLOCK_AT.search(low) or _CLOCK_COLON.search(low)
+    if not m:
+        return None
+    hour = int(m.group(1))
+    minute = int(m.group(2) or 0)
+    if hour > 23 or minute > 59:
+        return None
+    period = _CLOCK_PERIOD.search(low)
+    if period:
+        label = period.group(1).lower()
+        if label in ("afternoon", "evening", "night") and 1 <= hour <= 11:
+            hour += 12
+        elif label == "morning" and hour == 12:
+            hour = 0
+        return {"hour": hour, "minute": minute, "ambiguous": False}
+    if hour > 12 or hour == 0:
+        return {"hour": hour, "minute": minute, "ambiguous": False}
+    return {"hour": hour, "minute": minute, "ambiguous": True}
 
 
 def weather_question(query: str) -> dict | None:
-    """``{"when": "today"|"tonight"|"tomorrow"|"weekend"|<weekday>, "rain": bool}`` for a
-    plain question about the weather here, else None."""
+    """Answer metadata for a plain weather question here, else None.
+
+    Always carries ``when`` and ``rain``. An hour-specific question also carries
+    ``hour`` (0-23), optional ``minute``, and ``ambiguous_ampm`` when a bare
+    hour needs resolving to its next occurrence.
+    """
     q = (query or "").strip()
     if not q or len(q) > 160 or not _WEATHER_WORDS.search(q) or _NOT_A_QUESTION.search(q) or _ELSEWHERE.search(q):
         return None
@@ -645,7 +706,15 @@ def weather_question(query: str) -> dict | None:
                 when = day
                 break
     rain = bool(re.search(r"\b(rain|raining|snow|snowing|storm|drizzle|umbrella|wet|precipitation)\b", low))
-    return {"when": when, "rain": rain}
+    asked = {"when": when, "rain": rain}
+    clock = _parse_clock(low)
+    if clock:
+        asked["hour"] = clock["hour"]
+        if clock["minute"]:
+            asked["minute"] = clock["minute"]
+        if clock["ambiguous"]:
+            asked["ambiguous_ampm"] = True
+    return asked
 
 
 def _day_sentence(day: dict, unit: str, name: str) -> str:
@@ -669,6 +738,115 @@ def _night(forecast: dict, start_ts: float) -> dict | None:
     }
 
 
+def _answer_weather_hour(
+    forecast: dict,
+    asked: dict,
+    query: str,
+    now: float,
+    offset: int,
+    tz: timezone,
+    today,
+    unit: str,
+) -> str:
+    """Answer a question about one specific local wall-clock hour."""
+    when = asked["when"]
+    if when in ("today", "tonight"):
+        base_day = today
+        day_offset = 0
+    elif when in ("tomorrow", "tomorrow night"):
+        base_day = today + timedelta(days=1)
+        day_offset = 1
+    elif when == "weekend":
+        base_day = today + timedelta(days=(5 - today.weekday()) % 7)
+        day_offset = (base_day - today).days
+    else:
+        day_offset = (_WEEKDAYS.index(when) - today.weekday()) % 7
+        base_day = today + timedelta(days=day_offset)
+    minute = int(asked.get("minute") or 0)
+    raw_hour = int(asked["hour"])
+
+    def at(day, hour: int):
+        return datetime(day.year, day.month, day.day, hour, minute, tzinfo=tz)
+
+    if asked.get("ambiguous_ampm"):
+        candidates = []
+        for h in sorted({raw_hour % 12, (raw_hour % 12) + 12}):
+            candidates.append(at(base_day, h))
+            candidates.append(at(base_day + timedelta(days=1), h))
+        upcoming = [dt for dt in candidates if dt.timestamp() >= now - 1800]
+        if not upcoming:
+            return ""
+        target = min(upcoming, key=lambda dt: dt.timestamp())
+    else:
+        target = at(base_day, raw_hour)
+        if target.timestamp() < now - 1800 and day_offset == 0 and when in ("today", "tonight"):
+            target = at(base_day + timedelta(days=1), raw_hour)
+
+    target_date = target.date()
+    target_hour = target.hour
+    slot = None
+    for h in forecast.get("hourly") or []:
+        local = datetime.fromtimestamp(h["ts"], tz)
+        if local.date() == target_date and local.hour == target_hour:
+            slot = h
+            break
+    if not slot:
+        return ""
+
+    if target_date == today:
+        prefix = "At"
+    elif target_date == today + timedelta(days=1):
+        prefix = "Tomorrow at"
+    else:
+        prefix = target_date.strftime("%A") + " at"
+    clock = _clock(slot["ts"], offset)
+    temp = slot.get("temp")
+    feels = slot.get("feels_like")
+    prob = slot.get("precip_prob")
+    label = (slot.get("label") or "").strip().lower()
+    low = query.lower()
+    wet_word = "snow" if re.search(r"\b(snow|snowing)\b", low) else "rain"
+
+    if asked.get("rain"):
+        if prob is not None:
+            core = f"{prefix} {clock} the chance of {wet_word} is {_r(prob)}%"
+        elif temp is not None:
+            core = f"{prefix} {clock} it will be {_r(temp)}{unit}"
+        else:
+            return ""
+        if temp is not None and prob is not None:
+            core += f", with a temperature of {_r(temp)}{unit}"
+    else:
+        if temp is None:
+            return ""
+        core = f"{prefix} {clock} it will be {_r(temp)}{unit}"
+        if feels is not None and abs(float(feels) - float(temp)) >= 2:
+            core += f" (feels like {_r(feels)}{unit})"
+        if label and label != "unknown":
+            core += f", {label}"
+        if prob is not None:
+            pct = round(float(prob))
+            article = "an" if (pct in (8, 11, 18) or 80 <= pct <= 89) else "a"
+            core += f", with {article} {_r(prob)}% chance of {wet_word}"
+
+    extras: list[str] = []
+    if re.search(r"\b(wind|windy|gust|gusts)\b", low) and slot.get("wind") is not None:
+        wind_unit = (forecast.get("units") or {}).get("wind", "")
+        extra = f"wind {_r(slot.get('wind'))} {wind_unit}".strip()
+        if slot.get("gust") is not None:
+            extra += f" gusting {_r(slot.get('gust'))} {wind_unit}".rstrip()
+        extras.append(extra)
+    if "humidity" in low and slot.get("humidity") is not None:
+        extras.append(f"humidity {_r(slot.get('humidity'))}%")
+    if re.search(r"\b(uv|ultraviolet)\b", low) and slot.get("uv") is not None:
+        extras.append(f"UV index {_r(slot.get('uv'))}")
+    if extras:
+        core += ", " + ", ".join(extras)
+    if asked.get("rain") and label and label != "unknown" and label not in ("rain", "snow", "storm", "drizzle"):
+        core += f", and it will be {label}"
+    return core + "."
+
+
 def answer_weather(forecast: dict, query: str, now: float | None = None) -> str:
     """A spoken answer from the forecast, or "" when the question is not one it can
     answer (see ``weather_question``) or the day is past the forecast."""
@@ -688,6 +866,9 @@ def answer_weather(forecast: dict, query: str, now: float | None = None) -> str:
     def evening(n: int) -> float:
         d = today + timedelta(days=n)
         return datetime(d.year, d.month, d.day, 18, tzinfo=tz).timestamp()
+
+    if "hour" in asked:
+        return _answer_weather_hour(forecast, asked, query, now, offset, tz, today, unit)
 
     when = asked["when"]
     parts: list[str] = []

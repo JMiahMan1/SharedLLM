@@ -1925,7 +1925,11 @@ async def _fetch_rag_context(
         sections["workspace_memory"] = len(rag_context) - before_memory
 
     # Proactively inject weather context for weather-related queries
-    weather_keywords = ["weather", "forecast", "rain", "snow", "temperature", "outside", "humid", "wind", "storm", "sunny", "cloudy", "cold", "hot", "warm"]
+    weather_keywords = [
+        "weather", "forecast", "rain", "snow", "temperature", "tempature", "temp",
+        "hourly", "outside", "humid", "wind", "storm", "sunny", "cloudy", "cold",
+        "hot", "warm", "precip", "umbrella", "degrees", "feels like",
+    ]
     if any(kw in q for kw in weather_keywords):
         weather_ctx = await _fetch_weather_context(creds)
         if weather_ctx:
