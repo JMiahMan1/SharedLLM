@@ -73,4 +73,81 @@ describe('Music Assistant accounts', () => {
 
     expect(await screen.findByText(/could not load the music assistant accounts/i)).toBeInTheDocument();
   });
+
+  // The unified login (docs/UNIFIED_LOGIN.md): "Sign in with Home Assistant"
+  // routes through Jarvis; the card shows and (re)makes the Home Assistant link.
+  it('shows the Home Assistant link status and that Jarvis sign-in is available', async () => {
+    server.use(
+      listAccounts(),
+      http.get('*/api/media/music-assistant/hub-link/status', () =>
+        HttpResponse.json({
+          status: 'SUCCESS',
+          connected: true,
+          hub_url: 'http://homehub.example.test:8123',
+          sso_available: true,
+        }),
+      ),
+    );
+    renderWithProviders(<MusicAssistantUsersCard />);
+
+    expect(await screen.findByTestId('ma-hub-link-state')).toHaveTextContent(
+      /Linked to http:\/\/homehub\.example\.test:8123\./,
+    );
+    expect(screen.getByTestId('ma-hub-link-state')).toHaveTextContent(/Jarvis sign-in is available\./);
+    expect(screen.getByTestId('ma-hub-link-connect')).toHaveTextContent(/Reconnect/);
+    expect(screen.queryByTestId('ma-hub-link-warning')).toBeNull();
+  });
+
+  it('reconnects the Music Assistant plugin through the hub', async () => {
+    let sent: unknown = null;
+    server.use(
+      listAccounts(),
+      http.get('*/api/media/music-assistant/hub-link/status', () =>
+        HttpResponse.json({
+          status: 'SUCCESS',
+          connected: false,
+          hub_url: 'http://homehub.example.test:8123',
+          sso_available: false,
+        }),
+      ),
+      http.post('*/api/media/music-assistant/hub-link', async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({
+          status: 'SUCCESS',
+          instance_id: 'i1',
+          hub_url: 'http://homehub.example.test:8123',
+        });
+      }),
+    );
+    renderWithProviders(<MusicAssistantUsersCard />);
+    const user = userEvent.setup();
+
+    expect(await screen.findByTestId('ma-hub-link-state')).toHaveTextContent(/not linked to the hub yet/i);
+    expect(screen.getByTestId('ma-hub-link-connect')).toHaveTextContent(/^Connect/);
+    await user.click(screen.getByTestId('ma-hub-link-connect'));
+
+    await waitFor(() =>
+      expect(sent).toEqual({ hub_url: 'http://homehub.example.test:8123' }),
+    );
+  });
+
+  it('relays the loopback browser sign-in warning from the hub', async () => {
+    server.use(
+      listAccounts(),
+      http.get('*/api/media/music-assistant/hub-link/status', () =>
+        HttpResponse.json({
+          status: 'SUCCESS',
+          connected: true,
+          hub_url: 'http://127.0.0.1:8123',
+          sso_available: false,
+          browser_signin: 'The hub address is a loopback URL only this machine can reach.',
+        }),
+      ),
+    );
+    renderWithProviders(<MusicAssistantUsersCard />);
+
+    expect(await screen.findByTestId('ma-hub-link-warning')).toHaveTextContent(
+      /loopback URL only this machine can reach/i,
+    );
+  });
 });

@@ -172,3 +172,13 @@ docker logs music-assistant 2>&1 | grep -iE "error|hass|webserver" | head
 
 In homehub: `media_player.example_speaker` and the other MA entities leave `unavailable`, and
 `music_assistant.search` with `{"name": "test", "limit": 1}` returns results.
+
+## 6. Signing in through Jarvis (unified login)
+
+When Identity and the Jarvis UI are configured (`IDENTITY_SVC_URL`,
+`JARVIS_UI_URL`) and the `jarvis_identity` provider is active, the hub's
+`/auth/authorize` sends the browser to the Jarvis UI's `/oauth/authorize`
+page instead of showing the hub's own password form; after one Jarvis sign-in
+the app's flow completes with no second password. The HA-compatible `/auth/*`
+endpoints, the fallback page, and local Music Assistant passwords are
+unchanged. See `../../docs/UNIFIED_LOGIN.md`.

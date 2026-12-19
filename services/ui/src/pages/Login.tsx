@@ -69,8 +69,10 @@ const Login = () => {
       await login({ username, password });
       await storageSet('jarvis_last_username', username);
       // Back to the page that asked for a sign-in (a tapped notification, a
-      // bookmark), never a login loop.
-      const from = inAppPath((location.state as { from?: unknown } | null)?.from);
+      // bookmark, an OAuth2 client's /oauth/authorize carrying its whole
+      // request in `next`), never a login loop.
+      const queryNext = inAppPath(new URLSearchParams(location.search).get('next') || '');
+      const from = queryNext || inAppPath((location.state as { from?: unknown } | null)?.from);
       navigate(from && !from.startsWith('/login') ? from : '/', { replace: true });
     } catch (err: unknown) {
       if (err instanceof Error) {

@@ -347,6 +347,12 @@ export const server = setupServer(
   http.get('/api/status/local-ai', () => HttpResponse.json({ local_ai: { state: 'up', offline: false, since: null, message: null, still_working: [] }, backends: {}, any_offline: false })),
   http.post('/api/auth/login', async () => HttpResponse.json({ api_key: 'test-token', username: 'default', is_admin: true })),
   http.get('/api/users/me', () => HttpResponse.json(users[0])),
+  // The Music Assistant accounts card reads the Home Assistant link status
+  // (docs/UNIFIED_LOGIN.md); not linked by default, a test that needs a link
+  // answers it itself. Never carries a token.
+  http.get('/api/media/music-assistant/hub-link/status', () => HttpResponse.json({
+    status: 'SUCCESS', connected: false, hub_url: 'http://homehub.example.test:8123', sso_available: false,
+  })),
   // Both home integrations on, as in a full install; a test that needs one off answers it itself.
   http.get('/api/integrations/status', () => HttpResponse.json({ homehub: { enabled: true }, home_assistant: { enabled: true } })),
   // Signed media token for cover art (lib/mediaToken.ts).

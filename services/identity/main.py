@@ -26,7 +26,7 @@ import aiohttp
 from dotenv import dotenv_values
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from pydantic import Field as PydField
 from sqlalchemy import delete, inspect, text
@@ -64,6 +64,7 @@ from services.identity import (
     music_assistant,
     nearby_settings,
     new_voices,
+    oauth,
     onboarding,
     profile_sharing,
     prompt_seed,
@@ -4475,6 +4476,216 @@ def internal_verify_password(
         raise HTTPException(status_code=401, detail="Invalid username or password")
     _LOGIN_FAILURES.pop(user_key, None)
     return {"ok": True, "id": user.id, "username": user.username}
+
+
+# -- Unified login: OAuth2 authorization code + PKCE (docs/UNIFIED_LOGIN.md) -------------------
+#
+# Jarvis is its own identity provider for household clients (HomeHub, Alpaca,
+# Curator, the UI itself). A client sends the browser to the UI's
+# /oauth/authorize page; the signed-in browser buys a short-lived single-use
+# code here with its own API key; the client trades code + PKCE verifier at
+# /api/oauth/token for a 15-minute access token. The user's long-lived API key
+# never leaves the browser: no client ever receives it, and no secret is ever
+# placed in a redirect. The registry and the signing secret are configuration
+# (services/identity/oauth.py), never values from source.
+
+class OAuthAuthorizeRequest(BaseModel):
+    client_id: str
+    redirect_uri: str
+    state: str
+    code_challenge: str
+    code_challenge_method: str = "S256"
+
+
+_oauth_codes = oauth.CodeStore()
+#: Failed token exchanges per IP, pruned to the same window as sign-ins: the
+#: codes are 256-bit and single-use, but the endpoint still gets a counter.
+_OAUTH_TOKEN_FAILURES: dict[str, list[float]] = {}
+_OAUTH_MAX_TOKEN_FAILURES_PER_IP = 30
+
+
+def _oauth_recent_failures(key: str, now: float) -> list[float]:
+    recent = [t for t in _OAUTH_TOKEN_FAILURES.get(key, []) if now - t < _LOGIN_WINDOW_S]
+    _OAUTH_TOKEN_FAILURES[key] = recent
+    return recent
+
+
+@app.post("/api/oauth/authorize")
+def oauth_authorize(
+    req: OAuthAuthorizeRequest,
+    request: Request,
+    session: Session = Depends(get_session),
+    user: User = Depends(require_api_key),
+):
+    """Issue a single-use authorization code for a signed-in user.
+
+    Called by the Jarvis UI's /oauth/authorize page with the browser's own API
+    key. Every parameter is validated before a code exists: a registered
+    client, an exact (or RFC 8252 loopback) redirect, a required state echoed
+    back unchanged, and an S256 challenge — ``plain`` is not accepted, because
+    every client here is a public one that can do better.
+    """
+    ip = (request.client.host if request.client else "") or "unknown"
+    client_id = (req.client_id or "").strip()
+    if not client_id or len(client_id) > 128:
+        raise HTTPException(status_code=400, detail="client_id is required (at most 128 characters)")
+    if (req.code_challenge_method or "") != "S256":
+        raise HTTPException(
+            status_code=400,
+            detail="code_challenge_method must be S256: every client of this server is public and uses PKCE",
+        )
+    challenge = (req.code_challenge or "").strip()
+    if not oauth.verify_challenge_shape(challenge):
+        raise HTTPException(
+            status_code=400,
+            detail="code_challenge must be 43-128 base64url characters (the S256 digest of the verifier)",
+        )
+    state = req.state or ""
+    if not state or len(state) > 2048 or any(c.isspace() for c in state):
+        raise HTTPException(
+            status_code=400,
+            detail="state is required (1-2048 characters, no whitespace); it is echoed back unchanged",
+        )
+    try:
+        clients, source = oauth.load_clients(session)
+    except oauth.OAuthError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.description or exc.code) from exc
+    if source != "built-in defaults":
+        log.info("oauth: client registry loaded from %s", source)
+    client = clients.get(client_id)
+    if client is None:
+        central_audit("oauth.authorize_denied", user=user.username, origin=ip, service="identity",
+                      reason=f"unknown_client:{client_id}"[:200])
+        raise HTTPException(
+            status_code=404,
+            detail=(f"Unknown client_id {client_id!r}. Register it in OAUTH_CLIENTS_JSON or the "
+                    "oauth_clients setting (see docs/UNIFIED_LOGIN.md)."),
+        )
+    if not oauth.match_redirect_uri(client["redirect_uris"], req.redirect_uri):
+        central_audit("oauth.authorize_denied", user=user.username, origin=ip, service="identity",
+                      reason=f"redirect_mismatch:{client_id}"[:200])
+        raise HTTPException(
+            status_code=400,
+            detail=(f"redirect_uri is not registered for {client_id}. Registered: "
+                    + ", ".join(client["redirect_uris"])),
+        )
+    code = _oauth_codes.issue(client_id, str(user.id or ""), challenge)
+    central_audit("oauth.code_issued", user=user.username, origin=ip, service="identity", reason=client_id)
+    # No secret in the answer: the code is bound to this client and challenge,
+    # and the caller's API key is not echoed anywhere.
+    return {"code": code, "state": state, "redirect_uri": req.redirect_uri,
+            "expires_in": oauth.CODE_TTL_S, "token_type": "authorization_code"}
+
+
+@app.post("/api/oauth/token")
+async def oauth_token(request: Request, session: Session = Depends(get_session)):
+    """Exchange a code + PKCE verifier for a short-lived access token.
+
+    Form-encoded per RFC 6749. The code is single-use and dies with the
+    client_id it was issued to; the verifier must hash (S256) to the challenge
+    issued with it. The answer is a 15-minute HS256 JWT and nothing else — no
+    refresh token, no API key, no secret. Failures are counted per IP and
+    audited; the code and verifier never appear in a log line or an answer.
+    """
+    raw = await request.body()
+    if len(raw) > 16 * 1024:
+        raise HTTPException(status_code=400, detail="Request body too large")
+    from urllib.parse import parse_qsl
+
+    pairs = parse_qsl(raw.decode("utf-8", "replace"), keep_blank_values=True)
+    if len({k for k, _ in pairs}) != len(pairs):
+        raise HTTPException(status_code=400, detail="A parameter was given twice")
+    form = dict(pairs)
+    ip = (request.client.host if request.client else "") or "unknown"
+    fail_key = f"oauth_token:{ip}"
+    now = time.monotonic()
+    if len(_oauth_recent_failures(fail_key, now)) >= _OAUTH_MAX_TOKEN_FAILURES_PER_IP:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many token requests. Wait fifteen minutes, then try again.",
+        )
+
+    def refuse(code: str, description: str, status: int = 400) -> JSONResponse:
+        _oauth_recent_failures(fail_key, now).append(now)
+        central_audit("oauth.token_denied", user="", origin=ip, service="identity",
+                      reason=f"{code}:{description}"[:200])
+        return JSONResponse({"error": code, "error_description": description},
+                            status_code=status, headers={"Cache-Control": "no-store"})
+
+    grant = form.get("grant_type") or ""
+    client_id = (form.get("client_id") or "").strip()
+    code = form.get("code") or ""
+    verifier = form.get("code_verifier") or ""
+    if grant != "authorization_code":
+        return refuse("unsupported_grant_type", "Only grant_type=authorization_code is supported")
+    if not client_id or not code or not verifier:
+        return refuse("invalid_request", "client_id, code and code_verifier are all required")
+    try:
+        clients, _source = oauth.load_clients(session)
+        if client_id not in clients:
+            return refuse("invalid_client", f"Unknown client_id {client_id!r}")
+        user_id, challenge = _oauth_codes.redeem(code, client_id)  # single use: burned whatever happens next
+        if challenge is not None and not oauth.verify_pkce_s256(verifier, challenge):
+            return refuse("invalid_grant", "Invalid code verifier")
+        secret = oauth.token_secret(session)
+        user_row = session.exec(select(User).where(User.id == int(user_id))).first() if user_id.isdigit() else None
+        issued = int(time.time())
+        claims = {
+            "iss": oauth.ISSUER,
+            "sub": user_row.username if user_row else "",
+            "aud": client_id,
+            "uid": user_id,
+            "name": (user_row.display_name if user_row and user_row.display_name else "") or "",
+            "is_admin": bool(user_row.is_admin) if user_row else False,
+            "iat": issued,
+            "exp": issued + oauth.ACCESS_TOKEN_TTL_S,
+            "jti": uuid.uuid4().hex,
+        }
+        token = oauth.sign_jwt(claims, secret)
+        _OAUTH_TOKEN_FAILURES.pop(fail_key, None)  # a good exchange clears the counter
+        central_audit("oauth.token_issued", user=claims["sub"] or f"user:{user_id}", origin=ip,
+                      service="identity", reason=client_id)
+        return JSONResponse(
+            {"access_token": token, "token_type": "Bearer", "expires_in": oauth.ACCESS_TOKEN_TTL_S},
+            headers={"Cache-Control": "no-store"},
+        )
+    except oauth.OAuthError as exc:
+        return refuse(exc.code, exc.description or exc.code, exc.status)
+
+
+@app.get("/api/oauth/userinfo")
+def oauth_userinfo(
+    request: Request,
+    session: Session = Depends(get_session),
+    authorization: str = Header(None),
+):
+    """Who the access token belongs to: ``username``, ``is_admin``, display ``name``.
+
+    The token is verified (signature, expiry, issuer) and the user is re-read
+    so a renamed or de-admined account answers with today's values, not the
+    ones from fifteen minutes ago. No API key, no hash, nothing else.
+    """
+    ip = (request.client.host if request.client else "") or "unknown"
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="A Bearer access token is required",
+                            headers={"WWW-Authenticate": "Bearer"})
+    token = authorization.split(" ", 1)[1].strip()
+    try:
+        claims = oauth.verify_jwt(token, oauth.token_secret(session))
+    except oauth.OAuthError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.description or exc.code,
+                            headers={"WWW-Authenticate": f'Bearer error="{exc.code}"'}) from exc
+    username = str(claims.get("sub") or "")
+    user = session.exec(select(User).where(User.username == username)).first() if username else None
+    central_audit("oauth.userinfo", user=username or "unknown", origin=ip, service="identity",
+                  reason=str(claims.get("aud") or ""))
+    return {
+        "sub": username,
+        "username": user.username if user else username,
+        "is_admin": bool(user.is_admin) if user else bool(claims.get("is_admin")),
+        "name": (user.display_name if user and user.display_name else str(claims.get("name") or "")) or username,
+        "client_id": claims.get("aud"),
+    }
 
 
 @app.post("/api/auth/change-password")

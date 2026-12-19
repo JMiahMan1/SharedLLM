@@ -6750,6 +6750,25 @@ async def proxy_login(request: Request):
         resp = await client.post(f"{IDENTITY_SVC}/api/auth/login", json=body, timeout=aiohttp.ClientTimeout(total=10.0))
         return await _proxy_json_response(resp)
 
+@app.post("/api/oauth/authorize")
+async def proxy_oauth_authorize(request: Request):
+    """Unified login: buy a short-lived authorization code for an OAuth2 client.
+
+    The caller's own ``Authorization`` header (their API key) is forwarded —
+    Identity is what decides whether that person may authorize the client, and
+    the answer carries only the code, never the key (docs/UNIFIED_LOGIN.md).
+    """
+    body = await request.json()
+    auth_header = request.headers.get("Authorization")
+    async with shared_http_client() as client:
+        resp = await client.post(
+            f"{IDENTITY_SVC}/api/oauth/authorize",
+            json=body,
+            headers={"Authorization": auth_header} if auth_header else {},
+            timeout=aiohttp.ClientTimeout(total=10.0),
+        )
+        return await _proxy_json_response(resp)
+
 @app.post("/api/auth/change-password")
 async def proxy_change_password(request: Request):
     body = await request.json()
@@ -22682,6 +22701,55 @@ async def set_ma_user_password(request: Request):
         status, answer = await _ma_via_homehub(
             "POST", "/hub/music_assistant/users/password", {"username": username, "password": password}
         )
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"status": "FAILURE",
+                                                      "message": f"HomeHub unreachable: {type(e).__name__}"})
+    if status != 200 or not isinstance(answer, dict):
+        return JSONResponse(
+            status_code=status if status in (400, 404) else 502,
+            content={"status": "FAILURE", "message": _hub_reason(answer) or f"HomeHub answered {status}"},
+        )
+    return {"status": "SUCCESS", **answer}
+
+
+@app.get("/api/media/music-assistant/hub-link/status")
+async def get_ma_hub_link_status(request: Request):
+    """Is Music Assistant's Home Assistant plugin pointed at HomeHub (admin).
+
+    Read-only, and it never carries a token: whether the link exists, the hub
+    address the plugin uses, whether Jarvis sign-in is available to it, and the
+    browser sign-in warning when that address is loopback. HomeHub holds the
+    household's Music Assistant login, so HomeHub answers (docs/UNIFIED_LOGIN.md).
+    """
+    await _require_admin(request)
+    try:
+        status, body = await _ma_via_homehub("GET", "/hub/music_assistant/link_ha/status")
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"status": "FAILURE",
+                                                      "message": f"HomeHub unreachable: {type(e).__name__}"})
+    if status != 200 or not isinstance(body, dict):
+        return JSONResponse(status_code=502, content={"status": "FAILURE",
+                                                      "message": _hub_reason(body) or f"HomeHub answered {status}"})
+    return {"status": "SUCCESS", **body}
+
+
+@app.post("/api/media/music-assistant/hub-link")
+async def connect_ma_hub_link(request: Request):
+    """Point Music Assistant's Home Assistant plugin at HomeHub (admin).
+
+    HomeHub gives the plugin its own revocable hub login and reconfigures the
+    plugin through Music Assistant's setup flow; the token it creates is shown
+    to Music Assistant and never returned here (docs/UNIFIED_LOGIN.md).
+    """
+    await _require_admin(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    hub_url = str((body or {}).get("hub_url") or "").strip()
+    payload = {"hub_url": hub_url} if hub_url else {}
+    try:
+        status, answer = await _ma_via_homehub("POST", "/hub/music_assistant/link_ha", payload)
     except Exception as e:
         return JSONResponse(status_code=502, content={"status": "FAILURE",
                                                       "message": f"HomeHub unreachable: {type(e).__name__}"})

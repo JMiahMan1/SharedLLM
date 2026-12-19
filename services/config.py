@@ -374,6 +374,9 @@ HOMEHUB_VOICE_JARVIS_URL = (os.getenv("HOMEHUB_VOICE_JARVIS_URL") or "").strip()
 HOMEHUB_VOICE_JARVIS_TIMEOUT_S = (os.getenv("HOMEHUB_VOICE_JARVIS_TIMEOUT_S") or "").strip()
 HOMEHUB_VOICE_VAD_MIN_RMS = (os.getenv("HOMEHUB_VOICE_VAD_MIN_RMS") or "").strip()
 HOMEHUB_EXTERNAL_URL = (os.getenv("HOMEHUB_EXTERNAL_URL") or "").strip().rstrip("/")
+# Where a browser reaches the Jarvis UI. The unified login (docs/UNIFIED_LOGIN.md)
+# sends HomeHub's sign-in redirects here; without it the hub keeps its own login page.
+JARVIS_UI_URL = (os.getenv("JARVIS_UI_URL") or "").strip().rstrip("/")
 GITHUB_REPOSITORY = (os.getenv("GITHUB_REPOSITORY") or "").strip()
 OSRM_MAP_BRANCH = (os.getenv("OSRM_MAP_BRANCH") or "").strip()
 THINKING_HARNESSES = (os.getenv("THINKING_HARNESSES") or "").strip()
@@ -660,6 +663,7 @@ async def resolve_runtime_config(
         "homehub_voice_jarvis_timeout_s": "HOMEHUB_VOICE_JARVIS_TIMEOUT_S",
         "homehub_voice_vad_min_rms": "HOMEHUB_VOICE_VAD_MIN_RMS",
         "homehub_external_url": "HOMEHUB_EXTERNAL_URL",
+        "jarvis_ui_url": "JARVIS_UI_URL",
         "thinking_harnesses": "THINKING_HARNESSES",
         "trainer_teacher_uploaders": "TRAINER_TEACHER_UPLOADERS",
     }

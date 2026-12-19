@@ -1,6 +1,6 @@
 import { useState, type FC } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, KeyRound, Users } from 'lucide-react';
+import { ExternalLink, KeyRound, Link2, Users } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import PasswordField from '../ui/PasswordField';
@@ -39,6 +39,32 @@ export const MusicAssistantUsersCard: FC = () => {
     },
     onError: (err: unknown) => {
       toast.error(err instanceof Error ? err.message : 'Could not set the password');
+    },
+  });
+
+  // The unified login (docs/UNIFIED_LOGIN.md): "Sign in with Home Assistant"
+  // in Music Assistant routes through Jarvis — Music Assistant asks HomeHub,
+  // HomeHub asks Jarvis, the person signs in once. HomeHub holds the plugin's
+  // login, so the link is read and (re)made here. The status never carries a
+  // token.
+  const hubLink = useQuery({
+    queryKey: ['music-assistant-hub-link'],
+    queryFn: () => api.musicAssistantHubLinkStatus(),
+    retry: false,
+  });
+
+  const connectHub = useMutation({
+    mutationFn: () => api.connectMusicAssistantHub(hubLink.data?.hub_url || undefined),
+    onSuccess: (result) => {
+      toast.success(
+        result.browser_signin
+          ? 'Music Assistant linked — read the note about browser sign-in below'
+          : 'Music Assistant can now sign in with Home Assistant',
+      );
+      void queryClient.invalidateQueries({ queryKey: ['music-assistant-hub-link'] });
+    },
+    onError: (err: unknown) => {
+      toast.error(err instanceof Error ? err.message : 'Could not link Music Assistant to the hub');
     },
   });
 
@@ -82,6 +108,44 @@ export const MusicAssistantUsersCard: FC = () => {
           Open Music Assistant <ExternalLink size={11} aria-hidden />
         </a>
       ) : null}
+
+      <div className="p-3 rounded-lg bg-black/20 border border-white/5 space-y-2" data-testid="ma-hub-link">
+        <p className="text-[10px] font-bold text-white uppercase tracking-widest">Home Assistant sign-in</p>
+        <p className="text-[10px] text-slate-500 leading-relaxed">
+          &ldquo;Sign in with Home Assistant&rdquo; routes through your Jarvis account: Music Assistant asks
+          HomeHub, HomeHub asks Jarvis, and the person signs in once — no second password. Local Music
+          Assistant passwords keep working as they are.
+        </p>
+        {hubLink.isLoading ? (
+          <p className="text-[10px] text-slate-500">Checking the Home Assistant link...</p>
+        ) : hubLink.isError ? (
+          <p className="text-[10px] text-amber-300">Could not read the Home Assistant link status.</p>
+        ) : (
+          <>
+            <p className="text-[10px] text-slate-400" data-testid="ma-hub-link-state">
+              {hubLink.data?.connected
+                ? `Linked to ${hubLink.data.hub_url ?? 'the hub'}.`
+                : 'Music Assistant is not linked to the hub yet.'}
+              {hubLink.data?.sso_available ? ' Jarvis sign-in is available.' : ''}
+            </p>
+            {hubLink.data?.browser_signin ? (
+              <p className="text-[10px] text-amber-300 leading-relaxed" data-testid="ma-hub-link-warning">
+                {hubLink.data.browser_signin}
+              </p>
+            ) : null}
+            <button
+              type="button"
+              data-testid="ma-hub-link-connect"
+              onClick={() => connectHub.mutate()}
+              disabled={connectHub.isPending}
+              className="glass-button min-h-11 px-3 text-[10px] font-black uppercase tracking-widest flex items-center gap-2 disabled:opacity-40"
+            >
+              <Link2 size={14} />
+              {connectHub.isPending ? 'Connecting...' : hubLink.data?.connected ? 'Reconnect' : 'Connect'}
+            </button>
+          </>
+        )}
+      </div>
 
       <ul className="space-y-2">
         {users.map((user) => {

@@ -23,6 +23,7 @@
 
 - `docs/DASHBOARD.md`: app shell (navigation, bell, readiness), dashboard widgets, settings, sign-in, docs page
 - `docs/INTEGRATIONS.md`: Accounts & Integrations page: each service's fields, API keys
+- `docs/UNIFIED_LOGIN.md`: one sign-in for the house: Jarvis issues OAuth2 codes (PKCE), HomeHub delegates "sign in with Home Assistant" to Jarvis, Music Assistant gets a login nobody types twice
 - `docs/FAMILY_HUB.md`: family chat (Nextcloud Talk), games, drawing, music, recipes, voice signatures, calls, phone notifications
 - `docs/PRIVATE_CHAT_BACKUP.md`: the private chat's nightly backups, encrypted so only the chat password opens them, and how to restore one
 - `docs/PRIVATE_CHAT_REMINDERS.md`: gentle reply reminders in the private chat: the rules, the one bit of metadata the reader's device sends, settings

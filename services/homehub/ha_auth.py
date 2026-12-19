@@ -486,6 +486,20 @@ class HAAuth:
                 return str(cred["username"])
         return None
 
+    def credential_of(self, user_id: str, username: str) -> dict[str, str] | None:
+        """The id of an existing person credential for this user, or None.
+
+        For the unified login (docs/UNIFIED_LOGIN.md): a single sign-on maps an
+        Identity username to a hub credential without a password, and
+        :meth:`create_code` needs the credential's id. Never returns the
+        password or its hash.
+        """
+        norm = normalize_username(username)
+        for cred in self._blob()["credentials"]:
+            if cred.get("user_id") == user_id and normalize_username(cred.get("username", "")) == norm:
+                return {"id": str(cred["id"]), "user_id": str(user_id)}
+        return None
+
     def ensure_person_user(self, username: str, display_name: str | None = None,
                            password: str | None = None, is_admin: bool = False) -> dict[str, Any]:
         """Create or reuse a person hub user with a login credential.
