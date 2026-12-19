@@ -71,7 +71,10 @@ device).
   on the household's Android devices - the firing notice rings them while the
   Jarvis server is up, and each device keeps a local copy that rings on its
   own when the server cannot be reached either (`timer_sync`, see
-  `docs/PUSH.md`) - but the voice reply itself never arrives.
+  `docs/PUSH.md`) - but the voice reply itself never arrives. Guardian
+  lock/unlock windows are likewise local: the cached schedule evaluates on the
+  device, and a parent's signed snapshot can also arrive without any network
+  over the family BLE mesh (`docs/FAMILY_HUB.md`).
 - **Devices Jarvis has never seen directly.** An LG TV that was never paired
   (casting a game to it once pairs it), a TV with no address or MAC in the
   device registry, or a non-ESPHome sensor cannot be reached without HA.

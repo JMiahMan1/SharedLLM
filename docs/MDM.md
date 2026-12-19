@@ -209,6 +209,10 @@ the plugin method simply names no device, and its check-in gets no notices.
 
 ## Offline schedule enforcement
 
+The snapshot also travels with no network at all: a parent's phone hands it
+to the child over the family BLE mesh (signed, versioned, store-and-forward) -
+see docs/FAMILY_HUB.md, "Guardian schedules over Bluetooth LE".
+
 The screen-time status a protected phone polls can also carry an
 `offline_schedule` snapshot: the member's own bedtime and school windows, the
 per-day limits, the household timezone and the server's current time, with a
