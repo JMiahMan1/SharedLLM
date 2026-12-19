@@ -389,6 +389,8 @@ class CallHub:
 
         ``ringing`` is true while the call is ringing this person: their app
         shows an incoming call, or answers it by itself with auto drop-in on.
+        Voice-started calls have a room and ring before their first peer
+        joins, so they are listed to members from the moment they are opened.
         """
         now = time.time()
         async with self._lock:
