@@ -5,10 +5,12 @@ host folder did not exist, so Docker created it as root. The gateway runs as
 PUID (sharedllm) and could not write a single clip ("Permission denied"); it
 was fixed by hand with chown, so a fresh host would hit it again.
 
-Both deploy scripts now create the folder as the deploying user -- the same uid
-compose passes as PUID -- before ``docker compose up``. These assert the text of
-the scripts and the compose file, the same level as test_deploy_safety.py: the
-bug was in what the script and compose file say, and there is no unit to call.
+Both the deploy scripts now create the folder as the deploying user -- the same uid
+compose passes as PUID -- before ``docker compose up``. Only
+``scripts/deploy_remote.sh`` remains: the local-build deploy script was removed so
+that images are built by CI and pulled from GHCR. These assert the text of the
+scripts and the compose file, the same level as test_deploy_safety.py: the bug was
+in what the script and compose file say, and there is no unit to call.
 """
 import re
 from pathlib import Path
@@ -17,7 +19,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = [
-    ROOT / "scripts" / "deploy_local_build.sh",
     ROOT / "scripts" / "deploy_remote.sh",
 ]
 COMPOSE = ROOT / "docker-compose.yml"

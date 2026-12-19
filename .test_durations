@@ -13553,7 +13553,6 @@
     "tests/unit/test_core_logic.py::TestSanitization::test_long_message_truncation": 0.003,
     "tests/unit/test_core_logic.py::TestSanitization::test_password_field_redaction": 0.003,
     "tests/unit/test_core_logic.py::TestSanitization::test_safe_message_unchanged": 0.003,
-    "tests/unit/test_deploy_safety.py::test_deploy_script_is_safe[deploy_local_build.sh]": 0.006,
     "tests/unit/test_deploy_safety.py::test_deploy_script_is_safe[deploy_remote.sh]": 0.005,
     "tests/unit/test_deploy_status_banner.py::test_caddy_serves_it_without_a_service_and_never_caches_it": 0.003,
     "tests/unit/test_deploy_status_banner.py::test_the_flag_goes_up_before_the_recreate_and_is_cleared_on_any_exit": 0.003,

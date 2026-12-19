@@ -34,9 +34,9 @@ Thumbs.db
 tmp/
 
 # Runtime data lives in mounted volumes, never in images. Matches .gitignore:
-# a server-side build (deploy_local_build.sh) used to send the live databases
-# into every image's `COPY . .`, and failed outright on data/nominatim (owned
-# by the postgres uid, unreadable to the deploying user).
+# without this, `COPY . .` sends the live databases, app_updates bundles and
+# geo tiles into the image build context (and fails outright on data/nominatim,
+# owned by the postgres uid and unreadable to the build user).
 data/*
 !data/phrasebook.json
 !data/plants_seed/
@@ -47,8 +47,7 @@ data/*
 
 # Host-only map build workspace: the North America PBF, coastline/landcover
 # shapefiles, and built vector tiles are tens of GB and never belong in an
-# image. A server-side build of geo once tried to copy them into /app and
-# filled the disk.
+# image. Excluded so an image build never tries to copy them into /app.
 osm-extracts/
 tilemaker-config/
 

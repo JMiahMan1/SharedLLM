@@ -10,7 +10,7 @@ or the app will restart in a loop.
 | Client updater | `services/ui/src/lib/appUpdater.ts` (CapGo `@capgo/capacitor-updater`) |
 | Version/bundle API | `services/gateway/main.py`: `/api/app-updates/*` |
 | Bundle packaging | `services/ui/build.js` (`packageOtaBundle`) |
-| Publishing | `scripts/deploy_local_build.sh`, `scripts/deploy_remote.sh`, `.github/workflows/android-build.yml` |
+| Publishing | `scripts/deploy_remote.sh`, `.github/workflows/android-build.yml` |
 | Published artifacts | `data/app_updates/{version.json,bundle.zip,jarvis-os.apk}`, `data/app_updates/windows/` (the family PC installer) |
 
 ## The core invariant
@@ -40,8 +40,8 @@ the same commit are not counted as a disagreement.
    and writes `version.json` into `dist/` before zipping. `services/ui/Dockerfile`
    fails the build if `GIT_SHA` is not passed, and `docker-compose.yml` passes it
    for the `ui` service like every other service.
-2. **Publish.** The deploy scripts read the SHA out of the container's own
-   `version.json` rather than inventing one from `git rev-parse`, and abort if
+2. **Publish.** `deploy_remote.sh` reads the SHA out of the container's own
+   `version.json` rather than inventing one from `git rev-parse`, and aborts if
    `docker cp` of `bundle.zip` or `version.json` fails (previously `|| true`,
    which silently left stale bundles behind).
 3. **Serve.** `/api/app-updates/version` reads `version.json` *out of the

@@ -27,7 +27,7 @@ HOST="$ARG_HOST"
 DIR="${2:-${DEPLOY_DIR:-SharedLLM}}"
 
 # Which services this deploy is for. Accepts them as extra args; otherwise
-# derives them from the last two commits, same as deploy_local_build.sh.
+# derives them from the last two commits.
 #
 # This matters for more than tidiness: `docker compose up --force-recreate`
 # with no service names recreates every container in the project, including
@@ -566,9 +566,9 @@ if ssh $SSH_OPTS "$HOST" << EOF | tee "$REMOTE_LOG"
     trap 'deploy_status false \$UI_IN_DEPLOY' EXIT
 
     # shellcheck disable=SC2086
-    # NO --remove-orphans: see deploy_local_build.sh. It deletes any container
-    # missing from this checkout's compose file, including another author's
-    # uncommitted service.
+    # NO --remove-orphans: it deletes any container missing from this checkout's
+    # compose file, including another author's uncommitted service. A deploy
+    # should never remove a container nobody asked it to touch.
     docker compose up -d --force-recreate $SERVICES
 
     # The push server (docs/PUSH.md) is an upstream image no commit rebuilds,

@@ -5,11 +5,16 @@ deploy, CI and indexing scripts are wired into anything; the rest are manual
 tools run against a live stack. Every script reads secrets (`INTERNAL_SECRET`,
 API keys, HA token) from the environment; none are hard-coded.
 
+Deployable images are built **only** by the GitHub Actions "Build & Push Images"
+workflow (`.github/workflows/build-images.yml`) and pulled from GHCR. There is no
+local or server-side image build path in this repository; `deploy_remote.sh`
+waits for the CI build and pulls the result.
+
 ## Deploy and operations
 
 | Script | Purpose |
 |---|---|
-| `deploy_remote.sh` | **The deploy.** `bash scripts/deploy_remote.sh <user@host> <dir> <service…>`: waits for the CI image build for the commit (not branch-filtered), merges `.env` append-only (`merge_env.py`), pulls and recreates the named services, publishes the latest APK for the in-app updater, verifies, then tells admins it finished (commit, services) or failed (the step, and the server's `[FAIL]` line) |
+| `deploy_remote.sh` | **The deploy, and the only one.** `bash scripts/deploy_remote.sh <user@host> <dir> <service…>`: waits for the CI image build for the commit (not branch-filtered), merges `.env` append-only (`merge_env.py`), pulls the GHCR images and recreates the named services, publishes the latest APK for the in-app updater, verifies, then tells admins it finished (commit, services) or failed (the step, and the server's `[FAIL]` line) |
 | `notify_admins.sh` | `scripts/notify_admins.sh "<title>" "<body>" [priority] [tag]`: one admin notice on every admin's phone (category `admin`, `docs/PUSH.md`). Run on the server, from cron or by hand; posts from inside the telemetry container, so `INTERNAL_SECRET` never appears in arguments or output. `deploy_remote.sh` uses it to report each deploy's result |
 | `backup_databases.sh` | Backup script for database/data volumes; no in-repo cron or timer runs it. Run manually or from a host scheduler outside this repo; backup artifacts are sensitive. |
 | `rotate_fernet_key.sh` | Rotate `FERNET_KEY` on the server: `preflight` (dry run), `rotate` (encrypted backup, new key into `.env`, restart, re-encrypt, verify), `finalize` (drop the old key). Never prints a key (`docs/KEY_ROTATION.md`) |
@@ -17,8 +22,7 @@ API keys, HA token) from the environment; none are hard-coded.
 | `reset_sign_ins.sh` | Sign everyone (or `--user` one person) out and reset their keys from the server console, or `--hub-only` revoke every person's hub login; prints what needs re-enrolling (`docs/KEY_ROTATION.md`) |
 | `create_test_account.py` | Run where an automated agent runs: creates or re-keys the least-privileged test account and writes its key to `~/.config/jarvis/test-agent.key` (mode 600) without printing it |
 | `merge_env.py` | Append-only `.env` merge used by `deploy_remote.sh` (never overwrites a key the host already has) |
-| `deploy.sh` | Restart the stack on the server after a `git pull` (used by the post-merge hook); does not build |
-| `deploy_local_build.sh` | Emergency only: build images **on the server** when GHCR/Actions are down. Normal deploys never build on the server (see `CONTRIBUTING.md`) |
+| `deploy.sh` | Restart the stack on the server after a `git pull` (used by the post-merge hook); pulls the CI-built images, never builds |
 | `run_heavy_job.sh` | Run a CPU/disk-heavy job (tile build, import, reindex) in a container with hard CPU/memory/IO caps and a gateway-readiness watchdog, so the services stay up (`docs/HEAVY_JOBS.md`) |
 | `install-hooks.sh`, `post-merge.hook` | Install the git post-merge hook that runs `deploy.sh` |
 | `build-base.sh` | Build the shared base image (`docker/Dockerfile.base`) for local development; CI builds the published one |
