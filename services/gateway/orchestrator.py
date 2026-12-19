@@ -2346,6 +2346,57 @@ def _format_workspace_search(result: dict) -> str:
     return "\n".join(lines)
 
 
+_CALENDAR_RESULT_MAX_EVENTS = 50
+
+
+def _format_calendar_result(result: dict) -> str:
+    """Render calendar events with details, not just how many were loaded."""
+    msg = str(result.get("message") or "Calendar result.")
+    events = result.get("events") or []
+    if events:
+        lines = [msg, "Events:"]
+        for event in events[:_CALENDAR_RESULT_MAX_EVENTS]:
+            if not isinstance(event, dict):
+                continue
+            title = str(event.get("summary") or event.get("title") or "(untitled)")
+            start = str(event.get("start_time") or event.get("start") or "").strip()
+            end = str(event.get("end_time") or event.get("end") or "").strip()
+            when = start + (f" - {end}" if end and end != start else "")
+            bits = [f"- {title}"]
+            if when:
+                bits.append(when)
+            if event.get("all_day"):
+                bits.append("all day")
+            calendar = str(
+                event.get("calendar") or event.get("calendar_name") or event.get("integration") or ""
+            ).strip()
+            if calendar:
+                bits.append(calendar)
+            location = str(event.get("location") or "").strip()
+            if location:
+                bits.append(f"at {location}")
+            lines.append(" | ".join(bits))
+        remaining = len(events) - _CALENDAR_RESULT_MAX_EVENTS
+        if remaining > 0:
+            lines.append(f"- ... {remaining} more events")
+        return _cap_tool_output("\n".join(lines))
+    detail = result.get("detail") or {}
+    calendars = detail.get("calendars") if isinstance(detail, dict) else None
+    if result.get("service") == "calendar_list" and isinstance(calendars, list) and calendars:
+        names = []
+        for calendar in calendars[:_CALENDAR_RESULT_MAX_EVENTS]:
+            name = str(
+                (calendar.get("display_name") or calendar.get("name") or "")
+                if isinstance(calendar, dict)
+                else calendar
+            ).strip()
+            if name:
+                names.append(name)
+        if names:
+            return _cap_tool_output(f"{msg}\nCalendars: " + ", ".join(names))
+    return msg
+
+
 def _format_context_search(result: dict, payload: dict) -> str:
     """A knowledge search's hits, each cut to a readable size and attributed."""
     results = result.get("results") or []
@@ -3039,6 +3090,8 @@ async def _run_single_tool(action: str, tool_data: dict, query: str, creds: Reso
                             rendered = f"{result.get('message', '')}\n\nDetail:\n{json.dumps(detail, indent=2)}"
                             return _cap_tool_output(rendered)
                         return result.get("message", "Action completed successfully.")
+                    if action == "calendarrequest" and result.get("status") != "FAILURE":
+                        return _format_calendar_result(result)
                     msg = result.get("message", "Action completed successfully.")
                     status = result.get("status", "SUCCESS")
                     if status == "FAILURE":
