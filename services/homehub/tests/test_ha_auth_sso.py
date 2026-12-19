@@ -2,9 +2,9 @@
 
 When Jarvis is the configured identity provider, the hub's /auth/authorize
 sends the browser to Jarvis instead of asking for a password again. These
-tests drive SSOManager directly — the piece that starts the leg, exchanges
+tests drive SSOManager directly - the piece that starts the leg, exchanges
 the code at Identity, maps the Identity user to a hub user, and completes
-the Home Assistant flow the app started — with Identity replaced by stubs, so
+the Home Assistant flow the app started - with Identity replaced by stubs, so
 nothing here touches the network.
 
 The invariants under test: the redirect target is the one stored at start
@@ -12,7 +12,7 @@ The invariants under test: the redirect target is the one stored at start
 the PKCE verifier never leaves this process, a state works exactly once, a
 failed exchange says "try again" without leaking why, a linked provider user
 keeps their hub identity, an unlinked one is provisioned on the spot with an
-explicit provider link — and a local account that merely shares the username
+explicit provider link - and a local account that merely shares the username
 is never adopted, disabled accounts are refused rather than routed around,
 and a provider sync can later promote the provisioned user.
 """
@@ -153,7 +153,7 @@ def test_authorize_url_sends_the_browser_to_jarvis_with_a_fresh_pkce_pair(parts)
     assert parsed.path == "/oauth/authorize"
     query = parse_qs(parsed.query)
     assert query["client_id"] == [CLIENT_ID]
-    # The redirect Identity answers to is this hub's callback — stored, not trusted.
+    # The redirect Identity answers to is this hub's callback - stored, not trusted.
     assert query["redirect_uri"] == [HUB_URL + CALLBACK_PATH]
     assert query["response_type"] == ["code"]
     assert query["code_challenge_method"] == ["S256"]
@@ -378,8 +378,8 @@ def test_a_provider_sync_promotes_the_provisioned_user_by_key(parts):
     """First sign-in never carries the admin flag; the next sync applies it.
 
     The provisioned link is keyed by Identity's stable uid, so the sync finds
-    this exact user (by key, not by username) and — because the link says
-    ``created`` — applies Identity's admin policy to its groups.
+    this exact user (by key, not by username) and - because the link says
+    ``created`` - applies Identity's admin policy to its groups.
     """
     store, _auth, ha = parts
     mgr = _manager(parts)

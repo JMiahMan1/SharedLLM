@@ -45,7 +45,7 @@ _CANCEL_WORDS = {
 }
 
 _STYLE_TASKS = {
-    "normal": "Say: Hey Jarvis — just like you're talking to me.",
+    "normal": "Say: Hey Jarvis - just like you're talking to me.",
     "quiet": "Say it quietly, like you don't want to wake anyone.",
     "excited": "Say it excited, like it's great news.",
     "far": "Step a few steps away, then say it like I'm across the room.",

@@ -7,7 +7,7 @@ import { api } from '../services/api';
 import { redirectBrowser } from '../lib/browserRedirect';
 
 /**
- * Where Jarvis sends a browser to sign in to an OAuth2 client — the unified
+ * Where Jarvis sends a browser to sign in to an OAuth2 client - the unified
  * login (docs/UNIFIED_LOGIN.md): HomeHub's /auth/authorize, Music Assistant's
  * "sign in with Home Assistant" button, and any other client registered in
  * Identity.
@@ -62,7 +62,7 @@ const OAuthAuthorize = () => {
         // Follow only the redirect the server validated and returned. The
         // query's redirect_uri was sent for validation, but falling back to
         // it here would turn this page into an open redirect for any answer
-        // that omits the field — so a missing, malformed, or non-http(s)
+        // that omits the field - so a missing, malformed, or non-http(s)
         // answer is an error shown to the person, never a navigation.
         const target = typeof data.redirect_uri === 'string' ? data.redirect_uri : '';
         if (!target) {
@@ -116,7 +116,7 @@ const OAuthAuthorize = () => {
             </p>
           ) : (
             <p data-testid="oauth-authorize-working" className="mt-4 text-slate-400 text-sm">
-              {token ? 'Signing you in…' : 'Taking you to the Jarvis sign-in…'}
+              {token ? 'Signing you in...' : 'Taking you to the Jarvis sign-in...'}
             </p>
           )}
         </div>

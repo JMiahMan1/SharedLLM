@@ -4599,7 +4599,7 @@ def oauth_authorize(
     Called by the Jarvis UI's /oauth/authorize page with the browser's own API
     key. Every parameter is validated before a code exists: a registered
     client, an exact (or RFC 8252 loopback) redirect, a required state echoed
-    back unchanged, and an S256 challenge — ``plain`` is not accepted, because
+    back unchanged, and an S256 challenge - ``plain`` is not accepted, because
     every client here is a public one that can do better.
     """
     ip = (_client_ip(request) or "unknown")
@@ -4665,7 +4665,7 @@ async def oauth_token(request: Request, session: Session = Depends(get_session))
     client_id and redirect_uri it was issued to; the verifier must hash (S256)
     to the challenge issued with it. A code whose account was deleted in the
     meantime is refused, never signed for a nobody. The answer is a 15-minute
-    HS256 JWT and nothing else — no refresh token, no API key, no secret.
+    HS256 JWT and nothing else - no refresh token, no API key, no secret.
     Failures are counted per (trusted) client IP and audited; the code and
     verifier never appear in a log line or an answer.
     """
@@ -4760,7 +4760,7 @@ def oauth_userinfo(
     The token is verified (signature, expiry, issuer, audience) and the user
     is re-read **by uid** so a renamed or de-admined account answers with
     today's values, not the ones from fifteen minutes ago. A token whose
-    account was deleted is refused with 401 — claims are never trusted for an
+    account was deleted is refused with 401 - claims are never trusted for an
     account that no longer exists. ``persist=False``: this GET must not create
     the signing secret as a side effect (only a token exchange does that).
     """

@@ -1,7 +1,7 @@
 # services/execution/handlers/alarm_content.py
 """Rich alarm content: a validated, ordered sequence that loops until snooze/stop.
 
-A timer may carry an ``alarm_content`` list — ordered items of kind ``weather``,
+A timer may carry an ``alarm_content`` list - ordered items of kind ``weather``,
 ``calendar``, ``funny``, ``chime``, ``music`` or ``tts``. When an alarm fires with
 content configured, the execution service builds the sequence into spoken/chime/music
 segments and repeats the whole cycle continuously until the alarm is stopped or
@@ -13,7 +13,7 @@ Design rules:
 *   Builders never raise. Weather, calendar or Music Assistant being unavailable
     drops that item from the cycle; if *nothing* can be built the cycle degrades to
     the default chime rather than failing the alarm.
-*   The funny lines are a curated local list — no external, unvetted calls.
+*   The funny lines are a curated local list - no external, unvetted calls.
 *   Resolution (what the weather *is* today, what is on the calendar) happens per
     cycle through injectable resolvers (``ContentResolvers``) so tests run with no
     real network and the loop stays fresh (the calendar changes during the night,
@@ -124,7 +124,7 @@ def content_labels(items: list[dict] | None) -> list[str]:
                 label = f"Music ({source})"
         elif kind == "tts" and item.get("text"):
             text = item["text"]
-            label = f"Custom message ({text[:40]}{'…' if len(text) > 40 else ''})"
+            label = f"Custom message ({text[:40]}{'...' if len(text) > 40 else ''})"
         if label not in labels:
             labels.append(label)
     return labels
@@ -170,9 +170,9 @@ async def build_cycle(
 
     Segment shapes (consumed by alarm_loops delivery):
 
-    *   ``{"kind": "speech", "text": str, "source": str}`` — speak this line (TTS).
-    *   ``{"kind": "chime", "sound": str | None}`` — the alarm chime (sound preset id).
-    *   ``{"kind": "music", "uri": str, "name": str}`` — start/keep this Music Assistant stream.
+    *   ``{"kind": "speech", "text": str, "source": str}`` - speak this line (TTS).
+    *   ``{"kind": "chime", "sound": str | None}`` - the alarm chime (sound preset id).
+    *   ``{"kind": "music", "uri": str, "name": str}`` - start/keep this Music Assistant stream.
 
     Never raises and never returns empty: with nothing available the cycle is the
     default chime, so the alarm always rings *somewhere*.

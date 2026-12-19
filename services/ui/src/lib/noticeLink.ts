@@ -48,8 +48,8 @@ const FOCUS_RE = /^([a-z][a-z_]{0,31})-([A-Za-z0-9_.:@~-]{1,160})$/;
  *
  * Control characters are rejected too: browsers strip them from URLs, so a
  * path like `/\t/evil.com` would reach the browser as protocol-relative
- * `//evil.com` — an off-app redirect wearing an in-app path's clothes.
- * Percent-encoded sequences (`/%2F…`) stay inside the path and are fine.
+ * `//evil.com` - an off-app redirect wearing an in-app path's clothes.
+ * Percent-encoded sequences (`/%2F...`) stay inside the path and are fine.
  */
 export function inAppPath(url: unknown): string | null {
   if (typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//') || url.startsWith('/\\')) return null;

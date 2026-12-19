@@ -211,7 +211,7 @@ function App() {
             <Route path="/login" element={<Login />} />
             {/* The unified login's entry point (docs/UNIFIED_LOGIN.md): where
                 HomeHub and other OAuth2 clients send the browser to sign in.
-                Public — the page itself sends an unsigned-in browser to
+                Public - the page itself sends an unsigned-in browser to
                 /login carrying the whole request in `next`. */}
             <Route path="/oauth/authorize" element={<OAuthAuthorize />} />
             <Route path="/" element={<ProtectedRoute isMobile={isMobile}><Dashboard /></ProtectedRoute>} />

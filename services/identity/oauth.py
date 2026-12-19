@@ -76,7 +76,7 @@ class OAuthError(Exception):
 # -- the client registry -----------------------------------------------------------------
 
 def default_clients() -> dict[str, dict[str, Any]]:
-    """The household's clients, built from configuration — never from a secret.
+    """The household's clients, built from configuration - never from a secret.
 
     These are public PKCE clients: an entry is a name and the exact addresses
     it may be sent back to. ``OAUTH_CLIENTS_JSON`` / the ``oauth_clients``
@@ -84,7 +84,7 @@ def default_clients() -> dict[str, dict[str, Any]]:
     """
     # HomeHub resolves its own address through the one shared helper
     # (services/hub_url.py) that the hub itself uses to build its callback, so
-    # the redirect registered here is always the one the hub will present — no
+    # the redirect registered here is always the one the hub will present - no
     # second derivation to drift out of sync (docs/UNIFIED_LOGIN.md). The
     # docker-internal and loopback addresses stay registered as well, so the
     # flow works however the browser reached the hub.
@@ -114,7 +114,7 @@ def default_clients() -> dict[str, dict[str, Any]]:
 def ui_base_url() -> str:
     """Where a browser reaches the Jarvis UI, for the ``jarvis_ui`` client.
 
-    ``JARVIS_UI_URL`` when set; otherwise ``JARVIS_HOST`` — the household's own
+    ``JARVIS_UI_URL`` when set; otherwise ``JARVIS_HOST`` - the household's own
     public address for Jarvis, which serves the UI on the same origin. Both are
     operator configuration; nothing is guessed from a request, which would be
     an open redirect. With neither set, ``jarvis_ui`` stays registered with no
@@ -130,7 +130,7 @@ def load_clients(session: Session) -> tuple[dict[str, dict[str, Any]], str]:
 
     Precedence, logged by the caller: ``OAUTH_CLIENTS_JSON`` first, then the
     ``oauth_clients`` GlobalSetting, then the built-in defaults. A registry
-    that is present but malformed is a server error naming the problem — never
+    that is present but malformed is a server error naming the problem - never
     a silent fall back to defaults, which would hide a misconfiguration.
     """
     raw = (os.getenv("OAUTH_CLIENTS_JSON") or "").strip()
@@ -209,7 +209,7 @@ def _wildcard_origin_ok(entry: str) -> bool:
 def match_redirect_uri(registered: list[str], redirect_uri: str) -> bool:
     """Is ``redirect_uri`` one this client may be sent back to?
 
-    Exact string match first — that is the rule. Two documented exceptions,
+    Exact string match first - that is the rule. Two documented exceptions,
     both narrow:
 
     * a registered entry ending in ``*`` widens only the PATH of one known
@@ -217,7 +217,7 @@ def match_redirect_uri(registered: list[str], redirect_uri: str) -> bool:
       can never reach ``https://host.evil``. Registry entries that would do
       so are refused at config load; this re-checks the origin on every call,
       so the built-in defaults stay safe too;
-    * RFC 8252 §7.3: a *loopback* registration written without a port accepts
+    * RFC 8252 Section 7.3: a *loopback* registration written without a port accepts
       any port, because a CLI on the machine cannot know its own ephemeral
       port in advance. Scheme, host and path must still match exactly.
     """
@@ -236,7 +236,7 @@ def match_redirect_uri(registered: list[str], redirect_uri: str) -> bool:
         if entry == redirect_uri:
             return True
         if entry.endswith("*"):
-            # A wildcard may only widen the PATH of one known origin — never
+            # A wildcard may only widen the PATH of one known origin - never
             # the host: "https://host*" must not match "https://host.evil".
             if _wildcard_matches(entry[:-1], parts):
                 return True
@@ -264,7 +264,7 @@ def _wildcard_matches(prefix: str, parts: Any) -> bool:
 
     ``prefix`` is everything before the registered entry's trailing ``*``. The
     candidate must be the same scheme, host and port (default ports equal),
-    and its path must start with the prefix's path — so the star can only ever
+    and its path must start with the prefix's path - so the star can only ever
     extend the path of the one origin the operator named.
     """
     try:
@@ -317,8 +317,8 @@ class CodeStore:
 
     One household, one server: a restart forgetting an unexchanged code costs
     a retried sign-in, which is the correct failure. Codes are 256-bit random;
-    a code presented to the wrong client — or presented without the exact
-    redirect URI it was issued with — is burned, not returned.
+    a code presented to the wrong client - or presented without the exact
+    redirect URI it was issued with - is burned, not returned.
     """
 
     def __init__(self) -> None:
@@ -346,7 +346,7 @@ class CodeStore:
     def redeem(self, code: str, client_id: str, redirect_uri: str) -> tuple[str, str]:
         """(user_id, challenge) for a valid code, or :class:`OAuthError`.
 
-        The code is removed whatever the outcome — single use, even when the
+        The code is removed whatever the outcome - single use, even when the
         client_id or the redirect_uri does not match, so a code cannot be
         probed across clients or redirect targets (RFC 6749 4.1.3: the
         redirect URI the code was issued with must be presented again).
@@ -391,7 +391,7 @@ def verify_jwt(token: str, secret: str, audience: str | None = None) -> dict[str
     HS256 only: ``alg: none``, a different algorithm, a bad signature, an
     expired token, a foreign issuer and a missing audience are all refused the
     same way. When ``audience`` is given, a token issued for another client is
-    refused too — the audience claim is what ties a token to the client that
+    refused too - the audience claim is what ties a token to the client that
     exchanged the code.
     """
     try:
@@ -439,7 +439,7 @@ _SECRET_LOCK = threading.Lock()
 def token_secret(session: Session, persist: bool = True) -> str:
     """The HS256 signing secret, and where it came from (logged).
 
-    ``OAUTH_TOKEN_SECRET`` when set (at least 32 characters — a short one is
+    ``OAUTH_TOKEN_SECRET`` when set (at least 32 characters - a short one is
     an error, not something to paper over), else a secret generated once and
     persisted in the ``oauth_token_secret`` setting so tokens survive a
     restart. Never a value from source.

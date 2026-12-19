@@ -1,5 +1,5 @@
 # services/homehub/ha_auth_sso.py
-"""Single sign-on to the hub through Jarvis — the unified login's hub leg.
+"""Single sign-on to the hub through Jarvis - the unified login's hub leg.
 
 When Jarvis's identity provider is configured and the Jarvis UI address is
 known, ``GET /auth/authorize`` sends the browser to the Jarvis UI's
@@ -8,7 +8,7 @@ known, ``GET /auth/authorize`` sends the browser to the Jarvis UI's
 Jarvis hands the hub a short-lived authorization code (PKCE S256, the verifier
 kept here in memory, never in the browser); the hub exchanges it at Identity's
 token endpoint, reads the username from ``/api/oauth/userinfo``, maps it to a
-hub user, and completes the Home Assistant flow the app started — so the
+hub user, and completes the Home Assistant flow the app started - so the
 companion app gets its code with no second password prompt.
 
 Guarantees this module keeps:
@@ -22,7 +22,7 @@ Guarantees this module keeps:
   redirects and this process's memory.
 * No adoption of local accounts: a first sign-in provisions a NEW hub user
   carrying an explicit provider link keyed by Identity's stable user id. A
-  local person account that merely shares the username is never adopted —
+  local person account that merely shares the username is never adopted -
   that would hand the sign-in person the local user's id, tokens, admin
   rights and devices.
 * A local fallback: when Jarvis is not configured (or not the active provider),
@@ -134,7 +134,7 @@ class SSOManager:
         """Why the sign-in leg is off (``None`` when it is available).
 
         For status reporting only: the reason names the setting an operator
-        would have to set, and never invents an address — an unset Jarvis UI
+        would have to set, and never invents an address - an unset Jarvis UI
         URL means the browser would be sent somewhere unknown, so the hub
         serves its own login page instead (docs/UNIFIED_LOGIN.md).
         """
@@ -187,7 +187,7 @@ class SSOManager:
     async def complete(self, state: str, code: str) -> tuple[str, str, str | None]:
         """Finish the SSO leg; returns ``(redirect_uri, hub auth code, app state)``.
 
-        The state is popped whatever the outcome — one sign-in, one attempt.
+        The state is popped whatever the outcome - one sign-in, one attempt.
         The redirect URI comes from what was stored at start, never from the
         callback, so a tampered query cannot turn the hub into an open redirect.
         """
@@ -208,7 +208,7 @@ class SSOManager:
             "code_verifier": pending.verifier,
             "client_id": CLIENT_ID,
             # RFC 6749 4.1.3: the code was issued for this exact callback, so
-            # the exchange must present it again — Identity refuses any other.
+            # the exchange must present it again - Identity refuses any other.
             "redirect_uri": self.hub_url + CALLBACK_PATH,
         })
         if status != 200 or not isinstance(body, dict) or not body.get("access_token"):
@@ -275,7 +275,7 @@ class SSOManager:
         policy from then on. No password credential is created: Jarvis is this
         account's sign-in, and a duplicate local credential under the same
         username would shadow the local account's own password login.
-        Idempotent by key — a second sign-in finds the same user.
+        Idempotent by key - a second sign-in finds the same user.
         """
         store = self.ha.store
         with self.ha._lock:

@@ -2,7 +2,7 @@
 
 "Sign in with Home Assistant" in Music Assistant routes through Jarvis and
 HomeHub (docs/UNIFIED_LOGIN.md), so the gateway grew two admin-only windows
-onto HomeHub — read the link status, (re)make the link — plus a pass-through
+onto HomeHub - read the link status, (re)make the link - plus a pass-through
 for the unified login's authorize call. HomeHub holds the plugin's login, so
 nothing here may ever return a token: these tests pin the shapes, the admin
 gate, and the refusal copy, with HomeHub and Identity replaced by stubs.
@@ -35,7 +35,7 @@ def test_the_link_status_comes_from_homehub(client):
     assert body["status"] == "SUCCESS"
     assert body["connected"] is True
     assert body["hub_url"] == "http://homehub.example.test:8123"
-    # The status never carries a token — only the shape above.
+    # The status never carries a token - only the shape above.
     assert set(body) == {"status", "connected", "hub_url", "sso_available"}
 
 
