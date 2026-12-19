@@ -182,7 +182,7 @@ Parents/admins can collect real "Hey Jarvis" takes from a household voice satell
 recorder. The flow is driven by HomeHub's voice pipeline (the only component that hears the raw satellite
 utterance) and the clips are stored through the existing wake-voice store.
 
-**How it works**
+### How it works
 
 1. Open **Settings > Voice > Wake word recordings** and use the **Retrain with a voice satellite** panel.
 2. Pick the person and an eligible satellite. The panel shows why a satellite is not ready (offline, voice pipeline
@@ -195,7 +195,7 @@ utterance) and the clips are stored through the existing wake-voice store.
 6. When the session completes, the clips are ready for the next training run. Training/building the model is a
    separate step (the session never fabricates a model).
 
-**What is captured (and what is not)**
+### What is captured (and what is not)
 
 - The RAW utterance audio for each take is saved as a **positive** wake-word clip for the selected person/style in the
   normal wake-voice store (same layout/retention as the browser recorder), tagged with source `retrain`.
@@ -203,7 +203,7 @@ utterance) and the clips are stored through the existing wake-voice store.
   normal voice commands.
 - Session status shown to the UI contains counts/labels only (no audio, no transcript, no secrets).
 
-**Safety / scope**
+### Safety / scope
 
 - Start/status/cancel are parent/admin only (gateway enforced) and proxied to HomeHub over the internal stack path.
 - HomeHub delivers the clip to the gateway over an internal-only endpoint (`X-Internal-Secret`); the gateway
