@@ -120,7 +120,7 @@ from aioesphomeapi import (
     VoiceAssistantFeature,
 )
 
-from services.homehub import hold_music, voice_whisper
+from services.homehub import hold_music, voice_whisper, wake_retrain
 from services.homehub.core import UNAVAILABLE, DeviceUnavailable, EntityEntry, HubError, utcnow
 
 log = logging.getLogger("homehub.voice")
@@ -218,6 +218,14 @@ class PipelineError(Exception):
         super().__init__(message)
         self.code = code
         self.message = message
+
+
+class _RetrainFeedback(Exception):
+    """A retraining take: speak this and end the run without asking the LLM."""
+
+    def __init__(self, reply: str) -> None:
+        super().__init__(reply)
+        self.reply = reply
 
 
 # -- settings -------------------------------------------------------------------
@@ -1144,6 +1152,8 @@ class Run:
     aborted: bool = False
     #: A follow-up listen: the satellite had just spoken (a reply that asked a question, start_conversation).
     follow_up: bool = False
+    #: A guided wake-word retraining take (never routed to the LLM).
+    retrain: bool = False
     #: How the reply reached the satellite: "stream" (sentence by sentence as written) or "whole".
     reply_mode: str | None = None
     #: Sentences spoken before the whole answer was in.
@@ -1888,6 +1898,7 @@ class SatelliteVoice:
         self._cancel_run("a new run started")
         run = Run(id=secrets.token_hex(4), conversation_id=conversation_id or secrets.token_hex(8),
                   wake_word=wake_word_phrase, follow_up=self._is_follow_up(conversation_id))
+        run.retrain = wake_retrain.claim_run(self, run)
         self._run = run
         self._audio = asyncio.Queue()
         self._audio_settings = audio_settings
@@ -2020,6 +2031,11 @@ class SatelliteVoice:
                                     + (f": {run.heard}" if run.heard else ""))
             self.log.debug("voice satellite %s run %s heard: %s", self.name, run.id, text)
             self._event(run, VoiceAssistantEventType.VOICE_ASSISTANT_STT_END, {"text": text})
+            # A guided wake-word retraining session owns this turn: save the raw
+            # utterance as a positive clip and speak feedback, never route it to the LLM.
+            retrain_reply = await wake_retrain.observe(self, run, text, bytes(heard or b""))
+            if retrain_reply is not None:
+                raise _RetrainFeedback(retrain_reply)
             # The gateway keeps this turn only when Voice ID recognised an opted-in person. The capture
             # reads the context without consuming it: the turn's own request still needs its pending extra.
             _schedule_training_turn(settings, text, self._context(run, consume_pending=False), heard or b"")
@@ -2087,6 +2103,20 @@ class SatelliteVoice:
                 if speaker is not None:
                     await speaker.abort()  # nothing was streamed (a shortcut answer): the whole reply, as before
                 await self._speak_whole_reply(run, settings, reply, note=note)
+            run.outcome = "ok"
+        except _RetrainFeedback as skip:
+            # Guided retraining: the take was handled (saved or rejected with feedback) and the
+            # session told us what to say. Speak it, but never ask the LLM or keep a transcript.
+            reply = skip.reply
+            note = None
+            run.continue_conversation = False
+            self.log.debug("voice satellite %s run %s: retraining feedback spoken", self.name, run.id)
+            self._publish_satellite("responding")
+            self._event(run, VoiceAssistantEventType.VOICE_ASSISTANT_TTS_START, {"text": reply})
+            run.mark("tts")
+            if speaker is not None:
+                await speaker.abort()
+            await self._speak_whole_reply(run, settings, reply, note=note)
             run.outcome = "ok"
         except asyncio.CancelledError:
             # Superseded, stopped by the node or disconnected: the node is no longer in this run, and a
@@ -2246,6 +2276,7 @@ class SatelliteVoice:
         if "ended" in run.marks:
             return
         run.mark("ended")
+        wake_retrain.run_finished(self, run)
         if not run.run_end_sent and self.client is not None:
             with contextlib.suppress(PipelineError):
                 self._event(run, VoiceAssistantEventType.VOICE_ASSISTANT_RUN_END, {})
@@ -2286,8 +2317,9 @@ class SatelliteVoice:
         vad = EnergyVAD(self.silence_seconds(), min_rms=settings.vad_min_rms, min_speech_s=detection.min_speech_s,
                         start_factor=factor, classifier=speech_classifier(settings.vad_engine, detection.webrtc_mode))
         # A follow-up starts as the satellite stops speaking: its first moments (the reply's tail, the
-        # listening chime) go to neither the gate nor speech to text.
-        holdoff = int(settings.followup_holdoff_s * BYTES_PER_S) if run.follow_up else 0
+        # listening chime) go to neither the gate nor speech to text. A retraining take must keep the
+        # whole utterance (including the wake word) from the very first sample.
+        holdoff = 0 if run.retrain else (int(settings.followup_holdoff_s * BYTES_PER_S) if run.follow_up else 0)
         holdoff -= holdoff % 2
         loop = asyncio.get_running_loop()
         started = loop.time()
@@ -2585,6 +2617,8 @@ class SatelliteVoice:
             extra["asked"] = message
         if data.get("extra_system_prompt"):
             extra["extra_system_prompt"] = str(data["extra_system_prompt"])
+        if data.get("retrain_session"):
+            extra["retrain_session"] = str(data["retrain_session"])
         self._pending = (time.monotonic(), extra)
         preannounce = data.get("preannounce", True) is not False
         preannounce_id = str(data.get("preannounce_media_id") or "") if preannounce else ""
