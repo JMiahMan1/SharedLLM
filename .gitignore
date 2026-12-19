@@ -66,3 +66,6 @@ services/ui/public/lens/vision_wasm_internal.wasm
 # Host-only map build workspace (PBF extracts, shapefiles, built vector tiles)
 osm-extracts/
 tilemaker-config/
+
+# Curator task briefs are local work instructions, not repo docs
+/*-brief.md
