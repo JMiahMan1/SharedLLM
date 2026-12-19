@@ -925,6 +925,103 @@ async def notify_timer_done(user: str, timer_data: dict) -> bool:
     return sent_any
 
 
+#: The data-only signal kind that keeps a device's local timer schedule in
+#: step with the server (docs/PUSH.md). An app too old to know the kind shows
+#: the signal as a quiet "Timer updated" notice and ignores it.
+TIMER_SYNC_KIND = "timer_sync"
+
+
+def _timer_sync_record(t: dict, *, status: str, version: int) -> dict:
+    """One timer change as a compact record a device can act on offline.
+
+    Only what a device needs to ring, reschedule or cancel locally - no user
+    ids, no hub credentials, nothing beyond a satellite's entity name.
+    ``status`` is ``active``, ``paused`` or ``cancelled``; ``version`` is a
+    per-owner monotonic number, so a device can ignore a signal that arrives
+    out of order after a reconnect. ``expires_at`` is always UTC: a clock-time
+    timer ("3pm") was resolved to an instant when it was created, so a device
+    in any timezone arms the same moment.
+    """
+    return {
+        "timer_id": str(t.get("id") or ""),
+        "type": str(t.get("type") or "timer"),
+        "title": str(t.get("title") or ""),
+        "expires_at": str(t.get("expires_at") or ""),
+        "duration_sec": int(t.get("duration_sec") or 0),
+        "recurrence": t.get("recurrence") or None,
+        "sound": t.get("sound") or None,
+        "emoji": t.get("emoji") or None,
+        "target_device": t.get("target_device") or None,
+        "target_devices": [str(d) for d in (t.get("target_devices") or [])],
+        "satellite": t.get("satellite") or None,
+        "scope": str(t.get("scope") or "user"),
+        "status": status,
+        "version": version,
+    }
+
+
+def _timer_sync_body(record: dict) -> str:
+    """The signal's body: an app too old to know the kind shows this notice,
+    so it has to read well on its own."""
+    title = record.get("title") or "Timer"
+    status = record.get("status")
+    if status == "cancelled":
+        return f"'{title}' was cancelled or stopped."
+    if status == "paused":
+        return f"'{title}' is paused."
+    return f"'{title}' is set and saved on your devices."
+
+
+async def _timer_sync_version(r, owner: str) -> int:
+    """A monotonic version for one owner's timer changes.
+
+    Redis keeps the counter; when it cannot, a wall-clock millisecond stamp
+    still orders changes made milliseconds apart, and a device that already
+    knows a ``timer_id`` ignores anything older.
+    """
+    try:
+        return int(await r.incr(f"timer_sync:ver:{owner}"))
+    except Exception:
+        return int(datetime.now(UTC).timestamp() * 1000)
+
+
+async def _sync_timer(r, t: dict, *, status: str) -> None:
+    """Tell the timer's devices about a change, so they can keep a local
+    schedule: a data-only ``timer_sync`` signal carrying one compact record.
+
+    A phone or kiosk that receives it persists the record and arms, moves or
+    cancels its local alarm, so an alarm set by voice still rings when the hub
+    or the network is down. A household timer goes to every member - the same
+    audience its firing notice uses - and a personal timer to its owner.
+    Never raises: a missed signal is logged, and a device re-reads its timer
+    list on wake and on reconnect, so one lost signal self-heals.
+    """
+    from services.common import notify
+
+    try:
+        owner = str(t.get("user_id") or "").strip()
+        version = await _timer_sync_version(r, owner or HOUSEHOLD_BUCKET)
+        record = _timer_sync_record(t, status=status, version=version)
+        link = timer_link(app_link(t.get("url")) or "/family?tab=announce")
+        if record["scope"] == "household":
+            members = await notify.family()
+            for candidate in (owner, t.get("created_by")):
+                if candidate and candidate != HOUSEHOLD_BUCKET and candidate not in members:
+                    members.append(candidate)
+            recipients = [m for m in members if m and m != HOUSEHOLD_BUCKET]
+        else:
+            recipients = [owner] if owner and owner != HOUSEHOLD_BUCKET else []
+        for member in recipients:
+            await notify.send(notify.notice(
+                member, "timers", "Timer updated", _timer_sync_body(record),
+                link=link, kind=TIMER_SYNC_KIND, priority=2,
+                tag=f"timer-sync:{record['timer_id']}", replace=True,
+                data={"timer": record}, signal=True,
+            ))
+    except Exception as exc:
+        log.warning("[timer] device sync for %r failed: %s", t.get("id"), exc)
+
+
 async def get_redis():
     return redis.from_url(REDIS_URL, decode_responses=True)
 
@@ -1250,6 +1347,7 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
 
             bucket = HOUSEHOLD_BUCKET if is_household else user_id
             await r.set(f"timer:{bucket}:{timer_id}", json.dumps(timer_obj))
+            await _sync_timer(r, timer_obj, status="active")
 
             # The reply is the person's wall clock, not the container's.
             local_expires = expires_at.astimezone(zone)
@@ -1309,12 +1407,14 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                         await alarm_loops.mark_stopped(r, req.id)
                         await stop_ringing_devices(r, timer_id=req.id, user_id=user_id, ha_url=ha_url, ha_token=ha_token)
                         await _tell_satellite(t, "cancelled", req)
+                        await _sync_timer(r, t, status="cancelled")
                         deleted_count += 1
                 elif req.title and req.title.lower() in t["title"].lower():
                     await r.delete(k)
                     await alarm_loops.mark_stopped(r, str(t.get("id")))
                     await stop_ringing_devices(r, timer_id=t.get("id"), user_id=user_id, ha_url=ha_url, ha_token=ha_token)
                     await _tell_satellite(t, "cancelled", req)
+                    await _sync_timer(r, t, status="cancelled")
                     deleted_count += 1
 
             if deleted_count > 0:
@@ -1327,6 +1427,12 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                 fired = await _take_fired_satellite(r, req.id, user_id)
                 if fired is not None:
                     await _tell_satellite(fired, "cancelled", req)
+                # A device that rang this timer locally stops when the phone
+                # says Stop, even though the server's record is already gone.
+                cancel_rec = dict(fired) if isinstance(fired, dict) else {}
+                cancel_rec.setdefault("id", req.id)
+                cancel_rec.setdefault("user_id", user_id)
+                await _sync_timer(r, cancel_rec, status="cancelled")
             return ExecutionResult(status="FAILURE", message="No matching timer found.", service="timer_delete")
 
         elif action == "stop":
@@ -1387,7 +1493,10 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                         if not t.get("recurrence"):
                             await r.delete(k)
                             await _tell_satellite(t, "cancelled", req)
+                            await _sync_timer(r, t, status="cancelled")
                             told = True
+                        # A recurring alarm stays scheduled: Stop only clears
+                        # this ring, so the device keeps its local schedule.
                         break
             if req.id:
                 fired = await _take_fired_satellite(r, req.id, user_id)
@@ -1417,6 +1526,7 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                     t["paused_at"] = datetime.now(UTC).isoformat()
                     await r.set(k, json.dumps(t))
                     await _tell_satellite(t, "updated", req)
+                    await _sync_timer(r, t, status="paused")
                     return ExecutionResult(status="SUCCESS", message=f"Paused timer '{t['title']}'.", service="timer_pause", detail={"timer_id": t["id"]})
             return ExecutionResult(status="FAILURE", message="No active matching timer found to pause.", service="timer_pause")
 
@@ -1447,6 +1557,7 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                     t.pop("paused_at", None)
                     await r.set(k, json.dumps(t))
                     await _tell_satellite(t, "updated", req)
+                    await _sync_timer(r, t, status="active")
                     return ExecutionResult(status="SUCCESS", message=f"Resumed timer '{t['title']}'.", service="timer_resume", detail={"timer_id": t["id"]})
             return ExecutionResult(status="FAILURE", message="No paused matching timer found to resume.", service="timer_resume")
 
@@ -1463,6 +1574,7 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                     t.pop("paused_at", None)
                     await r.set(k, json.dumps(t))
                     await _tell_satellite(t, "updated", req)
+                    await _sync_timer(r, t, status="active")
                     return ExecutionResult(
                         status="SUCCESS",
                         message=f"Reset timer '{t['title']}'.",
