@@ -231,6 +231,10 @@ def assign(session: Session, device_key: str, body: dict[str, Any]) -> tuple[Dev
     * ``assigned_usernames`` -- replace the whole list of assigned people;
     * ``add_assigned_username`` -- add one person without dropping the others;
     * ``remove_assigned_username`` -- remove one person from the list.
+
+    ``owner_username=null`` and ``assigned_usernames=[]`` are equivalent (both mean shared).
+    The legacy ``owner_username`` field on the Device row mirrors the sole assignee
+    when there is exactly one, and is ``None`` for shared/multi-person assignments.
     """
     row = session.exec(select(Device).where(Device.device_key == device_key)).first()
     if row is None or not is_hub_device(row):
@@ -245,6 +249,8 @@ def assign(session: Session, device_key: str, body: dict[str, Any]) -> tuple[Dev
             "Send one of owner_username, assigned_usernames, add_assigned_username "
             "or remove_assigned_username (plus room).", 422,
         )
+    # Validate equivalence: owner_username=null/"" must be treated same as assigned_usernames=[]
+    # This is enforced by the logic below (both produce updated=[]).
     changes = []
     current = assigned_usernames(session, row)
     updated = list(current)
