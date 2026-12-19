@@ -84,27 +84,27 @@ unified-auth change.
    ASCII validation. Require a non-null challenge in `CodeStore.issue` or avoid
    any PKCE-skip path (defense in depth), and test Unicode/non-ASCII/None cases.
 10. **Hardening / tests.**
-   - Lock/upsert `token_secret` first-use so concurrent requests cannot race
-     duplicate GlobalSetting rows; avoid side-effect commits during GET
-     userinfo if feasible.
-   - Token endpoint rate limit uses `request.client.host`; behind gateway this
-     may be the gateway IP. Use the trusted client-IP mechanism consistent with
-     existing login rate limiting and test it. Also audit/limit duplicate-form
-     parameter errors.
-   - JWT verify: enforce `aud`, use `exp <= now`, validate issuer/alg; add tests
-     where expiry is tested with a *valid* signature (current expiry test uses
-     forged signature so it does not prove expiry).
-   - `ha_auth_api` should use runtime config (`services.config.runtime_value`)
-     for `IDENTITY_SVC_URL` rather than `os.getenv` only.
-   - Gateway `/api/oauth/authorize` should return 400 for malformed JSON rather
-     than 500.
-   - Fix missing trailing newlines in new docs/source files.
-   - Add missing tests: registered wrong client, renamed/deleted/de-admin
-     userinfo, redirect_uri token binding, default env mismatch cases,
-     GlobalSetting client registry precedence/invalid entries, rate-limit/audit
-    /no-secret checks, malformed authorize JSON, duplicate OAuth params, body
-     size limit, challenge=None, account collision, UI missing-response redirect,
-     hub-link status direct-HA case.
+    - Lock/upsert `token_secret` first-use so concurrent requests cannot race
+      duplicate GlobalSetting rows; avoid side-effect commits during GET
+      userinfo if feasible.
+    - Token endpoint rate limit uses `request.client.host`; behind gateway this
+      may be the gateway IP. Use the trusted client-IP mechanism consistent with
+      existing login rate limiting and test it. Also audit/limit duplicate-form
+      parameter errors.
+    - JWT verify: enforce `aud`, use `exp <= now`, validate issuer/alg; add tests
+      where expiry is tested with a *valid* signature (current expiry test uses
+      forged signature so it does not prove expiry).
+    - `ha_auth_api` should use runtime config (`services.config.runtime_value`)
+      for `IDENTITY_SVC_URL` rather than `os.getenv` only.
+    - Gateway `/api/oauth/authorize` should return 400 for malformed JSON rather
+      than 500.
+    - Fix missing trailing newlines in new docs/source files.
+    - Add missing tests: registered wrong client, renamed/deleted/de-admin
+      userinfo, redirect_uri token binding, default env mismatch cases,
+      GlobalSetting client registry precedence/invalid entries, rate-limit/audit
+      /no-secret checks, malformed authorize JSON, duplicate OAuth params, body
+      size limit, challenge=None, account collision, UI missing-response redirect,
+      hub-link status direct-HA case.
 
 ## Constraints
 - Hermetic tests only; invent generic users/accounts; no real household,

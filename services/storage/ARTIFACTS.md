@@ -18,7 +18,7 @@ a 24-hour soft-delete undo window, and per-user / system storage-usage reporting
 
 ## 1. Goals & non-goals
 
-**Goals**
+### Goals
 - Workspaces can produce artifacts without requiring a git repo.
 - Artifacts persist independently of the workspace lifecycle.
 - Before an artifact is created, its size is checked against free local space and the
@@ -27,7 +27,7 @@ a 24-hour soft-delete undo window, and per-user / system storage-usage reporting
 - Deletions are recoverable for 24h; a hard-delete bypass exists with phrase confirmation.
 - Owners (and admins) can see storage usage per user and system-wide.
 
-**Non-goals**
+### Non-goals
 - Replacing the RAG indexing role of the storage service.
 - Snapshotting workspace git repos as artifacts.
 - Cross-device replication (Nextcloud/S3 backends are *optional* and out of v1 scope
@@ -57,6 +57,7 @@ A new SQLModel engine is added to `storage` (SQLite at `ARTIFACTS_ROOT/artifacts
 i.e. `/artifacts/artifacts.db`). Two tables:
 
 ### `Artifact`
+
 | field | type | notes |
 |-------|------|-------|
 | `id` | str (PK, uuid) | also used as the on-disk filename |
@@ -77,6 +78,7 @@ i.e. `/artifacts/artifacts.db`). Two tables:
 | `is_attached` | bool | false once the workspace is gone |
 
 ### `UserStorageQuota`
+
 | field | type | notes |
 |-------|------|-------|
 | `username` | str (PK) | |
