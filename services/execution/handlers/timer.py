@@ -805,70 +805,50 @@ async def notify_timer_done(user: str, timer_data: dict) -> bool:
     notice_body = f"{title} is done" if kind == "timer" else title
     priority = 5 if kind == "alarm" else 4
 
+    expires_at = timer_data.get("expires_at")
+
+    def notice_for(member: str, once: str):
+        """The same notice for every recipient, so the three branches cannot drift."""
+        return notify.notice(
+            member, "timers", notice_title, notice_body,
+            link=target, kind="alarm" if kind == "alarm" else "timer",
+            priority=priority, tag=f"timer:{timer_id}",
+            data=extra_data or None,
+            actions=[
+                # A recurring alarm stays scheduled: Stop only clears this ring.
+                notify.callback_action("Stop", "timer_stop", {} if timer_data.get("recurrence") else {"id": timer_id}),
+                notify.callback_action("Snooze 5 min", "timer_snooze", again),
+                notify.callback_action("+1 min", "timer_add_minute", again),
+            ],
+            # One notice per firing, however often the scheduler retries it.
+            once=once,
+        )
+
     if scope == "household":
-        members = await notify.family()
+        # A household alarm/reminder is set up by an admin: every member gets it.
+        recipients = await notify.family()
         creator = timer_data.get("created_by")
         for candidate in (user, creator):
-            if candidate and candidate != HOUSEHOLD_BUCKET and candidate not in members:
-                members.append(candidate)
-        sent_any = False
-        for member in members:
-            ok = await notify.send(notify.notice(
-                member, "timers", notice_title, notice_body,
-                link=target, kind="alarm" if kind == "alarm" else "timer",
-                priority=priority, tag=f"timer:{timer_id}",
-                data=extra_data or None,
-                actions=[
-                    notify.callback_action("Stop", "timer_stop", {} if timer_data.get("recurrence") else {"id": timer_id}),
-                    notify.callback_action("Snooze 5 min", "timer_snooze", again),
-                    notify.callback_action("+1 min", "timer_add_minute", again),
-                ],
-                once=f"timer:{timer_id}:{timer_data.get('expires_at')}:{member}",
-            ))
-            sent_any = sent_any or ok
-        return sent_any
-
-    if target_user and target_user != user:
+            if candidate and candidate != HOUSEHOLD_BUCKET and candidate not in recipients:
+                recipients.append(candidate)
+    elif target_user and target_user != user:
         # An alarm/reminder set for another member (a parent's alarm on a child's
         # phone): it rings on the target's phone/topic, and the creator gets the
         # same notice so they can Stop/Snooze it from their own app too.
         creator = timer_data.get("created_by")
         recipients = [m for m in (target_user, user, creator) if m and m != HOUSEHOLD_BUCKET]
-        seen_recipients: set[str] = set()
-        sent_any = False
-        for member in recipients:
-            if member in seen_recipients:
-                continue
-            seen_recipients.add(member)
-            ok = await notify.send(notify.notice(
-                member, "timers", notice_title, notice_body,
-                link=target, kind="alarm" if kind == "alarm" else "timer",
-                priority=priority, tag=f"timer:{timer_id}",
-                data=extra_data or None,
-                actions=[
-                    notify.callback_action("Stop", "timer_stop", {} if timer_data.get("recurrence") else {"id": timer_id}),
-                    notify.callback_action("Snooze 5 min", "timer_snooze", again),
-                    notify.callback_action("+1 min", "timer_add_minute", again),
-                ],
-                once=f"timer:{timer_id}:{timer_data.get('expires_at')}:{member}",
-            ))
-            sent_any = sent_any or ok
-        return sent_any
+    else:
+        return await notify.send(notice_for(user, f"timer:{timer_id}:{expires_at}"))
 
-    return await notify.send(notify.notice(
-        user, "timers", notice_title, notice_body,
-        link=target, kind="alarm" if kind == "alarm" else "timer",
-        priority=priority, tag=f"timer:{timer_id}",
-        data=extra_data or None,
-        actions=[
-            # A recurring alarm stays scheduled: Stop only clears this ring.
-            notify.callback_action("Stop", "timer_stop", {} if timer_data.get("recurrence") else {"id": timer_id}),
-            notify.callback_action("Snooze 5 min", "timer_snooze", again),
-            notify.callback_action("+1 min", "timer_add_minute", again),
-        ],
-        # One notice per firing, however often the scheduler retries it.
-        once=f"timer:{timer_id}:{timer_data.get('expires_at')}",
-    ))
+    seen: set[str] = set()
+    sent_any = False
+    for member in recipients:
+        if member in seen:
+            continue
+        seen.add(member)
+        ok = await notify.send(notice_for(member, f"timer:{timer_id}:{expires_at}:{member}"))
+        sent_any = sent_any or ok
+    return sent_any
 
 
 async def get_redis():

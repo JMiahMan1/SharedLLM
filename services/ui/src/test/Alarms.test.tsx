@@ -38,6 +38,37 @@ const openForm = async () => {
   fireEvent.change(screen.getByLabelText('Time or duration'), { target: { value: '6:00pm' } });
 };
 
+/** Record the create-timer requests the page sends and answer each with success. */
+const captureTimerPosts = () => {
+  const requests: Record<string, unknown>[] = [];
+  server.use(
+    http.post('/api/communication/timers', async ({ request }) => {
+      const body = (await request.json()) as Record<string, unknown>;
+      requests.push(body);
+      return HttpResponse.json({ status: 'SUCCESS', message: `Set ${String(body.title)}.` });
+    }),
+  );
+  return requests;
+};
+
+/** The device list a parent gets: their own phone plus the child's phone turned into a target. */
+const memberPhoneDevices = () => ({
+  devices: [
+    { id: 'phone', name: 'Mobile App (Phone Alarm)', kind: 'phone', has_speaker: true, has_screen: true },
+    {
+      id: 'phone:kid',
+      name: "Kid's Phone (Mobile App)",
+      kind: 'phone',
+      member: 'kid',
+      member_name: 'Kid',
+      member_role: 'child',
+      is_minor: true,
+      has_speaker: true,
+      has_screen: true,
+    },
+  ],
+});
+
 describe('Alarms page', () => {
   it('is reachable from the navigation as a first-class page', () => {
     const entry = NAV_PAGES.find((p) => p.path === '/alarms');
@@ -63,14 +94,7 @@ describe('Alarms page', () => {
 
   it('creates a household alarm with multiple target devices', async () => {
     signInAs('default', true);
-    const requests: Record<string, unknown>[] = [];
-    server.use(
-      http.post('/api/communication/timers', async ({ request }) => {
-        const body = (await request.json()) as Record<string, unknown>;
-        requests.push(body);
-        return HttpResponse.json({ status: 'SUCCESS', message: `Set ${String(body.title)}.` });
-      }),
-    );
+    const requests = captureTimerPosts();
 
     renderWithProviders(<Alarms />, { route: '/alarms' });
     await openForm();
@@ -111,29 +135,9 @@ describe('Alarms page', () => {
 
   it('lets a parent target a child\u2019s phone and shows who it is for', async () => {
     signInAs('parent', true);
-    const requests: Record<string, unknown>[] = [];
+    const requests = captureTimerPosts();
     server.use(
-      http.get('/api/communication/timers/devices', () => HttpResponse.json({
-        devices: [
-          { id: 'phone', name: 'Mobile App (Phone Alarm)', kind: 'phone', has_speaker: true, has_screen: true },
-          {
-            id: 'phone:kid',
-            name: "Kid's Phone (Mobile App)",
-            kind: 'phone',
-            member: 'kid',
-            member_name: 'Kid',
-            member_role: 'child',
-            is_minor: true,
-            has_speaker: true,
-            has_screen: true,
-          },
-        ],
-      })),
-      http.post('/api/communication/timers', async ({ request }) => {
-        const body = (await request.json()) as Record<string, unknown>;
-        requests.push(body);
-        return HttpResponse.json({ status: 'SUCCESS', message: `Set ${String(body.title)}.` });
-      }),
+      http.get('/api/communication/timers/devices', () => HttpResponse.json(memberPhoneDevices())),
     );
 
     renderWithProviders(<Alarms />, { route: '/alarms' });
@@ -158,20 +162,9 @@ describe('Alarms page', () => {
     signInAs('kid', false, 'child');
     server.use(
       http.get('/api/users/me', () => HttpResponse.json({ username: 'kid', is_admin: false, family_role: 'child' })),
+      // The backend only offers a child their own phone, never another member's.
       http.get('/api/communication/timers/devices', () => HttpResponse.json({
-        devices: [
-          { id: 'phone', name: 'Mobile App (Phone Alarm)', kind: 'phone', has_speaker: true, has_screen: true },
-          {
-            id: 'phone:kid',
-            name: "Kid's Phone (Mobile App)",
-            kind: 'phone',
-            member: 'kid',
-            member_name: 'Kid',
-            is_minor: true,
-            has_speaker: true,
-            has_screen: true,
-          },
-        ],
+        devices: [{ id: 'phone', name: 'Mobile App (Phone Alarm)', kind: 'phone', has_speaker: true, has_screen: true }],
       })),
     );
 
