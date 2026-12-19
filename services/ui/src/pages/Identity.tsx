@@ -741,7 +741,7 @@ const AlarmSettingsPanel = () => {
             type="button"
             onClick={save}
             disabled={saveMutation.isPending}
-            className="flex items-center gap-2 rounded-xl bg-amber-500/20 px-4 py-2 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/30 disabled:opacity-50"
+            className="flex min-h-[44px] items-center gap-2 rounded-xl bg-amber-500/20 px-4 py-2 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/30 disabled:opacity-50"
           >
             <Save size={14} /> Save alarm settings
           </button>
