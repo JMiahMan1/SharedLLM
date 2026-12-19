@@ -10500,9 +10500,19 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         "nextcloud_url": getattr(creds, "nextcloud_url", None),
                         "nextcloud_user": getattr(creds, "nextcloud_user", None),
                         "nextcloud_token": getattr(creds, "nextcloud_token", None),
+                        "nextcloud_pass": getattr(creds, "nextcloud_pass", None),
                         "github_token": getattr(creds, "github_token", None),
                         "gitlab_token": getattr(creds, "gitlab_token", None),
                         "git_token": getattr(creds, "git_token", None),
+                        "audiobookshelf_url": getattr(creds, "audiobookshelf_url", None),
+                        "audiobookshelf_user": getattr(creds, "audiobookshelf_user", None),
+                        "audiobookshelf_pass": getattr(creds, "audiobookshelf_pass", None),
+                        "audiobookshelf_api_key": getattr(creds, "audiobookshelf_api_key", None),
+                        "mass_url": getattr(creds, "mass_url", None),
+                        "mass_token": getattr(creds, "mass_token", None),
+                        "mass_server": getattr(creds, "mass_server", None),
+                        "mass_user_id": getattr(creds, "mass_user_id", None),
+                        "mass_error": getattr(creds, "mass_error", None),
                     }
                     # Every member of a parallel batch gets the same action/
                     # action_payload stream events a sequential call would emit.
@@ -11717,6 +11727,18 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         "github_token": creds.github_token,
                         "gitlab_token": creds.gitlab_token,
                         "git_token": creds.git_token,
+                        # Per-person media accounts (Music Assistant / Audiobookshelf)
+                        # so music, podcasts and audiobooks play under this person,
+                        # not the household account.
+                        "audiobookshelf_url": getattr(creds, "audiobookshelf_url", None),
+                        "audiobookshelf_user": getattr(creds, "audiobookshelf_user", None),
+                        "audiobookshelf_pass": getattr(creds, "audiobookshelf_pass", None),
+                        "audiobookshelf_api_key": getattr(creds, "audiobookshelf_api_key", None),
+                        "mass_url": getattr(creds, "mass_url", None),
+                        "mass_token": getattr(creds, "mass_token", None),
+                        "mass_server": getattr(creds, "mass_server", None),
+                        "mass_user_id": getattr(creds, "mass_user_id", None),
+                        "mass_error": getattr(creds, "mass_error", None),
                     }
                     if isinstance(payload, dict):
                         payload["user_context"] = _uc

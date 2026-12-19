@@ -190,6 +190,49 @@ satellite, and an RBAC denial fails clearly instead of falling back. The full
 contract -- precedence, sibling rules, what deliberately stays on the named
 endpoint -- lives in `docs/MEDIA_PLAYBACK_TARGETS.md`.
 
+#### Per-person media accounts and attribution
+
+Every playback start uses the identified person's `UserContext`: identity
+supplies `mass_url`, `mass_token`, `mass_server` (`own` | `household` |
+`absent`), `mass_user_id`, `mass_error`, the person's `audiobookshelf_*`
+credentials, and the voice identity fields (`identified_by`, `voice_satellite`).
+Gateway voice/fast paths forward these credentials; a missing or uncertain
+voice uses the default account (on a shared/multi-person device never an
+arbitrary assigned parent; see `docs/VOICE_RECOGNITION.md`).
+
+- **Household Music Assistant (through HomeHub's HA integration):**
+  `ma_identity.act_as(ctx)` returns `{"user": str(mass_user_id)}` only when
+  `mass_server == "household"` and `mass_user_id` exists. Every MA start/search
+  call carries it: `music_assistant.search` / `play_media` / `get_library` in
+  `services/execution/handlers/media.py` (music, podcasts, web audio, direct
+  URL/Nextcloud fallbacks), `roku.py` (`roku_play_music`, with optional
+  `user_context`), `audiobookshelf.py` (`_dispatch_stream` and
+  `_roku_play_audiobook`), `mass_ha_client.py` (search/library), `media_finder.py`,
+  and STT vocabulary library reads. Direct MA calls with the person's own token
+  are already theirs.
+- **A person's own Music Assistant server:** `play_music_direct` and
+  `_play_url_via_own_ma` use `ctx.mass_url`/`ctx.mass_token`; playback-speed
+  `player_queues/set_speed` likewise uses the person's token. If their own MA
+  fails, execution returns `FAILURE` with `ma_identity.unreachable_message` and
+  never falls back to the household HA/MA or another person's account. Search,
+  playlists and recent direct calls do the same; `/execute/media/music-assistant/browse`
+  refuses an own-server user through the household HA proxy rather than showing
+  household library data.
+- **Audiobookshelf:** playback uses the person's ABS credentials. ABS -> MA
+  playback (`_dispatch_stream`, `_roku_play_audiobook`) passes
+  `ma_identity.act_as(req.user_context)` on MA calls.
+- **Paths that cannot impersonate:** generic `media_player.play_media` on a
+  plain (non-Music-Assistant) player, a plain non-Roku speaker direct URL, or a
+  plain-player fallback is a documented household/device fallback. When the
+  target is a Music Assistant player and an identified person context exists
+  (`act_as` truthy, or their own server matches a player), execution routes
+  through the person-aware MA call and returns `FAILURE` if MA refuses instead
+  of silently retrying via generic `media_player.play_media` under the
+  household account. Transport/queue controls (seek, chapter, pause/resume,
+  volume, Roku remote buttons, announcements) are device-level controls on the
+  existing queue/device and do not start new attributed media; announcements
+  use the person's own token when configured. No tokens or secrets are logged.
+
 #### Search everywhere (`"search_everywhere": true`)
 
 What a spoken `Play <name>` sends (`services/execution/media_finder.py`). The
@@ -588,7 +631,9 @@ safe-area inset.
   There is no anonymous fallback by design.
 * **“Music Assistant is unreachable”**: per-user `mass_url`/`mass_token`
   missing or MA down; check Identity settings, then MA on its own port. The
-  same pattern names ABS failures.
+  same pattern names ABS failures. A person's own MA failure is reported as
+  `FAILURE` and is never silently played under the household account; `/browse`
+  through HA is not available for an own-server user.
 * **Transport does nothing**: check `supported_features`: a feature the
   entity does not advertise falls through to the brand handler, and an
   unmappable command is rejected loudly. For remote keys, check which

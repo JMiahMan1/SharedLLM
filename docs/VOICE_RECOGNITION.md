@@ -35,12 +35,57 @@ system, even though they can still ask the house to do ordinary things.
 The order is fixed, and every request logs one line saying which applied:
 
 1. **The identified speaker**, when their voice clears the calibrated threshold
-   and leads the next person by the calibrated margin.
-2. **Else the person the satellite is assigned to** (Admin > Users & Devices >
-   Voice satellites, speakers & TVs). The request is answered as them, but never
-   with administrator powers, and like a voice it cannot unlock, open or disarm
-   anything (`identified_by: "device"`).
-3. **Else the default user**: a shared or unassigned satellite.
+   and leads the next person by the calibrated margin. Anything less certain
+   counts as unidentified (see below).
+2. **Else the device's sole assigned person**, when exactly one person is
+   assigned to the satellite/speaker/TV (Admin > Users & Devices > Voice
+   satellites, speakers & TVs). This is the established single-owner default.
+   The request is answered as them, but never with administrator powers, and
+   like a voice it cannot unlock, open or disarm anything
+   (`identified_by: "device"`).
+3. **Else the default user**: a shared or multi-person device, or a device with
+   nobody assigned.
+
+Only a confident voice can name someone other than the sole assigned person.
+When voice identity is missing, below the calibrated score threshold, tied or
+weakly separated (margin below the threshold), or otherwise uncertain, the
+speaker is treated as unidentified and the default account is used. On a
+multi-person or shared device this is the household/system default account:
+never an arbitrary parent from the assignment list. The gateway logs the
+fallback explicitly:
+
+```
+[VoiceDecision] decision=default user=default satellite=assist_satellite.office top=parent-a 0.72 second=parent-b 0.69 threshold=0.8 margin=0.03 speech=2.1s fallback=default-account reason=score-below-threshold
+```
+
+### Multiple people on one device
+
+A hub/voice device may have one assigned person, several assigned people (for
+example both parents sharing a kitchen satellite), or nobody (shared). The
+admin API keeps the legacy single-owner field and adds list/add/remove fields:
+
+- `owner_username`: legacy single-owner or `null` for shared (still supported;
+  selecting another person replaces the assignment, `null`/empty clears it).
+- `assigned_usernames`: replace the whole list; `add_assigned_username` and
+  `remove_assigned_username`: add or remove one person without replacing the
+  others. `room` sets or clears the device's room. Send only one assignment
+  mode per request. At most 20 people per device; the system default account
+  cannot be assigned. Unknown usernames or removing someone not assigned
+  returns 422.
+- Assignments live in the `HubDeviceAssignment` association table. The legacy
+  `Device.owner_username` column is kept and mirrors the sole assignee only
+  when exactly one person is assigned (it is `null` for shared/multi). HomeHub
+  sync updates labels/room metadata and never overwrites assignments; legacy
+  rows that only have `owner_username` are read as a one-person assignment
+  until edited.
+- `GET /api/internal/satellite-owner` keeps `username`/`name` for the sole
+  assignee and adds `owners` (the count) and `assigned_usernames`. The admin
+  panel shows removable person chips plus an "Add another person..." select.
+
+Confident voice recognition always wins over the assignment list, including on
+a multi-person device. Teaching "learn my voice" still requires a device
+assigned to exactly one person; a multi-person device is not treated as one
+person's default automatically.
 
 Every voice satellite, speaker and TV HomeHub knows appears in identity as a
 device by itself (`GET /hub/voice/devices`, copied every ten minutes and on
@@ -207,9 +252,10 @@ owner's profile:
   never evicts samples already in a profile: if the owner enrolled elsewhere
   meanwhile, the takes must match it and only fill free places.
 
-A satellite with nobody assigned, or shared by several people, says so and how
-to fix it. Someone the satellite already recognises as a *different* enrolled
-person gets the refresh above for their own profile.
+A satellite with nobody assigned, or assigned to several people, says so and how
+to fix it for one-person teaching (ask an admin to assign it to one person).
+Someone the satellite already recognises as a *different* enrolled person gets
+the refresh above for their own profile.
 
 ## Checking what happens
 

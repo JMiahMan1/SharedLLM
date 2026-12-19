@@ -411,7 +411,10 @@ export interface HubDevice {
   entity_ids: string[];
   owner_username: string | null;
   owner_name: string | null;
-  assignment: 'person' | 'shared';
+  /** Everyone assigned to the device; empty means shared. */
+  assigned_usernames?: string[];
+  assigned_people?: { username: string; name: string }[];
+  assignment: 'person' | 'shared' | 'multi';
   room: string | null;
   hub_area: string | null;
   manufacturer: string | null;

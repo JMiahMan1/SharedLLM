@@ -181,3 +181,91 @@ def test_internal_hub_devices_route(client, session):
     assert "devices" in body
     keys = [d["device_key"] for d in body["devices"]]
     assert "hub:" + SATELLITE_MAC in keys
+
+
+# --- multiple people on one shared device -------------------------------------------------
+
+
+def test_multiple_people_can_be_assigned_added_and_removed(client, session):
+    hub_devices.sync(session, [_hub()])
+    key = "hub:" + SATELLITE_MAC
+    resp = client.patch(f"/api/admin/hub-devices/{key}", json={"owner_username": "parent"})
+    assert resp.status_code == 200 and resp.json()["owner_username"] == "parent"
+
+    resp = client.patch(f"/api/admin/hub-devices/{key}", json={"add_assigned_username": "kid"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["assigned_usernames"] == ["parent", "kid"]
+    assert body["owner_username"] is None and body["assignment"] == "multi"
+    assert [p["username"] for p in body["assigned_people"]] == ["parent", "kid"]
+
+    owner = client.get("/api/internal/satellite-owner", params={"entity_id": SATELLITE}).json()
+    assert owner["owners"] == 2 and owner["username"] is None
+    assert owner["assigned_usernames"] == ["parent", "kid"]
+    assert any(d["label"] == "Test Room One" for d in
+               client.get("/api/internal/person-devices", params={"person": "kid"}).json()["devices"])
+
+    # Multi-assigned/shared device with no confident voice uses the default
+    # account, never an arbitrary assigned parent.
+    resolved = _resolve(client, voice_device=SATELLITE).json()
+    assert resolved["user"] not in ("parent", "kid")
+    assert resolved["identified_by"] is None and resolved["is_admin"] is False
+
+    # A confident recognised voice still wins over the assignment list.
+    body = _resolve(client, voice_id="parent", voice_device=SATELLITE).json()
+    assert body["user"] == "parent"
+
+    resp = client.patch(f"/api/admin/hub-devices/{key}", json={"remove_assigned_username": "parent"})
+    assert resp.status_code == 200 and resp.json()["assigned_usernames"] == ["kid"]
+    assert resp.json()["owner_username"] == "kid" and resp.json()["assignment"] == "person"
+    body = _resolve(client, voice_device=SATELLITE).json()
+    assert body["user"] == "kid" and body["identified_by"] == "device"
+
+    resp = client.patch(f"/api/admin/hub-devices/{key}", json={"assigned_usernames": []})
+    assert resp.status_code == 200 and resp.json()["assignment"] == "shared"
+    assert client.get("/api/internal/satellite-owner", params={"entity_id": SATELLITE}).json()["owners"] == 0
+
+
+def test_multi_assignment_survives_homehub_sync_and_replaces_cleanly(client, session):
+    hub_devices.sync(session, [_hub()])
+    key = "hub:" + SATELLITE_MAC
+    resp = client.patch(f"/api/admin/hub-devices/{key}", json={"assigned_usernames": ["parent", "kid"]})
+    assert resp.status_code == 200
+    hub_devices.sync(session, [_hub(name="Renamed", entity=SATELLITE)])
+    listed = client.get("/api/admin/hub-devices").json()["devices"]
+    row = next(d for d in listed if d["device_key"] == key)
+    assert row["assigned_usernames"] == ["parent", "kid"] and row["label"] == "Renamed"
+    assert row["assignment"] == "multi"
+
+    resp = client.patch(f"/api/admin/hub-devices/{key}", json={"assigned_usernames": ["kid", "parent", "kid"]})
+    assert resp.status_code == 200 and resp.json()["assigned_usernames"] == ["kid", "parent"]
+
+
+def test_multi_assignment_validation_and_permissions(client, session):
+    hub_devices.sync(session, [_hub()])
+    key = "hub:" + SATELLITE_MAC
+    client.patch(f"/api/admin/hub-devices/{key}", json={"owner_username": "parent"})
+    assert client.patch(f"/api/admin/hub-devices/{key}", json={"add_assigned_username": "nobody"}).status_code == 422
+    assert client.patch(f"/api/admin/hub-devices/{key}", json={"add_assigned_username": "default"}).status_code == 422
+    assert client.patch(f"/api/admin/hub-devices/{key}", json={"remove_assigned_username": "kid"}).status_code == 422
+    assert client.patch(f"/api/admin/hub-devices/{key}", json={"assigned_usernames": "kid"}).status_code == 422
+    assert client.patch(f"/api/admin/hub-devices/{key}", json={"owner_username": "kid", "assigned_usernames": ["kid"]}).status_code == 422
+    assert client.patch(f"/api/admin/hub-devices/{key}", json={"assigned_usernames": ["parent", "parent"]}).json()["assigned_usernames"] == ["parent"]
+
+    client.act_as("kid")
+    assert client.patch(f"/api/admin/hub-devices/{key}", json={"add_assigned_username": "parent"}).status_code == 403
+
+
+def test_legacy_single_owner_row_still_counts_as_one_person_and_upgrades_on_add(session):
+    hub_devices.sync(session, [_hub()])
+    row = session.exec(select(Device).where(Device.device_key == "hub:" + SATELLITE_MAC)).first()
+    row.owner_username = "kid"
+    session.add(row)
+    session.commit()
+    hub_devices.clear_cache()
+    owner = hub_devices.owner_for(session, SATELLITE)
+    assert owner["username"] == "kid" and owner["assigned_usernames"] == ["kid"]
+    listed = hub_devices.listing(session)
+    assert listed[0]["owner_username"] == "kid" and listed[0]["assignment"] == "person"
+    hub_devices.assign(session, "hub:" + SATELLITE_MAC, {"add_assigned_username": "parent"})
+    assert hub_devices.owner_for(session, SATELLITE)["assigned_usernames"] == ["kid", "parent"]

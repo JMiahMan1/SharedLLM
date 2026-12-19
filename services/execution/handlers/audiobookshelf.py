@@ -691,7 +691,8 @@ async def _dispatch_stream(
     is_roku = await roku_handler.is_roku_device(ha_url, ha_token, full_entity_id)
 
     if is_roku:
-        return await _roku_play_audiobook(full_entity_id, stream_url, title, ha_url, ha_token)
+        return await _roku_play_audiobook(full_entity_id, stream_url, title, ha_url, ha_token,
+                                          user_context=req.user_context)
 
     # Detect if this is a Music Assistant player
     is_ma = False
@@ -1433,7 +1434,8 @@ async def _handle_last_played(abs_url: str, abs_key: str) -> ExecutionResult:
         )
 
 
-async def _roku_play_audiobook(roku_entity: str, stream_url: str, title: str, ha_url: str, ha_token: str) -> ExecutionResult:
+async def _roku_play_audiobook(roku_entity: str, stream_url: str, title: str, ha_url: str, ha_token: str,
+                               user_context=None) -> ExecutionResult:
     """Play audiobook on Roku: ECP launch Media Assistant app + delegate audio to MA sibling."""
     import asyncio
 
@@ -1462,7 +1464,8 @@ async def _roku_play_audiobook(roku_entity: str, stream_url: str, title: str, ha
 
     result = await ha_client.call_service(
         ha_url, ha_token, "music_assistant", "play_media", ma_entity,
-        {"media_id": stream_url, "media_type": "track", "enqueue": "play"},
+        {"media_id": stream_url, "media_type": "track", "enqueue": "play",
+         **ma_identity.act_as(user_context)},
     )
     if result.get("ok"):
         return ExecutionResult(status="SUCCESS", message=f"Now playing audiobook: {title}", service="audiobookshelf")

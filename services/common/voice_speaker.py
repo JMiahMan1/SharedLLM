@@ -44,10 +44,16 @@ def encode(username: str | None, score: float | None, verdict: dict | None = Non
     ]
     return json.dumps({
         "username": username,
+        "matched": bool(username),
         "score": score,
         "top": top,
         "threshold": verdict.get("threshold"),
         "margin": verdict.get("margin"),
+        "margin_needed": verdict.get("margin_needed"),
+        "relative": verdict.get("relative"),
+        "relative_needed": verdict.get("relative_needed"),
+        "decided_by": verdict.get("decided_by"),
+        "cross_age": verdict.get("cross_age"),
         "speech_seconds": verdict.get("speech_seconds"),
         "at": time.time(),
     })
@@ -68,6 +74,60 @@ def decode_record(raw: str | bytes | bytearray | None) -> dict | None:
     if not isinstance(found.get("top"), list):
         found["top"] = []
     return found
+
+
+#: A stored recognition is trusted only when it is confidently one person. The
+#: same minimum lead as identity's MATCH_MARGIN, kept here so a legacy record
+#: without ``margin_needed`` is still judged conservatively.
+CONFIDENT_MIN_MARGIN = 0.04
+CONFIDENT_CROSS_AGE_MARGIN = 0.10
+
+
+def _number(value: object) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def confident_speaker(record: dict | None) -> tuple[str | None, str | None]:
+    """The confidently recognised username in ``record``, else (None, reason).
+
+    Uncertain voice identity must fall back to the default account rather than
+    guessing among assigned people (docs/VOICE_RECOGNITION.md): the username is
+    rejected when no speaker was recognised, the record is marked uncertain, the
+    score is below the calibrated threshold, or the lead over the runner-up is
+    zero/ambiguous or below the required margin.
+    """
+    if not isinstance(record, dict):
+        return None, "voice-unavailable"
+    raw_name = record.get("username")
+    name = raw_name.strip().lower() if isinstance(raw_name, str) else ""
+    if not name:
+        return None, "no-speaker-recognised"
+    if record.get("matched") is False or record.get("confident") is False:
+        return None, "recognition-not-confident"
+    top = [c for c in (record.get("top") or []) if isinstance(c, dict)]
+    scores = [s for s in (_number(c.get("score")) for c in top) if s is not None]
+    score = _number(record.get("score"))
+    if score is None and scores:
+        score = scores[0]
+    threshold = _number(record.get("threshold"))
+    if threshold is not None and (score is None or score < threshold):
+        return None, "score-below-threshold"
+    need = _number(record.get("margin_needed"))
+    if need is None:
+        need = CONFIDENT_CROSS_AGE_MARGIN if record.get("cross_age") is True else CONFIDENT_MIN_MARGIN
+    leads: list[float] = []
+    if len(scores) >= 2:
+        leads.append(scores[0] - scores[1])
+    stored_margin = _number(record.get("margin"))
+    if stored_margin is not None:
+        leads.append(stored_margin)
+    if leads:
+        lead = min(leads)
+        if lead <= 0:
+            return None, "ambiguous-or-tied-candidates"
+        if lead < need:
+            return None, "margin-below-threshold"
+    return name, None
 
 
 #: A command that was not recognised but scored close to someone may become a

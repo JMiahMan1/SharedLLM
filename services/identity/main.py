@@ -1353,6 +1353,20 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
             by_device = user is not None
             if by_device:
                 log.info(f"[resolve] Resolved by voice device {owner['device_key']}: user={owner['username']}")
+        elif owner:
+            assigned = owner.get("assigned_usernames") or []
+            if len(assigned) > 1:
+                log.info(
+                    f"[resolve] Voice device {owner['device_key']} is assigned to {assigned}; "
+                    "no confident speaker recognized, using the default account"
+                )
+            else:
+                log.info(
+                    f"[resolve] Voice device {owner['device_key']} is shared; "
+                    "no confident speaker recognized, using the default account"
+                )
+        else:
+            log.info(f"[resolve] Voice device {req.voice_device} is unknown; using the default account")
 
     device_known = False
     if not user and req.device_id is not None:
@@ -1406,7 +1420,8 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
             log.error("[resolve] No system default user found in database!")
             raise HTTPException(status_code=404, detail="No valid identity found")
         log.info(
-            f"[resolve] Resolved household credentials from system default: user={user.username}"
+            f"[resolve] Resolved household credentials from system default: user={user.username} "
+            "(default-account fallback because no confident person identity was available)"
         )
 
     # Per-service credential policy: the user's own credentials, else the
@@ -2358,20 +2373,24 @@ def enroll_voice_from_satellite(request: Request, req: VoiceEnrollRequest, sessi
 
 @app.get("/api/internal/satellite-owner", dependencies=[Depends(require_internal)])
 def internal_satellite_owner(entity_id: str, session: Session = Depends(get_session)):
-    """Internal: the one person a voice satellite is assigned to, if any.
+    """Internal: the people a voice satellite is assigned to, and who a request there uses.
 
-    The assignment is the satellite's hub device row (hub_devices.py), set in
-    Admin, Users & Devices. ``owners`` is 1 when a person is assigned and 0
-    when it is shared or unknown. (It used to read ``DeviceAssignment``, which
-    is who may *control* an entity: every discovered entity is granted to the
-    default user there, so a satellite looked "assigned" to the default user.)
+    The assignment is the satellite's hub device rows (hub_devices.py), set in
+    Admin, Users & Devices. ``username`` is the sole assigned person when there
+    is exactly one, else null; ``owners`` is how many people are assigned (0 for
+    shared/unknown); ``assigned_usernames`` lists them all. (It used to read
+    ``DeviceAssignment``, which is who may *control* an entity: every discovered
+    entity is granted to the default user there, so a satellite looked
+    "assigned" to the default user.)
     """
     owner = hub_devices.owner_for(session, entity_id)
     person = owner.get("username") if owner else None
+    assigned = list(owner.get("assigned_usernames") or []) if owner else []
     return {
         "username": person,
         "name": owner.get("name") if person else None,
-        "owners": 1 if person else 0,
+        "owners": len(assigned),
+        "assigned_usernames": assigned,
         "device_key": owner.get("device_key") if owner else None,
         "room": owner.get("room") if owner else None,
         "known": owner is not None,
@@ -2824,25 +2843,37 @@ async def admin_hub_device_assign(
     session: Session = Depends(get_session),
     caller: User = Depends(require_api_key),
 ):
-    """Admin: assign a shared device to a person (``owner_username``; null is
-    shared) and/or give it a ``room`` (null clears it)."""
+    """Admin: assign a shared device to one or more people and/or give it a room.
+
+    Backward compatible with single-owner clients: ``owner_username`` sets one
+    person (null shares it); ``assigned_usernames`` replaces the whole list;
+    ``add_assigned_username``/``remove_assigned_username`` edit one person.
+    """
     if not roles.has_permission(session, caller, "devices.assign"):
         raise HTTPException(status_code=403, detail="Only an admin can assign shared devices")
     try:
         body = await request.json()
     except ValueError:
         body = None
-    if not isinstance(body, dict) or not ({"owner_username", "room"} & set(body)):
-        raise HTTPException(status_code=422, detail="Send owner_username and/or room.")
+    assign_keys = {"owner_username", "assigned_usernames", "add_assigned_username",
+                   "remove_assigned_username"}
+    if not isinstance(body, dict) or not ({*assign_keys, "room"} & set(body)):
+        raise HTTPException(
+            status_code=422,
+            detail="Send owner_username, assigned_usernames, add_assigned_username, "
+                   "remove_assigned_username and/or room.",
+        )
     try:
         row, changes = hub_devices.assign(session, device_key, body)
     except hub_devices.HubDeviceError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from None
     if changes:
-        _audit(request, session, "device.hub_assign", row.owner_username, actor=caller, changes=changes,
+        assigned = hub_devices.assigned_usernames(session, row)
+        target = row.owner_username or (",".join(assigned) if assigned else row.device_key)
+        _audit(request, session, "device.hub_assign", target, actor=caller, changes=changes,
                note=row.device_key)
     names = {u.username: (u.display_name or u.username) for u in session.exec(select(User)).all()}
-    return hub_devices.read(row, names)
+    return hub_devices.read(session, row, names)
 
 
 @app.get("/api/voice/profiles", dependencies=[Depends(require_internal)])

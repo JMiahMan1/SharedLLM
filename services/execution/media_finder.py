@@ -489,18 +489,23 @@ async def _ma_library_names(ctx, source: Source) -> list[Candidate]:
     """The library's playlists and radio stations (cached ``MA_LIBRARY_TTL_S``), through the hub."""
     import time
 
+    from services.common import ma_identity
     from services.execution.handlers import mass_ha_client
 
     if source.route != "hub":
         return []
-    key = f"{ctx.ha_url}|{source.entry_id}"
+    act_as = ma_identity.act_as(ctx)
+    # Per-account cache: another person's household MA account may see a
+    # different library.
+    key = f"{ctx.ha_url}|{source.entry_id}|{ctx.user}|{getattr(ctx, 'mass_user_id', '')}"
     cached = _ma_library_cache.get(key)
     if cached and time.monotonic() - cached[0] < MA_LIBRARY_TTL_S:
         return cached[1]
     found: list[Candidate] = []
+    extra = {"act_as": act_as} if act_as else {}
     for kind in _MA_LOCAL_KINDS:
         items = await mass_ha_client.get_library(ctx.ha_url, ctx.ha_token, kind, limit=500,
-                                                 mass_entry_id=source.entry_id)
+                                                 mass_entry_id=source.entry_id, **extra)
         found += [Candidate("music_assistant", kind, str(i.get("name") or ""), str(i["uri"]))
                   for i in items or [] if i.get("uri") and i.get("name")]
     _ma_library_cache[key] = (time.monotonic(), found)
@@ -556,13 +561,16 @@ async def search_ma_library(ctx, source: Source, query: str, kinds: tuple[str, .
     Music Assistant's ``search`` misses very short titles ("Up") that its library lists, so
     this asks the library itself (``library_items`` with the words as its filter).
     """
+    from services.common import ma_identity
     from services.execution.handlers import mass_client, mass_ha_client
 
     out: list[Candidate] = []
     for kind in kinds:
         if source.route == "hub":
+            act_as = ma_identity.act_as(ctx)
+            extra = {"act_as": act_as} if act_as else {}
             items = await mass_ha_client.get_library(ctx.ha_url, ctx.ha_token, kind, limit=50, search=query,
-                                                     mass_entry_id=source.entry_id)
+                                                     mass_entry_id=source.entry_id, **extra)
         else:
             items = await mass_client.library_items(ctx.mass_url, ctx.mass_token, f"{kind}s", query, limit=50)
         out += [Candidate("music_assistant", kind, str(i.get("name") or ""), str(i["uri"]),
