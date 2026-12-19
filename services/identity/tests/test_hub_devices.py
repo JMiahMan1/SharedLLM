@@ -208,7 +208,7 @@ def test_multiple_people_can_be_assigned_added_and_removed(client, session):
     # Multi-assigned/shared device with no confident voice uses the default
     # account, never an arbitrary assigned parent.
     resolved = _resolve(client, voice_device=SATELLITE).json()
-    assert resolved["user"] not in ("parent", "kid")
+    assert resolved["user"] == "household"
     assert resolved["identified_by"] is None and resolved["is_admin"] is False
 
     # A confident recognised voice still wins over the assignment list.
