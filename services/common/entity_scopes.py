@@ -33,9 +33,11 @@ def _split_entity_id(entity_id: str) -> tuple[str, str]:
 def entity_in_scope(entity_id: str, scope: str) -> bool:
     """Whether ``entity_id`` belongs to ``scope``.
 
-    Weather covers weather-domain entities, the sun integration's ``sun.sun``
-    entity, and the sun platform's ``sun_*`` sensors/binary sensors. This is a
-    naming/domain rule, not a list of household entity IDs.
+    Weather covers weather-domain entities (for example weather.home and
+    forecast providers), the sun integration's ``sun.sun`` entity, and the sun
+    platform's ``sun_*`` sensor/binary_sensor entities (solar position and next
+    rise/set/dawn/dusk values). This is a naming/domain rule, not a list of
+    household entity IDs.
     """
     domain, object_id = _split_entity_id(entity_id)
     if not domain:
