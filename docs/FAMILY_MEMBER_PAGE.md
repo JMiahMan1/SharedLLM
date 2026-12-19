@@ -192,9 +192,10 @@ the mother).
   snapshot (that child's bedtime/school windows, day limits, household
   timezone and the server's time) so the phone enforces scheduled locks while
   the server is unreachable - device-only, never sent to a parent's poll, no
-  usage counters (`docs/MDM.md` "Offline schedule enforcement"). The page
-  itself does not show it yet; the snapshot's `synced_at` is the "last sync"
-  a future Devices card would read.
+  usage counters (`docs/MDM.md` "Offline schedule enforcement"). The Guardian
+  page shows the snapshot's `synced_at` as "Offline schedule synced ..." on the
+  member's own protection card (`PhoneProtectionCard`); this page (a parent
+  looking at a child) does not show it.
 
 ### Not built (no source yet)
 
