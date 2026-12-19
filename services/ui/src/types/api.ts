@@ -779,6 +779,43 @@ export interface ScreenTimeStatus {
     days: Array<{ day: string; minutes: number }>;
     top_apps: Array<{ package: string; minutes: number }>;
   };
+  /**
+   * The member's own schedule windows as an offline snapshot, for the phone's
+   * guard to enforce with no server (services/common/guard_schedule.py). Only
+   * present when the phone asked with its own device_key; never on a page view.
+   */
+  offline_schedule?: GuardScheduleSnapshot;
+}
+
+/** One lock window in the snapshot's time zone; a start after the end runs overnight. */
+export interface GuardScheduleWindow {
+  start: string;
+  end: string;
+}
+
+/**
+ * The offline schedule snapshot a Guardian device caches and evaluates from
+ * its own clock when the server is unreachable (docs/MDM.md). Usage limits
+ * need the server (or local usage tracking); the windows are what a device
+ * can enforce offline.
+ */
+export interface GuardScheduleSnapshot {
+  version: string;
+  /** Content hash of the windows/limits/zone: identical rules hash the same. */
+  snapshot_id: string;
+  /** When this copy was made (household time, ISO). */
+  synced_at: string;
+  /** The server's UTC instant for this sync: the trusted time reference. */
+  server_time: string;
+  /** The household IANA time zone the windows are written in. */
+  timezone: string;
+  bedtime?: GuardScheduleWindow | null;
+  school?: (GuardScheduleWindow & { days: string[] }) | null;
+  limits: {
+    daily_limit_min: number | null;
+    weekend_limit_min: number | null;
+    day_limits: Record<string, number>;
+  };
 }
 
 /** Linking the caller's own Spotify: set up on this server, and their link. */

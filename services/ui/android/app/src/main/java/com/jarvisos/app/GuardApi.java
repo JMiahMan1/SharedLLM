@@ -35,6 +35,24 @@ final class GuardApi {
     static final String KEY_SERVER_THEME_ID = "guard_server_theme_id";
     /** The parents' offline-code verifiers, from the last status refresh (or approval) that carried them. */
     static final String KEY_OFFLINE_CODES = "guard_offline_codes";
+    /**
+     * The member's offline schedule snapshot (the gateway's {@code offline_schedule}:
+     * bedtime/school windows and limits in the household zone), from the last
+     * status refresh that carried one. With no server, {@link GuardSchedule}
+     * evaluates it against the device's clock so bedtime and school hours still
+     * lock (docs/MDM.md). Like the offline codes, an answer without the field
+     * never wipes the last good set.
+     */
+    static final String KEY_SCHEDULE = "guard_schedule_snapshot";
+    /** When that snapshot was stored (epoch ms), for the UI and for ordering. */
+    static final String KEY_SCHEDULE_AT = "guard_schedule_at";
+    /**
+     * How recent the server's status must be for it to stay the authority on
+     * "locked now". The guard refreshes every minute; five minutes of failed
+     * refreshes means the phone is offline and its cached schedule decides
+     * (windows only - usage limits still need the server).
+     */
+    static final long STATUS_FRESH_MS = 5 * 60_000L;
     /** This phone's unlock request still waiting for a parent (0: none). */
     static final String KEY_UNLOCK_REQUEST_ID = "guard_unlock_request_id";
     static final String KEY_OFFLINE_FAILS = "guard_offline_fails";
@@ -87,6 +105,14 @@ final class GuardApi {
                     .putLong(KEY_STATUS_AT, System.currentTimeMillis());
             String codes = offlineCodesToKeep(next);
             if (codes != null) ed.putString(KEY_OFFLINE_CODES, codes);
+            // The member's own schedule windows, so the phone can lock at
+            // bedtime/school hours with no server (GuardSchedule). Only stored
+            // when the answer carries one; an older hub never wipes the set.
+            JSONObject schedule = next.optJSONObject("offline_schedule");
+            if (schedule != null) {
+                ed.putString(KEY_SCHEDULE, schedule.toString());
+                ed.putLong(KEY_SCHEDULE_AT, System.currentTimeMillis());
+            }
             if (!pausedAt.isEmpty()) {
                 ed.putString(KEY_LAST_PAUSED_AT, pausedAt);
             }
@@ -240,29 +266,106 @@ final class GuardApi {
     /**
      * Locked now: the server said so and the lock has not run out since, or
      * bedtime or school time has started on the clock since the last status.
+     *
+     * When the status is stale (the server has not answered for
+     * {@link #STATUS_FRESH_MS}) the cached offline schedule decides instead:
+     * {@link GuardSchedule} evaluates the member's own bedtime/school windows
+     * from the device's clock, so the phone still locks at bedtime and unlocks
+     * at the window's end with no server. A usage-shaped lock the server last
+     * announced (chores, or a limit with its time still to run) keeps holding
+     * until the server can answer again - counting minutes offline is not
+     * something this device can do (docs/MDM.md). A parent's Bluetooth
+     * command, newer than the server's last word, still wins over everything.
      */
     static boolean isLocked(Context context) {
         JSONObject s = lastStatus(context);
+        long now = System.currentTimeMillis();
         // A parent's command that reached this phone over Bluetooth, newer than the server's last word.
         Boolean offline = OfflineMode.overlayLock(context, prefs(context).getLong(KEY_STATUS_AT, 0L), s.optString("reason", ""));
         if (Boolean.TRUE.equals(offline)) return true;
         if (Boolean.FALSE.equals(offline)) {
-            return LockWarning.lockedByClock(System.currentTimeMillis(), nextLockAt(context), nextLockReason(context));
+            return LockWarning.lockedByClock(now, nextLockAt(context), nextLockReason(context));
         }
-        if (!s.optBoolean("locked", false)) {
-            return LockWarning.lockedByClock(System.currentTimeMillis(), nextLockAt(context), nextLockReason(context));
+        if (statusFresh(context)) {
+            if (!s.optBoolean("locked", false)) {
+                return LockWarning.lockedByClock(now, nextLockAt(context), nextLockReason(context));
+            }
+            long until = epochMs(s.optString("until", ""));
+            return until == 0L || now < until;
         }
-        long until = epochMs(s.optString("until", ""));
-        return until == 0L || System.currentTimeMillis() < until;
+        // Stale: the cached schedule is the authority on the windows; the
+        // server's own last word still holds while it runs (never lifted here).
+        GuardSchedule.State st = scheduleState(context);
+        if (st == null) {
+            return LockWarning.lockedByClock(now, nextLockAt(context), nextLockReason(context));
+        }
+        return st.locked || serverLockHolds(s, now) || usageLockHolds(context, now);
     }
 
     static String lockReason(Context context) {
         JSONObject s = lastStatus(context);
-        if (!s.optBoolean("locked", false)
-                && LockWarning.lockedByClock(System.currentTimeMillis(), nextLockAt(context), nextLockReason(context))) {
-            return nextLockReason(context);
+        long now = System.currentTimeMillis();
+        if (statusFresh(context)) {
+            if (!s.optBoolean("locked", false)
+                    && LockWarning.lockedByClock(now, nextLockAt(context), nextLockReason(context))) {
+                return nextLockReason(context);
+            }
+            return s.optString("reason", "");
         }
-        return s.optString("reason", "");
+        GuardSchedule.State st = scheduleState(context);
+        if (st == null) {
+            if (!s.optBoolean("locked", false)
+                    && LockWarning.lockedByClock(now, nextLockAt(context), nextLockReason(context))) {
+                return nextLockReason(context);
+            }
+            return s.optString("reason", "");
+        }
+        if (st.locked) return st.reason;
+        if (serverLockHolds(s, now)) return s.optString("reason", "");
+        String reason = nextLockReason(context);
+        if (usageLockHolds(context, now)) return reason;
+        return "";
+    }
+
+    /** The cached offline schedule evaluated at this instant, or null when there is none. */
+    static GuardSchedule.State scheduleState(Context context) {
+        GuardSchedule.Snapshot snap = scheduleSnapshot(context);
+        return snap == null ? null : GuardSchedule.evaluate(snap, System.currentTimeMillis());
+    }
+
+    /** The cached offline schedule snapshot, or null when never stored or unusable. */
+    static GuardSchedule.Snapshot scheduleSnapshot(Context context) {
+        return GuardSchedule.parse(prefs(context).getString(KEY_SCHEDULE, ""));
+    }
+
+    /** When the snapshot was stored (epoch ms), 0 when there is none. */
+    static long scheduleStoredAt(Context context) {
+        return prefs(context).getLong(KEY_SCHEDULE_AT, 0L);
+    }
+
+    /** Whether the server's status was read recently enough to stay the authority. */
+    static boolean statusFresh(Context context) {
+        long at = prefs(context).getLong(KEY_STATUS_AT, 0L);
+        return at > 0 && System.currentTimeMillis() - at <= STATUS_FRESH_MS;
+    }
+
+    /** Whether the server's own last word still holds a lock: indefinite, or its until is still ahead. */
+    private static boolean serverLockHolds(JSONObject s, long now) {
+        if (!s.optBoolean("locked", false)) return false;
+        long until = epochMs(s.optString("until", ""));
+        return until == 0L || now < until;
+    }
+
+    /**
+     * Whether a usage-shaped lock the server last announced still holds: the
+     * clock has passed its next-lock time and the reason is not one of the
+     * scheduled windows (those are the schedule's own to end - a stale
+     * "bedtime at 21:00" must not lock the phone at 07:00 the next morning).
+     */
+    private static boolean usageLockHolds(Context context, long now) {
+        String reason = nextLockReason(context);
+        return LockWarning.lockedByClock(now, nextLockAt(context), reason)
+                && !"bedtime".equals(reason) && !"school".equals(reason);
     }
 
     /** When the phone next locks on its own (epoch ms), or 0 when nothing is coming. */
