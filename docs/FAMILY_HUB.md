@@ -574,7 +574,7 @@ What the page does:
 - **Filters**: All / Mine / Household / For kids. Personal alarms are visible
   only to their owner (enforced by the execution service's list); household
   alarms are visible to every member and show their creator; an alarm a parent
-  set for a child shows "For <member>" and appears in the child's list too.
+  set for a child shows "For `<member>`" and appears in the child's list too.
 - **Create/edit**: alarm, timer or reminder with title, time or duration
   (local timezone shown), recurrence, emoji and sound. Scope toggle Personal
   (my devices) vs Household (family): household is admin-only, the button is

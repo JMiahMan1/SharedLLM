@@ -248,7 +248,7 @@ ones, the household's shared alarms, and anything a parent set *for* them.
   `POST /api/communication/timers`). The alarm is stored with the member as
   its target and the parent as its `created_by`: it rings on the member's
   phone (`phone:<username>` target, ntfy push) and shows in the member's
-  Alarms list as "For your device" to them and "For <member>" to the parent.
+  Alarms list as "For your device" to them and "For `<member>`" to the parent.
 - The member can stop or snooze an alarm set for them (their notice's buttons
   and the Alarms page banner); only the creator or an admin can reschedule,
   reset or delete it. Children cannot set, route or delete alarms for anyone
