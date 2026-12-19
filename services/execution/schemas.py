@@ -137,6 +137,10 @@ class UserContext(BaseModel):
     via: str | None = None
     #: The hub's ``assist_satellite.*`` entity the request was spoken to (satellite_timers.py).
     voice_satellite: str | None = None
+    #: IANA zone the person's wall-clock times mean (handlers/timer.py). Propagated by
+    #: the Gateway when it knows one (agent_loop.py); when absent the household zone
+    #: (services/common/household_tz.py) resolves it, then the server's own local zone.
+    timezone: str | None = None
     ha_url: str | None = None
     ha_token: str | None = None
     nextcloud_url: str | None = None
