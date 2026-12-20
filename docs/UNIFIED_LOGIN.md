@@ -104,10 +104,21 @@ Redirect matching is exact, with two documented exceptions:
 
 The same Identity OAuth2 code/PKCE/token/userinfo foundation is the intended
 user/auth authority for the Jarvis Mail platform: link existing MailCow
-accounts to Identity users, store provider credentials encrypted in Identity,
-and use Jarvis Identity for SSO/session launch where MailCow/SOGo supports
-LDAP/OIDC/SAML (verify against the live instance). See
-[MAIL_PLATFORM_PLAN.md](MAIL_PLATFORM_PLAN.md) for the open auth/SSO decision.
+accounts to Identity users and store provider credentials encrypted in
+Identity.
+
+Live instance inspection (2026-12-20): MailCow/SOGo currently uses MailCow's
+local mailbox-password authentication (SQL-backed SOGo user view with
+`SOGoTrustProxyAuthentication=YES`, nginx `auth_request` to
+`mailcowauth.php`, Dovecot Lua passdb); no file-level OIDC/SAML/LDAP config is
+live. MailCow's source supports `generic-oidc`, `keycloak`, and `ldap` auth
+sources via its `identity_provider` settings. Working target: configure
+MailCow `generic-oidc` to Jarvis Identity OAuth2/OIDC when feasible; fallback
+is sealed server-side credentials + Identity-authenticated Jarvis Email Client
+(optional authenticated SOGo launch), with IMAP/SMTP using mailbox/app
+passwords. P0 verifies the live DB `identity_provider` setting with MailCow
+admin access before enabling SSO. See
+[MAIL_PLATFORM_PLAN.md](MAIL_PLATFORM_PLAN.md) for the full plan.
 
 ## What deliberately did not change
 

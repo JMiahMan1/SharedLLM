@@ -52,9 +52,15 @@ does not yet enforce all of these permissions or dedupe across feeds.
 - Parents/admins use the existing role convention. Gateway/execution responses
   attach `can_edit`/`can_delete`/`read_only_reason` capabilities and enforce
   them server-side on writes; UI hiding alone is not enforcement.
-- Open confirmation: whether private calendars remain strictly owner-only with
-  no parent/admin content access (recommended and assumed yes), and whether
-  existing Nextcloud private calendars need migration/import into MailCow/SOGo.
+- Working policy (2026-12-20): private calendars are strictly owner-only with
+  no parent/admin content access; parents/admins edit all household and mapped
+  member-profile entries; mapped members edit their own profile entries;
+  external feeds are read-only by default unless the upstream provider and a
+  parent allow writes. MailCow/SOGo CalDAV and Nextcloud CalDAV are both
+  supported provider-neutrally (both servers are installed on the household
+  cloud host); MailCow/SOGo is the recommended default for new private
+  calendars. Still to confirm: whether existing Nextcloud private calendars
+  need migration/import and whether users choose their provider per user.
 
 ## Path
 

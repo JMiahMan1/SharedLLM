@@ -1,7 +1,9 @@
 # Jarvis Mail platform: MailCow, Email Client, automation, and opt-in insights
 
 Status: **active design plan, implementation not started.** Updated
-2026-12-20. This is a category plan under [JARVIS_OS.md](JARVIS_OS.md) and is
+2026-12-20; live MailCow/SOGo/Nextcloud inspection completed 2026-12-20
+(findings below) and working defaults recorded. This is a category plan under
+[JARVIS_OS.md](JARVIS_OS.md) and is
 placed in the sequencing of [JARVIS_OS_ROADMAP.md](JARVIS_OS_ROADMAP.md).
 [PENDING_TASKS.md](PENDING_TASKS.md) remains the single backlog.
 
@@ -28,9 +30,15 @@ a complete, private, first-class family platform:
    first, not force re-creation.
 2. **Jarvis Identity is the user/auth authority.** Identity maps Jarvis users
    to MailCow accounts and stores/references encrypted credentials and
-   provider settings. The exact MailCow/SOGo login integration (local accounts,
-   LDAP, OIDC, or SAML) must be verified against the live instance before
-   choosing SSO vs a sealed-session/credential launch path.
+   provider settings. Live instance inspection (2026-12-20) found MailCow/SOGo
+   currently authenticates through MailCow's local mailbox-password path
+   (SQL-backed SOGo view + nginx/mailcowauth); MailCow itself supports
+   configuring `generic-oidc`, `keycloak`, or `ldap` auth sources. Working
+   target: configure MailCow `generic-oidc` to Jarvis Identity OAuth2/OIDC
+   where feasible, with sealed server-side credentials/session launch as the
+   fallback; IMAP/SMTP continue to use MailCow mailbox/app passwords. P0
+   verifies the live DB `identity_provider` setting with MailCow admin access
+   before enabling SSO.
 3. **Manage MailCow from Jarvis.** Jarvis Admin must be able to configure
    MailCow (mailboxes, aliases/forwards, quotas, enable/disable, password
    reset/provisioning), read logs, and apply spam/quarantine policies with
@@ -66,9 +74,10 @@ a complete, private, first-class family platform:
 | Area | What exists today | Gap |
 |---|---|---|
 | Mail service | `services/email/main.py` is a stub with no FastAPI app, Dockerfile, or compose entry; `services/gateway/email_routes.py` proxies `/api/user/...` and send/test calls that currently 404 | No usable mail service, client, or MailCow management API |
-| Identity fields/seeding | `User` has `mailcow_url`, `mailcow_api_key_enc`, `mail_user`, `mail_pass_enc`, `mailcow_address`/`mail_address`; `seed.py` maps `MAIL_URL`, `MAIL_ADMIN_URL`, `MAIL_ADMIN`, encrypted `MAIL_PASS`, and per-user `MAIL_USER`/`MAIL_USER_PASS` | No provider/account model or MailCow management/link lifecycle |
+| Identity fields/seeding | `User` has `mailcow_url`, `mailcow_api_key_enc`, `mail_user`, `mail_pass_enc`, `mailcow_address`/`mail_address`; `seed.py` maps `MAIL_URL`, `MAIL_ADMIN_URL`, `MAIL_ADMIN`, encrypted `MAIL_PASS`, and per-user `MAIL_USER`/`MAIL_USER_PASS` | No provider/account model or MailCow management/link lifecycle; the deployed `.205` Identity DB currently has no MailCow settings and 0 populated MailCow fields across its 9 users, so bootstrap config/discovery is required |
 | MailCow discovery | `services/identity/main.py` queries MailCow with `GET {mailcow_url}/api/v1/mailbox` and `Authorization: Token <key>`, maps local-part to existing users, and can set `mail_user`/`mailcow_address`; Admin discovery import exists | Verify actual MailCow API version/headers (standard API commonly uses `X-API-Key` and `/api/v1/get/mailbox/all`, `/api/v1/add/mailbox`); add link/adopt, create, and management flows |
-| Login/SSO | Identity issues OAuth2 authorization codes (PKCE, S256), 15-minute JWTs, and `/api/oauth/userinfo` for HomeHub, Music Assistant, Curator, and Alpaca (`docs/UNIFIED_LOGIN.md`) | No MailCow/SOGo client registration or verified SSO/LDAP/OIDC/SAML path yet |
+| Live MailCow/SOGo instance | Inspected 2026-12-20: MailCow and Nextcloud AIO are installed on the household cloud host; SOGo/Nginx/Dovecot currently use MailCow local mailbox-password auth (SQL view + nginx `auth_request` -> `mailcowauth.php` + Dovecot Lua passdb); no file-level OIDC/SAML/LDAP config is live | MailCow source supports `generic-oidc`, `keycloak`, and `ldap` via its `identity_provider` table; P0 must verify the live DB setting with MailCow admin access, test the live API headers/endpoints, and configure SSO or sealed-credential fallback |
+| Login/SSO | Identity issues OAuth2 authorization codes (PKCE, S256), 15-minute JWTs, and `/api/oauth/userinfo` for HomeHub, Music Assistant, Curator, and Alpaca (`docs/UNIFIED_LOGIN.md`) | No MailCow/SOGo client registration or configured SSO path yet; live MailCow/SOGo is currently local SQL/proxy auth |
 | Notification SMTP | `services/email/main.py` templates and `/api/email/settings`, test/send routes exist for notifications only | Separate from the full mail client/managed mailbox platform; unused stubs must be replaced or retired |
 | Frontend | No Mail app or mail components in Jarvis UI | Build full Jarvis Email Client + Admin MailCow console + automation/insights UI |
 | Calendar/contacts | Existing calendar reads Nextcloud, Skylight, and iCal (`docs/CALENDAR.md`) | Add provider-neutral private CalDAV/Graph connectors and the access policy in `CALENDAR.md` |
@@ -111,11 +120,19 @@ One provider interface supports:
   links to matching Jarvis users; admins can confirm/link, ignore, or create a
   missing mailbox on demand. Never silently delete a mailbox or reassign an
   existing address; deactivate/disable is the normal removal path.
-- **SSO/login:** verify what the installed MailCow/SOGo supports (LDAP, OIDC,
-  SAML, or local accounts). Prefer Jarvis Identity as the SSO/identity source
-  where supported; otherwise use Identity-managed sealed credentials and a
-  server-side authenticated launch/session for SOGo webmail while Jarvis Email
-  Client APIs authenticate through Identity API keys/OAuth.
+- **SSO/login:** live inspection found MailCow/SOGo currently uses MailCow's
+  local mailbox-password path (SQL-backed SOGo user view with
+  `SOGoTrustProxyAuthentication=YES`, nginx `auth_request /sogo-auth-verify`
+  -> `mailcowauth.php`, Dovecot Lua passdb). MailCow code supports
+  `generic-oidc`, `keycloak`, and `ldap` via its `identity_provider` table;
+  no file-level OIDC/SAML/LDAP config is live. Working target: configure
+  MailCow `generic-oidc` to Jarvis Identity OAuth2/OIDC where feasible;
+  otherwise use Identity-managed sealed credentials and a server-side
+  authenticated launch/session for SOGo webmail while Jarvis Email Client APIs
+  authenticate through Identity API keys/OAuth. IMAP/SMTP continue to use
+  MailCow mailbox/app passwords. P0 verifies the live DB
+  `identity_provider`/mailbox `authsource` setting with MailCow admin access
+  before switching any user.
 - **Credentials:** MailCow admin API key, per-user IMAP/SMTP/CalDAV credentials,
   and Outlook tokens are encrypted at rest, never returned to clients, never
   logged, and rotatable. Existing seed variables remain supported; provider
@@ -223,10 +240,15 @@ across web/Android/desktop where practical:
 
 ## Delivery phases
 
-- **P0 - audit and account linking:** verify MailCow API version/headers and
-  auth mode; audit Identity OAuth/SSO options; define account provider model
-  and encrypted secret storage; link/adopt existing MailCow mailboxes; add
-  connection health checks and tests.
+- **P0 - audit and account linking:** verify live MailCow API version/headers
+  (`GET /api/v1/get/mailbox/all` + `X-API-Key` candidate vs current code's
+  `/api/v1/mailbox` + `Authorization: Token`) and admin access; verify live
+  MailCow `identity_provider`/mailbox `authsource` DB setting; configure/link
+  Identity OAuth2/OIDC as the MailCow `generic-oidc` SSO candidate (or document
+  and implement the sealed-credential fallback); bootstrap MailCow base
+  URL/API key into Identity (none configured in the deployed Identity DB yet);
+  define account provider model and encrypted secret storage; link/adopt
+  existing MailCow mailboxes; add connection health checks and tests.
 - **P1 - read-only mail foundation:** new mail service skeleton + provider
   contract; MailCow IMAP/SMTP read-only inbox/folders/message/attachment;
   gateway `/api/mail/*`; Jarvis Mail app shell with unified inbox and reading
@@ -245,54 +267,67 @@ across web/Android/desktop where practical:
   controls; then SOGo CalDAV/CardDAV private calendar/contacts and broader
   provider OAuth/offline/export polish.
 
-## Open decisions
+## Working decisions and remaining open items
 
-1. **MailCow auth mode:** does the live MailCow/SOGo use local accounts, LDAP,
-   or OIDC/SAML? Should Jarvis Identity become the SSO provider if supported,
-   or manage sealed credentials and launch SOGo webmail while Jarvis Email
-   Client uses Identity API auth?
-2. **Admin mutation scope:** full domain/mailbox provisioning in Jarvis, or
-   start with linking/quotas/aliases/forwards/reset/disable and keep domain/DNS/
-   TLS edits in MailCow admin UI? (Recommended: practical lifecycle first;
-   deep link the rest.)
-3. **Logs access:** admins only? Read-only metadata/delivery logs with redaction,
-   what retention? Should user-level quarantine/allow/deny be self-service or
-   admin-only? (Recommended: parents/admins logs; user quarantine/allow rules
-   limited to own mail and audited.)
-4. **Account lifecycle:** link existing accounts first; what if a MailCow
-   mailbox matches no Jarvis user or two users? Create on demand? Deactivate
-   vs delete policy? (Recommended: link/adopt, explicit create, deactivate
-   first, delete only explicit confirmed.)
-5. **Automations:** which actions may run without confirmation? (Recommended:
-   notify/remind/label/move/archive safe; send/forward/delete/auto-reply/spam
-   policy changes require confirmation or explicit preauthorization.) Can rules
-   be defined for children by parents/admins?
-6. **Insights consent:** per user + per account opt-in? Is local/hub-only
-   analysis mandatory or may owners opt specific accounts/tasks into external
-   models? Who can see extracted facts: owner only by default; explicit share
-   of selected facts to family brain? Kids' mail rules?
-7. **Per-user provider defaults:** should new private calendars use MailCow/
-   SOGo CalDAV as default with Nextcloud kept for legacy/import, or per-user
-   provider choice? Is migration/import of existing Nextcloud private calendars
-   required?
-8. **Frontend v1 details:** push notifications/unread badges in first client
-   release or later? Outlook private calendar/contacts in v1 or later?
-   Recipient autocomplete from recent addresses first vs CardDAV contacts?
-9. **Microsoft OAuth setup:** is there an existing Azure/Entra app
-   registration/client ID or should Jarvis document a household-admin setup
-   flow? Support both personal Microsoft accounts and work/school M365 tenants
-   by default? (Recommended: configurable, `common` endpoint, no hardcoded IDs.)
-10. **Shared/family mailboxes and domains:** are there shared mailboxes
-    (e.g. family/info/school) or multiple MailCow domains/aliases that v1 must
-    handle? Are shared mailboxes role-scoped or admin-only?
-11. **Local archive/offline:** on-demand fetch first or local encrypted message
-    cache on hub/device? What retention/export/delete guarantees? (Recommended:
-    cache metadata/preview for fast UI, full message fetch with explicit
-    offline opt-in, encrypted at rest, export/delete covered.)
-12. **Calendar confirmation:** confirm parents/admins can edit all household/
-    member-profile entries, member-tagged entries editable by mapped user +
-    parents/admins, external feeds read-only by default, private calendars
-    strictly owner-only including no parent/admin content access.
+Working defaults accepted 2026-12-20 pending exceptions from the household:
+
+1. **MailCow auth/SSO — resolved direction (live inspected):** the live
+   MailCow/SOGo currently uses MailCow's local mailbox-password path
+   (SQL-backed SOGo view `_sogo_static_view` with `SOGoTrustProxyAuthentication=YES`,
+   nginx `auth_request /sogo-auth-verify` -> `mailcowauth.php`, Dovecot Lua
+   passdb); no file-level OIDC/SAML/LDAP config is live. MailCow source
+   supports `generic-oidc`, `keycloak`, and `ldap` via its `identity_provider`
+   table and mailbox `authsource`. Target: configure MailCow `generic-oidc` to
+   Jarvis Identity OAuth2/OIDC SSO where feasible; fallback is sealed
+   server-side credentials + Identity-authenticated Jarvis Email Client
+   (optional authenticated SOGo launch), with IMAP/SMTP using mailbox/app
+   passwords. P0 must verify the live DB `identity_provider` setting with
+   MailCow admin access before enabling SSO.
+2. **Admin mutation scope:** start with mailbox lifecycle (link/adopt, quota,
+   display name, aliases/forwards, enable/disable, password reset,
+   create-on-link); keep domain/DNS/TLS changes in MailCow admin UI and
+   deep-link/read-only status in Jarvis. (working default)
+3. **Logs/spam permissions:** parents/admins get redacted message/delivery logs
+   with retention controls; users can manage quarantine/allow/deny for their
+   own mailbox, audited; global Rspamd/domain policies are parent/admin-only.
+   (working default)
+4. **Account lifecycle:** link/adopt existing mailboxes first; unmatched
+   mailboxes appear pending in Admin; create-on-link; deactivate/disable by
+   default; explicit confirmed delete only with audit. (working default)
+5. **Automations:** notify/remind/label/move/archive are safe auto-actions;
+   send/forward/delete/auto-reply/spam-policy changes require confirmation or
+   explicit pre-authorization; parents/admins may define rules for children
+   with Guardian visibility/audit. (working default)
+6. **Insights consent:** per-user + per-account opt-in, off by default;
+   local/hub-only analysis is the default; external model use only per-task/
+   account explicit owner opt-in; extracted facts owner-only by default with
+   explicit sharing to family brain; stricter child defaults. (working default)
+7. **Private calendars:** strictly owner-only including no parent/admin content
+   access; provider-neutral connectors support both MailCow/SOGo CalDAV and
+   Nextcloud CalDAV (and Outlook/Graph); MailCow/SOGo is recommended default
+   for new private calendars while Nextcloud remains supported/legacy. Still
+   to confirm: do any users need Nextcloud private calendar migration/import,
+   and should provider choice be per-user?
+8. **Frontend v1:** unread badge + push notifications where provider supports
+   in first release; Outlook mail-only in v1 (private calendar/contacts later);
+   recent-recipient autocomplete first, CardDAV contacts later. (working
+   default)
+9. **Microsoft OAuth:** support both personal Microsoft accounts and work/
+   school M365 via `common`; client ID/tenant config via household settings/env,
+   never hardcoded. Still to confirm: existing Azure/Entra app registration or
+   household-admin setup flow.
+10. **Shared mailboxes/domains:** link existing accounts + aliases/forwards
+    first; shared/family mailboxes and multiple domains/aliases later. Still to
+    confirm: whether v1 must include any shared/family mailbox or additional
+    domains.
+11. **Local archive/offline:** metadata/preview cache for fast UI; full message
+    fetch on demand; encrypted on-device/hub offline cache opt-in later;
+    export/delete/retention guaranteed. (working default)
+12. **Calendar policy:** confirm matrix as recorded in `CALENDAR.md`: private
+    calendars strictly owner-only including no parent/admin access;
+    parents/admins edit all household/member-profile entries; mapped users edit
+    their own profile entries; external feeds read-only by default unless
+    provider + parent allow writes.
 
 ## Acceptance and quality gate
 
