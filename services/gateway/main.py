@@ -102,6 +102,7 @@ from services.gateway import (
     email_routes,
     family_mesh,
     family_safety,
+    fast_bible,
     fast_garden,
     fast_lights,
     fast_media,
@@ -5898,9 +5899,30 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
             log.info(f"[FastRead] MATCHED: {read_ask.kind} ({len(read_answer)} characters)")
             await update_history(user_id, "user", query)
             await update_history(user_id, "assistant", read_answer)
+            if read_ask.kind == "scripture" and read_ask.scripture is not None:
+                # So a Bible study follow-up ("explain that") knows what was just read.
+                fast_bible.note_scripture_read(user_id, read_ask.scripture.text)
             if is_openai:
                 return _make_openai_response(read_answer, selected_model, "read_aloud")
             return _make_ollama_response(read_answer, selected_model, "read_aloud")
+
+    # Bible study asks ("look up John 3:16", "what does the Bible say about forgiveness?",
+    # "explain John 3:16 like I'm 5", "what's my devotional today?"): answered from the
+    # Bible service deterministically (fast_bible.py), phase 7 of docs/BIBLE_STUDY.md.
+    # Service trouble is said plainly, never guessed at by the model.
+    if not grounded and (bible_ask := fast_bible.parse(query)) is not None:
+        try:
+            bible_answer = await fast_bible.handle(bible_ask, _execution_post, creds.model_dump(), user_id)
+        except Exception as exc:
+            log.warning(f"[FastBible] {bible_ask.kind} ask {query!r} failed: {exc}")
+            bible_answer = None
+        if bible_answer is not None:
+            log.info(f"[FastBible] MATCHED: {bible_ask.kind} ({len(bible_answer)} characters)")
+            await update_history(user_id, "user", query)
+            await update_history(user_id, "assistant", bible_answer)
+            if is_openai:
+                return _make_openai_response(bible_answer, selected_model, "bible_study")
+            return _make_ollama_response(bible_answer, selected_model, "bible_study")
 
     # Resolve dynamic threshold from Identity
     threshold_str = await fetch_global_setting("fast_path_threshold", str(_DEFAULT_FAST_PATH_THRESHOLD))
