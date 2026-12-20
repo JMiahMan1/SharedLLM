@@ -8953,6 +8953,7 @@ async def proxy_read_calendar(
     integration: str | None = None,
     start: str | None = None,
     end: str | None = None,
+    scope: str | None = None,
 ):
     payload = {"action": "read"}
     if calendar_name:
@@ -8963,6 +8964,10 @@ async def proxy_read_calendar(
     if start and end:
         payload["range_start"] = start
         payload["range_end"] = end
+    # "shared" scope (Daily Brief/widget) excludes all private calendars
+    # server-side; "personal" includes the caller's own private events.
+    if scope:
+        payload["scope"] = scope
     return await _proxy_execution_with_identity(request, "/execute/calendar", payload)
 
 

@@ -1146,16 +1146,21 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                     if isinstance(res, list):
                         events.extend(res)
             # Private calendars are strictly owner-only: never expose another
-            # user's private calendar (including to parents/admins) -- this is
-            # what keeps the shared Daily Brief/widget scope free of privates.
+            # user's private calendar (including to parents/admins). When the
+            # request scope is "shared" (Daily Brief/widget), exclude ALL
+            # private calendars including the caller's own so private content
+            # never leaks into shared output.
+            shared_scope = str(getattr(req, "scope", None) or "").strip().lower() == "shared"
             allowed_events: list[dict] = []
             for ev in events:
                 access = _event_access(req.user_context, ev, settings, caller)
                 reason = access.get("read_only_reason") or ""
                 if ev.get("calendar_type") == "private" or reason.startswith("Private calendar"):
+                    if shared_scope:
+                        continue  # shared scope excludes all private calendars
                     owner = str(ev.get("owner") or access.get("owner") or "")
                     if not caller or owner.lower() != caller:
-                        continue
+                        continue  # personal scope: only the owner may see their private events
                 ev["can_edit"] = access["can_edit"]
                 ev["can_delete"] = access["can_delete"]
                 if reason:
