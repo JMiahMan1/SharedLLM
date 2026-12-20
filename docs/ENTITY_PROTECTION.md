@@ -45,7 +45,9 @@ enforcement lives in `services/execution/entity_access.py`.
 `^[a-z0-9_]+\.[a-z0-9_]+$`; anything else is a 400. A username that does not
 exist is a 400 listing the offenders, and **nothing is written**: you cannot
 half-apply a permit list. A non-admin write or read is a 403; no header is a
-401. The gateway proxies both routes so the UI can reach them.
+401. The gateway proxies both routes so the UI can reach them. Releasing an
+entity that is not locked is a 200 no-op: it writes and audits nothing, rather
+than creating a lock the caller never asked for.
 
 `protected_entity_ids` in the internal payload is **not** a grant. It exists so
 the execution service can tell "assigned but overridden by a lock" apart from
@@ -80,6 +82,27 @@ The no-cache case is the one real exposure, and it is bounded: it applies only t
 a user with no successful permission read in this process's lifetime, it applies
 only while Identity is down, and it grants exactly what an unassigned user
 would otherwise have to be granted explicitly. Every occurrence logs.
+
+## Audit trail
+
+Every lock change is a structured `AuditEvent` (`services/identity/audit.py`),
+queryable through `GET /api/admin/audit?target=climate.hallway` (or by `actor`
+and `action`):
+
+| Action | When |
+|---|---|
+| `entity_protection.lock` | a previously unlocked entity is locked |
+| `entity_protection.update` | an existing lock's permit list or note is edited (re-locking) |
+| `entity_protection.release` | a lock is released; the entity is deleted from the table |
+
+`target` is the entity id and `actor` is the admin who made the change. The
+`changes` list names `protected`, `permitted_usernames` and `note`, and for
+those three admin-visible fields it records the before (`from`) and after
+(`to`) values as well as the change kind, so an admin can answer "who could
+open the front door last Tuesday?". Permits and notes are not secrets: the same
+values are already returned by `GET /api/entity-protection`. A request that is
+rejected (unknown username, malformed id) records nothing, and an audit write
+failure is logged but never undoes the lock change.
 
 ## What is still admin-only regardless of locks
 
@@ -143,4 +166,3 @@ covers the composite night-mode path that calls handlers directly.
   that check on any new entity-touching route.
 - A device assignment that names a locked entity is not surfaced anywhere; an
   admin has to notice the lock hides the assignment.
-- No structured audit log for lock changes beyond `granted_by` / `granted_at`.

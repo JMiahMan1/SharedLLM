@@ -4191,10 +4191,28 @@ def list_entity_protection(
     return [_protection_read(row) for row in _entity_protection_rows(session)]
 
 
+def _protection_changes(before: dict, after: dict) -> list[dict]:
+    """What changed in a lock, with the values that are safe to keep.
+
+    ``audit.diff`` strips every non-boolean value; for a lock that is too little
+    to answer "who may still open the front door?". A permission list and its
+    note are admin-visible facts (``GET /api/entity-protection`` returns both),
+    never secrets, so the before/after values are kept for the three lock fields.
+    """
+    changes = audit.diff(before, after)
+    for entry in changes:
+        field = entry["field"]
+        if field in ("protected", "permitted_usernames", "note"):
+            entry["from"] = before.get(field)
+            entry["to"] = after.get(field)
+    return changes
+
+
 @app.put("/api/entity-protection/{entity_id}", response_model=EntityProtectionRead)
 def set_entity_protection(
     entity_id: str,
     body: EntityProtectionUpdate,
+    request: Request,
     session: Session = Depends(get_session),
     admin: User = Depends(_require_protection_admin),
 ):
@@ -4202,6 +4220,12 @@ def set_entity_protection(
 
     `protected: false` releases the lock and forgets the permit list, so the
     entity reverts to plain DeviceAssignment rules with no stale state left.
+
+    Every change is recorded as a structured audit event (``entity_protection.lock``
+    for a new lock, ``entity_protection.update`` when an existing lock's permit
+    list or note changes, ``entity_protection.release`` when it is unlocked), so
+    an admin can query who changed which lock and what the state was before and
+    after. Recording never raises: a failed audit line must not undo the change.
     """
     entity_id = entity_id.strip()
     if not _ENTITY_ID_RE.match(entity_id):
@@ -4217,13 +4241,33 @@ def set_entity_protection(
         select(EntityProtection).where(EntityProtection.entity_id == entity_id)
     ).first()
     if row and not body.protected:
+        # Snapshot the lock before deleting it: after commit the row is gone.
+        before = {
+            "protected": True,
+            "permitted_usernames": _permitted_usernames(row),
+            "note": row.note,
+        }
         session.delete(row)
         session.commit()
+        after = {"protected": False, "permitted_usernames": [], "note": None}
+        _audit(
+            request,
+            session,
+            "entity_protection.release",
+            entity_id,
+            actor=admin,
+            changes=_protection_changes(before, after),
+        )
         return EntityProtectionRead(
             entity_id=entity_id,
             permitted_usernames=[],
             note=f"Released by @{admin.username} on {dt.now(UTC).isoformat()}",
         )
+    if row is None and not body.protected:
+        # Releasing something that was never locked changes nothing. Falling
+        # through to the create branch used to write a lock the caller never
+        # asked for, so a stale "release" click could protect an entity.
+        return EntityProtectionRead(entity_id=entity_id, permitted_usernames=[])
 
     # Unknown usernames are rejected rather than stored, so a typo cannot
     # silently hand a permit to nobody.
@@ -4240,6 +4284,7 @@ def set_entity_protection(
 
     now = dt.now(UTC).isoformat()
     if row is None:
+        before = {"protected": False, "permitted_usernames": [], "note": None}
         row = EntityProtection(
             entity_id=entity_id,
             permitted_usernames=json.dumps(wanted),
@@ -4248,16 +4293,39 @@ def set_entity_protection(
             note=body.note,
         )
         session.add(row)
+        action = "entity_protection.lock"
     else:
+        before = {
+            "protected": True,
+            "permitted_usernames": _permitted_usernames(row),
+            "note": row.note,
+        }
         row.permitted_usernames = json.dumps(wanted)
         row.granted_by = admin.username
         row.granted_at = now
         if body.note is not None:
             row.note = body.note
         session.add(row)
+        action = "entity_protection.update"
     session.commit()
     session.refresh(row)
-    return _protection_read(row)
+    result = _protection_read(row)
+    _audit(
+        request,
+        session,
+        action,
+        entity_id,
+        actor=admin,
+        changes=_protection_changes(
+            before,
+            {
+                "protected": True,
+                "permitted_usernames": result.permitted_usernames,
+                "note": result.note,
+            },
+        ),
+    )
+    return result
 
 
 # --- Device Matrix (UI Contract) ---
