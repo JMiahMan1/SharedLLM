@@ -1,114 +1,120 @@
-"""Network device presence tracking and notifications.
+"""Network device presence tracking and automation events.
 
-Monitors the router_monitor's network state for device arrival/departure events,
-matches MAC addresses to registered devices, and triggers notifications and
-automation actions. Also integrates with BLE room presence system for
-room-level location tracking.
+Polls the control plane's network snapshot for device arrival/departure,
+matches MAC addresses to the canonical device registry (control plane
+``router.db``) plus the derived notification-preference store (HomeHub
+``/hub/network_devices``), and emits ``device_arrival`` / ``device_departure``
+events on the automation event bus (Redis stream ``automation:events``).
+
+Ownership (docs/NETWORK.md): control plane owns device identity; HomeHub owns
+notification preferences. This module reads both and keeps only operational
+presence state in Redis (last-seen/presence/history) — never a device-registry
+copy. No covert monitoring and no extra personal data beyond the MAC/label
+already in those registries.
 """
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
 import time
-from datetime import datetime, UTC
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Any
 
 import aiohttp
 import redis.asyncio as redis
 
-from services.common.secrets import secret_matches
+from services.common.device_registry import (
+    canonical_fields,
+    merged_view,
+    normalize_mac,
+    preference_fields,
+)
 from services.config import (
     CONTROL_PLANE_URL,
-    EXECUTION_SVC,
-    IDENTITY_SVC,
+    HOMEHUB_URL,
     INTERNAL_SECRET,
     REDIS_URL,
 )
 
 log = logging.getLogger("telemetry.device_tracker")
 
-# Redis keys
-DEVICE_REGISTRY_PREFIX = "device:registry:"
+# Automation event bus (Redis stream). Any service may read it with XREAD.
+AUTOMATION_EVENTS_STREAM = os.getenv("AUTOMATION_EVENTS_STREAM", "automation:events").strip() or "automation:events"
+AUTOMATION_EVENTS_MAXLEN = int(os.getenv("AUTOMATION_EVENTS_MAXLEN", "2000"))
+
+# Operational presence state (NOT a device registry copy).
 DEVICE_HISTORY_PREFIX = "device:history:"
 DEVICE_PRESENCE_PREFIX = "device:presence:"
+DEVICE_LAST_SEEN_PREFIX = "device:last_seen:"
 DEVICE_HISTORY_MAX = 1000  # max history entries per device
 DEVICE_HISTORY_TTL = 90 * 86400  # 90 days
 
-# Polling interval
+# Polling / debounce
 POLL_INTERVAL = int(os.getenv("DEVICE_TRACKER_POLL_SECONDS", "30"))
-# How long a device must be absent before considered "away"
+# How long a device must be absent before considered "away" (debounce).
 AWAY_THRESHOLD = int(os.getenv("DEVICE_AWAY_THRESHOLD_SECONDS", "300"))  # 5 minutes
 
-# Room presence integration
-ROOM_PRESENCE_MAX_AGE_S = float(os.getenv("ROOM_PRESENCE_MAX_AGE_S", "600"))
+NotifyFunc = Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]]
+
+
+def _now_iso() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _event_payload(
+    event: str,
+    mac: str,
+    device: dict[str, Any],
+    *,
+    previous: str,
+    current: str,
+) -> dict[str, Any]:
+    """Documented device presence event schema (privacy-safe, minimal)."""
+    ident = canonical_fields(device)
+    mac_norm = ident.get("mac") or mac
+    name = ident.get("alias") or device.get("name") or mac_norm
+    ts = time.time()
+    # dedupe_key buckets to the minute so a restart doesn't re-emit the same
+    # transition that was just recorded, while still allowing a later real one.
+    bucket = int(ts // 60)
+    return {
+        "event": event,
+        "device_id": mac_norm,
+        "name": name,
+        "kind": ident.get("kind") or device.get("device_type"),
+        "owner": ident.get("owner") or device.get("user_id"),
+        "at": _now_iso(),
+        "ts": ts,
+        "source": "telemetry.device_tracker",
+        "transition": {"from": previous, "to": current},
+        "dedupe_key": f"{event}:{mac_norm}:{bucket}",
+    }
 
 
 class DeviceTracker:
-    """Monitors network device presence and triggers notifications/automations."""
-    
-    def __init__(self, redis_client: redis.Redis, http_session: aiohttp.ClientSession):
+    """Monitors network device presence and emits automation events."""
+
+    def __init__(
+        self,
+        redis_client: redis.Redis,
+        http_session: aiohttp.ClientSession,
+        *,
+        notify: NotifyFunc | None = None,
+    ):
         self.r = redis_client
         self.session = http_session
+        self._notify = notify
         self.prev_known_macs: set[str] = set()
-        self.prev_state: dict[str, Any] | None = None
         self._running = True
-    
-    async def _get_device_registry(self, mac: str) -> dict[str, Any] | None:
-        """Get device registry entry by MAC."""
-        key = f"{DEVICE_REGISTRY_PREFIX}{mac.lower()}"
-        data = await self.r.get(key)
-        if data:
-            try:
-                return json.loads(data)
-            except json.JSONDecodeError:
-                return None
-        return None
-    
-    async def _get_all_device_registry(self) -> dict[str, dict[str, Any]]:
-        """Get all device registry entries (MAC -> device info)."""
-        # For now, we'll scan keys - could be optimized with a set index
-        devices = {}
+
+    async def _get_json(self, url: str) -> dict[str, Any] | list[Any] | None:
+        if not url:
+            return None
         try:
-            async for key in self.r.scan_iter(f"{DEVICE_REGISTRY_PREFIX}*"):
-                data = await self.r.get(key)
-                if data:
-                    try:
-                        device = json.loads(data)
-                        mac = key.decode().split(":")[-1] if isinstance(key, bytes) else key.split(":")[-1]
-                        devices[mac.lower()] = device
-                    except (json.JSONDecodeError, IndexError):
-                        continue
-        except Exception as e:
-            log.warning(f"Failed to scan device registry: {e}")
-        return devices
-    
-    async def _record_history(self, mac: str, event: dict[str, Any]) -> None:
-        """Record a device event to history."""
-        key = f"{DEVICE_HISTORY_PREFIX}{mac.lower()}"
-        event["timestamp"] = datetime.now(UTC).isoformat()
-        pipe = self.r.pipeline()
-        pipe.lpush(f"{DEVICE_HISTORY_PREFIX}{mac.lower()}", json.dumps(event))
-        pipe.ltrim(f"{DEVICE_HISTORY_PREFIX}{mac.lower()}", 0, DEVICE_HISTORY_MAX - 1)
-        pipe.expire(f"{DEVICE_HISTORY_PREFIX}{mac.lower()}", DEVICE_HISTORY_TTL)
-        await pipe.execute()
-    
-    async def _update_presence(self, mac: str, present: bool, info: dict[str, Any] | None = None) -> None:
-        """Update device presence state."""
-        key = f"{DEVICE_PRESENCE_PREFIX}{mac.lower()}"
-        state = {
-            "present": present,
-            "last_update": datetime.now(UTC).isoformat(),
-        }
-        if info:
-            state.update({k: v for k, v in info.items() if v is not None})
-        await self.r.set(key, json.dumps(state))
-    
-    async def _get_current_network_state(self) -> dict[str, Any] | None:
-        """Fetch current network state from control plane."""
-        try:
-            url = f"{CONTROL_PLANE_URL}/api/network/status"
             async with self.session.get(
                 url,
                 headers={"X-Internal-Secret": INTERNAL_SECRET},
@@ -116,374 +122,317 @@ class DeviceTracker:
             ) as resp:
                 if resp.status == 200:
                     return await resp.json()
+                log.debug("GET %s -> %s", url, resp.status)
         except Exception as e:
-            log.warning(f"Failed to fetch network status: {e}")
+            log.warning("GET %s failed: %s", url, e)
         return None
-    
-    async def _extract_devices_from_snap(self, snap: dict[str, Any]) -> dict[str, dict[str, Any]]:
-        """Extract all known devices from a network snapshot."""
+
+    async def _get_preference_registry(self) -> dict[str, dict[str, Any]]:
+        """Derived notification preferences from HomeHub (not canonical identity)."""
+        if not HOMEHUB_URL:
+            return {}
+        data = await self._get_json(f"{HOMEHUB_URL.rstrip('/')}/hub/network_devices")
         devices = {}
-        
+        items = []
+        if isinstance(data, dict):
+            items = data.get("devices") or []
+        elif isinstance(data, list):
+            items = data
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            mac_raw = item.get("mac") or item.get("device_id")
+            try:
+                mac = normalize_mac(mac_raw)
+            except Exception:
+                continue
+            prefs = preference_fields(item)
+            prefs.update({
+                "mac": mac,
+                "name": item.get("name") or mac,
+                "user_id": item.get("user_id"),
+                "device_type": item.get("device_type"),
+            })
+            devices[mac] = prefs
+        return devices
+
+    async def _get_canonical_registry(self) -> dict[str, dict[str, Any]]:
+        """Canonical device identity from control plane router.db."""
+        if not CONTROL_PLANE_URL:
+            return {}
+        data = await self._get_json(f"{CONTROL_PLANE_URL.rstrip('/')}/api/network/devices")
+        devices: dict[str, dict[str, Any]] = {}
+        items = data.get("devices") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            return devices
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            try:
+                mac = normalize_mac(item.get("mac"))
+            except Exception:
+                continue
+            devices[mac] = canonical_fields(item)
+        return devices
+
+    async def _record_history(self, mac: str, event: dict[str, Any]) -> None:
+        """Record a device event to history (operational state)."""
+        key = f"{DEVICE_HISTORY_PREFIX}{mac}"
+        payload = dict(event)
+        payload.setdefault("timestamp", _now_iso())
+        pipe = self.r.pipeline()
+        pipe.lpush(key, json.dumps(payload, separators=(",", ":"), default=str))
+        pipe.ltrim(key, 0, DEVICE_HISTORY_MAX - 1)
+        pipe.expire(key, DEVICE_HISTORY_TTL)
+        await pipe.execute()
+
+    async def _update_presence(self, mac: str, present: bool, info: dict[str, Any] | None = None) -> None:
+        """Update device presence state (operational state, not a registry)."""
+        key = f"{DEVICE_PRESENCE_PREFIX}{mac}"
+        state = {
+            "present": present,
+            "last_update": _now_iso(),
+        }
+        if info:
+            # Keep only minimal, non-sensitive operational fields.
+            for k in ("ssid", "connected_s"):
+                if info.get(k) is not None:
+                    state[k] = info[k]
+        await self.r.set(key, json.dumps(state, separators=(",", ":")))
+
+    async def _get_current_network_state(self) -> dict[str, Any] | None:
+        """Fetch current network state from control plane."""
+        data = await self._get_json(f"{CONTROL_PLANE_URL.rstrip('/')}/api/network/status")
+        return data if isinstance(data, dict) else None
+
+    async def _extract_devices_from_snap(self, snap: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        """Extract currently-seen devices from a network snapshot (MAC keyed)."""
+        devices: dict[str, dict[str, Any]] = {}
+
+        def _ensure(mac_raw: Any) -> str | None:
+            try:
+                return normalize_mac(mac_raw)
+            except Exception:
+                return None
+
         # From DHCP leases
-        for lease in snap.get("leases", []):
-            mac = (lease.get("mac") or "").lower()
+        for lease in snap.get("leases", []) or []:
+            if not isinstance(lease, dict):
+                continue
+            mac = _ensure(lease.get("mac"))
             if mac:
                 devices[mac] = {
                     "mac": mac,
-                    "ip": lease.get("ipaddr"),
                     "hostname": lease.get("hostname") or "",
                     "source": "dhcp",
                 }
-        
+
         # From static hosts (DHCP reservations)
-        for mac, name in snap.get("hosts", {}).items():
-            mac = mac.lower()
+        for mac_raw, name in (snap.get("hosts") or {}).items():
+            mac = _ensure(mac_raw)
+            if not mac:
+                continue
             if mac in devices:
                 devices[mac]["hostname"] = name
             else:
                 devices[mac] = {"mac": mac, "hostname": name, "source": "static"}
-        
+
         # From Wi-Fi clients
-        for radio in snap.get("radios", []):
-            for client in radio.get("clients", []):
-                mac = (client.get("mac") or "").lower()
-                if mac:
-                    if mac in devices:
-                        devices[mac].update({
-                            "signal": client.get("signal"),
-                            "rx_kbps": client.get("rx_kbps"),
-                            "tx_kbps": client.get("tx_kbps"),
-                            "connected_s": client.get("connected_s"),
-                            "ssid": radio.get("ssid"),
-                        })
-                    else:
-                        devices[mac] = {
-                            "mac": mac,
-                            "signal": client.get("signal"),
-                            "rx_kbps": client.get("rx_kbps"),
-                            "tx_kbps": client.get("tx_kbps"),
-                            "connected_s": client.get("connected_s"),
-                            "ssid": radio.get("ssid"),
-                            "source": "wifi",
-                        }
-        
+        for radio in snap.get("radios", []) or []:
+            if not isinstance(radio, dict):
+                continue
+            for client in radio.get("clients", []) or []:
+                if not isinstance(client, dict):
+                    continue
+                mac = _ensure(client.get("mac"))
+                if not mac:
+                    continue
+                info = {
+                    "mac": mac,
+                    "connected_s": client.get("connected_s"),
+                    "ssid": radio.get("ssid"),
+                    "source": "wifi",
+                }
+                if mac in devices:
+                    devices[mac].update(info)
+                else:
+                    devices[mac] = info
+
         return devices
-    
-    async def _send_notification(self, device: dict[str, Any], event_type: str, snap_info: dict[str, Any] | None = None) -> None:
-        """Send push/email notification for device event."""
-        user_id = device.get("user_id")
+
+    async def _emit_event(self, event: str, mac: str, device: dict[str, Any], *, previous: str, current: str) -> dict[str, Any] | None:
+        """Publish a device presence event to the automation event bus.
+
+        Returns the payload when published, or None when deduped.
+        """
+        payload = _event_payload(event, mac, device, previous=previous, current=current)
+        dedupe_key = f"device:event:dedupe:{payload['dedupe_key']}"
+        # Dedupe: do not emit the same transition twice within the debounce window.
+        # SET NX with expiry acts as the dedupe guard.
+        was_set = await self.r.set(dedupe_key, "1", nx=True, ex=max(60, AWAY_THRESHOLD))
+        if not was_set:
+            log.debug("Deduped device event %s for %s", event, mac)
+            return None
+
+        # Redis stream is the automation event bus.
+        fields = {k: json.dumps(v, separators=(",", ":"), default=str) if isinstance(v, (dict, list)) else str(v)
+                  for k, v in payload.items()}
+        try:
+            await self.r.xadd(
+                AUTOMATION_EVENTS_STREAM,
+                fields,
+                maxlen=AUTOMATION_EVENTS_MAXLEN,
+                approximate=True,
+            )
+        except Exception as e:
+            # Release dedupe so a transient Redis stream error can be retried.
+            with contextlib.suppress(Exception):
+                await self.r.delete(dedupe_key)
+            log.warning("Failed to publish %s for %s: %s", event, mac, e)
+            return None
+
+        log.info("Emitted %s for %s (%s)", event, mac, payload.get("name") or mac)
+        return payload
+
+    async def _notify_user(self, device: dict[str, Any], event_type: str) -> None:
+        """Send a notice through telemetry's notice system (best effort)."""
+        if self._notify is None:
+            return
+        user_id = device.get("user_id") or device.get("owner")
         if not user_id:
             return
-        
-        name = device.get("name") or device.get("mac")
-        mac = device.get("mac")
-        
-        if event_type == "arrival":
-            title = f"{name} arrived home"
-            body = f"{name} ({mac}) connected to the network"
-        elif event_type == "departure":
-            title = f"{name} left home"
-            body = f"{name} ({mac}) disconnected from the network"
-        else:
+        prefs = preference_fields(device)
+        is_arrival = event_type == "arrival"
+        if is_arrival and not prefs.get("notify_on_arrival", True):
             return
-        
-        # Send push notification
-        if device.get("notify_on_arrival") and event_type == "arrival":
-            await self._send_push(user_id, title, body, {"device_mac": mac, "event": event_type})
-        elif device.get("notify_on_departure") and event_type == "departure":
-            await self._send_push(user_id, title, body, {"device_mac": mac, "event": event_type})
-        
-        # Send email
-        if device.get("email_on_arrival") and event_type == "arrival":
-            await self._send_email(user_id, title, body, mac)
-        elif device.get("email_on_departure") and event_type == "departure":
-            await self._send_email(user_id, title, body, mac)
-    
-    async def _send_push(self, user_id: str, title: str, body: str, data: dict[str, Any]) -> None:
-        """Send push notification via telemetry push service."""
+        if (not is_arrival) and not prefs.get("notify_on_departure", True):
+            return
+        name = device.get("name") or device.get("alias") or device.get("mac") or "A device"
+        title = f"{name} arrived home" if is_arrival else f"{name} left home"
+        body = f"{name} connected to the network" if is_arrival else f"{name} disconnected from the network"
+        notice = {
+            "user": user_id,
+            "category": "family_presence",
+            "kind": "device_presence",
+            "title": title,
+            "body": body,
+            "tag": f"device:{device.get('mac')}:{event_type}",
+            "data": {
+                "event": f"device_{event_type}",
+                "device_id": device.get("mac"),
+                "name": name,
+            },
+        }
         try:
-            url = f"{CONTROL_PLANE_URL}/api/push/send"
-            payload = {
-                "user": user_id,
-                "title": title,
-                "body": body,
-                "data": data,
-            }
-            async with self.session.post(
-                url,
-                headers={"X-Internal-Secret": INTERNAL_SECRET},
-                json=payload,
-                timeout=aiohttp.ClientTimeout(total=10),
-            ) as resp:
-                if resp.status != 200:
-                    log.warning(f"Push notification failed: {resp.status}")
+            await self._notify(notice)
         except Exception as e:
-            log.warning(f"Failed to send push: {e}")
-    
-    async def _send_email(self, user_id: str, title: str, body: str, mac: str) -> None:
-        """Send email notification via email service."""
-        try:
-            url = f"{CONTROL_PLANE_URL}/api/email/send"
-            payload = {
-                "user_id": user_id,
-                "subject": title,
-                "body": body,
-                "device_mac": mac,
-            }
-            async with self.session.post(
-                f"{CONTROL_PLANE_URL}/api/email/send",
-                headers={"X-Internal-Secret": INTERNAL_SECRET},
-                json=payload,
-                timeout=aiohttp.ClientTimeout(total=10),
-            ) as resp:
-                if resp.status != 200:
-                    log.warning(f"Email notification failed: {resp.status}")
-        except Exception as e:
-            log.warning(f"Failed to send email: {e}")
-    
-    async def _get_room_presence(self, user_id: str) -> dict[str, Any] | None:
-        """Query room presence from execution service."""
-        try:
-            url = f"{EXECUTION_SVC}/api/room_presence"
-            payload = {"user_id": user_id}
-            async with self.session.post(
-                url,
-                headers={"X-Internal-Secret": INTERNAL_SECRET},
-                json=payload,
-                timeout=aiohttp.ClientTimeout(total=10),
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-        except Exception as e:
-            log.warning(f"Failed to get room presence for {user_id}: {e}")
-        return None
-    
-    async def _trigger_room_automation(self, mac: str, event_type: str, device: dict[str, Any], room_info: dict[str, Any] | None) -> None:
-        """Trigger room-level automation based on BLE presence."""
-        try:
-            user_id = device.get("user_id")
-            if not user_id:
-                return
-            
-            # Build room-aware automation payload
-            payload = {
-                "trigger": f"device_{event_type}",
-                "device_mac": mac,
-                "device_name": device.get("name") or mac,
-                "event_type": event_type,
-                "device_info": {
-                    "ip": device.get("ip"),
-                    "hostname": device.get("hostname"),
-                    "device_type": device.get("device_type"),
-                    "user_id": device.get("user_id"),
-                },
-                "room_info": room_info,  # BLE room presence data
-                "actions": device.get("automation_actions", []),
-            }
-            
-            # Add event-specific context
-            if event_type == "arrival":
-                payload["actions"].extend([
-                    {"type": "turn_on_lights", "area": "entryway", "condition": "after_sunset"},
-                    {"type": "update_room_presence", "device_mac": mac, "status": "home"},
-                    {"type": "trigger_ble_scan", "device_mac": mac, "purpose": "locate"},
-                ])
-                # Add room-specific actions
-                if room_info and room_info.get("room"):
-                    payload["actions"].append({
-                        "type": "turn_on_lights",
-                        "area": room_info["room"],
-                        "condition": "after_sunset"
-                    })
-            elif event_type == "departure":
-                payload["actions"].extend([
-                    {"type": "turn_off_lights", "area": "all", "condition": "no_one_home"},
-                    {"type": "update_room_presence", "device_mac": mac, "status": "away"},
-                    {"type": "arm_security", "mode": "away", "condition": "no_one_home"},
-                ])
-                if room_info and room_info.get("room"):
-                    payload["actions"].append({
-                        "type": "turn_off_lights",
-                        "area": room_info["room"],
-                        "condition": "room_empty"
-                    })
-            
-            # Send to automation service (which calls execution trigger)
-            url = f"{CONTROL_PLANE_URL}/api/automation/trigger"
-            async with self.session.post(
-                url,
-                headers={"X-Internal-Secret": INTERNAL_SECRET},
-                json=payload,
-                timeout=aiohttp.ClientTimeout(total=10),
-            ) as resp:
-                if resp.status != 200:
-                    log.warning(f"Automation trigger failed: {resp.status}")
-        except Exception as e:
-            log.warning(f"Failed to trigger room automation: {e}")
-    
-    async def _trigger_basic_automation(self, mac: str, event_type: str, device: dict[str, Any]) -> None:
-        """Fallback basic automation without room info."""
-        try:
-            payload = {
-                "trigger": f"device_{event_type}",
-                "device_mac": mac,
-                "device_name": device.get("name") or mac,
-                "event_type": event_type,
-                "device_info": {
-                    "ip": device.get("ip"),
-                    "hostname": device.get("hostname"),
-                    "device_type": device.get("device_type"),
-                    "user_id": device.get("user_id"),
-                },
-                "actions": device.get("automation_actions", []),
-            }
-            
-            if event_type == "arrival":
-                payload["actions"].extend([
-                    {"type": "turn_on_lights", "area": "entryway", "condition": "after_sunset"},
-                    {"type": "trigger_ble_scan", "device_mac": mac, "purpose": "locate"},
-                    {"type": "update_room_presence", "device_mac": mac, "status": "home"},
-                ])
-            elif event_type == "departure":
-                payload["actions"].extend([
-                    {"type": "turn_off_lights", "area": "all", "condition": "no_one_home"},
-                    {"type": "update_room_presence", "device_mac": mac, "status": "away"},
-                    {"type": "arm_security", "mode": "away", "condition": "no_one_home"},
-                ])
-            
-            url = f"{CONTROL_PLANE_URL}/api/automation/trigger"
-            async with self.session.post(
-                url,
-                headers={"X-Internal-Secret": INTERNAL_SECRET},
-                json=payload,
-                timeout=aiohttp.ClientTimeout(total=10),
-            ) as resp:
-                if resp.status != 200:
-                    log.warning(f"Automation trigger failed: {resp.status}")
-        except Exception as e:
-            log.warning(f"Failed to trigger automation: {e}")
-    
-    async def _trigger_automation(self, mac: str, event_type: str, device: dict[str, Any]) -> None:
-        """Trigger automation actions for device event via execution service trigger."""
-        try:
-            # Get room presence for user
-            user_id = device.get("user_id")
-            room_info = None
-            if user_id:
-                room_info = await self._get_room_presence(user_id)
-            
-            # If we have room info, use room-level automation
-            if room_info and room_info.get("status") == "known":
-                await self._trigger_room_automation(mac, event_type, device, room_info)
-            else:
-                # Fallback to basic automation
-                await self._trigger_basic_automation(mac, event_type, device)
-        except Exception as e:
-            log.warning(f"Failed to trigger automation: {e}")
-    
+            log.warning("Failed to deliver device presence notice: %s", e)
+
     async def tick(self) -> None:
-        """Main polling loop - check for device changes."""
+        """Check for device presence changes and emit events."""
         snap = await self._get_current_network_state()
         if not snap:
             return
-        
+
         current_devices = await self._extract_devices_from_snap(snap)
         current_macs = set(current_devices.keys())
-        
-        # Get device registry
-        registry = await self._get_all_device_registry()
-        
-        # Detect arrivals (new MACs not seen before)
-        new_macs = current_macs - self.prev_known_macs
-        for mac in new_macs:
+
+        # Derived prefs (HomeHub) + canonical identity (control plane).
+        prefs = await self._get_preference_registry()
+        canonical = await self._get_canonical_registry()
+
+        def _merged(mac: str) -> dict[str, Any]:
+            return merged_view(canonical.get(mac), prefs.get(mac) or {"mac": mac})
+
+        # Arrivals: new MACs not seen before.
+        for mac in sorted(current_macs - self.prev_known_macs):
             device_info = current_devices.get(mac, {})
-            registry_device = await self._get_device_registry(mac)
-            
-            # Update presence
+            device = _merged(mac)
+            device.setdefault("mac", mac)
+
             await self._update_presence(mac, True, device_info)
-            
-            # Record history
-            await self._record_history(mac, {
-                "event": "arrival",
-                "info": device_info,
-            })
-            
-            # If device is registered, send notifications
-            if registry_device:
-                await self._send_notification(registry_device, "arrival", device_info)
-                await self._trigger_automation(mac, "arrival", registry_device)
-            else:
-                # Unknown device - log it
-                log.info(f"New device detected: {mac} - {device_info.get('hostname', 'unknown')}")
-                # Could trigger "unknown device" alert here
-        
-        # Detect departures (MACs no longer present)
-        departed_macs = self.prev_known_macs - current_macs
-        for mac in departed_macs:
-            registry_device = await self._get_device_registry(mac)
-            
-            # Only mark as away if absent for threshold
-            # We'll use a delayed check or track last seen time
-            last_seen_key = f"device:last_seen:{mac.lower()}"
-            last_seen_str = await self.r.get(last_seen_key)
-            if last_seen_str:
-                last_seen = float(last_seen_str)
-                if time.time() - last_seen >= AWAY_THRESHOLD:
-                    # Confirm departure
-                    await self._update_presence(mac, False)
-                    await self._record_history(mac, {"event": "departure"})
-                    
-                    registry_device = await self._get_device_registry(mac)
-                    if registry_device:
-                        await self._send_notification(registry_device, "departure")
-                        await self._trigger_automation(mac, "departure", registry_device)
-            
-            # Update last seen
-            await self.r.set(f"device:last_seen:{mac.lower()}", str(time.time()))
-        
-        # Update last seen for current devices
+            await self._record_history(mac, {"event": "arrival", "source": "network_snapshot"})
+            await self._emit_event("device_arrival", mac, device, previous="away", current="home")
+            if mac in prefs or device.get("user_id") or device.get("owner"):
+                await self._notify_user(device, "arrival")
+
+        # Departures: MACs no longer present, after debounce threshold.
+        # Devices still inside the debounce window stay tracked so the
+        # departure is emitted on a later tick once the threshold passes.
+        now = time.time()
+        tracking = set(current_macs)
+        for mac in sorted(self.prev_known_macs - current_macs):
+            last_seen_raw = await self.r.get(f"{DEVICE_LAST_SEEN_PREFIX}{mac}")
+            try:
+                last_seen = float(last_seen_raw) if last_seen_raw is not None else None
+            except (TypeError, ValueError):
+                last_seen = None
+            # If we've never recorded last_seen, treat previous tick as last seen
+            # and require the full away threshold before emitting departure.
+            if last_seen is None:
+                await self.r.set(f"{DEVICE_LAST_SEEN_PREFIX}{mac}", str(now))
+                tracking.add(mac)
+                continue
+            if now - last_seen < AWAY_THRESHOLD:
+                tracking.add(mac)
+                continue
+
+            device = _merged(mac)
+            device.setdefault("mac", mac)
+            await self._update_presence(mac, False)
+            await self._record_history(mac, {"event": "departure"})
+            emitted = await self._emit_event("device_departure", mac, device, previous="home", current="away")
+            if emitted and (mac in prefs or device.get("user_id") or device.get("owner")):
+                await self._notify_user(device, "departure")
+            # Departure confirmed (or attempted): stop tracking this MAC.
+
+        # Update last seen for current devices.
         for mac in current_macs:
-            await self.r.set(f"device:last_seen:{mac.lower()}", str(time.time()))
-        
-        # Update known MACs
-        self.prev_known_macs = current_macs
-    
+            await self.r.set(f"{DEVICE_LAST_SEEN_PREFIX}{mac}", str(now))
+
+        self.prev_known_macs = tracking
+
     async def run(self) -> None:
         """Main loop."""
-        log.info("Device tracker started")
-        
-        # Initial fetch to populate known MACs
+        log.info("Device tracker started (poll=%ss, away_threshold=%ss, stream=%s)",
+                 POLL_INTERVAL, AWAY_THRESHOLD, AUTOMATION_EVENTS_STREAM)
+
         snap = await self._get_current_network_state()
         if snap:
             current_devices = await self._extract_devices_from_snap(snap)
             self.prev_known_macs = set(current_devices.keys())
-            
-            # Initialize last_seen for all current devices
+            now = str(time.time())
             for mac in self.prev_known_macs:
-                await self.r.set(f"device:last_seen:{mac.lower()}", str(time.time()))
+                await self.r.set(f"{DEVICE_LAST_SEEN_PREFIX}{mac}", now)
                 await self._update_presence(mac, True)
-        
+            log.info("Device tracker seeded %d known MAC(s)", len(self.prev_known_macs))
+
         while self._running:
             try:
                 await self.tick()
+            except asyncio.CancelledError:
+                raise
             except Exception as e:
-                log.error(f"Device tracker error: {e}")
+                log.error("Device tracker error: %s", e)
             await asyncio.sleep(POLL_INTERVAL)
-    
+
     def stop(self) -> None:
         self._running = False
 
 
-async def run_device_tracker() -> None:
-    """Entry point for running the device tracker as a service."""
+async def run_device_tracker(*, notify: NotifyFunc | None = None) -> None:
+    """Entry point for running the device tracker as a background task."""
     r = redis.from_url(REDIS_URL, decode_responses=True)
     timeout = aiohttp.ClientTimeout(total=30)
-    async with aiohttp.ClientSession(timeout=timeout) as session:
-        tracker = DeviceTracker(r, session)
-        try:
-            await tracker.run()
-        finally:
-            await r.close()
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            tracker = DeviceTracker(r, session, notify=notify)
+            try:
+                await tracker.run()
+            finally:
+                tracker.stop()
+    finally:
+        await r.aclose()
 
 
 if __name__ == "__main__":

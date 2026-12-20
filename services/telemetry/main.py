@@ -42,6 +42,7 @@ from services.telemetry.config import (
     SCHEDULER_TICK_SECONDS,
     WORKER_TICK_SECONDS,
 )
+from services.telemetry.device_tracker import run_device_tracker
 from services.telemetry.reports import generate_report
 from services.telemetry.schedule import PERIODS, REPORT_TYPES, next_run_at
 from services.telemetry.store import utcnow_iso
@@ -369,6 +370,7 @@ async def lifespan(app):
         asyncio.create_task(guardian.recap_loop(_redis, _client, deliver_notice)),
         asyncio.create_task(spotify_sync.sync_loop(_redis, _client, deliver_notice)),
         asyncio.create_task(app_catalog.catalog_loop(_redis, _client, deliver_notice)),
+        asyncio.create_task(run_device_tracker(notify=deliver_notice)),
     ]
     log.info("Telemetry scheduler + worker started")
     try:
