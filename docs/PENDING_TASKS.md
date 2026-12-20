@@ -64,33 +64,6 @@ outbox (reuse the telemetry notification outbox) that retries failed targets
 once and posts a "these rooms missed the announcement" digest to the parent's
 phone. Depends on: telemetry outbox. Owner: execution + telemetry.
 
-### Device telemetry: wire up what exists (telemetry)
-
-`services/telemetry/device_tracker.py` exists but is not wired into
-`telemetry/main.py` (dead code: nothing imports or starts it), and device
-arrival/departure events never reach the automation service. It also posts to
-two endpoints that do not exist (`CONTROL_PLANE_URL /api/email/send` and
-`/api/automation/trigger`), and reads a third device-registry representation
-(Redis `device:registry:`) alongside control_plane's `router.db` and
-homehub's `/hub/network_devices` (see "Device registries" below). What can be
-done: wire the tracker (or remove it in favour of the canonical registry),
-emit `device_arrival`/`device_departure` events on the automation event bus,
-and document the event schema. Depends on: device-registry decision below.
-Owner: telemetry + automation. Cross-service: presence → security mode,
-announcements ("who's home"), automations.
-
-### Device registries: pick one owner (control_plane + homehub)
-
-Three representations of the same MAC→device/name/user mapping exist:
-`services/control_plane/network_devices.py` (`router.db`, the canonical one
-documented in `docs/NETWORK.md`), `services/homehub/registries.py`
-(`/hub/network_devices`: name, user, device type, arrival/departure notify and
-email flags — undocumented), and Redis `device:registry:` (read by the dead
-tracker). What can be done: declare control_plane canonical, keep the homehub
-registry as the derived notify-config store it effectively is, retire the
-Redis copy, and document the split in `docs/NETWORK.md`. Depends on: nothing.
-Owner: control_plane + homehub.
-
 ### Mail platform: MailCow + Jarvis Email Client (gateway + identity + new mail service + ui + automation)
 
 Decision made 2026-12-20: finish by building the platform, not removing the
@@ -495,6 +468,14 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 
 ## Recently closed (kept for traceability)
 
+- Device registries picked one owner and device telemetry wired up
+  (2026-12-19, `028fd70b7`, `326684077`): control_plane `router.db` declared
+  canonical, homehub `/hub/network_devices` kept as the derived
+  notification/preference store, the Redis `device:registry:` copy retired,
+  and `telemetry/device_tracker.py` rewritten and started by telemetry's
+  lifecycle — it emits `device_arrival`/`device_departure` on the
+  `automation:events` Redis stream (schema in `docs/NETWORK.md`). Remaining:
+  the automation service does not consume the stream for device triggers yet.
 - Phases 3–7 of the media overhaul shipped (2026-10-22 … 2026-10-25,
   `538315bc`, `0316f940`); signed media tokens replaced legacy `?token=`
   (2026-10-24). Remaining: phase 8 device checks + phase 9 release (P0 above).

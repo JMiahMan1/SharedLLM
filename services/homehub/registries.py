@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from datetime import datetime, UTC
 from typing import Any
 
+from services.common.device_registry import normalize_mac as _normalize_mac_common
 from services.homehub.core import EntityEntry, HubError
 
 log = logging.getLogger("homehub.registries")
@@ -828,7 +829,14 @@ def _stored_persons(runtime: Any) -> list[dict[str, Any]]:
     return [p for p in persons if isinstance(p, dict)] if isinstance(persons, list) else []
 
 
-# -- network devices ------------------------------------------------------------------------------------
+# -- network devices (derived notification/preference store) -----------------------------------
+#
+# Canonical device identity lives in the control plane's router.db
+# (services/control_plane/network_devices.py; see docs/NETWORK.md). This
+# store keeps only per-device notification preferences and the owner's label
+# (name/user/device type, arrival/departure notify+email). It is NOT a second
+# source of truth for identity fields. MAC normalization is shared with the
+# control plane and telemetry via services/common/device_registry.py.
 
 # Device type enum for known categories
 DEVICE_TYPES = frozenset({"phone", "laptop", "tablet", "watch", "tv", "iot", "printer", "nas", "router", "camera", "other"})
@@ -840,16 +848,12 @@ def _stored_devices(runtime: Any) -> list[dict[str, Any]]:
 
 
 def _normalize_mac(mac: str) -> str:
-    """Normalize MAC address to lowercase with colons."""
-    mac = mac.strip().lower()
-    # Convert various formats to aa:bb:cc:dd:ee:ff
-    if "-" in mac:
-        mac = mac.replace("-", ":")
-    if "." in mac:
-        parts = mac.split(".")
-        if len(parts) == 3 and all(len(p) == 4 for p in parts):
-            mac = ":".join(p[:2] for p in parts)
-    return mac.lower()
+    """Normalize MAC address to the canonical lower-case colon form."""
+    try:
+        return _normalize_mac_common(mac)
+    except ValueError:
+        # Tolerate legacy stored values on read paths; writes are validated by the API.
+        return str(mac or "").strip().lower()
 
 
 def _validate_device_type(device_type: str | None) -> str | None:
