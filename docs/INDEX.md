@@ -82,6 +82,7 @@ edit it by hand.
 
 ## Mobile
 
+- `docs/ANDROID_REPLACEMENT_PLAN.md`: umbrella plan for replacing data-harvesting Android apps with local-first Jarvis apps designed from a Biblical worldview - portfolio map, data architecture, quality gate, phases, and decisions
 - `docs/MOBILE_OTA_UPDATES.md`: Android OTA bundle and APK update flow
 
 ## Networking
