@@ -31,6 +31,217 @@ def _local_tz_name() -> str:
     return LOCAL_TZ_NAME or household_tz.zone_name()
 
 
+# ---------------------------------------------------------------------------
+# Calendar access model (docs/CALENDAR.md, Track A).
+#
+# calendar_type: "family" | "member" | "external_feed" | "private"
+#   family      -- household family calendar: everyone views, parents/admins edit
+#   member      -- profile/entry mapped to an Identity user: everyone views,
+#                  the mapped user and parents/admins edit
+#   external_feed -- iCal/Google/etc. subscription: read-only by default
+#   private     -- owner-only calendar: only the owner views/edits, no admin access
+#
+# Parents/admins use the existing Identity role convention: is_admin, or the
+# family_role "father"/"mother". No role values are hardcoded beyond those.
+# ---------------------------------------------------------------------------
+PARENT_ADMIN_ROLES = frozenset({"father", "mother"})
+
+
+def _is_parent_admin(ctx: Any) -> bool:
+    """True when the caller is a parent/administrator under the Identity role
+    convention (admin flag, or family_role father/mother)."""
+    if getattr(ctx, "is_admin", False):
+        return True
+    return str(getattr(ctx, "family_role", "") or "").strip().lower() in PARENT_ADMIN_ROLES
+
+
+def _caller_username(ctx: Any) -> str:
+    return str(getattr(ctx, "user", "") or "").strip()
+
+
+def _match_name(caller: str, name: str | None) -> bool:
+    if not caller or not name:
+        return False
+    return caller.strip().lower() == str(name).strip().lower()
+
+
+def _member_owner(settings: dict | None, caller: str, label: str | None) -> str | None:
+    """Dynamically map a Skylight profile/category label to the Identity user
+    who owns that member/profile calendar, via ``calendar_settings.people``.
+
+    Each people entry is ``{id, name, color, accounts}``; ``accounts`` holds the
+    calendar ids/emails belonging to that person. The label matches a person's
+    name case-insensitively; that person's username handle is the owner. No
+    household names are hardcoded -- the mapping comes from settings at runtime.
+    """
+    if not label:
+        return None
+    people = (settings or {}).get("people") or []
+    label_key = str(label).strip().lower()
+    for person in people:
+        if not isinstance(person, dict):
+            continue
+        name = str(person.get("name") or "").strip().lower()
+        if name and name == label_key:
+            return name
+    return None
+
+
+def calendar_entry_access(ctx: Any, entry: dict) -> dict:
+    """Server-side capability metadata for one calendar entry.
+
+    Returns ``{"can_edit", "can_delete", "read_only_reason}``. This is the
+    single enforcement point: the UI may hide controls, but every write path
+    consults this and refuses writes the caller is not allowed to make.
+    """
+    caller = _caller_username(ctx).lower()
+    is_pa = _is_parent_admin(ctx)
+    ctype = str(entry.get("calendar_type") or "").strip().lower()
+    owner = str(entry.get("owner") or "").strip().lower()
+    read_only = bool(entry.get("read_only"))
+
+    if ctype == "private":
+        # Strictly owner-only: no parent/admin content access, ever.
+        if caller and owner == caller:
+            return {"can_edit": True, "can_delete": True, "read_only_reason": None}
+        return {
+            "can_edit": False,
+            "can_delete": False,
+            "read_only_reason": "Private calendar: owner only.",
+        }
+    if read_only or ctype == "external_feed":
+        return {
+            "can_edit": False,
+            "can_delete": False,
+            "read_only_reason": "External feed is read-only.",
+        }
+    if ctype == "member":
+        if caller and owner == caller:
+            return {"can_edit": True, "can_delete": True, "read_only_reason": None}
+        if is_pa:
+            return {"can_edit": True, "can_delete": True, "read_only_reason": None}
+        return {
+            "can_edit": False,
+            "can_delete": False,
+            "read_only_reason": "The mapped member and parents/admins only.",
+        }
+    # family (and unmapped profiles stay family policy: view-all, edit
+    # parents/admins only).
+    if is_pa:
+        return {"can_edit": True, "can_delete": True, "read_only_reason": None}
+    return {
+        "can_edit": False,
+        "can_delete": False,
+        "read_only_reason": "Parents/admins only.",
+    }
+
+
+def _classify_calendar(cal: dict, settings: dict | None, caller: str) -> dict:
+    """Augment a calendar dict with ``calendar_type``, ``owner`` and ``read_only``,
+    derived at runtime from settings and the caller -- never hardcoded."""
+    out = dict(cal)
+    ctype = str(out.get("calendar_type") or "").strip().lower()
+    itype = str(out.get("integration") or out.get("type") or "").strip().lower()
+    name = str(out.get("name") or out.get("display_name") or "")
+
+    if itype == "ical" or ctype == "external_feed":
+        out["calendar_type"] = "external_feed"
+        out["read_only"] = True
+    elif itype == "nextcloud" or ctype == "nextcloud":
+        if caller and _match_name(caller, name):
+            out["calendar_type"] = "private"
+            out["owner"] = caller
+        else:
+            out["calendar_type"] = "family"
+    elif itype == "skylight" or ctype == "skylight":
+        out["calendar_type"] = "family"  # per-event person mapping applies at read time
+    else:
+        out.setdefault("calendar_type", ctype or "family")
+    return out
+
+
+def _event_access(ctx: Any, ev: dict, settings: dict | None, caller: str) -> dict:
+    """Capability metadata for a single event, classified by its source."""
+    itype = str(ev.get("integration") or "").strip().lower()
+    if itype == "ical":
+        entry = {"calendar_type": "external_feed", "read_only": True}
+        return calendar_entry_access(ctx, entry)
+    if itype == "skylight":
+        owner = _member_owner(settings, caller, ev.get("person"))
+        entry = {"calendar_type": "member" if owner else "family", "owner": owner or ""}
+        return calendar_entry_access(ctx, entry)
+    # nextcloud: classify by the calendar it lives on
+    cal_name = str(ev.get("calendar") or "")
+    entry = _classify_calendar(
+        {"integration": "nextcloud", "name": cal_name, "calendar_type": ev.get("calendar_type") or "family"},
+        settings,
+        caller,
+    )
+    return calendar_entry_access(ctx, entry)
+
+
+def _write_access_for(ctx: Any, settings: dict | None, caller: str, integration: str) -> dict:
+    """Server-side write access for the default calendar of an integration.
+
+    This is the up-front enforcement point for ``add``: the caller may only
+    write to an integration's default calendar when the access model allows it.
+    ``ical`` is always read-only; the Skylight family calendar is
+    parents/admins only; the caller's own nextcloud calendar is their private
+    calendar (owner-only).
+    """
+    integration = str(integration or "").strip().lower()
+    if integration == "ical":
+        return {"can_edit": False, "can_delete": False, "read_only_reason": "External feed is read-only."}
+    if integration == "skylight":
+        return calendar_entry_access(ctx, {"calendar_type": "family"})
+    if integration == "nextcloud":
+        # The caller's own nextcloud calendar is their private calendar: only
+        # they may write to it (no parent/admin reach into a private calendar).
+        return calendar_entry_access(ctx, {"calendar_type": "private", "owner": caller or ""})
+    return calendar_entry_access(ctx, {"calendar_type": "family"})
+
+
+def _event_dedupe_key(ev: dict) -> tuple[str, str]:
+    """Key used to spot near-duplicate events across sources: same title and
+    start day. Titles are normalized (case/whitespace) so the same event
+    entered on Skylight and Nextcloud collapses to one agenda entry."""
+    summary = re.sub(r"\s+", " ", str(ev.get("summary") or "")).strip().lower()
+    start = str(ev.get("start_time") or "")
+    return (summary, start[:10])
+
+
+def _dedupe_events(
+    events: list[dict], settings: dict | None, priority_wins: bool | None
+) -> list[dict]:
+    """Collapse cross-source near-duplicates using configured priority.
+
+    ``calendar_settings.priority`` maps integration name -> rank (lower wins).
+    When ``priority_wins`` is set, duplicate events keep the highest-priority
+    source and note the others; otherwise every source's copy is shown. Never
+    hardcodes a priority -- it always comes from the user's settings.
+    """
+    if not events:
+        return events
+    priority = (settings or {}).get("priority") or {}
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for ev in events:
+        groups.setdefault(_event_dedupe_key(ev), []).append(ev)
+    out: list[dict] = []
+    for group in groups.values():
+        if len(group) == 1:
+            out.append(group[0])
+            continue
+        if priority_wins:
+            group.sort(key=lambda e: priority.get(str(e.get("integration") or ""), 100))
+            winner = dict(group[0])
+            winner["duplicate_sources"] = [str(e.get("integration") or "") for e in group[1:]]
+            out.append(winner)
+        else:
+            out.extend(group)
+    out.sort(key=lambda e: e.get("start_time") or "")
+    return out
+
+
 def _get_local_tz():
     return pytz.timezone(_local_tz_name())
 
@@ -707,6 +918,7 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
 
     try:
         if action == "list":
+            caller = _caller_username(req.user_context)
             calendars: list[dict] = []
             provider = resolve_personal_data_provider(req.user_context)
             if provider:
@@ -714,21 +926,29 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                     client = provider.calendar_client()
                     for c in _nextcloud_list_calendars(client):
                         name = str(c[1])
-                        calendars.append({
-                            "id": str(c[0]),
-                            "display_name": name,
-                            "name": name,
-                            "integration": "nextcloud",
-                            "type": "nextcloud",
-                            "capabilities": {"read": True, "write": True, "delete": True},
-                        })
+                        entry = _classify_calendar(
+                            {"id": str(c[0]), "display_name": name, "name": name,
+                             "integration": "nextcloud", "type": "nextcloud"},
+                            settings, caller,
+                        )
+                        entry["capabilities"] = {"read": True, "write": True, "delete": True}
+                        entry.update(calendar_entry_access(req.user_context, entry))
+                        calendars.append(entry)
                 except Exception:
                     pass
             enabled = {i["type"] for i in integrations if i.get("enabled")}
             if "skylight" in enabled:
                 with suppress(Exception):
-                    calendars.extend(await asyncio.wait_for(_skylight_calendar_catalog(req), timeout=8))
-            calendars.extend(_ical_calendar_catalog(settings))
+                    for cal in await asyncio.wait_for(_skylight_calendar_catalog(req), timeout=8):
+                        entry = _classify_calendar(cal, settings, caller)
+                        entry["capabilities"] = {"read": True, "write": True, "delete": True}
+                        entry.update(calendar_entry_access(req.user_context, entry))
+                        calendars.append(entry)
+            for cal in _ical_calendar_catalog(settings):
+                entry = _classify_calendar(cal, settings, caller)
+                entry["capabilities"] = {"read": True, "write": False, "delete": False}
+                entry.update(calendar_entry_access(req.user_context, entry))
+                calendars.append(entry)
             return ExecutionResult(
                 status="SUCCESS",
                 message=f"Loaded {len(calendars)} calendar(s).",
@@ -791,6 +1011,30 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                 for res in results:
                     if isinstance(res, list):
                         events.extend(res)
+            caller = _caller_username(req.user_context)
+            # Private calendars are strictly owner-only: never expose another
+            # user's private calendar (including to parents/admins) -- this is
+            # what keeps the shared Daily Brief/widget scope free of privates.
+            allowed_events: list[dict] = []
+            for ev in events:
+                access = _event_access(req.user_context, ev, settings, caller)
+                reason = access.get("read_only_reason") or ""
+                if ev.get("calendar_type") == "private" or reason.startswith("Private calendar"):
+                    owner = str(ev.get("owner") or access.get("owner") or "")
+                    if not caller or owner.lower() != caller:
+                        continue
+                ev["can_edit"] = access["can_edit"]
+                ev["can_delete"] = access["can_delete"]
+                if reason:
+                    ev["read_only_reason"] = reason
+                allowed_events.append(ev)
+            events = allowed_events
+            priority_wins = (
+                req.priority_wins
+                if req.priority_wins is not None
+                else bool((settings or {}).get("priority_wins"))
+            )
+            events = _dedupe_events(events, settings, priority_wins)
             requested_calendar = (req.calendar_name or "").strip().lower()
             if requested_calendar:
                 def _matches(ev: dict) -> bool:
@@ -823,6 +1067,14 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                 return ExecutionResult(status="FAILURE", message="Summary and start_time are required.", service="calendar_add")
 
             target = (req.integration or "").strip().lower() or default or "nextcloud"
+            caller = _caller_username(req.user_context)
+            write_access = _write_access_for(req.user_context, settings, caller, target)
+            if not write_access["can_edit"]:
+                return ExecutionResult(
+                    status="FAILURE",
+                    message=write_access["read_only_reason"] or "You are not allowed to add events to that calendar.",
+                    service="calendar_add",
+                )
             if target == "skylight":
                 try:
                     from services.execution.main import _get_skylight_session, _skylight_request
@@ -948,6 +1200,14 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
 
         elif action == "delete":
             target = (req.integration or "").strip().lower()
+            caller = _caller_username(req.user_context)
+            write_access = _write_access_for(req.user_context, settings, caller, target)
+            if not write_access["can_edit"]:
+                return ExecutionResult(
+                    status="FAILURE",
+                    message=write_access["read_only_reason"] or "You are not allowed to delete events from that calendar.",
+                    service="calendar_delete",
+                )
             if req.event_id and target == "skylight":
                 try:
                     from services.execution.main import _get_skylight_session, _skylight_request
@@ -1006,6 +1266,14 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
 
         elif action == "update":
             target = (req.integration or "").strip().lower()
+            caller = _caller_username(req.user_context)
+            write_access = _write_access_for(req.user_context, settings, caller, target)
+            if not write_access["can_edit"]:
+                return ExecutionResult(
+                    status="FAILURE",
+                    message=write_access["read_only_reason"] or "You are not allowed to update events on that calendar.",
+                    service="calendar_update",
+                )
             if req.event_id and target == "skylight":
                 try:
                     from services.execution.main import _get_skylight_session, _skylight_request
