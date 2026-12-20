@@ -13,7 +13,13 @@ from sqlmodel import Field, Session, SQLModel, StaticPool, create_engine, select
 import services.identity.main as identity_main
 from services.identity import user_cleanup, user_purge
 from services.identity.main import app, get_session, require_admin_or_internal, require_api_key
-from services.identity.models import AuditEvent, PendingUserPurge, User, UserWidget
+from services.identity.models import (
+    AuditEvent,
+    OAuthRefreshToken,
+    PendingUserPurge,
+    User,
+    UserWidget,
+)
 
 
 class OtherServiceUserRowRegression(SQLModel, table=True):
@@ -89,6 +95,21 @@ def test_every_person_table_is_cleaned_or_kept_with_a_reason():
     assert user_cleanup.registry_gaps([future]) == ["future_user_data (username)"]
     # Explicit KEEP tables stay out of the report on purpose.
     assert user_cleanup.registry_gaps([AuditEvent.__table__]) == []
+
+
+def test_deleting_a_person_removes_their_refresh_tokens(engine):
+    """A deleted person's OIDC refresh tokens must not stay redeemable."""
+    with Session(engine) as session:
+        user = session.exec(select(User).where(User.username == "kid1")).one()
+        session.add(OAuthRefreshToken(token_hash="hash-of-a-token", family="family-1",
+                                      client_id="mailcow-oidc", user_id=user.id or 0,
+                                      scopes="openid profile", expires_at=0))
+        session.commit()
+        counts = user_cleanup.cleanup_user(session, user)
+        session.commit()
+    assert counts.get(OAuthRefreshToken.__tablename__) == 1
+    with Session(engine) as session:
+        assert session.exec(select(OAuthRefreshToken)).all() == []
 
 
 def test_deleting_a_user_calls_every_service(client, engine, monkeypatch):
