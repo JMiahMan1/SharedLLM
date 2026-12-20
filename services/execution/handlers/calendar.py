@@ -180,20 +180,47 @@ def _event_access(ctx: Any, ev: dict, settings: dict | None, caller: str) -> dic
     return calendar_entry_access(ctx, entry)
 
 
+def _is_mapped_member(settings: dict | None, caller: str) -> bool:
+    """True when the caller's username matches a person in ``calendar_settings.people``,
+    i.e. the caller is a dynamically mapped Skylight profile member."""
+    if not caller:
+        return False
+    people = (settings or {}).get("people") or []
+    caller_key = caller.strip().lower()
+    for person in people:
+        if not isinstance(person, dict):
+            continue
+        name = str(person.get("name") or "").strip().lower()
+        if name and name == caller_key:
+            return True
+    return False
+
+
 def _write_access_for(ctx: Any, settings: dict | None, caller: str, integration: str) -> dict:
     """Server-side write access for the default calendar of an integration.
 
     This is the up-front enforcement point for ``add``: the caller may only
     write to an integration's default calendar when the access model allows it.
-    ``ical`` is always read-only; the Skylight family calendar is
-    parents/admins only; the caller's own nextcloud calendar is their private
-    calendar (owner-only).
+    ``ical`` is always read-only; the caller's own nextcloud calendar is their
+    private calendar (owner-only); Skylight member/profile entries are editable
+    by the mapped Identity user plus parents/admins, while the family calendar
+    is parents/admins only.
     """
     integration = str(integration or "").strip().lower()
     if integration == "ical":
         return {"can_edit": False, "can_delete": False, "read_only_reason": "External feed is read-only."}
     if integration == "skylight":
-        return calendar_entry_access(ctx, {"calendar_type": "family"})
+        # Skylight member/profile entries: the mapped member and parents/admins.
+        # Family entries (no mapped owner): parents/admins only.
+        if _is_parent_admin(ctx):
+            return {"can_edit": True, "can_delete": True, "read_only_reason": None}
+        if _is_mapped_member(settings, caller):
+            return {"can_edit": True, "can_delete": True, "read_only_reason": None}
+        return {
+            "can_edit": False,
+            "can_delete": False,
+            "read_only_reason": "Parents/admins or the mapped member only.",
+        }
     if integration == "nextcloud":
         # The caller's own nextcloud calendar is their private calendar: only
         # they may write to it (no parent/admin reach into a private calendar).
@@ -673,6 +700,44 @@ def _skylight_calendar_names(result: dict) -> tuple[dict[str, str], dict[str, li
                 if account_id:
                     by_account.setdefault(account_id, []).append(str(name))
     return calendars, by_account
+
+
+async def _skylight_event_person_label(session, event_id: str) -> str | None:
+    """Fetch a Skylight event and return its person/category label, or None.
+
+    Used to resolve the mapped owner of a Skylight event for per-event
+    authorization on update/delete.
+    """
+    from services.execution.main import _skylight_request
+    try:
+        result = await _skylight_request(session, "GET", f"/calendar_events/{event_id}")
+    except Exception:
+        return None
+    if not isinstance(result, dict):
+        return None
+    data = result.get("data")
+    if isinstance(data, list):
+        data = data[0] if data else None
+    if not isinstance(data, dict):
+        return None
+    rels = data.get("relationships") or {}
+    cat_data = (rels.get("categories") or {}).get("data")
+    if isinstance(cat_data, dict):
+        cat_data = [cat_data]
+    if not isinstance(cat_data, list):
+        cat_data = []
+    included = result.get("included") or []
+    categories: dict[str, str] = {}
+    for inc in included:
+        if inc.get("type") == "category" and inc.get("id") is not None:
+            categories[str(inc.get("id"))] = str((inc.get("attributes") or {}).get("label") or "")
+    labels = []
+    for c in cat_data:
+        if isinstance(c, dict) and c.get("id") is not None:
+            label = categories.get(str(c.get("id")))
+            if label:
+                labels.append(label)
+    return ", ".join(labels) if labels else None
 
 
 async def _skylight_calendar_catalog(req) -> list[dict]:
@@ -1216,6 +1281,16 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                 session = await _get_skylight_session(req.user_context.user)
                 if not session:
                     return ExecutionResult(status="FAILURE", message="Skylight not configured.", service="calendar_delete")
+                # Per-event authorization: resolve the event's mapped owner and
+                # allow only that member or parents/admins.
+                person = await _skylight_event_person_label(session, req.event_id)
+                owner = _member_owner(settings, caller, person) if person else None
+                if not _is_parent_admin(req.user_context) and not (owner and owner.lower() == caller.lower()):
+                    return ExecutionResult(
+                        status="FAILURE",
+                        message="You can only delete your own profile events.",
+                        service="calendar_delete",
+                    )
                 result = await _skylight_request(session, "DELETE", f"/calendar_events/{req.event_id}")
                 if result is not None:
                     return ExecutionResult(status="SUCCESS", message="Deleted Skylight event.", service="calendar_delete")
@@ -1282,6 +1357,16 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                 session = await _get_skylight_session(req.user_context.user)
                 if not session:
                     return ExecutionResult(status="FAILURE", message="Skylight not configured.", service="calendar_update")
+                # Per-event authorization: resolve the event's mapped owner and
+                # allow only that member or parents/admins.
+                person = await _skylight_event_person_label(session, req.event_id)
+                owner = _member_owner(settings, caller, person) if person else None
+                if not _is_parent_admin(req.user_context) and not (owner and owner.lower() == caller.lower()):
+                    return ExecutionResult(
+                        status="FAILURE",
+                        message="You can only update your own profile events.",
+                        service="calendar_update",
+                    )
                 attributes: dict = {}
                 if req.summary:
                     attributes["summary"] = req.summary
