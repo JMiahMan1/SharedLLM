@@ -100,22 +100,35 @@ Redirect matching is exact, with two documented exceptions:
   time).
 * An RFC 8252 loopback registration written without a port accepts any port.
 
-## MailCow/SOGo (planned)
+## MailCow/SOGo (planned; full OIDC SSO chosen)
 
-The same Identity OAuth2 code/PKCE/token/userinfo foundation is the intended
-user/auth authority for the Jarvis Mail platform: link existing MailCow
-accounts to Identity users and store provider credentials encrypted in
-Identity.
+The same Identity OAuth2 foundation is the user/auth authority for the Jarvis
+Mail platform: link existing MailCow accounts to Identity users and store
+provider credentials encrypted in Identity.
 
-A planning check (2026-12-20) found MailCow/SOGo currently uses MailCow's
-built-in local mailbox-password authentication; no external OIDC/SAML/LDAP
-provider was observed. MailCow supports configuring `generic-oidc`,
-`keycloak`, and `ldap` as external identity providers. Working target:
-configure MailCow `generic-oidc` to Jarvis Identity OAuth2/OIDC when feasible;
-fallback is sealed server-side credentials + Identity-authenticated Jarvis
-Email Client (optional authenticated SOGo launch), with IMAP/SMTP using
-mailbox/app passwords. P0 verifies the deployed identity-provider
-configuration with MailCow admin access before enabling SSO. See
+Chosen path (2026-12-20): **full Jarvis Identity OIDC SSO through MailCow
+`generic-oidc`**, not local-login-only. MailCow/SOGo currently uses local
+mailbox-password auth and supports `generic-oidc`, `keycloak`, and `ldap` as
+external identity providers.
+
+Identity's current OAuth2 flow is optimized for public PKCE clients (HomeHub,
+Music Assistant, Curator, Alpaca). To act as an OIDC provider for MailCow it
+also needs:
+
+- confidential-client registration with a client secret (server-side config
+  only, never committed or logged) and optional PKCE;
+- standards-compatible authorization-code exchange returning an `id_token`
+  plus access token, with `nonce` support;
+- userinfo/ID-token claims MailCow requires: stable unique `sub`, unique
+  email, display name/username, and configured scope handling;
+- gateway/public exposure for token/userinfo endpoints and an authorize page
+  that carries the full request through sign-in.
+
+Rollout is staged to avoid lockout: configure MailCow `generic-oidc` with
+force-SSO off, verify with a test mailbox, then switch existing mailboxes while
+preserving their local SQL password; rollback switches auth source back to
+local MailCow auth. IMAP/SMTP continue to use mailbox/app passwords; no forced
+SSO until the full flow is verified. See
 [MAIL_PLATFORM_PLAN.md](MAIL_PLATFORM_PLAN.md) for the full plan.
 
 ## What deliberately did not change
