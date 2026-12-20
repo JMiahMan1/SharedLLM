@@ -2,6 +2,12 @@
 
 Status: approved design, implementation in slices (2026-12-20).
 
+> Slice 3 backend (Workspaces artifacts and sync) is implemented in the gateway:
+> artifact contract, link registry, event-driven sync worker, and the
+> `/api/curator-workspace/*` routes (see "Slice 3 backend — implementation"
+> below). The Workspaces UI panel and TODO/comment flow-back into the operator
+> session remain.
+
 ## Goal
 
 Make Curator usable without logging into OpenCode directly:
@@ -115,6 +121,43 @@ Rules:
   files, attached chat composer, and review actions using the same backend
   session/auth contract.
 
+#### Slice 3 backend — implementation
+
+Implemented in the SharedLLM gateway (the only service configured with
+`CURATOR_URL`/`CURATOR_TOKEN`; browsers never see either):
+
+- `services/gateway/curator_workspace_artifacts.py` — the pure, versioned
+  artifact contract (`ARTIFACT_CONTRACT_VERSION`): deterministic
+  `run.json`/`TODO.md`/`progress.md` renderers, sanitization (credential
+  shapes, absolute paths, and URLs redacted; worktrees reduced to base names;
+  the brief referenced by SHA only), and the TODO merge rules that preserve
+  Workspaces-side checkbox states (stable `curator-item` markers) and the
+  free-form `## Notes` section across syncs.
+- `services/gateway/curator_workspace_sync.py` — the sync worker. Reads Curator
+  job + event history through the existing `harness_bridge` Curator client,
+  writes only changed artifacts through the existing workspace file API
+  (progress -> TODO -> run.json, so the cursor-bearing `run.json` is the commit
+  marker), with expected-sha256 compare-and-swap and one conflict retry. The
+  sync cursor (`last_event_sequence`) lives in `run.json`, so repeated syncs
+  are idempotent and a lost index can never duplicate or lose events. The
+  per-workspace link registry is `curator/links.json` (authoritative); a
+  best-effort Redis index (`curator_workspace:links`) only accelerates the
+  periodic sweep. Curator being unconfigured/offline/erroring yields a
+  structured result and leaves artifacts untouched.
+- `services/gateway/curator_workspace_routes.py` — `/api/curator-workspace/*`:
+  - `POST /links` (admin) — link a job to a workspace and run the initial sync;
+  - `DELETE /links` (admin) — unlink (artifacts remain in the workspace);
+  - `GET /links` (workspace access) — list linked jobs;
+  - `GET /artifacts`, `GET /todo`, `GET /progress` (workspace access) — read
+    the synced view;
+  - `POST /sync` (admin) — on-demand refresh of one workspace or one job.
+  Linking requires the workspace to be `privacy="dev"` and not nextcloud-synced
+  (the same gate Curator offloading already uses); artifact reads are limited
+  to users whose workspace listing includes the workspace. Upstream failures
+  are answered generically; no Curator URL, token, or raw error body reaches a
+  browser. Periodic freshness is a gateway lifespan loop
+  (`CURATOR_ARTIFACT_SYNC_INTERVAL_S`, seconds; `<=0` disables it).
+
 ### 4. Model-agnostic orchestrator pilot
 
 Implemented as the Curator Operator backend: see
@@ -145,7 +188,10 @@ schema, confirmation flow, model policy, audit events).
    from the live catalog, review/cancel/reconcile actions, responsive states.
 3. **Workspaces artifacts and sync** — artifact schema, export/sync worker
    from Curator subscriptions, Workspaces panel, TODO/comments flow-back,
-   tests and permissions.
+   tests and permissions. *Backend shipped* (artifact contract, link registry,
+   event-driven sync worker, `/api/curator-workspace/*` routes, tests); the
+   Workspaces UI panel and TODO/comment flow-back into the operator session
+   remain.
 4. **Orchestrator pilot** — dynamic model resolution, tool schema,
    confirmation gates, audit/evaluation, fallback; expand autonomy only after
    evaluation passes.

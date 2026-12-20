@@ -359,17 +359,23 @@ family brain/external AI by default.
 **Already wired:** Curator reminders and durable job subscriptions/outbox
 (`curator/store.py`, `curator/notifier.py`), live OpenCode synthetic message
 injection (`OpenCodeClient.send_synthetic_message`), Curator job events/status,
-Workspaces artifact storage and permissions.
+Workspaces artifact storage and permissions, and the gateway-side slice 3
+backend: synchronized `curator/run-<job_id>/` run/TODO/progress artifacts with
+an idempotent, event-cursor-driven sync worker, the `curator/links.json` link
+registry, and the `/api/curator-workspace/*` routes
+(`services/gateway/curator_workspace_artifacts.py`,
+`curator_workspace_sync.py`, `curator_workspace_routes.py`).
 
 **Missing:** server-side authenticated Curator chat backend proxy (no browser
-`CURATOR_TOKEN`), per-job and persistent operator chat UI, synchronized
-`curator/run-<job_id>/` run/TODO/progress artifacts with event-driven updates,
-and a model-agnostic orchestrator with dynamic model selection and human
-confirmation gates for high-impact actions.
+`CURATOR_TOKEN`), per-job and persistent operator chat UI, the Workspaces UI
+panel for the synced artifacts and TODO/comment flow-back into the operator
+session, and a model-agnostic orchestrator with dynamic model selection and
+human confirmation gates for high-impact actions.
 
 **Next step:** implement the four slices in
 [CURATOR_UI_WORKSPACES_PLAN.md](CURATOR_UI_WORKSPACES_PLAN.md): chat backend,
-Curator UI, Workspaces artifacts/sync/panel, then orchestrator pilot.
+Curator UI, Workspaces artifacts/sync/panel (backend done; panel + flow-back
+remain), then orchestrator pilot.
 
 ## How to pick from this list
 
