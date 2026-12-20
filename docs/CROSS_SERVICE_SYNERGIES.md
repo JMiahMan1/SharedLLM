@@ -291,7 +291,7 @@ phase 4 global voice and calls, and phase 5 signing/updates/release.
 Keep one shared UI and server contract; no forked desktop pages, no hardcoded
 household values, and no duplicate updater between client and Guard.
 
-## 16. Android replacement suite → local-first store/sync → hub services → Guard/voice/family
+## 16. Jarvis OS → local-first store/sync → hub services → Guard/voice/family
 
 **Services:** Android (Capacitor + native modules), ui, gateway, identity,
 storage, execution, rag, telemetry, new domain services (notes/chat/mail/books/
@@ -308,8 +308,8 @@ and Android DocumentsProvider/backups; native replacements for Nextcloud Notes/
 Talk/files and the dead mail stub; full offline libraries for books/media/
 podcasts/Bible; creation/graphics/3D/programming/R&D/writing apps; and the
 parity/import-export/quality/worldview gate for each category. See
-[ANDROID_REPLACEMENT_PLAN.md](ANDROID_REPLACEMENT_PLAN.md) for the portfolio
-map and phases.
+[JARVIS_OS.md](JARVIS_OS.md) for the portfolio map, existing foundation, and
+phases.
 
 **Next step:** decide product shape, sync ownership/technology, the first three
 replacements and the worldview rubric (phase 0), then phase 1 daily essentials

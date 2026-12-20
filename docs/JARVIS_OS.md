@@ -1,11 +1,15 @@
-# Android replacement suite: local-first Jarvis apps with a Biblical worldview
+# Jarvis OS: local-first apps with a Biblical worldview
 
-Status: **planning umbrella, not started.** Proposed 2026-12-20.
+Status: **active umbrella goal, already in progress.** This page is the Jarvis
+OS product direction; existing services, the Android app, and the other clients
+are the foundation it is built from.
 
 ## Goal
 
-On Android, Jarvis should replace the everyday apps that depend on harvesting
-or using our data and ship first-party alternatives that:
+Jarvis OS is the household's local-first, Biblical-worldview platform across
+phone/tablet, desktop, the household hub, and satellites. On Android in
+particular, Jarvis is replacing the everyday apps that depend on harvesting or
+using our data with first-party alternatives that:
 
 1. keep the person's and household's data local-first and under their control;
 2. match or beat the incumbent apps in features, speed, and everyday polish;
@@ -17,17 +21,20 @@ The target list is broad: notes, mail, audio assistant, chat, games, cloud
 storage/files, music/media storage and playback, books, podcasts, creation and
 playing, programming, graphic editing, 3D modeling and printing, research and
 development, writing, Biblical research and study, and the adjacent household
-apps that follow. Today Jarvis already replaces or hosts parts of this stack
-(HomeHub, media, Bible, voice, family hub, workspace studio, storage/RAG). The
-next decade of product work is to finish the replacements category by category,
-move the underlying data off third-party clouds, and make each replacement
-genuinely better than what the family depends on now.
+apps that follow. Much of Jarvis OS already exists and is deployed: HomeHub,
+media, Bible, voice assistant, family hub/games, Workspace Studio, storage/RAG,
+Android voice/wake/Guard/offline primitives, identity/roles, and more. The
+ongoing work is to finish the replacements category by category, move the
+underlying data off third-party clouds, and make each replacement genuinely
+better than what the family depends on now.
 
-This document is the umbrella strategy. Individual categories still get their
-own plans (for example [FAMILY_CHAT_PLAN.md](FAMILY_CHAT_PLAN.md),
+This document is the Jarvis OS umbrella strategy and portfolio framing.
+Individual categories still keep their own plans (for example
+[FAMILY_CHAT_PLAN.md](FAMILY_CHAT_PLAN.md),
 [VIDEO_APP_PLAN.md](VIDEO_APP_PLAN.md), and [BIBLE_STUDY.md](BIBLE_STUDY.md));
 this page keeps the shared principles, data model, portfolio map, quality bar,
-phases, and decisions in one place.
+phases, and open decisions in one place so existing work and new work point in
+the same direction.
 
 ## Core principles
 
@@ -236,7 +243,7 @@ The order is chosen to retire the biggest data-harvesting dependencies and
 reuse what Jarvis already has. Detailed category plans should be written or
 updated before each phase starts.
 
-### Phase 0 - foundation and decisions (next)
+### Phase 0 - remaining foundation and decisions
 
 - Decide Android product shape (see D1 below) and app packaging (D2).
 - Write the shared local-first store/sync/outbox design and pick Android
@@ -305,7 +312,7 @@ updated before each phase starts.
   battery audits, real-device matrix, retire legacy provider routes/config only
   after parity and migration checks.
 
-## Decisions to make
+## Decisions still open
 
 1. **Android product shape:** is this a suite of Jarvis apps/entry points on
    stock Android (with the existing Capacitor app + Device Owner/Guard, widgets,
