@@ -25,7 +25,7 @@ def denver_home(monkeypatch: pytest.MonkeyPatch):
 
 
 def _add_req(**kw) -> CalendarRequest:
-    kw.setdefault("user_context", UserContext(user="alex"))
+    kw.setdefault("user_context", UserContext(user="alex", is_admin=True))
     kw.setdefault("action", "add")
     kw.setdefault("summary", "Family game time")
     kw.setdefault("start_time", "2027-03-05T19:00:00")
@@ -167,8 +167,20 @@ def skylight(monkeypatch: pytest.MonkeyPatch) -> _SkylightCapture:
     async def fake_session(user):
         return _FakeSkylightSession()
 
+    # No live identity service in unit tests: Skylight enablement probes and
+    # session resolution must not reach out to identity:8001. resolve_first_user
+    # returning no creds short-circuits _skylight_configured before any named-user
+    # resolution; resolve_internal_user is stubbed too for any other call path.
+    async def no_first_user():
+        return None
+
+    async def no_internal_user(user_id=None, rag_user=None):
+        return None
+
     monkeypatch.setattr(execution_main, "_get_skylight_session", fake_session)
     monkeypatch.setattr(execution_main, "_skylight_request", capture)
+    monkeypatch.setattr(execution_main, "resolve_first_user", no_first_user)
+    monkeypatch.setattr(execution_main, "resolve_internal_user", no_internal_user)
     return capture
 
 
