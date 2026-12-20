@@ -312,6 +312,7 @@ async def test_read_attaches_capability_metadata(monkeypatch):
         return [
             {
                 "integration": "nextcloud",
+                "calendar_type": "family",
                 "calendar": "Family",
                 "id": "uid-1",
                 "summary": "Family dinner",
