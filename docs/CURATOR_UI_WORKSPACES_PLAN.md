@@ -117,6 +117,10 @@ Rules:
 
 ### 4. Model-agnostic orchestrator pilot
 
+Implemented as the Curator Operator backend: see
+`docs/CURATOR_OPERATOR_BACKEND.md` for the API contract (chat endpoints, tool
+schema, confirmation flow, model policy, audit events).
+
 - Orchestrator runs inside SharedLLM's existing runtime/gateway and resolves
   its model dynamically from configured catalog/settings. Local models are
   preferred when policy allows; remote/free routes obey the household/admin
