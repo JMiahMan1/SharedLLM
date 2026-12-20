@@ -8,8 +8,8 @@ Now every request has a target:
 * a named device or room: that one (``main._announce_one``);
 * ``person``: the satellites and speakers assigned to that person in identity
   (``GET /api/internal/person-devices``), plus a notice on their phone;
-* ``everywhere`` (or a device name like "the house"): one speaker in every
-  room that has a reachable one;
+* ``everywhere`` (or a device name like "the house"): every speaker that can
+  announce right now, in every room;
 * nothing named: the device the request was spoken to, else everywhere.
 
 Reachable means the hub can deliver to it: playing, paused, idle, on, or off
@@ -21,6 +21,7 @@ people: they all come from the hub's capability index and identity.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from services.execution.capability_index import MEDIA_ABILITIES, SCREEN_WORDS, SPEAKER_WORDS, norm, state_rank
@@ -33,7 +34,8 @@ UNREACHABLE_STATES = frozenset({"unavailable"})
 VIRTUAL_INTEGRATIONS = frozenset({"group", "universal"})
 #: What a device name says when it means the whole house, not one device.
 EVERYWHERE_PHRASES = frozenset({
-    "everywhere", "all", "all speakers", "every speaker", "all devices", "everyone", "everybody",
+    "everywhere", "all", "all speakers", "all the speakers", "every speaker", "all devices", "all the devices",
+    "every device", "everyone", "everybody", "all of them",
     "house", "the house", "whole house", "the whole house", "home", "the home", "whole home",
     "all rooms", "every room", "all of the house", "the family", "family",
 })
@@ -42,6 +44,35 @@ EVERYWHERE_PHRASES = frozenset({
 def is_everywhere(text: str | None) -> bool:
     """The device name means the whole house ("everywhere", "the whole house", "all speakers")."""
     return norm(text) in EVERYWHERE_PHRASES
+
+
+#: Whole-house phrasing as it appears inside a sentence ("announce to all devices that dinner is ready").
+#: Only phrases that cannot mean anything else are here: a bare "all" or "home" in a sentence may be
+#: part of the message ("announce that all the laundry is done").
+_WHOLE_HOUSE_IN_TEXT = re.compile(
+    r"\b(?:everywhere|everyone|everybody"
+    r"|all\s+(?:of\s+)?(?:the\s+)?(?:speakers|devices|rooms)\b"
+    r"|every\s+(?:speaker|device|room)"
+    r"|all\s+of\s+(?:them|us)\b"
+    r"|(?:the\s+)?whole\s+(?:house|home))\b",
+    re.IGNORECASE,
+)
+
+
+def says_whole_house(text: str | None) -> bool:
+    """A sentence asks for the whole house ("announce to all devices ...", "tell the whole house ...")."""
+    return bool(_WHOLE_HOUSE_IN_TEXT.search(str(text or "")))
+
+
+#: Family roles that may address the whole house (mirrors the timer parent roles; admins always may).
+PARENT_FAMILY_ROLES = frozenset({"father", "mother"})
+
+
+def may_address_whole_house(ctx: Any) -> bool:
+    """Whether this caller may announce to every device in the house: parents and admins only."""
+    if getattr(ctx, "is_admin", False):
+        return True
+    return str(getattr(ctx, "family_role", None) or "").strip().lower() in PARENT_FAMILY_ROLES
 
 
 def names_a_device_kind(text: str | None) -> bool:
@@ -81,27 +112,29 @@ def _is_speaker(idx: Any, eid: str, by_state: dict[str, dict[str, Any]]) -> bool
 
 
 def everywhere(idx: Any, by_state: dict[str, dict[str, Any]]) -> tuple[list[str], list[str]]:
-    """One speaker in every room (and every speaker in no room), and the rooms whose speakers are all offline.
+    """Every speaker that can announce right now, and the labels of the ones that are offline.
 
-    TVs are left out: "announce to the house" should not switch on every
-    screen. Groups are left out, since their members are announced on already.
+    "Announce to the house" reaches every device that can play it, not one
+    per room: a loft speaker, a kitchen speaker and the speaker of every
+    voice satellite all speak. TVs are left out (the house is not switched on
+    to hear one sentence). Groups are left out, since their members are
+    announced on already, and a speaker on the same device as an already
+    chosen one is folded in, so one sound plays once.
     Returns ``(targets, skipped labels)``.
     """
     if idx is None:
-        players = [e for e in by_state if e.startswith("media_player.") and _is_speaker(None, e, by_state)]
-        groups: dict[str, list[str]] = {}
-        for eid in players:
-            groups.setdefault(eid, []).append(eid)
+        candidates = [e for e in sorted(by_state) if e.startswith("media_player.") and _is_speaker(None, e, by_state)]
     else:
-        players = [e for e in idx.media_targets()
-                   if _is_speaker(idx, e, by_state) and (idx.integration(e) or "") not in VIRTUAL_INTEGRATIONS]
-        groups = {}
-        for eid in players:
-            key = idx.area_of(eid) or idx.device_of(eid) or eid
-            groups.setdefault(key, []).append(eid)
+        candidates = [e for e in idx.media_targets()
+                      if _is_speaker(idx, e, by_state) and (idx.integration(e) or "") not in VIRTUAL_INTEGRATIONS]
+    # Speakers of the same physical device are one sound: keep the best of them.
+    by_device: dict[str, list[str]] = {}
+    for eid in candidates:
+        key = (idx.device_of(eid) if idx is not None else None) or eid
+        by_device.setdefault(key, []).append(eid)
     targets: list[str] = []
     skipped: list[str] = []
-    for members in groups.values():
+    for members in by_device.values():
         pick = best_of(idx, members, by_state)
         if pick is None:
             continue

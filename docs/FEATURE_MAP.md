@@ -66,8 +66,8 @@ disagree with this map, this map wins.
 
 | Feature | Status | Owning service(s) | Code / docs | Limitations |
 |---|---|---|---|---|
-| Single-device announce (power-on, volume, TTS, verify) | Implemented | execution | `_announce_one` (power-on waits: Samsung 15 s, webOS 10 s, else 2 s) | — |
-| Fan-out: person / everywhere / rooms / entity ids | Implemented | execution | `execute_announce`, `announce_targets.py` | TVs excluded from "everywhere"; speaker groups excluded |
+| Single-device announce (power-on, volume, TTS, verify) | Implemented | execution | `_announce_one` (power-on waits: Samsung 15 s, webOS 10 s, else 2 s) | playback the hub cannot observe is reported as sent-but-unconfirmed, never as a failure (so it is not announced twice) |
+| Fan-out: person / everywhere / rooms / entity ids | Implemented | execution | `execute_announce`, `announce_targets.py` | "everywhere" reaches every announcing device (best speaker per physical device; TVs and speaker groups excluded) and is limited to parents/admins; voice satellites go through `assist_satellite.announce` |
 | Dispatch matrix (Cast, Roku, webOS, Android TV, Samsung, Bravia, MA, ESPHome, DLNA, generic) | Implemented | execution | `announce_handlers.py` (`dispatch_announce` + per-brand handlers) | MA-wrapped Roku special case in `main.py` |
 | TTS chain: Kokoro local → alpaca GPU → Piper → HA last resort | Implemented | execution | `tts.py`, `piper_tts.py` | cold GPU start ~15 s |
 | HA-down direct routes (MA → Cast) | Implemented | execution | `direct_announce.py` (`announce_direct`, `mass_direct`, `cast_direct`) | speaker matched by HA entity slug; locks/alarm panels/garage stay HA-only by design (`docs/HA_OUTAGE.md`) |

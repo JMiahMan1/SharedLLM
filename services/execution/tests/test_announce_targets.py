@@ -80,12 +80,13 @@ def test_a_device_or_room_is_not_everywhere(text):
     assert not at.is_everywhere(text)
 
 
-def test_everywhere_is_one_working_speaker_per_room_and_names_the_offline_rooms():
+def test_everywhere_reaches_every_capable_speaker_and_names_the_offline_ones():
     targets, skipped = at.everywhere(_idx(), BY_STATE)
-    # Room A: the working speaker, not its dead neighbour or the group; Room B has only TVs (left alone);
+    # Room A's working speaker (its dead neighbour and the group are left alone);
+    # Room B has only TVs (a house announcement does not switch on screens);
     # Room C's only speaker is offline.
     assert targets == ["media_player.room_a_sat_speaker"]
-    assert skipped == ["Room C Speaker"]
+    assert skipped == ["Room A Old Speaker", "Room C Speaker"]
 
 
 def test_the_satellite_spoken_to_announces_on_its_own_speaker():
@@ -164,7 +165,73 @@ async def test_no_device_from_chat_announces_everywhere_instead_of_failing(hub):
     assert result.status == "SUCCESS"
     assert calls == ["media_player.room_a_sat_speaker"]
     assert "Announced on Room A Speaker" in result.message
-    assert "Room C Speaker is offline" in result.message
+    assert "Room C Speaker are offline" in result.message
+
+
+@pytest.mark.asyncio
+async def test_everywhere_reaches_every_speaker_in_the_house(hub, monkeypatch):
+    """Every speaker that can announce hears it, not just the one in a single room."""
+    calls, _ = hub
+    ek = {"device_id": "dev_loft", "available": True}
+    entities = [
+        *ENTITIES,
+        {"entity_id": "media_player.loft_speaker", "domain": "media_player", "integration": "esphome",
+         "area_id": "area_d", "abilities": ["play_media", "announce"], **ek},
+        {"entity_id": "media_player.kitchen_speaker", "domain": "media_player", "integration": "cast",
+         "area_id": "area_e", "device_id": "dev_kitchen", "available": True,
+         "abilities": ["play_media", "announce"], "details": {}},
+    ]
+    areas = [*AREAS, {"area_id": "area_d", "name": "Loft"}, {"area_id": "area_e", "name": "Kitchen"}]
+    states = [
+        *STATES,
+        _state("media_player.loft_speaker", "idle", "Loft Speaker"),
+        _state("media_player.kitchen_speaker", "idle", "Kitchen Speaker"),
+    ]
+
+    async def routing_index(ha_url, ha_token, purpose):
+        return CapabilityIndex(entities, {}, areas)
+
+    monkeypatch.setattr("services.execution.capability_index.routing_index", routing_index)
+    monkeypatch.setattr(exec_main.ha_client, "get_states", AsyncMock(return_value=states))
+
+    result = await exec_main.execute_announce(AnnouncementRequest(user_context=CTX, message="Dinner", everywhere=True))
+    assert result.status == "SUCCESS"
+    assert calls == ["media_player.kitchen_speaker", "media_player.loft_speaker",
+                     "media_player.room_a_sat_speaker"]
+
+
+@pytest.mark.parametrize("text", ["all devices", "Everywhere", "every device", "all the speakers"])
+def test_lowercase_and_no_article_phrasings_mean_the_whole_house(text):
+    assert at.is_everywhere(text)
+
+
+@pytest.mark.asyncio
+async def test_a_child_announcing_everywhere_is_told_it_is_for_parents(hub):
+    calls, _ = hub
+    ctx = UserContext(user="kid", is_admin=False, family_role="child", ha_url=HUB, ha_token="t")
+    result = await exec_main.execute_announce(AnnouncementRequest(user_context=ctx, message="Hi", everywhere=True))
+    assert result.status == "FAILURE"
+    assert calls == []
+    assert "parents and admins" in result.message
+
+
+@pytest.mark.asyncio
+async def test_a_parent_by_family_role_may_announce_everywhere(hub):
+    calls, _ = hub
+    ctx = UserContext(user="parent2", is_admin=False, family_role="mother", ha_url=HUB, ha_token="t")
+    result = await exec_main.execute_announce(AnnouncementRequest(user_context=ctx, message="Hi", everywhere=True))
+    assert result.status == "SUCCESS"
+    assert calls == ["media_player.room_a_sat_speaker"]
+
+
+@pytest.mark.asyncio
+async def test_a_child_still_announces_to_a_room_they_may_use(hub):
+    calls, _ = hub
+    ctx = UserContext(user="kid", is_admin=False, family_role="child", ha_url=HUB, ha_token="t")
+    result = await exec_main.execute_announce(
+        AnnouncementRequest(user_context=ctx, message="Hi", device_name="Room A Satellite"))
+    assert result.status == "SUCCESS"
+    assert len(calls) == 1
 
 
 @pytest.mark.asyncio

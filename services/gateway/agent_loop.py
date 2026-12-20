@@ -12559,6 +12559,15 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                         # loser is whichever side happens to fire first, so the
                         # upstream's own 422/500 mapping gets replaced by a
                         # client TimeoutError.
+                        #
+                        # An announcement that names the whole house fans out:
+                        # one TTS clip, then one play and one playback check per
+                        # speaker (15 s, 30 s for a TV) and a restore wait each,
+                        # so a house of a few rooms passes 120 s while the
+                        # speakers are still talking. Timing that out told the
+                        # model the announcement failed, and it announced again
+                        # - the family heard it twice. Give the fan-out room to
+                        # finish the one delivery it was asked for.
                         # Everything else stays on the standard 120s ceiling.
                         _dispatch_timeout = (
                             590.0
@@ -12567,6 +12576,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             if lookup_action == "audiobookregeneraterequest"
                             else 2400.0
                             if lookup_action == "podcastrenderrequest"
+                            else 300.0
+                            if lookup_action == "announcementrequest"
                             else 180.0
                             if lookup_action == "speakeridentifyrequest"
                             else 120.0

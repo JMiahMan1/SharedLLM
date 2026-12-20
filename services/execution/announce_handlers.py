@@ -1119,6 +1119,33 @@ async def announce_speaker(
     return await announce_play(ha_url, ha_token, entity_id, media_url, volume)
 
 
+async def announce_satellite(
+    ha_url: str,
+    ha_token: str,
+    entity_id: str,
+    media_url: str,
+    volume: float,
+    state: str = "unknown",
+    attributes: dict | None = None,
+    message: str = "",
+) -> dict[str, Any]:
+    """A voice satellite (an Echo-like node): its own ``assist_satellite.announce`` service.
+
+    The node plays the clip on its announcement channel, so a satellite never needs
+    ``media_player.play_media`` — that service is what a satellite does not have, and
+    asking for it made every satellite but the source one look unable to announce.
+    The clip is the one already made for the request (one TTS for the whole house),
+    and the node answers when it has finished it.
+    """
+    ha_client = _get_ha_client()
+    log.info(f"[announce.satellite] assist_satellite.announce on {entity_id}")
+    data: dict[str, Any] = {"media_id": media_url}
+    if message:
+        data["message"] = message
+    res = await ha_client.call_service(ha_url, ha_token, "assist_satellite", "announce", entity_id, data)
+    return _played_on(res, entity_id)
+
+
 async def announce_unknown(
     ha_url: str,
     ha_token: str,
@@ -1169,6 +1196,11 @@ async def dispatch_announce(
     message: str = "",
 ) -> dict[str, Any]:
     """Dispatch announcement/alarm/intercom audio to the appropriate TV or speaker handler."""
+    if entity_id.startswith("assist_satellite."):
+        # A voice satellite is announced to through its own service; it has no media_player.
+        log.info(f"[announce] {entity_id} is a voice satellite")
+        return await announce_satellite(ha_url, ha_token, entity_id, media_url, volume, state, attributes,
+                                        message=message)
     idx = await routing_index(ha_url, ha_token, "announce routing")
     tv_type = detect_tv_type(entity_id, state, attributes, loaded_components,
                              platform=idx.tv_platform(entity_id) if idx is not None else None)
