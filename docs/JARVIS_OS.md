@@ -2,7 +2,9 @@
 
 Status: **active umbrella goal, already in progress.** This page is the Jarvis
 OS product direction; existing services, the Android app, and the other clients
-are the foundation it is built from.
+are the foundation it is built from. For connected-service use cases, milestone
+sequencing, and feature-maturity gates, see
+[JARVIS_OS_ROADMAP.md](JARVIS_OS_ROADMAP.md).
 
 ## What Jarvis OS is
 
@@ -278,7 +280,9 @@ export, it is still **beta**, not a replacement.
 
 The order is chosen to retire the biggest data-harvesting dependencies and
 reuse what Jarvis already has. Detailed category plans should be written or
-updated before each phase starts.
+updated before each phase starts. See
+[JARVIS_OS_ROADMAP.md](JARVIS_OS_ROADMAP.md) for how these phases map to
+cross-service use cases, milestones M0-M5, and L0-L4 feature maturity.
 
 ### Phase 0 - remaining foundation and decisions
 

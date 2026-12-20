@@ -5,8 +5,9 @@ Every item is marked **Implemented**, **Partial**, or **Proposed** with the
 owning service, the main code and doc paths, and the important limitations.
 Cross-checks were done against service code, routes, migrations, UI, and tests;
 stale doc claims were corrected during this audit (see `docs/PENDING_TASKS.md`
-for what is still open and `docs/CROSS_SERVICE_SYNERGIES.md` for ideas that
-combine services).
+for what is still open, `docs/CROSS_SERVICE_SYNERGIES.md` for ideas that
+combine services, and `docs/JARVIS_OS_ROADMAP.md` for use cases, milestones,
+and feature maturity).
 
 Legend: **Implemented** = shipped and reachable in the running stack.
 **Partial** = core exists but key parts are missing, gated, or unverified on
