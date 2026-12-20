@@ -15,8 +15,8 @@ import type { DropInPerson, DropInSetting, DropInSettings } from '../../types/ap
  * that person's devices by themselves; anyone else's call just rings. Adults
  * choose their own; a parent chooses for each child and teen.
  *
- * Per device: whether each of the person's phones and tablets answers an
- * allowed drop-in by itself. A parent can switch a child's devices.
+ * Per device: whether each of the person's phones, tablets and desktops
+ * answers an allowed drop-in by itself. A parent can switch a child's devices.
  */
 /** An answer without the per-person list is a failed load, not a page crash. */
 async function loadDropInSettings(): Promise<DropInSettings> {
@@ -29,7 +29,7 @@ export default function FamilyDropInSettings() {
   const [data, setData] = useState<DropInSettings | null>(null);
   const [error, setError] = useState(false);
   const [thisDevice, setThisDevice] = useState('');
-  // This phone's own Drop In setup (Android): null off Android or on an APK too old to say.
+  // This device's own Drop In setup (Android): null off Android or on an APK too old to say.
   const [overOtherApps, setOverOtherApps] = useState<boolean | null>(null);
   const checkPhone = useCallback(() => {
     void nativeDropInStatus().then((s) => setOverOtherApps(s ? s.overOtherApps : null));
@@ -86,11 +86,11 @@ export default function FamilyDropInSettings() {
 
   const saveDevice = async (setting: DropInSetting, deviceKey: string, on: boolean) => {
     if (on && deviceKey === thisDevice) {
-      // Background Drop In needs the microphone to answer and phone permission
-      // so Android Telecom accepts Jarvis's self-managed call account.
+      // Background Drop In needs the microphone to answer the SharedLLM call by
+      // itself; nothing about a phone line is involved.
       const permissions = await requestDropInPermissions();
       if (permissions && !permissions.granted) {
-        toast.error('Allow microphone and phone permissions for Drop In so this phone can answer calls by itself.');
+        toast.error('Allow microphone permission for Drop In so this device can answer calls by itself.');
         return;
       }
     }
@@ -146,7 +146,7 @@ export default function FamilyDropInSettings() {
         Family drop-in
       </h2>
       <p className="px-1 text-xs text-slate-400">
-        A call from someone you let drop in is answered by your phone by itself after a short chime,
+        A call from someone you let drop in is answered by your device by itself after a short chime,
         microphone and speaker on, like a walkie-talkie. Anyone else&apos;s call rings, and you answer or decline.
         A video Drop In turns the camera on only on devices with &quot;Camera on for a video Drop In&quot; switched on.
       </p>
@@ -165,11 +165,11 @@ export default function FamilyDropInSettings() {
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-2" data-testid="drop-in-setup">
           <p className="flex items-start gap-2 text-sm font-semibold text-amber-100">
             <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden />
-            Finish setting up Drop In on this phone
+            Finish setting up Drop In on this device
           </p>
           <p className="text-xs text-amber-100/90">
             Android only lets Jarvis open a Drop In by itself while you are using another app when Jarvis may
-            &ldquo;Display over other apps&rdquo;. Until then, a Drop In that arrives while you use the phone rings instead.
+            &ldquo;Display over other apps&rdquo;. Until then, a Drop In that arrives while you use the device rings instead.
             Jarvis never draws anything over your apps with it.
           </p>
           <button type="button" onClick={() => void openOverlaySettings().then((ok) => {
@@ -182,7 +182,7 @@ export default function FamilyDropInSettings() {
       )}
       {overOtherApps === true && (
         <p className="flex items-center gap-2 px-1 text-xs text-emerald-300" data-testid="drop-in-ready">
-          <CheckCircle2 size={14} aria-hidden />This phone is set up to answer a Drop In by itself, even while you use another app.
+          <CheckCircle2 size={14} aria-hidden />This device is set up to answer a Drop In by itself, even while you use another app.
         </p>
       )}
 
@@ -211,7 +211,7 @@ export default function FamilyDropInSettings() {
         />
       ))}
       <p className="px-1 text-[11px] leading-relaxed text-slate-500">
-        The first time, the phone may ask for microphone permission. In the background this needs
+        The first time, the device may ask for microphone permission. In the background this needs
         the Jarvis OS Android app; elsewhere a drop-in shows a Join banner instead.
       </p>
     </div>

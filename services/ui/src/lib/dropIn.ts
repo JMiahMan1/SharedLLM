@@ -3,20 +3,23 @@ import type { PluginListenerHandle } from '@capacitor/core';
 
 /**
  * The Android side of Family Drop In (DropInCall.java). With auto drop-in on,
- * a ring that arrives while the app is in the background or the phone is
- * locked is answered by the phone itself as a self-managed call, which is what
- * lets the microphone work with the screen off. Native then tells the web app
- * to `join` the room; Hang up on the call notification sends `hangup`; the web
- * app reports `ended` so the native call and its notification end with it.
+ * a ring that arrives while the app is in the background or the screen is off
+ * is answered by the device itself: native tells the web app to `join` the
+ * SharedLLM CallHub room over WebRTC, which is what lets the microphone work
+ * with the screen off. Calling is between Jarvis users over the SharedLLM
+ * services, so no phone line and no phone permission is involved and phones,
+ * tablets and desktops behave identically. Hang up on the call notification
+ * sends `hangup`; the web app reports `ended` so the native foreground service
+ * and its notification end with it.
  */
 interface DropInPlugin {
   ended(): Promise<void>;
-  /** Newer APKs: the app is in the call, so the phone's safety net (ring after 15 s) stands down. */
+  /** Newer APKs: the app is in the call, so the device's safety net (ring after 15 s) stands down. */
   joined(options: { room: string }): Promise<void>;
   /** ``overOtherApps`` only from APKs that also ding by themselves. */
-  status(): Promise<{ active: boolean; overOtherApps?: boolean; microphone?: boolean; phone?: boolean }>;
+  status(): Promise<{ active: boolean; overOtherApps?: boolean; microphone?: boolean }>;
   openOverlaySettings(): Promise<void>;
-  requestCallPermissions(): Promise<{ granted: boolean; microphone?: boolean; phone?: boolean }>;
+  requestCallPermissions(): Promise<{ granted: boolean; microphone?: boolean }>;
   addListener(event: 'join', listener: (data: { room: string; name: string }) => void): Promise<PluginListenerHandle>;
   addListener(event: 'hangup', listener: () => void): Promise<PluginListenerHandle>;
 }
@@ -59,7 +62,7 @@ export function reportDropInEnded(): void {
   });
 }
 
-/** The app joined a call: tell the phone, so a Drop In it answered is not rung again after 15 s. */
+/** The app joined a call: tell the device, so a Drop In it answered is not rung again after 15 s. */
 export function reportDropInJoined(room: string): void {
   const native = dropIn();
   if (!native) return;
@@ -69,7 +72,7 @@ export function reportDropInJoined(room: string): void {
 }
 
 /**
- * The phone's own Drop In state: whether it may open a call over other apps
+ * The device's own Drop In state: whether it may open a call over other apps
  * (Android's "Display over other apps"), and whether this APK is new enough to
  * ding by itself. Null off Android, or from an APK too old to say.
  */
@@ -85,22 +88,21 @@ export async function nativeDropInStatus(): Promise<{ overOtherApps: boolean } |
 }
 
 /**
- * Ask for the microphone and phone permissions a background Drop In needs on
- * Android: microphone to answer, phone (READ_PHONE_NUMBERS) so Telecom accepts
- * the self-managed call account. Null off Android or on an older APK.
+ * Ask for the one permission a background Drop In needs on Android: the
+ * microphone, so this device can answer an allowed call by itself over the
+ * SharedLLM WebRTC room. No phone permission is involved. Null off Android or
+ * on an older APK.
  */
 export async function requestDropInPermissions(): Promise<{
   granted: boolean;
   microphone: boolean;
-  phone: boolean;
 } | null> {
   const native = dropIn();
   if (!native) return null;
   try {
     const result = await native.requestCallPermissions();
     const microphone = result?.microphone === true;
-    const phone = result?.phone === true;
-    return { granted: microphone && phone, microphone, phone };
+    return { granted: microphone, microphone };
   } catch {
     return null;
   }

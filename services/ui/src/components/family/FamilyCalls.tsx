@@ -222,7 +222,7 @@ export default function FamilyCalls() {
           <div className="min-w-0">
             <h2 className="font-semibold text-slate-100">Call family</h2>
             <p className="mt-1 text-xs leading-relaxed text-slate-400">
-              Call the family group or one person. Phones with auto drop-in on answer by
+              Call the family group or one person. Devices with auto drop-in on answer by
               themselves; everyone else gets a ringing call to answer. You can keep using the rest
               of Jarvis while you talk.
             </p>
