@@ -104,11 +104,13 @@ from services.gateway import (
     email_routes,
     family_mesh,
     family_safety,
+    fast_announce,
     fast_bible,
     fast_garden,
     fast_lights,
     fast_media,
     fast_read,
+    fast_timer,
     fast_volume,
     firmware_routes,
     garden_routes,
@@ -6094,6 +6096,40 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
             if is_openai:
                 return _make_openai_response(garden_answer, selected_model, "garden")
             return _make_ollama_response(garden_answer, selected_model, "garden")
+
+    # Timers, alarms and reminders, and announcements: deterministic (fast_timer.py,
+    # fast_announce.py) and never needing the local AI, so they run ahead of the
+    # offline gate below: when the AI box is down "set a timer" and "announce that
+    # dinner is ready" still work, and only a question that needs the model gets
+    # the offline answer. Execution keeps every permission rule (whose timers,
+    # who may address the whole house); nothing is invented here.
+    if not grounded and (timer_ask := fast_timer.parse(query)) is not None:
+        try:
+            timer_answer = await fast_timer.handle(timer_ask, _execution_post, creds.model_dump())
+        except Exception as exc:
+            log.warning(f"[FastTimer] {timer_ask.kind} {timer_ask.type} of {query!r} failed: {exc}")
+            timer_answer = None
+        if timer_answer is not None:
+            log.info(f"[FastPath] MATCHED: intent='{timer_ask.kind} {timer_ask.type}' (timer/alarm, no model)")
+            await update_history(user_id, "user", query)
+            await update_history(user_id, "assistant", timer_answer)
+            if is_openai:
+                return _make_openai_response(timer_answer, selected_model, "timer")
+            return _make_ollama_response(timer_answer, selected_model, "timer")
+
+    if not grounded and (announce_ask := fast_announce.parse(query)) is not None:
+        try:
+            announce_answer = await fast_announce.handle(announce_ask, _execution_post, creds.model_dump())
+        except Exception as exc:
+            log.warning(f"[FastAnnounce] announcement {query!r} failed: {exc}")
+            announce_answer = None
+        if announce_answer is not None:
+            log.info("[FastPath] MATCHED: intent='announce' (announcement, no model)")
+            await update_history(user_id, "user", query)
+            await update_history(user_id, "assistant", announce_answer)
+            if is_openai:
+                return _make_openai_response(announce_answer, selected_model, "announce")
+            return _make_ollama_response(announce_answer, selected_model, "announce")
 
     # "Is the hall lamp on?" is answered from the device's state whenever the device is
     # clearly named, whatever the classifier scored: a misheard word ("on" heard as "ons")

@@ -15,7 +15,9 @@ switch. Three rules follow, and they are the design:
 
 1. **Deterministic first, model second.** Household verbs (lights, media, volume,
    timers, weather, "is the garage open") are answered by the gateway's fast paths
-   before any model is called. The model does language, not the lamp.
+   before any model is called. The model does language, not the lamp. The fast
+   paths never need the local AI: they still work while it is down (see
+   `docs/LOCAL_AI_OUTAGE.md`).
 2. **Never silence.** Every turn is acknowledged out loud: "One moment." if the
    answer has not started within 900 ms, "I didn't catch that." on an empty
    recording, "I can't reach the house right now." offline. A spinner is not an
