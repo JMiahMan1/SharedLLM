@@ -142,13 +142,19 @@ def _classify_calendar(cal: dict, settings: dict | None, caller: str) -> dict:
     out = dict(cal)
     ctype = str(out.get("calendar_type") or "").strip().lower()
     itype = str(out.get("integration") or out.get("type") or "").strip().lower()
-    name = str(out.get("name") or out.get("display_name") or "")
 
     if itype == "ical" or ctype == "external_feed":
         out["calendar_type"] = "external_feed"
         out["read_only"] = True
     elif itype == "nextcloud" or ctype == "nextcloud":
-        if caller and _match_name(caller, name):
+        # If calendar_type is explicitly set (private/family), respect it.
+        # Otherwise, Nextcloud calendars accessed through the caller's
+        # personal data provider are the caller's own (private by default).
+        if ctype in ("private", "family"):
+            out["calendar_type"] = ctype
+            if ctype == "private" and caller:
+                out["owner"] = caller
+        elif caller:
             out["calendar_type"] = "private"
             out["owner"] = caller
         else:
@@ -173,7 +179,7 @@ def _event_access(ctx: Any, ev: dict, settings: dict | None, caller: str) -> dic
     # nextcloud: classify by the calendar it lives on
     cal_name = str(ev.get("calendar") or "")
     entry = _classify_calendar(
-        {"integration": "nextcloud", "name": cal_name, "calendar_type": ev.get("calendar_type") or "family"},
+        {"integration": "nextcloud", "name": cal_name, "calendar_type": ev.get("calendar_type")},
         settings,
         caller,
     )
@@ -549,6 +555,20 @@ def _nextcloud_event_by_uid(client, uid: str):
         except Exception:
             continue
     return None
+
+
+def _nextcloud_event_by_uid_with_cal(client, uid: str):
+    """The (event, calendar_name) for the event with this UID, or (None, None)."""
+    for cal in client.principal().calendars():
+        if _is_noise_calendar(cal):
+            continue
+        try:
+            ev = cal.event_by_uid(uid)
+            if ev is not None:
+                return ev, str(cal.name or "")
+        except Exception:
+            continue
+    return None, None
 
 
 def _apply_update(ve, summary: str | None, start_time: str | None) -> None:
@@ -1402,9 +1422,15 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                 client = provider.calendar_client()
                 if req.event_id:
                     # One event, by UID (a repeating event goes as a series).
-                    ev = _nextcloud_event_by_uid(client, req.event_id)
+                    ev, cal_name = _nextcloud_event_by_uid_with_cal(client, req.event_id)
                     if ev is None:
                         raise LookupError("That event no longer exists.")
+                    entry = _classify_calendar(
+                        {"integration": "nextcloud", "name": cal_name}, settings, caller
+                    )
+                    access = calendar_entry_access(req.user_context, entry)
+                    if not access["can_delete"]:
+                        return f"Refused: {access['read_only_reason']}"
                     ev.delete()
                     return "Deleted the event."
                 calendars = client.principal().calendars()
@@ -1419,6 +1445,12 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                             ve = ev.vobject_instance.vevent
                             summary = ve.summary.value if hasattr(ve, "summary") else ""
                             if query_lower in summary.lower():
+                                entry = _classify_calendar(
+                                    {"integration": "nextcloud", "name": cal.name}, settings, caller
+                                )
+                                access = calendar_entry_access(req.user_context, entry)
+                                if not access["can_delete"]:
+                                    continue
                                 ev.delete()
                                 deleted_count += 1
                     except Exception:
@@ -1494,9 +1526,15 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
             def _update():
                 client = provider.calendar_client()
                 if req.event_id:
-                    ev = _nextcloud_event_by_uid(client, req.event_id)
+                    ev, cal_name = _nextcloud_event_by_uid_with_cal(client, req.event_id)
                     if ev is None:
                         raise LookupError("That event no longer exists.")
+                    entry = _classify_calendar(
+                        {"integration": "nextcloud", "name": cal_name}, settings, caller
+                    )
+                    access = calendar_entry_access(req.user_context, entry)
+                    if not access["can_edit"]:
+                        return f"Refused: {access['read_only_reason']}"
                     _apply_update(ev.vobject_instance.vevent, req.summary, req.start_time)
                     ev.save()
                     return "Updated the event."
@@ -1512,6 +1550,12 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                             ve = ev.vobject_instance.vevent
                             summary = ve.summary.value if hasattr(ve, "summary") else ""
                             if query_lower in summary.lower():
+                                entry = _classify_calendar(
+                                    {"integration": "nextcloud", "name": cal.name}, settings, caller
+                                )
+                                access = calendar_entry_access(req.user_context, entry)
+                                if not access["can_edit"]:
+                                    continue
                                 _apply_update(ve, req.summary, req.start_time)
                                 ev.save()
                                 updated_count += 1
