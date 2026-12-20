@@ -19757,6 +19757,59 @@ async def proxy_bible_streaks(request: Request):
     )
 
 
+@app.post("/api/bible/streak/freeze")
+async def proxy_bible_streak_freeze(request: Request):
+    """Spend the caller's one grace day to bridge a single missed day.
+
+    The bible service answers 400 when the streak is intact or too much was
+    missed, and 404 when the reader has no state at all; those are the reader's
+    own diagnoses and are passed through unchanged.
+    """
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "POST",
+        "/streak/freeze",
+        label="Failed to use the grace day",
+        params={"username": username},
+    )
+
+
+@app.get("/api/bible/encouragement/welcome-back")
+async def proxy_bible_welcome_back(request: Request):
+    """A welcome-back verse for the caller. No body or query is forwarded."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        "/encouragement/welcome-back",
+        label="Encouragement unavailable",
+        params={"username": username},
+    )
+
+
+@app.get("/api/bible/encouragement/streak-milestone/{days}")
+async def proxy_bible_streak_milestone(request: Request, days: int):
+    """The verse for a milestone. An undefined milestone is the bible service's 404."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        f"/encouragement/streak-milestone/{days}",
+        label="Encouragement unavailable",
+        params={"username": username},
+    )
+
+
+@app.get("/api/bible/encouragement/daily")
+async def proxy_bible_daily_encouragement(request: Request):
+    """A gentle verse for daily reminders, scoped to the caller."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        "/encouragement/daily",
+        label="Encouragement unavailable",
+        params={"username": username},
+    )
+
+
 @app.get("/api/bible/achievements")
 async def proxy_bible_achievements(request: Request):
     """Own badges. Shared badges for another reader come from /activity/summary."""

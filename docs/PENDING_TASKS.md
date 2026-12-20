@@ -34,17 +34,6 @@ disagree with the code, the code wins.
   `docs/MEDIA_OVERHAUL_QA.md` is 53/53 PASS today). Depends on: the device
   checks above. Owner: ui + gateway.
 
-### Bible encouragement verses + streak freeze are 404 in production (gateway + bible)
-
-The bible service implements the four routes (welcome-back, streak-milestone,
-daily encouragement, streak freeze) and the UI calls them, but the gateway has
-no proxy routes, so real clients get 404s (the e2e suite mocks them, which
-masks it). What can be done: add the four proxy routes in
-`services/gateway/main.py` next to the existing `/api/bible/*` proxies, and add
-one non-mocked check. Depends on: nothing. Owner: gateway. Cross-service:
-bible achievements already bank to geo stars, so encouragement/streaks should
-feed the same ledger consistently.
-
 ### Quiet hours beyond weather notices (execution)
 
 `in_quiet_hours` (10 PM–7 AM) gates weather notices only. Timers,
@@ -482,4 +471,5 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 - Reading-along plan groups shipped (bible `PlanGroup` tables + routes +
   gateway proxies).
 - Bible encouragement/streak-freeze: service + UI shipped (`a0095f238`);
-  gateway proxy routes still missing (P0 above).
+  gateway proxy routes shipped too (`/api/bible/streak/freeze` and
+  `/api/bible/encouragement/*`, pinned in `test_bible_proxy.py`).
