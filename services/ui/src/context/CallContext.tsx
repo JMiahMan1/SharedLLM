@@ -1021,7 +1021,7 @@ function CallOverlay({
                   <span className="text-xs leading-relaxed text-slate-400">
                     {unanswered
                       ? 'You can keep waiting - they can still join from Family > Calls - or hang up.'
-                      : 'Phones with auto drop-in answer by themselves; everyone else gets a ringing call.'}
+                      : 'Devices with auto drop-in answer by themselves; everyone else gets a ringing call.'}
                   </span>
                 </div>
               ) : peers.length === 0 && (

@@ -16,9 +16,11 @@ import androidx.core.app.Person;
 
 /**
  * The ongoing notification and foreground service of a family drop-in
- * ({@link DropInCall}). Its phoneCall + microphone type is what keeps the
- * WebView's microphone and speaker working while the screen is off or another
- * app is open. Hang up leaves the call.
+ * ({@link DropInCall}). Its microphone type is what keeps the WebView's
+ * SharedLLM/WebRTC microphone and speaker working while the screen is off or
+ * another app is open. No telephony or Telecom is involved: the call itself is
+ * a SharedLLM CallHub room, so this needs only RECORD_AUDIO. Hang up leaves the
+ * call.
  */
 public class DropInService extends Service {
     private static final String TAG = "DropInService";
@@ -65,23 +67,24 @@ public class DropInService extends Service {
         Notification notification = build(room, name == null ? "Family call" : name);
         boolean canRecord = Build.VERSION.SDK_INT < Build.VERSION_CODES.M
                 || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        if (!canRecord) {
+            // Without the microphone the drop-in cannot answer by itself: say so instead of starting
+            // a service Android would refuse, so the server's log explains the missed call.
+            DropInReport.send(this, room, "microphone_permission_missing",
+                    "RECORD_AUDIO is not granted; the call page needs microphone permission to answer by itself.");
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                int types = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL;
-                if (canRecord) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
-                startForeground(NOTIFICATION_ID, notification, types);
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
             } else {
                 startForeground(NOTIFICATION_ID, notification);
             }
-            if (!canRecord) {
-                DropInReport.send(this, room, "microphone_permission_missing",
-                        "RECORD_AUDIO is not granted; the call page needs microphone permission to answer by itself.");
-            }
         } catch (Exception e) {
-            // Refused (no active Telecom call to vouch for us): the call can
-            // still go ahead while the app is on screen, but not behind a
-            // locked screen. Said to the server, so a Drop In that drops is
-            // explained by the phone itself.
+            // Refused (Android would not let a microphone service start): the call can still go ahead
+            // while the app is on screen, but not behind a locked screen. Said to the server, so a Drop
+            // In that drops is explained by the device itself.
             Log.w(TAG, "foreground refused: " + e.getMessage());
             DropInReport.send(this, room, "microphone_refused",
                     e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage()));

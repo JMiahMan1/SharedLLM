@@ -15,13 +15,16 @@ import com.getcapacitor.annotation.Permission;
 
 /**
  * The web app's side of a background drop-in ({@link DropInCall}): native
- * says {@code join} (Telecom answered a ring) or {@code hangup} (Hang up on
- * the call notification); the web app says {@code ended} when its call is
- * over so the Telecom call and the foreground service end with it.
+ * says {@code join} (the device takes a ring over SharedLLM) or {@code hangup}
+ * (Hang up on the call notification); the web app says {@code ended} when its
+ * SharedLLM/WebRTC call is over so the foreground service ends with it.
+ *
+ * <p>Only the microphone is ever asked for: calling is between Jarvis users
+ * over the SharedLLM services, never over a phone line, so there is no phone
+ * permission and no Telecom call - tablets and desktops behave identically.
  */
 @CapacitorPlugin(name = "DropIn", permissions = {
-        @Permission(alias = "microphone", strings = {Manifest.permission.RECORD_AUDIO}),
-        @Permission(alias = "phone", strings = {Manifest.permission.READ_PHONE_NUMBERS})
+        @Permission(alias = "microphone", strings = {Manifest.permission.RECORD_AUDIO})
 })
 public class DropInPlugin extends Plugin {
     private static volatile DropInPlugin instance;
@@ -29,19 +32,13 @@ public class DropInPlugin extends Plugin {
     @Override
     public void load() {
         instance = this;
+        // A device that answers drop-ins by itself needs the microphone: ask once, on app open, so a
+        // ring that arrives later can be answered without anyone there to tap Allow.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
                 && getActivity() != null
-                && DropInCall.enabled(getContext())) {
-            boolean missingMic = getPermissionState("microphone") != PermissionState.GRANTED;
-            boolean missingPhone = getPermissionState("phone") != PermissionState.GRANTED;
-            if (missingMic && missingPhone) {
-                getActivity().requestPermissions(
-                        new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_PHONE_NUMBERS}, 0x0D1D);
-            } else if (missingMic) {
-                getActivity().requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 0x0D1D);
-            } else if (missingPhone) {
-                getActivity().requestPermissions(new String[]{Manifest.permission.READ_PHONE_NUMBERS}, 0x0D1D);
-            }
+                && DropInCall.enabled(getContext())
+                && getPermissionState("microphone") != PermissionState.GRANTED) {
+            getActivity().requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 0x0D1D);
         }
     }
 
@@ -72,7 +69,7 @@ public class DropInPlugin extends Plugin {
         if (plugin != null) plugin.notifyListeners("hangup", new JSObject(), false);
     }
 
-    /** The web app's call ended (or never started): end the Telecom call. */
+    /** The web app's call ended (or never started): end the foreground service. */
     @PluginMethod
     public void ended(PluginCall call) {
         new Handler(Looper.getMainLooper()).post(() -> {
@@ -97,44 +94,29 @@ public class DropInPlugin extends Plugin {
         result.put("active", DropInCall.isActive());
         result.put("overOtherApps", DropInCall.canOpenOverOtherApps(getContext()));
         result.put("microphone", getPermissionState("microphone") == PermissionState.GRANTED);
-        result.put("phone", getPermissionState("phone") == PermissionState.GRANTED);
         call.resolve(result);
     }
 
+    /** Ask for the only permission a Drop In needs: the microphone. */
     @PluginMethod
     public void requestCallPermissions(PluginCall call) {
         if (getPermissionState("microphone") != PermissionState.GRANTED) {
-            requestPermissionForAlias("microphone", call, "microphoneThenPhone");
-            return;
-        }
-        requestPhonePermission(call);
-    }
-
-    @PermissionCallback
-    private void microphoneThenPhone(PluginCall call) {
-        requestPhonePermission(call);
-    }
-
-    private void requestPhonePermission(PluginCall call) {
-        if (getPermissionState("phone") != PermissionState.GRANTED) {
-            requestPermissionForAlias("phone", call, "callPermissionsResult");
+            requestPermissionForAlias("microphone", call, "microphoneResult");
             return;
         }
         resolveCallPermissions(call);
     }
 
     @PermissionCallback
-    private void callPermissionsResult(PluginCall call) {
+    private void microphoneResult(PluginCall call) {
         resolveCallPermissions(call);
     }
 
     private void resolveCallPermissions(PluginCall call) {
-        JSObject result = new JSObject();
         boolean microphone = getPermissionState("microphone") == PermissionState.GRANTED;
-        boolean phone = getPermissionState("phone") == PermissionState.GRANTED;
+        JSObject result = new JSObject();
         result.put("granted", microphone);
         result.put("microphone", microphone);
-        result.put("phone", phone);
         call.resolve(result);
     }
 
