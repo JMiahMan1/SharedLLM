@@ -264,7 +264,7 @@ Schema (one JSON-encoded stream entry; values are stored as strings):
 | ``at`` | UTC ISO-8601 timestamp |
 | ``ts`` | Unix timestamp (seconds) |
 | ``source`` | ``telemetry.device_tracker`` |
-| ``transition`` | ``{"from":"away|home|unknown","to":"home|away"}`` |
+| ``transition`` | ``{"from":"away/home/unknown","to":"home/away"}`` |
 | ``dedupe_key`` | ``<event>:<device_id>:<minute-bucket>`` for idempotent consumers |
 
 Privacy/safety: the payload carries only the device id, label, kind, owner
