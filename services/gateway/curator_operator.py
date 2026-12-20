@@ -185,7 +185,7 @@ def _local_catalog_url(settings: dict[str, Any]) -> str:
 
 
 def _cloud_models_url(settings: dict[str, Any], provider_name: str) -> str:
-    """OpenAI-compatible /models URL for a cloud provider (catalog only)."""
+    """Chat-completions /models URL for a cloud provider (catalog only)."""
     base = llm_providers._cloud_base_url(settings, provider_name)
     return base.rsplit("/chat/completions", 1)[0].rstrip("/") + "/models"
 
@@ -992,27 +992,6 @@ async def run_turn(session_id: str, *, user: str, settings: dict[str, Any], prom
             "No eligible models available. Check the local model server is running and reachable "
             "(llm_local_url setting), and review the operator model policy."
         )
-    _audit(
-        "curator_operator.model_resolution",
-        user=user,
-        session_id=session_id,
-        resolved_model=primary.name,
-        resolved_provider=primary.provider,
-        selection_reason=reason,
-        chain=[c.name for c in chain],
-        chain_detail=[_candidate_log(c) for c in chain],
-    )
-    _emit_evaluation(
-        "model_routing",
-        {
-            "session_id": session_id,
-            "resolved_model": primary.name,
-            "resolved_provider": primary.provider,
-            "reason": reason,
-            "chain": [c.name for c in chain],
-        },
-    )
-
     fallbacks: list[dict[str, Any]] = []
     errors: list[str] = []
     for candidate in chain:
@@ -1035,6 +1014,32 @@ async def run_turn(session_id: str, *, user: str, settings: dict[str, Any], prom
             )
             continue
         from services.gateway.llm_providers import strip_thinking_blocks
+
+        # Audit the resolution AFTER a candidate actually answered, so the log
+        # reflects the model that really served the message (including any
+        # fallbacks taken), not just the initially resolved primary.
+        _audit(
+            "curator_operator.model_resolution",
+            user=user,
+            session_id=session_id,
+            resolved_model=candidate.name,
+            resolved_provider=candidate.provider,
+            selection_reason=reason,
+            chain=[c.name for c in chain],
+            chain_detail=[_candidate_log(c) for c in chain],
+            fallbacks=[f["model"] for f in fallbacks],
+        )
+        _emit_evaluation(
+            "model_routing",
+            {
+                "session_id": session_id,
+                "resolved_model": candidate.name,
+                "resolved_provider": candidate.provider,
+                "reason": reason,
+                "chain": [c.name for c in chain],
+                "fallbacks": [f["model"] for f in fallbacks],
+            },
+        )
 
         message = await append_message(
             session_id,
@@ -1143,9 +1148,9 @@ async def execute_tool(
 # --------------------------------------------------------------------------- #
 
 
-def _curator_call_sync(method: str, path: str, *, payload: dict[str, Any] | None = None, timeout: float = 15.0) -> tuple[int, dict[str, Any]]:
-    """Curator HTTP through the harness bridge seam (thread so tests can patch)."""
-    return _to_thread(_bridge._curator_http, method, path, payload=payload, timeout=timeout)
+async def _curator_call(method: str, path: str, *, payload: dict[str, Any] | None = None, timeout: float = 15.0) -> tuple[int, dict[str, Any]]:
+    """Curator HTTP through the harness bridge seam (async, test-patchable)."""
+    return await _bridge._curator_http(method, path, payload=payload, timeout=timeout)
 
 
 def _compact_job(entry: dict[str, Any]) -> dict[str, Any]:
@@ -1155,7 +1160,7 @@ def _compact_job(entry: dict[str, Any]) -> dict[str, Any]:
 
 async def _exec_list_jobs(args: dict[str, Any], *, user: str) -> tuple[str, dict[str, Any]]:
     limit = max(1, min(50, _int_value(args.get("limit", 20), 20)))
-    status, body = await _curator_call_sync("GET", f"/api/jobs?limit={limit}")
+    status, body = await _curator_call("GET", f"/api/jobs?limit={limit}")
     if status != 200:
         return "error", {"error": f"Curator returned {status}", "body": body}
     jobs = body.get("jobs") if isinstance(body, dict) else None
@@ -1166,12 +1171,12 @@ async def _exec_list_jobs(args: dict[str, Any], *, user: str) -> tuple[str, dict
 
 async def _exec_inspect_job(args: dict[str, Any], *, user: str) -> tuple[str, dict[str, Any]]:
     job_id = str(args["job_id"]).strip()
-    status, body = await _curator_call_sync("GET", f"/api/jobs/{job_id}")
+    status, body = await _curator_call("GET", f"/api/jobs/{job_id}")
     if status != 200:
         return "error", {"error": f"Curator returned {status}", "body": body}
     data: dict[str, Any] = {"job": body if isinstance(body, dict) else {"detail": body}}
     if _truthy(args.get("include_status")):
-        s_status, s_body = await _curator_call_sync("GET", f"/api/jobs/{job_id}/status")
+        s_status, s_body = await _curator_call("GET", f"/api/jobs/{job_id}/status")
         data["status"] = s_body if s_status == 200 else {"error": f"status returned {s_status}"}
     return "ok", data
 
@@ -1182,7 +1187,7 @@ async def _exec_read_events(args: dict[str, Any], *, user: str) -> tuple[str, di
     limit = max(1, min(200, _int_value(args.get("limit", 50), 50)))
     hide = "true" if _truthy(args.get("hide_heartbeats", True)) else "false"
     path = f"/api/jobs/{job_id}/events?after={after}&limit={limit}&hide_heartbeats={hide}"
-    status, body = await _curator_call_sync("GET", path)
+    status, body = await _curator_call("GET", path)
     if status != 200:
         return "error", {"error": f"Curator returned {status}", "body": body}
     return "ok", body
@@ -1192,7 +1197,7 @@ async def _exec_subscribe_job(args: dict[str, Any], *, user: str) -> tuple[str, 
     job_id = str(args["job_id"]).strip()
     kind = str(args.get("kind", "job_progress")).strip() or "job_progress"
     payload = {"job_id": job_id, "kind": kind, "session_id": str(args.get("session_id", "") or "")}
-    status, body = await _curator_call_sync("POST", "/api/subscriptions", payload=payload)
+    status, body = await _curator_call("POST", "/api/subscriptions", payload=payload)
     if status not in (200, 201):
         return "error", {"error": f"Curator returned {status}", "body": body}
     return "ok", body
@@ -1253,7 +1258,7 @@ async def _exec_submit_job(args: dict[str, Any], *, user: str) -> tuple[str, dic
         "privacy": "dev",
         "requested_by": f"curator_operator:{user}"[:64],
     }
-    status, body = await _curator_call_sync("POST", "/api/jobs", payload=payload, timeout=30.0)
+    status, body = await _curator_call("POST", "/api/jobs", payload=payload, timeout=30.0)
     if status not in (200, 202):
         return "error", {"error": f"Curator returned {status}", "body": body}
     job_id = str(body.get("job_id") or body.get("id") or "") if isinstance(body, dict) else ""
@@ -1276,7 +1281,7 @@ async def _exec_send_session_message(args: dict[str, Any], *, user: str) -> tupl
     }
     quoted = urllib.parse.quote(session_id, safe="")
     path = f"/api/session/{quoted}/synthetic?cwd={urllib.parse.quote(worktree, safe='')}"
-    status, resp = await _curator_call_sync("POST", path, payload=body, timeout=30.0)
+    status, resp = await _curator_call("POST", path, payload=body, timeout=30.0)
     if status not in (200, 202):
         return "error", {"error": f"Curator returned {status}", "body": resp}
     return "ok", resp
@@ -1288,7 +1293,7 @@ async def _exec_create_reminder(args: dict[str, Any], *, user: str) -> tuple[str
         value = str(args.get(key, "") or "").strip()
         if value:
             payload[key] = value
-    status, body = await _curator_call_sync("POST", "/api/reminders", payload=payload)
+    status, body = await _curator_call("POST", "/api/reminders", payload=payload)
     if status not in (200, 201):
         return "error", {"error": f"Curator returned {status}", "body": body}
     return "ok", body
@@ -1326,7 +1331,7 @@ async def _exec_write_progress(args: dict[str, Any], *, user: str) -> tuple[str,
 async def _exec_draft_review(args: dict[str, Any], *, user: str) -> tuple[str, dict[str, Any]]:
     """Build a draft review record. Drafts never post anything anywhere."""
     job_id = str(args["job_id"]).strip()
-    status, body = await _curator_call_sync("GET", f"/api/jobs/{job_id}")
+    status, body = await _curator_call("GET", f"/api/jobs/{job_id}")
     job = body if status == 200 and isinstance(body, dict) else {}
     draft = {
         "job_id": job_id,
@@ -1344,7 +1349,7 @@ async def _exec_review_decision(args: dict[str, Any], *, user: str) -> tuple[str
     if decision not in {"accept", "reject"}:
         raise OperatorError("decision must be 'accept' or 'reject'.")
     payload = {"decision": decision, "note": str(args.get("note", "") or "")}
-    status, body = await _curator_call_sync("POST", f"/api/jobs/{str(args['job_id']).strip()}/review", payload=payload, timeout=30.0)
+    status, body = await _curator_call("POST", f"/api/jobs/{str(args['job_id']).strip()}/review", payload=payload, timeout=30.0)
     if status != 200:
         return "error", {"error": f"Curator returned {status}", "body": body}
     return "ok", body
@@ -1352,7 +1357,7 @@ async def _exec_review_decision(args: dict[str, Any], *, user: str) -> tuple[str
 
 async def _exec_cancel_job(args: dict[str, Any], *, user: str) -> tuple[str, dict[str, Any]]:
     job_id = str(args["job_id"]).strip()
-    status, body = await _curator_call_sync("POST", f"/api/jobs/{job_id}/cancel", timeout=30.0)
+    status, body = await _curator_call("POST", f"/api/jobs/{job_id}/cancel", timeout=30.0)
     if status not in (200, 202):
         return "error", {"error": f"Curator returned {status}", "body": body}
     return "ok", body
