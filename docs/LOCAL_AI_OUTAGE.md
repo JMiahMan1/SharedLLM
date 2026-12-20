@@ -1,12 +1,11 @@
 # When the local AI is down: what still works, and what waits
 
-Jarvis's thinking brain (the local model on the household's own computer) can be
+The thinking brain (the local model running on the household computer) can be
 off, asleep, or unreachable. The gateway knows this from its own circuit breaker
 and a background probe, and reports it at `GET /api/status/local-ai` — no host
 names, no error text, only what is offline and what still works. The web app's
 `LocalAIBanner` is a thin informational line fed by that endpoint: it never
-disables input, buttons or fast paths, in the browser, the voice clients or the
-kiosk.
+disables a user's input, buttons, or fast paths (in the browser, the voice client's UI, or the kiosk).
 
 ## The contract
 
