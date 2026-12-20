@@ -216,6 +216,16 @@ captured positives/negatives. Owner: gateway + training box.
 - Guest flow: `guest` role exists in identity with no permissions; the invite
   flow (single-use links, chat-only web app, guest↔child controls) is design
   only. Depends on: native chat decision. Owner: identity + chat.
+- **Video app (YouTube and other platforms)** (`docs/VIDEO_APP_PLAN.md`,
+  updated 2026-12-19): build a dedicated Videos app that handles most public
+  video platforms (YouTube first) with its own internal subscriptions (no
+  external account required) and cached videos when requested. Reuse
+  execution's yt-dlp/safety/cast pipeline, add a new `video` service for
+  catalog/subscriptions/feed/progress/cache queue, gateway routes, and a
+  mobile-first UI. Decide open questions first: platform scope, per-person vs
+  shared subscriptions, cache policy/quality/storage/quota, legal/terms
+  posture, kids/Guardian policy, notifications, and phone offline downloads.
+  Owner: new `video` service + gateway + execution + ui.
 - `@Jarvis steps` chat command (health steps in chat; `docs/ACHIEVEMENTS.md`
   open item). Depends on: nothing. Owner: execution + health.
 - veg-servings challenge kind (`services/health/challenges.py` KINDS). Owner:
@@ -312,6 +322,16 @@ captured positives/negatives. Owner: gateway + training box.
 - Structured tracing + central sanitization: ADR 004 is still proposed
   (`docs/adr_004_structured_tracing_sanitizer.md`); adopting it would replace
   per-call-site redaction. Owner: gateway + common.
+- **Windows Jarvis desktop client** (`docs/WINDOWS_CLIENT_PLAN.md`, updated
+  2026-12-19): build a first-class Windows 10/11 desktop app around the
+  existing Jarvis UI and gateway APIs with secure sign-in/token storage, tray
+  presence, native Windows notifications, global push-to-talk voice overlay,
+  calls/screen sharing/media keys, signed auto-updates, and a decided
+  relationship to the separate `jarvis-guard` managed-PC service. Decide the
+  shell stack (Tauri v2 vs .NET/WebView2 vs Electron), v1 scope, installer and
+  signing/update path, Guard bundling, device/MDM model, notification privacy,
+  and offline behavior. Owner: desktop shell + ui + gateway + identity +
+  jarvis-guard + CI.
 
 ### Raven capability gaps
 

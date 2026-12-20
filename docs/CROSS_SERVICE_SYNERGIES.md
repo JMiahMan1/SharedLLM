@@ -241,6 +241,50 @@ garden-aware suggestions.
 allowlist. Small, safe, and it makes the garden + weather + announce services
 work as one household rhythm.
 
+## 14. Video subscriptions → on-request cache → cast/voice/family
+
+**Services:** video (new), execution, gateway, homehub, telemetry, identity, ui.
+
+**Already wired:** yt-dlp search/audio/video extraction and temporary MP4
+streaming in execution (`handlers/video.py`), `video_safety.py` safe
+search/blocklist/age screening, signed media URLs (`shared/media_token.py`),
+cast/TV/Roku handlers, push categories, and family-hub/chat cards.
+
+**Missing:** a dedicated Videos app/service (internal subscriptions, feed
+refresh, watch/progress, playlists), persistent on-request cache with
+quota/eviction, a cross-platform adapter/allowlist, the app UI, and Jarvis
+subscription/cache tools.
+
+**Next step:** settle the decisions in [VIDEO_APP_PLAN.md](VIDEO_APP_PLAN.md)
+(P1 "Video app (YouTube and other platforms)"), then phase 1 core browse/watch
+plus phase 2 internal subscriptions and phase 3 on-request cache/casting. Keep
+screening before every play and cache; no Google login or tracking; no
+hardcoded household or platform values.
+
+## 15. Windows desktop client → tray/push/voice/calls → Guard and MDM
+
+**Services:** Windows desktop shell (new), ui, gateway, identity, telemetry,
+homehub, `jarvis-guard`.
+
+**Already wired:** the responsive React UI and gateway APIs (auth, chat/family,
+calls WebRTC, voice listen/speak/STT, media player, calendar/notes/bible),
+ntfy push stream and notification preferences, MDM device registration and
+`/api/app-updates/windows*`, and the separate .NET 10 `jarvis-guard` service
+with its CI-built installer, lock screen, and Devices page row.
+
+**Missing:** a packaged Windows desktop shell around the existing UI, secure
+token storage, tray/global hotkey/toast notification/media-key/screen-share
+bridges, a signed signed update channel for the client, desktop device
+kind/capabilities in MDM, and a defined Guard/client installer/update
+relationship.
+
+**Next step:** settle the decisions in
+[WINDOWS_CLIENT_PLAN.md](WINDOWS_CLIENT_PLAN.md) (P2 "Windows Jarvis desktop
+client"), then phase 1 shell/login/device registration, phase 2 tray/toasts/
+deep links, phase 3 global voice and calls, and phase 5 signing/updates.
+Keep one shared UI and server contract; no forked desktop pages, no hardcoded
+household values, and no duplicate updater with Jarvis Guard.
+
 ---
 
 ## How to pick from this list
