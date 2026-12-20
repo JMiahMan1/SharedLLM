@@ -7,18 +7,23 @@ current network monitoring and device-registry behavior, see
 [NETWORK.md](NETWORK.md). Parts of this design landed differently or remain
 unimplemented; verify claims below against code before treating them as current.
 
-**Current state (re-verified 2026-12-18):**
+**Current state (re-verified 2026-12-19):**
 
-- The canonical device registry is `services/control_plane/network_devices.py`
-  (`router.db`, documented in [NETWORK.md](NETWORK.md)). A second, undocumented
-  registry lives in homehub (`services/homehub/registries.py`,
-  `/hub/network_devices`: name, user, device type, arrival/departure notify and
-  email flags), and `services/telemetry/device_tracker.py` reads a third
-  representation (Redis `device:registry:`). Picking one owner is an open
-  decision (tracked in `docs/PENDING_TASKS.md`).
-- `services/telemetry/device_tracker.py` is dead code: nothing imports or starts
-  it, and the endpoints it would post to (`CONTROL_PLANE_URL /api/email/send`,
-  `/api/automation/trigger`) do not exist.
+- Device-registry ownership is decided: the canonical device registry is
+  `services/control_plane/network_devices.py` (`router.db`, documented in
+  [NETWORK.md](NETWORK.md)); homehub (`services/homehub/registries.py`,
+  `/hub/network_devices`) is kept as the derived notification/preference store
+  (name, user, device type, arrival/departure notify and email flags) and is
+  not a second identity registry. The split is documented in
+  [NETWORK.md](NETWORK.md) § "Registry ownership (canonical vs. derived)".
+- `services/telemetry/device_tracker.py` is rewritten and wired into
+  telemetry's main lifecycle: it polls the control-plane network snapshot,
+  joins canonical identity with the homehub preferences, and emits
+  `device_arrival`/`device_departure` on the automation event bus (Redis
+  stream `automation:events`; schema in [NETWORK.md](NETWORK.md)). The old
+  dead endpoint calls (`CONTROL_PLANE_URL /api/email/send`,
+  `/api/automation/trigger`) and the duplicate Redis `device:registry:`
+  representation are removed; Redis keeps only operational presence state.
 - The email integration is a dead stub: `services/email/main.py` has no FastAPI
   app, no Dockerfile and no compose entry, while the gateway's
   `services/gateway/email_routes.py` is mounted and proxies to an identity
@@ -189,7 +194,7 @@ Device Tracker (telemetry/device_tracker.py) - monitors state changes
 
 | Key | Purpose | TTL |
 |-----|---------|-----|
-| `device:registry:{mac}` | Device info (name, user, type, prefs) | None |
+| ~~`device:registry:{mac}`~~ | Retired 2026-12-19: duplicate registry (identity lives in `router.db`, prefs in homehub); Redis keeps only operational presence keys | — |
 | `device:history:{mac}` | Arrival/departure log (list) | 90 days |
 | `device:presence:{mac}` | Current state (home/away) | None |
 | `email:settings:{user_id}` | SMTP config, templates, prefs | None |

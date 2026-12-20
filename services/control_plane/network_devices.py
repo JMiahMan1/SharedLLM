@@ -1,9 +1,12 @@
-"""Jarvis's own record of every device on the home network.
+"""Canonical device registry for every device on the home network.
 
-Stored in the same SQLite file as the router's log
-(``data/network/router.db``), so a device's MAC is the key and its alias,
-kind, make, model, owner and notes live next to the DNS lookups that helped
-identify it (docs/NETWORK.md).
+This is the single source of truth for device identity (MAC-keyed alias,
+kind, make, model, OS, owner, notes, first/last seen). Stored in the same
+SQLite file as the router's log (``data/network/router.db``) so identity
+lives next to the DNS lookups that helped identify it (docs/NETWORK.md).
+
+Notification preferences (arrival/departure notify/email) are NOT stored
+here; they live in HomeHub's derived preference store (``/hub/network_devices``).
 """
 from __future__ import annotations
 

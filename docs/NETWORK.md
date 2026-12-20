@@ -175,6 +175,26 @@ registry (``data/network/router.db``, ``devices`` table). An admin can give a
 device an alias and details (kind, make, model, OS, owner, notes) in Admin >
 Network; those hand-set values are never overwritten by detection.
 
+### Registry ownership (canonical vs. derived)
+
+- **Canonical device registry (identity):** ``services/control_plane/network_devices.py``
+  (``data/network/router.db``, ``devices`` table). This is the single source of
+  truth for a device's identity: MAC, alias, kind, make, model, OS, owner,
+  notes, first/last seen, and detection source/provenance. The control plane
+  API (``GET/PUT/DELETE /api/network/devices``, internal secret; proxied for
+  admins by the gateway) reads/writes this record.
+- **Derived notification/preference store:** HomeHub ``/hub/network_devices``
+  (``services/homehub/registries.py``). This store holds per-device
+  notification preferences and the owner's label: name, user, device type,
+  arrival/departure push-notify flags, and arrival/departure email flags. It is
+  keyed by MAC but is **not** a second identity registry; identity fields are
+  owned by the canonical registry above. Adapters join the two by normalized
+  MAC when a combined view is needed (``services/common/device_registry.py``).
+- **Retired duplicate:** the old Redis ``device:registry:*`` copy used by the
+  telemetry device tracker is retired. Redis keeps only operational presence
+  state (``device:presence:*``, ``device:last_seen:*``, ``device:history:*``),
+  which is a scoped cache/state, not a device registry.
+
 Identification runs each monitor pass and fills in only what is missing:
 
 - **MAC (OUI):** a locally administered (private) MAC is flagged and not
@@ -217,6 +237,42 @@ Set ``NETWORK_NEW_DEVICE_NOTICE=0`` to turn the notice off.
 
 API (admins only, proxied by the gateway): ``GET /api/network/devices``,
 ``PUT /api/network/devices/{mac}``, ``DELETE /api/network/devices/{mac}``.
+
+### Device presence events (automation event bus)
+
+``services/telemetry/device_tracker.py`` polls the control plane network
+snapshot and emits device presence transitions on the Redis automation event
+bus (stream ``automation:events``, configurable via
+``AUTOMATION_EVENTS_STREAM``; the stream is capped at ``AUTOMATION_EVENTS_MAXLEN``
+entries, default 2000). It is started by telemetry's main lifecycle.
+
+Events:
+
+- ``device_arrival`` — a MAC became present after being absent/unknown.
+- ``device_departure`` — a previously present MAC has been absent longer than
+  the debounce threshold (``DEVICE_AWAY_THRESHOLD_SECONDS``, default 300 s).
+
+Schema (one JSON-encoded stream entry; values are stored as strings):
+
+| Field | Meaning |
+|---|---|
+| ``event`` | ``device_arrival`` or ``device_departure`` |
+| ``device_id`` | Normalized MAC (lower-case, colon-separated) |
+| ``name`` | Alias/name label, or the MAC if unnamed |
+| ``kind`` | Device kind/type when known, else null |
+| ``owner`` | Owner/user id label when known, else null |
+| ``at`` | UTC ISO-8601 timestamp |
+| ``ts`` | Unix timestamp (seconds) |
+| ``source`` | ``telemetry.device_tracker`` |
+| ``transition`` | ``{"from":"away|home|unknown","to":"home|away"}`` |
+| ``dedupe_key`` | ``<event>:<device_id>:<minute-bucket>`` for idempotent consumers |
+
+Privacy/safety: the payload carries only the device id, label, kind, owner
+label, timestamps, and transition metadata — no IP addresses, hostnames, SSIDs,
+locations, browsing/DNS data, or other personal content. Dedupe/debounce
+prevents repeated emissions for the same transition; operational presence state
+is kept in scoped Redis keys (``device:presence:*``, ``device:last_seen:*``,
+``device:history:*``), not as a device registry.
 
 ## Limits
 
