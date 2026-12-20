@@ -334,4 +334,57 @@ public class LocalTimerStoreTest {
         assertEquals("", LocalTimerStore.ringing(context));
         assertFalse(LocalTimerStore.serverReachable(context));
     }
+
+    @Test
+    public void applyCancelledStatusStopsMatchingRingingTimer() {
+        assertTrue(LocalTimerStore.apply(context, record("t1", "active", iso(NOW + 60_000), 1)));
+        LocalTimerStore.setRinging(context, "t1");
+        assertEquals("t1", LocalTimerStore.ringing(context));
+
+        // Server cancelled this timer: must clear ringing state.
+        assertTrue(LocalTimerStore.apply(context, record("t1", "cancelled", iso(NOW + 60_000), 2)));
+        assertEquals("", LocalTimerStore.ringing(context));
+        assertEquals(LocalTimerRules.STATUS_CANCELLED,
+                LocalTimerRules.parse(LocalTimerStore.get(context, "t1")).status);
+    }
+
+    @Test
+    public void applyPausedStatusStopsMatchingRingingTimer() {
+        assertTrue(LocalTimerStore.apply(context, record("t1", "active", iso(NOW + 60_000), 1)));
+        LocalTimerStore.setRinging(context, "t1");
+
+        assertTrue(LocalTimerStore.apply(context, record("t1", "paused", iso(NOW + 60_000), 2)));
+        assertEquals("", LocalTimerStore.ringing(context));
+        assertEquals(LocalTimerRules.STATUS_PAUSED,
+                LocalTimerRules.parse(LocalTimerStore.get(context, "t1")).status);
+    }
+
+    @Test
+    public void applyNonActiveForDifferentTimerDoesNotStopCurrentRinging() {
+        assertTrue(LocalTimerStore.apply(context, record("ringing", "active", iso(NOW + 60_000), 1)));
+        assertTrue(LocalTimerStore.apply(context, record("other", "active", iso(NOW + 60_000), 1)));
+        LocalTimerStore.setRinging(context, "ringing");
+
+        // Cancelling a different timer must not silence the currently ringing one.
+        assertTrue(LocalTimerStore.apply(context, record("other", "cancelled", iso(NOW + 60_000), 2)));
+        assertEquals("ringing", LocalTimerStore.ringing(context));
+    }
+
+    @Test
+    public void applyActiveUpdateKeepsRingingMarker() {
+        assertTrue(LocalTimerStore.apply(context, record("t1", "active", iso(NOW + 60_000), 1)));
+        LocalTimerStore.setRinging(context, "t1");
+        // A newer active sync (e.g. metadata update) should not stop a ringing alarm.
+        assertTrue(LocalTimerStore.apply(context, record("t1", "active", iso(NOW + 120_000), 2)));
+        assertEquals("t1", LocalTimerStore.ringing(context));
+    }
+
+    @Test
+    public void silenceForServerUpdateClearsOnlyMatchingStoreRinging() {
+        LocalTimerStore.setRinging(context, "t1");
+        LocalAlarmRingService.silenceForServerUpdate(context, "t2");
+        assertEquals("t1", LocalTimerStore.ringing(context));
+        LocalAlarmRingService.silenceForServerUpdate(context, "t1");
+        assertEquals("", LocalTimerStore.ringing(context));
+    }
 }

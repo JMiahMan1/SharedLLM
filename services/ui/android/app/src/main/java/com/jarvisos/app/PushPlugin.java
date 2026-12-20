@@ -109,7 +109,11 @@ public class PushPlugin extends Plugin {
 
     @PluginMethod
     public void stopAlarm(PluginCall call) {
+        String id = call != null ? call.getString("id") : null;
+        // Stop the generic alarm/find-phone ringer (global).
         FindPhoneService.stop(getContext());
+        // Stop the local offline timer ring service (global or for a specific timer).
+        LocalAlarmRingService.stop(getContext(), id);
         call.resolve();
     }
 

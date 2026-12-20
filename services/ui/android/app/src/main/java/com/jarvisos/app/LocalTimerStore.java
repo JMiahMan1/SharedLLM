@@ -85,6 +85,7 @@ final class LocalTimerStore {
             Log.w(TAG, "ignoring a malformed timer_sync record");
             return false;
         }
+        boolean stopRinging = false;
         synchronized (LOCK) {
             SharedPreferences p = prefs(context);
             JSONObject all = records(p);
@@ -104,8 +105,22 @@ final class LocalTimerStore {
                 Log.w(TAG, "could not store timer " + r.timerId + ": " + e.getMessage());
                 return false;
             }
-            return true;
+            String ringingId = p.getString(KEY_RINGING, "");
+            stopRinging = r.timerId != null && r.timerId.equals(ringingId)
+                    && !LocalTimerRules.STATUS_ACTIVE.equals(r.status);
+            if (stopRinging) {
+                // Clear ringing marker now (inside lock) so no stale re-ring.
+                p.edit().putString(KEY_RINGING, "").apply();
+            }
         }
+        if (stopRinging) {
+            try {
+                LocalAlarmRingService.silenceForServerUpdate(context.getApplicationContext(), r.timerId);
+            } catch (Exception e) {
+                Log.w(TAG, "could not silence ringing timer " + r.timerId + ": " + e.getMessage());
+            }
+        }
+        return true;
     }
 
     /** The stored record JSON for one timer, or "" when unknown. */

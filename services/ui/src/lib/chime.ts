@@ -250,7 +250,7 @@ async function speakLabels(labels: string[]): Promise<void> {
 }
 
 /** Stop any currently looping browser or native APK alarm. */
-export function stopLoopingAlarm(): void {
+export function stopLoopingAlarm(id?: string): void {
   if (loopInterval) {
     clearInterval(loopInterval);
     loopInterval = null;
@@ -258,7 +258,7 @@ export function stopLoopingAlarm(): void {
   void import('../plugins/chatNotify')
     .then(({ default: ChatNotify }) => {
       if (typeof ChatNotify?.stopAlarm === 'function') {
-        void ChatNotify.stopAlarm().catch(() => {});
+        void ChatNotify.stopAlarm(id ? { id } : undefined).catch(() => {});
       }
     })
     .catch(() => {});

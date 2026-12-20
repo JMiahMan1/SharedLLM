@@ -47,7 +47,7 @@ const emit = () => {
  */
 const chimeLoop = async (): Promise<{
   startLoopingAlarm?: (sound?: string, emoji?: string, title?: string) => void;
-  stopLoopingAlarm?: () => void;
+  stopLoopingAlarm?: (id?: string) => void;
 }> => {
   try {
     const mod = await import('./chime');
@@ -57,6 +57,17 @@ const chimeLoop = async (): Promise<{
     };
   } catch {
     return {};
+  }
+};
+
+const stopNativeOnly = async (id?: string): Promise<void> => {
+  try {
+    const { default: ChatNotify } = await import('../plugins/chatNotify');
+    if (typeof ChatNotify?.stopAlarm === 'function') {
+      await ChatNotify.stopAlarm(id ? { id } : undefined).catch(() => {});
+    }
+  } catch {
+    // Native bridge unavailable (browser); web loop state handled by callers.
   }
 };
 
@@ -86,15 +97,26 @@ export const startRinging = (alarm: Omit<RingingAlarm, 'startedAt'>): void => {
 
 /** Stop one alarm everywhere; the loop goes quiet when nothing rings any more. */
 export const stopRinging = (id: string): void => {
-  if (!ringers.delete(id)) return;
-  if (ringers.size === 0) void chimeLoop().then((chime) => chime.stopLoopingAlarm?.());
-  emit();
+  const wasTracked = ringers.delete(id);
+  if (wasTracked) {
+    emit();
+  }
+  if (ringers.size === 0) {
+    // No tracked JS ringers remain: stop web loop and native alarm. This also
+    // covers native-started alarms that were never registered in the JS map.
+    void chimeLoop().then((chime) => chime.stopLoopingAlarm?.(id));
+  } else {
+    // Other JS ringers remain: keep the shared web loop, but still stop the
+    // native alarm for this specific id (it may be ringing natively).
+    void stopNativeOnly(id);
+  }
 };
 
 /** Stop everything (e.g. leaving a page, or a global "stop all" command). */
 export const stopAllRinging = (): void => {
-  if (ringers.size === 0) return;
+  const hadRingers = ringers.size > 0;
   ringers.clear();
+  if (hadRingers) emit();
+  // Always stop native/web loop even when JS map was empty (native-started ring).
   void chimeLoop().then((chime) => chime.stopLoopingAlarm?.());
-  emit();
 };
