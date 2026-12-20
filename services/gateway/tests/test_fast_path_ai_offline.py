@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
+from services.gateway import cache as gateway_cache
 from services.gateway import local_ai
 from services.gateway import main as gateway_main
 from services.gateway.intent_engine import IntentEngine
@@ -25,6 +26,14 @@ SECRET = "test-internal-secret"
 
 DEN_LAMP = {"entity_id": "light.den_lamp", "state": "off", "attributes": {"friendly_name": "Den Lamp"}}
 DEN_TV = {"entity_id": "media_player.den_tv", "state": "playing", "attributes": {"friendly_name": "Den TV"}}
+
+
+@pytest.fixture(autouse=True)
+def _clean_shared_settings_cache():
+    """Do not leak the partial fake settings response into the next test file."""
+    gateway_cache.invalidate_settings()
+    yield
+    gateway_cache.invalidate_settings()
 
 
 @pytest.fixture
