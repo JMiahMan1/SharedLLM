@@ -352,6 +352,25 @@ family brain/external AI by default.
 
 ---
 
+## 18. Curator operator chat → session reminders/subscriptions → Workspaces TODO/progress artifacts → model-agnostic orchestrator
+
+**Services:** alpaca-curator, gateway, workspace, ui, identity.
+
+**Already wired:** Curator reminders and durable job subscriptions/outbox
+(`curator/store.py`, `curator/notifier.py`), live OpenCode synthetic message
+injection (`OpenCodeClient.send_synthetic_message`), Curator job events/status,
+Workspaces artifact storage and permissions.
+
+**Missing:** server-side authenticated Curator chat backend proxy (no browser
+`CURATOR_TOKEN`), per-job and persistent operator chat UI, synchronized
+`curator/run-<job_id>/` run/TODO/progress artifacts with event-driven updates,
+and a model-agnostic orchestrator with dynamic model selection and human
+confirmation gates for high-impact actions.
+
+**Next step:** implement the four slices in
+[CURATOR_UI_WORKSPACES_PLAN.md](CURATOR_UI_WORKSPACES_PLAN.md): chat backend,
+Curator UI, Workspaces artifacts/sync/panel, then orchestrator pilot.
+
 ## How to pick from this list
 
 1. Safety and parity first (P0 items in

@@ -84,6 +84,7 @@ edit it by hand.
 
 ## Mobile
 
+- `docs/CURATOR_UI_WORKSPACES_PLAN.md`: approved design for per-job and operator chat on the Curator page, Workspaces TODO/progress artifacts, and model-agnostic orchestrator selection with human confirmation gates
 - `docs/JARVIS_OS.md`: Jarvis OS umbrella goal - local-first, Biblical-worldview apps plus the shared family brain and collaboration suite across Android/desktop/hub; portfolio map of what already exists, data architecture, quality gate, phases, and open decisions
 - `docs/JARVIS_OS_ROADMAP.md`: roadmap companion - review of current strengths/gaps, integration-spine contracts, end-to-end family use cases, milestones M0-M5 with exit criteria, and feature maturity playbook
 - `docs/MOBILE_OTA_UPDATES.md`: Android OTA bundle and APK update flow
