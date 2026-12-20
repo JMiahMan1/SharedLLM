@@ -61,6 +61,7 @@ edit it by hand.
 - `docs/MDM.md`: device management (MDM): tablet/phone awareness, ESPHome companion control/OTA, OS update policies, always-on VPN lockdown, Wi-Fi & CA cert provisioning, and audit log
 - `docs/VOICE_RECOGNITION.md`: recognising who speaks at a Home Assistant voice satellite
 - `docs/VOICE_PHONE.md`: the phone as a voice assistant (listen, think, answer out loud), the turn rules, and the on-device wake word (shipped)
+- `docs/LOCAL_AI_OUTAGE.md`: what works while the local AI is down — the AI-independent fast paths, the fail-fast offline answer, and the status endpoint the banner reads
 - `docs/THEMES.md`: Jarvis-wide theme packs, import/export, widget tinting
 
 ## Home, devices & voice
