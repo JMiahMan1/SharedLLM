@@ -14,27 +14,25 @@ vi.mock('../components/ui/confirmDialog', () => ({ confirmDialog: vi.fn(async ()
 const confirmMock = vi.mocked(confirmDialog);
 
 describe('RavenOpsPanel', () => {
-  it('starts a mission through the real missions endpoint', async () => {
+  it('creates a fix plan (plan-first, no execution) from the mission brief', async () => {
     let posted: unknown = null;
     server.use(
-      http.post('/api/raven/missions', async ({ request }) => {
+      http.post('/api/admin/fix-plans', async ({ request }) => {
         posted = await request.json();
         return HttpResponse.json({
-          status: 'SUCCESS',
-          mission: { id: 42, mission_type: 'user_task', status: 'queued', progress: 0, created_at: '2026-10-15T00:00:00Z', proposed_mission: 'x' },
+          status: 'planned',
+          plan: { id: 'afp_test1', status: 'awaiting_confirmation', title: 'Fix', brief: 'Check why the geo service restarts', plan: {}, discussion: [], created_at: 1, updated_at: 1 },
         });
       }),
-      // The live trace opens on success; keep it quiet.
-      http.get('/api/raven/missions/:id', () => HttpResponse.json({ id: 42, status: 'queued', output_log: '[]' })),
-      http.get('/api/raven/missions/:id/logs', () => HttpResponse.json({ logs: [] })),
+      http.get('/api/admin/fix-plans', () => HttpResponse.json({ plans: [] })),
     );
     const user = userEvent.setup();
     renderWithProviders(<RavenOpsPanel />);
 
     await user.type(await screen.findByLabelText('Mission brief'), 'Check why the geo service restarts');
-    await user.click(screen.getByRole('button', { name: /start mission/i }));
+    await user.click(screen.getByRole('button', { name: /create fix plan/i }));
 
-    await waitFor(() => expect(posted).toMatchObject({ query: 'Check why the geo service restarts' }));
+    await waitFor(() => expect(posted).toMatchObject({ brief: 'Check why the geo service restarts' }));
   });
 
   it('asks before dismissing a proposed fix', async () => {

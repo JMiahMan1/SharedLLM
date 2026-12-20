@@ -70,8 +70,9 @@ async def _transition(mission_id: int, from_status: str, to_status: str) -> None
 
 
 async def approve(creds: dict, params: dict) -> dict:
-    """Run the mission, exactly as Execute in Raven Ops does."""
+    """Run the mission after explicit admin confirmation (phone approve = confirmation)."""
     from services.gateway.main import dispatch_admin_mission
+    from services.gateway import admin_fix_plans as plans
 
     mission = await _waiting_mission(creds, params)
     mission_id = int(mission["id"])
@@ -82,9 +83,47 @@ async def approve(creds: dict, params: dict) -> dict:
             state = before.get("status") if before else "gone"
             raise HTTPException(
                 status_code=409, detail=f"Mission #{mission_id} waits for mission #{depends_on}, which is {state}")
+
+    # Record an explicit admin confirmation in the plan queue (plan-first audit).
+    actor = str(creds.get("user") or "admin")
+    existing = None
+    try:
+        for plan in await plans.list_plans(limit=200):
+            src = plan.get("source") or {}
+            if str(src.get("type")) == "proposed_fix" and int(src.get("mission_id") or 0) == mission_id:
+                if str(plan.get("status")) not in plans.TERMINAL:
+                    existing = plan
+                    break
+        if existing is None:
+            source = {
+                "type": "proposed_fix",
+                "mission_id": mission_id,
+                "target_container": mission.get("target_container"),
+                "error_summary": mission.get("error_summary"),
+                "proposed_mission": mission.get("proposed_mission"),
+            }
+            existing = await plans.create_plan(
+                brief=str(mission.get("proposed_mission") or "").strip() or f"Fix {mission.get('target_container') or 'service'}",
+                actor=actor,
+                title=f"Fix {mission.get('target_container') or 'service'}",
+                source=source,
+            )
+        if str(existing.get("status")) not in {"approved", "queued", "running", "done"}:
+            existing = await plans.mark_confirmed(plan_id=existing["id"], actor=actor)
+    except Exception as e:
+        log.warning("Could not record fix plan confirmation for mission #%s: %s", mission_id, e)
+        # Do not block an explicit admin approve because of plan-recording failure;
+        # the approval itself is the confirmation.
+
     await _transition(mission_id, "pending", "queued")
     try:
-        return await dispatch_admin_mission(mission_id, creds)
+        result = await dispatch_admin_mission(mission_id, creds)
+        try:
+            if existing:
+                await plans.mark_execution(plan_id=existing["id"], actor=actor, state="queued", mission_id=mission_id)
+        except Exception:
+            pass
+        return result
     except Exception:
         # Not enqueued: put it back so it can be approved again.
         try:

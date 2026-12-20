@@ -230,6 +230,7 @@ class TestResolveCurrentCodingModel:
 class TestExecuteRavenMissionModel:
     @pytest.mark.asyncio
     async def test_admin_fix_uses_current_settings_model_not_frozen(self):
+        """Confirmed execution must use the current settings model, not a frozen mission value."""
         from services.gateway import main as gateway_main
 
         missions = [
@@ -245,9 +246,6 @@ class TestExecuteRavenMissionModel:
 
         async def fake_get_all_settings():
             return settings
-
-        async def fake_resolve_identity(req):
-            return {"user": "default", "is_admin": True}
 
         job_payloads = []
 
@@ -267,14 +265,11 @@ class TestExecuteRavenMissionModel:
 
         with (
             patch.object(gateway_main, "get_all_settings", side_effect=fake_get_all_settings),
-            patch.object(gateway_main, "_resolve_identity_from_request", side_effect=fake_resolve_identity),
             patch.object(gateway_main, "borrow_http_client", return_value=mock_ctx),
             patch.object(gateway_main, "fetch_autonomous_protocols", new=AsyncMock(return_value="")),
             patch.object(gateway_main, "job_queue", FakeQueue()),
         ):
-            from fastapi import Request
-
-            request = MagicMock(spec=Request)
-            await gateway_main.execute_raven_mission(55, request)
+            # dispatch_admin_mission is the confirmed-execution primitive (plan confirm calls it).
+            await gateway_main.dispatch_admin_mission(55, {"user": "admin1", "is_admin": True})
 
         assert job_payloads[0][1]["model"] == "qwen3-6-35b-a3b-ud-iq4-nl-mtp"
