@@ -663,3 +663,109 @@ def test_link_hardware_does_not_mark_an_esphome_echo_as_kiosk():
     assert node.device_id == _SHOW
     assert node.is_kiosk is False
 
+
+
+# --- a possessive room name, said the way people say it ------------------------
+#
+# The hub's area is "Boy's Room" (id boy_s_room) but it is asked for as
+# "boys room". The index must resolve it, and the Echo in it must be found even
+# when its entities carry no area_id of their own (the device registry does).
+
+_BOY_ROOM_ECHO = "boys_room_echo"
+_BOY_ROOM_DEVICE = "c0ffee00c0ffee00c0ffee00c0ffee00"
+_BOY_ROOM_AREAS = [
+    {"area_id": "boy_s_room", "name": "Boy's Room", "aliases": []},
+    {"area_id": "den", "name": "Den", "aliases": []},
+    {"area_id": "kitchen", "name": "Kitchen", "aliases": []},
+]
+
+
+def _boy_room_states() -> list[dict]:
+    return _states(
+        {"entity_id": f"sensor.{_BOY_ROOM_ECHO}_drop_in", "state": "idle", "attributes": {}},
+        {"entity_id": f"button.{_BOY_ROOM_ECHO}_end_drop_in", "state": "unknown", "attributes": {}},
+        {"entity_id": f"event.{_BOY_ROOM_ECHO}_drop_in_result", "state": OLD, "attributes": {}},
+        {"entity_id": f"assist_satellite.{_BOY_ROOM_ECHO}", "state": "idle", "attributes": {}},
+    )
+
+
+def _boy_room_index() -> capability_index.CapabilityIndex:
+    return capability_index.CapabilityIndex(
+        [
+            {"entity_id": "sensor.kitchen_drop_in", "domain": "sensor", "area_id": "kitchen"},
+            {"entity_id": "sensor.den_drop_in", "domain": "sensor", "area_id": "den"},
+        ],
+        areas=_BOY_ROOM_AREAS,
+    )
+
+
+async def test_boys_room_selects_the_echo_whose_device_is_in_that_area(hub, monkeypatch):
+    """Entity area_id null: the device registry's area still says where the Echo is."""
+    hub.listed.return_value = _boy_room_states()
+    hub.registry.entities, hub.registry.devices = (
+        [{"entity_id": f"sensor.{_BOY_ROOM_ECHO}_drop_in", "device_id": _BOY_ROOM_DEVICE},
+         {"entity_id": f"assist_satellite.{_BOY_ROOM_ECHO}", "device_id": _BOY_ROOM_DEVICE}],
+        [{"id": _BOY_ROOM_DEVICE, "name": "Echo Dot 4 ABC123",
+          "configuration_url": "http://echo-dot-4-abc123.local/", "area_id": "boy_s_room"}],
+    )
+    hub.poll.side_effect = _result_poll("connected")
+    idx = _boy_room_index()
+    monkeypatch.setattr(capability_index, "routing_index", AsyncMock(return_value=idx))
+
+    result = await drop_in.handle_drop_in(_req(target_room="boys room"), _ctx())
+
+    assert result.status == "SUCCESS", result.message
+    hub.call.assert_awaited_once_with(
+        HUB, TOKEN, "esphome", "kitchen_drop_in", service_data={"target": "echo-dot-4-abc123"}
+    )
+    assert result.detail["target"] == _BOY_ROOM_ECHO
+
+
+async def test_boys_room_with_no_registries_matches_the_index_area(hub, monkeypatch):
+    """The index alone answers when the registries are empty: its sensor names the area."""
+    hub.listed.return_value = _boy_room_states()
+    hub.poll.side_effect = _result_poll("connected")
+    idx = capability_index.CapabilityIndex(
+        [{"entity_id": f"sensor.{_BOY_ROOM_ECHO}_drop_in", "domain": "sensor", "area_id": "boy_s_room"}],
+        areas=_BOY_ROOM_AREAS,
+    )
+    monkeypatch.setattr(capability_index, "routing_index", AsyncMock(return_value=idx))
+
+    result = await drop_in.handle_drop_in(_req(target_room="boys room"), _ctx())
+
+    assert result.status == "SUCCESS", result.message
+    hub.call.assert_awaited_once_with(
+        HUB, TOKEN, "esphome", "kitchen_drop_in", service_data={"target": _BOY_ROOM_ECHO}
+    )
+
+
+async def test_a_room_only_the_devices_know_still_finds_its_echo(hub, monkeypatch):
+    """"boys room" absent from the hub's areas: the Echo's own registry area still matches."""
+    hub.listed.return_value = _boy_room_states()
+    hub.registry.entities, hub.registry.devices = (
+        [{"entity_id": f"sensor.{_BOY_ROOM_ECHO}_drop_in", "device_id": _BOY_ROOM_DEVICE}],
+        [{"id": _BOY_ROOM_DEVICE, "name": "Echo Dot 4 ABC123", "area_id": "boy_s_room"}],
+    )
+    hub.poll.side_effect = _result_poll("connected")
+    monkeypatch.setattr(capability_index, "routing_index",
+                        AsyncMock(return_value=capability_index.CapabilityIndex([], areas=[])))
+
+    result = await drop_in.handle_drop_in(_req(target_room="boys room"), _ctx())
+
+    assert result.status == "SUCCESS", result.message
+    # The registry names the peer Echo even without a configuration_url.
+    hub.call.assert_awaited_once_with(
+        HUB, TOKEN, "esphome", "kitchen_drop_in", service_data={"target": "echo-dot-4-abc123"}
+    )
+
+
+async def test_a_room_nobody_has_still_fails_with_the_hubs_areas(hub, monkeypatch):
+    hub.listed.return_value = _boy_room_states()
+    monkeypatch.setattr(capability_index, "routing_index", AsyncMock(return_value=_boy_room_index()))
+
+    result = await drop_in.handle_drop_in(_req(target_room="garage"), _ctx())
+
+    assert result.status == "FAILURE"
+    assert result.message.startswith("Drop In not started: There is no area")
+    assert "Boy's Room" in result.message
+    hub.call.assert_not_awaited()

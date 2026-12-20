@@ -126,3 +126,46 @@ async def test_tv_stage_reads_owners_from_the_index(monkeypatch):
     monkeypatch.setattr(capability_index, "routing_index", routing_index)
     assert await tv_stage.ha_entity_platforms(HUB, "tok") == {
         "media_player.box_one": "roku", "media_player.samsung_kitchen_speaker": "music_assistant"}
+
+
+# --- possessive area names: "Boy's Room" is said "boys room" ----------------
+
+CHILD_ROOM_ENTITIES = [
+    {"entity_id": "media_player.child_room_speaker", "domain": "media_player",
+     "integration": "music_assistant", "platform": "music_assistant",
+     "area_id": "boy_s_room", "available": True, "abilities": ["announce"], "details": {}},
+]
+
+CHILD_ROOM_AREAS = [
+    {"area_id": "boy_s_room", "name": "Boy's Room", "aliases": []},
+    {"area_id": "den", "name": "Den", "aliases": ["Snug"]},
+]
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("Boy's Room", "boys room"),
+    ("Boys' Room", "boys room"),
+    ("Boy\u2019s Room", "boys room"),  # a curly apostrophe
+    ("BOY'S   ROOM", "boys room"),
+    ("boy_s_room", "boy s room"),  # an id keeps its separator; the name is the authority
+    ("boys room", "boys room"),
+])
+def test_norm_folds_possessive_apostrophes_into_the_word(text, expected):
+    assert capability_index.norm(text) == expected
+
+
+def test_area_id_for_matches_a_possessive_area_name_as_it_is_spoken():
+    idx = CapabilityIndex(CHILD_ROOM_ENTITIES, areas=CHILD_ROOM_AREAS)
+    assert idx.area_id_for("boys room") == "boy_s_room"
+    assert idx.area_id_for("Boy's Room") == "boy_s_room"
+    assert idx.area_id_for("boys' room") == "boy_s_room"
+    assert idx.area_id_for("the boys room") is None  # a leading article is still not the name
+    assert idx.require_area("boys room") == "boy_s_room"
+    assert idx.area_id_for("snug") == "den"  # ordinary aliases still resolve
+
+
+def test_an_unknown_room_still_raises_with_the_hubs_areas():
+    idx = CapabilityIndex(CHILD_ROOM_ENTITIES, areas=CHILD_ROOM_AREAS)
+    with pytest.raises(capability_index.UnknownAreaError) as exc:
+        idx.require_area("garage")
+    assert "Boy's Room" in str(exc.value) and "Den" in str(exc.value)
