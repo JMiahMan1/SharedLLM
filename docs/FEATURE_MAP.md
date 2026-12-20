@@ -136,7 +136,8 @@ disagree with this map, this map wins.
 | Bible reader (66 books, offline, focus mode, read-aloud) | Implemented | bible | `services/bible/main.py`; `ChapterReader.tsx`, `FocusReader.tsx`; `docs/BIBLE_STUDY.md` | — |
 | Reading plans (12) + reminders + streak freeze route | Implemented | bible | `plans.py`, `games/plans.json`, `reminders.py` | reminder quiet hours + sticky dismissal open |
 | Reading-along plan groups | Implemented | bible, gateway | `models.py` (`PlanGroup`), plan-group routes, `test_bible_groups.py` | — |
-| Jarvis study help (streaming ask, chips, child/teen/adult depths) | Implemented | bible | `study_ask.py`; `JarvisStudyThread.tsx` | workspace export + intent-routing phase still planned |
+| Jarvis study help (streaming ask, chips, child/teen/adult depths) | Implemented | bible | `study_ask.py`; `JarvisStudyThread.tsx` | workspace export still planned; study-aid generation + topic quizzes not built |
+| Voice Bible intent routing (look up / search / explain / notes / daily / memorize / quiz) | Implemented | gateway | `services/gateway/fast_bible.py`; `docs/BIBLE_STUDY.md` phase 7 | topic quizzes not built; grounded prompts never reach the fast path |
 | Study books import/reformat/read-aloud | Implemented | bible, storage | `epub_study.py`, `study_pdf.py`, `study_docx.py` | scanned PDFs need OCR |
 | Memorization (SRS ladder, 6 sets) | Implemented | bible | `memorize.py`; `games/memory_sets.json` | timed/chain challenge modes not built |
 | Quizzes/games (server-scored) | Implemented | bible | `games.py` (which_book, fill_blank, book_after, chapter_count, next_verse) | guess_the_verse / word_find / true-false not built |
