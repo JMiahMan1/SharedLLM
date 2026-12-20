@@ -458,8 +458,19 @@ async def _resolve_calendar_integrations(req: CalendarRequest, availability: dic
                 sk_enabled = False
                 sk_error = str(e)[:120]
 
-    ical_urls = settings.get("ical_urls") or []
-    ical_enabled = bool(ical_urls) and "ical" not in disabled
+    ical_urls = [u for u in (settings.get("ical_urls") or []) if u]
+    ical_visibility = (settings or {}).get("ical_feed_visibility") or {}
+    if not isinstance(ical_visibility, dict):
+        ical_visibility = {}
+
+    def _ical_feed_visible(url: str, idx: int) -> bool:
+        """An iCal feed is visible unless explicitly hidden in settings."""
+        val = ical_visibility.get(url, ical_visibility.get(str(idx), True))
+        return bool(val)
+
+    ical_enabled = bool(ical_urls) and "ical" not in disabled and any(
+        _ical_feed_visible(url, idx) for idx, url in enumerate(ical_urls)
+    )
 
     caller = _caller_username(req.user_context)
     private_connectors = _private_calendar_connectors(settings, caller)
@@ -668,10 +679,14 @@ def _ical_url_label(url: str, idx: int) -> str:
 
 
 def _ical_calendar_catalog(settings: dict) -> list[dict]:
-    urls = settings.get("ical_urls") or []
+    urls = [u for u in (settings.get("ical_urls") or []) if u]
+    visibility = (settings or {}).get("ical_feed_visibility") or {}
+    if not isinstance(visibility, dict):
+        visibility = {}
     out: list[dict] = []
     for idx, url in enumerate(urls):
-        if not url:
+        val = visibility.get(url, visibility.get(str(idx), True))
+        if not bool(val):
             continue
         label = _ical_url_label(str(url), idx)
         out.append({
@@ -681,6 +696,7 @@ def _ical_calendar_catalog(settings: dict) -> list[dict]:
             "integration": "ical",
             "type": "ical",
             "capabilities": {"read": True, "write": False, "delete": False},
+            "visible": True,
         })
     return out
 
@@ -961,13 +977,17 @@ def _parse_ics(text: str, lo: datetime, hi: datetime, calendar_name: str = "ical
 
 async def _read_ical(req, lo, hi) -> list[dict]:
     settings = (req.user_context.calendar_settings or {}) if getattr(req.user_context, "calendar_settings", None) else {}
-    urls = settings.get("ical_urls") or []
+    urls = [u for u in (settings.get("ical_urls") or []) if u]
     if not urls:
         return []
+    visibility = (settings or {}).get("ical_feed_visibility") or {}
+    if not isinstance(visibility, dict):
+        visibility = {}
     loop = asyncio.get_running_loop()
     out: list[dict] = []
     for idx, url in enumerate(urls):
-        if not url:
+        val = visibility.get(url, visibility.get(str(idx), True))
+        if not bool(val):
             continue
         label = _ical_url_label(str(url), idx)
         try:
