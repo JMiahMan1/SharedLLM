@@ -1,10 +1,12 @@
 # Unified login: Jarvis as the household's identity provider
 
-One sign-in for the whole house. Jarvis issues short-lived OAuth2 authorization
-codes (PKCE, S256), HomeHub delegates its "sign in with Home Assistant" flow to
-Jarvis, and Music Assistant ends up served by a login the person never has to
-type twice. Nothing long-lived ever leaves Jarvis, and no secret is ever placed
-in a redirect.
+One sign-in for the whole house. Jarvis issues short-lived OAuth2/OIDC
+authorization codes: public clients use PKCE (S256), confidential OIDC clients
+authenticate with a server-side secret (and may use PKCE too). HomeHub
+delegates its "sign in with Home Assistant" flow to Jarvis, Music Assistant
+ends up served by a login the person never has to type twice, and MailCow can
+use Identity as its `generic-oidc` provider. Nothing long-lived ever leaves
+Jarvis, and no secret is ever placed in a redirect.
 
 ## The shape of it
 
@@ -24,18 +26,62 @@ HomeHub -> POST Identity /api/oauth/token    (code + PKCE verifier + redirect_ur
   single-use code bound to client_id + S256 challenge + the validated
   redirect_uri), `POST /api/oauth/token` (form-encoded; redeems the code with
   the PKCE verifier **and the same redirect_uri** the code was issued for — a
-  mismatch is refused; returns a 15-minute HS256 JWT), `GET /api/oauth/userinfo`
-  (Bearer; resolves the user by the token's stable `uid` claim — never by a
-  username that may since have been renamed — and reports `username`,
-  `is_admin`, display `name`). A token whose account has been deleted gets a
-  `401` with `Bearer error="invalid_grant"`; the token endpoint likewise refuses
-  to sign a token for an account that no longer exists. The user's API key is
-  never handed to a client; every client is public and proves the flow with
-  PKCE (strict ASCII verifier; a code is never issued without a challenge).
+  mismatch is refused; returns a 15-minute HS256 access JWT), and
+  `GET /api/oauth/userinfo` (Bearer; resolves the user by the token's stable
+  `uid` claim — never by a username that may since have been renamed — and
+  reports `username`, `is_admin`, display `name`). A token whose account has
+  been deleted gets a `401` with `Bearer error="invalid_grant"`; the token
+  endpoint likewise refuses to sign a token for an account that no longer
+  exists. The user's API key is never handed to a client.
+
+  **OIDC support:** authorize accepts `response_type=code`, `scope`
+  (`openid`, `profile`, `email`), `state`, optional `nonce`, and optional
+  `code_challenge`/`code_challenge_method=S256`. Public clients must always
+  send a valid PKCE S256 challenge. Confidential clients authenticate at the
+  token endpoint with their `client_id` and `client_secret` using HTTP Basic
+  (`client_secret_basic`) or form fields (`client_secret_post`), never both;
+  comparisons are constant-time, and missing, wrong, or malformed credentials
+  get a safe `401 invalid_client` without echoing either the secret or the
+  Authorization header. Confidential clients may use PKCE optionally, or
+  require it with `pkce_required: true`; PKCE is verified whenever the issued
+  code carries a challenge. A successful token response always includes
+  `access_token`, `token_type: "Bearer"`, and `expires_in`; when `openid` was
+  requested it also includes a signed HS256 `id_token` with `iss` (the
+  configured issuer URL), `sub` (the user's stable numeric Identity id),
+  `aud` (client_id), `iat`, `exp`, and `nonce` when supplied. `profile` adds
+  `name` and `preferred_username`; `email` adds `email` and
+  `email_verified: true`. An `email` claim is issued only when the account's
+  stored `email` is non-empty and unique across Identity users
+  (case-insensitively); a missing or shared email is refused with a clear
+  `invalid_request`/userinfo error instead of linking the wrong mailbox. The
+  user profile (`UserCreate`, `UserUpdate`, `UserRead`), `POST /api/users`,
+  `PATCH /api/users/me`, `PATCH /api/users/{username}`, and the `user.email`
+  schema migration support storing this address. For legacy requests with no OIDC scopes, the access-token claims
+  (`iss: "jarvis-identity"`, `sub` = username, `uid`, `name`, `is_admin`) and
+  userinfo response remain unchanged, so existing HomeHub/Music Assistant/
+  Curator/Alpaca/Jarvis UI flows keep working.
+
+  OIDC discovery is public at `GET /.well-known/openid-configuration` and
+  `GET /api/oauth/.well-known/openid-configuration`. It advertises the
+  configured issuer and derived endpoints:
+  `{issuer}/oauth/authorize` (UI page), `{issuer}/api/oauth/token`, and
+  `{issuer}/api/oauth/userinfo`, plus `response_types_supported: ["code"]`,
+  `response_modes_supported: ["query"]`,
+  `grant_types_supported: ["authorization_code"]`,
+  `scopes_supported: ["openid", "profile", "email"]`,
+  `id_token_signing_alg_values_supported: ["HS256"]`,
+  `token_endpoint_auth_methods_supported: ["client_secret_basic",
+  "client_secret_post", "none"]`, and `code_challenge_methods_supported:
+  ["S256"]`. There is no `jwks_uri`: tokens use the shared HS256 secret and
+  are verified directly by Identity. Discovery and `openid` token exchange
+  fail fast with a clear `500` when no issuer is configured; there is no
+  hardcoded fallback host or address.
+
   Every refusal is audited (`oauth.*` events) and counted (per-IP on the token
   endpoint; the IP is the real caller's when the gateway forwards it with the
   stack's internal secret, otherwise the direct peer — same trusted mechanism
-  the rest of Identity uses).
+  the rest of Identity uses). Form bodies, client secrets, Basic headers, and
+  signed tokens are never logged.
 * **HomeHub** (`services/homehub/ha_auth_sso.py` + `ha_auth_api.py`): when
   Identity and the Jarvis UI are configured and the `jarvis_identity` provider
   is active, `GET /auth/authorize` redirects to the Jarvis UI instead of
@@ -55,7 +101,17 @@ HomeHub -> POST Identity /api/oauth/token    (code + PKCE verifier + redirect_ur
 * **Gateway** (`services/gateway/main.py`): `POST /api/oauth/authorize`
   (proxy; forwards the caller's own key and, like the other Identity proxies,
   the caller's real IP under the internal secret; a malformed JSON body is a
-  `400`, not a `500`), and admin-only
+  `400`, not a `500`). The public OIDC paths are also proxied without an
+  API-key gate: `POST /api/oauth/token` (raw
+  `application/x-www-form-urlencoded` body forwarded verbatim, including
+  HTTP Basic Authorization, preserving Identity's status, JSON/text body, and
+  `Cache-Control`/`WWW-Authenticate` headers), `GET /api/oauth/userinfo`
+  (Bearer Authorization passed through, same status/body/header preservation),
+  and `GET /.well-known/openid-configuration` (plus
+  `GET /api/oauth/.well-known/openid-configuration`) for discovery. The
+  gateway forwards the caller's real IP and internal secret for the same
+  trusted rate-limit attribution as authorize, and never logs token/form
+  bodies, Basic headers, or client secrets. Also admin-only
   `GET/POST /api/media/music-assistant/hub-link[/status]` so the UI can see
   and (re)make the Music Assistant <-> HomeHub link without ever seeing a
   token. The hub's link status counts Music Assistant as linked **only when a
@@ -64,23 +120,40 @@ HomeHub -> POST Identity /api/oauth/token    (code + PKCE verifier + redirect_ur
   cannot be read) is reported as not linked, and the Connect button stays
   reachable so an admin can re-point it.
 * **UI**: `/oauth/authorize` page (public; sends an unsigned browser to
-  `/login?next=...`; only ever redirects to the `redirect_uri` the server
-  validated and returned — never to one from the query string, and only to
-  `http:`/`https:` targets), the accounts card's "Home Assistant sign-in"
-  section (connect/reconnect + the loopback warning + the reason SSO is
-  unavailable), and the Music Assistant tile copy.
+  `/login?next=...` with the whole request preserved; forwards
+  `response_type`, `scope`, and `nonce` to Identity; keeps PKCE optional so
+  confidential clients can authorize without a challenge while Identity
+  enforces S256 for public clients; rejects unsupported response types and
+  non-S256 methods locally; only ever redirects to the `redirect_uri` the
+  server validated and returned — never to one from the query string, and
+  only to `http:`/`https:` targets), the accounts card's "Home Assistant
+  sign-in" section (connect/reconnect + the loopback warning + the reason SSO
+  is unavailable), and the Music Assistant tile copy.
 
 ## Configuration (no secrets in the repo)
 
 | Setting | Where | Meaning |
 | --- | --- | --- |
-| `OAUTH_CLIENTS_JSON` | Identity env | The client registry: `{ "<client_id>": {"name": ..., "redirect_uris": [...]} }`. Replaces the built-in defaults entirely. |
+| `OAUTH_CLIENTS_JSON` | Identity env | The client registry: `{ "<client_id>": {"name": ..., "redirect_uris": [...], "client_secret": "...", "confidential": true, "pkce_required": false} }`. `client_secret`/`confidential`/`pkce_required` are optional; `client_secret` opts into a confidential client and must never be committed, logged, or returned. Replaces the built-in defaults entirely. |
 | `oauth_clients` | Identity Settings store | Same registry, stored; used when the env var is unset. |
-| `OAUTH_TOKEN_SECRET` | Identity env | HS256 signing secret (>= 32 chars). Unset: generated once (under a lock, so concurrent first requests cannot race duplicate rows) and persisted in the `oauth_token_secret` setting. |
+| `OAUTH_TOKEN_SECRET` | Identity env | HS256 signing secret used for both access tokens and OIDC `id_token` (>= 32 chars). Unset: generated once (under a lock, so concurrent first requests cannot race duplicate rows) and persisted in the `oauth_token_secret` setting. |
+| `OAUTH_ISSUER_URL` | Identity env | Public base URL of this Jarvis Identity deployment, with no trailing path beyond the deployment base (e.g. `https://jarvis.example.test`). Used as the OIDC `iss` and to derive the discovery document's `authorization_endpoint`, `token_endpoint`, and `userinfo_endpoint`. No hardcoded default or host fallback: discovery and `openid` token exchange fail clearly when unset. |
+| `oauth_issuer_url` | Identity Settings store | Stored fallback for `OAUTH_ISSUER_URL`, same meaning and URL validation. |
 | `JARVIS_UI_URL` | shared config (Identity + HomeHub) | Where a browser reaches the Jarvis UI; HomeHub redirects there, and the `jarvis_ui` client's redirect is registered from it. When unset it falls back to `JARVIS_HOST` — the operator-configured public address of Jarvis, the same origin that serves the UI. It is never derived from a request header. If neither is set, the hub keeps its local password form only and the hub's link status reports why. |
 | `IDENTITY_SVC_URL` | HomeHub env/config | Already existed; HomeHub calls Identity's token/userinfo endpoints there. |
 
-Built-in defaults (no secrets, safe on a fresh install): `homehub`
+Client registry rules: an entry with a non-empty `client_secret` is
+confidential (`confidential` may be set explicitly but is inferred from the
+secret); a confidential client without a secret, or a public client carrying a
+secret, is rejected when the registry loads without echoing the value. Public
+clients (the built-in defaults and entries without a secret) always require
+PKCE S256; `pkce_required: false` is rejected for a public client. A
+confidential client defaults to optional PKCE and may set
+`pkce_required: true` to enforce it. `client_secret` is stripped from all
+responses, audits, and logs.
+
+Built-in defaults (no secrets, public PKCE clients, safe on a fresh install):
+`homehub`
 (`http://homehub:8123/auth/sso/callback`, loopback, and **whatever
 `services/hub_url.py` derives as the hub's own address** — the same
 `HOMEHUB_EXTERNAL_URL` / `EXECUTION_EXTERNAL_HOST`+`HOMEHUB_PORT` /
@@ -100,36 +173,42 @@ Redirect matching is exact, with two documented exceptions:
   time).
 * An RFC 8252 loopback registration written without a port accepts any port.
 
-## MailCow/SOGo (planned; full OIDC SSO chosen)
+## MailCow/SOGo (full OIDC SSO through `generic-oidc`)
 
-The same Identity OAuth2 foundation is the user/auth authority for the Jarvis
-Mail platform: link existing MailCow accounts to Identity users and store
-provider credentials encrypted in Identity.
+The same Identity service is the user/auth authority for the Jarvis Mail
+platform. **Full Jarvis Identity OIDC SSO through MailCow `generic-oidc`** is
+the implemented path, not local-login-only. Register MailCow as a confidential
+OIDC client (server-side secret only, never committed or logged; optional
+PKCE; redirect URI set to the MailCow OIDC callback):
 
-Chosen path (2026-12-20): **full Jarvis Identity OIDC SSO through MailCow
-`generic-oidc`**, not local-login-only. MailCow/SOGo currently uses local
-mailbox-password auth and supports `generic-oidc`, `keycloak`, and `ldap` as
-external identity providers.
+```json
+{
+  "<mailcow-client-id>": {
+    "name": "MailCow",
+    "redirect_uris": ["<mailcow-oidc-callback-uri>"],
+    "client_secret": "<server-side secret>",
+    "confidential": true,
+    "pkce_required": false
+  }
+}
+```
 
-Identity's current OAuth2 flow is optimized for public PKCE clients (HomeHub,
-Music Assistant, Curator, Alpaca). To act as an OIDC provider for MailCow it
-also needs:
-
-- confidential-client registration with a client secret (server-side config
-  only, never committed or logged) and optional PKCE;
-- standards-compatible authorization-code exchange returning an `id_token`
-  plus access token, with `nonce` support;
-- userinfo/ID-token claims MailCow requires: stable unique `sub`, unique
-  email, display name/username, and configured scope handling;
-- gateway/public exposure for token/userinfo endpoints and an authorize page
-  that carries the full request through sign-in.
+Point `OAUTH_ISSUER_URL` (or `oauth_issuer_url`) at the public Jarvis base URL
+and configure MailCow `generic-oidc` with the discovery URL/issuer,
+client id/secret, and scopes `openid profile email`; MailCow uses the standard
+`/api/oauth/authorize` flow via the UI `/oauth/authorize` page and exchanges at
+`/api/oauth/token` on the public gateway. Identity returns `id_token` +
+`access_token` with stable `sub` and unique `email`; the account must have a
+non-empty, unique email in Identity before it can receive `email` claims.
 
 Rollout is staged to avoid lockout: configure MailCow `generic-oidc` with
-force-SSO off, verify with a test mailbox, then switch existing mailboxes while
-preserving their local SQL password; rollback switches auth source back to
-local MailCow auth. IMAP/SMTP continue to use mailbox/app passwords; no forced
-SSO until the full flow is verified. See
-[MAIL_PLATFORM_PLAN.md](MAIL_PLATFORM_PLAN.md) for the full plan.
+force-SSO off, verify the discovery/authorize/token/userinfo flow with a test
+mailbox, then switch real mailboxes while preserving their local SQL
+password/credential record. Rollback switches the auth source back to local
+MailCow auth; local mailbox passwords and IMAP/SMTP app passwords are not
+removed or replaced by SSO. Do not enable forced SSO until the full flow and
+rollback path are verified. See [MAIL_PLATFORM_PLAN.md](MAIL_PLATFORM_PLAN.md)
+for the full plan.
 
 ## What deliberately did not change
 

@@ -1,27 +1,34 @@
 # services/identity/oauth.py
-"""OAuth2 authorization-code + PKCE, so Jarvis is its own identity provider.
+"""OAuth2 authorization-code + PKCE and OIDC, so Jarvis is its own identity provider.
 
 The unified login (docs/UNIFIED_LOGIN.md): a household client (HomeHub,
-Alpaca, Curator, the Jarvis UI itself) sends the browser to the UI's
-``/oauth/authorize`` page. That page uses the already-signed-in browser's API
-key to buy a **short-lived, single-use authorization code** here, bound to a
-PKCE S256 challenge the client generated. The client exchanges code + its own
-verifier at ``/api/oauth/token`` for a 15-minute access token (a signed JWT),
-and reads who the user is at ``/api/oauth/userinfo``.
+Alpaca, Curator, the Jarvis UI itself, or a confidential OIDC client such as
+MailCow) sends the browser to the UI's ``/oauth/authorize`` page. That page
+uses the already-signed-in browser's API key to buy a **short-lived, single-use
+authorization code** here, bound to a PKCE S256 challenge the client generated
+(or, for a confidential client, optionally to PKCE or to client-secret
+authentication). The client exchanges code (and verifier/secret) at
+``/api/oauth/token`` for a 15-minute access token (a signed JWT); an OIDC
+request with ``scope`` including ``openid`` also receives an ``id_token``.
+The client reads who the user is at ``/api/oauth/userinfo``.
 
 What this module deliberately never does:
 
 * hand out a long-lived API key. The key stays in the browser; a client gets
   a code it can trade once, then a token that dies in fifteen minutes.
-* keep a client secret. Every client here is public (a browser app, a CLI, a
-  companion hub) and proves possession of the flow with PKCE, so the registry
-  holds no secret to commit or leak.
-* accept ``plain`` PKCE or a missing challenge: every client must use S256.
+* keep a client secret in source or a log line. Public clients prove the flow
+  with PKCE and have no secret; confidential clients come from configuration
+  and authenticate over Basic or form-post client auth, compared in constant
+  time.
+* accept ``plain`` PKCE. PKCE is always S256 when used, and required for
+  public clients.
 
 The client registry is configuration, not code: ``OAUTH_CLIENTS_JSON`` (an
 environment variable) or the ``oauth_clients`` GlobalSetting replaces the
-built-in defaults entirely. The defaults name the household's clients and the
-addresses they are expected to call back to; no secret is in any of them.
+built-in defaults entirely. The built-in defaults name the household's public
+clients and the addresses they are expected to call back to; no secret is in
+any of them. The OIDC issuer URL comes from ``OAUTH_ISSUER_URL`` or the
+``oauth_issuer_url`` GlobalSetting - never a hardcoded host.
 
 The access-token signing secret comes from ``OAUTH_TOKEN_SECRET`` when set,
 and is otherwise generated once and persisted in the ``oauth_token_secret``
@@ -41,6 +48,7 @@ import os
 import secrets
 import threading
 import time
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
 
@@ -57,8 +65,15 @@ CODE_TTL_S = 60
 #: result of a sign-in exchange, not a session. Nothing here issues anything
 #: long-lived.
 ACCESS_TOKEN_TTL_S = 900
-#: The ``iss`` claim, and what ``/api/oauth/userinfo`` checks it against.
+#: The access-token ``iss`` claim, kept for existing non-OIDC clients.
 ISSUER = "jarvis-identity"
+#: OIDC scopes this provider understands; legacy clients send no scope and keep
+#: the original access-token/userinfo shape.
+OIDC_SCOPES = ("openid", "profile", "email")
+_OIDC_SCOPE_SET = frozenset(OIDC_SCOPES)
+#: Where the public OIDC issuer URL is configured (env wins over setting).
+ISSUER_ENV = "OAUTH_ISSUER_URL"
+ISSUER_SETTING = "oauth_issuer_url"
 #: Hosts that mean "this machine" for the RFC 8252 loopback redirect rule.
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 
@@ -100,10 +115,27 @@ def default_clients() -> dict[str, dict[str, Any]]:
         "homehub": {
             "name": "HomeHub (Home Assistant companion)",
             "redirect_uris": hub_redirects,
+            "confidential": False,
+            "pkce_required": True,
         },
-        "alpaca": {"name": "Alpaca", "redirect_uris": ["http://127.0.0.1/oauth/callback"]},
-        "curator": {"name": "Curator", "redirect_uris": ["http://127.0.0.1/oauth/callback"]},
-        "jarvis_ui": {"name": "Jarvis UI", "redirect_uris": []},
+        "alpaca": {
+            "name": "Alpaca",
+            "redirect_uris": ["http://127.0.0.1/oauth/callback"],
+            "confidential": False,
+            "pkce_required": True,
+        },
+        "curator": {
+            "name": "Curator",
+            "redirect_uris": ["http://127.0.0.1/oauth/callback"],
+            "confidential": False,
+            "pkce_required": True,
+        },
+        "jarvis_ui": {
+            "name": "Jarvis UI",
+            "redirect_uris": [],
+            "confidential": False,
+            "pkce_required": True,
+        },
     }
     ui_url = ui_base_url()
     if ui_url:
@@ -176,8 +208,170 @@ def load_clients(session: Session) -> tuple[dict[str, dict[str, Any]], str]:
                     "* may only extend the path of a complete http(s) origin (see docs/UNIFIED_LOGIN.md).",
                     status=500,
                 )
-        clients[str(client_id)] = {"name": str(entry.get("name") or client_id), "redirect_uris": [str(u) for u in uris]}
+        raw_secret = entry.get("client_secret")
+        if raw_secret is not None and (not isinstance(raw_secret, str) or not raw_secret.strip()):
+            raise OAuthError(
+                "server_error",
+                f"OAuth client {client_id!r} in {source} has an invalid client_secret: it must be a non-empty string.",
+                status=500,
+            )
+        confidential_raw = entry.get("confidential")
+        if confidential_raw is not None and not isinstance(confidential_raw, bool):
+            raise OAuthError(
+                "server_error",
+                f"OAuth client {client_id!r} in {source} has a non-boolean confidential flag.",
+                status=500,
+            )
+        confidential = confidential_raw if confidential_raw is not None else raw_secret is not None
+        if confidential and raw_secret is None:
+            raise OAuthError(
+                "server_error",
+                f"OAuth client {client_id!r} in {source} is confidential and needs a non-empty client_secret.",
+                status=500,
+            )
+        if not confidential and raw_secret is not None:
+            raise OAuthError(
+                "server_error",
+                f"OAuth client {client_id!r} in {source} is public but has a client_secret; "
+                "mark it confidential or remove the secret.",
+                status=500,
+            )
+        pkce_raw = entry.get("pkce_required")
+        if pkce_raw is not None and not isinstance(pkce_raw, bool):
+            raise OAuthError(
+                "server_error",
+                f"OAuth client {client_id!r} in {source} has a non-boolean pkce_required flag.",
+                status=500,
+            )
+        if confidential:
+            # Confidential clients may rely on their secret; PKCE is opt-in.
+            pkce_required = bool(pkce_raw)
+        else:
+            if pkce_raw is False:
+                raise OAuthError(
+                    "server_error",
+                    f"OAuth client {client_id!r} in {source} is public, so PKCE S256 is required "
+                    "and pkce_required cannot be false.",
+                    status=500,
+                )
+            pkce_required = True
+        normalized: dict[str, Any] = {
+            "name": str(entry.get("name") or client_id),
+            "redirect_uris": [str(u) for u in uris],
+            "confidential": confidential,
+            "pkce_required": pkce_required,
+        }
+        if confidential:
+            normalized["client_secret"] = raw_secret
+        clients[str(client_id)] = normalized
     return clients, source
+
+
+# -- OIDC scopes, issuer and discovery ---------------------------------------------------------
+
+def parse_scope(raw: str | None) -> tuple[str, ...]:
+    """Validated, de-duplicated OIDC scope tuple; legacy blank -> ()."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, str):
+        raise OAuthError("invalid_scope", "scope must be a space-delimited string", status=400)
+    text = raw.strip()
+    if not text:
+        return ()
+    if len(text) > 2048:
+        raise OAuthError("invalid_scope", "scope is too long", status=400)
+    scopes: list[str] = []
+    for item in text.split():
+        if item not in _OIDC_SCOPE_SET:
+            raise OAuthError(
+                "invalid_scope",
+                f"Unsupported scope {item!r}. Supported scopes: openid profile email.",
+                status=400,
+            )
+        if item not in scopes:
+            scopes.append(item)
+    return tuple(scopes)
+
+
+def verify_client_secret(expected: str, provided: str) -> bool:
+    """Constant-time client-secret comparison (never log either value)."""
+    if not isinstance(expected, str) or not isinstance(provided, str) or not expected or not provided:
+        return False
+    return hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
+
+
+def issuer_url(session: Session) -> str:
+    """The configured public OIDC issuer base URL (logs source only, never a secret).
+
+    ``OAUTH_ISSUER_URL`` wins; otherwise the ``oauth_issuer_url`` GlobalSetting.
+    Missing or malformed configuration is a clear 500, never a guessed host or
+    fallback to some other service URL.
+    """
+    raw = (os.getenv(ISSUER_ENV) or "").strip()
+    source = ISSUER_ENV
+    if not raw:
+        row = session.exec(select(GlobalSetting).where(GlobalSetting.key == ISSUER_SETTING)).first()
+        raw = (row.value or "").strip() if row is not None else ""
+        source = f"{ISSUER_SETTING} setting"
+    if not raw:
+        raise OAuthError(
+            "server_error",
+            "The OIDC issuer URL is not configured. Set OAUTH_ISSUER_URL or the oauth_issuer_url "
+            "setting to the public base URL of Jarvis Identity (see docs/UNIFIED_LOGIN.md).",
+            status=500,
+        )
+    try:
+        parts = urlparse(raw)
+        _ = parts.port
+    except ValueError as exc:
+        raise OAuthError(
+            "server_error",
+            f"The OIDC issuer URL ({source}) is not a valid http(s) URL. "
+            "Fix OAUTH_ISSUER_URL or the oauth_issuer_url setting (see docs/UNIFIED_LOGIN.md).",
+            status=500,
+        ) from exc
+    if (
+        parts.scheme not in ("http", "https")
+        or not parts.hostname
+        or parts.username is not None
+        or parts.password is not None
+        or parts.query
+        or parts.fragment
+        or any(c.isspace() for c in raw)
+    ):
+        raise OAuthError(
+            "server_error",
+            f"The OIDC issuer URL ({source}) must be an http(s) base URL with a host, no credentials, "
+            "query or fragment. Fix OAUTH_ISSUER_URL or the oauth_issuer_url setting "
+            "(see docs/UNIFIED_LOGIN.md).",
+            status=500,
+        )
+    normalized = raw.rstrip("/")
+    log.info("oauth: OIDC issuer resolved from %s", source)
+    return normalized
+
+
+def discovery_document(session: Session) -> dict[str, Any]:
+    """Standard OIDC discovery metadata for the configured public issuer."""
+    issuer = issuer_url(session)
+    return {
+        "issuer": issuer,
+        "authorization_endpoint": f"{issuer}/oauth/authorize",
+        "token_endpoint": f"{issuer}/api/oauth/token",
+        "userinfo_endpoint": f"{issuer}/api/oauth/userinfo",
+        "response_types_supported": ["code"],
+        "response_modes_supported": ["query"],
+        "grant_types_supported": ["authorization_code"],
+        "subject_types_supported": ["public"],
+        "id_token_signing_alg_values_supported": ["HS256"],
+        "scopes_supported": list(OIDC_SCOPES),
+        "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"],
+        "code_challenge_methods_supported": ["S256"],
+        "claims_supported": [
+            "iss", "sub", "aud", "exp", "iat", "nonce", "name",
+            "preferred_username", "email", "email_verified",
+        ],
+    }
 
 
 def _wildcard_origin_ok(entry: str) -> bool:
@@ -312,6 +506,17 @@ def verify_pkce_s256(verifier: str, challenge: str) -> bool:
 
 # -- authorization codes -------------------------------------------------------------------
 
+@dataclass(frozen=True)
+class AuthorizationCode:
+    client_id: str
+    user_id: str
+    challenge: str
+    redirect_uri: str
+    created: float
+    scopes: tuple[str, ...] = ()
+    nonce: str | None = None
+
+
 class CodeStore:
     """In-memory single-use codes.
 
@@ -323,28 +528,45 @@ class CodeStore:
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
-        # code -> (client_id, user_id, challenge, redirect_uri, created monotonic)
-        self._codes: dict[str, tuple[str, str, str, str, float]] = {}
+        self._codes: dict[str, AuthorizationCode] = {}
 
-    def issue(self, client_id: str, user_id: str, challenge: str, redirect_uri: str) -> str:
-        if not challenge:
-            # Every code this server issues is a PKCE code. A missing challenge
-            # would open an exchange path without one, so refuse instead of
-            # silently degrading (the authorize route validates the shape
-            # first; this is the backstop).
+    def issue(
+        self,
+        client_id: str,
+        user_id: str,
+        challenge: str,
+        redirect_uri: str,
+        *,
+        scopes: tuple[str, ...] = (),
+        nonce: str | None = None,
+        require_challenge: bool = True,
+    ) -> str:
+        if require_challenge and not challenge:
+            # Public clients (and confidential clients with pkce_required) must
+            # never receive a code without a PKCE challenge.
             raise OAuthError(
                 "server_error",
                 "Internal error: refusing to issue a code without a PKCE challenge",
                 status=500,
             )
+        if challenge and not isinstance(challenge, str):
+            raise OAuthError("server_error", "Internal error: invalid PKCE challenge", status=500)
         code = secrets.token_urlsafe(32)
         with self._lock:
             self._prune()
-            self._codes[code] = (client_id, user_id, challenge, redirect_uri, time.monotonic())
+            self._codes[code] = AuthorizationCode(
+                client_id=client_id,
+                user_id=user_id,
+                challenge=challenge or "",
+                redirect_uri=redirect_uri,
+                created=time.monotonic(),
+                scopes=tuple(scopes),
+                nonce=nonce,
+            )
         return code
 
-    def redeem(self, code: str, client_id: str, redirect_uri: str) -> tuple[str, str]:
-        """(user_id, challenge) for a valid code, or :class:`OAuthError`.
+    def redeem_full(self, code: str, client_id: str, redirect_uri: str) -> AuthorizationCode:
+        """The issued record for a valid code, or :class:`OAuthError`.
 
         The code is removed whatever the outcome - single use, even when the
         client_id or the redirect_uri does not match, so a code cannot be
@@ -356,14 +578,18 @@ class CodeStore:
             entry = self._codes.pop(code, None)
         if entry is None:
             raise OAuthError("invalid_grant", "Invalid or already used authorization code")
-        stored_client, user_id, challenge, stored_redirect, _created = entry
-        if stored_client != client_id or stored_redirect != redirect_uri:
+        if entry.client_id != client_id or entry.redirect_uri != redirect_uri:
             raise OAuthError("invalid_grant", "Invalid or already used authorization code")
-        return user_id, challenge
+        return entry
+
+    def redeem(self, code: str, client_id: str, redirect_uri: str) -> tuple[str, str]:
+        """Backward-compatible ``(user_id, challenge)`` view of :meth:`redeem_full`."""
+        entry = self.redeem_full(code, client_id, redirect_uri)
+        return entry.user_id, entry.challenge
 
     def _prune(self) -> None:
         now = time.monotonic()
-        for code in [c for c, v in self._codes.items() if now - v[4] > CODE_TTL_S]:
+        for code in [c for c, v in self._codes.items() if now - v.created > CODE_TTL_S]:
             self._codes.pop(code, None)
 
 
@@ -385,7 +611,7 @@ def sign_jwt(claims: dict[str, Any], secret: str) -> str:
     return f"{header}.{payload}.{signature}"
 
 
-def verify_jwt(token: str, secret: str, audience: str | None = None) -> dict[str, Any]:
+def verify_jwt(token: str, secret: str, audience: str | None = None, issuer: str | None = None) -> dict[str, Any]:
     """Claims of a token signed by ``secret``, or :class:`OAuthError` (401).
 
     HS256 only: ``alg: none``, a different algorithm, a bad signature, an
@@ -412,7 +638,14 @@ def verify_jwt(token: str, secret: str, audience: str | None = None) -> dict[str
             raise OAuthError("invalid_token", "Malformed token", status=401)
         if float(claims.get("exp") or 0) <= time.time():
             raise OAuthError("invalid_token", "Token has expired", status=401)
-        if claims.get("iss") != ISSUER:
+        if issuer is not None:
+            allowed_issuers = {issuer}
+        else:
+            allowed_issuers = {ISSUER}
+            configured_issuer = (os.getenv(ISSUER_ENV) or "").strip().rstrip("/")
+            if configured_issuer:
+                allowed_issuers.add(configured_issuer)
+        if claims.get("iss") not in allowed_issuers:
             raise OAuthError("invalid_token", "Token was not issued by this server", status=401)
         aud = claims.get("aud")
         if not isinstance(aud, str) or not aud:

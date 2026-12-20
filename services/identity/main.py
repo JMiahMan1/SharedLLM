@@ -19,7 +19,7 @@ from contextlib import asynccontextmanager, suppress
 from datetime import UTC, date, datetime, timedelta
 from datetime import datetime as dt
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, unquote_plus, urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import aiohttp
@@ -260,6 +260,7 @@ SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("user", "mailcow_api_key_enc", "ALTER TABLE user ADD COLUMN mailcow_api_key_enc VARCHAR"),
     ("user", "mail_user", "ALTER TABLE user ADD COLUMN mail_user VARCHAR"),
     ("user", "mail_pass_enc", "ALTER TABLE user ADD COLUMN mail_pass_enc VARCHAR"),
+    ("user", "email", "ALTER TABLE user ADD COLUMN email VARCHAR"),
     ("user", "mass_url", "ALTER TABLE user ADD COLUMN mass_url VARCHAR"),
     ("user", "mass_token_enc", "ALTER TABLE user ADD COLUMN mass_token_enc VARCHAR"),
     ("user", "mass_user_id", "ALTER TABLE user ADD COLUMN mass_user_id VARCHAR"),
@@ -3926,6 +3927,7 @@ def create_user(body: UserCreate, request: Request, session: Session = Depends(g
         mailcow_api_key_enc=encrypt(_coerce(body.mailcow_api_key)) if _coerce(body.mailcow_api_key) else None,
         mail_user=_coerce(body.mail_user),
         mail_pass_enc=encrypt(_coerce(body.mail_pass)) if _coerce(body.mail_pass) else None,
+        email=_coerce(body.email),
         mass_url=_coerce(body.mass_url),
         mass_token_enc=encrypt(_coerce(body.mass_token)) if _coerce(body.mass_token) else None,
         huggingface_token_enc=encrypt(_coerce(body.huggingface_token)) if _coerce(body.huggingface_token) else None,
@@ -4582,8 +4584,11 @@ class OAuthAuthorizeRequest(BaseModel):
     client_id: str
     redirect_uri: str
     state: str
-    code_challenge: str
+    code_challenge: str | None = None
     code_challenge_method: str = "S256"
+    response_type: str = "code"
+    scope: str | None = None
+    nonce: str | None = None
 
 
 _oauth_codes = oauth.CodeStore()
@@ -4599,6 +4604,65 @@ def _oauth_recent_failures(key: str, now: float) -> list[float]:
     return recent
 
 
+def _oauth_resolve_email(session: Session, user: User) -> str:
+    """The account's unique, non-empty email for OIDC email claims.
+
+    Missing or shared addresses are refused with a clear error rather than
+    linking a MailCow (or other OIDC) account to the wrong person.
+    """
+    email = (user.email or "").strip()
+    if not email:
+        raise oauth.OAuthError(
+            "invalid_request",
+            f"Account {user.username!r} has no email configured; an OIDC email claim requires a unique email address.",
+            status=400,
+        )
+    normalized = email.casefold()
+    matches = [
+        row for row in session.exec(select(User)).all()
+        if (row.email or "").strip() and (row.email or "").strip().casefold() == normalized
+    ]
+    if len(matches) != 1 or matches[0].id != user.id:
+        raise oauth.OAuthError(
+            "invalid_request",
+            f"Account {user.username!r} has an email shared with another account; "
+            "an OIDC email claim requires a unique email address.",
+            status=400,
+        )
+    return email
+
+
+def _parse_basic_client_auth(header: str | None) -> tuple[str, str] | None:
+    """Parse RFC 6749 HTTP Basic client credentials (URL-decoded, never logged)."""
+    if header is None:
+        return None
+    scheme, _, encoded = header.strip().partition(" ")
+    if scheme.lower() != "basic" or not encoded.strip():
+        raise oauth.OAuthError(
+            "invalid_client",
+            "Only HTTP Basic client authentication is supported on this endpoint",
+            status=401,
+        )
+    try:
+        decoded = base64.b64decode(encoded.strip(), validate=True).decode("utf-8")
+    except (binascii.Error, ValueError, UnicodeDecodeError):
+        raise oauth.OAuthError(
+            "invalid_client", "Malformed HTTP Basic client credentials", status=401
+        ) from None
+    if ":" not in decoded:
+        raise oauth.OAuthError(
+            "invalid_client", "Malformed HTTP Basic client credentials", status=401
+        )
+    raw_id, raw_secret = decoded.split(":", 1)
+    client_id = unquote_plus(raw_id).strip()
+    client_secret = unquote_plus(raw_secret)
+    if not client_id or not client_secret:
+        raise oauth.OAuthError(
+            "invalid_client", "Malformed HTTP Basic client credentials", status=401
+        )
+    return client_id, client_secret
+
+
 @app.post("/api/oauth/authorize")
 def oauth_authorize(
     req: OAuthAuthorizeRequest,
@@ -4611,30 +4675,52 @@ def oauth_authorize(
     Called by the Jarvis UI's /oauth/authorize page with the browser's own API
     key. Every parameter is validated before a code exists: a registered
     client, an exact (or RFC 8252 loopback) redirect, a required state echoed
-    back unchanged, and an S256 challenge - ``plain`` is not accepted, because
-    every client here is a public one that can do better.
+    back unchanged, a supported response_type/scope/nonce, and PKCE S256 when
+    the client requires it (always for public clients; optional for
+    confidential clients unless pkce_required is set).
     """
     ip = (_client_ip(request) or "unknown")
     client_id = (req.client_id or "").strip()
     if not client_id or len(client_id) > 128:
         raise HTTPException(status_code=400, detail="client_id is required (at most 128 characters)")
-    if (req.code_challenge_method or "") != "S256":
-        raise HTTPException(
-            status_code=400,
-            detail="code_challenge_method must be S256: every client of this server is public and uses PKCE",
-        )
-    challenge = (req.code_challenge or "").strip()
-    if not oauth.verify_challenge_shape(challenge):
-        raise HTTPException(
-            status_code=400,
-            detail="code_challenge must be 43-128 base64url characters (the S256 digest of the verifier)",
-        )
     state = req.state or ""
     if not state or len(state) > 2048 or any(c.isspace() for c in state):
         raise HTTPException(
             status_code=400,
             detail="state is required (1-2048 characters, no whitespace); it is echoed back unchanged",
         )
+    response_type = (req.response_type or "").strip() or "code"
+    if response_type != "code":
+        raise HTTPException(status_code=400, detail="response_type must be code")
+    try:
+        scopes = oauth.parse_scope(req.scope)
+    except oauth.OAuthError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.description or exc.code) from exc
+    nonce = req.nonce
+    if nonce is not None:
+        if nonce == "":
+            nonce = None
+        elif len(nonce) > 2048 or any(ord(c) < 32 or ord(c) == 127 for c in nonce):
+            raise HTTPException(
+                status_code=400,
+                detail="nonce must be at most 2048 characters with no control characters",
+            )
+    method = (req.code_challenge_method or "").strip() or "S256"
+    if method != "S256":
+        raise HTTPException(
+            status_code=400,
+            detail="code_challenge_method must be S256: PKCE uses SHA-256 (plain is not accepted)",
+        )
+    challenger_present = bool((req.code_challenge or "").strip())
+    if challenger_present:
+        challenge = (req.code_challenge or "").strip()
+        if not oauth.verify_challenge_shape(challenge):
+            raise HTTPException(
+                status_code=400,
+                detail="code_challenge must be 43-128 base64url characters (the S256 digest of the verifier)",
+            )
+    else:
+        challenge = ""
     try:
         clients, source = oauth.load_clients(session)
     except oauth.OAuthError as exc:
@@ -4658,8 +4744,23 @@ def oauth_authorize(
             detail=(f"redirect_uri is not registered for {client_id}. Registered: "
                     + ", ".join(client["redirect_uris"])),
         )
+    confidential = bool(client.get("confidential", False))
+    pkce_required = bool(client.get("pkce_required", not confidential))
+    if not challenge and pkce_required:
+        raise HTTPException(
+            status_code=400,
+            detail="code_challenge is required for this client (PKCE S256)",
+        )
     try:
-        code = _oauth_codes.issue(client_id, str(user.id or ""), challenge, req.redirect_uri)
+        code = _oauth_codes.issue(
+            client_id,
+            str(user.id or ""),
+            challenge,
+            req.redirect_uri,
+            scopes=scopes,
+            nonce=nonce,
+            require_challenge=pkce_required,
+        )
     except oauth.OAuthError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.description or exc.code) from exc
     central_audit("oauth.code_issued", user=user.username, origin=ip, service="identity", reason=client_id)
@@ -4671,27 +4772,27 @@ def oauth_authorize(
 
 @app.post("/api/oauth/token")
 async def oauth_token(request: Request, session: Session = Depends(get_session)):
-    """Exchange a code + PKCE verifier for a short-lived access token.
+    """Exchange a code (+ PKCE verifier or client secret) for a short-lived token.
 
-    Form-encoded per RFC 6749. The code is single-use and dies with the
-    client_id and redirect_uri it was issued to; the verifier must hash (S256)
-    to the challenge issued with it. A code whose account was deleted in the
-    meantime is refused, never signed for a nobody. The answer is a 15-minute
-    HS256 JWT and nothing else - no refresh token, no API key, no secret.
-    Failures are counted per (trusted) client IP and audited; the code and
-    verifier never appear in a log line or an answer.
+    Form-encoded per RFC 6749, with client authentication via HTTP Basic
+    (``client_secret_basic``) or form post (``client_secret_post``) for
+    confidential clients; public clients use PKCE only and must not send a
+    secret. The code is single-use and dies with the client_id and redirect_uri
+    it was issued to. A code whose account was deleted in the meantime is
+    refused, never signed for a nobody. The answer is a 15-minute HS256 JWT and
+    nothing else - no refresh token, no API key, no secret. With the ``openid``
+    scope it also includes an HS256 ``id_token``. Failures are counted per
+    (trusted) client IP and audited; codes, verifiers, secrets and form bodies
+    never appear in a log line or an answer.
     """
     raw = await request.body()
     if len(raw) > 16 * 1024:
         raise HTTPException(status_code=400, detail="Request body too large")
-    from urllib.parse import parse_qsl
-
     pairs = parse_qsl(raw.decode("utf-8", "replace"), keep_blank_values=True)
     form = dict(pairs)
     # Trusted client IP: the gateway forwards the browser's real address with
     # the stack's internal secret (see _client_ip); a direct caller (HomeHub)
-    # is counted by its socket address. Without this every browser behind the
-    # gateway would share one counter and one prober could lock everyone out.
+    # is counted by its socket address.
     ip = (_client_ip(request) or "unknown")
     fail_key = f"oauth_token:{ip}"
     now = time.monotonic()
@@ -4701,46 +4802,98 @@ async def oauth_token(request: Request, session: Session = Depends(get_session))
             detail="Too many token requests. Wait fifteen minutes, then try again.",
         )
 
-    def refuse(code: str, description: str, status: int = 400) -> JSONResponse:
+    def refuse(code: str, description: str, status: int = 400, headers: dict[str, str] | None = None) -> JSONResponse:
         _oauth_recent_failures(fail_key, now).append(now)
         central_audit("oauth.token_denied", user="", origin=ip, service="identity",
                       reason=f"{code}:{description}"[:200])
+        response_headers = {"Cache-Control": "no-store"}
+        if headers:
+            response_headers.update(headers)
         return JSONResponse({"error": code, "error_description": description},
-                            status_code=status, headers={"Cache-Control": "no-store"})
+                            status_code=status, headers=response_headers)
 
     if len({k for k, _ in pairs}) != len(pairs):
         # An ambiguous form is a refusal like any other: counted and audited,
         # not an uncounted 400 a prober can spam for free.
         return refuse("invalid_request", "A parameter was given twice")
     grant = form.get("grant_type") or ""
-    client_id = (form.get("client_id") or "").strip()
+    if grant != "authorization_code":
+        return refuse("unsupported_grant_type", "Only grant_type=authorization_code is supported")
+    try:
+        basic_auth = _parse_basic_client_auth(request.headers.get("authorization"))
+    except oauth.OAuthError as exc:
+        return refuse(exc.code, exc.description or exc.code, exc.status,
+                      {"WWW-Authenticate": 'Basic realm="jarvis-oauth"'})
+    form_client_secret = form.get("client_secret") or ""
+    if basic_auth is not None and form_client_secret:
+        return refuse("invalid_request", "Use only one client authentication method")
+    basic_client_id = basic_auth[0] if basic_auth is not None else ""
+    form_client_id = (form.get("client_id") or "").strip()
+    if basic_auth is not None and form_client_id and form_client_id != basic_client_id:
+        return refuse("invalid_client", "client_id does not match the HTTP Basic client credentials",
+                      401, {"WWW-Authenticate": 'Basic realm="jarvis-oauth"'})
+    client_id = basic_client_id if basic_auth is not None else form_client_id
+    provided_secret = basic_auth[1] if basic_auth is not None else form_client_secret
     code = form.get("code") or ""
     verifier = form.get("code_verifier") or ""
     redirect_uri = form.get("redirect_uri") or ""
-    if grant != "authorization_code":
-        return refuse("unsupported_grant_type", "Only grant_type=authorization_code is supported")
-    if not client_id or not code or not verifier or not redirect_uri:
-        return refuse("invalid_request", "client_id, code, code_verifier and redirect_uri are all required")
+    if not client_id or not code or not redirect_uri:
+        return refuse("invalid_request", "client_id, code and redirect_uri are all required")
     try:
         clients, _source = oauth.load_clients(session)
         if client_id not in clients:
             return refuse("invalid_client", f"Unknown client_id {client_id!r}")
+        client = clients[client_id]
+        confidential = bool(client.get("confidential", False))
+        pkce_required = bool(client.get("pkce_required", not confidential))
+        if confidential:
+            if not provided_secret:
+                return refuse(
+                    "invalid_client",
+                    "This client is confidential and must authenticate with its client secret",
+                    401,
+                    {"WWW-Authenticate": 'Basic realm="jarvis-oauth"'},
+                )
+            if not oauth.verify_client_secret(str(client.get("client_secret") or ""), provided_secret):
+                return refuse("invalid_client", "Invalid client credentials", 401,
+                              {"WWW-Authenticate": 'Basic realm="jarvis-oauth"'})
+        else:
+            if basic_auth is not None or form_client_secret:
+                return refuse(
+                    "invalid_client",
+                    "This client is public and must not send a client secret; use PKCE S256",
+                    401,
+                )
+        if pkce_required and not verifier:
+            return refuse("invalid_request", "code_verifier is required for this PKCE client")
         # The code is only honourable for the exact redirect_uri it was issued
         # with (RFC 6749 4.1.3): a stolen code + verifier pair is useless to a
         # client that cannot also replay the authorization request's redirect.
-        user_id, challenge = _oauth_codes.redeem(code, client_id, redirect_uri)  # single use: burned whatever happens next
-        if not oauth.verify_pkce_s256(verifier, challenge):
-            return refuse("invalid_grant", "Invalid code verifier")
+        record = _oauth_codes.redeem_full(code, client_id, redirect_uri)  # single use: burned whatever happens next
+        if record.challenge:
+            if not verifier or not oauth.verify_pkce_s256(verifier, record.challenge):
+                return refuse("invalid_grant", "Invalid code verifier")
+        else:
+            if pkce_required:
+                return refuse("invalid_grant", "This client requires PKCE S256")
+            if verifier:
+                return refuse("invalid_grant", "code_verifier was supplied but this authorization used no PKCE")
         secret = oauth.token_secret(session)
+        user_id = record.user_id
         user_row = session.exec(select(User).where(User.id == int(user_id))).first() if user_id.isdigit() else None
         if user_row is None:
             # The account was renamed or deleted between code and exchange:
             # never sign a token for an account that no longer exists.
             return refuse("invalid_grant", "The account behind this code no longer exists")
+        scopes = record.scopes
+        oidc = "openid" in scopes
+        resolved_email: str | None = None
+        if "email" in scopes:
+            resolved_email = _oauth_resolve_email(session, user_row)
         issued = int(time.time())
-        claims = {
+        claims: dict[str, Any] = {
             "iss": oauth.ISSUER,
-            "sub": user_row.username,
+            "sub": str(user_row.id) if oidc else user_row.username,
             "aud": client_id,
             "uid": user_id,
             "name": user_row.display_name or "",
@@ -4749,14 +4902,36 @@ async def oauth_token(request: Request, session: Session = Depends(get_session))
             "exp": issued + oauth.ACCESS_TOKEN_TTL_S,
             "jti": uuid.uuid4().hex,
         }
+        if scopes:
+            claims["scope"] = " ".join(scopes)
         token = oauth.sign_jwt(claims, secret)
+        response_body: dict[str, Any] = {
+            "access_token": token,
+            "token_type": "Bearer",
+            "expires_in": oauth.ACCESS_TOKEN_TTL_S,
+        }
+        if oidc:
+            issuer = oauth.issuer_url(session)
+            id_claims: dict[str, Any] = {
+                "iss": issuer,
+                "sub": str(user_row.id),
+                "aud": client_id,
+                "iat": issued,
+                "exp": issued + oauth.ACCESS_TOKEN_TTL_S,
+            }
+            if record.nonce:
+                id_claims["nonce"] = record.nonce
+            if "profile" in scopes:
+                id_claims["name"] = (user_row.display_name or user_row.username) or user_row.username
+                id_claims["preferred_username"] = user_row.username
+            if "email" in scopes:
+                id_claims["email"] = resolved_email
+                id_claims["email_verified"] = True
+            response_body["id_token"] = oauth.sign_jwt(id_claims, secret)
         _OAUTH_TOKEN_FAILURES.pop(fail_key, None)  # a good exchange clears the counter
-        central_audit("oauth.token_issued", user=claims["sub"] or f"user:{user_id}", origin=ip,
+        central_audit("oauth.token_issued", user=user_row.username, origin=ip,
                       service="identity", reason=client_id)
-        return JSONResponse(
-            {"access_token": token, "token_type": "Bearer", "expires_in": oauth.ACCESS_TOKEN_TTL_S},
-            headers={"Cache-Control": "no-store"},
-        )
+        return JSONResponse(response_body, headers={"Cache-Control": "no-store"})
     except oauth.OAuthError as exc:
         return refuse(exc.code, exc.description or exc.code, exc.status)
 
@@ -4773,8 +4948,11 @@ def oauth_userinfo(
     is re-read **by uid** so a renamed or de-admined account answers with
     today's values, not the ones from fifteen minutes ago. A token whose
     account was deleted is refused with 401 - claims are never trusted for an
-    account that no longer exists. ``persist=False``: this GET must not create
-    the signing secret as a side effect (only a token exchange does that).
+    account that no longer exists. OIDC-scoped tokens add the stable numeric
+    ``sub`` (matching the id_token), ``preferred_username`` for profile, and a
+    unique ``email``/``email_verified`` for email. ``persist=False``: this GET
+    must not create the signing secret as a side effect (only a token exchange
+    does that).
     """
     ip = (_client_ip(request) or "unknown")
     if not authorization or not authorization.startswith("Bearer "):
@@ -4793,9 +4971,9 @@ def oauth_userinfo(
         raise HTTPException(status_code=401, detail="The account behind this token no longer exists",
                             headers={"WWW-Authenticate": 'Bearer error="invalid_grant"'})
     username = user.username
-    central_audit("oauth.userinfo", user=username, origin=ip, service="identity",
-                  reason=str(claims.get("aud") or ""))
-    return {
+    scope_claim = claims.get("scope")
+    scopes = tuple(str(scope_claim).split()) if isinstance(scope_claim, str) and scope_claim else ()
+    who: dict[str, Any] = {
         "sub": str(claims.get("sub") or username),
         "uid": str(user.id),
         "username": username,
@@ -4803,6 +4981,35 @@ def oauth_userinfo(
         "name": (user.display_name or str(claims.get("name") or "")) or username,
         "client_id": claims.get("aud"),
     }
+    if "openid" in scopes:
+        who["sub"] = str(user.id)
+    if "profile" in scopes:
+        who["name"] = (user.display_name or username) or username
+        who["preferred_username"] = username
+    if "email" in scopes:
+        try:
+            email = _oauth_resolve_email(session, user)
+        except oauth.OAuthError as exc:
+            raise HTTPException(
+                status_code=exc.status,
+                detail=exc.description or exc.code,
+                headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
+            ) from exc
+        who["email"] = email
+        who["email_verified"] = True
+    central_audit("oauth.userinfo", user=username, origin=ip, service="identity",
+                  reason=str(claims.get("aud") or ""))
+    return who
+
+
+@app.get("/.well-known/openid-configuration")
+@app.get("/api/oauth/.well-known/openid-configuration")
+def oidc_discovery(session: Session = Depends(get_session)):
+    """Standard OIDC discovery metadata for the configured public issuer."""
+    try:
+        return oauth.discovery_document(session)
+    except oauth.OAuthError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.description or exc.code) from exc
 
 
 @app.post("/api/auth/change-password")
