@@ -456,6 +456,10 @@ data apps no longer depend on third-party clouds.
   [CALENDAR.md](CALENDAR.md): Skylight family/profile permissions, Nextcloud/
   MailCow SOGo/Outlook Graph private connectors, cross-source dedupe, Daily
   Brief shared-scope filtering.
+- Curator UI chat + Workspaces TODO/progress artifacts + model-agnostic
+  orchestrator per [CURATOR_UI_WORKSPACES_PLAN.md](CURATOR_UI_WORKSPACES_PLAN.md):
+  per-job/operator chat backed by Curator reminders/job subscriptions,
+  Workspaces artifact sync, dynamic model selection, confirmation gates.
 - Books/podcasts/media offline downloads and Bible full offline library on
   mobile; subscription/progress sync.
 - Local search/index with permission filtering on device, syncing with the

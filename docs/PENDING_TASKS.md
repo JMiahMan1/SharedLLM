@@ -127,6 +127,22 @@ linked users yet. Remaining working questions are in the plan (Nextcloud
 private calendar migration, Azure app registration, shared/family mailboxes,
 provider defaults).
 
+### Curator page chat + Workspaces progress artifacts + model-agnostic orchestrator (alpaca-curator + gateway + workspace + ui)
+
+Approved design (`docs/CURATOR_UI_WORKSPACES_PLAN.md`, 2026-12-20):
+add a per-job chat and persistent Curator Operator chat on the Curator page
+backed by Curator reminders/job subscriptions and OpenCode synthetic message
+injection; write synchronized Workspaces artifacts
+(`curator/run-<job_id>/run.json`, `TODO.md`, `progress.md`) while Curator DB
+remains canonical; and pilot a model-agnostic orchestrator that dynamically
+selects a healthy model from SharedLLM's configured catalog/settings (no
+hardcoded model/version, local-first policy, logged model/provider) with
+human confirmation gates for review/merge/push/deploy/cancel/capacity/model
+policy. Deliver in four slices: chat backend, Curator UI, Workspaces
+artifacts/sync/panel, orchestrator pilot. Owner: alpaca-curator + gateway +
+workspace + ui; depends on existing Curator reminders/job subscriptions and
+Workspaces service APIs.
+
 ### Entity protection hardening (execution + identity)
 
 From the 2026-12-02 audit: rename rebind (a locked entity renamed by HA loses
