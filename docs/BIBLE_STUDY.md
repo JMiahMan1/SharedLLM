@@ -104,14 +104,15 @@ differs from the plan below:
   (`services/bible/models.py`), group routes (create/join/decline/leave/nudge,
   `services/bible/main.py`), gateway proxies, and tests
   (`services/bible/tests/test_bible_groups.py`).
-- **Known gap — encouragement verses and streak freeze**: the bible service
-  implements `/encouragement/welcome-back`, `/encouragement/streak-milestone/
-  {days}`, `/encouragement/daily` and `/streak/freeze`, and the UI calls
-  `/api/bible/encouragement/*` and `/api/bible/streak/freeze`
-  (`services/ui/src/services/api.ts`), but the gateway has **no proxy routes
-  for these four**, so they 404 in production (the hermetic e2e mocks mask
-  it). Tracked in [PENDING_TASKS.md](PENDING_TASKS.md); needs gateway routes
-  plus a real (non-mocked) check.
+- **Encouragement verses and streak freeze shipped end to end**: the bible
+  service implements `/encouragement/welcome-back`, `/encouragement/
+  streak-milestone/{days}`, `/encouragement/daily` and `/streak/freeze`; the
+  UI calls them (`services/ui/src/services/api.ts`); and the gateway proxies
+  them under `/api/bible/encouragement/*` and `/api/bible/streak/freeze`,
+  caller-scoped from the token (`services/gateway/main.py`, pinned in
+  `services/gateway/tests/test_bible_proxy.py`). Each route forwards the
+  authenticated username only and preserves the bible service's status codes,
+  including its 404 for an undefined milestone.
 
 ## Principles
 
@@ -721,6 +722,10 @@ family only via the opt-in scopes.
 | `POST /events` | Record one reading event (metadata only) |
 | `GET /stats?days=` | Own usage totals (1 to 400 days, default 30) |
 | `GET /streaks` | App-open and reading streaks |
+| `POST /streak/freeze` | Spend the one grace day that bridges a single missed day (400 when the streak is intact or too much was missed, 404 when there is no state yet) |
+| `GET /encouragement/welcome-back` | A welcome-back verse for a returning reader |
+| `GET /encouragement/streak-milestone/{days}` | The verse for a milestone (1, 3, 7, 14, 30, 100 days); an undefined milestone is a 404 |
+| `GET /encouragement/daily` | A gentle verse for daily reminders |
 | `GET /plans`, `GET /plans/{id}`, `POST /plans/{id}/start`, `DELETE /plans/{id}` | Plan catalog, start and stop |
 | `POST /plans/{id}/days/{day}/complete`, `DELETE /plans/{id}/days/{day}` | Complete or un-complete a plan day |
 | `POST /plans/{id}/catch-up` | Mark missed days complete in one tap |

@@ -39,6 +39,10 @@ ROUTES = [
     ("get", "/api/bible/state"),
     ("get", "/api/bible/stats"),
     ("get", "/api/bible/streaks"),
+    ("post", "/api/bible/streak/freeze"),
+    ("get", "/api/bible/encouragement/welcome-back"),
+    ("get", "/api/bible/encouragement/streak-milestone/7"),
+    ("get", "/api/bible/encouragement/daily"),
     ("get", "/api/bible/achievements"),
     ("get", "/api/bible/activity/feed"),
     ("get", "/api/bible/blb/link?ref=John+3:16"),
@@ -323,6 +327,93 @@ def test_activity_feed_is_scoped_to_the_caller(make_client, monkeypatch):
     captured = _patch_bible(monkeypatch, payload={})
     make_client(user="sam").get("/api/bible/activity/feed")
     assert captured["calls"][-1]["params"]["viewer"] == "sam"
+
+
+# encouragement verses and the grace day
+def test_the_grace_day_is_a_post_for_the_caller(make_client, monkeypatch):
+    captured = _patch_bible(monkeypatch, payload={"ok": True, "grace_day_date": "2026-12-18"})
+    resp = make_client(user="sam").post("/api/bible/streak/freeze")
+    assert resp.status_code == 200
+    call = captured["calls"][-1]
+    assert call["verb"] == "post"
+    assert call["url"] == f"{gateway_main.BIBLE_SVC}/streak/freeze"
+    assert call["params"] == {"username": "sam"}
+    assert call["json"] is None
+
+
+def test_the_grace_day_ignores_a_username_in_the_query(make_client, monkeypatch):
+    captured = _patch_bible(monkeypatch, payload={"ok": True})
+    make_client(user="sam").post("/api/bible/streak/freeze", params={"username": "alex"})
+    assert captured["calls"][-1]["params"] == {"username": "sam"}
+
+
+def test_an_unneeded_grace_day_keeps_its_own_message(make_client, monkeypatch):
+    _patch_bible(monkeypatch, status=400, payload={"detail": "Your streak is still intact; no grace day needed."})
+    resp = make_client(user="sam").post("/api/bible/streak/freeze")
+    assert resp.status_code == 400
+    assert "still intact" in resp.json()["detail"]
+
+
+def test_a_reader_with_no_state_gets_the_upstream_404(make_client, monkeypatch):
+    _patch_bible(monkeypatch, status=404, payload={"detail": "No reading state found for this user."})
+    resp = make_client(user="sam").post("/api/bible/streak/freeze")
+    assert resp.status_code == 404
+    assert "No reading state" in resp.json()["detail"]
+
+
+def test_welcome_back_is_a_single_get_for_the_caller(make_client, monkeypatch):
+    captured = _patch_bible(monkeypatch, payload={"reference": "John 3:16", "text": "For God so loved"})
+    resp = make_client(user="sam").get("/api/bible/encouragement/welcome-back")
+    assert resp.status_code == 200
+    call = captured["calls"][-1]
+    assert call["verb"] == "get"
+    assert call["url"] == f"{gateway_main.BIBLE_SVC}/encouragement/welcome-back"
+    assert call["params"] == {"username": "sam"}
+
+
+def test_welcome_back_does_not_forward_a_client_username(make_client, monkeypatch):
+    captured = _patch_bible(monkeypatch, payload={"reference": "Psalm 34:18"})
+    make_client(user="sam").get("/api/bible/encouragement/welcome-back", params={"username": "alex"})
+    assert captured["calls"][-1]["params"] == {"username": "sam"}
+
+
+def test_the_streak_milestone_keeps_the_days_path_segment(make_client, monkeypatch):
+    captured = _patch_bible(monkeypatch, payload={"reference": "Psalm 23:1"})
+    resp = make_client(user="sam").get("/api/bible/encouragement/streak-milestone/30")
+    assert resp.status_code == 200
+    call = captured["calls"][-1]
+    assert call["verb"] == "get"
+    assert call["url"] == f"{gateway_main.BIBLE_SVC}/encouragement/streak-milestone/30"
+    assert call["params"] == {"username": "sam"}
+
+
+def test_an_undefined_milestone_stays_a_404_with_its_detail(make_client, monkeypatch):
+    _patch_bible(monkeypatch, status=404, payload={"detail": "No milestone verse defined for 6 days."})
+    resp = make_client(user="sam").get("/api/bible/encouragement/streak-milestone/6")
+    assert resp.status_code == 404
+    assert "6 days" in resp.json()["detail"]
+
+
+def test_a_non_numeric_milestone_never_reaches_the_service(make_client, monkeypatch):
+    captured = _patch_bible(monkeypatch, payload={})
+    resp = make_client(user="sam").get("/api/bible/encouragement/streak-milestone/seven")
+    assert resp.status_code == 422
+    assert captured["calls"] == []
+
+
+def test_daily_encouragement_is_scoped_to_the_caller(make_client, monkeypatch):
+    captured = _patch_bible(monkeypatch, payload={"reference": "Isaiah 41:10"})
+    resp = make_client(user="sam").get("/api/bible/encouragement/daily")
+    assert resp.status_code == 200
+    call = captured["calls"][-1]
+    assert call["verb"] == "get"
+    assert call["url"] == f"{gateway_main.BIBLE_SVC}/encouragement/daily"
+    assert call["params"] == {"username": "sam"}
+
+
+def test_an_encouragement_fault_is_still_a_502(make_client, monkeypatch):
+    _patch_bible(monkeypatch, status=500, payload={})
+    assert make_client(user="sam").get("/api/bible/encouragement/daily").status_code == 502
 
 
 # translation of upstream failures
