@@ -243,6 +243,116 @@ def test_a_valid_api_key_without_admin_rights_is_forbidden_not_unauthorised(
     assert _lock(client, "climate.hallway").status_code == 403
 
 
+# every change leaves an audit trail an admin can query
+
+
+def _audit_events(client: TestClient, **params) -> list[dict]:
+    resp = client.get("/api/admin/audit", params=params)
+    assert resp.status_code == 200, resp.text
+    return resp.json()["events"]
+
+
+def _protection_events(client: TestClient, entity_id: str) -> list[dict]:
+    events = _audit_events(client, target=entity_id)
+    return [e for e in events if e["action"].startswith("entity_protection.")]
+
+
+def test_locking_a_new_entity_is_audited(client: TestClient):
+    assert _lock(client, "climate.hallway", permitted=["alice"], note="Guest frost line").status_code == 200
+    events = _protection_events(client, "climate.hallway")
+    assert len(events) == 1
+    event = events[0]
+    assert event["action"] == "entity_protection.lock"
+    assert event["target"] == "climate.hallway"
+    assert event["actor"] == ADMIN
+    changes = {c["field"]: c for c in event["changes"]}
+    assert changes["protected"]["change"] == "changed"
+    assert changes["protected"]["to"] is True
+    assert changes["permitted_usernames"]["to"] == ["alice"]
+    assert changes["note"]["to"] == "Guest frost line"
+
+
+def test_editing_a_permit_list_is_audited_as_an_update(client: TestClient):
+    _lock(client, "climate.hallway", permitted=["alice"], note="first")
+    assert _lock(client, "climate.hallway", permitted=["bob"], note="second").status_code == 200
+    events = _protection_events(client, "climate.hallway")
+    assert [e["action"] for e in events] == [
+        "entity_protection.update",
+        "entity_protection.lock",
+    ]
+    changes = {c["field"]: c for c in events[0]["changes"]}
+    assert changes["permitted_usernames"]["from"] == ["alice"]
+    assert changes["permitted_usernames"]["to"] == ["bob"]
+    assert changes["note"]["from"] == "first"
+    assert changes["note"]["to"] == "second"
+    assert "protected" not in changes
+
+
+def test_editing_only_the_note_is_audited(client: TestClient):
+    _lock(client, "climate.hallway", permitted=["alice"], note="first")
+    assert _lock(client, "climate.hallway", permitted=["alice"], note="second").status_code == 200
+    events = _protection_events(client, "climate.hallway")
+    changes = {c["field"]: c for c in events[0]["changes"]}
+    assert changes["note"] == {
+        "field": "note",
+        "change": "changed",
+        "from": "first",
+        "to": "second",
+    }
+    assert "permitted_usernames" not in changes
+
+
+def test_releasing_a_lock_is_audited(client: TestClient):
+    _lock(client, "climate.hallway", permitted=["alice"], note="guest")
+    assert _release(client, "climate.hallway").status_code == 200
+    events = _protection_events(client, "climate.hallway")
+    assert events[0]["action"] == "entity_protection.release"
+    assert events[0]["actor"] == ADMIN
+    changes = {c["field"]: c for c in events[0]["changes"]}
+    assert changes["protected"]["from"] is True
+    assert changes["protected"]["to"] is False
+    assert changes["permitted_usernames"]["from"] == ["alice"]
+    assert changes["permitted_usernames"]["to"] == []
+    assert changes["note"]["from"] == "guest"
+
+
+def test_releasing_something_that_was_never_locked_is_not_audited(client: TestClient):
+    """Nothing changed, so there is no lock change to report."""
+    assert _release(client, "climate.never_locked").status_code == 200
+    assert _protection_events(client, "climate.never_locked") == []
+
+
+def test_a_rejected_permit_list_is_not_audited(client: TestClient):
+    """A request that wrote nothing must not claim it changed a lock."""
+    assert _lock(client, "climate.hallway", permitted=["alise"]).status_code == 400
+    assert _protection_events(client, "climate.hallway") == []
+
+
+def test_the_audit_records_the_admin_who_made_the_change(client: TestClient, session: Session):
+    _as(session, client, ADMIN_ALT)
+    _lock(client, "light.kitchen", permitted=["alice"])
+    events = _protection_events(client, "light.kitchen")
+    assert [e["actor"] for e in events] == [ADMIN_ALT]
+
+
+def test_a_failed_audit_write_does_not_undo_the_lock(client: TestClient, monkeypatch):
+    """Losing an audit line must never break locking the house."""
+    def _boom(*args, **kwargs):
+        raise RuntimeError("audit table unavailable")
+
+    monkeypatch.setattr(identity_main.audit, "record", _boom)
+    resp = _lock(client, "climate.hallway", permitted=["alice"])
+    assert resp.status_code == 200, resp.text
+    assert client.get("/api/entity-protection").json()[0]["entity_id"] == "climate.hallway"
+
+
+def test_the_lock_and_the_audit_line_both_land(client: TestClient, session: Session):
+    assert _lock(client, "lock.front_door", permitted=["alice"]).status_code == 200
+    session.expire_all()
+    assert session.exec(select(EntityProtection)).first().entity_id == "lock.front_door"
+    assert _protection_events(client, "lock.front_door")[0]["action"] == "entity_protection.lock"
+
+
 # what the internal endpoint reports
 
 
