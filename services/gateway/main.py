@@ -94,6 +94,7 @@ from services.gateway import (
     context_routes,
     cookbook,
     curator_operator_routes,
+    curator_workspace_routes,
     dashboard_routes,
     discovery_routes,
     drawing,
@@ -1071,6 +1072,14 @@ async def lifespan(app: FastAPI):
     except Exception as e:  # non-fatal
         log.warning(f"[tool-cache] maintenance could not start: {e}")
 
+    # Curator run artifacts (curator/run-<job_id>/) stay fresh: a periodic sweep
+    # re-syncs every linked job whose events moved (curator_workspace_sync.py).
+    try:
+        from services.gateway import curator_workspace_sync
+        _run_in_background(curator_workspace_sync.run_periodic_sync())
+    except Exception as e:  # non-fatal
+        log.warning(f"[curator-workspace] periodic sync could not start: {e}")
+
     # Warm RAG's embedding model in the background so the FIRST Raven mission's
     # lesson injection doesn't hit RAG's ~25s cold start and silently skip lessons.
     try:
@@ -1158,6 +1167,7 @@ app.include_router(trainer_routes.router)  # Jarvis Trainer: catalogue, curricul
 app.include_router(context_routes.router)  # prompt budget and knowledge map (admin)
 app.include_router(admin_orphans_routes.router)  # orphan sweep: dry run and clean (admin)
 app.include_router(curator_operator_routes.router)  # Curator Operator: orchestrator chat + tools (admin)
+app.include_router(curator_workspace_routes.router)  # Curator Workspace Artifacts: synced run artifacts + links (admin writes)
 app.include_router(studio_routes.router)  # Workspace Studio: profile, run, preview, assets, deck, game
 app.include_router(cloud_fallback.router)  # online model for allowlisted public features while the local AI is offline
 app.include_router(calls.router)

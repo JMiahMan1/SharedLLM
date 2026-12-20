@@ -105,6 +105,15 @@ artifacts/sync/panel, orchestrator pilot. Owner: alpaca-curator + gateway +
 workspace + ui; depends on existing Curator reminders/job subscriptions and
 Workspaces service APIs.
 
+Progress: the slice 3 backend is implemented in the gateway —
+`curator/run-<job_id>/` artifact contract (run.json/TODO.md/progress.md),
+the `curator/links.json` link registry, the event-driven/idempotent sync
+worker, and the `/api/curator-workspace/*` routes (link/unlink, artifact +
+TODO/progress reads, on-demand sync; admin writes, workspace-scoped reads,
+sanitized output, no browser exposure of Curator credentials). Remaining in
+this task: the Workspaces UI panel and TODO/comment flow-back into the
+operator session (slice 3 UI), plus slices 1/2/4.
+
 ### Entity protection hardening (execution + identity)
 
 From the 2026-12-02 audit: rename rebind (a locked entity renamed by HA loses
