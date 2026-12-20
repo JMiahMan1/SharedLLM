@@ -8,7 +8,7 @@ events on the automation event bus (Redis stream ``automation:events``).
 
 Ownership (docs/NETWORK.md): control plane owns device identity; HomeHub owns
 notification preferences. This module reads both and keeps only operational
-presence state in Redis (last-seen/presence/history) — never a device-registry
+presence state in Redis (last-seen/presence/history) - never a device-registry
 copy. No covert monitoring and no extra personal data beyond the MAC/label
 already in those registries.
 """

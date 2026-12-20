@@ -437,7 +437,7 @@ def resolve_model_chain(
     """Resolve the primary model plus the full fallback chain.
 
     Precedence: valid session override > valid admin default > auto rank.
-    An override/default that is not in the eligible set is ignored — the chain
+    An override/default that is not in the eligible set is ignored - the chain
     simply falls through to the ranked order and the reason records that.
     """
     eligible = filter_eligible(candidates, min_context=min_context, require_tool_calling=require_tool_calling, allow_remote=allow_remote)
@@ -618,7 +618,7 @@ TOOL_SCHEMA: dict[str, ToolSpec] = {
             args={
                 "default_model": "Model name exactly as listed by the live catalog (optional).",
                 "model_order": "Comma-separated preference order (optional).",
-                "allow_remote": "true/false — may the operator use remote providers (optional).",
+                "allow_remote": "true/false - may the operator use remote providers (optional).",
                 "min_context": "Minimum context window (optional).",
                 "require_confirmation": "Comma-separated extra tools to gate (optional).",
             },

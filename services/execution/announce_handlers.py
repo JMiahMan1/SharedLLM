@@ -1132,7 +1132,7 @@ async def announce_satellite(
     """A voice satellite (an Echo-like node): its own ``assist_satellite.announce`` service.
 
     The node plays the clip on its announcement channel, so a satellite never needs
-    ``media_player.play_media`` — that service is what a satellite does not have, and
+    ``media_player.play_media`` - that service is what a satellite does not have, and
     asking for it made every satellite but the source one look unable to announce.
     The clip is the one already made for the request (one TTS for the whole house),
     and the node answers when it has finished it.

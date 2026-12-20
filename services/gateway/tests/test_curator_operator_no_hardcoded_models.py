@@ -105,7 +105,7 @@ class TestNoHardcodedModelNames:
 
 
 class TestSelectionIsPure:
-    """Selection must work purely from injected candidates — no hidden catalog."""
+    """Selection must work purely from injected candidates - no hidden catalog."""
 
     def test_pure_functions_need_no_http(self, monkeypatch: pytest.MonkeyPatch):
         async def no_http(*args: Any, **kwargs: Any):
