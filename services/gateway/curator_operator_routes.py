@@ -4,9 +4,9 @@ All endpoints are admin-gated and backed by ``services.gateway.curator_operator`
 (see ``docs/CURATOR_OPERATOR_BACKEND.md`` for the request/response contract the
 Curator page UI consumes). Error mapping:
 
-- ``OperatorError`` → 400 (caller-fixable request problem)
-- ``ConfirmationRequired`` → 409 with the pending confirmation record
-- ``AllModelsFailedError`` → 503 (no eligible model could serve the turn)
+- ``OperatorError`` -> 400 (caller-fixable request problem)
+- ``ConfirmationRequired`` -> 409 with the pending confirmation record
+- ``AllModelsFailedError`` -> 503 (no eligible model could serve the turn)
 """
 
 from __future__ import annotations

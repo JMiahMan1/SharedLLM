@@ -4,7 +4,7 @@ The report was "Jarvis keeps repeating the announcement despite it being
 acknowledged". The clip does play, the speaker answers the service call, and
 then the playback check polls the speaker's state. A satellite or a TV does not
 always publish the clip's URL (or has already gone idle again by the time the
-poll looks), so the check says "not confirmed" — and that used to turn a played
+poll looks), so the check says "not confirmed" - and that used to turn a played
 announcement into a FAILURE. The model is then told the step failed and to fix
 the root cause, so it announces a second time, and the family hears it twice.
 
@@ -115,7 +115,7 @@ async def test_an_announcement_the_speaker_accepted_is_never_played_twice(monkey
 
 
 async def test_an_announcement_the_speaker_acknowledged_is_reported_as_played(monkeypatch):
-    """The speaker acknowledged: idle, then playing the clip, then idle again — one delivery, one success."""
+    """The speaker acknowledged: idle, then playing the clip, then idle again - one delivery, one success."""
     result, calls = await _announce(
         monkeypatch,
         verification={"verified": True, "detail": "Playback confirmed (state='playing')", "state": "playing"},

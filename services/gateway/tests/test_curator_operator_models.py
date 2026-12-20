@@ -1,7 +1,7 @@
 """Curator operator model discovery, selection and fallback (synthetic fixtures).
 
 No network: ``curator_operator._http_json`` is monkeypatched with canned
-responses, and model names come from the fixtures only — the module itself
+responses, and model names come from the fixtures only - the module itself
 must never contain a model name (see test_curator_operator_no_hardcoded_models).
 """
 
