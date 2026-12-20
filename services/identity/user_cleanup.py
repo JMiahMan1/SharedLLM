@@ -37,6 +37,7 @@ from services.identity.models import (
     GuardUnlockRequest,
     HubDeviceAssignment,
     LinkedAccount,
+    OAuthRefreshToken,
     RavenMission,
     RecommendationLanes,
     ScreenRules,
@@ -116,6 +117,10 @@ USER_TABLES: tuple[OwnedTable, ...] = (
     _id(UserRole, "user_id"),
     _id(APIKey, "user_id"),
     _id(RavenMission, "user_id"),
+    # A deleted person's refresh tokens must not stay redeemable; the rows are
+    # hashes only (account_export.py never exports *_hash columns), so nothing
+    # of the person survives their removal.
+    _id(OAuthRefreshToken, "user_id"),
     _username(UserWidget, "username"),
     _username(UserCalendarSetting, "username"),
     _username(UserWorkspaceSession, "username"),

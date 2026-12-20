@@ -756,6 +756,16 @@ http://{$MUSIC_ASSISTANT_EXTERNAL_HOST:music.invalid} {
         }
     }
 
+    # OIDC discovery: the gateway forwards /.well-known/openid-configuration
+    # to identity, which serves it. Without this handle the UI catch-all below
+    # would answer with the SPA and OAuth clients would never find the issuer
+    # metadata. (The /api/oauth/... alias keeps going through handle /api/*.)
+    handle /.well-known/openid-configuration {
+        reverse_proxy gateway:11435 {
+            import patient
+        }
+    }
+
     # Safety net: any /api/* not matched above → gateway (prevents falling
     # through to the UI container, whose nginx proxies /api back to Caddy → loop)
     handle /api/* {

@@ -350,9 +350,15 @@ def test_chat_with_the_breaker_open_and_everything_allowlisted_never_goes_online
     monkeypatch.setattr(gateway_main.engine, "classify", lambda q: ("general", 0.1))
     with patch("aiohttp.ClientSession", return_value=sess), \
             patch("services.gateway.main.shared_http_client", return_value=sess):
+        # The probe must be a question no fast path answers locally: fast_bible
+        # settles Bible asks ("What does John 3:16 mean?") deterministically,
+        # even while the LLM breaker is open, so such a query never reaches the
+        # offline check this test exercises. A neutral question takes the model
+        # path and must meet the 503 instead.
+        probe = "What is the capital of France?"
         for path, extra in (("/api/chat", {}),
-                            ("/v1/chat/completions", {"messages": [{"role": "user", "content": "What does John 3:16 mean?"}]})):
-            resp = client.post(path, json={"query": "What does John 3:16 mean?", "stream": False, **extra},
+                            ("/v1/chat/completions", {"messages": [{"role": "user", "content": probe}]})):
+            resp = client.post(path, json={"query": probe, "stream": False, **extra},
                                headers={"Authorization": "Bearer test-token"})
             assert resp.status_code == 503
     assert sends == []
