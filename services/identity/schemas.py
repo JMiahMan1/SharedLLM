@@ -155,6 +155,7 @@ class UserCreate(BaseModel):
     mailcow_api_key: str | None = None
     mail_user: str | None = None
     mail_pass: str | None = None
+    email: str | None = None
     mass_url: str | None = None
     mass_token: str | None = None
     huggingface_token: str | None = None
@@ -188,6 +189,7 @@ class UserUpdate(BaseModel):
     mailcow_api_key: str | None = None
     mail_user: str | None = None
     mail_pass: str | None = None
+    email: str | None = None
     mass_url: str | None = None
     mass_token: str | None = None
     git_url: str | None = None
@@ -341,6 +343,7 @@ class UserRead(BaseModel):
     mailcow_api_key: str | None = None
     mail_user: str | None = None
     mail_pass: str | None = None
+    email: str | None = None
     mass_url: str | None = None
     git_url: str | None = None
     git_user: str | None = None

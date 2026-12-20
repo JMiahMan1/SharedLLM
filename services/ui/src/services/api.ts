@@ -6576,8 +6576,11 @@ export const api = {
     client_id: string;
     redirect_uri: string;
     state: string;
-    code_challenge: string;
-    code_challenge_method: string;
+    code_challenge?: string;
+    code_challenge_method?: string;
+    response_type?: string;
+    scope?: string;
+    nonce?: string;
   }): Promise<{ code: string; state: string; redirect_uri: string; expires_in: number }> {
     const resp = await apiClient.post('/api/oauth/authorize', body, { timeout: 15000 });
     return resp.data;

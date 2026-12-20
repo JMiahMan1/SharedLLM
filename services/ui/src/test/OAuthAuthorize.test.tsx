@@ -131,6 +131,109 @@ describe('the unified sign-in page (/oauth/authorize)', () => {
     expect(redirectBrowser).not.toHaveBeenCalled();
   });
 
+  it('forwards OIDC response_type, scope and nonce unchanged', async () => {
+    window.localStorage.setItem('jarvis_api_key', 'test-token');
+    let sent: Record<string, unknown> | null = null;
+    server.use(
+      http.post('*/api/oauth/authorize', async ({ request }) => {
+        sent = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({
+          code: 'code-oidc',
+          state: 'inner-state-1',
+          redirect_uri: 'http://homehub.example.test:8123/auth/sso/callback',
+          expires_in: 60,
+        });
+      }),
+    );
+    const oidcRequest = `${REQUEST}&scope=openid+profile+email&nonce=nonce-1`;
+    renderPage(oidcRequest);
+
+    await waitFor(() => expect(redirectBrowser).toHaveBeenCalled());
+    expect(sent).toMatchObject({
+      client_id: 'homehub',
+      redirect_uri: 'http://homehub.example.test:8123/auth/sso/callback',
+      state: 'inner-state-1',
+      response_type: 'code',
+      scope: 'openid profile email',
+      nonce: 'nonce-1',
+      code_challenge: 'c'.repeat(43),
+      code_challenge_method: 'S256',
+    });
+  });
+
+  it('lets a confidential client authorize without PKCE in the request', async () => {
+    window.localStorage.setItem('jarvis_api_key', 'test-token');
+    let sent: Record<string, unknown> | null = null;
+    server.use(
+      http.post('*/api/oauth/authorize', async ({ request }) => {
+        sent = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({
+          code: 'code-confidential',
+          state: 'inner-state-2',
+          redirect_uri: 'https://mail.example.test/oauth2/callback',
+          expires_in: 60,
+        });
+      }),
+    );
+    const confidentialRequest =
+      '/oauth/authorize?client_id=mailcow' +
+      '&redirect_uri=https%3A%2F%2Fmail.example.test%2Foauth2%2Fcallback' +
+      '&state=inner-state-2&response_type=code&scope=openid+profile+email&nonce=nonce-2';
+    renderPage(confidentialRequest);
+
+    await waitFor(() => expect(redirectBrowser).toHaveBeenCalled());
+    const url = new URL(vi.mocked(redirectBrowser).mock.calls[0][0]);
+    expect(url.searchParams.get('code')).toBe('code-confidential');
+    expect(url.searchParams.get('state')).toBe('inner-state-2');
+    expect(sent).toMatchObject({
+      client_id: 'mailcow',
+      redirect_uri: 'https://mail.example.test/oauth2/callback',
+      state: 'inner-state-2',
+      response_type: 'code',
+      scope: 'openid profile email',
+      nonce: 'nonce-2',
+    });
+    expect(sent).not.toHaveProperty('code_challenge');
+  });
+
+  it('refuses an unsupported response_type before calling Identity', async () => {
+    window.localStorage.setItem('jarvis_api_key', 'test-token');
+    let called = false;
+    server.use(
+      http.post('*/api/oauth/authorize', () => {
+        called = true;
+        return HttpResponse.json({ detail: 'unexpected call' }, { status: 500 });
+      }),
+    );
+    renderPage(REQUEST.replace('response_type=code', 'response_type=token'));
+
+    const error = await screen.findByTestId('oauth-authorize-error');
+    expect(error.textContent).toMatch(/response_type=code/i);
+    expect(called).toBe(false);
+    expect(redirectBrowser).not.toHaveBeenCalled();
+  });
+
+  it('shows Identity\'s error when a public client omits PKCE', async () => {
+    window.localStorage.setItem('jarvis_api_key', 'test-token');
+    server.use(
+      http.post('*/api/oauth/authorize', () =>
+        HttpResponse.json(
+          { detail: 'code_challenge is required for this client (PKCE S256)' },
+          { status: 400 },
+        ),
+      ),
+    );
+    renderPage(
+      '/oauth/authorize?client_id=homehub' +
+        '&redirect_uri=http%3A%2F%2Fhomehub.example.test%3A8123%2Fauth%2Fsso%2Fcallback' +
+        '&state=inner-state-1&response_type=code',
+    );
+
+    const error = await screen.findByTestId('oauth-authorize-error');
+    expect(error.textContent).toMatch(/code_challenge is required/i);
+    expect(redirectBrowser).not.toHaveBeenCalled();
+  });
+
   it('refuses a redirect on a protocol a browser will not follow', async () => {
     window.localStorage.setItem('jarvis_api_key', 'test-token');
     server.use(

@@ -6973,7 +6973,9 @@ async def get_chat_job_status(job_id: str, request: Request):
     }
 
 
-async def _proxy_json_response(resp: aiohttp.ClientResponse) -> JSONResponse:
+async def _proxy_json_response(
+    resp: aiohttp.ClientResponse, *, forward_headers: tuple[str, ...] = ()
+) -> JSONResponse:
     """Proxy an upstream aiohttp response back to the caller.
 
     Upstream services sometimes return a non-JSON body on error (e.g. a 500
@@ -6985,6 +6987,22 @@ async def _proxy_json_response(resp: aiohttp.ClientResponse) -> JSONResponse:
     in tests) that lack ``content_type``/``text``.
     """
     status = getattr(resp, "status", 200)
+    response_headers: dict[str, str] = {}
+    upstream_headers = getattr(resp, "headers", None)
+    if upstream_headers is not None:
+        for name in forward_headers:
+            try:
+                value = upstream_headers.get(name)
+                if value is None and isinstance(upstream_headers, dict):
+                    lowered = name.lower()
+                    for key, item in upstream_headers.items():
+                        if str(key).lower() == lowered:
+                            value = item
+                            break
+            except Exception:
+                value = None
+            if value is not None:
+                response_headers[name] = str(value)
     try:
         body = await resp.json()
     except Exception:
@@ -6993,8 +7011,8 @@ async def _proxy_json_response(resp: aiohttp.ClientResponse) -> JSONResponse:
             text = await resp.text()
         except Exception:
             text = str(resp)
-        return JSONResponse(status_code=status, content=text)
-    return JSONResponse(status_code=status, content=body)
+        return JSONResponse(status_code=status, content=text, headers=response_headers or None)
+    return JSONResponse(status_code=status, content=body, headers=response_headers or None)
 
 
 @app.post("/api/auth/login")
@@ -7003,6 +7021,64 @@ async def proxy_login(request: Request):
     async with shared_http_client() as client:
         resp = await client.post(f"{IDENTITY_SVC}/api/auth/login", json=body, timeout=aiohttp.ClientTimeout(total=10.0))
         return await _proxy_json_response(resp)
+
+@app.post("/api/oauth/token")
+async def proxy_oauth_token(request: Request):
+    """Public OIDC/OAuth2 token endpoint proxy (form-encoded, no body logging).
+
+    Confidential clients may authenticate with HTTP Basic or form client_secret;
+    Identity validates the secret and PKCE. The raw form body is forwarded only
+    to Identity and is never logged or echoed; status/body and Cache-Control /
+    WWW-Authenticate headers are preserved.
+    """
+    raw_body = await request.body()
+    headers = _panel_headers(request, forward_client_ip=True)
+    headers["Content-Type"] = (
+        request.headers.get("content-type") or "application/x-www-form-urlencoded"
+    )
+    async with shared_http_client() as client:
+        resp = await client.post(
+            f"{IDENTITY_SVC}/api/oauth/token",
+            data=raw_body,
+            headers=headers,
+            timeout=aiohttp.ClientTimeout(total=15.0),
+        )
+        return await _proxy_json_response(resp, forward_headers=("Cache-Control", "WWW-Authenticate"))
+
+
+@app.get("/api/oauth/userinfo")
+async def proxy_oauth_userinfo(request: Request):
+    """Public OIDC/OAuth2 userinfo proxy (Bearer pass-through, no API-key gate)."""
+    async with shared_http_client() as client:
+        resp = await client.get(
+            f"{IDENTITY_SVC}/api/oauth/userinfo",
+            headers=_panel_headers(request, forward_client_ip=True),
+            timeout=aiohttp.ClientTimeout(total=15.0),
+        )
+        return await _proxy_json_response(resp, forward_headers=("Cache-Control", "WWW-Authenticate"))
+
+
+async def _proxy_openid_configuration(request: Request) -> JSONResponse:
+    async with shared_http_client() as client:
+        resp = await client.get(
+            f"{IDENTITY_SVC}/.well-known/openid-configuration",
+            headers=_panel_headers(request, forward_client_ip=True),
+            timeout=aiohttp.ClientTimeout(total=10.0),
+        )
+        return await _proxy_json_response(resp, forward_headers=("Cache-Control",))
+
+
+@app.get("/.well-known/openid-configuration")
+async def proxy_openid_configuration(request: Request):
+    """Public OIDC discovery metadata for the configured issuer."""
+    return await _proxy_openid_configuration(request)
+
+
+@app.get("/api/oauth/.well-known/openid-configuration")
+async def proxy_openid_configuration_alias(request: Request):
+    """API-path alias for the OIDC discovery document."""
+    return await _proxy_openid_configuration(request)
+
 
 @app.post("/api/oauth/authorize")
 async def proxy_oauth_authorize(request: Request):
