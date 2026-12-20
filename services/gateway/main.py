@@ -93,6 +93,7 @@ from services.gateway import (
     collector_health_routes,
     context_routes,
     cookbook,
+    curator_operator_routes,
     dashboard_routes,
     discovery_routes,
     drawing,
@@ -1156,6 +1157,7 @@ app.include_router(garden_routes.router)
 app.include_router(trainer_routes.router)  # Jarvis Trainer: catalogue, curriculum, eval, self-repair, sermons
 app.include_router(context_routes.router)  # prompt budget and knowledge map (admin)
 app.include_router(admin_orphans_routes.router)  # orphan sweep: dry run and clean (admin)
+app.include_router(curator_operator_routes.router)  # Curator Operator: orchestrator chat + tools (admin)
 app.include_router(studio_routes.router)  # Workspace Studio: profile, run, preview, assets, deck, game
 app.include_router(cloud_fallback.router)  # online model for allowlisted public features while the local AI is offline
 app.include_router(calls.router)
