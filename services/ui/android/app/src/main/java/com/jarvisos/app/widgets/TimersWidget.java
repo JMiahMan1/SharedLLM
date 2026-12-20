@@ -131,12 +131,12 @@ public class TimersWidget extends AppWidgetProvider {
                     if (paused) {
                         long left = Math.max(0, at - WidgetTime.parse(EntityNames.text(t, "paused_at")));
                         views.setTextViewText(AT[i], String.format(java.util.Locale.US, "%d:%02d", left / 60000, (left / 1000) % 60));
-                        views.setTextViewText(SUB[i], repeating ? "Paused · Repeats " + recurrenceLabel.toLowerCase(java.util.Locale.US) : "Paused");
+                        views.setTextViewText(SUB[i], repeating ? "Paused - Repeats " + recurrenceLabel.toLowerCase(java.util.Locale.US) : "Paused");
                     } else {
                         views.setTextViewText(AT[i], WidgetTime.clock(at, tz));
                         String day = WidgetTime.day(at, now, tz);
                         if (repeating) {
-                            views.setTextViewText(SUB[i], day + " · Repeats " + recurrenceLabel.toLowerCase(java.util.Locale.US));
+                            views.setTextViewText(SUB[i], day + " - Repeats " + recurrenceLabel.toLowerCase(java.util.Locale.US));
                         } else {
                             views.setTextViewText(SUB[i], day);
                         }
