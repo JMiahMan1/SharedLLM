@@ -832,7 +832,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                     </div>
                     <p className="mt-1 text-[11px] text-slate-400 truncate">
                       {secondary}
-                      {relative ? <span className="text-slate-500"> · {relative}</span> : null}
+                      {relative ? <span className="text-slate-500"> - {relative}</span> : null}
                     </p>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">

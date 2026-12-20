@@ -675,7 +675,7 @@ describe('AmbientTimerWidget', () => {
       expect(screen.queryByText('Loading timers...')).not.toBeInTheDocument();
     });
     expect(screen.getByText('Ambient Time')).toBeInTheDocument();
-    // Current date is rendered (weekday + month/day) — assert by looking for the year-less long date.
+    // Current date is rendered (weekday + month/day) - assert by looking for the year-less long date.
     const dateEl = screen.getByLabelText(/Current date/i);
     expect(dateEl.textContent?.length).toBeGreaterThan(6);
   });

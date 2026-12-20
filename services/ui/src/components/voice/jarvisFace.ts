@@ -326,7 +326,7 @@ export type AssistOutcome = 'success' | 'offline' | 'error';
 /**
  * Map a finished turn outcome to a face reaction.
  *
- * Local-AI offline is a calm limitation (no red/error face) — the banner and
+ * Local-AI offline is a calm limitation (no red/error face) - the banner and
  * the spoken message carry the explanation. Only genuine failures/danger use
  * the error face.
  */
