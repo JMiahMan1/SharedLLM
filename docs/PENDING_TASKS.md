@@ -234,8 +234,6 @@ existing Nextcloud private calendars need migration.
 
 ### Faith & Biblical worldview (bible + execution + gateway)
 
-- Bible intent routing (phase 7 of `docs/BIBLE_STUDY.md`) so voice asks reach
-  the study tools reliably. Owner: gateway + bible.
 - Bible workspace export (study sessions out of Jarvis). Owner: bible.
 - Jarvis-authored quiz questions (today's banks are curated). Owner: bible.
 - Extra game modes: guess_the_verse, word_find, true_false; plus Talk

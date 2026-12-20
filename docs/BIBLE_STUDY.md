@@ -890,12 +890,23 @@ order), **weekly set** (Sunday review of the week's due verses).
   the number, because a silently shortened passage would produce a confident
   answer about different words. Notes are capped instead: the first 40, each
   cut at 1,200 characters.
-- **Still planned** (phase 7, not built): the intent engine routing "read
-  john 3" / "quiz me on the beatitudes" / "explain like I'm 5" into the
-  matching feature, and Jarvis *authoring* study aids (cross-reference lists,
-  plan-day discussion questions, a quiz from any passage) with the server
-  validating every generated answer key against the corpus before it is
-  offered.
+- **Voice intent routing** (shipped): the gateway's fast path routes spoken
+  Bible study asks into the matching feature without a model round trip for
+  the routing (`services/gateway/fast_bible.py`). "Read John 3" already read
+  aloud (`fast_read.py`); "look up John 3:16" / "psalm 23" is read, "where
+  does the Bible say love your neighbor" / "find Bible verses about anxiety"
+  is answered with the verses, "explain John 3:16 like I'm 5" reaches the
+  study ask at the depth named, "study notes for Romans 8" reads the notes,
+  "verse of the day" / "what's my devotional today" / "how's my reading plan
+  going" / "what memory verses are due" / "quiz me" come from the daily
+  dashboard, the memory ladder and the quiz leaderboard. A bare "explain like
+  I'm 5" follows the passage read or explained in the last ten minutes. Topic
+  quizzes ("quiz me on the beatitudes") are not built — a quiz that answered
+  from nothing would be worse than none, so those asks stay with the model.
+- **Still planned** (phase 7, not built): Jarvis *authoring* study aids
+  (cross-reference lists, plan-day discussion questions, a quiz from any
+  passage) with the server validating every generated answer key against the
+  corpus before it is offered.
 - **Verse of the Day context** (shipped): press and hold the verse card (or
   right-click it) and choose **Get context**, **Read passage** or **Copy
   verse**. *Get context* opens a panel backed by
@@ -1506,7 +1517,7 @@ parity with the Bible App" passes on desktop **and** phone.
 | **4** Family sharing (mostly done) | Family plan board, per-day discussion cards in Talk, in-chat Bible trivia; the `bible` sharing scope already ships in Phase 0. **Shipped (2026-10-13):** consent now reads Identity's real `{users:[...]}` payload (it was always false before), reading along on a plan (the "no group table" note here was superseded later — real plan groups shipped; see Implementation status above), family chat cards for a daily quiz score, a finished plan and a mastered verse (sharers only), badge cards fixed to an accepted `card_kind`. In-chat Bible trivia is wired in the Talk game API/UI (`kind=bible`) but remains off unless `FAMILY_GAMES_ENABLED` is enabled | Non-consented user gets 404; feed omits; family plan board and Talk round work for members only |
 | **5** Memorization (done) | **Shipped (2026-10-13):** `services/bible/memorize.py` (ladder read -> cloze -> first letters -> recall -> mastered, intervals 1/3/7/14/30 days then 90, a miss drops a level), `MemoryVerse` table, six built-in sets (`games/memory_sets.json`), word-level server grading against the corpus, `/memorize*` routes, Bible > Memorize tab, "Memorise this verse" in the verse sheet, `memory_mastered` badges live. Not yet: timed/chain challenge modes, widget line | Recall session advances levels; due queue respects intervals (tests) |
 | **6** Quizzes + games (first slice done) | **Shipped (2026-10-13):** `services/bible/games.py` generators built from the installed text (`which_book`, `fill_blank`, `book_after`, `chapter_count`; curated verse refs in `games/verses.json`), modes Daily Quiz / Verse Race (60s) / Which Book? / Fill the Gap / What Comes Next? / Books of the Bible, `GameScore` table, server-side scoring by regenerating from `(mode, seed, version)`, first daily try banks one geo star per right answer, consent-gated family leaderboard, quiz badges now live (`quizzes_total`, `quiz_perfect`), Bible > Play tab. **Still to do:** Jarvis-authored (validated) questions, `guess_the_verse`, `word_find`, true/false, Talk leaderboard cards | Daily quiz identical per family member (test); the answer key never reaches the client (test); scores bank to geo (test) |
-| **7** Jarvis study (part done) | Streaming ask, reference chips, depth selector (child/teen/adult), intent routing, study-aid generation with server-validated answer keys, **study memory** (RAG ingest with citable ids + a study-memory search), **workspace export** (opt-in). *(The grounded ask panel ships in Phase 0; this phase adds streaming, chips and the rest.)* **Shipped:** depth selector (answer pitched for a child, teen or adult; rules unchanged), reference chips (only references the server parser accepts), streaming answers (`POST /study/ask/stream`), and a study-memory search over saved session turns (`/study/sessions/search`). RAG ingest of promoted notes and plan reflections (2026-10-24). Not yet: workspace export, study-aid generation | Ask a question on a passage -> streaming answer with chips; "where did we discuss this?" returns prior family notes with citations; export writes to the workspace when enabled |
+| **7** Jarvis study (part done) | Streaming ask, reference chips, depth selector (child/teen/adult), intent routing, study-aid generation with server-validated answer keys, **study memory** (RAG ingest with citable ids + a study-memory search), **workspace export** (opt-in). *(The grounded ask panel ships in Phase 0; this phase adds streaming, chips and the rest.)* **Shipped:** depth selector (answer pitched for a child, teen or adult; rules unchanged), reference chips (only references the server parser accepts), streaming answers (`POST /study/ask/stream`), and a study-memory search over saved session turns (`/study/sessions/search`). RAG ingest of promoted notes and plan reflections (2026-10-24). Voice intent routing (2026-12-19, `services/gateway/fast_bible.py`): spoken look-up / search / explain / notes / daily / memorize / quiz asks are answered from the Bible service without a model round trip for the routing. Not yet: workspace export, study-aid generation, topic quizzes | Ask a question on a passage -> streaming answer with chips; "where did we discuss this?" returns prior family notes with citations; export writes to the workspace when enabled |
 | **8** Polish | Verse images with camera-roll backgrounds, widget sizing pass, Android shortcuts, offline audio cache warming, quiet hours | Native share sheet verified; quiet hours honored |
 
 Each phase: co-located service tests + UI vitest + mobile layout check
