@@ -520,14 +520,21 @@ const Admin = () => {
       // sign in and said nothing about why. Mint a temporary one and show it:
       // the person can change it in Settings.
       const temporary = `jarvis-${Math.random().toString(36).slice(2, 10)}`;
+      const email = user.email?.trim();
+      const isMailcow = user.source.toLowerCase().includes('mailcow');
+      const mailbox = (user.mailcow_address || user.mail_address || '').trim();
       await api.createUser({
         username: user.username,
         full_name: user.display_name || user.username,
         password: temporary,
         is_admin: false,
-        // A Mailcow mailbox's local part is the mail login, and discovery
+        // Keep the discovered address as the account's canonical email so
+        // Mailcow's OIDC email claim matches the mailbox out of the box.
+        ...(email ? { email } : {}),
+        // A Mailcow mailbox's full address is the mail login, and discovery
         // already matched it to the right person.
-        ...(user.source.toLowerCase().includes('mailcow') ? { mail_user: user.username } : {}),
+        ...(isMailcow ? { mail_user: mailbox || user.username } : {}),
+        ...(isMailcow && mailbox ? { mailcow_address: mailbox } : {}),
       });
       return { ...user, temporaryPassword: temporary };
     },

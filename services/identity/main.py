@@ -259,6 +259,7 @@ SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("user", "mailcow_url", "ALTER TABLE user ADD COLUMN mailcow_url VARCHAR"),
     ("user", "mailcow_api_key_enc", "ALTER TABLE user ADD COLUMN mailcow_api_key_enc VARCHAR"),
     ("user", "mail_user", "ALTER TABLE user ADD COLUMN mail_user VARCHAR"),
+    ("user", "mailcow_address", "ALTER TABLE user ADD COLUMN mailcow_address VARCHAR"),
     ("user", "mail_pass_enc", "ALTER TABLE user ADD COLUMN mail_pass_enc VARCHAR"),
     ("user", "email", "ALTER TABLE user ADD COLUMN email VARCHAR"),
     ("user", "mass_url", "ALTER TABLE user ADD COLUMN mass_url VARCHAR"),
@@ -3926,6 +3927,7 @@ def create_user(body: UserCreate, request: Request, session: Session = Depends(g
         mailcow_url=_coerce(body.mailcow_url),
         mailcow_api_key_enc=encrypt(_coerce(body.mailcow_api_key)) if _coerce(body.mailcow_api_key) else None,
         mail_user=_coerce(body.mail_user),
+        mailcow_address=_coerce(body.mailcow_address),
         mail_pass_enc=encrypt(_coerce(body.mail_pass)) if _coerce(body.mail_pass) else None,
         email=_coerce(body.email),
         mass_url=_coerce(body.mass_url),
@@ -4770,20 +4772,158 @@ def oauth_authorize(
             "expires_in": oauth.CODE_TTL_S, "token_type": "authorization_code"}
 
 
+def _oauth_authenticate_client(
+    session: Session,
+    request: Request,
+    form: dict[str, str],
+) -> tuple[str, dict[str, Any]]:
+    """Resolve and authenticate the OAuth client for a token request.
+
+    Supports ``client_secret_basic`` and ``client_secret_post`` for confidential
+    clients and public clients with no secret (PKCE only). Secrets and malformed
+    credentials are never included in the error text.
+    """
+    basic_headers = {"WWW-Authenticate": 'Basic realm="jarvis-oauth"'}
+    try:
+        basic_auth = _parse_basic_client_auth(request.headers.get("authorization"))
+    except oauth.OAuthError as exc:
+        raise oauth.OAuthError(
+            exc.code, exc.description or exc.code, exc.status, basic_headers
+        ) from exc
+    form_client_secret = form.get("client_secret") or ""
+    if basic_auth is not None and form_client_secret:
+        raise oauth.OAuthError(
+            "invalid_request", "Use only one client authentication method", status=400
+        )
+    basic_client_id = basic_auth[0] if basic_auth is not None else ""
+    form_client_id = (form.get("client_id") or "").strip()
+    if basic_auth is not None and form_client_id and form_client_id != basic_client_id:
+        raise oauth.OAuthError(
+            "invalid_client",
+            "client_id does not match the HTTP Basic client credentials",
+            status=401,
+            headers=basic_headers,
+        )
+    client_id = basic_client_id if basic_auth is not None else form_client_id
+    provided_secret = basic_auth[1] if basic_auth is not None else form_client_secret
+    if not client_id:
+        raise oauth.OAuthError("invalid_request", "client_id is required", status=400)
+    clients, _source = oauth.load_clients(session)
+    if client_id not in clients:
+        raise oauth.OAuthError("invalid_client", f"Unknown client_id {client_id!r}", status=400)
+    client = clients[client_id]
+    confidential = bool(client.get("confidential", False))
+    if confidential:
+        if not provided_secret:
+            raise oauth.OAuthError(
+                "invalid_client",
+                "This client is confidential and must authenticate with its client secret",
+                status=401,
+                headers=basic_headers,
+            )
+        if not oauth.verify_client_secret(str(client.get("client_secret") or ""), provided_secret):
+            raise oauth.OAuthError(
+                "invalid_client", "Invalid client credentials", status=401, headers=basic_headers
+            )
+    else:
+        if basic_auth is not None or form_client_secret:
+            raise oauth.OAuthError(
+                "invalid_client",
+                "This client is public and must not send a client secret; use PKCE S256",
+                status=401,
+            )
+    return client_id, client
+
+
+def _oauth_issue_tokens(
+    session: Session,
+    *,
+    client_id: str,
+    client: dict[str, Any],
+    user: User,
+    scopes: tuple[str, ...],
+    nonce: str | None,
+) -> dict[str, Any]:
+    """Build the token response for an authenticated user and scope set.
+
+    Access tokens keep the legacy HS256 JWT shape; OIDC scopes add ``id_token``
+    for League OIDC clients. The ``mailcow_template`` scope adds that claim to
+    both tokens (and userinfo reads it from the same resolution path). The
+    account's canonical ``email`` is resolved fail-closed when the email scope
+    is requested. No secret is returned except the signed tokens themselves.
+    """
+    secret = oauth.token_secret(session)
+    issued = int(time.time())
+    oidc = "openid" in scopes
+    resolved_email: str | None = None
+    if "email" in scopes:
+        resolved_email = _oauth_resolve_email(session, user)
+    template: str | None = None
+    if oauth.MAILCOW_TEMPLATE_SCOPE in scopes:
+        template = oauth.mailcow_template_value(session, client)
+    claims: dict[str, Any] = {
+        "iss": oauth.ISSUER,
+        "sub": str(user.id) if oidc else user.username,
+        "aud": client_id,
+        "uid": str(user.id),
+        "name": user.display_name or "",
+        "is_admin": bool(user.is_admin),
+        "iat": issued,
+        "exp": issued + oauth.ACCESS_TOKEN_TTL_S,
+        "jti": uuid.uuid4().hex,
+    }
+    if scopes:
+        claims["scope"] = " ".join(scopes)
+    if template is not None:
+        claims["mailcow_template"] = template
+    token = oauth.sign_jwt(claims, secret)
+    response_body: dict[str, Any] = {
+        "access_token": token,
+        "token_type": "Bearer",
+        "expires_in": oauth.ACCESS_TOKEN_TTL_S,
+    }
+    if scopes:
+        response_body["scope"] = " ".join(scopes)
+    if oidc:
+        issuer = oauth.issuer_url(session)
+        id_claims: dict[str, Any] = {
+            "iss": issuer,
+            "sub": str(user.id),
+            "aud": client_id,
+            "iat": issued,
+            "exp": issued + oauth.ACCESS_TOKEN_TTL_S,
+        }
+        if nonce:
+            id_claims["nonce"] = nonce
+        if "profile" in scopes:
+            id_claims["name"] = (user.display_name or user.username) or user.username
+            id_claims["preferred_username"] = user.username
+        if "email" in scopes:
+            id_claims["email"] = resolved_email
+            id_claims["email_verified"] = True
+        if template is not None:
+            id_claims["mailcow_template"] = template
+        response_body["id_token"] = oauth.sign_jwt(id_claims, secret)
+    return response_body
+
+
 @app.post("/api/oauth/token")
 async def oauth_token(request: Request, session: Session = Depends(get_session)):
-    """Exchange a code (+ PKCE verifier or client secret) for a short-lived token.
+    """Exchange a code (or a refresh token) for short-lived tokens.
 
     Form-encoded per RFC 6749, with client authentication via HTTP Basic
     (``client_secret_basic``) or form post (``client_secret_post``) for
     confidential clients; public clients use PKCE only and must not send a
-    secret. The code is single-use and dies with the client_id and redirect_uri
-    it was issued to. A code whose account was deleted in the meantime is
-    refused, never signed for a nobody. The answer is a 15-minute HS256 JWT and
-    nothing else - no refresh token, no API key, no secret. With the ``openid``
-    scope it also includes an HS256 ``id_token``. Failures are counted per
-    (trusted) client IP and audited; codes, verifiers, secrets and form bodies
-    never appear in a log line or an answer.
+    secret. ``grant_type=authorization_code`` exchanges a single-use code bound
+    to its client_id, redirect_uri and PKCE challenge; ``grant_type=refresh_token``
+    burns a stored hashed refresh token (rotating it in the same family) and
+    returns fresh access/id tokens with preserved claims and scopes. A code or
+    refresh token whose account was deleted in the meantime is refused, never
+    signed for a nobody. Refresh tokens are issued for OIDC and confidential
+    flows; the answer is a 15-minute HS256 JWT plus optional id_token and
+    refresh token. Failures are counted per (trusted) client IP and audited;
+    codes, verifiers, refresh tokens, secrets and form bodies never appear in a
+    log line or an answer.
     """
     raw = await request.body()
     if len(raw) > 16 * 1024:
@@ -4817,123 +4957,91 @@ async def oauth_token(request: Request, session: Session = Depends(get_session))
         # not an uncounted 400 a prober can spam for free.
         return refuse("invalid_request", "A parameter was given twice")
     grant = form.get("grant_type") or ""
-    if grant != "authorization_code":
-        return refuse("unsupported_grant_type", "Only grant_type=authorization_code is supported")
+    if grant not in ("authorization_code", "refresh_token"):
+        return refuse("unsupported_grant_type",
+                      "Supported grant types: authorization_code and refresh_token")
     try:
-        basic_auth = _parse_basic_client_auth(request.headers.get("authorization"))
-    except oauth.OAuthError as exc:
-        return refuse(exc.code, exc.description or exc.code, exc.status,
-                      {"WWW-Authenticate": 'Basic realm="jarvis-oauth"'})
-    form_client_secret = form.get("client_secret") or ""
-    if basic_auth is not None and form_client_secret:
-        return refuse("invalid_request", "Use only one client authentication method")
-    basic_client_id = basic_auth[0] if basic_auth is not None else ""
-    form_client_id = (form.get("client_id") or "").strip()
-    if basic_auth is not None and form_client_id and form_client_id != basic_client_id:
-        return refuse("invalid_client", "client_id does not match the HTTP Basic client credentials",
-                      401, {"WWW-Authenticate": 'Basic realm="jarvis-oauth"'})
-    client_id = basic_client_id if basic_auth is not None else form_client_id
-    provided_secret = basic_auth[1] if basic_auth is not None else form_client_secret
-    code = form.get("code") or ""
-    verifier = form.get("code_verifier") or ""
-    redirect_uri = form.get("redirect_uri") or ""
-    if not client_id or not code or not redirect_uri:
-        return refuse("invalid_request", "client_id, code and redirect_uri are all required")
-    try:
-        clients, _source = oauth.load_clients(session)
-        if client_id not in clients:
-            return refuse("invalid_client", f"Unknown client_id {client_id!r}")
-        client = clients[client_id]
+        client_id, client = _oauth_authenticate_client(session, request, form)
         confidential = bool(client.get("confidential", False))
         pkce_required = bool(client.get("pkce_required", not confidential))
-        if confidential:
-            if not provided_secret:
-                return refuse(
-                    "invalid_client",
-                    "This client is confidential and must authenticate with its client secret",
-                    401,
-                    {"WWW-Authenticate": 'Basic realm="jarvis-oauth"'},
+        if grant == "authorization_code":
+            code = form.get("code") or ""
+            verifier = form.get("code_verifier") or ""
+            redirect_uri = form.get("redirect_uri") or ""
+            if not code or not redirect_uri:
+                return refuse("invalid_request", "client_id, code and redirect_uri are all required")
+            if pkce_required and not verifier:
+                return refuse("invalid_request", "code_verifier is required for this PKCE client")
+            # The code is only honourable for the exact redirect_uri it was issued
+            # with (RFC 6749 4.1.3): a stolen code + verifier pair is useless to a
+            # client that cannot also replay the authorization request's redirect.
+            record = _oauth_codes.redeem_full(code, client_id, redirect_uri)  # single use: burned whatever happens next
+            if record.challenge:
+                if not verifier or not oauth.verify_pkce_s256(verifier, record.challenge):
+                    return refuse("invalid_grant", "Invalid code verifier")
+            else:
+                if pkce_required:
+                    return refuse("invalid_grant", "This client requires PKCE S256")
+                if verifier:
+                    return refuse("invalid_grant", "code_verifier was supplied but this authorization used no PKCE")
+            user_id = record.user_id
+            user_row = session.exec(select(User).where(User.id == int(user_id))).first() if user_id.isdigit() else None
+            if user_row is None:
+                # The account was renamed or deleted between code and exchange:
+                # never sign a token for an account that no longer exists.
+                return refuse("invalid_grant", "The account behind this code no longer exists")
+            scopes = record.scopes
+            nonce = record.nonce
+            body = _oauth_issue_tokens(
+                session, client_id=client_id, client=client, user=user_row,
+                scopes=scopes, nonce=nonce,
+            )
+            oidc = "openid" in scopes
+            if oidc or confidential:
+                body["refresh_token"] = oauth.issue_refresh_token(
+                    session, client_id=client_id, user_id=int(user_row.id), scopes=scopes
                 )
-            if not oauth.verify_client_secret(str(client.get("client_secret") or ""), provided_secret):
-                return refuse("invalid_client", "Invalid client credentials", 401,
-                              {"WWW-Authenticate": 'Basic realm="jarvis-oauth"'})
+            session.commit()
+            audit_reason = client_id
         else:
-            if basic_auth is not None or form_client_secret:
-                return refuse(
-                    "invalid_client",
-                    "This client is public and must not send a client secret; use PKCE S256",
-                    401,
-                )
-        if pkce_required and not verifier:
-            return refuse("invalid_request", "code_verifier is required for this PKCE client")
-        # The code is only honourable for the exact redirect_uri it was issued
-        # with (RFC 6749 4.1.3): a stolen code + verifier pair is useless to a
-        # client that cannot also replay the authorization request's redirect.
-        record = _oauth_codes.redeem_full(code, client_id, redirect_uri)  # single use: burned whatever happens next
-        if record.challenge:
-            if not verifier or not oauth.verify_pkce_s256(verifier, record.challenge):
-                return refuse("invalid_grant", "Invalid code verifier")
-        else:
-            if pkce_required:
-                return refuse("invalid_grant", "This client requires PKCE S256")
-            if verifier:
-                return refuse("invalid_grant", "code_verifier was supplied but this authorization used no PKCE")
-        secret = oauth.token_secret(session)
-        user_id = record.user_id
-        user_row = session.exec(select(User).where(User.id == int(user_id))).first() if user_id.isdigit() else None
-        if user_row is None:
-            # The account was renamed or deleted between code and exchange:
-            # never sign a token for an account that no longer exists.
-            return refuse("invalid_grant", "The account behind this code no longer exists")
-        scopes = record.scopes
-        oidc = "openid" in scopes
-        resolved_email: str | None = None
-        if "email" in scopes:
-            resolved_email = _oauth_resolve_email(session, user_row)
-        issued = int(time.time())
-        claims: dict[str, Any] = {
-            "iss": oauth.ISSUER,
-            "sub": str(user_row.id) if oidc else user_row.username,
-            "aud": client_id,
-            "uid": user_id,
-            "name": user_row.display_name or "",
-            "is_admin": bool(user_row.is_admin),
-            "iat": issued,
-            "exp": issued + oauth.ACCESS_TOKEN_TTL_S,
-            "jti": uuid.uuid4().hex,
-        }
-        if scopes:
-            claims["scope"] = " ".join(scopes)
-        token = oauth.sign_jwt(claims, secret)
-        response_body: dict[str, Any] = {
-            "access_token": token,
-            "token_type": "Bearer",
-            "expires_in": oauth.ACCESS_TOKEN_TTL_S,
-        }
-        if oidc:
-            issuer = oauth.issuer_url(session)
-            id_claims: dict[str, Any] = {
-                "iss": issuer,
-                "sub": str(user_row.id),
-                "aud": client_id,
-                "iat": issued,
-                "exp": issued + oauth.ACCESS_TOKEN_TTL_S,
-            }
-            if record.nonce:
-                id_claims["nonce"] = record.nonce
-            if "profile" in scopes:
-                id_claims["name"] = (user_row.display_name or user_row.username) or user_row.username
-                id_claims["preferred_username"] = user_row.username
-            if "email" in scopes:
-                id_claims["email"] = resolved_email
-                id_claims["email_verified"] = True
-            response_body["id_token"] = oauth.sign_jwt(id_claims, secret)
+            raw_refresh = form.get("refresh_token") or ""
+            if not raw_refresh:
+                return refuse("invalid_request", "refresh_token is required")
+            requested_scope = form.get("scope")
+            requested_scopes = (
+                oauth.parse_scope(requested_scope)
+                if requested_scope is not None and requested_scope.strip()
+                else None
+            )
+            record = oauth.redeem_refresh_token(
+                session, raw_refresh, client_id, requested_scopes=requested_scopes,
+            )
+            # Burn the presented token immediately so a replay cannot race a retry.
+            session.commit()
+            scopes = (
+                requested_scopes
+                if requested_scopes is not None
+                else tuple((record.scopes or "").split())
+            )
+            user_row = session.exec(select(User).where(User.id == int(record.user_id))).first()
+            if user_row is None:
+                return refuse("invalid_grant", "The account behind this refresh token no longer exists")
+            body = _oauth_issue_tokens(
+                session, client_id=client_id, client=client, user=user_row,
+                scopes=scopes, nonce=None,
+            )
+            body["refresh_token"] = oauth.issue_refresh_token(
+                session, client_id=client_id, user_id=int(user_row.id),
+                scopes=scopes, family=record.family,
+            )
+            session.commit()
+            audit_reason = f"refresh:{client_id}"
         _OAUTH_TOKEN_FAILURES.pop(fail_key, None)  # a good exchange clears the counter
         central_audit("oauth.token_issued", user=user_row.username, origin=ip,
-                      service="identity", reason=client_id)
-        return JSONResponse(response_body, headers={"Cache-Control": "no-store"})
+                      service="identity", reason=audit_reason)
+        return JSONResponse(body, headers={"Cache-Control": "no-store"})
     except oauth.OAuthError as exc:
-        return refuse(exc.code, exc.description or exc.code, exc.status)
+        return refuse(exc.code, exc.description or exc.code, exc.status, exc.headers)
 
 
 @app.get("/api/oauth/userinfo")
@@ -4997,6 +5105,23 @@ def oauth_userinfo(
             ) from exc
         who["email"] = email
         who["email_verified"] = True
+    if oauth.MAILCOW_TEMPLATE_SCOPE in scopes:
+        client_entry: dict[str, Any] | None = None
+        try:
+            clients, _source = oauth.load_clients(session)
+            client_entry = clients.get(str(claims.get("aud") or ""))
+        except oauth.OAuthError:
+            # An unreadable client registry must not break userinfo for an
+            # already-issued token; fall back to env/setting/default below.
+            client_entry = None
+        try:
+            who["mailcow_template"] = oauth.mailcow_template_value(session, client_entry)
+        except oauth.OAuthError as exc:
+            raise HTTPException(
+                status_code=exc.status,
+                detail=exc.description or exc.code,
+                headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
+            ) from exc
     central_audit("oauth.userinfo", user=username, origin=ip, service="identity",
                   reason=str(claims.get("aud") or ""))
     return who
@@ -5798,23 +5923,44 @@ async def discover_users(session: Session = Depends(get_session), admin: User = 
             log.error(f"[discovery] ABS Error: {e!s}")
             errors.append(f"Audiobookshelf: {e!s}")
 
-    # 4. Scan Mailcow (mailboxes become the user's mail address)
+    # 4. Scan Mailcow (mailboxes become the user's mail address).
+    #    MailCow's API lists mailboxes at GET /api/v1/get/mailbox/all with an
+    #    X-API-Key header; the payload is a JSON list of mailbox objects with
+    #    username/local_part/domain/name/active (there is no ``email`` key).
     if mailcow_url and mailcow_key:
         try:
             async with get_client() as client:
                 resp = await client.get(
-                    f"{mailcow_url.rstrip('/')}/api/v1/mailbox",
-                    headers={"Authorization": f"Token {mailcow_key}"},
+                    f"{mailcow_url.rstrip('/')}/api/v1/get/mailbox/all",
+                    headers={"X-API-Key": mailcow_key, "Accept": "application/json"},
                     timeout=aiohttp.ClientTimeout(total=10.0),
                 )
                 if resp.status == 200:
-                    for entry in (await resp.json()).get("items", []):
-                        address = (entry.get("local_part") or "").strip()
-                        if not address or address in ("admin", "postmaster"):
+                    payload = await resp.json()
+                    if not isinstance(payload, list):
+                        warnings.append("Mailcow returned an unexpected mailbox list response")
+                        payload = []
+                    for entry in payload:
+                        if not isinstance(entry, dict):
                             continue
-                        mail_users[address.lower()] = {
-                            "mail_address": entry.get("email") or address,
-                            "display_name": entry.get("name") or address,
+                        local_part = (entry.get("local_part") or "").strip()
+                        domain = (entry.get("domain") or "").strip()
+                        raw_username = (entry.get("username") or "").strip()
+                        if raw_username:
+                            address = raw_username
+                        elif local_part and domain:
+                            address = f"{local_part}@{domain}"
+                        else:
+                            continue
+                        if "@" not in address:
+                            continue
+                        key_local = (local_part or address.split("@", 1)[0]).strip().lower()
+                        if not key_local or key_local in ("admin", "postmaster"):
+                            continue
+                        mail_users[key_local] = {
+                            "mail_address": address,
+                            "mailcow_address": address,
+                            "display_name": (entry.get("name") or "").strip() or address,
                             "active": bool(entry.get("active", True)),
                         }
                 else:
@@ -5856,9 +6002,42 @@ async def discover_users(session: Session = Depends(get_session), admin: User = 
                 merged["sources"].append(key)
 
     discovered = []
+    backfilled = False
     for username, merged in sorted(buckets.items()):
         existing = session.exec(select(User).where(User.username == username)).first()
         if existing:
+            # Existing accounts are synced rather than skipped: a discovered
+            # mailbox fills the MailCow fields and an empty canonical email.
+            # A different non-empty email is the member's own choice, so it is
+            # reported as a conflict for an admin instead of being overwritten.
+            mail_data = merged["mail"]
+            mailbox = (mail_data.get("mailcow_address") or "").strip()
+            if mailbox:
+                touched = False
+                if existing.mailcow_address != mailbox:
+                    existing.mailcow_address = mailbox
+                    touched = True
+                if not (existing.mail_user or "").strip():
+                    existing.mail_user = mailbox
+                    touched = True
+                if mailcow_url and not (existing.mailcow_url or "").strip():
+                    existing.mailcow_url = mailcow_url
+                    touched = True
+                current_email = (existing.email or "").strip()
+                if not current_email:
+                    existing.email = mailbox
+                    touched = True
+                elif current_email.casefold() != mailbox.casefold():
+                    conflict = (
+                        f"Mailcow: existing user {existing.username!r} keeps email "
+                        f"{current_email!r}, which differs from mailbox address {mailbox!r}; "
+                        "resolve the conflict in the user's profile"
+                    )
+                    warnings.append(conflict)
+                    log.warning(f"[discovery] {conflict}")
+                if touched:
+                    session.add(existing)
+                    backfilled = True
             continue
 
         ha_data = merged["ha"]
@@ -5889,8 +6068,11 @@ async def discover_users(session: Session = Depends(get_session), admin: User = 
             abs_username=abs_data.get("abs_username"),
             mail_address=mail_data.get("mail_address"),
             mailcow_address=mail_data.get("mailcow_address"),
+            mail_active=mail_data.get("active"),
         ))
 
+    if backfilled:
+        session.commit()
     log.info(f"[discovery] Discovery complete. Found {len(discovered)} users.")
     return DiscoverResponse(users=discovered, warnings=warnings, errors=errors)
 

@@ -154,6 +154,7 @@ class UserCreate(BaseModel):
     mailcow_url: str | None = None
     mailcow_api_key: str | None = None
     mail_user: str | None = None
+    mailcow_address: str | None = None
     mail_pass: str | None = None
     email: str | None = None
     mass_url: str | None = None
@@ -188,6 +189,7 @@ class UserUpdate(BaseModel):
     mailcow_url: str | None = None
     mailcow_api_key: str | None = None
     mail_user: str | None = None
+    mailcow_address: str | None = None
     mail_pass: str | None = None
     email: str | None = None
     mass_url: str | None = None
@@ -342,6 +344,7 @@ class UserRead(BaseModel):
     mailcow_url: str | None = None
     mailcow_api_key: str | None = None
     mail_user: str | None = None
+    mailcow_address: str | None = None
     mail_pass: str | None = None
     email: str | None = None
     mass_url: str | None = None
@@ -500,6 +503,7 @@ class DiscoverUser(BaseModel):
     abs_username: str | None = None
     mail_address: str | None = None
     mailcow_address: str | None = None
+    mail_active: bool | None = None
 
 class DiscoverResponse(BaseModel):
     users: list[DiscoverUser]

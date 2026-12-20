@@ -146,6 +146,10 @@ export type FamilyRole = 'father' | 'mother' | 'child' | 'teen' | 'adult_child' 
 
 export interface UserProfileRaw {
   mail_user?: string;
+  /** The account's canonical email (OIDC email claim resolves from this). */
+  email?: string | null;
+  /** The mailbox's full address on the household Mailcow. */
+  mailcow_address?: string | null;
   /** The member's own mobile number (E.164). A parent's is what their locked child may still call. */
   phone_number?: string | null;
   id: string | number;
@@ -470,6 +474,8 @@ export interface DiscoveredUser {
   nc_username?: string;
   abs_username?: string;
   mail_address?: string;
+  mailcow_address?: string;
+  mail_active?: boolean;
 }
 
 /** A named set of permissions given to users (services/identity/roles.py). */

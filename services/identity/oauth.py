@@ -55,7 +55,7 @@ from urllib.parse import urlparse
 from sqlmodel import Session, select
 
 from services.hub_url import default_hub_url
-from services.identity.models import GlobalSetting
+from services.identity.models import GlobalSetting, OAuthRefreshToken
 
 log = logging.getLogger("identity.oauth")
 
@@ -65,15 +65,28 @@ CODE_TTL_S = 60
 #: result of a sign-in exchange, not a session. Nothing here issues anything
 #: long-lived.
 ACCESS_TOKEN_TTL_S = 900
+#: A refresh token lives this long, then the client must sign in again. It is
+#: the only credential here that outlives one exchange, so it is stored hashed,
+#: single-use and rotated on every use.
+REFRESH_TOKEN_TTL_S = 30 * 24 * 60 * 60
 #: The access-token ``iss`` claim, kept for existing non-OIDC clients.
 ISSUER = "jarvis-identity"
 #: OIDC scopes this provider understands; legacy clients send no scope and keep
-#: the original access-token/userinfo shape.
-OIDC_SCOPES = ("openid", "profile", "email")
+#: the original access-token/userinfo shape. ``mailcow_template`` is MailCow's
+#: default Generic-OIDC scope: it asks userinfo for the mailbox template name.
+OIDC_SCOPES = ("openid", "profile", "email", "mailcow_template")
 _OIDC_SCOPE_SET = frozenset(OIDC_SCOPES)
 #: Where the public OIDC issuer URL is configured (env wins over setting).
 ISSUER_ENV = "OAUTH_ISSUER_URL"
 ISSUER_SETTING = "oauth_issuer_url"
+#: MailCow's Generic-OIDC provider asks for this scope and reads the matching
+#: userinfo claim to pick a mailbox template for a newly provisioned mailbox.
+MAILCOW_TEMPLATE_SCOPE = "mailcow_template"
+MAILCOW_TEMPLATE_ENV = "OAUTH_MAILCOW_TEMPLATE"
+MAILCOW_TEMPLATE_SETTING = "oauth_mailcow_template"
+#: Documented safe default when neither the client registry nor the household
+#: settings name a template. MailCow treats this as its own default template.
+DEFAULT_MAILCOW_TEMPLATE = "default"
 #: Hosts that mean "this machine" for the RFC 8252 loopback redirect rule.
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 
@@ -81,11 +94,18 @@ _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 class OAuthError(Exception):
     """A refused exchange: ``code`` is the OAuth error, ``status`` the HTTP status."""
 
-    def __init__(self, code: str, description: str | None = None, status: int = 400) -> None:
+    def __init__(
+        self,
+        code: str,
+        description: str | None = None,
+        status: int = 400,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(description or code)
         self.code = code
         self.description = description
         self.status = status
+        self.headers = headers
 
 
 # -- the client registry -----------------------------------------------------------------
@@ -255,6 +275,18 @@ def load_clients(session: Session) -> tuple[dict[str, dict[str, Any]], str]:
                     status=500,
                 )
             pkce_required = True
+        template_raw = entry.get("mailcow_template")
+        if template_raw is not None and (
+            not isinstance(template_raw, str)
+            or not template_raw.strip()
+            or len(template_raw.strip()) > 128
+        ):
+            raise OAuthError(
+                "server_error",
+                f"OAuth client {client_id!r} in {source} has an invalid mailcow_template: "
+                "it must be a non-empty string of at most 128 characters.",
+                status=500,
+            )
         normalized: dict[str, Any] = {
             "name": str(entry.get("name") or client_id),
             "redirect_uris": [str(u) for u in uris],
@@ -263,6 +295,8 @@ def load_clients(session: Session) -> tuple[dict[str, dict[str, Any]], str]:
         }
         if confidential:
             normalized["client_secret"] = raw_secret
+        if template_raw is not None:
+            normalized["mailcow_template"] = template_raw.strip()
         clients[str(client_id)] = normalized
     return clients, source
 
@@ -285,7 +319,7 @@ def parse_scope(raw: str | None) -> tuple[str, ...]:
         if item not in _OIDC_SCOPE_SET:
             raise OAuthError(
                 "invalid_scope",
-                f"Unsupported scope {item!r}. Supported scopes: openid profile email.",
+                f"Unsupported scope {item!r}. Supported scopes: {' '.join(OIDC_SCOPES)}.",
                 status=400,
             )
         if item not in scopes:
@@ -361,7 +395,7 @@ def discovery_document(session: Session) -> dict[str, Any]:
         "userinfo_endpoint": f"{issuer}/api/oauth/userinfo",
         "response_types_supported": ["code"],
         "response_modes_supported": ["query"],
-        "grant_types_supported": ["authorization_code"],
+        "grant_types_supported": ["authorization_code", "refresh_token"],
         "subject_types_supported": ["public"],
         "id_token_signing_alg_values_supported": ["HS256"],
         "scopes_supported": list(OIDC_SCOPES),
@@ -370,6 +404,7 @@ def discovery_document(session: Session) -> dict[str, Any]:
         "claims_supported": [
             "iss", "sub", "aud", "exp", "iat", "nonce", "name",
             "preferred_username", "email", "email_verified",
+            "mailcow_template",
         ],
     }
 
@@ -717,3 +752,130 @@ def token_secret(session: Session, persist: bool = True) -> str:
         session.commit()
     log.info("oauth: generated an access-token signing secret and stored it in the oauth_token_secret setting")
     return generated
+
+
+def mailcow_template_value(session: Session, client: dict[str, Any] | None = None) -> str:
+    """The mailbox template name sent as the ``mailcow_template`` claim.
+
+    Resolution order, most specific first: the OAuth client's own
+    ``mailcow_template`` entry in the client registry, then
+    ``OAUTH_MAILCOW_TEMPLATE``, then the ``oauth_mailcow_template`` setting,
+    then the documented safe default ``default`` (MailCow's own default
+    template). Every non-default source is validated: a blank or oversized
+    value is a configuration error naming the fix, never silently replaced.
+    """
+    if client and client.get("mailcow_template"):
+        value = str(client["mailcow_template"]).strip()
+        log.info("oauth: mailcow_template resolved from the %r client registry entry", client.get("name", "?"))
+        return value
+    env = (os.getenv(MAILCOW_TEMPLATE_ENV) or "").strip()
+    if env:
+        if len(env) > 128:
+            raise OAuthError(
+                "server_error",
+                f"{MAILCOW_TEMPLATE_ENV} is longer than 128 characters. "
+                "Set a MailCow mailbox template name of at most 128 characters.",
+                status=500,
+            )
+        log.info("oauth: mailcow_template resolved from %s", MAILCOW_TEMPLATE_ENV)
+        return env
+    row = session.exec(
+        select(GlobalSetting).where(GlobalSetting.key == MAILCOW_TEMPLATE_SETTING)
+    ).first()
+    if row is not None and (row.value or "").strip():
+        value = row.value.strip()
+        if len(value) > 128:
+            raise OAuthError(
+                "server_error",
+                f"The {MAILCOW_TEMPLATE_SETTING} setting is longer than 128 characters. "
+                "Set a MailCow mailbox template name of at most 128 characters.",
+                status=500,
+            )
+        log.info("oauth: mailcow_template resolved from the %s setting", MAILCOW_TEMPLATE_SETTING)
+        return value
+    return DEFAULT_MAILCOW_TEMPLATE
+
+
+def hash_refresh_token(raw: str) -> str:
+    """SHA-256 hex of a refresh token; only the hash is ever stored."""
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def issue_refresh_token(
+    session: Session,
+    *,
+    client_id: str,
+    user_id: int,
+    scopes: tuple[str, ...],
+    family: str | None = None,
+) -> str:
+    """Mint a refresh token, store its hash, and return the raw value once."""
+    now = int(time.time())
+    raw = secrets.token_urlsafe(48)
+    session.add(OAuthRefreshToken(
+        token_hash=hash_refresh_token(raw),
+        family=family or secrets.token_hex(16),
+        client_id=client_id,
+        user_id=user_id,
+        scopes=" ".join(scopes),
+        created_at=now,
+        expires_at=now + REFRESH_TOKEN_TTL_S,
+    ))
+    return raw
+
+
+def revoke_refresh_family(session: Session, family: str) -> None:
+    """Revoke every token in ``family`` (reuse or expiry means sign in again)."""
+    rows = session.exec(
+        select(OAuthRefreshToken).where(OAuthRefreshToken.family == family)
+    ).all()
+    for row in rows:
+        row.revoked = True
+        session.add(row)
+
+
+def redeem_refresh_token(
+    session: Session,
+    raw: str,
+    client_id: str,
+    *,
+    requested_scopes: tuple[str, ...] | None = None,
+) -> OAuthRefreshToken:
+    """Burn a refresh token and return its record, or raise an OAuth error.
+
+    Single use: a successful redemption marks the row rotated. Presenting a
+    rotated, revoked or expired token revokes the whole family, so a stolen
+    token cannot be replayed and a leaked one cannot outlive its first reuse.
+    A token presented by a different client is refused without revoking
+    anything, because that is a misconfiguration rather than a replay. A
+    requested scope that exceeds the granted scope is refused with
+    ``invalid_scope`` before the token is burned.
+    """
+    row = session.exec(
+        select(OAuthRefreshToken).where(OAuthRefreshToken.token_hash == hash_refresh_token(raw))
+    ).first()
+    if row is None:
+        raise OAuthError("invalid_grant", "Unknown refresh token.", status=400)
+    if row.client_id != client_id:
+        raise OAuthError("invalid_grant", "Refresh token was not issued to this client.", status=400)
+    now = int(time.time())
+    if row.revoked or row.rotated_at is not None:
+        revoke_refresh_family(session, row.family)
+        session.commit()
+        log.warning("oauth: refresh token reuse detected for client %s; revoked the token family", client_id)
+        raise OAuthError("invalid_grant", "Refresh token has already been used.", status=400)
+    if row.expires_at <= now:
+        row.revoked = True
+        session.add(row)
+        session.commit()
+        raise OAuthError("invalid_grant", "Refresh token has expired.", status=400)
+    granted = tuple((row.scopes or "").split())
+    if requested_scopes is not None and not set(requested_scopes).issubset(set(granted)):
+        raise OAuthError(
+            "invalid_scope",
+            "Requested scope exceeds the scope granted to this refresh token.",
+            status=400,
+        )
+    row.rotated_at = now
+    session.add(row)
+    return row

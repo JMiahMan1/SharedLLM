@@ -77,9 +77,9 @@ a complete, private, first-class family platform:
 |---|---|---|
 | Mail service | `services/email/main.py` is a stub with no FastAPI app, Dockerfile, or compose entry; `services/gateway/email_routes.py` proxies `/api/user/...` and send/test calls that currently 404 | No usable mail service, client, or MailCow management API |
 | Identity fields/seeding | `User` has `mailcow_url`, `mailcow_api_key_enc`, `mail_user`, `mail_pass_enc`, `mailcow_address`/`mail_address`; `seed.py` maps `MAIL_URL`, `MAIL_ADMIN_URL`, `MAIL_ADMIN`, encrypted `MAIL_PASS`, and per-user `MAIL_USER`/`MAIL_USER_PASS` | No provider/account model or MailCow management/link lifecycle; the current Identity data has no MailCow settings or linked users yet, so bootstrap config/discovery is required |
-| MailCow discovery | `services/identity/main.py` queries MailCow with `GET {mailcow_url}/api/v1/mailbox` and `Authorization: Token <key>`, maps local-part to existing users, and can set `mail_user`/`mailcow_address`; Admin discovery import exists | Verify actual MailCow API version/headers (standard API commonly uses `X-API-Key` and `/api/v1/get/mailbox/all`, `/api/v1/add/mailbox`); add link/adopt, create, and management flows |
+| MailCow discovery | `services/identity/main.py` queries MailCow with `GET {mailcow_url}/api/v1/get/mailbox/all` and `X-API-Key`, parses the JSON list response, builds a full address from `username` or `local_part@domain`, filters `admin`/`postmaster`, and preserves `name`/`active`. Existing Jarvis users are backfilled (MailCow fields and canonical `email` when empty); a non-empty different personal email is not overwritten and is reported as a conflict for admin resolution. Admin discovery import creates users through `POST /api/users` with the discovered email/mail fields. | Add mailbox link/adopt UX beyond discovery, create, and full management flows; verify against the deployed MailCow API version during rollout |
 | MailCow/SOGo deployment | A planning check confirmed MailCow and Nextcloud are deployed for the household; MailCow/SOGo currently uses built-in local mailbox authentication with no external OIDC/SAML/LDAP provider observed | MailCow supports generic-oidc, keycloak, and ldap via its identity-provider settings; P0 must verify the deployed configuration with admin access, confirm API compatibility, and configure SSO or sealed-credential fallback |
-| Login/SSO | Identity issues OAuth2 authorization codes (public PKCE, S256 clients), 15-minute JWTs, and `/api/oauth/userinfo` for HomeHub, Music Assistant, Curator, and Alpaca (`docs/UNIFIED_LOGIN.md`) | Identity needs OIDC-provider compatibility for a confidential client (client secret, optional PKCE, id_token/nonce, stable unique `sub` and unique email claim, gateway token/userinfo exposure, UI authorize support); no MailCow/SOGo client registration or configured SSO path yet; live MailCow/SOGo is currently local SQL/proxy auth |
+| Login/SSO | Identity provides OAuth2/OIDC for public PKCE clients and confidential clients (client secret via Basic/form, optional PKCE), issues 15-minute access tokens, `id_token` (OIDC), and rotated refresh tokens (hashed, single-use), and exposes `/api/oauth/token`, `/api/oauth/userinfo`, and OIDC discovery through the public gateway (`docs/UNIFIED_LOGIN.md`). MailCow default scopes (`openid profile email mailcow_template`) are accepted; `mailcow_template` claim is configurable. | Configure a MailCow `generic-oidc` client in the Identity client registry and verify the staged MailCow rollout (force-SSO off first, then cutover); no MailCow/SOGo client registration is configured by default |
 | Notification SMTP | `services/email/main.py` templates and `/api/email/settings`, test/send routes exist for notifications only | Separate from the full mail client/managed mailbox platform; unused stubs must be replaced or retired |
 | Frontend | No Mail app or mail components in Jarvis UI | Build full Jarvis Email Client + Admin MailCow console + automation/insights UI |
 | Calendar/contacts | Existing calendar reads Nextcloud, Skylight, and iCal (`docs/CALENDAR.md`) | Add provider-neutral private CalDAV/Graph connectors and the access policy in `CALENDAR.md` |
@@ -242,17 +242,19 @@ across web/Android/desktop where practical:
 
 ## Delivery phases
 
-- **P0 - audit, OIDC SSO, and account linking:** verify MailCow API
-  version/headers (`X-API-Key`; `/api/v1/get/mailbox/all`) and admin access;
-  extend Identity/gateway/UI for OIDC confidential-client compatibility
-  (client secret, optional PKCE, `id_token`/nonce, stable unique `sub`, unique
-  email claim, token/userinfo gateway paths, authorize page); configure
-  MailCow `generic-oidc` with force-SSO off and verify with a test mailbox
-  before switching existing mailboxes (preserve local SQL password; rollback to
-  local auth); bootstrap MailCow base URL/API key into Identity (none
-  configured in Identity yet); define account provider model and encrypted
-  secret storage; link/adopt existing MailCow mailboxes; add connection health
-  checks and tests.
+- **P0 - audit, OIDC SSO, and account linking:** MailCow API discovery uses
+  `GET /api/v1/get/mailbox/all` with `X-API-Key` and backfills existing Identity
+  users (mailbox address, empty canonical email, conflict warning when a
+  different personal email exists). Identity/gateway/UI provide OIDC
+  confidential-client compatibility (client secret, optional PKCE, `id_token`/
+  nonce, stable unique `sub`, unique email claim, `mailcow_template` scope/
+  claim, refresh-token rotation), and gateway exposes token/userinfo/discovery
+  paths. Remaining rollout work: verify against the deployed MailCow API
+  version/admin access, configure a MailCow `generic-oidc` client (force-SSO
+  off first), verify with a test mailbox before switching existing mailboxes
+  (preserve local SQL password; rollback to local auth), bootstrap MailCow
+  base URL/API key into Identity, define account provider model and encrypted
+  secret storage, and add link/adopt UX plus connection health checks/tests.
 - **P1 - read-only mail foundation:** new mail service skeleton + provider
   contract; MailCow IMAP/SMTP read-only inbox/folders/message/attachment;
   gateway `/api/mail/*`; Jarvis Mail app shell with unified inbox and reading
