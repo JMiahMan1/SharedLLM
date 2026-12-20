@@ -82,7 +82,7 @@ edit it by hand.
 
 ## Mobile
 
-- `docs/JARVIS_OS.md`: Jarvis OS umbrella goal - local-first, Biblical-worldview apps across Android/desktop/hub, portfolio map of what already exists, data architecture, quality gate, phases, and open decisions
+- `docs/JARVIS_OS.md`: Jarvis OS umbrella goal - local-first, Biblical-worldview apps plus the shared family brain and collaboration suite across Android/desktop/hub; portfolio map of what already exists, data architecture, quality gate, phases, and open decisions
 - `docs/MOBILE_OTA_UPDATES.md`: Android OTA bundle and APK update flow
 
 ## Networking

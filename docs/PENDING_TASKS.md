@@ -165,15 +165,20 @@ captured positives/negatives. Owner: gateway + training box.
 
 ## P1 — family, faith, marriage, kids
 
-### Jarvis OS: local-first apps with a Biblical worldview (Android + gateway + ui + new services)
+### Jarvis OS: local-first apps, shared family brain, and collaboration suite (Android + gateway + ui + new services)
 
 Umbrella goal (`docs/JARVIS_OS.md`, updated 2026-12-20; already in progress):
-Jarvis OS is the household's local-first, Biblical-worldview platform, and on
-Android it replaces the data-harvesting apps the family depends on with
-first-party alternatives that are as good or better. Much of the platform is
-already live (Android app/voice/wake/Guard/offline primitives, HomeHub, Bible,
-media, workspace, RAG, family hub/games, identity/roles); the remaining work
-closes category gaps and retires third-party data dependencies. Categories:
+Jarvis OS is the household's local-first, Biblical-worldview platform. It
+replaces the data-harvesting apps the family depends on with first-party
+alternatives that are as good or better, acts as the household's shared family
+brain (one private context across voice, HomeHub, RAG/memory, routines, media,
+Bible, workspaces, health/family data, devices), and serves as the family's
+collaboration suite (chat, shared notes/writing, projects/workspaces, study,
+media, games, files, parent/admin workflows) under existing roles and privacy
+boundaries. Much of the platform is already live (Android app/voice/wake/Guard/
+offline primitives, HomeHub, Bible, media, workspace, RAG, family hub/games,
+identity/roles); the remaining work closes category gaps, deepens shared brain/
+collaboration contracts, and retires third-party data dependencies. Categories:
 notes, mail, audio assistant, chat, games, cloud storage/files, music/media
 storage and playback, books, podcasts, creation/playing, programming, graphic
 editing, 3D modeling/printing, R&D, writing, Biblical research/study, and

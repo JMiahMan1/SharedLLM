@@ -1,15 +1,37 @@
-# Jarvis OS: local-first apps with a Biblical worldview
+# Jarvis OS: local-first apps, shared family brain, and collaboration suite
 
 Status: **active umbrella goal, already in progress.** This page is the Jarvis
 OS product direction; existing services, the Android app, and the other clients
 are the foundation it is built from.
 
+## What Jarvis OS is
+
+Jarvis OS is the household's own local-first, Biblical-worldview platform across
+phone/tablet, desktop, household hub, and satellites. It plays three inseparable
+roles:
+
+1. **Replacement suite:** first-party, local-first alternatives to the
+   data-harvesting apps the family depends on (notes, mail, chat, audio
+   assistant, media, books, study, creation, programming, graphics, 3D, R&D,
+   writing, games, storage, etc.), with parity, import/export, and better
+   everyday UX.
+2. **Shared family brain:** one private household context connecting voice,
+   HomeHub, knowledge/RAG, memory, calendar/routines, media/books/Bible,
+   workspaces, health/family data, presence, and devices so Jarvis understands
+   and helps across the family's life rather than acting as isolated apps. It
+   respects roles, per-person privacy, and existing boundaries; private journals
+   and couple/Beloved data stay private.
+3. **Collaboration suite:** shared spaces for the family to think, plan, study,
+   create, play, and work together - family chat, shared notes/writing,
+   workspaces/projects, media/books/study, games/events, files/photos, and
+   parent/admin workflows with Guardian/roles hooks.
+
 ## Goal
 
-Jarvis OS is the household's local-first, Biblical-worldview platform across
-phone/tablet, desktop, the household hub, and satellites. On Android in
-particular, Jarvis is replacing the everyday apps that depend on harvesting or
-using our data with first-party alternatives that:
+At its foundation, Jarvis OS is the household's local-first, Biblical-worldview
+platform across phone/tablet, desktop, the household hub, and satellites. On
+Android in particular, Jarvis is replacing the everyday apps that depend on
+harvesting or using our data with first-party alternatives that:
 
 1. keep the person's and household's data local-first and under their control;
 2. match or beat the incumbent apps in features, speed, and everyday polish;
@@ -63,7 +85,17 @@ the same direction.
   [MDM.md](MDM.md), and the Windows Guard plan). Replacing data-stealing apps
   must not mean building our own surveillance app.
 
-### 2. Replace, don't merely wrap
+### 2. Shared family brain and collaboration suite
+
+Jarvis is more than a bundle of standalone replacements. Every app should
+contribute to and benefit from one household context under existing role and
+privacy boundaries: search/RAG, memory, identity, notifications, routines,
+HomeHub/device state, and shared family spaces. Collaboration is first-class:
+chat, shared notes/docs/writing, projects/workspaces, study, media, games, and
+parent/admin workflows should work together across people and devices, while
+private/personal and couple/Beloved data stays excluded from shared context.
+
+### 3. Replace, don't merely wrap
 
 For each category the goal is a native Jarvis experience with real parity:
 local data model, import/export, Android integrations (share targets, widgets,
@@ -72,7 +104,7 @@ services where sharing or heavy compute needs them. Embedding an external
 website or forwarding to a third-party API is only an interim bridge, never the
 final product.
 
-### 3. As good or better, with a Biblical worldview
+### 4. As good or better, with a Biblical worldview
 
 A replacement must be competitive on the things people actually judge apps by:
 opening fast, looking calm and modern, searching instantly, working offline,
@@ -88,13 +120,15 @@ excuse for a smaller or clunkier app. The worldview is expressed in both:
   as hospitality, clear AI disclosure and citations, and respect for parents,
   family authority, and the dignity of every person.
 
-### 4. One shared platform, many apps
+### 5. One shared platform, many apps
 
 Replacement apps should share Jarvis's identity, roles, storage/sync, offline
 engine, design system, search/RAG, notifications, backup/export, and AI
 gateway instead of each becoming a new silo. New services are added only where
 the domain needs them (mail, chat, notes, video, etc.), exposed through the
-gateway and the existing React/Capacitor UI where practical.
+gateway and the existing React/Capacitor UI where practical. Shared identity,
+storage, and search/RAG are also what make the shared family brain and
+collaboration surfaces work across apps.
 
 ## Data architecture
 
@@ -233,6 +267,9 @@ Every replacement app/feature must pass a written gate before it is called a
    have citations/guardrails and no dark patterns.
 9. **Tests and docs:** unit/server tests, UI/E2E tests, real-device checks, a
    current doc/feature-map/backlog update, and no CI failures.
+10. **Family brain and collaboration integration:** contributes to and consumes
+    shared household context, search, notifications, sharing, and roles under
+    permission boundaries without leaking private data.
 
 If a replacement misses a critical incumbent workflow or fails offline/data
 export, it is still **beta**, not a replacement.
@@ -250,6 +287,10 @@ updated before each phase starts.
   storage/crypto libraries; define export/import framework and conflict rules.
 - Decide sync semantics per data category (device-first vs hub-first, E2EE vs
   server-sealed, retention/backup/key recovery).
+- Define shared family brain and collaboration-suite contracts: what each
+  service contributes to household search/RAG/memory, how roles and privacy
+  boundaries scope it (excluding private journal and couple/Beloved data), and
+  which shared collaboration primitives ship first.
 - Audit incumbents in use and pick the first three replacements by data pain x
   feasibility (likely Notes, Family Chat, Storage/Files, Bible offline gaps).
 - Write the worldview/content review rubric and make it part of the release
