@@ -276,6 +276,21 @@ async def family_role(session: aiohttp.ClientSession, user: str) -> str:
 async def deliver(rc, session: aiohttp.ClientSession, user: str, fields: dict[str, Any]) -> dict[str, Any]:
     """Send one parsed notice to one person. Returns what happened."""
     if not wanted(await preferences(session, user), fields["category"], fields["priority"]):
+        delivery = {"outbox": False, "dropped": "preference"}
+        if not store.is_excluded(fields, fields.get("sender")):
+            await store.append_event(
+                rc, user, store.journal_event(
+                    user=user, category=fields["category"], kind=fields["kind"],
+                    title=fields["title"], body=fields["body"],
+                    link=fields.get("data", {}).get("link"),
+                    sender=fields.get("sender"), at=utcnow_iso(),
+                    recipients=[user], priority=fields.get("priority"),
+                    tag=fields.get("tag"), once=fields.get("once"),
+                    data=fields.get("data"), delivery=delivery,
+                    audience=store.JOURNAL_AUDIENCE_PERSONAL,
+                ),
+                dedupe=fields.get("once") or fields.get("tag"),
+            )
         return {"dropped": "preference"}
     if fields.get("signal"):
         # A data-only signal (a parent changed a child's screen time, so the
@@ -297,6 +312,9 @@ async def deliver(rc, session: aiohttp.ClientSession, user: str, fields: dict[st
                     title=fields["title"], body=fields["body"],
                     link=fields.get("data", {}).get("link"),
                     sender=fields.get("sender"), at=signal["created_at"],
+                    recipients=[user], priority=fields.get("priority"),
+                    tag=fields.get("tag"), once=fields.get("once"),
+                    data=fields.get("data"), delivery={"outbox": False, "signal": True, "ntfy": published},
                 ),
                 dedupe=fields.get("once") or fields.get("tag"),
             )
@@ -323,29 +341,61 @@ async def deliver(rc, session: aiohttp.ClientSession, user: str, fields: dict[st
         if fields.get("replace") and notice["tag"]:
             await store.drop_unread_tagged(rc, user, notice["tag"])
         await store.push_notification(rc, user, {**notice, "read": False})
-    except Exception:
+    except Exception as e:
+        # Record the failed attempt in the ledger so Jarvis/admins can explain
+        # "why didn't I get that alert?" even when the outbox write failed.
+        if not store.is_excluded(fields, fields.get("sender")):
+            try:
+                await store.append_event(
+                    rc, user, store.journal_event(
+                        user=user, category=fields["category"], kind=fields["kind"],
+                        title=fields["title"], body=fields["body"],
+                        link=fields.get("data", {}).get("link"),
+                        sender=fields.get("sender"), at=notice["created_at"],
+                        recipients=[user], priority=fields.get("priority"),
+                        tag=fields.get("tag"), once=fields.get("once"),
+                        data=fields.get("data"),
+                        delivery={"outbox": False, "error": f"{type(e).__name__}: {e}"},
+                    ),
+                    dedupe=fields.get("once") or fields.get("tag"),
+                )
+            except Exception:
+                pass
         # Not recorded, so not sent: a retry must not count as a duplicate.
         if once_key:
             await rc.delete(once_key)
         raise
+    delivered: dict[str, Any] = {}
+    push_error = None
+    try:
+        delivered = await push.send_to_user(user, notice["title"], notice["body"], notice["data"],
+                                            actions=notice["actions"], tag=notice["tag"])
+    except Exception as e:  # the outbox already has it
+        push_error = f"{type(e).__name__}: {e}"
+        log.warning("Push delivery failed for %s: %s", user, e)
+    topic = await push_topic(session, user)
+    published = bool(topic) and await ntfy.publish(session, topic, notice)
     # Journal the notice that was actually delivered to the outbox. Private
     # Chat and Beloved are never stored.
     if not store.is_excluded(fields, fields.get("sender")):
+        delivery = {"outbox": True, "ntfy": published}
+        if delivered:
+            delivery["webpush"] = delivered.get("webpush", 0)
+            delivery["fcm"] = bool(delivered.get("fcm"))
+            if delivered.get("pruned"):
+                delivery["pruned"] = delivered.get("pruned")
+        if push_error:
+            delivery["push_error"] = push_error
         await store.append_event(
             rc, user, store.journal_event(
                 user=user, category=fields["category"], kind=fields["kind"],
                 title=fields["title"], body=fields["body"],
                 link=fields.get("data", {}).get("link"),
                 sender=fields.get("sender"), at=notice["created_at"],
+                recipients=[user], priority=fields.get("priority"),
+                tag=fields.get("tag"), once=fields.get("once"),
+                data=fields.get("data"), delivery=delivery,
             ),
             dedupe=fields.get("once") or fields.get("tag"),
         )
-    delivered: dict[str, Any] = {}
-    try:
-        delivered = await push.send_to_user(user, notice["title"], notice["body"], notice["data"],
-                                            actions=notice["actions"], tag=notice["tag"])
-    except Exception as e:  # the outbox already has it
-        log.warning("Push delivery failed for %s: %s", user, e)
-    topic = await push_topic(session, user)
-    published = bool(topic) and await ntfy.publish(session, topic, notice)
     return {"push": delivered, "ntfy": published}

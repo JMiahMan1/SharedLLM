@@ -1037,11 +1037,12 @@ def create_app():
     async def list_events(body: dict = Body(...), _: bool = Depends(require_internal)):
         """Query the Jarvis event journal for the caller (docs/PUSH.md, Event journal).
 
-        Body: ``{user, kind, since, until, person, game, limit}``. The viewer
-        always sees family events plus their own personal ones; a parent also
-        sees parents events, and an admin also sees admin events. Roles come
-        from identity (the server-side user context), never from the body.
-        Private Chat and Beloved are never stored, so they are never returned.
+        Body: ``{user, kind, since, until, person, game, q, category, failed_only,
+        limit}``. The viewer always sees family events plus their own personal
+        ones; a parent also sees parents events, and an admin also sees admin
+        events. Roles come from identity (the server-side user context), never
+        from the body. Private Chat and Beloved are never stored, so they are
+        never returned.
         """
         viewer = str(body.get("user") or "").strip()
         if not viewer:
@@ -1072,6 +1073,9 @@ def create_app():
                 until=body.get("until"),
                 person=body.get("person"),
                 game=body.get("game"),
+                q=body.get("q"),
+                category=body.get("category"),
+                failed_only=bool(body.get("failed_only")),
                 limit=limit,
             ),
         }
