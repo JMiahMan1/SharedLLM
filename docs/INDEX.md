@@ -6,9 +6,10 @@
 2. `README.md`: architecture and the service/port table
 3. `docs/FEATURE_MAP.md`: every feature by category — Implemented / Partial / Proposed, owning service, code paths, limitations (audited 2026-12-18)
 4. `docs/CROSS_SERVICE_SYNERGIES.md`: concrete flows that combine services into better features
-5. `docs/CONFIG.md`: configuration model (`.env` bootstrap, GlobalSettings)
-6. `docs/PENDING_TASKS.md`: the one backlog of open work (P0 safety/parity, P1 family/faith/marriage/kids, P2 platform/fun)
-7. `TESTING.md`: what CI runs and how to run tests
+5. `docs/JARVIS_OS_ROADMAP.md`: connected-service use cases, shared integration contracts, milestones with exit criteria, and the feature-maturity ladder
+6. `docs/CONFIG.md`: configuration model (`.env` bootstrap, GlobalSettings)
+7. `docs/PENDING_TASKS.md`: the one backlog of open work (P0 safety/parity, P1 family/faith/marriage/kids, P2 platform/fun)
+8. `TESTING.md`: what CI runs and how to run tests
 
 Every tracked service, document and repository file is also browsable in the
 generated table of contents at `docs/toc.html` (with search and category filters).
@@ -83,6 +84,7 @@ edit it by hand.
 ## Mobile
 
 - `docs/JARVIS_OS.md`: Jarvis OS umbrella goal - local-first, Biblical-worldview apps plus the shared family brain and collaboration suite across Android/desktop/hub; portfolio map of what already exists, data architecture, quality gate, phases, and open decisions
+- `docs/JARVIS_OS_ROADMAP.md`: roadmap companion - review of current strengths/gaps, integration-spine contracts, end-to-end family use cases, milestones M0-M5 with exit criteria, and feature maturity playbook
 - `docs/MOBILE_OTA_UPDATES.md`: Android OTA bundle and APK update flow
 
 ## Networking

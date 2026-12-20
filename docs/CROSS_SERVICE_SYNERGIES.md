@@ -1,6 +1,6 @@
 # Cross-service synergies: flows that combine Jarvis services
 
-Companion to [FEATURE_MAP.md](FEATURE_MAP.md) and [PENDING_TASKS.md](PENDING_TASKS.md).
+Companion to [FEATURE_MAP.md](FEATURE_MAP.md), [PENDING_TASKS.md](PENDING_TASKS.md), and [JARVIS_OS_ROADMAP.md](JARVIS_OS_ROADMAP.md).
 Jarvis is a service-oriented stack; the most valuable next features are rarely
 one service's work — they are wires between services that already exist. Each
 synergy below names the services, what is already wired, what is missing, and
@@ -333,5 +333,6 @@ quiet-hours/roles rather than building a separate silo.
 
 Every synergy above reuses shipped services; none asks for a new platform.
 When one ships, update its row in [FEATURE_MAP.md](FEATURE_MAP.md), move the
-task out of [PENDING_TASKS.md](PENDING_TASKS.md), and note the wire here so
-the next idea starts from it.
+task out of [PENDING_TASKS.md](PENDING_TASKS.md), place it in
+[JARVIS_OS_ROADMAP.md](JARVIS_OS_ROADMAP.md) if it changes milestone sequencing
+or maturity, and note the wire here so the next idea starts from it.

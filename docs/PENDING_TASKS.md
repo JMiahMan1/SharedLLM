@@ -2,8 +2,10 @@
 
 Verified against the code on 2026-12-18 (HEAD `b9c75fad0`). This is the single
 backlog of open work; the shipped-state picture lives in
-[FEATURE_MAP.md](FEATURE_MAP.md), and ideas that combine services live in
-[CROSS_SERVICE_SYNERGIES.md](CROSS_SERVICE_SYNERGIES.md).
+[FEATURE_MAP.md](FEATURE_MAP.md), ideas that combine services live in
+[CROSS_SERVICE_SYNERGIES.md](CROSS_SERVICE_SYNERGIES.md), and the use-case,
+milestone, and maturity sequencing lives in
+[JARVIS_OS_ROADMAP.md](JARVIS_OS_ROADMAP.md).
 
 Priorities:
 
